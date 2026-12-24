@@ -524,6 +524,66 @@ test("a call too long for its line is refused", () => {
   );
 });
 
+test("the lines say what Google's pages say follows", async () => {
+  const form = { account: "consulting", id: "1FAIpQL_guests" };
+  const feedback = "Guest feedback, summer season 2026";
+  const publishing = { ...form, published: true, title_now: feedback };
+  const [open = "", closed = ""] = await linesOf(contracts.describePublish, [
+    {
+      ...publishing,
+      may_answer_now: {
+        anyone: false,
+        domains: ["montgomery.example.com", "example.org"],
+        named: 3,
+      },
+    },
+    { ...publishing, accepting_responses: false, may_answer_now: ANYONE_NOW },
+  ]);
+  assert.match(open, /they see all answers if its results summary is on/u);
+  assert.match(closed, /can open it, but it says that it takes no answers/u);
+
+  const binned = { ...form, name_now: feedback };
+  const [published = "", draft = ""] = await linesOf(
+    contracts.describeTrashAny,
+    [
+      { ...binned, published_now: true },
+      { ...binned, published_now: false },
+    ]
+  );
+  assert.match(
+    published,
+    /until then others can still open and maybe answer it/u
+  );
+  assert.match(draft, /until then others can still open it/u);
+
+  const changing = { ...form, published_now: true, title_now: feedback };
+  const [quiz = "", noQuiz = "", signedIn = "", asked = "", untitled = ""] =
+    await linesOf(contracts.describeBatchUpdateAny, [
+      {
+        ...changing,
+        ...settings({ quizSettings: { isQuiz: true } }, "quizSettings.isQuiz"),
+      },
+      {
+        ...changing,
+        ...settings({ quizSettings: { isQuiz: false } }, "quizSettings.isQuiz"),
+      },
+      {
+        ...changing,
+        ...settings({ emailCollectionType: "VERIFIED" }, COLLECTION),
+      },
+      {
+        ...changing,
+        ...settings({ emailCollectionType: "RESPONDER_INPUT" }, COLLECTION),
+      },
+      { ...changing, ...info({}, "title") },
+    ]);
+  assert.match(quiz, /people see their grade at once/u);
+  assert.match(noQuiz, /deleted for good.*grades given by hand/u);
+  assert.match(signedIn, /has to be signed in and agree/u);
+  assert.match(asked, /nobody can answer without giving an email address/u);
+  assert.match(untitled, /no title, so that people may see its name in Drive/u);
+});
+
 test("the lines say what a person would ask", async () => {
   assert.equal(
     await lineOf(contracts.describePublish, {
@@ -533,7 +593,7 @@ test("the lines say what a person would ask", async () => {
       published: true,
       title_now: "Summer party",
     }),
-    'Publish the Google Form "Summer party" (…f1) and take answers: ANYONE with its link can open and answer it. As account "work"'
+    'Publish the Google Form "Summer party" (…f1) and take answers: ANYONE with its link can open and answer it; if its results summary is on, they see everybody\'s answers. As account "work"'
   );
   assert.equal(
     await lineOf(contracts.describeDeleteItem, item),

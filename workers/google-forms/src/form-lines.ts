@@ -34,20 +34,24 @@ export interface MayAnswer {
 }
 
 /** Who can open a published form and answer it. */
-const whoAnswers = (who: MayAnswer | null) => {
+const whoAnswers = (who: MayAnswer | null, isAmple: boolean) => {
   if (who === null) {
     return "whoever has responder access, which Google did not say,";
   }
   if (who.anyone) {
     return "ANYONE with its link";
   }
+  const { domains, named } = who;
+  const people = named === 1 ? "person or group" : "people or groups";
   const parts = [
-    ...who.domains.map((domain) => `everyone at ${whole(domain)}`),
-    ...(who.named === 0
+    ...(domains.length === 0
       ? []
       : [
-          `${who.named} ${who.named === 1 ? "person or group" : "people or groups"} it is shared with`,
+          `everyone at ${domains.map(whole).join(isAmple ? " and at " : ", ")}`,
         ]),
+    ...(named === 0
+      ? []
+      : [`${named} ${people}${isAmple ? " it is shared with" : ""}`]),
   ];
   return parts.length === 0
     ? "nobody but its editors yet"
@@ -66,15 +70,20 @@ export const publishLine = ({
   readonly published: boolean;
 }): Line => ({
   account,
-  says: ({ most }) => {
+  says: ({ isAmple, most }) => {
     const called = formCalled(form, most);
-    const who = whoAnswers(may_answer_now);
+    const who = whoAnswers(may_answer_now, isAmple);
+    // Google's API does not show whether the summary is on: https://support.google.com/docs/answer/2839588
+    const summary = isAmple
+      ? "if its results summary is on, they see everybody's answers"
+      : "they see all answers if its results summary is on";
     if (!published) {
       return `Unpublish ${called}: ${who} can no longer open or answer it`;
     }
+    // What people are told on a closed form: https://support.google.com/docs/answer/139706
     return accepting_responses === false
-      ? `Publish ${called}, closed: ${who} can open it, but it takes no answers`
-      : `Publish ${called} and take answers: ${who} can open and answer it`;
+      ? `Publish ${called}, closed: ${who} can open it, but it says that it takes no answers`
+      : `Publish ${called} and take answers: ${who} can open and answer it; ${summary}`;
   },
 });
 
@@ -99,9 +108,15 @@ export const trashLine = ({
   account,
   says: ({ isAmple }) => {
     const form = `${fileCalled(file)}${PUBLISHED[`${published_now}`]}`;
-    return restore === true
-      ? `Take ${form} out of the bin, for everyone who could edit or answer it`
-      : `Move ${form} to the bin, for ${isAmple ? "its editors and those who answer it too" : "everyone"}: after 30 days it is deleted for good, with its answers`;
+    if (restore === true) {
+      return `Take ${form} out of the bin, for everyone who could edit or answer it`;
+    }
+    // https://support.google.com/drive/answer/2375102 says that others still open a file in the
+    // bin, and no page says whether a form there still takes answers.
+    if (isAmple) {
+      return `Move ${form} to the bin. After 30 days it is deleted for good, for everyone, with its answers; until then others can still open${published_now === false ? "" : " and maybe answer"} it`;
+    }
+    return `Move ${form} to the bin: open to others${published_now === false ? "" : ", maybe for answers,"} until deleted for good in 30 days, with its answers`;
   },
 });
 

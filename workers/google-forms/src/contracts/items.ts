@@ -63,7 +63,7 @@ const EmailCollection = Schema.Literals([
 
 export const setSettings = defineFunction({
   ...writes,
-  description: `Makes a Google Form a quiz, and sets whether it collects responders' addresses. ${ON_A_DRAFT} So does is_quiz false, on any form, also to undo is_quiz true: it deletes every question's grading for good. ${HANDS_BACK}`,
+  description: `Makes a Google Form a quiz, and sets whether it collects responders' addresses. People who answer a quiz see their grade at once unless a person set that otherwise in Google Forms. ${ON_A_DRAFT} So does is_quiz false, on any form, also to undo is_quiz true: it deletes every question's grading for good. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::set-settings",
   input: Schema.Struct({
