@@ -65,6 +65,9 @@ const Kept = Schema.Struct({
       record: AccountRecord,
       service: Service,
       withheld: Schema.Array(Schema.String),
+      lacking: Schema.optional(
+        Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))
+      ),
     })
   ),
   startedOn: Schema.optional(Schema.String),

@@ -335,6 +335,7 @@ const fromKept = (
     later,
     service,
     services: asked,
+    sofar,
     ...rest
   }: KeptSignIn,
   progress: Progress
@@ -344,24 +345,38 @@ const fromKept = (
         clientRef: undefined,
         leftOut: undefined,
         site: undefined,
-        sofar: undefined,
         startedOn: undefined,
         leftOutThen: undefined,
         onThen: undefined,
         ...rest,
         later: later.map(allOAuth),
         revived: true,
+        sofar:
+          sofar === undefined
+            ? undefined
+            : {
+                ...sofar,
+                // One kept before ids were has names alone: each stands as it was collected.
+                lacking:
+                  sofar.lacking ??
+                  sofar.withheld.map((name) => ({ id: "", name })),
+              },
         progress,
         service,
         services: allOAuth(asked),
       }
     : undefined;
 
+/** A service the person asked for and did not get, with the name it had then. */
+type Lacking = Pick<Service, "id" | "name">;
+
 export interface Finished {
   readonly service: Service;
   readonly record: AccountRecord;
   /** Services the person asked for but did not grant what they need. */
   readonly withheld: readonly string[];
+  /** The same by id: a name may change, and two services may have one. */
+  readonly lacking: readonly Lacking[];
   /** Another sign-in of the same person made the account meanwhile: only this one's choice was kept. */
   readonly overtaken?: true;
   /** The sign-in had already finished: this is its result again, and nothing was done now. */
@@ -510,34 +525,39 @@ const standingOf = (
     )
   );
 
+/** What a press lacks, as Finished says it: by id, and by the names a person reads. */
+const without = (lacking: readonly Lacking[]) => ({
+  lacking: lacking.map(({ id, name }) => ({ id, name })),
+  withheld: lacking.map(({ name }) => name),
+});
+
 /**
- * Of the names a press collected, those of what is still off and not taken out since. While the
- * store cannot say, they stand as they were collected.
+ * Of what a press collected, what is still off and not taken out since, by the name it has now.
+ * While the store cannot say, it stands as it was collected.
  */
 const stillLacking = (
   record: AccountRecord,
-  names: readonly string[],
+  lacking: readonly Lacking[],
   then: readonly string[] | undefined
 ) =>
-  Effect.gen(function* lacking() {
+  Effect.gen(function* stillOff() {
     const standing =
-      names.length === 0 ? undefined : yield* standingOf(record, then);
+      lacking.length === 0 ? undefined : yield* standingOf(record, then);
     if (standing === undefined) {
-      return names;
+      return lacking;
     }
     const settled = new Set([...standing.on, ...standing.out]);
-    const members = (yield* services.list).filter(
-      (member) => appSuite(suiteOf(member)) === appSuite(record.service)
+    const names = new Map(
+      (yield* services.list).map(({ id, name }) => [id, name])
     );
-    return names.filter((name) => {
-      const named = members.filter((member) => member.name === name);
-      return named.length === 0 || named.some(({ id }) => !settled.has(id));
-    });
+    return lacking.flatMap(({ id, name }) =>
+      settled.has(id) ? [] : [{ id, name: names.get(id) ?? name }]
+    );
   }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logWarning(
         `what a press still lacks could not be read: ${failureKind(Cause.fail(defect))}`
-      ).pipe(Effect.as(names))
+      ).pipe(Effect.as(lacking))
     )
   );
 
@@ -549,7 +569,7 @@ const stillLacking = (
  */
 const noteLacking = (
   record: AccountRecord,
-  wanted: readonly OAuthService[],
+  wanted: readonly Lacking[],
   then: readonly string[] | undefined
 ) =>
   Effect.gen(function* noting() {
@@ -575,7 +595,7 @@ const noteLacking = (
         NOTED
       );
     }
-    return lacks.map(({ name }) => name);
+    return lacks;
     // Alone among what turns a service on or takes it out: what was read is still so when written.
   }).pipe(oneInApp(record.service));
 
@@ -1329,7 +1349,6 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const left = attempt.services.filter(
           (member) => !given.includes(member)
         );
-        const withheld = left.map((member) => member.name);
         const [asks] = given;
         if (asks === undefined) {
           return yield* signInFailed(
@@ -1395,9 +1414,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             overtaken: true,
             record,
             service,
-            withheld: left
-              .filter(({ id }) => !Object.hasOwn(has, id) && !out.includes(id))
-              .map(({ name }) => name),
+            ...without(
+              left.filter(
+                ({ id }) => !Object.hasOwn(has, id) && !out.includes(id)
+              )
+            ),
           } as const;
         }
         yield* savedAfterwards(
@@ -1410,7 +1431,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               : ` for ${on.map((member) => member.name).join(", ")}`
           )
         );
-        return { record, service, withheld } satisfies Finished;
+        return { record, service, ...without(left) } satisfies Finished;
       });
 
       /** Finishes one page: its answer for a token, and the account the token opens. */
@@ -1519,7 +1540,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         >,
         before: Finished
       ) {
-        const withheld = [...before.withheld];
+        const lacking = [...before.lacking];
         const { identity } = before.record;
         for (const [index, wanted] of attempt.later.entries()) {
           const standing = yield* standingOf(
@@ -1533,7 +1554,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           if (first === undefined) {
             continue;
           }
-          const sofar: Finished = { ...before, withheld: [...withheld] };
+          const sofar: Finished = { ...before, ...without(lacking) };
           const opened = yield* nameFor(
             suiteOf(first),
             identity.id,
@@ -1588,21 +1609,19 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             return { ...sofar, next };
           }
           // Nobody was asked for these: they are said to be missing even while the store is away.
-          withheld.push(
+          lacking.push(
             ...((yield* noteLacking(
               sofar.record,
               group,
               attempt.leftOutThen
-            )) ?? group.map(({ name }) => name))
+            )) ?? group)
           );
         }
         // A later page may have been open for long: what was missing by then may not be any more.
         const done: Finished = {
           ...before,
-          withheld: yield* stillLacking(
-            before.record,
-            withheld,
-            attempt.leftOutThen
+          ...without(
+            yield* stillLacking(before.record, lacking, attempt.leftOutThen)
           ),
         };
         return done;
@@ -1689,7 +1708,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               progress,
               redirectUri: callbackUri(address),
             },
-            { record: existing, service: given, withheld: [] }
+            { record: existing, service: given, ...without([]) }
           );
           if (next === undefined) {
             yield* states.forget(progress.id);
@@ -1756,8 +1775,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         // Later in a press nothing connected before is undone: what this one lacks stays off.
         const refused =
           outcome._tag === "Success"
-            ? outcome.success.withheld
-            : attempt.services.map(({ name }) => name);
+            ? outcome.success.lacking
+            : attempt.services;
         // While the store cannot say, all it did not give is named: better once too often than a press
         // that ends without a word of it.
         const lacks =
@@ -1765,13 +1784,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             ? refused
             : ((yield* noteLacking(
                 sofar.record,
-                attempt.services.filter(({ name }) => refused.includes(name)),
+                refused,
                 attempt.leftOutThen
               )) ?? refused);
         const first = sofar ?? Result.getOrThrow(outcome);
         const result = yield* goOn(attempt, {
           ...first,
-          withheld: sofar === undefined ? lacks : [...sofar.withheld, ...lacks],
+          ...without([...(sofar?.lacking ?? []), ...lacks]),
         });
         finished.set(state, {
           attempt: attempt.progress.id,
