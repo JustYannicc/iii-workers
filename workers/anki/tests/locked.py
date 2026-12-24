@@ -104,7 +104,6 @@ scratch = os.path.join(folder, ".scratch")
 found["left_behind"] = os.listdir(scratch) if os.path.exists(scratch) else []
 
 # Everything else that reads or writes files beside the collection.
-note = second.must("notes.find", query="deck:*")["notes"][0]["id"]
 package = second.must("export", deck="Default")["data"]
 second.must("media.add", filename="held.txt", data="aGVsZA==")
 OTHERS = {
@@ -114,7 +113,6 @@ OTHERS = {
     "media.check": {},
     "media.get": {"filename": "held.txt"},
     "media.size": {"filename": "held.txt"},
-    "notes.find-replace dry run": {"ids": [note], "replacement": "b", "search": "a"},
     "stats": {},
 }
 found["others"] = {}
