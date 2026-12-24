@@ -50,14 +50,15 @@ const send = (session_id, text) => call('harness::send', {
   options: { functions: { allow: ['*'] }, metadata: { fs_scope: { root: folder } } },
 })
 const status = async (session_id) => (await call('harness::status', { session_id }).catch(() => null)) ?? {}
-const entries = async (session_id) => (await call('session::messages', { session_id }).catch(() => null))?.entries ?? []
+const entries = async (session_id) => (await call('session::messages', { session_id }).catch(() => null))?.messages ?? []
 const until = async (what, ms = 30_000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await what()) return true; await wait(40) } return false }
-const said = async (id) => JSON.stringify((await entries(id)).filter((e) => e.message?.role === 'assistant'))
+const replies = async (id) => (await entries(id)).filter((e) => e.message?.role === 'assistant')
+const said = async (id) => JSON.stringify((await replies(id)).map((e) => e.message.content))
 const ENDED = ['completed', 'failed', 'cancelled']
 const TOOL = `call shell::exec {"command":"sleep 12 && touch ${marker}"}`
 const PHASES = {
   preparing: { text: 'Tell me which trees grow well next to the garden gate, slow please', ready: null },
-  answering: { text: 'Tell me which trees grow well next to the garden gate, slow please', ready: async (id) => (await said(id)).length > 120 },
+  answering: { text: 'Tell me which trees grow well next to the garden gate, slow please', ready: async (id) => (await said(id)).length > 60 },
   'running a function': { text: TOOL, ready: async (id) => /shell::exec/.test(JSON.stringify(await entries(id))) },
 }
 
@@ -76,13 +77,20 @@ async function byFunction(phase) {
   const answered = Date.now() - t
   const ended = await until(async () => ENDED.includes((await status(id)).status), 45_000)
   const over = Date.now() - t
-  const then = await said(id)
+  const size = (all) => new Map(all.map((e) => [e.entry_id, JSON.stringify(e.message.content).length]))
+  const then = size(await replies(id))
   // Written right away: the next message has to get its answer, and only that one.
   await send(id, 'Pears, once')
   const next = await until(async () => /Pears, once/.test(await said(id)), 30_000)
   await wait(1_500)
-  const more = (await said(id)).replace(/made-up model\. You wrote: \\*"Pears, once.*/s, '').length - then.length
-  console.log(`${label} | ${phase.padEnd(18)} | answered ${String(answered).padStart(6)} ms | ended ${String(ended ? over : -1).padStart(6)} ms as ${(await status(id)).status && ended ? 'told' : '?'} | reached ${reached} (${before.status ?? '-'}) | next message answered ${next} | grew after the stop by ${Math.max(0, more)} | ${JSON.stringify(answer)}`)
+  // What the stopped turn still wrote: longer replies, or new ones that don't answer the next message.
+  let more = 0
+  for (const e of await replies(id)) {
+    const length = JSON.stringify(e.message.content).length
+    if (then.has(e.entry_id)) more += length - then.get(e.entry_id)
+    else if (!/Pears, once/.test(JSON.stringify(e.message.content))) more += length
+  }
+  console.log(`${label} | ${phase.padEnd(18)} | answered ${String(answered).padStart(6)} ms | ended ${String(ended ? over : -1).padStart(6)} ms as ${(await status(id)).status && ended ? 'told' : '?'} | reached ${reached} (${before.status ?? '-'}) | next message answered ${next} | grew after the stop by ${more} | ${JSON.stringify(answer)}`)
   return id
 }
 

@@ -18,4 +18,4 @@ for _ in $(seq 240); do ask router::models::list | grep -q gpt-6-luna && ask har
 ask harness::chat-settings::get >/dev/null || { echo "$label | the stack did not start"; tail -40 "$dir/compose.log"; exit 1; }
 node large.mjs ws://127.0.0.1:49300 1900 37000 110 > "$dir/large.log" 2>&1 & large=$!
 for _ in $(seq 180); do grep -q '^large' "$dir/large.log" && break; sleep 1; done; cat "$dir/large.log" | grep '^large'
-node try-stop.mjs ws://127.0.0.1:49300 http://127.0.0.1:49301/ "$label" "$here/pictures" 2>&1 | grep -v OTel
+node "${SCRIPT:-try-stop.mjs}" ws://127.0.0.1:49300 $([ "${SCRIPT:-}" = cut-turn.mjs ] || echo http://127.0.0.1:49301/) "$label" "$here/pictures" 2>&1 | grep -v OTel
