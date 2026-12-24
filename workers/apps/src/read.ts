@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { AppNotFound, get, list } from "./contracts.ts";
-import { describe, describeAll } from "./describe.ts";
+import { describe, summarise } from "./describe.ts";
 import { diagramsOf } from "./diagram.ts";
 import { readEngine, readInstructions } from "./engine.ts";
 import { indexOf } from "./lookup.ts";
@@ -30,7 +30,7 @@ export const readList = Effect.gen(function* readListNow() {
   const [snapshot, own] = yield* Effect.all([readEngine, ownAutomations], {
     concurrency: "unbounded",
   });
-  return inOrder([...own, ...describeAll(indexOf(snapshot))].map(summaryOf));
+  return inOrder([...own.map(summaryOf), ...summarise(indexOf(snapshot))]);
 });
 
 export const listLive = implement(list, () =>

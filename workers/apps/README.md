@@ -111,6 +111,12 @@ A cron or directory worker that takes longer than 600 ms, or answers something e
 
 `apps::get` answers diagrams as data, `{ nodes: [{ id, kind, title, detail?, app? }], edges: [{ from, to, label? }] }`: one per automation, and one of how the app connects to the others when anything starts it or reacts to it. More than six of one kind end in one node that says how many more there are.
 
+## Console page
+
+An **Apps** page in iii's console. The list has automations first, then apps, then **Part of iii** folded away, and a search over names and sentences. A row opens the app in the same page: its diagrams, what starts it with the next time, what it can do and what that does in the person's name, what it announces and who reacts, a way to its settings form, and its instructions for agents. A part the app has nothing of is not shown. The page follows `apps::on-changed` and asks for nothing on a timer; what it shows stays while it reads again. The open app and the search are not kept over a reload.
+
+A diagram runs left to right where it fits and top to bottom on a phone. Lines that return to an earlier step are dashed. Its boxes are a list of buttons in reading order, and each says where it leads, so it works from the keyboard and a screen reader. `ui/src/diagram` draws any `Diagram` and knows nothing of iii.
+
 ## Events
 
 | Event | Reports |

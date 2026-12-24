@@ -83,7 +83,6 @@ export const viewMetadata = (
       : { approval_describe: spec.approvalDescribe }),
     ...(spec.onBehalf === undefined ? {} : { on_behalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
-    ...(spec.flow === undefined ? {} : { flow: spec.flow }),
   };
   // A door reads it: `mcp-apps` never offers a `callers: "app"` function.
   const called =
@@ -100,7 +99,10 @@ export const viewMetadata = (
     spec.approvedBy === undefined
       ? marked
       : { ...marked, approved_by: spec.approvedBy };
-  return Object.keys(approved).length === 0 ? undefined : approved;
+  // A flow's declaration, so a listing shows which worker serves a flow, and its stages.
+  const flowing =
+    spec.flow === undefined ? approved : { ...approved, flow: spec.flow };
+  return Object.keys(flowing).length === 0 ? undefined : flowing;
 };
 
 // `pnpm pack-worker` replaces this name with the worker's views, read from `views/` at build.
