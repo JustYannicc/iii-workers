@@ -11,7 +11,7 @@ import { Effect } from "effect";
 import { Sensitive } from "./contracts/errors.ts";
 import type { Reached } from "./contracts/provider.ts";
 import type { Everyday } from "./everyday.ts";
-import { withFloor } from "./floor.ts";
+import { FLOOR_ENTITIES, withFloor } from "./floor.ts";
 import { folded, matches, matchesAny, names } from "./model.ts";
 import type { Settings } from "./settings.ts";
 
@@ -140,11 +140,16 @@ const RELAYS = new Set(["switch", "button", "select", "number", "text"]);
 const GUARDED = new Set(["lock", "valve", "alarm_control_panel", "siren"]);
 
 const HEATERS = new Set(["climate", "water_heater"]);
+// A heat pump or boiler can be the heater itself. Keep every other built-in pattern.
+const HEATER_NAMES = FLOOR_ENTITIES.filter(
+  (pattern) => pattern !== "*pump*" && pattern !== "*boiler*"
+);
 
 /** An explicit name rule applies even to a light, such as an oven's lamp. */
 const inherently = (rules: Rules, entity: Judged, configured: Rules) => {
-  // A heat pump is not a sump pump. Explicit rules still apply to its ID and both names.
-  const ids = HEATERS.has(entity.kind) ? configured.entities : rules.entities;
+  const ids = HEATERS.has(entity.kind)
+    ? [...HEATER_NAMES, ...configured.entities]
+    : rules.entities;
   const patterns = entity.kind === "light" ? configured.entities : ids;
   return (
     names(ids, entity.id) ||

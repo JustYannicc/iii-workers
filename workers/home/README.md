@@ -22,7 +22,7 @@ It needs one or more backend workers (a worker serving the provider contract bel
 
 ## Quickstart
 
-Home asks before changing anything by default. Reading states, listing devices, looking at a picture, checking a forecast or calendar and refreshing an entity need no exception. A change needs one approval for the whole action, even if the target is a scene, several devices or a room. Use the [two approval steps](#when-a-person-allows-it) when a call returns `Sensitive`. Setting the volume before playback or the fan speed before vacuuming takes two actions. Each needs its own approval unless exempt.
+Home asks before changing anything by default. Reading states, listing devices, looking at a picture, and checking a forecast or calendar need no exception. Refreshing an entity does not count as a change, but the other checks on its action and target still apply. A change needs one approval for the whole action, even if the target is a scene, several devices or a room. Use the [two approval steps](#when-a-person-allows-it) when a call returns `Sensitive`. Setting the volume before playback or the fan speed before vacuuming takes two actions. Each needs its own approval unless exempt.
 
 ```sh
 iii call home::backends::list
@@ -210,7 +210,9 @@ Switches, remotes and covers are judged by kind, never by name alone. A switch o
 
 ### When a person allows it
 
-For a temperature change, the question includes each visible device, its previous setpoint at quote time and the requested one, in its own unit. For a room with a withheld kind, Home shows only the requested target and data. For several devices, Home can show the shared ID prefix and new temperature once. If the question still exceeds 256 characters, ask for fewer targets. Heating ranges show both requested limits. Home says when a value or unit is unknown. It never substitutes the measured room temperature for a missing setpoint.
+For a temperature change, the question includes each visible device, its previous setpoint at quote time and the requested one, in its own unit. For a room with a withheld kind, Home shows only the requested target and data. For a single temperature in the same unit on several devices, Home can show the shared ID prefix and new temperature once. Ranges and requests that also change a mode use the full description. If a temperature question exceeds 256 characters, ask for fewer targets. Heating ranges show both requested limits. Home says when a value or unit is unknown. It never substitutes the measured room temperature for a missing setpoint.
+
+For other actions, questions longer than 256 characters require a gate that can confirm the person saw the whole request and a worker configured to verify its signed receipt. Otherwise ask for fewer targets.
 
 What needs a person runs in two steps:
 
