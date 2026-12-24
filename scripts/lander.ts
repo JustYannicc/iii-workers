@@ -62,6 +62,7 @@ import {
   SMALL_TRAIN,
   SPLIT_SIZE,
   SPLIT_TRAIN,
+  HALF_BATCH_TITLE,
   takeTrain,
   toProve,
   trainBranch,
@@ -1104,7 +1105,7 @@ const landingCommentExists = (
   ).length > 0;
 
 const landingComment = (landing: LandingNote): string =>
-  `Landed as ${landing.sha}: CI passed on it${(landing.together ?? []).length === 0 ? "" : ` together with ${(landing.together ?? []).map((number) => `#${number}`).join(", ")},`} rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).${landing.rehearsalSkipped === true ? " The ARM64 release rehearsal was skipped, not passed: the Node, engine or stock worker pins changed." : ""}`;
+  `Landed as ${landing.sha}: CI passed on it${(landing.together ?? []).length === 0 ? "" : ` in one run with ${(landing.together ?? []).map((number) => `#${number}`).join(", ")},`} rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).${landing.rehearsalSkipped === true ? " The ARM64 release rehearsal was skipped, not passed: the Node, engine or stock worker pins changed." : ""}`;
 
 const PullMergeState = Schema.Struct({
   mergeCommit: Schema.String,
@@ -1513,6 +1514,12 @@ const dispatchCi = (details: boolean, afterRateLimit = false): string => {
   return afterRateLimit ? apiAfterRateLimit(args) : api(args);
 };
 
+/** What landed this run: what is on their branches is given `main` once the merges are done. */
+const landedPulls: Landed[] = [];
+
+/** How many had landed when CI was last started on main; -1 when it was not. */
+let ciStartedAfter = -1;
+
 /** Whether GitHub took a dispatch of CI on main, and the run's address when it gave one. */
 interface CiStarted {
   readonly taken: boolean;
@@ -1531,6 +1538,7 @@ const startCiOnMain = (afterRateLimit = false): CiStarted => {
     try {
       const url =
         RUN_URL.exec(dispatchCi(details, afterRateLimit))?.groups?.url ?? "";
+      ciStartedAfter = landedPulls.length;
       return { taken: true, url, rateLimited: false } satisfies CiStarted;
     } catch (error) {
       if (afterRateLimit && error === currentRateLimitPause()) {
@@ -1591,8 +1599,7 @@ interface InTrain {
   readonly together: readonly number[];
 }
 
-/** A pull request of the train as GitHub has it now. */
-const finishPull = (number: number): typeof FinishPull.Type =>
+const readFinishPull = (number: number): typeof FinishPull.Type =>
   decodeFinishPull(
     api([
       `repos/${repo()}/pulls/${number}`,
@@ -1600,6 +1607,19 @@ const finishPull = (number: number): typeof FinishPull.Type =>
       '{baseRefName: .base.ref, headRefName: .head.ref, headRefOid: .head.sha, headRepository: (.head.repo.full_name // ""), stack: .stack.number, state}',
     ])
   );
+
+/** A pull request of the train as GitHub has it now; asked again when it does not answer. */
+const finishPull = (number: number, tries = 3): typeof FinishPull.Type => {
+  try {
+    return readFinishPull(number);
+  } catch (error) {
+    throwIfRateLimited();
+    if (tries <= 1) {
+      throw error;
+    }
+    return finishPull(number, tries - 1);
+  }
+};
 
 /**
  * afterProof on a pull request whose prefix passed, as it is now. `base` is the commit main must be
@@ -1668,9 +1688,6 @@ const postLandingComment = (landing: LandingNote): void => {
     throw error;
   }
 };
-
-/** What landed this run: what is on their branches is given `main` once the merges are done. */
-const landedPulls: Landed[] = [];
 
 const confirmedLanding = (
   one: InTrain,
@@ -2022,12 +2039,9 @@ const readTrain = (
 /** Merges what passed, in order, until one does not land or the time runs short; how many landed. */
 const mergeTrain = (
   train: typeof Train.Type,
-  { inTrain, verdict: { merge: merges }, whole }: TrainReading,
+  { inTrain, verdict: { merge: merges } }: TrainReading,
   deadline: number
 ): number => {
-  if (whole && merges > 0 && !allStillLand(train, inTrain)) {
-    return 0;
-  }
   let expected = train.base;
   let landed = 0;
   while (landed < merges) {
@@ -2057,14 +2071,54 @@ const mergeTrain = (
     expected = next;
     landed += 1;
   }
-  if (whole && landed > 0 && landed < merges) {
-    // CI passed on all of them together, not on main as it is now.
-    const { taken } = startCiOnMain(currentRateLimitPause() !== undefined);
-    console.log(
-      `::warning::Only ${landed} of the ${merges} proved together landed; CI on main's tip ${taken ? "is started" : "could not be started: gh workflow run ci.yml --ref main"}`
+  return landed;
+};
+
+/**
+ * A batch that stopped halfway leaves main at a state CI never ran on, and a push made with this
+ * token starts none: CI is started on it, whatever stopped the batch, a rate limit included. When
+ * GitHub does not take that either, the run fails and says so.
+ */
+const settleHalfBatch = (merges: number): void => {
+  const landed = landedPulls.length;
+  if (landed === 0 || landed >= merges) {
+    return;
+  }
+  console.log(
+    `::warning::Only ${landed} of the ${merges} proved together landed`
+  );
+  if (ciStartedAfter === landed) {
+    return;
+  }
+  let taken = false;
+  try {
+    ({ taken } = startCiOnMain(currentRateLimitPause() !== undefined));
+  } catch {
+    // The limit was reached on this very call.
+  }
+  if (!taken) {
+    unsaidNote(
+      HALF_BATCH_TITLE,
+      `Only ${landed} of the ${merges} proved together landed (${landedPulls.map((each) => `#${each.number}`).join(", ")}), and CI could not be started on main as it is now: gh workflow run ci.yml --ref main`
     );
   }
-  return landed;
+};
+
+/** Merges a batch CI passed on together: all of it, or as far as GitHub lets it. */
+const mergeBatch = (
+  train: typeof Train.Type,
+  reading: TrainReading,
+  deadline: number
+): number => {
+  const { merge: merges } = reading.verdict;
+  if (merges === 0 || !allStillLand(train, reading.inTrain)) {
+    return 0;
+  }
+  try {
+    return mergeTrain(train, reading, deadline);
+  } finally {
+    settleHalfBatch(merges);
+  }
 };
 
 /** Lands what the train proved; whether the lander should start again. */
@@ -2093,7 +2147,11 @@ const finish = (): boolean => {
   });
   const jobs = measurePhase("finish", "read-prefixes", () => runJobs(runId));
   const reading = readTrain(train, jobs, proved, runUrl);
-  const landed = mergeTrain(train, reading, deadline);
+  const landed = (reading.whole ? mergeBatch : mergeTrain)(
+    train,
+    reading,
+    deadline
+  );
   if (currentRateLimitPause() !== undefined) {
     return false;
   }

@@ -449,6 +449,9 @@ export const trainSize = (
  */
 export const SMALL_TRAIN = "Lander next train of one";
 
+/** The title of the annotation that says a batch stopped halfway and CI on main was not started. */
+export const HALF_BATCH_TITLE = "Lander batch landed in part";
+
 /** The title of the annotation a finish leaves when its batch was red: the next run splits. */
 export const SPLIT_TRAIN = "Lander next train split";
 
@@ -585,7 +588,9 @@ export const breaker = (
 //                              then is anything queued, and start the lander again (2)
 // Not counted: dissolving a GitHub stack made since the pick, after which the time left is asked
 // again before that merge; and giving `main` to what was on a landed branch (lander-stack.ts), which
-// comes last and only while the time left covers it.
+// comes last and only while the time left covers it. A batch is read whole before its first merge, up
+// to four calls each; when calls hang, the check before each merge still stops it in time, and CI is
+// started on main when that is halfway.
 // The job's timeout is 45 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
 // limit, so two merges even when every call hangs, and 1 to spare for the job's own end; when
 // calls answer as they do, in seconds, the whole train fits. The time is measured from the job's

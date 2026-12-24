@@ -12,6 +12,8 @@ import path from "node:path";
 
 import { afterAll, beforeAll, test } from "vitest";
 
+import { SPLIT_TRAIN } from "./lander-decision.ts";
+
 // Run pick against a local origin. Only GitHub's API is simulated. The second read
 // happens after Git has returned a different commit for the pull ref.
 const gh = String.raw`#!/usr/bin/env node
@@ -49,6 +51,15 @@ if (args.includes("graphql")) {
     console.error("gh: Refused (HTTP " + status + ")");
     process.exitCode = 1;
   }
+} else if (call.includes("land.yml/runs?") && process.env.PREVIOUS) {
+  send({ id: 41, conclusion: "failure", createdAt: at, event: "schedule", headBranch: "main",
+    path: ".github/workflows/land.yml", headRepository: "owner/repo", repository: "owner/repo",
+    checkSuiteId: 410, runStartedAt: at, updatedAt: at });
+} else if (call.includes("check-suites/410/")) {
+  send({ id: 411, name: "finish", status: "completed", conclusion: "failure", startedAt: at,
+    completedAt: at, annotationsCount: 1 });
+} else if (call.includes("check-runs/411/annotations")) {
+  send({ title: process.env.PREVIOUS, message: "" });
 } else if (call.includes("/permission")) {
   console.log("write");
 } else if (call.includes("/comments?")) {
@@ -147,6 +158,7 @@ const setup = () => {
     remote("update-ref", "refs/pull/10/head", stale);
     remote("update-ref", "refs/pull/11/head", head);
     remote("update-ref", "refs/pull/12/head", normal);
+    remote("update-ref", "refs/pull/19/head", head);
     for (const number of [13, 14, 15, 17, 18]) {
       remote("update-ref", `refs/pull/${number}/head`, normal);
     }
@@ -177,7 +189,8 @@ const setup = () => {
     };
     const run = (
       queued: Record<number, string>,
-      stacks: Record<number, number> = {}
+      stacks: Record<number, number> = {},
+      previous = ""
     ) => {
       for (const file of ["calls", "summary", "output"]) {
         writeFileSync(path.join(checkout, file), "");
@@ -197,6 +210,7 @@ const setup = () => {
             HEADS: JSON.stringify(queued),
             MOVED: stale,
             NOW: new Date().toISOString(),
+            PREVIOUS: previous,
             STACKS: JSON.stringify(stacks),
           },
         }
@@ -245,6 +259,8 @@ let alreadyGone: PickResult;
 let refused: PickResult;
 let leftovers: PickResult;
 let upper: string;
+let batch: PickResult;
+let split: PickResult;
 
 // Five picks together can exceed Vitest's hook timeout. Keep their order on
 // one origin: the rate-limited pick must leave the ordinary pick's tree intact.
@@ -283,6 +299,25 @@ beforeAll(() => {
 
 beforeAll(() => {
   alreadyGone = fixture.run({ 18: fixture.normal }, { 18: 55 });
+});
+
+beforeAll(() => {
+  const both = { 13: fixture.normal, 19: fixture.head };
+  batch = fixture.run(both, {}, "Anything else");
+  split = fixture.run(both, {}, SPLIT_TRAIN);
+});
+
+/** The prefixes a pick has CI run on. */
+const prefixesOf = (run: PickResult): readonly string[] =>
+  [...run.output.matchAll(/"prefix":(?<prefix>\d)/gu)].map(
+    (match) => match.groups?.prefix ?? ""
+  );
+
+test("pick has CI run once on a batch, and on each prefix after a red one", () => {
+  assert.deepEqual(prefixesOf(batch), ["2"], batch.log);
+  assert.match(batch.output, /"split":false/u);
+  assert.deepEqual(prefixesOf(split), ["1", "2"], split.log);
+  assert.match(split.output, /"split":true/u);
 });
 
 // Last: it moves main.

@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, test } from "vitest";
 
-import { SPLIT_TRAIN } from "./lander-decision.ts";
+import { HALF_BATCH_TITLE, SPLIT_TRAIN } from "./lander-decision.ts";
 
 const sha = (digit: string): string => digit.repeat(40);
 const BASE = sha("0");
@@ -29,8 +29,19 @@ const refuse = (status) => {
   console.error("gh: Refused (HTTP " + status + ")");
   process.exitCode = 1;
 };
+const limit = () => {
+  console.error("gh: API rate limit exceeded (HTTP 403)");
+  process.exitCode = 1;
+};
 const n = Number((call.match(/(?:pulls|issues)\/(\d)/) || [])[1]);
-if (call.includes("/jobs?")) {
+// The hourly budget runs out at the first call LIMITED names once something merged.
+const spent = before.includes("LIMITED");
+if (process.env.LIMITED && merged.length > 0 && !spent && call.includes(process.env.LIMITED)) {
+  fs.appendFileSync("calls", "LIMITED\n");
+  limit();
+} else if (spent && !(call.includes("ci.yml/dispatches") && process.env.DISPATCH === "taken")) {
+  limit();
+} else if (call.includes("/jobs?")) {
   for (const name of ["by-hand", "all-green"]) {
     send({ name: "prefix-3 / " + name, status: "completed",
       conclusion: name === "all-green" ? process.env.PROVED : "success" });
@@ -125,11 +136,20 @@ let green: Finished;
 let red: Finished;
 let pushed: Finished;
 let refused: Finished;
+let limited: readonly Finished[];
+let unstarted: Finished;
 beforeAll(() => {
   green = finish({});
   red = finish({ PROVED: "failure" });
   pushed = finish({ PUSHED: "3" });
   refused = finish({ REFUSED: "2" });
+});
+// The read of the next one, the tree of the first, and the first one's comment.
+beforeAll(() => {
+  limited = ["pulls/2 --jq", "git/commits/4", "issues/1/comments -f"].map(
+    (LIMITED) => finish({ DISPATCH: "taken", LIMITED })
+  );
+  unstarted = finish({ LIMITED: "git/commits/4" });
 });
 
 const verdicts = (run: Finished): readonly string[] =>
@@ -139,7 +159,7 @@ test("a green batch lands whole, in order, each saying what it was proved with",
   assert.deepEqual(green.merged, NUMBERS, green.output);
   const landed = green.calls.filter((call) => call.includes("body=Landed as"));
   assert.equal(landed.length, 3);
-  assert.match(landed[1] ?? "", /CI passed on it together with #1, #3,/u);
+  assert.match(landed[1] ?? "", /CI passed on it in one run with #1, #3,/u);
   assert.ok(!green.calls.some((call) => call.includes("ci.yml/dispatches")));
 });
 
@@ -164,4 +184,18 @@ test("a batch that stops halfway has CI run on main as it is then", () => {
   assert.equal(verdicts(refused).length, 1);
   assert.ok(refused.calls.some((call) => call.includes("ci.yml/dispatches")));
   assert.match(refused.output, /Only 1 of the 3 proved together landed/u);
+});
+
+test("a rate limit halfway through a batch still has CI run on main", () => {
+  for (const run of limited) {
+    assert.deepEqual(run.merged, [1], run.output);
+    assert.ok(run.calls.some((call) => call.includes("ci.yml/dispatches")));
+    assert.match(run.output, /Only 1 of the 3 proved together landed/u);
+  }
+});
+
+test("when GitHub does not take that either, the run says so", () => {
+  assert.deepEqual(unstarted.merged, [1], unstarted.output);
+  assert.ok(unstarted.output.includes(`::error title=${HALF_BATCH_TITLE}::`));
+  assert.match(unstarted.output, /unsaid=true/u);
 });

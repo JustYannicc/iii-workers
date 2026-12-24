@@ -82,7 +82,7 @@ jobs:
     outputs:
       # The train for finish: main's tip, and each pull request's head, prefix commit and tree.
       train: ${{ steps.pick.outputs.train }}
-      # The matrix: [{prefix, ref, onto, base}], one entry per prefix.
+      # The matrix: [{prefix, ref, onto, base}], one entry for a batch, one per prefix to split one.
       prefixes: ${{ steps.pick.outputs.prefixes }}
       # `true` when a verdict could only be left as an annotation.
       unsaid: ${{ steps.pick.outputs.unsaid }}
