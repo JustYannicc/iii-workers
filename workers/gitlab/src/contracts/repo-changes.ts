@@ -6,6 +6,7 @@ import { Schema } from "effect";
 
 import { below, groupings } from "../folders.ts";
 import type { Group } from "../folders.ts";
+import { makesDrafts } from "../follows.ts";
 import {
   closes,
   ending,
@@ -247,6 +248,7 @@ export const { contract: commitFiles, describe: describeCommitFiles } = asking({
     const follows = [
       closes("On the default branch it", message),
       tells(message),
+      start_branch === undefined && makesDrafts(message),
       start_branch === undefined ? PUSHES : PUSHES_NEW,
     ];
     return fitted(

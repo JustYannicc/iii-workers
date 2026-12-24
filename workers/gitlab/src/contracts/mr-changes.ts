@@ -3,6 +3,13 @@
 import { Schema } from "effect";
 
 import {
+  ASKS_OWNERS,
+  drafted,
+  isDraft,
+  replacesLabels,
+  who,
+} from "../follows.ts";
+import {
   after,
   CANCELS,
   closes,
@@ -193,7 +200,15 @@ export const { contract: createMr, describe: describeCreateMr } = asking({
     const follows = [
       closes("Merging", title, text),
       MAY_RUN,
-      told(WATCHERS, title, text),
+      !isDraft(title) && (reviewers ?? []).length === 0 && ASKS_OWNERS,
+      told(
+        who(WATCHERS, {
+          labels: put,
+          people: [...(reviewers ?? []), ...(whom ?? [])],
+        }),
+        title,
+        text
+      ),
     ];
     return fitted(
       (most, say) =>
@@ -231,21 +246,24 @@ const followsEdit = ({
   state,
   target_branch,
   title,
+  title_now,
 }: {
   readonly description?: string;
   readonly state?: "close" | "reopen";
   readonly target_branch?: string;
   readonly title?: string;
+  readonly title_now: string;
 }): readonly (Phrase | false)[] => {
   const closed = state === "close";
   const moved = target_branch !== undefined;
   // GitLab looks again whether a set merge may go: no longer a draft, or titled as the project asks.
   const looked = title !== undefined || text !== undefined;
-  const merges = looked && !moved && !closed;
+  const merges = looked && !moved && !closed && !isDraft(title ?? title_now);
   return [
     moved ? RETARGETS : closed && CANCELS,
     closed && STOPS,
     state === "reopen" && UNAPPROVES,
+    !closed && drafted(title_now, title),
     moved && SECRETS,
     merges && MERGES,
     (merges || moved || state !== undefined) && MAY_RUN,
@@ -291,7 +309,16 @@ export const { contract: editMr, describe: describeEditMr } = asking({
     const follows = [
       closes("Merging", title, text),
       ...followsEdit(input),
-      told(FOLLOWERS, title, text),
+      replacesLabels(add_labels),
+      told(
+        who(FOLLOWERS, {
+          changes: whom !== undefined || reviewers !== undefined,
+          labels: add_labels,
+          people: [...(whom ?? []), ...(reviewers ?? [])],
+        }),
+        title,
+        text
+      ),
     ];
     return fitted(
       (most, say) =>

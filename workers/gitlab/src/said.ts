@@ -97,12 +97,18 @@ export const tells = (...texts: Texts): Phrase | undefined => {
  * Who is told: `others`, and everyone the texts mention. A line short of room names only those: that
  * GitLab tells who follows a thing is so for every change of it.
  */
-export const told = (others: string, ...texts: Texts): Phrase => {
+export const told = (
+  others: readonly string[] | string,
+  ...texts: Texts
+): Phrase => {
   const { isMore, text } = searched(texts);
   const mentioned = tells(...texts);
   return {
     brief: mentioned?.brief ?? "",
-    full: tellsSaid([...mentionsIn(text), others], isMore).full,
+    full: tellsSaid(
+      [...new Set([...mentionsIn(text), ...[others].flat()])],
+      isMore
+    ).full,
     spare: mentioned?.full ?? "",
   };
 };
@@ -113,6 +119,16 @@ export const FOLLOWERS = "followers";
 export const MAY_RUN: Phrase = {
   brief: "MAY DEPLOY, PAID CI",
   full: "May deploy, use paid CI",
+};
+/**
+ * The same for a new pipeline of a branch, which cancels what older ones still have to do, unless the
+ * project or their jobs say otherwise.
+ * https://docs.gitlab.com/ci/pipelines/settings/#auto-cancel-redundant-pipelines
+ */
+export const MAY_START: Phrase = {
+  brief: "MAY DEPLOY, PAID CI",
+  full: "May deploy, use paid CI, stop older pipelines",
+  spare: "May deploy, use paid CI",
 };
 /** What finishing a pipeline can bring: GitLab then looks at the merges set to wait for it. */
 export const FOLLOWS: Phrase = {
@@ -142,12 +158,13 @@ export const HALFWAY: Phrase = {
 };
 /**
  * What a push does beside starting a pipeline: GitLab looks again at every merge request from that
- * branch and into it, and merges one that was set to wait and now can be. Whoever takes part in one
- * from it is told.
+ * branch and into it, and merges one that was set to wait and now can be, or no longer lets it wait
+ * where the project only fast-forwards. Whoever takes part in one from it is told.
+ * https://docs.gitlab.com/user/project/merge_requests/auto_merge/#pipeline-success-for-auto-merge
  */
 export const PUSHES: Phrase = {
   brief: "MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI",
-  full: "A set merge into it may go, one from it is cancelled, approvals may go. May deploy, use paid CI. Tells who is in its MRs",
+  full: "A set merge into it may go or stop, one from it stops, approvals may go. May deploy, use paid CI, stop older pipelines. Tells who is in its MRs",
   spare: "May merge, cancel a set merge, undo approvals, deploy, use paid CI",
 };
 /** The same for a branch that is new: nothing was agreed about it, and nobody is told. */
@@ -159,7 +176,7 @@ export const PUSHES_NEW: Phrase = {
 /** The same for a merge, which pushes to its target. */
 export const PUSHES_ON: Phrase = {
   brief: "MAY MERGE OTHERS, DEPLOY, PAID CI",
-  full: "Other set merges into it may go. May deploy, use paid CI",
+  full: "Other set merges into it may go or stop. May deploy, use paid CI, stop older pipelines",
   spare: "May merge others, deploy, use paid CI",
 };
 export const CANCELS: Phrase = {

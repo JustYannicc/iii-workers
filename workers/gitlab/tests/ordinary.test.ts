@@ -123,6 +123,22 @@ const LINES = {
       source_branch: branch,
       title,
     }),
+  "open an assigned issue": async (as: As) =>
+    await lineOf(contracts.describeCreateIssue, {
+      ...as,
+      assignees: ["ada"],
+      due_date: "2027-01-31",
+      labels: ["bug"],
+      project,
+      title,
+    }),
+  "mark a draft ready": async (as: As) =>
+    await lineOf(contracts.describeEditMr, {
+      ...as,
+      ...onMr,
+      title,
+      title_now: `Draft: ${title}`,
+    }),
   "open an issue": async (as: As) =>
     await lineOf(contracts.describeCreateIssue, { ...as, project, title }),
   "play a job": async (as: As) =>

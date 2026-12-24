@@ -40,6 +40,15 @@ const USED: Phrase = {
 };
 
 /**
+ * One of the same name for all environments, or a group's or the instance's, is used once this is gone.
+ * https://docs.gitlab.com/ci/variables/#cicd-variable-precedence
+ */
+const UNUSED: Phrase = {
+  brief: "NEXT PIPELINES TAKE ANOTHER OF THAT NAME, OR NONE",
+  full: "Everyone's next pipelines do without it, or take another of that name",
+};
+
+/**
  * How a variable reaches a job, said both ways. GitLab takes false for what a call does not say of a
  * new one; one that is there stays as it is.
  */
@@ -151,8 +160,8 @@ export const { contract: deleteVariable, describe: describeDeleteVariable } =
     }),
     line: ({ account: as, environment_scope = "*", key, project }) =>
       fitted(
-        () =>
-          `Delete the CI/CD variable ${key} of GitLab ${project}, for ${scopeOf(environment_scope)}, for good, its value with it. Everyone's next pipelines do without it`,
+        (_, say) =>
+          `Delete the CI/CD variable ${key} of ${say(GITLAB)}${project}, for ${scopeOf(environment_scope)}, for good, its value with it${ending(say, UNUSED)}`,
         as
       ),
     output: Schema.Struct({

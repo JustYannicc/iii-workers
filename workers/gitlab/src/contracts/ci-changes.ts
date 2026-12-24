@@ -9,6 +9,7 @@ import {
   GITLAB,
   HALFWAY,
   MAY_RUN,
+  MAY_START,
   secretsOn,
   withVariables,
 } from "../said.ts";
@@ -79,7 +80,7 @@ export const { contract: runPipeline, describe: describeRunPipeline } = asking({
   line: ({ account: as, project, ref, variables: given }) =>
     fitted(
       (most, say) =>
-        `Start a ${say(GITLAB)}pipeline of ${project} on ${refSaid(say, ref)}${withVariables(given, most)}${ending(say, FOLLOWS, MAY_RUN)}`,
+        `Start a ${say(GITLAB)}pipeline of ${project} on ${refSaid(say, ref)}${withVariables(given, most)}${ending(say, FOLLOWS, MAY_START)}`,
       as
     ),
   output: Pipeline,
