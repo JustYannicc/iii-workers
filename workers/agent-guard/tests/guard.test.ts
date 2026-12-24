@@ -374,6 +374,7 @@ test("the default list covers every known way around step A", () => {
     "gateway::usage::forecast",
     "gateway::usage::accounts",
     "gateway::history::status",
+    "zoho-people::admin-settings::update",
     "home-assistant::on-config-change",
     "router::abort",
     "router::chat",

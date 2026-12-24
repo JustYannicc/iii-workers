@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Requests a person raises for their approver beside leave: working from home, on duty away from
 // the office, an hourly permission, compensatory off for a day worked, and a leave grant. Each is
-// listed, raised and cancelled; deciding them is approvals::decide.
+// listed here; raising and cancelling them is in request-changes.ts, deciding them approvals::decide.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -18,7 +18,6 @@ import {
   optional,
   reads,
   text,
-  writes,
 } from "../shapes.ts";
 
 const range = {
@@ -32,20 +31,6 @@ const inOrder = Schema.makeFilter(
 const approval = text(
   "Zoho's word for where the request stands, such as Approved or Waiting for approval."
 );
-const Ok = Schema.Struct({ ok: Schema.Literal(true) });
-const ById = Schema.Struct({
-  account,
-  id: Id.annotate({ description: "The request's id, from its list." }),
-});
-/** Requests whose cancelling Zoho wants the form they were raised on named too. */
-const ByForm = Schema.Struct({
-  account,
-  form_id: Id.annotate({
-    description: "The request's form_id, from its list.",
-  }),
-  id: Id.annotate({ description: "The request's id, from its list." }),
-});
-
 // Working from home ---------------------------------------------------------------------------
 
 export const RemoteWork = Schema.Struct({
@@ -77,42 +62,6 @@ export const listRemoteWork = defineFunction({
     ),
   }).check(inOrder),
   output: Schema.Struct({ requests: Schema.Array(RemoteWork) }),
-});
-
-export const createRemoteWork = defineFunction({
-  ...writes,
-  description:
-    "Asks to work from home over a range of at most 31 days, as Remote Work Requests in Zoho People does; it goes to the person's approver.",
-  error: Failure,
-  id: "zoho-people::remote-work::create",
-  input: Schema.Struct({
-    account,
-    ...range,
-    description: optional(
-      Schema.String.check(Schema.isMaxLength(1000)),
-      "Why, for the approver; some organisations require it."
-    ),
-    reason: optional(
-      Schema.String.check(Schema.isMaxLength(200)),
-      "One of the organisation's own work-from-home reasons; some require it."
-    ),
-  }).check(inOrder),
-  output: Ok,
-});
-
-export const cancelRemoteWork = defineFunction({
-  ...writes,
-  description: "Cancels a work-from-home request.",
-  error: Failure,
-  id: "zoho-people::remote-work::cancel",
-  input: Schema.Struct({
-    ...ById.fields,
-    reason: optional(
-      Schema.String.check(Schema.isMaxLength(500)),
-      "Why; some organisations require it."
-    ),
-  }),
-  output: Ok,
 });
 
 // On duty ---------------------------------------------------------------------------------------
@@ -153,62 +102,6 @@ export const listOnDuty = defineFunction({
   id: "zoho-people::on-duty::list",
   input: Schema.Struct({ account, ...range, offset }).check(inOrder),
   output: Schema.Struct({ requests: Schema.Array(OnDuty) }),
-});
-
-export const createOnDuty = defineFunction({
-  ...writes,
-  description:
-    "Asks to be on duty away from the office over a range, as whole, half or quarter days, or between two times each day; it goes to the person's approver.",
-  error: Failure,
-  id: "zoho-people::on-duty::create",
-  input: Schema.Struct({
-    account,
-    ...range,
-    end: optional(
-      Clock,
-      "When it ends each day, with start, for on duty by the hour."
-    ),
-    half: optional(
-      Schema.Literals(["first", "second"]),
-      "Which half, for half days."
-    ),
-    part: optional(
-      Schema.Literals(["whole", "half", "quarter"]),
-      "How much of each day; whole unless given. Not with start and end."
-    ),
-    start: optional(
-      Clock,
-      "When it starts each day, with end, for on duty by the hour."
-    ),
-    type_id: Id.annotate({
-      description: "The on-duty type, from zoho-people::on-duty::types.",
-    }),
-  })
-    .check(inOrder)
-    .check(
-      Schema.makeFilter((input) => {
-        const byHour = input.start !== undefined || input.end !== undefined;
-        if (byHour && (input.start === undefined || input.end === undefined)) {
-          return "start and end go together";
-        }
-        if (byHour && input.part !== undefined) {
-          return "give part, or start and end, not both";
-        }
-        return !byHour || (input.end ?? "") > (input.start ?? "")
-          ? true
-          : "end must come after start";
-      })
-    ),
-  output: Ok,
-});
-
-export const cancelOnDuty = defineFunction({
-  ...writes,
-  description: "Cancels an on-duty request.",
-  error: Failure,
-  id: "zoho-people::on-duty::cancel",
-  input: ByForm,
-  output: Ok,
 });
 
 // Hourly permission -----------------------------------------------------------------------------
@@ -253,38 +146,6 @@ export const listPermissions = defineFunction({
   output: Schema.Struct({ requests: Schema.Array(Permission) }),
 });
 
-export const createPermission = defineFunction({
-  ...writes,
-  description:
-    "Applies for an hourly permission, a short absence within a day; it goes to the person's approver.",
-  error: Failure,
-  id: "zoho-people::permissions::create",
-  input: Schema.Struct({
-    account,
-    date: Day,
-    from: Clock,
-    reason: text("Why, for the approver."),
-    to: Clock,
-    type_id: Id.annotate({
-      description: "The permission type, from zoho-people::permissions::types.",
-    }),
-  }).check(
-    Schema.makeFilter(({ from, to }) =>
-      to > from ? true : "to must come after from"
-    )
-  ),
-  output: Ok,
-});
-
-export const cancelPermission = defineFunction({
-  ...writes,
-  description: "Cancels an hourly-permission request.",
-  error: Failure,
-  id: "zoho-people::permissions::cancel",
-  input: ByForm,
-  output: Ok,
-});
-
 // Compensatory off ------------------------------------------------------------------------------
 
 export const CompOff = Schema.Struct({
@@ -327,49 +188,6 @@ export const listCompOff = defineFunction({
   }),
 });
 
-export const createCompOff = defineFunction({
-  ...writes,
-  description:
-    "Asks for compensatory off for a day worked that was not a working day; it goes to the person's approver.",
-  error: Failure,
-  id: "zoho-people::comp-off::create",
-  input: Schema.Struct({
-    account,
-    expires: optional(
-      Day,
-      "When the time off should run out, where the organisation lets the person say."
-    ),
-    hours: optional(
-      Hours,
-      "How long was worked, for compensatory off in hours. Not with part."
-    ),
-    part: optional(
-      Schema.Literals(["whole", "half", "quarter"]),
-      "How much of a day was worked, for compensatory off in days; whole unless hours is given."
-    ),
-    reason: text("Why, for the approver."),
-    worked: Day.annotate({ description: "The day worked, as YYYY-MM-DD." }),
-    worked_from: optional(Clock, "When work started that day."),
-    worked_to: optional(Clock, "When work ended that day."),
-  }).check(
-    Schema.makeFilter((input) =>
-      input.hours !== undefined && input.part !== undefined
-        ? "give part or hours, not both"
-        : true
-    )
-  ),
-  output: Schema.Struct({ id: Id }),
-});
-
-export const cancelCompOff = defineFunction({
-  ...writes,
-  description: "Cancels a compensatory-off request.",
-  error: Failure,
-  id: "zoho-people::comp-off::cancel",
-  input: ById,
-  output: Ok,
-});
-
 // Leave grants ----------------------------------------------------------------------------------
 
 export const Grant = Schema.Struct({
@@ -397,33 +215,4 @@ export const listGrants = defineFunction({
     to: optional(Day, "Only grants effective up to this day."),
   }),
   output: Schema.Struct({ grants: Schema.Array(Grant), more: Schema.Boolean }),
-});
-
-export const createGrant = defineFunction({
-  ...writes,
-  description:
-    "Asks for a leave grant: extra days or hours of a grant leave type.",
-  error: Failure,
-  id: "zoho-people::leave-grants::create",
-  input: Schema.Struct({
-    account,
-    count: Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
-      description: "Days or hours asked for.",
-    }),
-    effective: Day.annotate({
-      description: "From when it should count, as YYYY-MM-DD.",
-    }),
-    reason: text("Why, for the approver."),
-    type_id: Id.annotate({ description: "The grant leave type." }),
-  }),
-  output: Schema.Struct({ id: Id }),
-});
-
-export const cancelGrant = defineFunction({
-  ...writes,
-  description: "Cancels a leave-grant request.",
-  error: Failure,
-  id: "zoho-people::leave-grants::cancel",
-  input: ById,
-  output: Ok,
 });

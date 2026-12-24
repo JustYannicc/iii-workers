@@ -1,0 +1,362 @@
+// Raising and cancelling the requests beside leave: each goes to the person's approver, so it runs
+// only on the person's approval of exactly that call.
+import { Schema } from "effect";
+
+import {
+  Clock,
+  Day,
+  Hours,
+  Id,
+  account,
+  employee_name,
+  nameNow,
+  optional,
+  text,
+} from "../shapes.ts";
+import { fitted, whole } from "../words.ts";
+import { AskFailure, asking } from "./asking.ts";
+import { called, days, saying, whose } from "./said.ts";
+
+const GETS = "Your approver gets it";
+const SEES = "The approver can see it";
+const HELD =
+  "Nothing is cancelled when the request reads otherwise or is somebody else's than the call says.";
+
+const range = {
+  from: Day.annotate({ description: "The first day, as YYYY-MM-DD." }),
+  to: Day.annotate({ description: "The last day, included, as YYYY-MM-DD." }),
+};
+const inOrder = ({ from, to }: { from: string; to: string }) =>
+  to >= from ? undefined : "to must not come before from";
+
+const Ok = Schema.Struct({ ok: Schema.Literal(true) });
+const byId = {
+  account,
+  employee_name,
+  id: Id.annotate({ description: "The request's id, from its list." }),
+};
+/** Requests whose cancelling Zoho wants the form they were raised on named too. */
+const byForm = {
+  ...byId,
+  form_id: Id.annotate({
+    description: "The request's form_id, from its list.",
+  }),
+};
+const onRecord = (input: { readonly form_id: string; readonly id: string }) =>
+  `(${input.id}, form ${input.form_id})`;
+
+// Working from home ---------------------------------------------------------------------------
+
+export const {
+  contract: createRemoteWork,
+  describe: describeCreateRemoteWork,
+} = asking({
+  description:
+    "Asks to work from home over a range of at most 31 days, as Remote Work Requests in Zoho People does; it goes to the person's approver.",
+  error: AskFailure,
+  id: "zoho-people::remote-work::create",
+  input: Schema.Struct({
+    account,
+    ...range,
+    description: optional(
+      Schema.String.check(Schema.isMaxLength(1000)),
+      "Why, for the approver; some organisations require it."
+    ),
+    reason: optional(
+      Schema.String.check(Schema.isMaxLength(200)),
+      "One of the organisation's own work-from-home reasons; some require it."
+    ),
+  }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Ask in Zoho People to work from home, ${days(input)}${saying("reason", input.reason, most)}${saying("saying", input.description, most)}. ${GETS}`,
+      input.account
+    ),
+  output: Ok,
+  wrong: inOrder,
+});
+
+export const {
+  contract: cancelRemoteWork,
+  describe: describeCancelRemoteWork,
+} = asking({
+  description: `Cancels a work-from-home request. ${HELD}`,
+  error: AskFailure,
+  id: "zoho-people::remote-work::cancel",
+  input: Schema.Struct({
+    ...byId,
+    ...range,
+    reason: optional(
+      Schema.String.check(Schema.isMaxLength(500)),
+      "Why; some organisations require it."
+    ),
+  }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Cancel ${whose(input.employee_name)} work-from-home request in Zoho People, ${days(input)} (${input.id})${saying("reason", input.reason, most)}. ${SEES}`,
+      input.account
+    ),
+  output: Ok,
+});
+
+// On duty ---------------------------------------------------------------------------------------
+
+export const { contract: createOnDuty, describe: describeCreateOnDuty } =
+  asking({
+    description:
+      "Asks to be on duty away from the office over a range, as whole, half or quarter days, or between two times each day; it goes to the person's approver.",
+    error: AskFailure,
+    id: "zoho-people::on-duty::create",
+    input: Schema.Struct({
+      account,
+      ...range,
+      end: optional(
+        Clock,
+        "When it ends each day, with start, for on duty by the hour."
+      ),
+      half: optional(
+        Schema.Literals(["first", "second"]),
+        "Which half, for half days."
+      ),
+      part: optional(
+        Schema.Literals(["whole", "half", "quarter"]),
+        "How much of each day; whole unless given. Not with start and end."
+      ),
+      start: optional(
+        Clock,
+        "When it starts each day, with end, for on duty by the hour."
+      ),
+      type_id: Id.annotate({
+        description: "The on-duty type, from zoho-people::on-duty::types.",
+      }),
+      type_name: nameNow("on-duty type"),
+    }),
+    line: (input) => {
+      const share =
+        input.start === undefined
+          ? `${input.half === undefined ? "" : `${input.half} `}${input.part ?? "whole"} days`
+          : `${input.start}-${input.end} each day`;
+      return fitted(
+        () =>
+          `Ask in Zoho People to be on duty away from the office: ${called(input.type_name, input.type_id)}, ${days(input)}, ${share}. ${GETS}`,
+        input.account
+      );
+    },
+    output: Ok,
+    wrong: (input) => {
+      const byHour = input.start !== undefined || input.end !== undefined;
+      if (byHour && (input.start === undefined || input.end === undefined)) {
+        return "start and end go together";
+      }
+      if (byHour && (input.part !== undefined || input.half !== undefined)) {
+        return "give part and half, or start and end, not both";
+      }
+      if (input.half !== undefined && input.part !== "half") {
+        return "half says which half of half days: give part half with it";
+      }
+      if (byHour && (input.end ?? "") <= (input.start ?? "")) {
+        return "end must come after start";
+      }
+      return inOrder(input);
+    },
+  });
+
+export const { contract: cancelOnDuty, describe: describeCancelOnDuty } =
+  asking({
+    description: `Cancels an on-duty request. ${HELD}`,
+    error: AskFailure,
+    id: "zoho-people::on-duty::cancel",
+    input: Schema.Struct({
+      ...byForm,
+      ...range,
+      type_name: nameNow("on-duty type"),
+    }),
+    line: (input) =>
+      fitted(
+        () =>
+          `Cancel ${whose(input.employee_name)} on-duty request in Zoho People: ${whole(input.type_name)}, ${days(input)} ${onRecord(input)}. ${SEES}`,
+        input.account
+      ),
+    output: Ok,
+  });
+
+// Hourly permission -----------------------------------------------------------------------------
+
+export const {
+  contract: createPermission,
+  describe: describeCreatePermission,
+} = asking({
+  description:
+    "Applies for an hourly permission, a short absence within a day; it goes to the person's approver.",
+  error: AskFailure,
+  id: "zoho-people::permissions::create",
+  input: Schema.Struct({
+    account,
+    date: Day,
+    from: Clock,
+    reason: text("Why, for the approver."),
+    to: Clock,
+    type_id: Id.annotate({
+      description: "The permission type, from zoho-people::permissions::types.",
+    }),
+    type_name: nameNow("permission type"),
+  }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Ask in Zoho People for an hourly permission: ${called(input.type_name, input.type_id)}, ${input.date} ${input.from}-${input.to}${saying("reason", input.reason, most)}. ${GETS}`,
+      input.account
+    ),
+  output: Ok,
+  wrong: ({ from, to }) => (to > from ? undefined : "to must come after from"),
+});
+
+export const {
+  contract: cancelPermission,
+  describe: describeCancelPermission,
+} = asking({
+  description: `Cancels an hourly-permission request. ${HELD}`,
+  error: AskFailure,
+  id: "zoho-people::permissions::cancel",
+  input: Schema.Struct({
+    ...byForm,
+    date: Day.annotate({
+      description: "Its day, as zoho-people::permissions::list gives it.",
+    }),
+    type_name: nameNow("permission type"),
+  }),
+  line: (input) =>
+    fitted(
+      () =>
+        `Cancel ${whose(input.employee_name)} hourly permission in Zoho People: ${whole(input.type_name)}, ${input.date} ${onRecord(input)}. ${SEES}`,
+      input.account
+    ),
+  output: Ok,
+});
+
+// Compensatory off ------------------------------------------------------------------------------
+
+export const { contract: createCompOff, describe: describeCreateCompOff } =
+  asking({
+    description:
+      "Asks for compensatory off for a day worked that was not a working day; it goes to the person's approver.",
+    error: AskFailure,
+    id: "zoho-people::comp-off::create",
+    input: Schema.Struct({
+      account,
+      expires: optional(
+        Day,
+        "When the time off should run out, where the organisation lets the person say."
+      ),
+      hours: optional(
+        Hours,
+        "How long was worked, for compensatory off in hours. Not with part."
+      ),
+      part: optional(
+        Schema.Literals(["whole", "half", "quarter"]),
+        "How much of a day was worked, for compensatory off in days; whole unless hours is given."
+      ),
+      reason: text("Why, for the approver."),
+      worked: Day.annotate({ description: "The day worked, as YYYY-MM-DD." }),
+      worked_from: optional(Clock, "When work started that day."),
+      worked_to: optional(Clock, "When work ended that day."),
+    }),
+    line: (input) => {
+      const long =
+        input.hours === undefined
+          ? `a ${input.part ?? "whole"} day`
+          : `${input.hours} hours`;
+      const parts = [
+        input.worked_from === undefined ? "" : ` from ${input.worked_from}`,
+        input.worked_to === undefined ? "" : ` until ${input.worked_to}`,
+        input.expires === undefined ? "" : `, to expire ${input.expires}`,
+      ].join("");
+      return fitted(
+        (most) =>
+          `Ask in Zoho People for compensatory off: ${long} worked on ${input.worked}${parts}${saying("reason", input.reason, most)}. ${GETS}`,
+        input.account
+      );
+    },
+    output: Schema.Struct({ id: Id }),
+    wrong: (input) =>
+      input.hours !== undefined && input.part !== undefined
+        ? "give part or hours, not both"
+        : undefined,
+  });
+
+export const { contract: cancelCompOff, describe: describeCancelCompOff } =
+  asking({
+    description: `Cancels a compensatory-off request. ${HELD}`,
+    error: AskFailure,
+    id: "zoho-people::comp-off::cancel",
+    input: Schema.Struct({
+      ...byId,
+      worked: Day.annotate({
+        description: "The day worked, as zoho-people::comp-off::list gives it.",
+      }),
+    }),
+    line: (input) =>
+      fitted(
+        () =>
+          `Cancel ${whose(input.employee_name)} compensatory-off request in Zoho People for ${input.worked} worked (${input.id}). ${SEES}`,
+        input.account
+      ),
+    output: Ok,
+  });
+
+// Leave grants ----------------------------------------------------------------------------------
+
+export const { contract: createGrant, describe: describeCreateGrant } = asking({
+  description:
+    "Asks for a leave grant: extra days or hours of a grant leave type.",
+  error: AskFailure,
+  id: "zoho-people::leave-grants::create",
+  input: Schema.Struct({
+    account,
+    count: Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
+      description: "Days or hours asked for.",
+    }),
+    effective: Day.annotate({
+      description: "From when it should count, as YYYY-MM-DD.",
+    }),
+    reason: text("Why, for the approver."),
+    type_id: Id.annotate({
+      description: "The grant leave type, from zoho-people::leave::balance.",
+    }),
+    type_name: nameNow("leave type"),
+  }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Ask in Zoho People for extra leave: ${input.count} (days or hours, as its type counts) of ${called(input.type_name, input.type_id)} from ${input.effective}${saying("reason", input.reason, most)}. ${GETS}`,
+      input.account
+    ),
+  output: Schema.Struct({ id: Id }),
+});
+
+export const { contract: cancelGrant, describe: describeCancelGrant } = asking({
+  description: `Cancels a leave-grant request. ${HELD}`,
+  error: AskFailure,
+  id: "zoho-people::leave-grants::cancel",
+  input: Schema.Struct({
+    ...byId,
+    count: Schema.Finite.annotate({
+      description:
+        "Its days or hours, as zoho-people::leave-grants::list gives them.",
+    }),
+    effective: Day.annotate({
+      description:
+        "From when it counts, as zoho-people::leave-grants::list gives it.",
+    }),
+    type_name: nameNow("leave type"),
+  }),
+  line: (input) =>
+    fitted(
+      () =>
+        `Cancel ${whose(input.employee_name)} request for extra leave in Zoho People: ${input.count} of ${called(input.type_name, input.id)} from ${input.effective}. ${SEES}`,
+      input.account
+    ),
+  output: Ok,
+});

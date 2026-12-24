@@ -12,9 +12,9 @@ import {
   listEntries,
   regularize,
   ServiceRefused,
-  updateAttendance,
 } from "../src/contracts.ts";
-import { formOf, standIn, zoho } from "./stand-in.ts";
+import { gated, once } from "./gate.ts";
+import { standIn, zoho } from "./stand-in.ts";
 
 test("a day's attendance asks for the day in the organisation's format, and reads every punch", async () => {
   const { run, sent } = standIn(
@@ -160,33 +160,6 @@ test("entries keep their 18-digit ids exactly, and read the organisation's dates
   ]);
 });
 
-test("adding a past day sends one punch pair as a form with its own date format", async () => {
-  const { run, sent } = standIn(
-    zoho({
-      data: { skipped_empolyee_info: [], success_count: 1 },
-      status: "success",
-    })
-  );
-  const result = await run(
-    call(addAttendance, {
-      check_in: "2026-03-04T08:15",
-      check_out: "2026-03-04T12:00",
-      time_zone: "Europe/Paris",
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { added: 1, skipped: [] });
-  assert.equal(sent[0]?.method, "POST");
-  assert.equal(sent[0]?.path, "/api/v3/attendance/entries");
-  assert.equal(sent[0]?.content_type, "application/x-www-form-urlencoded");
-  assert.deepEqual(formOf(sent[0]), {
-    datetime_format: "yyyy-MM-dd HH:mm:ss",
-    entries_timezone: "Europe/Paris",
-    punch_details:
-      '[{"employee_mail_id":"ada@example.com","punch_in":"2026-03-04 08:15:00","punch_out":"2026-03-04 12:00:00"}]',
-  });
-});
-
 test("a check-out before its check-in is refused before anything is sent", async () => {
   const { run, sent } = standIn(zoho({}));
   const result = await run(
@@ -199,32 +172,6 @@ test("a check-out before its check-in is refused before anything is sent", async
   assert.deepEqual(sent, []);
 });
 
-test("a regularization sends the day's times as minutes, keyed by the organisation's date", async () => {
-  const { run, sent } = standIn(
-    zoho({
-      message: "Success",
-      result: {},
-      status: 0,
-      uri: "/api/attendance/addRegularization",
-    })
-  );
-  const result = await run(
-    call(regularize, {
-      check_in: "08:15",
-      check_out: "17:30",
-      date: "2026-03-04",
-      reason: "Forgot to Check-Out",
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(sent[0]?.query, {
-    data: '{"04-Mar-2026":{"ftime":495,"ttime":1050,"reasonanddesc":{"reason":"Forgot to Check-Out"}}}',
-    endDate: "04-Mar-2026",
-    startDate: "04-Mar-2026",
-    type: "addData",
-  });
-});
-
 test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefused with its code, never its words", async () => {
   const { run } = standIn(
     zoho({
@@ -234,13 +181,14 @@ test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefused wi
         status: 1,
         uri: "/api/attendance",
       },
-    })
+    }),
+    gated
   );
   const result = await run(
-    call(updateAttendance, {
-      check_in: "2026-03-04T08:00",
+    once(regularize, {
+      check_in: "08:00",
+      check_out: "17:00",
       date: "2026-03-04",
-      id: "1",
     })
   );
   assert.ok(

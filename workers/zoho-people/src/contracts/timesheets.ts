@@ -1,0 +1,240 @@
+// Timesheets and another employee's time: what goes to an approver, answers someone, or changes a
+// colleague's record runs only on the person's approval of exactly that call.
+import { Schema } from "effect";
+
+import {
+  Day,
+  Email,
+  Id,
+  account,
+  employee,
+  nameNow,
+  optional,
+  text,
+  NotTheirTime,
+} from "../shapes.ts";
+import { fitted, listing, whole } from "../words.ts";
+import { AskFailure, asking, changesNothing } from "./asking.ts";
+import {
+  called,
+  days,
+  forWhom,
+  howLongIs,
+  said,
+  saying,
+  whose,
+} from "./said.ts";
+import {
+  CREATE_FOR,
+  TimeLog,
+  UPDATE_FOR,
+  logged,
+  oneWay,
+  relogged,
+} from "./time.ts";
+
+const theirs = Email.annotate({
+  description:
+    "The other employee's work email. Changing their records needs the rights to in Zoho People.",
+});
+const jobName = Schema.NonEmptyString.annotate({
+  description:
+    "What the job is called, from zoho-people::jobs::list. The person reads it when approving, and nothing is sent when Zoho calls it otherwise.",
+});
+
+const billed = (billable: boolean | undefined) =>
+  billable === undefined ? undefined : `${billable ? "" : "not "}billable`;
+
+export const { contract: createTimeLogFor, describe: describeCreateFor } =
+  asking({
+    description:
+      "Logs another employee's time against a job in Zoho People, where the account may.",
+    error: AskFailure,
+    id: CREATE_FOR,
+    input: Schema.Struct({ ...logged, employee: theirs, job_name: jobName }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Log ${howLongIs(input)} on ${input.date} for ${whole(input.employee)} in Zoho People, job ${called(input.job_name, input.job_id)}${[
+            input.billable === undefined ? "" : `, ${billed(input.billable)}`,
+            saying("item", input.work_item, most),
+            saying("described", input.description, most),
+          ].join("")}`,
+        input.account
+      ),
+    output: Schema.Struct({ id: Id }),
+    wrong: (input) =>
+      oneWay(input) ??
+      (input.hours === undefined && input.from === undefined
+        ? "give hours, or from and to"
+        : undefined),
+  });
+
+export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
+  asking({
+    description:
+      "Changes another employee's time log in Zoho People, where the account may. Nothing changes when the log is of another day or job, or somebody else's, than the call says.",
+    error: Schema.Union([AskFailure, NotTheirTime]),
+    id: UPDATE_FOR,
+    input: Schema.Struct({
+      ...relogged,
+      date_now: Day.annotate({
+        description:
+          "The day it is on now, as zoho-people::time-logs::list gives it. The person reads it when approving.",
+      }),
+      employee: theirs,
+      job_name: optional(
+        Schema.NonEmptyString,
+        "What the new job is called; needed with job_id."
+      ),
+      job_name_now: jobName,
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Change ${whose(input.employee)} time log of ${input.date_now} on ${whole(input.job_name_now)} in Zoho People (${input.id}): ${listing(
+            input.date !== undefined && `day ${input.date}`,
+            (input.hours !== undefined || input.from !== undefined) &&
+              howLongIs(input),
+            input.job_id !== undefined &&
+              `job ${called(input.job_name ?? "", input.job_id)}`,
+            billed(input.billable),
+            said("item", input.work_item, most),
+            said("described", input.description, most)
+          )}`,
+        input.account
+      ),
+    output: Schema.Struct({
+      before: TimeLog.annotate({
+        description: "The time log as it was before the change.",
+      }),
+      id: Id,
+    }),
+    wrong: (input) =>
+      changesNothing(Object.keys(input), [
+        "account",
+        "date_now",
+        "employee",
+        "id",
+        "job_name_now",
+      ]) ??
+      ((input.job_id === undefined) === (input.job_name === undefined)
+        ? oneWay(input)
+        : "job_id and job_name go together"),
+  });
+
+export const { contract: createTimesheet, describe: describeCreateTimesheet } =
+  asking({
+    description:
+      "Puts the time logged over a range into a timesheet, for the person or, where the account may, another employee, and sends it for approval when submit is true.",
+    error: AskFailure,
+    id: "zoho-people::timesheets::create",
+    input: Schema.Struct({
+      account,
+      description: text("A description."),
+      employee,
+      from: Day,
+      job_id: optional(Id, "Only this job's time."),
+      job_name: optional(
+        Schema.NonEmptyString,
+        "What that job is called; needed with job_id."
+      ),
+      name: Schema.NonEmptyString.annotate({
+        description: "The timesheet's name.",
+      }),
+      project_id: optional(Id, "Only this project's time."),
+      project_name: optional(
+        Schema.NonEmptyString,
+        "What that project is called; needed with project_id."
+      ),
+      submit: optional(
+        Schema.Boolean,
+        "Send it for approval at once; a draft unless true."
+      ),
+      to: Day,
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Make ${whose(input.employee)} timesheet ${whole(input.name)} in Zoho People, ${days(input)}${[
+            input.job_id === undefined
+              ? ""
+              : `, only job ${called(input.job_name ?? "", input.job_id)}`,
+            input.project_id === undefined
+              ? ""
+              : `, only project ${called(input.project_name ?? "", input.project_id)}`,
+            saying("described", input.description, most),
+          ].join(
+            ""
+          )}, ${input.submit === true ? "and SEND it to the approver" : "as a draft"}`,
+        input.account
+      ),
+    output: Schema.Struct({ ids: Schema.Array(Id) }),
+    wrong: (input) => {
+      if ((input.job_id === undefined) !== (input.job_name === undefined)) {
+        return "job_id and job_name go together";
+      }
+      if (
+        (input.project_id === undefined) !==
+        (input.project_name === undefined)
+      ) {
+        return "project_id and project_name go together";
+      }
+      return input.to >= input.from
+        ? undefined
+        : "to must not come before from";
+    },
+  });
+
+const Decision = Schema.Literals(["approved", "rejected"]);
+
+export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
+  asking({
+    description:
+      "Approves or rejects a timesheet submitted to the person the account signed in as, whole or time log by time log. Nothing is decided when the timesheet reads otherwise than the call says.",
+    error: AskFailure,
+    id: "zoho-people::timesheets::decide",
+    input: Schema.Struct({
+      account,
+      comment: text("A comment for the person whose timesheet it is."),
+      decision: Decision,
+      employee: Email.annotate({
+        description: "Whose timesheet it is, by work email.",
+      }),
+      from: Day.annotate({ description: "The timesheet's first day." }),
+      id: Id.annotate({
+        description: "The timesheet, from zoho-people::timesheets::list.",
+      }),
+      name: nameNow("timesheet"),
+      time_logs: optional(
+        Schema.Array(
+          Schema.Struct({
+            date: Day,
+            decision: Decision,
+            id: Id.annotate({ description: "The time log." }),
+            job_name: jobName,
+          }).annotate({ parseOptions: { onExcessProperty: "error" } })
+        ),
+        "A decision per time log where they differ, each from zoho-people::time-logs::list; every other one follows decision."
+      ),
+      to: Day.annotate({ description: "The timesheet's last day." }),
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `${input.decision === "approved" ? "APPROVE" : "REJECT"} the timesheet ${called(input.name, input.id)} of ${forWhom(input.employee)}, ${days(input)}${(
+            input.time_logs ?? []
+          )
+            .map(
+              (log) =>
+                `, but ${log.decision}: ${log.date} ${called(log.job_name, log.id)}`
+            )
+            .join("")}${saying("comment", input.comment, most)}`,
+        input.account
+      ),
+    output: Schema.Struct({ id: Id }),
+    wrong: ({ time_logs: logs = [] }) =>
+      new Set(logs.map(({ id }) => id)).size === logs.length
+        ? undefined
+        : "time_logs names a time log twice",
+  });

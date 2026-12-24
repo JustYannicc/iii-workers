@@ -4,24 +4,16 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { given, PERMISSION_CODES, string } from "./answers.ts";
+import { given, string } from "./answers.ts";
 import {
-  addAttendance,
-  checkIn,
-  checkOut,
-  deleteAttendance,
   getAttendance,
   listAttendance,
   listEntries,
-  regularize,
-  updateAttendance,
 } from "./contracts/attendance.ts";
 import type { Entry, ReportDay } from "./contracts/attendance.ts";
-import { dayOf, formatDate, hoursOf, minutesOf, timeOf } from "./dates.ts";
-import { pressCheck } from "./pages.ts";
+import { dayOf, formatDate, hoursOf, timeOf } from "./dates.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
 import { service } from "./service.ts";
-import { ServiceRefused } from "./shapes.ts";
 
 // The format our requests ask Zoho's older API to answer in: dates and times both.
 const STAMP = "yyyy-MM-dd HH:mm:ss";
@@ -192,153 +184,5 @@ export const listEntriesLive = implement(listEntries, (input) =>
           ];
     });
     return { entries };
-  })
-);
-
-// Zoho refuses some roles their own check-in through the API (permission denied: a 403, or one of
-// its permission codes inside a 200); the web app's button still works for them.
-const refusedForRole = (failure: ServiceRefused) =>
-  failure.status === 403 ||
-  (failure.code !== undefined && PERMISSION_CODES.has(failure.code));
-
-const punch =
-  (direction: "in" | "out") => (input: { account?: string; note?: string }) =>
-    Effect.gen(function* check() {
-      const log = yield* EvlogLogger;
-      return yield* ask({
-        account: input.account,
-        form: { description: input.note },
-        method: "POST",
-        params: { direction },
-        path: `/api/v3/attendance/entries/{direction}`,
-      }).pipe(
-        Effect.as({ ok: true as const }),
-        Effect.catchIf(
-          (failure) =>
-            failure instanceof ServiceRefused && refusedForRole(failure),
-          () =>
-            Effect.gen(function* viaPage() {
-              log.set({ "zoho-people": { route: "browser" } });
-              return yield* pressCheck(input.account, direction);
-            })
-        )
-      );
-    });
-
-export const checkInLive = implement(checkIn, punch("in"));
-export const checkOutLive = implement(checkOut, punch("out"));
-
-const AddAnswer = Schema.Struct({
-  data: Schema.Struct({
-    skipped_empolyee_info: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-    success_count: Schema.Int,
-  }),
-});
-
-const stamp = (local: string) => formatDate(local, STAMP);
-
-export const addAttendanceLive = implement(addAttendance, (input) =>
-  Effect.gen(function* addEntry() {
-    const email = yield* emailOf(input.account, input.employee);
-    const body = yield* ask({
-      account: input.account,
-      form: {
-        datetime_format: STAMP,
-        entries_timezone: input.time_zone,
-        punch_details: JSON.stringify([
-          given({
-            employee_mail_id: email,
-            punch_in: stamp(input.check_in),
-            punch_out:
-              input.check_out === undefined
-                ? undefined
-                : stamp(input.check_out),
-          }),
-        ]),
-      },
-      method: "POST",
-      path: "/api/v3/attendance/entries",
-    }).pipe(service.as(AddAnswer));
-    return {
-      added: body.data.success_count,
-      skipped: (body.data.skipped_empolyee_info ?? []).map((each) =>
-        typeof each === "string" ? each : JSON.stringify(each)
-      ),
-    };
-  })
-);
-
-// Zoho wants a changed entry's times in the organisation's date format, with the time after it.
-const orgStamp = (local: string, format: string) =>
-  formatDate(local, `${format} HH:mm:ss`);
-
-export const updateAttendanceLive = implement(updateAttendance, (input) =>
-  Effect.gen(function* updateEntry() {
-    const format = yield* formatFor(input.account);
-    return yield* ask({
-      account: input.account,
-      form: {
-        date: formatDate(input.date, format),
-        punch_in:
-          input.check_in === undefined
-            ? undefined
-            : orgStamp(input.check_in, format),
-        punch_in_note: input.check_in_note,
-        punch_out:
-          input.check_out === undefined
-            ? undefined
-            : orgStamp(input.check_out, format),
-        punch_out_note: input.check_out_note,
-      },
-      method: "PUT",
-      params: { id: input.id },
-      path: `/api/v3/attendance/entries/{id}`,
-    }).pipe(Effect.as({ ok: true as const }));
-  })
-);
-
-export const deleteAttendanceLive = implement(deleteAttendance, (input) =>
-  Effect.gen(function* deleteEntry() {
-    const format = yield* formatFor(input.account);
-    return yield* ask({
-      account: input.account,
-      method: "DELETE",
-      params: { id: input.id },
-      path: `/api/v3/attendance/entries/{id}`,
-      query: { date: formatDate(input.date, format) },
-    }).pipe(Effect.as({ ok: true as const }));
-  })
-);
-
-export const regularizeLive = implement(regularize, (input) =>
-  Effect.gen(function* regularizeDay() {
-    const format = yield* formatFor(input.account);
-    const day = formatDate(input.date, format);
-    const reason =
-      input.reason === undefined && input.description === undefined
-        ? {}
-        : {
-            reasonanddesc: given({
-              desc: input.description,
-              reason: input.reason,
-            }),
-          };
-    return yield* ask({
-      account: input.account,
-      method: "POST",
-      path: "/people/api/attendance/addRegularization",
-      query: {
-        data: JSON.stringify({
-          [day]: {
-            ftime: minutesOf(input.check_in),
-            ttime: minutesOf(input.check_out),
-            ...reason,
-          },
-        }),
-        endDate: day,
-        startDate: day,
-        type: "addData",
-      },
-    }).pipe(Effect.as({ ok: true as const }));
   })
 );

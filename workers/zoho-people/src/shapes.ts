@@ -13,6 +13,8 @@ const NOT_THEIRS = {
   not_a_timer: "was not made by a timer",
   owner_not_said: "was not found, or Zoho did not say whose it is",
   somebody_else: "belongs to somebody else",
+  unreadable:
+    "could not be read whole, so what it was could not have been handed back",
 } as const;
 
 /** The time log is not the employee's it was taken for, or that could not be told. */
@@ -20,7 +22,12 @@ export class NotTheirTime extends Schema.TaggedError<NotTheirTime>()(
   "NotTheirTime",
   {
     time_log_id: Schema.String,
-    why: Schema.Literals(["somebody_else", "owner_not_said", "not_a_timer"]),
+    why: Schema.Literals([
+      "somebody_else",
+      "owner_not_said",
+      "not_a_timer",
+      "unreadable",
+    ]),
   }
 ) {
   override get message() {
@@ -95,3 +102,15 @@ export const limit = optional(
 
 /** Whether a function reads or writes, spread into its contract. */
 export { reads, writes } from "zoho-suite";
+
+/** What something a call names by its id is called, which the person approving reads. */
+export const nameNow = (what: string) =>
+  Schema.NonEmptyString.annotate({
+    description: `What the ${what} is called in Zoho People. The person reads it when approving, and nothing is sent when Zoho calls it otherwise.`,
+  });
+
+/** Whose request a call names by its id. */
+export const employee_name = optional(
+  Schema.NonEmptyString,
+  "Whose it is, by the name Zoho People shows, when it is another employee's. Leave out for the person's own; nothing is changed when it is somebody else's."
+);

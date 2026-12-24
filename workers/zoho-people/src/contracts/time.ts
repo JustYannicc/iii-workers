@@ -2,11 +2,6 @@
 // Time tracking: time logged against jobs, the jobs and projects to log against, and timesheets.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import {
-  describeContract,
-  describeId,
-  NeedsPersonApproval,
-} from "person-approval/contract";
 
 import {
   Clock,
@@ -26,6 +21,7 @@ import {
   text,
   writes,
 } from "../shapes.ts";
+import { closed } from "./asking.ts";
 
 export const TimeLog = Schema.Struct({
   approval: text(
@@ -108,21 +104,27 @@ const howLong = {
   to: optional(Clock, "When the work ended, as HH:MM."),
 };
 
-const oneWay = Schema.makeFilter(
-  (input: { hours?: number; from?: string; to?: string }) => {
-    const range = input.from !== undefined || input.to !== undefined;
-    if (input.hours !== undefined && range) {
-      return "give hours, or from and to, not both";
-    }
-    if (range && (input.from === undefined || input.to === undefined)) {
-      return "from and to go together";
-    }
-    return input.from === undefined ||
-      input.to === undefined ||
-      input.to > input.from
-      ? true
-      : "to must come after from";
+/** What is wrong with how a call says how long, or undefined. */
+export const oneWay = (input: {
+  readonly from?: string;
+  readonly hours?: number;
+  readonly to?: string;
+}) => {
+  const range = input.from !== undefined || input.to !== undefined;
+  if (input.hours !== undefined && range) {
+    return "give hours, or from and to, not both";
   }
+  if (range && (input.from === undefined || input.to === undefined)) {
+    return "from and to go together";
+  }
+  return input.from === undefined ||
+    input.to === undefined ||
+    input.to > input.from
+    ? undefined
+    : "to must come after from";
+};
+const isOneWay = Schema.makeFilter(
+  (input: Parameters<typeof oneWay>[0]) => oneWay(input) ?? true
 );
 
 /**
@@ -141,16 +143,11 @@ const employeeOnlyIn = (id: string) => ({
     `Not taken here: another employee's time goes through ${id}, which needs the person's approval.`
   ),
 });
-const CREATE_FOR = "zoho-people::time-logs::create-for";
-const UPDATE_FOR = "zoho-people::time-logs::update-for";
+export const CREATE_FOR = "zoho-people::time-logs::create-for";
+export const UPDATE_FOR = "zoho-people::time-logs::update-for";
 const createElsewhere = employeeOnlyIn(CREATE_FOR);
 const updateElsewhere = employeeOnlyIn(UPDATE_FOR);
-const theirs = Email.annotate({
-  description:
-    "The other employee's work email. Changing their records needs the rights to in Zoho People.",
-});
-
-const logged = {
+export const logged = {
   account,
   billable: optional(
     Schema.Boolean,
@@ -172,32 +169,22 @@ const someTime = Schema.makeFilter(
 );
 
 export const createTimeLog = defineFunction({
-  ...writes,
   description:
     "Logs the person's own time against a job in Zoho People's time tracker, as hours or as a range of the day. Zoho may refuse by its own rules: a future day, a weekend or holiday, more than the attendance hours.",
   error: Failure,
   id: "zoho-people::time-logs::create",
-  input: Schema.Struct({ ...logged, employee: createElsewhere.field }).check(
-    oneWay,
-    someTime,
-    createElsewhere.check
+  input: closed(
+    Schema.Struct({ ...logged, employee: createElsewhere.field }).check(
+      isOneWay,
+      someTime,
+      createElsewhere.check
+    )
   ),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ id: Id }),
 });
 
-export const createTimeLogFor = defineFunction({
-  approvalDescribe: describeId({ id: CREATE_FOR }),
-  description:
-    "Logs another employee's time against a job in Zoho People, where the account may. It changes their record, so it runs only after the person approves exactly this call.",
-  error: Schema.Union([Failure, NeedsPersonApproval]),
-  id: CREATE_FOR,
-  input: Schema.Struct({ ...logged, employee: theirs }).check(oneWay, someTime),
-  onBehalf: "sends",
-  output: Schema.Struct({ id: Id }),
-});
-export const describeCreateFor = describeContract(createTimeLogFor);
-
-const relogged = {
+export const relogged = {
   account,
   billable: optional(Schema.Boolean, "Whether the time is billable."),
   date: optional(Day, "The new day."),
@@ -211,29 +198,24 @@ const relogged = {
 };
 
 export const updateTimeLog = defineFunction({
-  ...writes,
   description:
-    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. The worker first reads whose the time log is, and refuses anybody else's with NotTheirTime.",
+    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. What it was comes back in before, to set it back. The worker first reads whose the time log is, and refuses anybody else's with NotTheirTime.",
   error: OwnedFailure,
   id: "zoho-people::time-logs::update",
-  input: Schema.Struct({ ...relogged, employee: updateElsewhere.field }).check(
-    oneWay,
-    updateElsewhere.check
+  input: closed(
+    Schema.Struct({ ...relogged, employee: updateElsewhere.field }).check(
+      isOneWay,
+      updateElsewhere.check
+    )
   ),
-  output: Schema.Struct({ id: Id }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    before: TimeLog.annotate({
+      description: "The time log as it was before the change.",
+    }),
+    id: Id,
+  }),
 });
-
-export const updateTimeLogFor = defineFunction({
-  approvalDescribe: describeId({ id: UPDATE_FOR }),
-  description:
-    "Changes another employee's time log in Zoho People, where the account may. It changes their record, so it runs only after the person approves exactly this call, and only on a time log that is that employee's.",
-  error: Schema.Union([OwnedFailure, NeedsPersonApproval]),
-  id: UPDATE_FOR,
-  input: Schema.Struct({ ...relogged, employee: theirs }).check(oneWay),
-  onBehalf: "sends",
-  output: Schema.Struct({ id: Id }),
-});
-export const describeUpdateFor = describeContract(updateTimeLogFor);
 
 // Each is read first, and Zoho locks that read for five minutes after 100 in a minute.
 const MOST_DELETED = 50;
@@ -357,29 +339,4 @@ export const listTimesheets = defineFunction({
     more: Schema.Boolean,
     timesheets: Schema.Array(Timesheet),
   }),
-});
-
-export const createTimesheet = defineFunction({
-  ...writes,
-  description:
-    "Puts the time logged over a range into a timesheet, and sends it for approval when submit is true.",
-  error: Failure,
-  id: "zoho-people::timesheets::create",
-  input: Schema.Struct({
-    account,
-    description: text("A description."),
-    employee,
-    from: Day,
-    job_id: optional(Id, "Only this job's time."),
-    name: Schema.NonEmptyString.annotate({
-      description: "The timesheet's name.",
-    }),
-    project_id: optional(Id, "Only this project's time."),
-    submit: optional(
-      Schema.Boolean,
-      "Send it for approval at once; a draft unless true."
-    ),
-    to: Day,
-  }),
-  output: Schema.Struct({ ids: Schema.Array(Id) }),
 });
