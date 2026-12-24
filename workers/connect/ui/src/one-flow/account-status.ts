@@ -136,7 +136,7 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
   }
   if (row.apisOff !== undefined) {
     // Without its app's secret the whole sign-in ends soon: that comes first.
-    if (fix?.does === "app") {
+    if (row.trouble === "app_secret_missing") {
       return { ...status, state: "error" };
     }
     return { ...switchedOff(row.apisOff), state: "error" };

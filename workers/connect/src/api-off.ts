@@ -27,8 +27,8 @@ export const isApiOff = (service: Switched, answer: Refusal): boolean =>
 /**
  * What the read of a service's API says of it: `off` by the provider's own code alone, `on` by any
  * answer the API itself gave, one that finds nothing included. `unknown` is a 403 for another cause:
- * the account may not read there, which says no longer that the API is off, nor that it is on. A
- * 401, a limit and trouble at the service may come before the API is reached, and say nothing.
+ * the account may not read there, or its quota is spent, which says no longer that the API is off,
+ * nor that it is on. A 401, a 429 and trouble at the service may come before the API is reached, and say nothing.
  */
 export const apiStateIn = (
   service: Switched,
