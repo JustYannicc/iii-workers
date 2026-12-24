@@ -1,0 +1,119 @@
+name: Proof of harness commits of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  stop:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "stop: tests"
+            commit: 697a5bf6944aeaa2fc14c97b309e55c82fd819ec
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "stop: clippy"
+            commit: 697a5bf6944aeaa2fc14c97b309e55c82fd819ec
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      III_RELEASE_TAG: iii/v0.27.0
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir harness/ui build
+      - name: Get the engine some tests start
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/iii" --version
+          echo "III_ENGINE_BIN=$HOME/.local/bin/iii" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
+          rustup default 1.97.1
+          ${{ matrix.run }}
+  others:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "send: tests"
+            commit: e3205e9fe5b07923092d44b1b9f0365bfdaea871
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "send: clippy"
+            commit: e3205e9fe5b07923092d44b1b9f0365bfdaea871
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "2699: tests"
+            commit: be55ef7450a76a1b54ec6dbc629239c7383b71cf
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "2699: clippy"
+            commit: be55ef7450a76a1b54ec6dbc629239c7383b71cf
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "2728: tests"
+            commit: 953433f64a5af185638e45a1ca6e89167efdcaef
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "2728: clippy"
+            commit: 953433f64a5af185638e45a1ca6e89167efdcaef
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "all: tests"
+            commit: 15be9dcfc1b02ab308c454fc18bb394e5969e929
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "all: clippy"
+            commit: 15be9dcfc1b02ab308c454fc18bb394e5969e929
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
+          - name: "stack, before the fix"
+            commit: 38bd6c87d5a82e90b86ca9a22dd5974ead06537f
+            run: "for kb in 1024 1280 1536 1792 2048 2560 3072 4096; do RUST_MIN_STACK=$((kb * 1024)) cargo test --locked --all-features --lib -- recall_invoke_only_a_locked_self_send > out 2>&1 && grep -q \"1 passed\" out && { echo \"passes from $kb KB, tests get 2048\"; exit 0; }; done; tail -20 out; exit 1"
+          - name: "stack, after it"
+            commit: be55ef7450a76a1b54ec6dbc629239c7383b71cf
+            run: "for kb in 1024 1280 1536 1792 2048 2560 3072 4096; do RUST_MIN_STACK=$((kb * 1024)) cargo test --locked --all-features --lib -- recall_invoke_only_a_locked_self_send > out 2>&1 && grep -q \"1 passed\" out && { echo \"passes from $kb KB, tests get 2048\"; exit 0; }; done; tail -20 out; exit 1"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      III_RELEASE_TAG: iii/v0.27.0
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir harness/ui build
+      - name: Get the engine some tests start
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/iii" --version
+          echo "III_ENGINE_BIN=$HOME/.local/bin/iii" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
+          rustup default 1.97.1
+          ${{ matrix.run }}
