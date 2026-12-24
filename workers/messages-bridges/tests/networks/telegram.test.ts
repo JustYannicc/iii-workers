@@ -169,7 +169,7 @@ test("a code in place of the QR code asks the number, the code and the password,
   nothingSaid(w, NUMBER, CODE, PASSWORD, first.id);
 });
 
-// login.go:51-143.
+// login.go:55-92,105-148.
 for (const [status, code, advice] of [
   [400, "M_LIMIT_EXCEEDED", /limiting.*Wait/u],
   [400, "FI.MAU.TELEGRAM.API_ID_INVALID", /not set up/u],
@@ -306,6 +306,13 @@ const stop = async (
   assert.ok(answer._tag === "Success");
 };
 
+/** Whether a sign-in is being let go of, waiting for what is on its way. */
+const lettingGo = () =>
+  signInsHeld().some(
+    ({ hurry, service: row, waiting }) =>
+      row === service && hurry !== undefined && waiting === undefined
+  );
+
 /** Nothing is left open at Telegram or at the bridge. */
 const nothingLeft = async ({
   logins,
@@ -375,17 +382,43 @@ test("asking for a code just after the phone confirmed waits a moment for that s
   const switching = advance({ ...sign, input: { use: "code" } });
   // The bridge says so only once the worker lets go of the QR code, and waits for it.
   await vi.waitFor(() => {
-    assert.ok(
-      signInsHeld().some(
-        ({ hurry, service: row, waiting }) =>
-          row === service && hurry !== undefined && waiting === undefined
-      )
-    );
+    assert.ok(lettingGo());
   });
   bridge.release(first);
   assert.equal(asked(await switching).kind, "phone");
   assert.deepEqual(bridge.cancelled, []);
   await nothingLeft(bridge);
+});
+
+test("Cancel while the code asked for instead still waits for the confirmed phone: that session is signed out, and no code is asked", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  bridge.confirm(first);
+  const switching = advance({ ...sign, input: { use: "code" } });
+  await vi.waitFor(() => {
+    assert.ok(lettingGo());
+  });
+  await stop(w, sign, async () => {
+    // A stop sent now would lose the session: the bridge gets time to see one.
+    await vi
+      .waitFor(
+        () => {
+          assert.equal(bridge.cancelled.length, 1);
+        },
+        { timeout: 500 }
+      )
+      .catch(() => {});
+    assert.deepEqual(bridge.cancelled, []);
+    // Still held as ending, so a new sign-in at this bridge waits for it.
+    assert.ok(lettingGo());
+    bridge.release(first);
+    assert.match(whyOf(await switching), /start again/u);
+    await nothingLeft(bridge);
+  });
+  assert.deepEqual(bridge.ended, [first.id]);
+  assert.deepEqual(bridge.started, ["qr"]);
+  assert.deepEqual(await keptNow(w), []);
 });
 
 test("Cancel and a new sign-in of the same phone at once: the first session is signed out, the second is kept", async () => {
