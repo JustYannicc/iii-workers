@@ -18,7 +18,10 @@ export const showsEveryone = <I>(lineOf: (input: I) => string) =>
 
 /** The line for the person, or that a call will be refused since they could not read whom it names. */
 export const orRefused =
-  <I>(lineOf: (input: I) => string, why = "Too many people") =>
+  <I>(
+    lineOf: (input: I) => string,
+    why = "Too many people, or too long a name,"
+  ) =>
   (input: I) => {
     const line = lineOf(input);
     return isShown(line) ? line : `${why} to show: this will be refused`;
@@ -161,8 +164,7 @@ export const checkItemLine = ({
       `Trello check item ${quoted(name_now, most)}, card ${quoted(card.card_name, most)}, board ${quoted(card.board_name, most)}: ${listing(
         handed(username_now ?? undefined, username ?? undefined),
         name !== undefined && `reword it to ${quoted(name, most)}`,
-        due !== undefined &&
-          (due === null ? "no date" : `due ${quoted(due, 26)}`)
+        due !== undefined && (due === null ? "no date" : `due ${whole(due)}`)
       )}. ${toldOf(mentionsIn(name ?? ""), [username, username_now])}`,
     account,
     id

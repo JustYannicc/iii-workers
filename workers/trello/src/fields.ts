@@ -29,10 +29,19 @@ export const onCard = {
   card_name: nameNow("card"),
 };
 
-/** A due date, or none. */
+/**
+ * A due date, or none. A day alone, or a time without its zone, is refused: Trello keeps a moment,
+ * and its reference does not say which one it would make of those.
+ */
 export const due = optional(
-  Schema.NullOr(Schema.String),
-  "When it is due, as an ISO 8601 time such as 2026-12-24T17:00:00Z; null clears it."
+  Schema.NullOr(
+    Schema.String.check(
+      Schema.isPattern(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/u
+      )
+    )
+  ),
+  "When it is due, as an ISO 8601 time with its zone, such as 2026-12-24T17:00:00Z or 2026-12-24T18:00:00+01:00; null clears it."
 );
 
 /** The board a call acts on: its id or short link, and its name now. */

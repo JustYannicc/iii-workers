@@ -230,7 +230,7 @@ test("a copy to another board is one the person read as such, comments and attac
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Copy the Trello card "Quarterly report" of the board "Roadmap" to ANOTHER board, "Roadmap", list "To do", with its comments, attachments, members: its members (and a paid Workspace\'s admins) can then see it. As default account (AbCd1234)'
+    'Copy Trello card "Quarterly report", board "Roadmap", to ANOTHER board, "Roadmap", list "To do", with comments, attachments, members: its members (and a paid Workspace\'s admins) can see it. As default account (AbCd1234)'
   );
 });
 
@@ -290,7 +290,9 @@ for (const [level, right, wrong, words] of [
     );
     assert.ok(copyLine._tag === "Success" && moveLine._tag === "Success");
     assert.ok(
-      copyLine.success.summary.includes(`attachments, members: ${words} it.`)
+      copyLine.success.summary.includes(
+        `attachments, members: ${words.replace("then ", "")} it.`
+      )
     );
     assert.ok(
       moveLine.success.summary.includes(
