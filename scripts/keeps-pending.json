@@ -27,16 +27,12 @@
     "google-health::account::delete",
     "google-health::data-points::delete"
   ],
-  "google-photos": [
-    "google-photos::library::trash",
-    "google-photos::photos::albums::remove"
-  ],
+  "google-photos": ["google-photos::library::trash"],
   "messages-bridges": ["messages-bridges::sign-in::forget"],
   "migros": ["migros::cart::remove"],
   "nebula": ["nebula::watching::list-items::remove"],
   "onepassword": ["onepassword::secrets::delete"],
   "patreon": ["patreon::watching::list-items::remove"],
-  "photos": ["photos::albums::remove"],
   "plex": [
     "plex::collection-items::remove",
     "plex::playlists::delete",
