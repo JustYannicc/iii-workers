@@ -485,6 +485,7 @@ test("a show's name and other words in its address are not taken for its key", (
     ],
     ["https://a.example.com/f", "2026年12月24日に配信した第3回では東京の話"],
     ["https://a.example.com/f", "Node.js/React with Mr.Smith/Jones"],
+    ["https://a.example.com/international-news/feed.xml", "international law"],
     [`https://a.example.com/f?token=live_${KEY}`, "live from the station"],
   ] as const;
   for (const [address, text] of cases) {
@@ -495,11 +496,7 @@ test("a show's name and other words in its address are not taken for its key", (
     cleaned("https://a.example.com/f?auth=trains", "trains, constrains"),
     "…, constrains"
   );
-  for (const part of [
-    "hgfdsaqwertz",
-    "hgfdsaqwertz.xml",
-    "show-hgfdsaqwertz",
-  ]) {
+  for (const part of ["hgfdsaqwertz", "hgfdsaqwertz.xml"]) {
     assert.equal(
       cleaned(`https://a.example.com/rss/${part}`, "Yours: hgfdsaqwertz."),
       "Yours: ….",
@@ -531,6 +528,26 @@ test("a key is found beside the words it is joined to, and in what no address he
     ),
     "(cdn.example.com),then [Book](a.example.com)[Shop](www.example.com) a.example.com]b"
   );
+});
+
+test("the words right after an address stay in scripts written without spaces", () => {
+  const cases = [
+    [
+      "公式サイトhttps://example.com/a?token=trainsをご覧ください。次回は東京の話です。",
+      "公式サイトexample.comをご覧ください。次回は東京の話です。",
+    ],
+    [
+      "官网（https://example.com/a）下期我们聊东京。",
+      "官网（example.com）下期我们聊东京。",
+    ],
+    [
+      "공식 사이트 www.example.com/a에서 만나요.",
+      "공식 사이트 www.example.com에서 만나요.",
+    ],
+  ] as const;
+  for (const [text, expected] of cases) {
+    assert.equal(cleaned("https://a.example.com/f", text), expected);
+  }
 });
 
 test("a site is shown under the name it registered, however long, and without a key beside it", () => {
@@ -686,6 +703,34 @@ test("a feed its host sends on to an address with a key is private, whatever is 
   );
   assert.equal(feed.private, true);
   assertNoKey(written(moved.database), "the database");
+});
+
+test("a feed of a list called free is judged at its first read, and private when it leads to a key", async () => {
+  const { address, database, events, run, sendOn, vault } = await sentOn();
+  sendOn();
+  const { feeds, episodes } = Result.getOrThrow(
+    await run(
+      Effect.gen(function* asked() {
+        yield* call(importFeeds, {
+          opml: `<opml version="2.0"><body><outline text="Paid" xmlUrl="${address}"/></body></opml>`,
+          public: true,
+        });
+        yield* fire(readDue);
+        return {
+          ...(yield* call(listEpisodes, {})),
+          ...(yield* call(listFeeds, {})),
+        };
+      })
+    )
+  );
+  assert.deepEqual(
+    [feeds[0]?.private, feeds[0]?.problem, episodes.length],
+    [true, undefined, 1]
+  );
+  assertNoKey(JSON.stringify([feeds, episodes]), "an answer");
+  assertNoKey(written(database), "the database");
+  assertNoKey(eventText(events), "a wide event");
+  assert.equal(vault.has(`podcasts.feed.${feeds[0]?.id}`), true);
 });
 
 test("a free feed stays free, links and all, whatever its host redirects to for a while", async () => {
