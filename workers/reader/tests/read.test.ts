@@ -179,6 +179,42 @@ test("a page a plain request cannot read is opened in the browser", async (t) =>
 
 const short = () => Effect.succeed(page(html("<p>Only a few words here.</p>")));
 
+test("a long page comes back whole from the browser, and one past its 64 KB says it was cut", async (t) => {
+  const opened = async (drawn: string, fetched = html("<p>Loading</p>")) => {
+    const world = await makeWorld(t, {
+      fetch: () => Effect.succeed(page(fetched)),
+      render: (url) => Effect.succeed({ html: drawn, status: 200, url }),
+    });
+    const answer = await world.ask({ link: "https://example.org/app" });
+    return { answer, kept: world.kept.size };
+  };
+  // About 50 KB: it fits, as long as nothing else is asked for beside the HTML.
+  const long = await opened(html(prose(5000)));
+  const whole = done(long.answer);
+  assert.match(whole.text, /word4999/u);
+  assert.equal(whole.complete, true);
+  assert.deepEqual(whole.warnings, []);
+
+  const filler = "x".repeat(30_000);
+  const longer = await opened(html(`<!--${filler}-->${prose(10_000)}`));
+  const partial = done(longer.answer);
+  assert.match(partial.text, /word3000/u);
+  assert.doesNotMatch(partial.text, /word9999|truncated|css_selector/u);
+  assert.equal(partial.complete, false);
+  assert.match(partial.warnings.join(" "), /cut off at the 64 KB/u);
+  assert.equal(longer.kept, 0);
+
+  // The head alone fills it: the few words of the plain request are not the whole page.
+  const head = `<style>${filler.repeat(3)}</style>`;
+  const beheaded = await opened(html(prose(300), head));
+  const headOnly = done(beheaded.answer);
+  assert.equal(headOnly.complete, false);
+  assert.match(headOnly.warnings.join(" "), /cut off at the 64 KB/u);
+  assert.doesNotMatch(headOnly.warnings.join(" "), /may be this short/u);
+  const nothing = await opened(html(prose(300), head), html("", "", ""));
+  assert.equal(failure(nothing.answer).reason, "too_large");
+});
+
 test("a short page says so; when the browser failed it is not complete and not kept", async (t) => {
   const quiet = await makeWorld(t, {
     fetch: short,

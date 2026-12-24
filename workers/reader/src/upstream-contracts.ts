@@ -29,8 +29,8 @@ export const webFetch = defineFunction({
 });
 
 // `block_ads` is left out on purpose: with it, browser 0.3.10 never answers (docs/upstream.md).
+// So is `format`: the browser pays for that rendering first, out of the 64 KiB it gives the HTML.
 const browserInput = Schema.Struct({
-  format: Schema.Literal("markdown"),
   include_html: Schema.Boolean,
   network_idle: Schema.Boolean,
   timeout: Schema.Int,
