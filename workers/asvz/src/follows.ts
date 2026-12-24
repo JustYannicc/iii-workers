@@ -107,13 +107,13 @@ export const unfollowLive = implement(unfollow, ({ lesson_id }) =>
     const { classes, follows, seen } = yield* stores;
     const kept = yield* Effect.orDie(follows.get(String(lesson_id)));
     if (Option.isNone(kept)) {
-      return { removed: false };
+      return { follow: null, removed: false };
     }
     yield* Effect.orDie(follows.remove(String(lesson_id)));
     yield* Effect.orDie(seen.remove(String(lesson_id)));
     if (kept.value.whole_class) {
       yield* Effect.orDie(classes.remove(String(lesson_id)));
     }
-    return { removed: true };
+    return { follow: kept.value, removed: true };
   }).pipe(Effect.provide(store))
 );
