@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: dc12cce5a9297a028caccce2a6920b7454f40101
+  COMMIT: 2cafbc5bbbaff351584597cdb2a53d468da3fa0d
   TAG: 4699c5b3de33fca498fbcaf96cb0f7737b261c7e
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
