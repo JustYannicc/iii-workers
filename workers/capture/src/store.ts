@@ -5,7 +5,8 @@
 // contents that are there; the record's compare-and-set decides which writer of an id wins, and
 // nothing ever replaces it.
 import { Context, Effect, Option, Schema, Semaphore } from "effect";
-import type { CallFailed, IIIWorker } from "iii-effect";
+import { CallFailed } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 
 import type { Detail, Item, Preview } from "./contracts.ts";
 import {
@@ -18,8 +19,13 @@ import {
 import { sampleText, SAMPLE_LIMIT } from "./sample.ts";
 import { savePolicy } from "./settings.ts";
 import type { Recording } from "./spool.ts";
-import { getObject, putObject, refOf, removeObject } from "./store-objects.ts";
-import type { TransferFailed } from "./store-objects.ts";
+import {
+  getObject,
+  putObject,
+  refOf,
+  removeObject,
+  TransferFailed,
+} from "./store-objects.ts";
 import { keysOf, requested, sameRecord } from "./store-record.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { createRef, getRef, listRefs } from "./store-state.ts";
@@ -150,7 +156,7 @@ export const save = (
     const indexedOriginal = { ...original, titleEnabledAtSave };
     const mine =
       transcribeNewRecordings && original.wav
-        ? { ...indexedOriginal, transcription: requested(original.wav.bytes) }
+        ? { ...indexedOriginal, transcription: requested }
         : indexedOriginal;
     const bucket = yield* StoreBucket;
     if (mine.text !== null) {
@@ -278,10 +284,27 @@ export const detail = (
 const newestFirst = (a: CaptureRecord, b: CaptureRecord) =>
   b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
-export const recentRefs = listRefs.pipe(
-  Effect.map((records) => records.toSorted(newestFirst).slice(0, RECENT_LIMIT)),
+/** Every capture's record, newest first. */
+export const newestRefs = listRefs.pipe(
+  Effect.map((records) => records.toSorted(newestFirst)),
   Effect.catchTag("CallFailed", fromCall)
 );
+
+export const recentRefs = newestRefs.pipe(
+  Effect.map((records) => records.slice(0, RECENT_LIMIT))
+);
+
+/** A failed state or storage call becomes `unavailable`, said once without contents. */
+export const orUnavailable = <A, E, R>(
+  effect: Effect.Effect<A, E | CallFailed | TransferFailed, R>
+) =>
+  effect.pipe(
+    Effect.catchIf(
+      (error): error is CallFailed | TransferFailed =>
+        error instanceof CallFailed || error instanceof TransferFailed,
+      fromCall
+    )
+  );
 
 export const originalRef = (id: string) =>
   recordAt(id).pipe(

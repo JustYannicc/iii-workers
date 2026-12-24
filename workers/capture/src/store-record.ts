@@ -3,7 +3,6 @@
 import { Schema } from "effect";
 
 import { TranscriptionStatusSchema } from "./contracts.ts";
-import { maxInline } from "./validation.ts";
 
 const TranscriptionSchema = Schema.Struct({
   status: TranscriptionStatusSchema,
@@ -13,11 +12,11 @@ const TranscriptionSchema = Schema.Struct({
 });
 export type Transcription = typeof TranscriptionSchema.Type;
 
-export const requested = (bytes: number): Transcription => ({
-  status: bytes > maxInline ? "too_large" : "queued",
+export const requested: Transcription = {
+  status: "queued",
   failures: 0,
   nextAt: 0,
-});
+};
 
 /** Where one piece of a capture is, and what it must read back as. */
 export const StoredObject = Schema.Struct({

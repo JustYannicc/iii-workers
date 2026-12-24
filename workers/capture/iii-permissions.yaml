@@ -2,9 +2,11 @@ version: 1
 rules:
   - "!capture::on-config-change"
   - "!capture::put"
-  - "!capture::recent"
-  - "!capture::get"
   - "!capture::transcribe"
   - "!capture::on-saved"
   - "!capture::ui-content"
+  # Agents may read the person's notes. Saving, transcribing and settings stay with the person.
   - capture::status
+  - capture::recent
+  - capture::search
+  - capture::get

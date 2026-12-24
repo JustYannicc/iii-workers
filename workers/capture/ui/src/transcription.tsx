@@ -1,10 +1,9 @@
 import { Button } from "console-blocks/ui/button";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { failureOf } from "iii-effect-ui";
 import { useAtom, useAtomRefresh } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 
-import { isPending, CaptureError } from "../../src/contracts.ts";
+import { isPending } from "../../src/contracts.ts";
 import type { TranscriptionStatus } from "../../src/contracts.ts";
 import { detail, speech } from "./state.ts";
 
@@ -18,7 +17,7 @@ const messages = {
   unreadable:
     "Transcription failed. Could not read the recording or save the transcript.",
   voice_error: "Transcription failed. Voice could not process this recording.",
-  too_large: "Transcription failed. This recording exceeds the 10 MiB limit.",
+  too_large: "Not transcribed yet. Long recordings work now. Try again.",
 } satisfies Record<TranscriptionStatus, string>;
 
 export const Transcription = ({
@@ -47,34 +46,26 @@ export const Transcription = ({
       refresh();
     }
   }, [sent, result, refresh]);
-  const failure =
-    sent && AsyncResult.isFailure(result) ? failureOf(result) : undefined;
-  const tooLarge =
-    status === "too_large" ||
-    (failure instanceof CaptureError && failure.reason === "too_large");
+  const failed = sent && AsyncResult.isFailure(result);
   const message = status ? messages[status] : "No transcript yet.";
   return (
     <section className="capture-detail-section capture-detail-transcribe">
       <h3>Transcript</h3>
       <p aria-live="polite" className="capture-detail-transcription-state">
-        {tooLarge ? messages.too_large : message}
-        {failure &&
-          !tooLarge &&
-          " Could not confirm your request. Check again."}
+        {message}
+        {failed && " Could not confirm your request. Check again."}
       </p>
-      {!tooLarge && (
-        <Button
-          disabled={result.waiting}
-          onClick={() => {
-            setSent(true);
-            submit({ id, action: active ? "cancel" : "queue" });
-          }}
-          type="button"
-          variant="outline"
-        >
-          {active ? "Cancel transcription" : requestLabel}
-        </Button>
-      )}
+      <Button
+        disabled={result.waiting}
+        onClick={() => {
+          setSent(true);
+          submit({ id, action: active ? "cancel" : "queue" });
+        }}
+        type="button"
+        variant="outline"
+      >
+        {active ? "Cancel transcription" : requestLabel}
+      </Button>
     </section>
   );
 };

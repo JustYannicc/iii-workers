@@ -11,12 +11,14 @@ import {
   voiceRecord,
 } from "./enrichment.ts";
 import { derivedText } from "./history.ts";
+import { pieces } from "./pieces.ts";
 import { removeObject } from "./store-objects.ts";
 import { requested } from "./store-record.ts";
 import type { CaptureRecord, Transcription } from "./store-record.ts";
 import { enrich, listRefs } from "./store-state.ts";
 import { audioBytes, StoreBucket } from "./store.ts";
-import { validId } from "./validation.ts";
+import { maxInline, validId } from "./validation.ts";
+import { pcmOf } from "./wav.ts";
 
 export const voice = defineFunction({
   description: "Transcribe a WAV through the voice worker.",
@@ -67,6 +69,35 @@ const updateAttempt = (id: string, lease: string, job: Transcription) =>
     return yield* unavailable;
   });
 
+/** Voice's answer for the whole recording, one piece after the other, while the lease holds. */
+const hear = (
+  bytes: Uint8Array,
+  id: string,
+  lease: string,
+  running: Transcription
+) =>
+  Effect.gen(function* hearRecording() {
+    const pcm = bytes.byteLength > maxInline ? pcmOf(bytes) : undefined;
+    const files = pcm ? pieces(pcm, maxInline) : [Buffer.from(bytes)];
+    const heard: string[] = [];
+    for (const [index, file] of files.entries()) {
+      if (index > 0) {
+        const now = yield* Clock.currentTimeMillis;
+        yield* updateAttempt(id, lease, { ...running, nextAt: now + LEASE_MS });
+        if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
+          return "";
+        }
+      }
+      const { text } = yield* call(
+        voice,
+        { audio_base64: file.toString("base64") },
+        { timeout: "300 seconds" }
+      );
+      heard.push(text.trim());
+    }
+    return heard.filter(Boolean).join(" ");
+  });
+
 const attempt = (record: CaptureRecord, job: Transcription) =>
   Effect.gen(function* runAttempt() {
     const lease = randomUUID();
@@ -111,15 +142,15 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
     if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
       return "";
     }
-    const answer = yield* call(
-      voice,
-      { audio_base64: Buffer.from(bytes.value).toString("base64") },
-      { timeout: "300 seconds" }
-    ).pipe(
+    const answer = yield* hear(bytes.value, id, lease, running).pipe(
       sayingChanges("transcribing a recording", { say: "kind" }),
       Effect.result
     );
     if (Result.isFailure(answer)) {
+      // Only the index can fail between pieces; Voice itself fails as CallFailed.
+      if (answer.failure._tag !== "CallFailed") {
+        return yield* fail("unreadable");
+      }
       const { code } = answer.failure;
       if (code === "function_not_found") {
         return yield* fail("waiting");
@@ -132,17 +163,14 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
       }
       return yield* fail("voice_error");
     }
-    if (!answer.success.text.trim()) {
+    const text = answer.success;
+    if (!text.trim()) {
       return yield* fail("silent");
     }
     if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
       return "";
     }
-    const saved = yield* rememberTranscript(
-      id,
-      answer.success.text,
-      lease
-    ).pipe(
+    const saved = yield* rememberTranscript(id, text, lease).pipe(
       sayingChanges("saving a transcript", { say: "kind" }),
       Effect.result
     );
@@ -154,13 +182,9 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
     // first so a delayed write cannot publish a file we are about to remove.
     yield* fail("unreadable");
     const current = yield* voiceRecord(id);
-    const { ref } = derivedText(
-      `${id}/${lease}`,
-      "transcript",
-      answer.success.text
-    );
+    const { ref } = derivedText(`${id}/${lease}`, "transcript", text);
     if (current.transcript?.key === ref.key) {
-      return answer.success.text;
+      return text;
     }
     if (current.transcription?.lease !== lease) {
       yield* removeObject(yield* StoreBucket, ref.key).pipe(
@@ -258,11 +282,7 @@ export const transcribeLive = implement(transcribe, ({ id, action }) =>
       ) {
         return { text: "", transcription: job.status };
       }
-      const next =
-        job && isPending(job.status) ? job : requested(record.wav.bytes);
-      if (next.status === "too_large") {
-        return yield* new CaptureError({ reason: "too_large" });
-      }
+      const next = job && isPending(job.status) ? job : requested;
       const queued = { ...record, transcription: next };
       if (next !== job && !(yield* enrich(record, queued))) {
         continue;

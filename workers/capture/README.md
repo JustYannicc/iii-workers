@@ -40,7 +40,7 @@ This reports the protocol version and speech function name. It does not start a 
 
 Open a recording and select **Transcribe with Voice** to queue it manually. A missing speech worker or Whisper model shows **Waiting for the speech model**. Capture checks again on startup, new requests and after one idle minute. It processes the backlog one file at a time. Closing the page preserves requests. **Cancel transcription** stops future retries and discards a late answer. It cannot recall audio already sent. A crashed attempt can take seven minutes to become eligible again.
 
-The 10 MiB inline transcription limit still applies. Larger recordings stay saved. A missing model costs no attempts. After three unsuccessful attempts to read, transcribe or store a result, the page shows the reason and **Retry transcription**. An empty answer counts as unsuccessful. The first nonblank transcript stays separate from the original.
+Voice takes at most 10 MiB per call. Capture sends a larger recording in pieces of that size, about five and a half minutes each at 16 kHz mono, cut at a quiet moment, and joins the answers. It holds the whole recording in memory meanwhile, up to 256 MiB, one recording at a time. A failed piece starts the recording over on the next attempt. A missing model costs no attempts. After three unsuccessful attempts to read, transcribe or store a result, the page shows the reason and **Retry transcription**. An empty answer counts as unsuccessful. The first nonblank transcript stays separate from the original.
 
 **Capture title model** (`titleModel`) defaults to off. When enabled, a background job titles notes saved while a model is selected. **Also title older notes** (`titleOlderNotes`) defaults to off. Turn it on to include existing untitled notes and notes saved while generation was off. Device timestamps never grant permission. It sends at most 2,000 UTF-16 code units from the beginning and end of the text and any available transcript to the selected model through iii’s router. It sends no audio or capture id for titling. The model provider receives the excerpt. Router traces can contain both the excerpt and the generated title, even with payload tracing off on this worker. Choose a model only when that is acceptable.
 
@@ -89,7 +89,7 @@ Keep the byte limit below the disk and memory space available to the worker. The
 
 ## Functions
 
-`capture::put` accepts text or an inline short WAV. `capture::get` and `capture::recent` read one record and a bounded list of previews respectively. The inline console call reports `too_large` if the combined text and transcript exceed 4 MiB. Open those in a native app. Use `capture::transcribe` with `id` and `action: "queue"` to request work without waiting or `action: "cancel"` to cancel a pending request. Without an action it attempts the recording immediately and returns `text`, empty if no transcript is available yet. A saved transcript is reused. Check `transcription` on `capture::get` for pending or failed work.
+`capture::put` accepts text or an inline short WAV. `capture::get` and `capture::recent` read one record and a bounded list of previews respectively. `capture::search` finds captures whose title, text or transcript hold every word of `query`, newest first. It reads the notes themselves, eight at a time, and stops at `limit`. A text over 4 MiB is searched at its beginning and end only. The inline console call reports `too_large` if the combined text and transcript exceed 4 MiB. Open those in a native app. Use `capture::transcribe` with `id` and `action: "queue"` to request work without waiting or `action: "cancel"` to cancel a pending request. Without an action it attempts the recording immediately and returns `text`, empty if no transcript is available yet. A saved transcript is reused. Check `transcription` on `capture::get` for pending or failed work.
 
 ## Events
 
@@ -97,12 +97,13 @@ Keep the byte limit below the disk and memory space available to the worker. The
 
 ## Permissions
 
-The worker’s agent permissions expose only `capture::status`, which returns no capture content.
+The worker’s agent permissions let agents read notes through `capture::recent`, `capture::search` and `capture::get`. A model that reads a note sends it to its provider. Audio, saving and transcribing stay closed to agents. To keep notes from agents, deny `capture::*` in the approval gate.
 
 ### Who can read captures
 
 - **Devices** can read history, detail and original audio through the [device listener](#who-can-reach-the-listener). Its login check is separate from engine permissions.
-- **Console and engine.** `capture::get`, `capture::recent`, `capture::put` and `capture::transcribe` use `callers: "app"`. This admits Capture itself and any engine connection identified as a console browser. Pages in the same tab share that identity. Restrict access to the console and worker port.
+- **Agents and other workers.** `capture::get`, `capture::recent` and `capture::search` use `callers: "any"`. Every engine connection the approval gate allows can read notes and transcripts through them.
+- **Console.** `capture::put` and `capture::transcribe` use `callers: "app"`. This admits Capture itself and any engine connection identified as a console browser. Pages in the same tab share that identity. Restrict access to the console and worker port.
 - **Storage.** The private state index holds references to originals, samples, transcripts and titles. The objects in `CAPTURE_BUCKET` contain readable text and audio. Hashed names and signed transfers do not isolate the bucket from other workers with storage access. Restrict bucket access and protect signed URLs, backups and logs. Keep request payload tracing off.
 
 The first preview of an older large note streams it through a digest check and stores a reusable sample. Device detail and the legacy list verify each referenced object before sending a response. The device needs enough memory for the opened note.
