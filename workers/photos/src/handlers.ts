@@ -6,7 +6,6 @@ import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
   add,
-  addToAlbum,
   BadCursor,
   createAlbum,
   get,
@@ -15,19 +14,11 @@ import {
   listLibraries,
   MixedLibraries,
   onAdded,
-  removeFromAlbum,
   search,
 } from "./contracts.ts";
 import { announceAdd } from "./due.ts";
 import type { AddCode } from "./due.ts";
-import {
-  albumIn,
-  cursorOf,
-  oneLibrary,
-  photoIn,
-  readCursor,
-  routeOf,
-} from "./ids.ts";
+import { albumIn, cursorOf, photoIn, readCursor, routeOf } from "./ids.ts";
 import { ask, routeTo } from "./route.ts";
 import { settings } from "./settings.ts";
 import { LibraryUnavailable } from "./shapes.ts";
@@ -78,22 +69,9 @@ const where = (
 
 export const addLive = implement(add, (input) =>
   Effect.gen(function* added() {
-    const album =
-      input.album_id === undefined ? undefined : yield* routeOf(input.album_id);
-    if (
-      album !== undefined &&
-      input.library !== undefined &&
-      album.route.name !== input.library
-    ) {
-      return yield* new MixedLibraries({
-        album_library: album.route.name,
-        other_library: input.library,
-      });
-    }
-    const route = album?.route ?? (yield* routeTo(input.library));
+    const route = yield* routeTo(input.library);
     const photo = yield* ask(route, route.functions.add, {
       account: route.account,
-      album_id: album?.own,
       description: input.description,
       file: input.file,
       filename: input.filename,
@@ -210,31 +188,6 @@ export const createAlbumLive = implement(createAlbum, (input) =>
       title: input.title,
     }).pipe(Effect.map(albumIn(route)));
   })
-);
-
-const members =
-  (verb: "addToAlbum" | "removeFromAlbum") =>
-  (input: {
-    readonly album_id: string;
-    readonly photo_ids: readonly string[];
-  }) =>
-    Effect.gen(function* changed() {
-      const { album, photos, route } = yield* oneLibrary(
-        input.album_id,
-        input.photo_ids
-      );
-      yield* count(photos.length);
-      return yield* ask(route, route.functions[verb], {
-        account: route.account,
-        album_id: album,
-        photo_ids: photos,
-      });
-    });
-
-export const addToAlbumLive = implement(addToAlbum, members("addToAlbum"));
-export const removeFromAlbumLive = implement(
-  removeFromAlbum,
-  members("removeFromAlbum")
 );
 
 export const listLibrariesLive = implement(listLibraries, (input) =>

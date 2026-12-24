@@ -13,6 +13,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval";
+import { takesOnly } from "person-approval/line";
 
 import {
   Album,
@@ -137,10 +138,12 @@ export const trash = defineFunction({
   ),
   error: Failure,
   id: "photos::trash",
-  input: Schema.Struct({
-    photo_ids: PhotoIds,
-    restore: Schema.optionalKey(Schema.Boolean),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      photo_ids: PhotoIds,
+      restore: Schema.optionalKey(Schema.Boolean),
+    })
+  ),
   output: Count,
 });
 
@@ -151,7 +154,7 @@ export const deleteForGood = defineFunction({
   ),
   error: Failure,
   id: "photos::delete",
-  input: Schema.Struct({ photo_ids: PhotoIds }),
+  input: takesOnly(Schema.Struct({ photo_ids: PhotoIds })),
   output: Count,
 });
 
@@ -162,7 +165,7 @@ export const emptyTrash = defineFunction({
   ),
   error: Failure,
   id: "photos::trash::empty",
-  input: Schema.Struct({ library }),
+  input: takesOnly(Schema.Struct({ library })),
   output: Count,
 });
 
@@ -173,13 +176,15 @@ export const update = defineFunction({
   ),
   error: Failure,
   id: "photos::update",
-  input: Schema.Struct({
-    description: Schema.optionalKey(Schema.String),
-    favourite: Schema.optionalKey(Schema.Boolean),
-    id: PhotoId,
-    location: Schema.optionalKey(Location),
-    taken_at: Schema.optionalKey(Moment),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      description: Schema.optionalKey(Schema.String),
+      favourite: Schema.optionalKey(Schema.Boolean),
+      id: PhotoId,
+      location: Schema.optionalKey(Location),
+      taken_at: Schema.optionalKey(Moment),
+    })
+  ),
   output: Photo,
 });
 
@@ -190,22 +195,28 @@ export const edit = defineFunction({
   ),
   error: Failure,
   id: "photos::edit",
-  input: Schema.Struct({
-    crop: Schema.optionalKey(
-      Schema.Struct({
-        bottom: Schema.Finite.check(
-          Schema.isBetween({ maximum: 1, minimum: 0 })
-        ),
-        left: Schema.Finite.check(Schema.isBetween({ maximum: 1, minimum: 0 })),
-        right: Schema.Finite.check(
-          Schema.isBetween({ maximum: 1, minimum: 0 })
-        ),
-        top: Schema.Finite.check(Schema.isBetween({ maximum: 1, minimum: 0 })),
-      })
-    ),
-    id: PhotoId,
-    rotate: Schema.optionalKey(Schema.Literals([90, 180, 270])),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      crop: Schema.optionalKey(
+        Schema.Struct({
+          bottom: Schema.Finite.check(
+            Schema.isBetween({ maximum: 1, minimum: 0 })
+          ),
+          left: Schema.Finite.check(
+            Schema.isBetween({ maximum: 1, minimum: 0 })
+          ),
+          right: Schema.Finite.check(
+            Schema.isBetween({ maximum: 1, minimum: 0 })
+          ),
+          top: Schema.Finite.check(
+            Schema.isBetween({ maximum: 1, minimum: 0 })
+          ),
+        })
+      ),
+      id: PhotoId,
+      rotate: Schema.optionalKey(Schema.Literals([90, 180, 270])),
+    })
+  ),
   output: Photo,
 });
 
@@ -227,10 +238,15 @@ export const renameAlbum = defineFunction({
   description: notCarried(
     "Renames an album. An album the person shares shows its new name to its members: runs only on the person's approval of exactly this call."
   ),
-  input: Schema.Struct({
-    album_id: AlbumId,
-    title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      album_id: AlbumId,
+      title: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(500)
+      ),
+    })
+  ),
   output: Album,
 });
 
@@ -239,7 +255,7 @@ export const deleteAlbum = defineFunction({
   description: notCarried(
     "Deletes an album; its photos stay in the library. An album the person shares is gone for its members too: runs only on the person's approval of exactly this call."
   ),
-  input: Schema.Struct({ album_id: AlbumId }),
+  input: takesOnly(Schema.Struct({ album_id: AlbumId })),
   output: Done,
 });
 
@@ -248,10 +264,12 @@ export const joinSharedAlbum = defineFunction({
   description: notCarried(
     "Joins an album someone shared with the person, by the link they sent. Its owner and members see the person join: runs only on the person's approval of exactly this call."
   ),
-  input: Schema.Struct({
-    library,
-    link: Schema.String.check(Schema.isMinLength(1)),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      library,
+      link: Schema.String.check(Schema.isMinLength(1)),
+    })
+  ),
   output: Album,
 });
 
@@ -260,7 +278,7 @@ export const leaveSharedAlbum = defineFunction({
   description: notCarried(
     "Leaves an album someone shared with the person. Its owner and members see the person leave: runs only on the person's approval of exactly this call."
   ),
-  input: Schema.Struct({ album_id: AlbumId }),
+  input: takesOnly(Schema.Struct({ album_id: AlbumId })),
   output: Done,
 });
 
@@ -269,15 +287,17 @@ export const share = defineFunction({
   description: notCarried(
     "Shares photos or an album with people, by their email addresses, as the person. Reaches other people: runs only on the person's approval of exactly this call."
   ),
-  input: Schema.Struct({
-    album_id: Schema.optionalKey(AlbumId),
-    photo_ids: Schema.optionalKey(PhotoIds),
-    with: Schema.Array(Schema.String.check(Schema.isMinLength(3)))
-      .check(Schema.isMinLength(1), Schema.isMaxLength(50))
-      .annotate({
-        description: "The email addresses of the people to share with.",
-      }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      album_id: Schema.optionalKey(AlbumId),
+      photo_ids: Schema.optionalKey(PhotoIds),
+      with: Schema.Array(Schema.String.check(Schema.isMinLength(3)))
+        .check(Schema.isMinLength(1), Schema.isMaxLength(50))
+        .annotate({
+          description: "The email addresses of the people to share with.",
+        }),
+    })
+  ),
   output: Schema.Struct({
     link: Schema.NullOr(Schema.String).annotate({
       description:
@@ -291,15 +311,17 @@ export const setPartnerSharing = defineFunction({
   description: notCarried(
     "Invites a partner to see the person's library from a day on, or stops sharing with them (partner: null). Reaches another person: runs only on the person's approval of exactly this call."
   ),
-  input: Schema.Struct({
-    from: Schema.optionalKey(Day),
-    library,
-    partner: Schema.NullOr(Schema.String.check(Schema.isMinLength(3))).annotate(
-      {
+  input: takesOnly(
+    Schema.Struct({
+      from: Schema.optionalKey(Day),
+      library,
+      partner: Schema.NullOr(
+        Schema.String.check(Schema.isMinLength(3))
+      ).annotate({
         description: "The partner's email address; null stops sharing.",
-      }
-    ),
-  }),
+      }),
+    })
+  ),
   output: Done,
 });
 

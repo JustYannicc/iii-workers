@@ -5,17 +5,16 @@ import { layer, runMain, serve } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import {
   addLive,
-  addToAlbumLive,
   createAlbumLive,
   getLive,
   listAlbumsLive,
   listLibrariesLive,
   listLive,
   onAddedLive,
-  removeFromAlbumLive,
   searchLive,
 } from "./handlers.ts";
 import { lookLive } from "./look.ts";
+import { membersLive } from "./members.ts";
 import { plannedLive } from "./planned.ts";
 import { settings } from "./settings.ts";
 import { watching } from "./watch.ts";
@@ -35,11 +34,10 @@ export const functions = serve(
   searchLive,
   listAlbumsLive,
   createAlbumLive,
-  addToAlbumLive,
-  removeFromAlbumLive,
   listLibrariesLive,
   lookLive,
   onAddedLive,
+  ...membersLive,
   ...plannedLive
 );
 

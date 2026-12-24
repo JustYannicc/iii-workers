@@ -59,14 +59,14 @@ Two Google accounts are two entries with the same backend:
 
 | Through the layer (10) | Through another route (16) | Not possible (0) |
 | --- | --- | --- |
-| `photos::add`: adds a photo or video (base64, or an object in iii's `storage`), optionally into an album, with when and where it was taken and a description; raises `photos::on-added` |  |  |
+| `photos::add`: adds a photo or video (base64, or an object in iii's `storage`), with when and where it was taken and a description; raises `photos::on-added` |  |  |
 | `photos::get`: one photo: kind, file name, when taken, size, description, link |  |  |
 | `photos::list`: photos, the most recently added first, or those of one album |  |  |
 | `photos::search`: photos by words, kind and days taken |  |  |
 | `photos::albums::list`: albums |  |  |
 | `photos::albums::create`: makes an album |  |  |
-| `photos::albums::add`: puts photos into an album |  |  |
-| `photos::albums::remove`: takes photos out of an album |  |  |
+| `photos::albums::add`: puts photos into an album, on the person's approval of exactly that call |  |  |
+| `photos::albums::remove`: takes photos out of an album, on the person's approval of exactly that call |  |  |
 | `photos::libraries::list`: the libraries the settings route to, and the default |  |  |
 | `photos::libraries::look`: looks at one library now for photos added elsewhere, and raises their events |  |  |
 |  | `photos::originals::get`: a photo's original file; refuses, naming a library's own (`google-photos::media::download`) |  |
@@ -158,37 +158,40 @@ An observer that fails does not undo the add.
 | `LibraryUnavailable` | The library's worker is not running, a read did not answer in time, or photos has no settings it accepts yet (`photos::on-config-change` says why); nothing changed | Try again later; if it lasts, fix the settings |
 | `BackendFailed` | The library failed for a reason of its own: `code` (such as `quota_exceeded`), `reason`, maybe `sign_in_url`; a read the engine ended in a way the others do not name comes so too, with the engine's code | Read `code`; after a change, look before sending it again |
 | `ContractMismatch` | The library's backend speaks another version of the backend contract (`speaks`, null for none) than the layer (`expected`); it is not called | Update the backend or the layer so the two match |
+| `NeedsPersonApproval` | The person has not allowed exactly this call (`photos::albums::add`, `::remove`) | Ask them; the approval gate shows them the call |
+| `NotAsApproved` | The album or a photo is not called what the call says; nothing changed | Read it again, then ask with what it says now |
 | `UnknownLibrary` | The library named, or an id's library, is not in the settings | `photos::libraries::list` |
 | `ForeignId` | The id was given out when its library had another backend or account | List again for the library's current ids |
-| `MixedLibraries` | An album of one library with photos, or a library named, of another | Add the photo to the album's library first |
+| `MixedLibraries` | An album of one library with photos, or a library named, of another | Start with the album's library; a photo gets there with `photos::add` |
 | `BadCursor` | The cursor is not this list's, continues another library or album, or the library has changed backend or account since | Start the list again |
 
 ## The backend contract
 
 A library is a worker that serves nine functions under `<worker>::photos::`, built with `backend("<worker>")` from `photos/backend` and implemented over its service, the way a `judge-<x>` worker serves `judge-<x>::evaluate`. The `photos::` part under a library worker's name is kept for this contract alone, so its own functions never collide with it. The layer calls `<worker>::photos::<verb>` for the library its settings route a call to; nothing registers with the layer, and a library that is not running is `LibraryUnavailable` until it is. Each function is marked `internal`, so the engine's default listings show callers `photos::*`; `internal` only hides them, so a backend's own permissions decide who else may call them.
 
-**Version.** The contract is `photos-backend/1`. A backend answers `<worker>::photos::version` with `{"contract": "photos-backend", "version": 1}`; the layer asks before it calls a backend (in a quarter of `callSeconds`, at most 2 seconds; a backend that speaks its version is not asked again for a minute, one that does not is asked on every call) and calls only one that speaks its own version. One that speaks another, or serves no version, is `ContractMismatch` and never called. An addition a backend may ignore (a new optional field, a new function) keeps the version; anything else raises it.
+**Version.** The contract is `photos-backend/2`. A backend answers `<worker>::photos::version` with `{"contract": "photos-backend", "version": 2}`; the layer asks before it calls a backend (in a quarter of `callSeconds`, at most 2 seconds; a backend that speaks its version is not asked again for a minute, one that does not is asked on every call) and calls only one that speaks its own version. One that speaks another, or serves no version, is `ContractMismatch` and never called. An addition a backend may ignore (a new optional field, a new function) keeps the version; anything else raises it.
 
 | Function | Input | Output |
 | --- | --- | --- |
 | `<worker>::photos::version` | `{}` | `{ contract, version }` |
-| `<worker>::photos::add` | `account?`, `file` (`{base64, content_type}` or `{bucket, key}`), `filename`, `album_id?`, `taken_at?`, `location?`, `description?` | a photo |
+| `<worker>::photos::add` | `account?`, `file` (`{base64, content_type}` or `{bucket, key}`), `filename`, `taken_at?`, `location?`, `description?` | a photo |
 | `<worker>::photos::get` | `account?`, `id` | a photo |
 | `<worker>::photos::list` | `account?`, `album_id?`, `limit?`, `cursor?` | `{ photos, next_cursor, partial }` |
 | `<worker>::photos::search` | `account?`, `text?`, `type?`, `from?`, `to?`, `limit?`, `cursor?` | `{ photos, next_cursor, partial }` |
 | `<worker>::photos::albums::list` | `account?`, `limit?`, `cursor?` | `{ albums, next_cursor, partial }` |
 | `<worker>::photos::albums::create` | `account?`, `title` | an album |
-| `<worker>::photos::albums::add`, `<worker>::photos::albums::remove` | `account?`, `album_id`, `photo_ids` (1 to 50) | `{ count }` |
+| `<worker>::photos::albums::add`, `<worker>::photos::albums::remove` | `account?`, `album_id`, `album_title`, `photos` (1 to 50 of `{ id, filename }`) | `{ count }` |
 
 - **A photo** is `{ id, filename, mime_type, type (PHOTO, VIDEO, UNKNOWN), taken_at, width, height, description, link }`, every field but `id` and `type` nullable; **an album** is `{ id, title, item_count, link }`. Ids are the backend's own, letters, digits, `-` and `_`, up to 512; the layer adds the library, backend and account.
 - **`account`** is the one the library's entry in the settings names (lowercase letters, digits and `-`, up to 32); left out, the backend's default.
 - **Lists** are the most recently added first, up to `limit` (1 to 100; the layer always sends it), paged by `cursor`: the backend's own `next_cursor` of the page before (up to 2048 printable ASCII characters with no space, quote or backslash; null on the last page), which the layer keeps inside its own and never shows. A cursor must keep its place, so a photo added or deleted while the pages are read neither repeats nor drops one: the layer's watcher reads lists to find new photos.
+- **A change to an album** may be seen by whoever shares it, so the layer asks the person first and the backend asks nobody again. Its two handlers start with `yield* fromLayer()` (`photos/layer-only`), which refuses every caller but the `photos` worker, then compare `album_title` and each `filename` (empty where there is none) with what the library says now, and fail with `NotAsApproved`, changing nothing, when one differs.
 - **`taken_at`** is RFC 3339 with its offset; **`from` and `to`** are days in the library's own time zone; a search with nothing given answers like a list.
 - **Failures** a backend answers with: `NotOffered`, `NeedsPerson`, `NotFound`, `LibraryRefused`, `LibraryUnavailable`, `OutcomeUnknown`, and for anything else `BackendFailed` with a `code` of its own (`^[a-z][a-z0-9_]{0,63}$`, such as `quota_exceeded`; a code outside that pattern makes the failure unreadable), which the layer passes on as it came. What a library cannot do yet is `NotOffered` with its route, never an empty answer; an answer that covers part of the library says so in `partial`; a change its service may have made is `OutcomeUnknown`.
 - **The engine's codes** become these too: a backend that is not running is `LibraryUnavailable`; one refusing the layer's input (`invalid_input`, most likely another version) or a rule saying no is `LibraryRefused`; rules the engine could not read, or a read that timed out, `LibraryUnavailable`; for a change, every code but those that stop a call before it runs (not running, refused input, not allowed, rules unreadable) is `OutcomeUnknown`; any other code on a read is `BackendFailed` with that code.
 - **Bytes** come inline (base64, up to 10 MiB, the size an engine call carries comfortably) or as an object in iii's `storage`, which the backend reads with `storage::getObject`.
 
-**A backend in another language.** Any iii worker can be a library: register the nine functions above, each with `metadata: {"internal": true}`, take their inputs and answer successes as plain JSON in the shapes above, and answer `{"contract":"photos-backend","version":1}` from `version`. In those shapes:
+**A backend in another language.** Any iii worker can be a library: register the nine functions above, each with `metadata: {"internal": true}`, take their inputs and answer successes as plain JSON in the shapes above, and answer `{"contract":"photos-backend","version":2}` from `version`. In those shapes:
 
 - `partial` is `null`, or `{"reason": "…", "route": "…"}` when the answer covers part of the library;
 - `next_cursor` is a string, or `null` on the last page;
@@ -203,11 +206,11 @@ The request and response formats `src/backend.ts` declares say the same as JSON 
 {"iii-effect":1,"origin":"example::photos::get","failure":{"_tag":"BackendFailed","code":"quota_exceeded","reason":"too many reads today"}}
 ```
 
-`_tag` is one of `NotOffered` (`capability`, `route`, `why`: `not_in_api` or `needs_connect`), `NeedsPerson` (`reason`, optional `sign_in_url`), `NotFound` (`id`, the backend's own; `what`: `photo` or `album`), `LibraryRefused`, `LibraryUnavailable` or `OutcomeUnknown` (each `reason`), or `BackendFailed` (`code`, `reason`, optional `sign_in_url`). A failure in no such message reaches the layer with the code its SDK gives it (`invocation_failed` from the Node SDK): on a read `BackendFailed` with that code, on a change `OutcomeUnknown`.
+`_tag` is one of `NotOffered` (`capability`, `route`, `why`: `not_in_api` or `needs_connect`), `NeedsPerson` (`reason`, optional `sign_in_url`), `NotFound` or, from a change to an album, `NotAsApproved` (each `id`, the backend's own; `what`: `photo` or `album`), `LibraryRefused`, `LibraryUnavailable` or `OutcomeUnknown` (each `reason`), or `BackendFailed` (`code`, `reason`, optional `sign_in_url`). A failure in no such message reaches the layer with the code its SDK gives it (`invocation_failed` from the Node SDK): on a read `BackendFailed` with that code, on a change `OutcomeUnknown`.
 
 ## Permissions
 
-Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as do the adds and album changes. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. `photos::libraries::look` raises events others act on, so it needs approval like a change. `photos::share`, `photos::partner-sharing::update` and `photos::shared-albums::join` and `::leave` reach other people as the person: they are marked `onBehalf: "sends"` and go in the deployment's approval-gate `always_ask`; today they refuse before asking, and their `::describe` functions, which change nothing, are open. Every other write changes only the person's own library or this worker's record (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
+Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as does adding a photo. `photos::albums::add` and `::remove` run only on the person's approval of exactly that call, once, since a library does not say whether an album is shared (`onBehalf: "sends"`): put them in the deployment's approval-gate `always_ask`. `photos::add` puts a photo into the library alone and refuses `album_id`, so nothing reaches an album unasked. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. `photos::libraries::look` raises events others act on, so it needs approval like a change. `photos::share`, `photos::partner-sharing::update` and `photos::shared-albums::join` and `::leave` reach other people as the person: they are marked `onBehalf: "sends"` and go in the deployment's approval-gate `always_ask`; today they refuse before asking, and their `::describe` functions, which change nothing, are open. Every other write changes only the person's own library or this worker's record (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
 
 ## Run
 
@@ -225,6 +228,8 @@ pnpm --filter photos test
 | `src/route.ts`, `src/handlers.ts`, `src/settings.ts` | Routing, the handlers, the settings |
 | `src/ids.ts`, `src/versions.ts` | The ids and cursors the layer gives out; which version of the contract a backend speaks |
 | `src/parts.ts`, `src/planned-contracts.ts`, `src/planned.ts` | What the contracts share; what the backend contract does not carry, and its refusals |
+| `src/member-contracts.ts`, `src/members.ts` | Putting photos into an album and taking them out, with the lines the person reads |
+| `src/layer-only.ts` | What a library uses to answer the layer alone |
 | `src/watch.ts`, `src/look.ts` | When to look for photos added elsewhere; one look at a library |
 | `src/due.ts`, `src/watch-record.ts` | How an event is raised: the due list and its counts; what is kept of each library in iii's `state` |
 | `tests/` | The layer against an in-memory library served under the backend contract |

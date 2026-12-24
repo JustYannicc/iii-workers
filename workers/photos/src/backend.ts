@@ -6,7 +6,7 @@
 // internal, so default listings show callers the layer's `photos::*`; it only hides them, and a
 // backend's own permissions decide who else may call them.
 //
-// The contract has a name and a version, `photos-backend/1`: a backend answers
+// The contract has a name and a version, `photos-backend/2`: a backend answers
 // `<worker>::photos::version` with both, and the layer calls a backend only when they are its own.
 // An addition a backend may ignore (a new optional field, a new function) keeps the version;
 // anything else raises it.
@@ -18,6 +18,10 @@
 // - ids are the library's own (`BackendId`): letters, digits, `-` and `_`.
 // - failures are `LibraryFailure`: a backend maps its own into these. What it cannot do yet is
 //   `NotOffered`, naming the route planned, never a silent empty answer.
+// - a change to an album (`albums::add`, `albums::remove`) may be seen by whoever shares it: the
+//   layer asks the person, and the backend's handler starts with `yield* fromLayer()`
+//   (photos/layer-only), then fails with `NotAsApproved` unless the album and each photo are called
+//   what the call says.
 // - an answer that covers only part of the library says so in `partial`.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -32,11 +36,12 @@ import {
   LibraryFailure,
   Location,
   Moment,
+  NotAsApproved,
   Partial,
 } from "./shapes.ts";
 
 /** The contract a backend serves, and the version of it this layer speaks. */
-export const CONTRACT = { contract: "photos-backend", version: 1 } as const;
+export const CONTRACT = { contract: "photos-backend", version: 2 } as const;
 
 /** The worker names a backend may have: a plain worker name, so ids never leave its namespace. */
 export { WorkerName as BackendWorker } from "./shapes.ts";
@@ -52,7 +57,7 @@ const read = {
   internal: true,
   readOnly: true,
 } as const;
-// The contract's writes change the person's own library and albums: they reach nobody else.
+// Adding a photo and making an album change the person's own library: they reach nobody else.
 const write = {
   guard: { facts: () => ({ effect: "write" as const }) },
   internal: true,
@@ -83,10 +88,24 @@ const PhotoPage = Schema.Struct({
   partial: Partial,
   photos: Schema.Array(BackendPhoto),
 });
-const Ids = Schema.Array(BackendId).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(50)
-);
+/** An album and photos of it as the person was told they are called; empty where one has no name. */
+const Members = Schema.Struct({
+  account,
+  album_id: BackendId,
+  album_title: Schema.String,
+  photos: Schema.Array(
+    Schema.Struct({ filename: Schema.String, id: BackendId })
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+});
+/** A change to an album, which the layer's function `approver` asked the person for. */
+const approved = (approver: string) => ({
+  ...write,
+  approvedBy: approver,
+  error: Schema.Union([...LibraryFailure.members, NotAsApproved]),
+  input: Members,
+  onBehalf: "sends" as const,
+  output: Schema.Struct({ count: Count }),
+});
 
 /** The functions a library worker named `worker` serves. */
 export const backend = (worker: string) => {
@@ -94,12 +113,11 @@ export const backend = (worker: string) => {
   return {
     add: defineFunction({
       ...write,
-      description: `Adds a photo or video to the ${worker} library, optionally into an album. Called by photos::add.`,
+      description: `Adds a photo or video to the ${worker} library. Called by photos::add.`,
       error: LibraryFailure,
       id: id("add"),
       input: Schema.Struct({
         account,
-        album_id: Schema.optional(BackendId),
         description: Schema.optional(Schema.String),
         file: FileInput,
         filename: Schema.String.check(Schema.isMinLength(1)),
@@ -109,12 +127,9 @@ export const backend = (worker: string) => {
       output: BackendPhoto,
     }),
     addToAlbum: defineFunction({
-      ...write,
-      description: `Puts photos into an album of the ${worker} library. Called by photos::albums::add.`,
-      error: LibraryFailure,
+      ...approved("photos::albums::add"),
+      description: `Puts photos into an album of the ${worker} library. Called by photos::albums::add alone, on the person's approval; compares the names it is given before it changes anything.`,
       id: id("albums::add"),
-      input: Schema.Struct({ account, album_id: BackendId, photo_ids: Ids }),
-      output: Schema.Struct({ count: Count }),
     }),
     createAlbum: defineFunction({
       ...write,
@@ -164,12 +179,9 @@ export const backend = (worker: string) => {
       }),
     }),
     removeFromAlbum: defineFunction({
-      ...write,
-      description: `Takes photos out of an album of the ${worker} library; they stay in the library. Called by photos::albums::remove.`,
-      error: LibraryFailure,
+      ...approved("photos::albums::remove"),
+      description: `Takes photos out of an album of the ${worker} library; they stay in the library. Called by photos::albums::remove alone, on the person's approval; compares the names it is given before it changes anything.`,
       id: id("albums::remove"),
-      input: Schema.Struct({ account, album_id: BackendId, photo_ids: Ids }),
-      output: Schema.Struct({ count: Count }),
     }),
     search: defineFunction({
       ...read,
@@ -189,7 +201,7 @@ export const backend = (worker: string) => {
     }),
     version: defineFunction({
       ...read,
-      description: `Says which contract and version ${worker} serves as a photos library: photos-backend/1. The layer calls it before the others.`,
+      description: `Says which contract and version ${worker} serves as a photos library: photos-backend/2. The layer calls it before the others.`,
       id: id("version"),
       input: Schema.Struct({}),
       output: Schema.Struct({

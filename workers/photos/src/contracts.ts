@@ -4,6 +4,7 @@
 // theirs. Another worker imports these (`import { add } from "photos/contracts"`).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   Album,
@@ -37,6 +38,7 @@ export {
   OutcomeUnknown,
   LibraryUnavailable,
   NeedsPerson,
+  NotAsApproved,
   NotFound,
   NotOffered,
 } from "./shapes.ts";
@@ -50,6 +52,12 @@ export {
   Photo,
   UnknownLibrary,
 } from "./parts.ts";
+export {
+  addToAlbum,
+  describeAddToAlbum,
+  describeRemoveFromAlbum,
+  removeFromAlbum,
+} from "./member-contracts.ts";
 export {
   deleteAlbum,
   deleteForGood,
@@ -78,29 +86,25 @@ export {
 export const add = defineFunction({
   ...writes,
   description:
-    "Adds a photo or video to the person's photo library, optionally into an album, and raises photos::on-added. The bytes come inline as base64 or from iii's storage worker.",
+    "Adds a photo or video to the person's photo library and raises photos::on-added. The bytes come inline as base64 or from iii's storage worker. To put it into an album, call photos::albums::add with the photo this answers: that asks the person, since the album may be shared.",
   error: Failure,
   id: "photos::add",
   // A photo into the person's own library: it reaches nobody else.
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    album_id: Schema.optionalKey(
-      AlbumId.annotate({
-        description:
-          "Put it in this album too; the photo goes to the album's library.",
-      })
-    ),
-    description: Schema.optionalKey(Schema.String),
-    file: FileInput,
-    filename: Schema.String.check(Schema.isMinLength(1)).annotate({
-      description: "Such as IMG_0001.jpg.",
-    }),
-    library,
-    location: Schema.optionalKey(Location),
-    taken_at: Schema.optionalKey(
-      Moment.annotate({ description: "When it was taken, RFC 3339." })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      description: Schema.optionalKey(Schema.String),
+      file: FileInput,
+      filename: Schema.String.check(Schema.isMinLength(1)).annotate({
+        description: "Such as IMG_0001.jpg.",
+      }),
+      library,
+      location: Schema.optionalKey(Location),
+      taken_at: Schema.optionalKey(
+        Moment.annotate({ description: "When it was taken, RFC 3339." })
+      ),
+    })
+  ),
   output: Photo,
 });
 
@@ -166,43 +170,16 @@ export const createAlbum = defineFunction({
   error: Failure,
   id: "photos::albums::create",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    library,
-    title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      library,
+      title: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(500)
+      ),
+    })
+  ),
   output: Album,
-});
-
-const Members = Schema.Struct({
-  album_id: AlbumId,
-  photo_ids: Schema.Array(PhotoId)
-    .check(Schema.isMinLength(1), Schema.isMaxLength(50))
-    .annotate({ description: "Up to 50 photos, all of the album's library." }),
-});
-
-export const addToAlbum = defineFunction({
-  ...writes,
-  description: "Puts photos into an album.",
-  error: Failure,
-  id: "photos::albums::add",
-  // An album of the person's own library; the photos layer shares nothing (photos::share refuses).
-  onBehalf: "nobody_else",
-  input: Members,
-  output: Schema.Struct({
-    count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  }),
-});
-
-export const removeFromAlbum = defineFunction({
-  ...writes,
-  description: "Takes photos out of an album; they stay in the library.",
-  error: Failure,
-  id: "photos::albums::remove",
-  onBehalf: "nobody_else",
-  input: Members,
-  output: Schema.Struct({
-    count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  }),
 });
 
 export const listLibraries = defineFunction({
@@ -275,7 +252,7 @@ export const look = defineFunction({
   id: "photos::libraries::look",
   // Writes only this worker's own record; the events it raises carry ids to observers.
   onBehalf: "nobody_else",
-  input: Schema.Struct({ library }),
+  input: takesOnly(Schema.Struct({ library })),
   output: Schema.Struct({
     code: Schema.optionalKey(LookCode),
     due: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
