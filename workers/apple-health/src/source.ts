@@ -3,7 +3,7 @@
 // bucket or key fails the call that asked; `storage::getObject` then reads it in ranges, one
 // after the other, each well under the 10 MiB a call may return. Nothing is fetched by URL and
 // nothing is read from this machine's disk.
-import { Effect, Schedule, Schema, Stream } from "effect";
+import { Effect, Option, Schedule, Schema, Stream } from "effect";
 import type { Duration } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
@@ -58,14 +58,29 @@ export interface Source {
 /** Bytes per `storage::getObject`: storage's own example size, a fifth of its 10 MiB cap. */
 export const CHUNK = 2 * 1024 * 1024;
 
-/** The storage worker's own code at the start of a message (`OBJECT_NOT_FOUND: …`), if any. */
-const storageCode = (error: CallFailed): string =>
-  /^(?<code>[A-Z][A-Z_]{2,40})\b/u.exec(error.message)?.groups?.code ??
-  error.code;
+const decodeStorageError = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ code: Schema.String }))
+);
+
+/**
+ * The storage worker's own code for a failed call, else the call's. Storage's failures all arrive
+ * as `invocation_failed`, its error as JSON in the message after a prefix:
+ * `handler error: {"code":"OBJECT_NOT_FOUND",…}`.
+ */
+const storageCode = (error: CallFailed): string => {
+  const json = error.message.indexOf("{");
+  return Option.match(
+    json === -1 ? Option.none() : decodeStorageError(error.message.slice(json)),
+    { onNone: () => error.code, onSome: ({ code }) => code }
+  );
+};
 
 /** What storage's codes mean, in words a person can act on. */
 const STORAGE_CODES: ReadonlyMap<string, string> = new Map([
-  ["INVALID_KEY", "storage refuses that key (a . or .. segment)."],
+  [
+    "INVALID_KEY",
+    "storage refuses that key (a . or .. segment, or a name it keeps for itself).",
+  ],
   ["OBJECT_NOT_FOUND", "No object at that bucket and key."],
   ["UNKNOWN_BUCKET", "storage has no bucket by that name."],
 ]);

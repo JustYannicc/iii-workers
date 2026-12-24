@@ -27,7 +27,13 @@ import {
 import type { ImportProgress } from "../src/contracts.ts";
 import { CHUNK, getObject, headObject } from "../src/source.ts";
 import { exportXml, PHONE_NAME, TOP_LEVEL, WATCH_NAME } from "./fixture.ts";
-import { BUCKET, bucket, importAndWait, run } from "./harness.ts";
+import {
+  BUCKET,
+  bucket,
+  importAndWait,
+  run,
+  storageFailure,
+} from "./harness.ts";
 
 const xmlBytes = strToU8(exportXml);
 // The export as a zip, as the Health app writes it: an ECG, the clinical document, and routes,
@@ -603,6 +609,7 @@ test("refuses a missing object and a missing storage worker; what is not an expo
   assert.ok(missing instanceof ImportRefused, JSON.stringify(missing));
   assert.equal(missing.reason, "No object at that bucket and key.");
   assert.ok(otherBucket instanceof ImportRefused);
+  assert.equal(otherBucket.reason, "storage has no bucket by that name.");
   assert.equal(notes.status, "failed");
   assert.equal(notes.failure, "not_an_export");
   assert.match(notes.reason ?? "", /No Apple Health export found/u);
@@ -630,6 +637,33 @@ test("refuses a missing object and a missing storage worker; what is not an expo
   assert.ok(noStorage._tag === "Success");
   assert.ok(noStorage.success instanceof ImportRefused);
   assert.match(noStorage.success.reason, /compose::add worker=storage/u);
+
+  const { result: unavailable } = await run(
+    () =>
+      Effect.flip(
+        call(importExport, { bucket: BUCKET, key: "exports/export.zip" })
+      ),
+    {
+      intercept: ({ functionId }, proceed) =>
+        functionId === headObject.id
+          ? Effect.fail(
+              storageFailure(functionId, {
+                bucket: BUCKET,
+                code: "BUCKET_UNAVAILABLE",
+                message: "no answer",
+                stage: "endpoint",
+              })
+            )
+          : proceed,
+      objects,
+    }
+  );
+  assert.ok(unavailable._tag === "Success");
+  assert.ok(unavailable.success instanceof ImportRefused);
+  assert.equal(
+    unavailable.success.reason,
+    "storage::headObject failed (BUCKET_UNAVAILABLE)."
+  );
 });
 
 test("an import a restart cut short reads as failed, and the store says so too", async () => {
