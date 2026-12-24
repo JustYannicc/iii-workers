@@ -383,10 +383,13 @@ export interface ManualStanding {
   readonly revision: string;
   /** Whether the server said since that a sign-in is open. */
   readonly seen: boolean;
+  /** Whether it is open no more for so long that it did not go through. */
+  readonly over: boolean;
 }
 
 export const manualStanding = ({
   account,
+  over,
   pending,
   problem,
   revision,
@@ -404,5 +407,9 @@ export const manualStanding = ({
   if (account.state === "connected" && account.revision !== revision) {
     return endedAs(account.server, manualAccountFrom(account));
   }
-  return seen ? { said: NOT_FINISHED, type: "stopped" } : { type: "started" };
+  if (over) {
+    return { said: NOT_FINISHED, type: "stopped" };
+  }
+  // Its client closes the sign-in before it has the token and has connected again with it.
+  return { type: seen ? "checking" : "started" };
 };

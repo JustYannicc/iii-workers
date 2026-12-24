@@ -3,7 +3,7 @@
 // replaces an entry, and every call names the revision the row showed.
 import { Button } from "console-blocks/ui/button";
 import { useAtomRefresh, useAtomSet } from "iii-effect-ui/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { GENERIC, SaidHere } from "../failure-words.ts";
@@ -32,7 +32,12 @@ interface Open {
   readonly revision: string;
   /** Whether the server said since that a sign-in is open. */
   readonly seen: boolean;
+  /** Whether it was open no more for as long as its client may take to connect with it. */
+  readonly over?: true;
 }
+
+/** How long a client may take from the end of a sign-in until it is connected. */
+const CONNECTS_WITHIN_MS = 10_000;
 
 export const ManualFlow = ({
   account,
@@ -66,6 +71,18 @@ export const ManualFlow = ({
   if (open !== undefined && !open.seen && account.pending) {
     setOpen({ ...open, seen: true });
   }
+  const hasEnded = open?.seen === true && !account.pending;
+  useEffect(() => {
+    if (!hasEnded) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setOpen((at) => (at === undefined ? at : { ...at, over: true }));
+    }, CONNECTS_WITHIN_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [hasEnded]);
   const service = manualServiceFrom(shown, account, panels !== undefined);
   const listed = manualAccountFrom(
     account,
@@ -80,6 +97,7 @@ export const ManualFlow = ({
           open.flow,
           manualStanding({
             account,
+            over: open.over === true,
             pending: busy,
             problem,
             revision: open.revision,

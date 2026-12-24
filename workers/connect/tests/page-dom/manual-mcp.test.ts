@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
-import { test, vi } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import {
   mcpAccountsCheck,
@@ -182,34 +182,61 @@ test("two searchable MCP accounts open separate consent tabs even when replies a
   assert.equal(await isOff(page.container, "notes-work", "Rename"), true);
 });
 
-test.each([
-  ["was not finished", work, /The sign-in was not finished\./u],
-  ["connected", connected, /Connected.*notes-work/u],
-])(
-  "once the server says that the sign-in %s, the dialog does",
-  async (_how, after, words) => {
-    const page = await draw([work], () => ({
-      authorize_url: "https://login.example.com/authorize",
-    }));
-    page.update([
-      {
-        ...work,
-        actions: ["sign_out"],
-        pending: true,
-        revision: "d".repeat(64),
-      },
-    ]);
-    await page.fix("notes-work", "Sign in again");
+/** The page after a sign-in to notes-work that was open and is so no more, on a clock of its own. */
+const signInClosed = async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const page = await draw([work], () => ({
+    authorize_url: "https://login.example.com/authorize",
+  }));
+  page.update([
+    {
+      ...work,
+      actions: ["sign_out"],
+      pending: true,
+      revision: "d".repeat(64),
+    },
+  ]);
+  await page.fix("notes-work", "Sign in again");
+  await vi.waitFor(() => {
     assert.match(dialog().textContent, /in the tab that opened/u);
-    await page.refresh([after]);
-    await vi.waitFor(
-      () => {
-        assert.match(dialog().textContent, words);
-      },
-      { timeout: 5000 }
-    );
-  }
-);
+  });
+  await page.refresh([work]);
+  await vi.waitFor(() => {
+    assert.match(dialog().textContent, /Checking that it works/u);
+  });
+  return page;
+};
+
+test("a sign-in its client closed is checked while it connects with it, and never called failed meanwhile", async () => {
+  const page = await signInClosed();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  assert.doesNotMatch(dialog().textContent, /not finished|didn't work/u);
+  page.update([connected]);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  await vi.waitFor(() => {
+    assert.match(dialog().textContent, /Connected.*notes-work/u);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_000);
+  });
+  assert.match(dialog().textContent, /Connected.*notes-work/u);
+});
+
+test("a sign-in that closed and connected nothing was not finished", async () => {
+  await signInClosed();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  assert.match(dialog().textContent, /The sign-in was not finished\./u);
+});
 
 test("sign-out uses the displayed revision and leaves the other account alone", async () => {
   const page = await draw([connected, home], () => ({}));

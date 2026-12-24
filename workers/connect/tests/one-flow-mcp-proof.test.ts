@@ -290,11 +290,27 @@ test("an account whose new sign-in is open goes on as it is while its server tak
 const ended = (proof: Proof) =>
   manualStanding({
     account: { ...byHand("connected", proof), revision: "b".repeat(64) },
+    over: false,
     pending: false,
     problem: undefined,
     revision: "a".repeat(64),
     seen: true,
   }).type;
+
+test("a check that was not made is said of an account that never worked, too", () => {
+  const [account] = mcpAccountsFrom(
+    serverOf(added("connected", proofs["unreachable, never worked"])),
+    { missed: { "notes-main": NOW }, now: NOW }
+  );
+  assert.ok(account);
+  assert.deepEqual(shownOf(account), [
+    "checking",
+    "Couldn't check just now. We'll try again.",
+    UNCONFIRMED,
+    undefined,
+    true,
+  ]);
+});
 
 test("a sign-in at a server set up by hand ends connected only with its proof", () => {
   assert.equal(ended(proofs.proved), "connected");
