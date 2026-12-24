@@ -1045,6 +1045,7 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 | `src/sql-client.ts` | `SqlClient`: options, `make`, `layer` |
 | `src/sql-connection.ts` | Where each statement goes, read or write, plain or in a transaction; how a transaction ends, an unanswered commit included |
 | `src/database.ts` | The `database` worker's contracts, its wire forms, its errors as `SqlError` |
+| `src/storage-error.ts` | `storageError`, `isNotInStorage`: the `storage` worker's own code in a failed call, for a worker that calls `storage::*` |
 | `src/config.ts` | `layer(settings)`: a `ConfigProvider` over a worker's settings |
 | `src/secrets.ts` | `resolveSecret` and `SecretUnavailable` |
 | `src/secrets-manager.ts` | `presentManagerToken` and `managerTokenField`: the proof that a change to a secret is made for the person |

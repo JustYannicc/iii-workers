@@ -30,6 +30,7 @@
     "./secrets": "./src/secrets.ts",
     "./secrets-manager": "./src/secrets-manager.ts",
     "./sql-client": "./src/sql-client.ts",
+    "./storage-error": "./src/storage-error.ts",
     "./stream": "./src/stream.ts",
     "./testing/database": "./tests/support/database.ts",
     "./testing/schedule": "./tests/support/schedule.ts",
