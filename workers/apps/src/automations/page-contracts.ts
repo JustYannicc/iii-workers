@@ -49,6 +49,8 @@ export const StoredAutomation = Schema.Struct({
   removed: Schema.Boolean,
   /** One more on every change. */
   revision: Schema.Int,
+  /** The chat whose agent saved it last, so its runs can be held to no more than that chat may. */
+  savedIn: Schema.optionalKey(Schema.String),
   /** Why the worker itself switched it off. */
   stoppedBecause: Schema.optionalKey(Schema.String),
 });

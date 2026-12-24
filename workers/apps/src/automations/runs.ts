@@ -91,7 +91,8 @@ const send = (run: Run, message: string, key: string) => {
       session: {
         kind: "automation",
         metadata: { started_by: { id: run.automation, name: run.name } },
-        title: run.name,
+        // On an approval card this is what tells a run from a chat.
+        title: `Automation: ${run.name}`,
       },
       session_id: chat,
     },

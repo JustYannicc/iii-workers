@@ -19,7 +19,7 @@ export const isList = (
   value: Schema.Json | undefined
 ): value is readonly Schema.Json[] => Array.isArray(value);
 
-const isObject = (
+export const isObject = (
   value: Schema.Json | undefined
 ): value is Readonly<Record<string, Schema.Json>> =>
   Predicate.isObject(value) && !isList(value);

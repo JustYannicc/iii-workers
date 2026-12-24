@@ -259,6 +259,32 @@ test("a run the harness stopped goes on, once per turn that ended, or is over", 
   );
 });
 
+/** The chat an automation is kept with when `caller` saves it for one. */
+const savedIn = async (caller: string) => {
+  const world = makeWorld();
+  world.caller = caller;
+  return await onWorld(
+    world,
+    Effect.gen(function* saving() {
+      const { id } = yield* call(saveAutomation, invoices, {
+        metadata: { __harness_session: "s_1" },
+      });
+      yield* call(runAutomation, { id });
+      yield* sentIs(world, 1);
+      assert.equal(
+        world.sent[0]?.session.title,
+        `Automation: ${invoices.name}`
+      );
+      return (yield* call(getAutomation, { id })).automation.savedIn;
+    })
+  );
+};
+
+test("an automation keeps the chat that saved it, only where the harness says so", async () => {
+  assert.equal(await savedIn("harness"), "s_1");
+  assert.equal(await savedIn("some-worker"), undefined);
+});
+
 test("a change leaves one that is off off, and why it was stopped with it", async () => {
   await onWorld(
     makeWorld(),

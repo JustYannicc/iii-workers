@@ -1,6 +1,6 @@
 // The functions a person's page and an agent use beside save: list, get, switch, run, and the
 // thinking step.
-import { Clock, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 import { LanguageModel } from "effect/ai";
 import { CurrentInvocation, EvlogLogger, implement, serve } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
@@ -20,6 +20,7 @@ import { diagramOf } from "./diagram.ts";
 import { thinkingModel } from "./model.ts";
 import { chatOf, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
 import { describeSaveLive, saveLive } from "./save.ts";
+import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
 import { startRun } from "./triggers.ts";
 
@@ -98,18 +99,10 @@ const runLive = implement(runAutomation, ({ event = null, id }) =>
   })
 );
 
-const Stamp = Schema.Struct({ __harness_session: Schema.String });
-const readStamp = Schema.decodeUnknownOption(Stamp);
-
 const thinkLive = implement(think, ({ answer, prompt }) =>
   Effect.gen(function* thinkOnce() {
-    const invocation = yield* CurrentInvocation;
-    const stamp = readStamp(invocation?.metadata);
-    if (
-      invocation?.caller?.worker !== "harness" ||
-      Option.isNone(stamp) ||
-      runOfChat(stamp.value.__harness_session) === undefined
-    ) {
+    const chat = sessionOf(yield* CurrentInvocation);
+    if (chat === undefined || runOfChat(chat) === undefined) {
       return yield* new NoAnswer({
         reason: "Only a step of a running automation can ask this.",
       });
@@ -137,7 +130,7 @@ const thinkLive = implement(think, ({ answer, prompt }) =>
       Effect.provide(
         IiiLanguageModel.layer({
           ...choice,
-          sessionId: stamp.value.__harness_session,
+          sessionId: chat,
         })
       ),
       Effect.mapError(
