@@ -38,6 +38,7 @@ import {
 import type { NamedContact } from "./contracts.ts";
 import { bytesOf } from "./files.ts";
 import { splitSame, tag } from "./ids.ts";
+import { mayReadChat } from "./networks.ts";
 import type { ProfileInput, SendInput } from "./operations.ts";
 import {
   answerOf,
@@ -167,6 +168,8 @@ export const reportLive = implement(report, (input) =>
 export const forwardLive = implement(forward, (input) =>
   Effect.gen(function* forwarding() {
     yield* requirePersonApproval(forward);
+    // Into an open chat it would hand over a message of a closed one.
+    yield* mayReadChat(input.from_chat);
     // Both chats belong to one backend, which gets the network's id of each.
     const { natives } = yield* splitSame([input.from_chat, input.chat]);
     const [fromChat = input.from_chat] = natives;
@@ -305,12 +308,19 @@ export const typingLive = implement(typing, (input) =>
 );
 
 // Only the owner sees these: archiving, muting, pinning a chat, low priority, marking unread. No
-// approval, no pace.
+// approval, no pace: so a chat the caller may not read is refused whole, or a caller could try
+// titles and people until one is right.
 export const arrangeLive = implement(chatsArrange, (input) =>
-  plainInChat(input, (b) => b.arrange, "owner")
+  Effect.gen(function* arranging() {
+    yield* mayReadChat(input.chat);
+    return yield* plainInChat(input, (b) => b.arrange, "owner");
+  })
 );
 export const markUnreadLive = implement(markUnread, (input) =>
-  plainInChat(input, (b) => b.markUnread, "owner")
+  Effect.gen(function* marking() {
+    yield* mayReadChat(input.chat);
+    return yield* plainInChat(input, (b) => b.markUnread, "owner");
+  })
 );
 
 export const writes = [

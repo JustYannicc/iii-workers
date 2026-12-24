@@ -1,6 +1,7 @@
 # Agent permissions for the messages worker. First match wins.
 #
-# Reads are open. Anything that acts in the person's name on a chat network needs approval.
+# Reads are open, but for the networks the setting agentsMayRead switches off, which the hub itself
+# refuses. Anything that acts in the person's name on a chat network needs approval.
 #
 # A write another person sees (a message, an edit, a reaction, a read receipt, typing, a group's
 # name, a block, a profile, a story…) runs only on the person's approval of exactly that call,
