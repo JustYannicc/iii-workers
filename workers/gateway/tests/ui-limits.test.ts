@@ -7,6 +7,7 @@ import { SAMPLE_NOW, sampleList } from "../ui/fixtures/sample.ts";
 import {
   agoText,
   labName,
+  leftText,
   percentText,
   planName,
   providerName,
@@ -112,6 +113,15 @@ test("a refused window without figures counts as nothing left, not as unread", (
   assert.equal(pooled?.of, 1);
   assert.equal(pooled?.usedUp, 1);
   assert.equal(pooled?.left, 0);
+});
+
+test("what is left is rounded down, also where a sum is a hair off", () => {
+  assert.equal(leftText(39.5), "39%");
+  assert.equal(leftText(((0.58 + 0.21) / 2) * 100), "39%");
+  assert.equal(leftText(39.999999999999), "40%");
+  assert.equal(leftText(99.6), "99%");
+  assert.equal(leftText(0.2), "<1%");
+  assert.equal(leftText(0), "0%");
 });
 
 test("a reading says its age once it is an hour old", () => {

@@ -1,8 +1,9 @@
 import { uiClasses } from "@iii-dev/console-ui";
 import type { ReactNode } from "react";
 
-import { whenText } from "../format.ts";
-import { ageText, coolingText } from "../reading-age.ts";
+import { leftText, wholeLeft } from "../format.ts";
+import { ageText, restingText } from "../reading-age.ts";
+import { untilText } from "../when.ts";
 import { Button } from "./controls.tsx";
 import {
   missingFiveHourText,
@@ -15,7 +16,7 @@ import type { LabVerdict } from "./enough-verdict.ts";
 import { labIdentity } from "./lab-name.ts";
 import { LabMark } from "./lab.tsx";
 import type { PoolView } from "./pool-types.ts";
-import { formatShare, plural } from "./summary-format.ts";
+import { plural } from "./summary-format.ts";
 
 const toneClass: Record<LabVerdict["tone"], string> = {
   ok: "pool-chip-ok",
@@ -59,7 +60,7 @@ const Meter = function Meter({
         aria-label={label}
         min={0}
         max={100}
-        value={Math.round(share * 100)}
+        value={wholeLeft(share * 100)}
       />
       <div
         aria-hidden="true"
@@ -86,10 +87,10 @@ const Weekly = function Weekly({
   }
   const notes = [
     weekly.resetAt !== null &&
-      `${weekly.resets > 1 ? "first reset" : "resets"} ${whenText(weekly.resetAt)}`,
+      `${weekly.resets > 1 ? "first reset" : "resets"} in ${untilText(weekly.resetAt, now)}`,
     why,
     ageText(weekly.readings, now),
-    coolingText(weekly.readings, row.serving, now),
+    restingText(weekly.readings, now),
   ].filter((note): note is string => typeof note === "string");
   const text = weeklyText(weekly, row.notServing);
   return (
@@ -97,7 +98,9 @@ const Weekly = function Weekly({
       <div className="pool-weekly-figures">
         <span className="pool-weekly-amount">{text.amount}</span>
         <span className="pool-caption">{text.label}</span>
-        <span className="pool-weekly-percent">{formatShare(weekly.share)}</span>
+        <span className="pool-weekly-percent">
+          {leftText(weekly.share * 100)}
+        </span>
       </div>
       <Meter share={weekly.share} label={`${name} weekly left`} />
       <div className="pool-caption">{notes.join(" · ")}</div>
@@ -122,7 +125,7 @@ const FiveHour = function FiveHour({
     <div className="pool-min-width">
       <div className="pool-short-figures">
         <span className="pool-short-amount">
-          {formatShare(row.fiveHour.share)}
+          {leftText(row.fiveHour.share * 100)}
         </span>
         <span className="pool-caption">
           left
@@ -205,7 +208,10 @@ export const EnoughAccounts = function EnoughAccounts({
   onOpenAdd,
   view,
   now,
+  hasHistory = true,
 }: {
+  /** A history source is set up, so refusals in it count too. */
+  hasHistory?: boolean;
   onOpenLab: (lab: string) => void;
   rows: readonly EnoughRow[] | undefined;
   onOpenAdd: () => void;
@@ -222,7 +228,7 @@ export const EnoughAccounts = function EnoughAccounts({
         </h2>
         <span className="pool-caption-pretty">
           Total use against total limits per lab, from the labs&apos; readings
-          and the refusals in your history
+          {hasHistory && " and the refusals in your history"}
         </span>
       </div>
       {rows?.length === 0 && (

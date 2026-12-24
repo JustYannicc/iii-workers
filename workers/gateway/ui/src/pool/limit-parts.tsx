@@ -5,12 +5,7 @@ import { providerName } from "../format.ts";
 import { weeklyPosition } from "../verdict.ts";
 import { LabMark } from "./lab.tsx";
 
-export const amount = (percent: number) => {
-  if (percent > 0 && percent < 1) {
-    return "<1%";
-  }
-  return percent > 99 && percent < 100 ? ">99%" : `${Math.round(percent)}%`;
-};
+export { leftText as amount } from "../format.ts";
 
 export const tone = (percent: number, reserve: number) => {
   if (percent === 0) {

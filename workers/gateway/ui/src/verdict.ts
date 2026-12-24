@@ -5,7 +5,8 @@
 // (Running low), or Learning.
 import { coolingUntil } from "./account-state.ts";
 import type { Tone } from "./account-state.ts";
-import { accountWindow, isUsedUp } from "./limits.ts";
+import { leftText } from "./format.ts";
+import { accountWindow, restOf, restWords } from "./limits.ts";
 import type { PooledWindow } from "./limits.ts";
 import type { Account } from "./types.ts";
 
@@ -83,28 +84,25 @@ export const LOW_BLOCKED_SHARE = 0.5;
  * used up (until its week resets), or refused by the proxy without a pause it can name.
  */
 export const blockedOf = (serving: readonly Account[], now: number) => {
-  let cooling = 0;
-  let usedUp = 0;
-  let refused = 0;
+  const blocked = { cooling: 0, refused: 0, usedUp: 0 };
   const back: string[] = [];
   for (const account of serving) {
-    const until = coolingUntil(account, now);
-    const weekly = accountWindow(account, "weekly", now);
-    if (until !== null) {
-      cooling += 1;
+    const rest = restOf(account, now);
+    if (rest === null) {
+      continue;
+    }
+    blocked[rest] += 1;
+    const until =
+      rest === "cooling"
+        ? coolingUntil(account, now)
+        : accountWindow(account, "weekly", now)?.resetsAt;
+    if (rest !== "refused" && until !== undefined && until !== null) {
       back.push(until);
-    } else if (weekly !== undefined && isUsedUp(weekly)) {
-      usedUp += 1;
-      if (weekly.resetsAt !== undefined) {
-        back.push(weekly.resetsAt);
-      }
-    } else if (!account.available) {
-      refused += 1;
     }
   }
   const firstBack =
     back.toSorted((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-  return { blocked: { cooling, refused, usedUp }, firstBack };
+  return { blocked, firstBack };
 };
 
 type RunningLowFacts = Pick<
@@ -113,15 +111,11 @@ type RunningLowFacts = Pick<
 > & { readonly weeklyReservePercent?: number | undefined };
 
 const blockedText = (facts: RunningLowFacts, total: number) => {
-  const { cooling, refused, usedUp } = facts.blocked;
-  let why = "can't serve right now";
-  if (cooling === total) {
-    why = "cooling down";
-  } else if (usedUp === total) {
-    why = "used up";
-  } else if (refused === total) {
-    why = "refused right now";
-  }
+  const why = restWords(
+    (["cooling", "refused", "usedUp"] as const).filter(
+      (rest) => facts.blocked[rest] > 0
+    )
+  );
   return `${total} of ${facts.serving} ${facts.serving === 1 ? "account" : "accounts"} ${why}`;
 };
 
@@ -133,7 +127,7 @@ const runningLowText = (
 ) => {
   const parts = [
     facts.weekly !== null &&
-      `${Math.round(facts.weekly.share * 100)}% of the weekly limit left`,
+      `${leftText(facts.weekly.share * 100)} of the weekly limit left`,
     blocked > 0 && blockedText(facts, blocked),
   ].filter((part): part is string => typeof part === "string");
   const back =

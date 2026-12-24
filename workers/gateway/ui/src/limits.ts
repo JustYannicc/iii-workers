@@ -76,9 +76,31 @@ export const leftShare = (window: LimitWindow): number | null => {
 /** Nothing left until it resets: the figure says 0, or the vendor refused without a figure. */
 export const isUsedUp = (window: LimitWindow) => leftShare(window) === 0;
 
-/** A reading holds until its window resets; after that it says nothing about the new window. */
-export const isHeld = (window: LimitWindow, now: number) =>
-  window.resetsAt === undefined || Date.parse(window.resetsAt) > now;
+const lengthMinutes = (window: LimitWindow) => {
+  if (window.windowMinutes !== undefined && window.windowMinutes > 0) {
+    return window.windowMinutes;
+  }
+  if (window.name.startsWith("7d")) {
+    return WEEK_MINUTES;
+  }
+  return window.name.startsWith("5h") ? FIVE_HOUR_MINUTES : Infinity;
+};
+
+/**
+ * A reading holds until its window resets; after that it says nothing about the new window. One
+ * older than the window is long is of a window that is over, whatever reset it names.
+ */
+export const isHeld = (
+  window: LimitWindow,
+  now: number,
+  observedAt?: string
+) => {
+  const age = now - Date.parse(observedAt ?? "");
+  return (
+    !(age >= lengthMinutes(window) * 60_000) &&
+    (window.resetsAt === undefined || Date.parse(window.resetsAt) > now)
+  );
+};
 
 /** The account's own window of one kind whose reading still holds, if it reported one. */
 export const accountWindow = (
@@ -90,13 +112,41 @@ export const accountWindow = (
     (window) =>
       windowKind(window) === kind &&
       leftShare(window) !== null &&
-      isHeld(window, now)
+      isHeld(window, now, account.limits.observedAt)
   );
 
-/** When an account was last read, and whether it is cooling down now. */
+export type Rest = "cooling" | "refused" | "usedUp";
+
+/** Why an account takes no requests right now, or null when it does. Its reading then only ages. */
+export const restOf = (account: Account, now: number): Rest | null => {
+  if (coolingUntil(account, now) !== null) {
+    return "cooling";
+  }
+  const weekly = accountWindow(account, "weekly", now);
+  if (weekly !== undefined && isUsedUp(weekly)) {
+    return "usedUp";
+  }
+  return account.available ? null : "refused";
+};
+
+const REST_WORDS: Readonly<Record<Rest, string>> = {
+  cooling: "cooling down",
+  refused: "refused right now",
+  usedUp: "used up",
+};
+
+/** What resting accounts have in common, in words. */
+export const restWords = (rests: readonly Rest[]) => {
+  const [first] = rests;
+  return first !== undefined && rests.every((rest) => rest === first)
+    ? REST_WORDS[first]
+    : "can't serve right now";
+};
+
+/** When one account or subscription was last read, if it was, and why it rests, if it does. */
 export interface Reading {
-  readonly at: number;
-  readonly cooling: boolean;
+  readonly at: number | null;
+  readonly rest: Rest | null;
 }
 
 export interface PooledWindow {
@@ -111,7 +161,7 @@ export interface PooledWindow {
   readonly resetAt: string | null;
   /** How many counted accounts said when theirs resets. */
   readonly resets: number;
-  /** When each counted account was read, so a late reading can say its age. */
+  /** Every account asked about, counted or not, so a late reading can say whose it is. */
   readonly readings: readonly Reading[];
 }
 
@@ -128,19 +178,17 @@ export const poolWindows = (
   const resets: string[] = [];
   for (const account of accounts) {
     const window = accountWindow(account, kind, now);
+    const observed = Date.parse(account.limits.observedAt ?? "");
+    readings.push({
+      at: window !== undefined && Number.isFinite(observed) ? observed : null,
+      rest: restOf(account, now),
+    });
     if (window === undefined) {
       continue;
     }
     left += leftShare(window) ?? 0;
     of += 1;
     usedUp += isUsedUp(window) ? 1 : 0;
-    const observed = Date.parse(account.limits.observedAt ?? "");
-    if (Number.isFinite(observed)) {
-      readings.push({
-        at: observed,
-        cooling: coolingUntil(account, now) !== null,
-      });
-    }
     if (
       window.resetsAt !== undefined &&
       Number.isFinite(Date.parse(window.resetsAt))
@@ -177,8 +225,8 @@ const LABS_WITH_LIMITS = new Set(["claude", "codex"]);
 export const limitsRead = (lab: string) => LABS_WITH_LIMITS.has(lab);
 
 /** What a lab without them shows in place of a figure: no reading is on its way. */
-export const LIMITS_NOT_TRACKED = "Limits not tracked";
-export const labNotTracked = "Limits aren't tracked for this lab.";
+export const LIMITS_NOT_READ = "Limits not read";
+export const labNotRead = "Limits aren't read for this lab.";
 
 /** The account reports a window of this kind at all, whether or not its reading holds. */
 export const hasWindow = (account: Account, kind: WindowKind) =>

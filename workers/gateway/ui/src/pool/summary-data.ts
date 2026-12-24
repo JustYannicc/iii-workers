@@ -15,7 +15,8 @@ import type { SummaryBounds } from "./summary-range.ts";
 export interface SummaryState {
   readonly bounds: SummaryBounds;
   readonly summary: Result<PoolUsageSummaryResult>;
-  readonly capacity: Result<PoolCapacityHistory>;
+  /** Null when the gateway has no capacity forecast to give. */
+  readonly capacity: Result<PoolCapacityHistory | null>;
   readonly status: Result<HistoryStatus>;
   readonly forecastError?: string;
 }
@@ -48,15 +49,9 @@ export const summarize = (
         warnings: [],
         series: [],
       } as const);
-  const capacity =
-    forecast.ok && forecast.value.capacity !== null
-      ? ({ ok: true, value: forecast.value.capacity } as const)
-      : ({
-          ok: false,
-          message: forecast.ok
-            ? "No capacity outlook is available."
-            : forecast.message,
-        } as const);
+  const capacity = forecast.ok
+    ? ({ ok: true, value: forecast.value.capacity } as const)
+    : forecast;
   const modelResult =
     models?.ok === false
       ? {

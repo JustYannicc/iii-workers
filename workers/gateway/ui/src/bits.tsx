@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { Mark } from "service-logos/mark";
 
 import type { Tone } from "./account-state.ts";
+import { wholeLeft } from "./format.ts";
 import { labLogos } from "./lab-logos.ts";
 import { meterLevel } from "./limits.ts";
 
@@ -28,7 +29,7 @@ export const ToneChip = ({
 
 /** A thin bar of what is left: green from 70%, amber from 30%, red below. */
 export const Meter = ({ share, label }: { share: number; label: string }) => {
-  const percent = Math.round(Math.max(0, Math.min(1, share)) * 100);
+  const percent = wholeLeft(share * 100);
   return (
     <div
       aria-label={label}

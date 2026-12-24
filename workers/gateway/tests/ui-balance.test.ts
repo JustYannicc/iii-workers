@@ -52,7 +52,7 @@ test("each account's reason reads in plain words", () => {
       when,
       false
     ),
-    "limits not tracked: an even share"
+    "limits not read: an even share"
   );
   assert.equal(
     reasonText(
