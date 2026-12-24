@@ -7,7 +7,7 @@ import { Label } from "console-blocks/ui/label";
 import { Switch } from "console-blocks/ui/switch";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { useAtom } from "iii-effect-ui/react";
+import { useAtom, useAtomValue, useStanding } from "iii-effect-ui/react";
 import { CircleAlert, Play, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -17,7 +17,7 @@ import {
   NotStarted,
 } from "../../src/page-contracts.ts";
 import { lastRunOf } from "./say.ts";
-import { removing, starting, switching } from "./state.ts";
+import { removing, savedRows, starting, switching } from "./state.ts";
 import type { SavedRow } from "./state.ts";
 
 /** Why something asked for did not happen, for the person who asked. */
@@ -46,9 +46,11 @@ type Asked = AsyncResult.AsyncResult<unknown, Error>;
 
 const Remove = ({
   id,
+  locked,
   name,
 }: {
   readonly id: string;
+  readonly locked: boolean;
   readonly name: string;
 }) => {
   const [asking, setAsking] = useState(false);
@@ -56,6 +58,7 @@ const Remove = ({
   return (
     <>
       <Button
+        disabled={locked}
         onClick={() => {
           setAsking(true);
         }}
@@ -78,7 +81,7 @@ const Remove = ({
               Keep it
             </Button>
             <Button
-              disabled={removed.waiting}
+              disabled={locked || removed.waiting}
               onClick={() => {
                 remove({ id });
               }}
@@ -116,6 +119,8 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
   const label = useId();
   const [switched, turn] = useAtom(switching(id));
   const [started, start] = useAtom(starting(id));
+  // What an earlier visit read may have been changed since: nothing acts on it.
+  const locked = useStanding(useAtomValue(savedRows)).kind !== "fresh";
   return (
     <Card>
       <CardContent className="flex flex-col gap-3">
@@ -131,7 +136,7 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
           <div className="flex items-center gap-2">
             <Switch
               checked={on}
-              disabled={switched.waiting}
+              disabled={locked || switched.waiting}
               id={label}
               onCheckedChange={(isOn) => {
                 turn({ id, to: isOn ? "on" : "off" });
@@ -142,7 +147,7 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
           <div className="flex flex-wrap items-center gap-2">
             {needsEvent ? null : (
               <Button
-                disabled={started.waiting}
+                disabled={locked || started.waiting}
                 onClick={() => {
                   start({ id });
                 }}
@@ -153,7 +158,7 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
                 Run now
               </Button>
             )}
-            <Remove id={id} name={name} />
+            <Remove id={id} locked={locked} name={name} />
           </div>
         </div>
         <p className="text-muted-foreground text-sm break-words">
