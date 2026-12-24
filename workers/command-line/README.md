@@ -55,7 +55,7 @@ So a tool that prints its own token prints the placeholder, and nothing in a pro
 - `command-line::read` sends only the list's reads. `command-line::run` sends its changes too, after a person approved exactly that command as the account it names. One command may make several changes.
 - A redirect is held to the same rules as the first address: the tool asks for it itself, and it goes only where the list lets it.
 - In every JSON answer a field named like a credential is blanked, beside what connect withholds itself. A credential under a name that does not say so, or inside a text, such as a job's log or a file, would pass.
-- `npm` runs only the commands that talk to the registry, none that install or run a package.
+- `npm` runs only the commands that talk to the registry, none that install or run a package. An option can still make a tool start another program inside its container, such as `npm --git`. That program has the placeholder and the same way out, nothing more.
 
 **What it does not do.** Some commands ask for an address that is not open yet and say so; opening one is a line in `src/open.ts`. Values connect withholds stay withheld, such as those of Vercel's DNS records. A tool sees no files of yours, so commands that deploy or publish a folder have nothing to work on. Answers above connect's limit, live streams and other hosts of a vendor (a log service, a database) are not reached. The command and what it printed are the caller's to read; the worker's events hold the tool, the account, the exit code and counts.
 
