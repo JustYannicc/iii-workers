@@ -15,8 +15,8 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 - For personal alerts, watch a public calendar or Discover feed and configure `notify` for the person's own chat. Set `alerts.on` and `alerts.interests` for whole words or phrases in new events' names or places. Use `alerts.sources` to narrow existing watches. Set `alerts.updates` for time and place changes after a confirmed alert.
 - To be told when something changes: `luma::watch::add` with a calendar, Discover or event id, then observe `luma::on-change`. Resolve calendar and event links with Luma's MCP server. For a city or community, take `id` from the Discover page's public iCal subscription link. Hosted calendars and the person's own feed are watched without adding them. `luma::watch::check` looks now instead of waiting.
 - Use `luma::calendars::events` for upcoming events on a public calendar or Discover page.
-- A host cancels an event for good: `luma::events::cancel`, with `refund` for a paid event.
-- A host puts people straight on the guest list as Going, with a free ticket: `luma::guests::add`. To invite them instead, use Luma's MCP server.
+- A host cancels an event for good: `luma::events::cancel::preview`, then `luma::events::cancel` with what it answered, and `refund` when guests paid.
+- A host puts people straight on the guest list as Going, with a free ticket: `luma::guests::add`, a few at a time: the person approving has to read every address. To invite them instead, use Luma's MCP server.
 - A person wants to register, buy a ticket, cancel, follow or unfollow a calendar, or check a guest in: call `luma::prepare` with the `action`, then the action's own function with the `quote`, `shows`, `asked` and `total` it returned, unchanged. The person approves exactly those words, and the page must show exactly `shows` again right before acting; tell them what `shows` and `asked` say before calling.
 - What an event offers before registering (ticket types, prices, whether it is a waitlist): `luma::registration::form`, no sign-in needed. Their own registration: `luma::tickets::mine`; invitations: `luma::invitations::list`.
 - `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they connect a key.
@@ -29,7 +29,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 - `luma::registration::buy` spends money with the card or Link saved on Luma, and checkout must show exactly the approved total right before it pays. `luma::registration::register` takes only a ticket whose price reads as free. Check-in names the guest by email.
 - `OutcomeUnknown`: the action acted or was sent, and what happened could not be read back; look with `luma::tickets::mine` before preparing it again, never retry blindly.
 - `luma::tickets::mine` never returns the ticket's QR code or key: they are an entry pass.
-- `luma::events::cancel` deletes the event and tells every guest.
+- `luma::events::cancel` deletes the event and tells every guest; nothing brings it back. `EventChanged`: Luma has the event otherwise than the call said, and nothing was sent.
 - Changes are looked for every `checkEveryMinutes` (10 by default), not as they happen. The first look at a source only remembers it. A watched event's watch ends when the event has ended or is gone.
 - A feed has times, place and link, never registration or price.
 - `luma::account::change` always fails with `NotPossible`.
@@ -41,8 +41,9 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 - `luma::alert` — internal observer for public event alerts through `notify::send`. Never call it directly.
 - `luma::watch::tick` — the scheduled look; the engine's cron calls it.
 - `luma::calendars::events` — pass a calendar id (`cal-…`) or Discover id (`discplace-…`) as `calendar_id` to read its public feed.
-- `luma::events::cancel` — cancel a hosted event for good.
-- `luma::guests::add` — put people on a hosted event's list with a free ticket.
+- `luma::events::cancel::preview` — what cancelling would do: name, start, guests going, whether any paid.
+- `luma::events::cancel` — cancel a hosted event for good, on the person's approval.
+- `luma::guests::add` — put people on a hosted event's list with a free ticket, on the person's approval.
 - `luma::registration::form`, `luma::tickets::mine`, `luma::invitations::list` — what an event offers; the person's registration; their invitations.
 - `luma::prepare` — get an action ready and stop before it acts: a quote with what the page shows.
 - `luma::registration::register`, `luma::registration::buy`, `luma::registration::cancel`, `luma::calendars::follow`, `luma::calendars::unfollow`, `luma::guests::check-in` — the action, on a quote from `luma::prepare`, after the person allowed it.

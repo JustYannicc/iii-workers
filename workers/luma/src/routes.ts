@@ -7,7 +7,7 @@
 // the session, a cookie or a card.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { quotes } from "person-approval";
+import { quotes, refusing } from "person-approval";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
 import type { MaybeDone, Step } from "web-sessions/site";
 
@@ -340,13 +340,16 @@ export const checkInLive = implement(checkIn, (input) =>
   })
 );
 
-export const accountSettingsLive = implement(accountSettings, ({ what }) =>
-  Effect.gen(function* notPossible() {
-    (yield* EvlogLogger).set({ not_possible: what });
-    return yield* new NotPossible({
-      capability: `Changing the account's ${what === "delete" ? "existence" : what}`,
-      reason:
-        "it changes or hands over the Luma account itself, which only the person does, in Luma's settings (luma.com/settings).",
-    });
-  })
+export const accountSettingsLive = implement(
+  accountSettings,
+  refusing(
+    accountSettings,
+    ({ what }) =>
+      new NotPossible({
+        capability: `Changing the account's ${what === "delete" ? "existence" : what}`,
+        reason:
+          "it changes or hands over the Luma account itself, which only the person does, in Luma's settings (luma.com/settings).",
+      }),
+    ({ what }) => Effect.succeed({ not_possible: what })
+  )
 );

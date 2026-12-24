@@ -19,6 +19,7 @@ import {
   NeedsPersonApproval,
   QuoteRefused,
 } from "person-approval/contract";
+import { approvalLine, asked, own, takesOnly } from "person-approval/line";
 import { Failure as SiteFailure } from "web-sessions/contracts";
 
 import { CalendarId, EventId, Failure, optional } from "./shapes.ts";
@@ -171,7 +172,7 @@ export const prepare = defineFunction({
   id: "luma::prepare",
   // It changes nothing on Luma; it keeps a quote in this worker's own state.
   onBehalf: "nobody_else",
-  input: PrepareInput,
+  input: takesOnly(PrepareInput),
   output: Schema.Struct({
     action: Action,
     expires: Schema.String,
@@ -201,7 +202,7 @@ const acting = (
     OutcomeUnknown,
   ]),
   id,
-  input: Schema.Struct({ account: web, ...Approved }),
+  input: takesOnly(Schema.Struct({ account: web, ...Approved })),
   onBehalf,
   output: Done,
 });
@@ -261,14 +262,35 @@ export const describeFollow = describeContract(follow);
 export const describeUnfollow = describeContract(unfollow);
 export const describeCheckIn = describeContract(checkIn);
 
-export const accountSettings = defineFunction({
-  description:
-    "Changes the Luma account itself: its email, how it signs in, or deleting it. An agent never does this, so it always fails with NotPossible.",
-  error: Schema.Union([Failure, NotPossible]),
-  id: "luma::account::change",
-  input: Schema.Struct({
+const CHANGES = {
+  delete: "Delete the Luma account",
+  email: "Change the email of the Luma account",
+  "sign-in": "Change how the Luma account signs in",
+} as const;
+
+/** The input of accountSettings, and the line the person reads. */
+export const settingsChange = asked(
+  Schema.Struct({
     account: web,
     what: Schema.Literals(["email", "sign-in", "delete"]),
   }),
+  ({ account: named, what }) =>
+    approvalLine(own(CHANGES[what]), { account: named })
+);
+
+export const accountSettings = defineFunction({
+  approvalDescribe: describeId({ id: "luma::account::change" }),
+  description:
+    "Changes the Luma account itself: its email, how it signs in, or deleting it. An agent never does this, so it always fails with NotPossible.",
+  error: Schema.Union([...Failure.members, NotPossible, NeedsPersonApproval]),
+  id: "luma::account::change",
+  onBehalf: "administers",
+  refuses:
+    "It changes or hands over the Luma account itself, which only the person does, in Luma's settings",
+  input: settingsChange.input,
   output: Schema.Struct({ done: Schema.Boolean }),
+});
+export const describeAccountSettings = describeContract({
+  ...accountSettings,
+  input: settingsChange.described,
 });

@@ -8,6 +8,7 @@ import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { CallFailed, implement, serve } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { GateStandIn } from "person-approval/testing";
 
 import { Change, onChange } from "../src/contracts.ts";
 import { webFetch } from "../src/feeds.ts";
@@ -17,6 +18,12 @@ import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
 const defaults = Schema.decodeUnknownSync(settings.schema)({});
+
+/** approval-gate with receipts, standing in: only a person's allow of a call lets it run. */
+export const gate = new GateStandIn();
+export const SESSION = "s_1";
+/** The call as the agent harness makes it for a session, once the gate released it. */
+export const fromSession = { metadata: { __harness_session: SESSION } };
 
 /** What iii's web worker answers for a public feed: a status and a body, or no answer. */
 export type WebAnswer =
@@ -31,6 +38,8 @@ export interface Options {
    * landed, `FORBIDDEN` never did); it lands when this answers nothing.
    */
   readonly raiseFails?: (change: Change) => string | undefined;
+  /** The calls come from the agent harness, as a call the gate released does. */
+  readonly byAgent?: boolean;
   /** The worker's clock, in ms since the epoch; the real clock unless given. */
   readonly now?: number;
 }
@@ -48,6 +57,7 @@ export const luma = (
   const events: WideEvent[] = [];
   const web = options.web ?? (() => ({ body: "", status: 404 }));
   const standIns = serve(
+    gate.consume,
     implement(onChange, (change) =>
       Effect.sync(() => {
         raised.push(change);
@@ -100,6 +110,7 @@ export const luma = (
         events.push(event);
       },
       service: service.service,
+      caller: { worker: options.byAgent === true ? "harness" : "test" },
     }),
     events,
     fetched,

@@ -2,29 +2,113 @@
 // host does (reading and changing events, guests, approvals, invitations, ticket types, coupons,
 // messages to guests, contacts) is that server's, through iii's mcp-client: README, "Beside Luma's
 // MCP server". Each takes `account`, the connect name of a Luma calendar.
+//
+// Both run only on the person's approval of exactly the call. An id says nothing to a person, so a
+// call carries the event's name and start as well, and nothing is sent when Luma has them otherwise.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import { asked } from "person-approval/line";
 
-import { account, EventId, Failure, optional } from "./shapes.ts";
+import { addGuestsLine, cancelLine } from "../host-lines.ts";
+import { account, EventId, Failure, Instant, optional } from "./shapes.ts";
 
-export const cancelEvent = defineFunction({
+/** What the person approved is not what Luma has now, so nothing was sent. */
+export class EventChanged extends Schema.TaggedError<EventChanged>()(
+  "EventChanged",
+  {
+    event_id: Schema.String,
+    fields: Schema.Array(
+      Schema.Literals([
+        "event_name",
+        "guest_count",
+        "paid",
+        "start_at",
+        "ticket_type",
+      ])
+    ).annotate({ description: "What Luma has otherwise than the call says." }),
+  }
+) {
+  override get message() {
+    return `Nothing was changed: Luma has another ${this.fields.join(", ")} for ${this.event_id} than the call says. Read it again and ask with what it says now.`;
+  }
+}
+
+const Asked = Schema.Union([
+  ...Failure.members,
+  EventChanged,
+  NeedsPersonApproval,
+]);
+
+const theEvent = {
+  event_id: EventId,
+  event_name: Schema.NonEmptyString.annotate({
+    description: "The event's name, as Luma has it now.",
+  }),
+  start_at: Instant.annotate({
+    description: "When it starts, as Luma has it now.",
+  }),
+};
+const cancelling = {
+  ...theEvent,
+  guest_count: Schema.Int.annotate({
+    description: "How many guests are going.",
+  }),
+  paid: Schema.Boolean.annotate({ description: "Whether any guest paid." }),
+};
+
+export const previewCancel = defineFunction({
   description:
-    "Cancels an event of the connected calendar for good: it is deleted and every guest is told. A paid event needs refund set to true or false. Luma's MCP server cannot do this.",
+    "What cancelling an event of the connected calendar would do, changing nothing: its name, start, how many guests are going and whether any paid. luma::events::cancel takes exactly these.",
   error: Failure,
-  id: "luma::events::cancel",
-  input: Schema.Struct({
+  id: "luma::events::cancel::preview",
+  input: Schema.Struct({ account, event_id: EventId }),
+  output: Schema.Struct(cancelling),
+  readOnly: true,
+});
+
+/** The input of luma::events::cancel, and the line the person reads. */
+export const cancellation = asked(
+  Schema.Struct({
     account,
-    event_id: EventId,
+    ...cancelling,
     refund: optional(
       Schema.Boolean,
-      "Refund every paying guest. Required when the event sold tickets."
+      "Refund every paying guest. Required when any guest paid, refused otherwise."
     ),
   }),
+  cancelLine,
+  ({ paid, refund }) => {
+    if (paid === (refund !== undefined)) {
+      return;
+    }
+    return paid
+      ? "guests paid: say refund true or false"
+      : "nobody paid: leave refund out";
+  }
+);
+
+export const cancelEvent = defineFunction({
+  approvalDescribe: describeId({ id: "luma::events::cancel" }),
+  description:
+    "Cancels an event of the connected calendar for good: it is deleted and every guest is told; nothing brings it back. Pass what luma::events::cancel::preview answers, and refund (true or false) when any guest paid. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when Luma has the event otherwise (EventChanged). Luma's MCP server cannot do this.",
+  error: Asked,
+  id: "luma::events::cancel",
+  onBehalf: "sends",
+  input: cancellation.input,
   output: Schema.Struct({
     canceled: Schema.Boolean,
     guest_count: Schema.Finite,
     was_paid: Schema.Boolean,
   }),
+});
+export const describeCancelEvent = describeContract({
+  ...cancelEvent,
+  input: cancellation.described,
 });
 
 const People = Schema.Array(
@@ -34,24 +118,36 @@ const People = Schema.Array(
   })
 ).check(Schema.isMinLength(1));
 
-export const addGuests = defineFunction({
-  description:
-    "Puts people straight on an event's guest list as Going (or pending or waitlist) with a free ticket, as a host does by hand, without an invitation to accept. It never charges them. Luma's MCP server invites people; it does not add them.",
-  error: Failure,
-  id: "luma::guests::add",
-  input: Schema.Struct({
+/** The input of luma::guests::add, and the line the person reads. */
+export const addition = asked(
+  Schema.Struct({
     account,
-    event_id: EventId,
+    ...theEvent,
     guests: People,
     notify: optional(Schema.Boolean, "Email them; true unless given."),
     status: optional(
       Schema.Literals(["approved", "pending_approval", "waitlist"]),
       "Their status, approved unless given."
     ),
-    ticket_type_id: optional(
-      Schema.String,
-      "Which ticket type they get (ttype-…); the default type unless given."
+    ticket_type: optional(
+      Schema.Struct({ id: Schema.String, name: Schema.String }),
+      "Which ticket type they get, by its id (ttype-…) and name; the default type unless given."
     ),
   }),
+  addGuestsLine
+);
+
+export const addGuests = defineFunction({
+  approvalDescribe: describeId({ id: "luma::guests::add" }),
+  description:
+    "Puts people straight on an event's guest list as Going (or pending or waitlist) with a free ticket, as a host does by hand, without an invitation to accept. It never charges them. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), who has to read every address: more people than fit in 256 characters are refused, so add a few at a time. Luma's MCP server invites people; it does not add them.",
+  error: Asked,
+  id: "luma::guests::add",
+  onBehalf: "sends",
+  input: addition.input,
   output: Schema.Struct({ skipped: Schema.Array(Schema.String) }),
+});
+export const describeAddGuests = describeContract({
+  ...addGuests,
+  input: addition.described,
 });

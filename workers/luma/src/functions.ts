@@ -5,6 +5,7 @@ import { serve } from "iii-effect";
 
 import { alertLive, observeAlerts } from "./alerts.ts";
 import {
+  describeAccountSettingsLive,
   describeBuyLive,
   describeCancelLive,
   describeCheckInLive,
@@ -13,7 +14,13 @@ import {
   describeUnfollowLive,
 } from "./describe.ts";
 import { calendarEventsLive } from "./feeds.ts";
-import { addGuestsLive, cancelEventLive } from "./host.ts";
+import {
+  addGuestsLive,
+  cancelEventLive,
+  describeAddGuestsLive,
+  describeCancelEventLive,
+  previewCancelLive,
+} from "./host.ts";
 import {
   invitationsLive,
   myTicketLive,
@@ -40,8 +47,11 @@ import {
 
 /** Every handler but luma::on-change's own, which tests replace to see what is raised. */
 export const handlers = [
+  previewCancelLive,
   cancelEventLive,
+  describeCancelEventLive,
   addGuestsLive,
+  describeAddGuestsLive,
   calendarEventsLive,
   registrationFormLive,
   myTicketLive,
@@ -60,6 +70,7 @@ export const handlers = [
   describeUnfollowLive,
   describeCheckInLive,
   accountSettingsLive,
+  describeAccountSettingsLive,
   addWatchLive,
   removeWatchLive,
   listWatchesLive,
