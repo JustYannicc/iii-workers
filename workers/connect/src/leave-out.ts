@@ -9,6 +9,7 @@ import {
   findAccount,
   onOf,
   publicAccount,
+  sameAccount,
   services,
   suiteOf,
   suiteOfAccounts,
@@ -62,18 +63,8 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
       apartOf(other.service)?.with === suite && goesOff(other).length > 0
   );
   const turnedOff = [...off, ...apart.flatMap(goesOff)];
-  for (const other of apart) {
-    yield* staysOn(other).length === 0
-      ? removeHeld(
-          { account: other.account, service: other.service },
-          Effect.void
-        )
-      : updateAccount(other, (current) => ({
-          ...current,
-          on: Object.fromEntries(staysOn(current)),
-        }));
-  }
-  // Leaving out a service the provider withheld settles it.
+  // Kept before anything goes off elsewhere: where that fails, pressing again still finds it on, and
+  // counts as taken out now. Leaving out a service the provider withheld settles it.
   yield* updateAccount(record, (current) => {
     const on = staysOn(current);
     return rechosen(
@@ -86,9 +77,23 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
       }
     );
   });
-  // Nor does any other account of theirs say it still.
+  for (const other of apart) {
+    yield* staysOn(other).length === 0
+      ? removeHeld(
+          { account: other.account, service: other.service },
+          Effect.void
+        )
+      : updateAccount(other, (current) => ({
+          ...current,
+          on: Object.fromEntries(staysOn(current)),
+        }));
+  }
+  // Nor does any other account of theirs say it still. Their suites' locks are not all held: one may
+  // have been removed meanwhile, and its name given to another account.
   for (const other of beside) {
-    yield* updateAccount(other, (current) => notWithheld(current, leftOut));
+    yield* updateAccount(other, (current) =>
+      sameAccount(current, other) ? notWithheld(current, leftOut) : current
+    );
   }
   return {
     // Read before a rename that waits can have its turn.
