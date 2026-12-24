@@ -5,7 +5,8 @@
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import type { Schema } from "effect";
-import { serve } from "iii-effect";
+import { call, serve } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 
 import { commentChangesLive } from "../src/comment-changes.ts";
@@ -194,6 +195,15 @@ export const gate = new GateStandIn();
 /** The call as the agent harness makes it for a session, once the gate released it. */
 export const fromSession = { metadata: { __harness_session: "s_1" } };
 export const SESSION = "s_1";
+
+/** The person approves exactly this call, and the agent harness makes it. */
+export const approvedCall = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  input: I
+) => {
+  gate.allow(contract, input, SESSION);
+  return call(contract, input, fromSession);
+};
 
 /** A body as Todoist answers one. */
 export type Json = typeof Schema.Json.Type;

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -23,6 +25,8 @@ from . import backup
 from .core import Fail
 
 T = TypeVar("T")
+
+COPY = "import shutil, sys\nfor at in range(1, len(sys.argv), 2):\n    shutil.copyfile(sys.argv[at], sys.argv[at + 1])"
 
 PENDING_TABLES = ("notes", "cards", "revlog", "graves", "decks", "deck_config", "notetypes", "tags", "config")
 
@@ -121,7 +125,9 @@ class Store:
 
     # Writes
 
-    def write(self, operation: str, run: Callable[[Collection], T]) -> T:
+    def may_write(self) -> None:
+        """Refuses what no write can do now: before the first sync, and while a full sync is owed. A
+        preview is refused the same, or a person would be asked about a change that then is."""
         col = self.need()
         if self.sync_configured and self.last_sync() == 0:
             raise Fail("NotSyncedYet")
@@ -130,6 +136,10 @@ class Store:
             # A full sync is owed already: anything written now could reach the server only by
             # overwriting one side. Also while sync is switched off: it is still owed when it is on.
             raise Fail("FullSyncRequired", direction=owed or "either", pending=self.pending())
+
+    def write(self, operation: str, run: Callable[[Collection], T]) -> T:
+        self.may_write()
+        col = self.need()
         if not self.backed_up:
             self.backup()
         schema_before = bool(col.schema_changed())
@@ -145,10 +155,22 @@ class Store:
             raise Fail("WouldForceFullSync", operation=operation, undone=undone)
         return result
 
+    def no_full_sync(self, operation: str) -> None:
+        """Refuses a change that Anki always makes a full sync, before a person is asked about it: while
+        the collection syncs, and with sync switched off since, as `write` does."""
+        if self.sync_configured or not self.need().schema_changed():
+            raise Fail("WouldForceFullSync", operation=operation, undone=True)
+
     def copy(self, path: str) -> Collection:
-        """A copy of the collection, opened: for dry runs that must change something to count it."""
-        col = self.need()
-        col.db.execute("vacuum into ?", path)
+        """A copy of the collection, opened: for dry runs that must change something to count it.
+
+        Its files are copied while nothing is written, since the bridge answers one request at a
+        time, and by a process of its own: Anki holds a lock on the collection, which a process
+        loses when it closes the file it opened to read it. SQL through Anki, such as `vacuum into`,
+        would make it forget the last answer, so that it could not be taken back."""
+        self.need()
+        files = [part for end in ("", "-wal") if os.path.exists(self.path + end) for part in (self.path + end, path + end)]
+        subprocess.run([sys.executable, "-I", "-S", "-c", COPY, *files], check=True, stdin=subprocess.DEVNULL, stdout=sys.stderr)  # noqa: S603
         return Collection(path)
 
     @staticmethod

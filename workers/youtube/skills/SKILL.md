@@ -38,7 +38,8 @@ YouTube gives a project 10,000 quota units a day across every account, and 100 s
 - `youtube::videos::rate` — like, dislike, or take the rating back (`none`); on the person's approval only, and `NotWhatWasApproved` when the video's title is not `title`.
 - `youtube::playlists::create` — a new playlist on the person's channel, private unless `privacy` says otherwise.
 - `youtube::playlists::update` — rename a playlist, or change its description or privacy.
-- `youtube::playlists::delete` — delete one of the person's playlists.
+- `youtube::playlists::get` — one playlist: its name, who can see it, how many videos.
+- `youtube::playlists::delete` — delete a playlist for good, with `name_now` and `privacy_now` from `youtube::playlists::get`. Runs only on the person's approval of exactly that call; `NotThatPlaylist` when either is another.
 - `youtube::subscriptions::create` — subscribe to a channel by its id; on the person's approval only, and `NotWhatWasApproved` when the channel's name is not `name`.
 - `youtube::subscriptions::delete` — unsubscribe from a channel by its id; `ServiceRefused` 404 when not subscribed.
 - `youtube::history::remove` — remove a video from the watch history; fails with `NotOffered`, naming the web session route.

@@ -15,6 +15,7 @@ const COUNTS = [
   "total",
   "id",
   "would_add",
+  "would_change",
   "notes",
   "cards",
   "bytes",

@@ -8,6 +8,7 @@ import { test } from "vitest";
 import {
   createPlaylist,
   deletePlaylist,
+  getPlaylist,
   getVideos,
   NoChannel,
   NotOffered,
@@ -160,12 +161,33 @@ test("renaming a playlist YouTube does not find is a 404, and nothing is sent", 
   assert.equal(sent.length, 1);
 });
 
-test("deleting a playlist sends one DELETE", async () => {
-  const { run, sent } = standIn(noContent);
-  success(await run(call(deletePlaylist, { id: "PL1" })));
-  assert.deepEqual(
-    sent.map(({ method, query }) => `${method} ${query?.id}`),
-    ["DELETE PL1"]
+test("reading a playlist says its name, who can see it and how much is on it", async () => {
+  const { run, sent } = standIn(
+    ok(
+      page([
+        {
+          contentDetails: { itemCount: 3 },
+          id: "PL1",
+          snippet: { title: "Later" },
+          status: { privacyStatus: "unlisted" },
+        },
+      ])
+    )
+  );
+  const found = success(await run(call(getPlaylist, { id: "PL1" })));
+  assert.equal(found.name, "Later");
+  assert.equal(found.privacy, "unlisted");
+  assert.equal(found.count, 3);
+  assert.deepEqual(sent[0]?.query, {
+    id: "PL1",
+    part: "snippet,status,contentDetails",
+  });
+  const unsaid = standIn(
+    ok(page([{ id: "PL1", snippet: { title: "Later" } }]))
+  );
+  const result = await unsaid.run(call(getPlaylist, { id: "PL1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
 });
 
@@ -231,15 +253,21 @@ test("making a playlist or subscribing without a YouTube channel fails before an
 
 test("without a YouTube channel no change of a playlist or subscription is sent", async () => {
   // Every read answers as if the thing were there, so only the channel check stops the change.
-  const { checks, run, sent } = standIn(
+  const { approvals, checks, run, sent } = standIn(
     (request) =>
       request.method === "GET" ? ok(page([entry("e1", "v1")])) : noContent,
     {},
     { channel: false }
   );
+  const deleting = {
+    id: "PL1",
+    name_now: "Later",
+    privacy_now: "private",
+  } as const;
+  approvals.allow(deletePlaylist, deleting, "s_1");
   const refusals = [
     await run(call(updatePlaylist, { id: "PL1", title: "New" })),
-    await run(call(deletePlaylist, { id: "PL1" })),
+    await run(call(deletePlaylist, deleting, fromSession)),
     await run(call(unsubscribe, { channel_id: "UCa" })),
     await run(call(watching.addToList, { item_id: "v1", list: "PL1" })),
     await run(call(watching.removeFromList, { item_id: "v1", list: "PL1" })),

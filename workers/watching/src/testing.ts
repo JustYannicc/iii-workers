@@ -16,7 +16,12 @@ import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
-import type { EvlogLogger, IIIWorker, Implementation } from "iii-effect";
+import type {
+  EvlogLogger,
+  IIIWorker,
+  Implementation,
+  TestLayerOptions,
+} from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
 
@@ -26,6 +31,7 @@ import { onWatch } from "./contracts.ts";
 import { parseFeedLive } from "./feed.ts";
 import {
   correctLive,
+  describeForgetLive,
   forgetLive,
   getPlayLive,
   importHistoryLive,
@@ -52,7 +58,9 @@ export const withWatching = <R = never>(
     service_timeout_seconds: number;
   }> = {},
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- with nothing to provide, R is never
-  provide: Layer.Layer<R> = Layer.empty as Layer.Layer<R>
+  provide: Layer.Layer<R> = Layer.empty as Layer.Layer<R>,
+  /** More of testLayer's options, such as the `caller` an agent's calls come from. */
+  options: Pick<TestLayerOptions, "caller"> = {}
 ) => {
   const events: WideEvent[] = [];
   const raised: WatchChange[] = [];
@@ -66,6 +74,7 @@ export const withWatching = <R = never>(
     getPlayLive,
     correctLive,
     forgetLive,
+    describeForgetLive,
     importHistoryLive,
     implement(onWatch, (change) =>
       Effect.sync(() => {
@@ -97,6 +106,7 @@ export const withWatching = <R = never>(
     Layer.provideMerge(database.layer),
     Layer.provideMerge(
       testLayer({
+        ...options,
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);

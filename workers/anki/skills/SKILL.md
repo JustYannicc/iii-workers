@@ -21,8 +21,10 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 
 ## Boundaries
 
-- Every bulk write (`notes::delete`, `notes::add-many`, `notes::find-replace`, `tags::*`, `cards::*` actions, `decks::delete`, `media::delete`, `import`) is a dry run unless `dry_run` is false. Show the person the dry run's count before making the change.
-- `NotSyncedYet`: call `anki::sync` first. `FullSyncRequired`, `WouldForceFullSync`, `NotOffered`: tell the person what the message says and stop; these protect their review history on every device. Never call `anki::sync::full-download` or `anki::sync::full-upload` without the person deciding, after its dry run.
+- What cannot be taken back asks the person (marked "asks" below) and fails with `NeedsPersonApproval` until they approve exactly that call. Call its `::preview` first and hand back what it said: each `…_now` is the preview's field of that name (`cards_now` is `cards`; `still_used_now` how many `still_used` has; `discards_now` is `would_discard`), and `seen` goes back unchanged. `NotWhatWasApproved`: it changed since, a word in a note included; preview and ask again.
+- The person reads names, tags, files and the text to replace whole, so a call with more than one line holds is refused: take off fewer tags, or delete fewer files, at once. A tag takes those below it along. Notes change type one type at a time. Reviews of cards that go stay in the history without a card.
+- The other bulk writes (`notes::add-many`, `tags::add`, `tags::rename`, the other `cards::*` actions, `import`) are dry runs unless `dry_run` is false. Show the person the count before making the change.
+- `NotSyncedYet`: call `anki::sync` first. `FullSyncRequired`, `WouldForceFullSync`, `NotOffered`: tell the person what the message says and stop; these protect their review history on every device. Never call `anki::sync::full-upload` without the person deciding, after its dry run.
 - `DuplicateNote`: tell the person; pass `allow_duplicate` only if they want both. `ChangedSince`: read the note again, the phone changed it.
 - Adding fields or card templates, deleting a note type, and changing notes' type are refused while syncing: Anki makes them full syncs. A person does those in Anki on a computer. Restoring a backup is the same.
 - Media, imports and exports travel base64, up to the `maxFileMegabytes` setting.
@@ -32,7 +34,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 
 - `anki::sync` — sync now with the sync server; normally the worker syncs on its own.
 - `anki::sync::status` — when it last synced, what waits to be sent, whether the server has changes.
-- `anki::sync::full-download` — replace this copy with the server's after a full sync; dry run lists what would be lost.
+- `anki::sync::full-download` / `anki::sync::full-download::preview` — replace this copy with the server's after a full sync; asks.
 - `anki::sync::full-upload` — send this copy to a server that holds none; refused otherwise.
 - `anki::backups::list` — the collection's backups, newest first, and which have a copy in storage.
 - `anki::backups::create` — make a backup now and copy it to storage.
@@ -42,7 +44,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::decks::create-filtered` — a filtered deck from a search (custom study).
 - `anki::decks::rename` — rename or move a deck.
 - `anki::decks::study` — choose the deck to study (saved, as in Anki); `anki::review::next` then shows its cards.
-- `anki::decks::delete` — delete a deck and its cards; dry run first.
+- `anki::decks::delete` / `anki::decks::delete::preview` — delete a deck, its subdecks and their cards; asks.
 - `anki::decks::options::get` — a deck's options preset: limits, steps, intervals.
 - `anki::decks::options::set` — change the preset; reaches every deck sharing it.
 - `anki::fsrs::set` — switch FSRS on or off for the collection.
@@ -51,18 +53,18 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::note-types::get` — one note type's templates and styling.
 - `anki::note-types::create` — a new note type from Anki's kinds or a copy.
 - `anki::note-types::edit` — rename, restyle, change template text or field names.
-- `anki::note-types::delete` — delete a note type; refused while syncing.
+- `anki::note-types::delete` / `anki::note-types::delete::preview` — delete a note type and its notes; refused while syncing; asks.
 - `anki::notes::find` — notes a search finds, with fields and tags.
 - `anki::notes::get` — notes by id.
 - `anki::notes::add` — add one note.
 - `anki::notes::add-many` — add many notes; dry run first.
 - `anki::notes::update` — change a note's fields or tags.
-- `anki::notes::delete` — delete notes and their cards; dry run first.
-- `anki::notes::change-type` — move notes to another note type; refused while syncing.
-- `anki::notes::find-replace` — find and replace in fields; dry run first.
+- `anki::notes::delete` / `anki::notes::delete::preview` — delete notes and their cards; asks.
+- `anki::notes::change-type` / `anki::notes::change-type::preview` — move notes to another note type; refused while syncing; asks.
+- `anki::notes::find-replace` / `anki::notes::find-replace::preview` — find and replace in fields; asks.
 - `anki::tags::list` — the collection's tags.
 - `anki::tags::add` — tag notes; dry run first.
-- `anki::tags::remove` — untag notes; dry run first.
+- `anki::tags::remove` / `anki::tags::remove::preview` — untag notes; asks.
 - `anki::tags::rename` — rename a tag everywhere; dry run first.
 - `anki::cards::find` — cards a search finds, with their schedule.
 - `anki::cards::get` — cards by id, both sides rendered, card info.
@@ -72,8 +74,8 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::cards::unbury` — unbury cards; dry run first.
 - `anki::cards::move` — move cards to another deck; dry run first.
 - `anki::cards::flag` — flag cards; dry run first.
-- `anki::cards::reschedule` — set cards' due date; dry run first.
-- `anki::cards::forget` — reset cards to new; dry run first.
+- `anki::cards::reschedule` / `anki::cards::reschedule::preview` — set cards' due date; asks.
+- `anki::cards::forget` / `anki::cards::forget::preview` — reset cards to new; asks.
 - `anki::review::next` — the next card of the deck being studied and what each answer would schedule; another deck is refused.
 - `anki::review::answer` — answer a card: again, hard, good or easy.
 - `anki::review::undo` — take back the last answer given here, before anything else changed the collection or it synced.
@@ -83,7 +85,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::media::add` — add an image or sound file.
 - `anki::media::get` — read a media file.
 - `anki::media::list` — the media folder's files.
-- `anki::media::delete` — move media files to Anki's trash; dry run first.
+- `anki::media::delete` / `anki::media::delete::preview` — delete media files on every device; asks.
 - `anki::media::check` — Anki's Check Media: unused and missing files.
 - `anki::export` — a deck, a search or everything as .apkg or CSV.
 - `anki::import` — an .apkg or CSV; dry run first.

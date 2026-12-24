@@ -45,7 +45,7 @@ test("only connect gets past a step function's first line", async () => {
   assert.ok(Exit.isFailure(nobody));
 });
 
-test("a worker's step functions are its own, hidden, unobservable, and change only the person's own things", () => {
+test("a worker's step functions are its own, hidden, unobservable, and ask nobody: a sign-out for good says who calls it", () => {
   const steps = workerSteps("bridge");
   assert.deepEqual(
     [steps.step.id, steps.cancel.id, steps.forget.id],
@@ -56,11 +56,14 @@ test("a worker's step functions are its own, hidden, unobservable, and change on
     ]
   );
   for (const spec of [steps.step, steps.cancel, steps.forget]) {
-    const { internal, observable, onBehalf } = spec;
+    const { internal, observable } = spec;
     assert.equal(observable, false);
-    assert.equal(onBehalf, "nobody_else");
     assert.equal(internal, true);
   }
+  assert.equal(steps.step.onBehalf, "nobody_else");
+  assert.equal(steps.cancel.onBehalf, "nobody_else");
+  assert.equal(steps.forget.onBehalf, "deletes_for_good");
+  assert.match(steps.forget.calledBy ?? "", /^Connect, once the person/u);
 });
 
 test("a step shows a QR code or a code, offers another way, asks a few fields, names a tab of iii's browser, is done, or is refused", () => {

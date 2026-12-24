@@ -75,7 +75,7 @@ Three functions look first, and fail with `AsksFirst` before anything is changed
 - `todoist::projects::unarchive`, for a workspace's project, which others see again, and when Todoist does not say whose it is: `todoist::projects::unarchive-shared`. A personal project comes back for the person alone. Either refuses a project that is not archived (`ServiceRefused`, 409).
 - `todoist::sections::archive`, when the section has open tasks: `todoist::sections::archive-whole`. Archiving a section completes its open tasks, and [they stay completed when it comes back](https://www.todoist.com/help/articles/introduction-to-sections-rOrK0aEn). Its answer names them as `completed_tasks`, so that they can be reopened.
 
-`todoist::reminders::delete` and `todoist::filters::delete` reach nobody else but delete for good, so they carry a line for the gate to ask with, and check the words in it the same way: put them in `always_ask` too.
+`todoist::reminders::delete` and `todoist::filters::delete` reach nobody else but delete for good (`onBehalf: "deletes_for_good"`), so they ask the same way, and check the words the person read before anything goes: put them in `always_ask` too.
 
 | Function | Does |
 | --- | --- |
@@ -114,10 +114,10 @@ Three functions look first, and fail with `AsksFirst` before anything is changed
 | `todoist::comments::delete` | Remove a comment for good (**asks**) |
 | `todoist::reminders::list`, `todoist::reminders::get` | Reminders, of one task or all |
 | `todoist::reminders::create`, `todoist::reminders::update` | Remind the person of a task, or change when |
-| `todoist::reminders::delete` | Remove one of the person's reminders for good |
+| `todoist::reminders::delete` | Remove one of the person's reminders for good (**asks**) |
 | `todoist::filters::list` | Saved filters, each with its query |
 | `todoist::filters::create`, `todoist::filters::update` | Save a filter, or change it |
-| `todoist::filters::delete` | Remove a saved filter for good |
+| `todoist::filters::delete` | Remove a saved filter for good (**asks**) |
 
 Deleting a project needs the right `project:delete`, which connect has asked Todoist for only since this worker had the function: an account connected before gets `SignInRequired` with the link to sign in again. Todoist deletes a workspace's project only for its admin and only once it is archived. Reminders, filters and the number of labels depend on the person's Todoist plan; Todoist refuses what it does not include (`ServiceRefused`, 403).
 

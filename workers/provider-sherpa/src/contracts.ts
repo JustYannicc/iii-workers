@@ -253,6 +253,7 @@ export const modelsRemove = defineFunction({
   error: SherpaFailed,
   id: "provider::sherpa::models::remove",
   input: Schema.Struct({ model: ModelId }),
+  keeps: "provider::sherpa::models::install downloads the model again.",
   onBehalf: "nobody_else",
   output: Schema.Struct({ model: Schema.String, removed: Schema.Boolean }),
 });

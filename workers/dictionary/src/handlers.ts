@@ -351,6 +351,9 @@ export const removeLive = implement(remove, (input) =>
     log.set({
       dictionary: { gone: result.gone, words: result.words.length, version },
     });
+    // Read before the counts go, so what is handed back is the entries whole.
+    const uses = yield* usesOrNone;
+    const entries = result.entries.map((entry) => withUses(entry, uses));
     yield* announce(result.before, {
       added: result.gone ? [] : result.words,
       removed: result.gone ? result.words : [],
@@ -376,7 +379,7 @@ export const removeLive = implement(remove, (input) =>
         );
       }
     }
-    return { removed: result.words, version };
+    return { entries, removed: result.words, version };
   })
 );
 

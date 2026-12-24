@@ -9,11 +9,14 @@ import {
   addToCollection,
   createPlaylist,
   deletePlaylist,
+  describeDeletePlaylist,
   describeRating,
   listCollectionItems,
   listCollections,
   naming,
   NotThatItem,
+  NotThatPlaylist,
+  playlistDeletion,
   rateItem,
   removeFromCollection,
   renamePlaylist,
@@ -147,17 +150,43 @@ export const renamePlaylistLive = implement(
     })
 );
 
-export const deletePlaylistLive = implement(deletePlaylist, ({ account, id }) =>
-  Effect.gen(function* remove() {
-    yield* note({ playlist: id });
-    yield* toServer({
-      ...who(account),
-      method: "DELETE",
-      params: { id },
-      path: `/playlists/{id}`,
-    });
-    return {};
-  })
+const Playlists = container({
+  Metadata: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ title: Schema.String }))
+  ),
+});
+
+// Others may see it, and nothing brings it back: the person's approval of exactly this call first,
+// then a look whether the id is the playlist they read about.
+export const deletePlaylistLive = implement(
+  deletePlaylist,
+  ({ account, id, name_now }) =>
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deletePlaylist);
+      yield* note({ playlist: id });
+      const found = yield* toServer({
+        ...who(account),
+        method: "GET",
+        params: { id },
+        path: `/playlists/{id}`,
+      }).pipe(server.as(Playlists));
+      if (found.MediaContainer.Metadata?.[0]?.title !== name_now) {
+        return yield* new NotThatPlaylist({ id });
+      }
+      yield* toServer({
+        ...who(account),
+        method: "DELETE",
+        params: { id },
+        path: `/playlists/{id}`,
+      });
+      return {};
+    })
+);
+
+/** What the person approving a deletion reads. */
+export const describeDeletePlaylistLive = implementDescription(
+  describeDeletePlaylist,
+  playlistDeletion.line
 );
 
 const Collections = container({
@@ -252,6 +281,7 @@ export const libraryLive = [
   createPlaylistLive,
   renamePlaylistLive,
   deletePlaylistLive,
+  describeDeletePlaylistLive,
   listCollectionsLive,
   listCollectionItemsLive,
   addToCollectionLive,

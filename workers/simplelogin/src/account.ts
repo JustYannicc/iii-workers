@@ -8,6 +8,7 @@ import {
   createMailbox,
   deleteMailbox,
   describeCreateMailbox,
+  describeDeleteMailbox,
   describeUpdateMailbox,
   domainTrash,
   getAccount,
@@ -15,11 +16,13 @@ import {
   listDomains,
   listMailboxes,
   listNotifications,
+  NotWhatWasApproved,
   readNotification,
   updateDomain,
   updateMailbox,
   updateSettings,
 } from "./contracts.ts";
+import { mailboxDeletion } from "./contracts/account.ts";
 import { domains, mailboxes, notificationsPage, options } from "./requests.ts";
 import { accountName, note, send, service } from "./service.ts";
 import {
@@ -129,15 +132,35 @@ export const updateMailboxLive = implement(
 
 export const deleteMailboxLive = implement(
   deleteMailbox,
-  ({ account, id, transfer_aliases_to }) =>
-    send({
-      account,
-      // -1 tells SimpleLogin to delete the aliases with the mailbox.
-      body: { transfer_aliases_to: transfer_aliases_to ?? -1 },
-      method: "DELETE",
-      params: { id },
-      path: "/api/mailboxes/{id}",
-    }).pipe(Effect.as({ id }))
+  ({ account, aliases_now, email_now, id, transfer_aliases_to: to }) =>
+    Effect.gen(function* deleting() {
+      yield* requirePersonApproval(deleteMailbox);
+      const { mailboxes: all } = yield* mailboxes(account);
+      const known = all.find((one) => one.id === id);
+      if (known?.email !== email_now || known.nb_alias !== aliases_now) {
+        return yield* new NotWhatWasApproved({ id, what: "mailbox" });
+      }
+      if (
+        to !== undefined &&
+        all.find((one) => one.id === to.id)?.email !== to.email_now
+      ) {
+        return yield* new NotWhatWasApproved({ id: to.id, what: "mailbox" });
+      }
+      yield* send({
+        account,
+        // -1 tells SimpleLogin that the aliases go with the mailbox: those with no other one.
+        body: { transfer_aliases_to: to?.id ?? -1 },
+        method: "DELETE",
+        params: { id },
+        path: "/api/mailboxes/{id}",
+      });
+      return { id };
+    })
+);
+
+export const describeDeleteMailboxLive = implementDescription(
+  describeDeleteMailbox,
+  mailboxDeletion.line
 );
 
 export const listDomainsLive = implement(listDomains, ({ account }) =>

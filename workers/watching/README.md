@@ -55,7 +55,8 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::watched::set` | Marks an item watched or not in the service | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::history::record` | Keeps a play, or moves one on | `HistoryUnavailable` |
 | `watching::history::list`, `watching::history::get` | The history, newest first, filtered; one play | `NoSuchPlay`, `HistoryUnavailable` |
-| `watching::history::correct`, `watching::history::forget` | Change a play; leave it out of every read (it stays on disk: see [Forgetting a play](#forgetting-a-play)) | `NoSuchPlay`, `HistoryUnavailable` |
+| `watching::history::correct` | Change a play | `NoSuchPlay`, `HistoryUnavailable` |
+| `watching::history::forget` | Leave a play out of every read, on the person's approval of exactly that call, which names it and when it began, in UTC (it stays on disk: see [Forgetting a play](#forgetting-a-play)) | `NeedsPersonApproval`, `NotThatPlay`, `NoSuchPlay`, `HistoryUnavailable` |
 | `watching::history::import` | Read a service's own history into this one, 1000 plays a call unless `most` says otherwise | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider`, `HistoryUnavailable` |
 | `watching::on-watch` | The event raised at most once for each change to the history |  |
 
@@ -103,6 +104,8 @@ Otherwise it is a new play. The look and the write are one transaction, so two r
 ### Forgetting a play
 
 `watching::history::forget` deletes nothing. It sets `forgotten` on the play's row in `watching_plays`: the row stays in the database with its item, times, device and viewer, and every read leaves it out. It is kept so the play stays gone: a later report of the same viewing, from a service following plays live or from an import of the service's history, joins the forgotten row instead of making a new play.
+
+Nothing in this worker brings a forgotten play back, so it is a deletion for good to the person (`onBehalf: "deletes_for_good"`): it runs only once they approved exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); put it in its `always_ask`. The call carries the play's title and when it began, `title_now` and `started_at_now` from `watching::history::get`, which the person reads and the worker checks first (`NotThatPlay` otherwise).
 
 Erasing a play for good takes more than this worker does:
 
@@ -187,7 +190,7 @@ A signal of the moment is not such an event and carries no `event_id`. `watching
 
 ## Permissions
 
-Reads may be open to agents. Changing a list, progress or watched state changes the person's own things in the service (`onBehalf: "nobody_else"`, here and on every backend's `<service>::watching::…`): what a service shows the person's friends of them follows the person's own privacy setting there, which these calls do not send. The history is the person's own record too. Agents should still ask before changing any of them. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
+Reads may be open to agents. Changing a list, progress or watched state changes the person's own things in the service (`onBehalf: "nobody_else"`, here and on every backend's `<service>::watching::…`): what a service shows the person's friends of them follows the person's own privacy setting there, which these calls do not send. The history is the person's own record too; forgetting a play in it asks the person itself (above). Agents should still ask before changing any of them. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
 
 ## Observability
 

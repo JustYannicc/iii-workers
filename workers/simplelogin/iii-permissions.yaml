@@ -3,8 +3,9 @@
 # Reading aliases, contacts, mailboxes, domains, settings and the account changes nothing, so an
 # agent may do it without approval. Everything that writes (making, changing, turning off or
 # deleting an alias, a contact, a mailbox, a domain or a setting) is left out and needs approval:
-# a deleted alias is gone for good, and a mailbox or setting changes where the person's mail
-# goes. So are the functions that refuse today. tests/account.test.ts keeps this list and the contracts'
+# a mailbox or setting changes where the person's mail goes. Deleting an alias, a contact or a mailbox
+# is for good, so the worker refuses it without the person's approval of exactly that call: keep the
+# three in approval-gate's always_ask, with simplelogin::mailboxes::create and ::update. So are the functions that refuse today. tests/account.test.ts keeps this list and the contracts'
 # readOnly marks in step.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration

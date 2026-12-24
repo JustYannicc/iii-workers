@@ -331,22 +331,29 @@ export const approveIn = (
   };
 };
 
+/** What a removal leaves, the words it took or changed, and their entries as they were before. */
+interface Removal {
+  readonly entries: readonly StoredEntry[];
+  readonly record: DictionaryRecord;
+  readonly words: readonly string[];
+}
+
 /** The record without the word's entries (only those of `status`, when given), and the words gone. */
 export const removeWord = (
   record: DictionaryRecord,
   word: string,
   status: Status | undefined
-): { readonly record: DictionaryRecord; readonly words: readonly string[] } => {
+): Removal => {
   const key = keyOf(word);
   const gone = (entry: StoredEntry) =>
     keyOf(entry.word) === key &&
     (status === undefined || entry.status === status);
-  const words = [
-    ...new Set(record.entries.filter(gone).map((entry) => entry.word)),
-  ];
+  const entries = record.entries.filter(gone);
+  const words = [...new Set(entries.map((entry) => entry.word))];
   return words.length === 0
-    ? { record, words }
+    ? { entries, record, words }
     : {
+        entries,
         record: {
           entries: record.entries.filter((entry) => !gone(entry)),
           version: record.version + 1,
@@ -360,9 +367,10 @@ export const removeReplace = (
   record: DictionaryRecord,
   phrase: string,
   status: Status | undefined
-): { readonly record: DictionaryRecord; readonly words: readonly string[] } => {
+): Removal => {
   const key = keyOf(phrase);
   const words: string[] = [];
+  const before: StoredEntry[] = [];
   const entries = record.entries.map((entry) => {
     if (status !== undefined && entry.status !== status) {
       return entry;
@@ -372,11 +380,16 @@ export const removeReplace = (
       return entry;
     }
     words.push(entry.word);
+    before.push(entry);
     return { ...entry, replaces };
   });
   return words.length === 0
-    ? { record, words }
-    : { record: { entries, version: record.version + 1 }, words };
+    ? { entries: before, record, words }
+    : {
+        entries: before,
+        record: { entries, version: record.version + 1 },
+        words,
+      };
 };
 
 /** Whether an entry is for a language: one without languages is for all; en-US is en. */

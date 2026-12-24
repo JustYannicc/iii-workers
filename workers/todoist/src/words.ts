@@ -14,35 +14,21 @@ export const whole = (words: string) =>
     (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
   );
 
-/** The start of a text, at most `most` characters as `show` has it, cut between characters. */
-const started = (
-  words: string,
-  most: number,
-  show: (words: string) => string
-) => {
-  if (words.length <= most && show(words).length <= most) {
-    return show(words);
+/** The start of a text in quotes, at most `most` characters, cut between characters. */
+export const quoted = (words: string, most: number) => {
+  if (words.length <= most && whole(words).length <= most) {
+    return whole(words);
   }
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
   for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (show(`${start}${segment}…`).length > most) {
+    if (whole(`${start}${segment}…`).length > most) {
       break;
     }
     start += segment;
   }
-  return show(`${start}…`);
+  return whole(`${start}…`);
 };
-
-/** The start of a text in quotes. */
-export const quoted = (words: string, most: number) =>
-  started(words, most, whole);
-
-/** The start of words this worker made itself, such as when a reminder goes off: without quotes. */
-export const plain = (words: string, most: number) =>
-  started(words, most, (text) =>
-    text.replaceAll(/\p{Cc}/gu, " ").replaceAll(TURNING, " ")
-  );
 
 /** How many characters a text has: an emoji counts as one. */
 const lengthOf = (words: string) => words.match(/./gsu)?.length ?? 0;

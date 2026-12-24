@@ -32,7 +32,14 @@ import {
   updateTaskLive,
 } from "../src/tasks.ts";
 import { changes } from "./changes.ts";
-import { NOTHING, ok, OWN_PROJECT, REMINDER, standIn } from "./fixtures.ts";
+import {
+  approvedCall,
+  NOTHING,
+  ok,
+  OWN_PROJECT,
+  REMINDER,
+  standIn,
+} from "./fixtures.ts";
 
 type Case = readonly [
   effect: Effect.Effect<unknown, unknown, IIIWorker>,
@@ -114,7 +121,7 @@ const own: readonly Case[] = [
     ["GET /api/v1/reminders/r1", "POST /api/v1/reminders/r1"],
   ],
   [
-    call(deleteReminder, {
+    approvedCall(deleteReminder, {
       id: "r1",
       task_now: "Water the plants",
       when_now: "30 minutes before the task is due",
@@ -126,7 +133,7 @@ const own: readonly Case[] = [
     ],
   ],
   [
-    call(deleteFilter, { id: "4638878", name_now: "Important" }),
+    approvedCall(deleteFilter, { id: "4638878", name_now: "Important" }),
     ["POST /api/v1/sync", "DELETE /api/v1/filters/4638878"],
   ],
 ];
