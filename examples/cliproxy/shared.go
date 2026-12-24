@@ -42,6 +42,10 @@ type contribution struct {
 type sessionZero struct {
 	at, until int64
 	published uint64
+	// An unclear answer counts until a clean one has shown a plan without a
+	// session. After that, an error page says nothing about the session.
+	unclear bool
+	weekly  bool
 }
 
 // Only a read started after publication can supersede a sample.
@@ -122,6 +126,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 		return
 	}
 	next := contribution{departed: unexpired(prior.departed), session: prior.session}
+	next.session.weekly = false
 	for _, sample := range prior.active {
 		if sample.until > 0 {
 			next.departed = append(next.departed, sample.exhaustion)
@@ -231,9 +236,12 @@ func bounds(r reading) exhaustion {
 func (z sessionZero) after(r reading, order, published uint64) sessionZero {
 	reported := slices.ContainsFunc(r.Windows, func(w window) bool { return w.PeriodMs < weekMs })
 	if reported && order > z.published && r.ObservedAt > z.at {
-		z = sessionZero{}
+		z = sessionZero{published: published}
 	}
-	if seen := r.blocked.session; seen.until > 0 {
+	if r.NoSession && order > z.published {
+		z.weekly = true
+	}
+	if seen := r.blocked.session; seen.until > 0 && !(seen.unclear && z.weekly) {
 		z = sessionZero{at: max(z.at, seen.at), until: max(z.until, seen.until), published: published}
 	}
 	return z
