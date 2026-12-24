@@ -1647,8 +1647,8 @@ const confirmationRequest = (
     : { method: "GET", path: "/", url };
 };
 
-/** What an account's record says after the first 401 to a request that nothing could be asked about. */
-export const refusedOnce = (service: Service) =>
+/** What an account's record says after the first 401 to a request, until its suite's check says more. */
+const refusedOnce = (service: Service) =>
   sayingOf(
     say("check.answered", { answer: statusSaid(401), service: nameOf(service) })
   );
@@ -1707,11 +1707,12 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
       ...proofKept(stored, checked),
       first_no: first,
     };
-    // What stands against it already is not taken back by a no that may pass.
-    if (!isRed(stored)) {
-      noted.last_error = refusedOnce(service);
-    }
+    // Said on its row only where a check follows by itself and takes it back: nothing else would.
     if (canProve(checked) && !costsToProve(checked)) {
+      // What stands against it already is not taken back by a no that may pass.
+      if (!isRed(stored)) {
+        noted.last_error = refusedOnce(service);
+      }
       noted.check_retry = {
         attempts: 1,
         early: true,

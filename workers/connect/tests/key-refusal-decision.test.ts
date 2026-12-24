@@ -196,17 +196,13 @@ test("without an identity endpoint a declared key refusal asks for a new key", a
 });
 
 test("without an identity endpoint one plain 401 is handed to the caller, and ends nothing", async () => {
-  const { after, changes, used } = await refuse(
+  const { after, before, changes, used } = await refuse(
     false,
     refusals["a plain 401"].reply,
     identityAnswers.healthy
   );
-  assert.equal(after?.status, "connected");
-  assert.equal(after.proof, "unreachable");
-  assert.equal(
-    after.last_error,
-    "Review answered HTTP 401, refused the sign-in"
-  );
+  assert.equal(before?.status, "connected");
+  assert.deepEqual(after, before);
   assert.deepEqual(changes, []);
   assert.ok(Exit.isSuccess(used), String(used));
   assert.equal(used.value.status, 401);

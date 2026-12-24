@@ -1696,12 +1696,13 @@ const PROOF_NOTED_EVERY_MS = 24 * 3_600_000;
 
 /**
  * Whether a request that just went through with this key says something its record does not: always
- * after a check that did not go through, else once a day for each service.
+ * after a check that did not go through or a refusal that was noted, else once a day for each service.
  */
 const saysMore = (service: Service, record: AccountRecord, at: string) => {
   const noted = record.used_at?.[service.id];
   return (
     keyNeverWorked(record) ||
+    record.first_no !== undefined ||
     record.last_error !== undefined ||
     record.check_retry !== undefined ||
     noted === undefined ||
