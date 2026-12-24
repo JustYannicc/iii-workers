@@ -107,6 +107,9 @@ export const leftOutNow = (
   if (row.choice === undefined) {
     return;
   }
+  // One that is on is not left out, though the account may still say so, listed now or not.
+  const { leftOut, on } = row.choice;
+  const isOff = (id: string) => !on.includes(id);
   const next = [
     ...leftOutOf(
       suite,
@@ -116,12 +119,10 @@ export const leftOutNow = (
           .filter((id) => !unticked.includes(id))
       ),
       row
-    ),
-    ...row.choice.on.filter((id) => unticked.includes(id)),
+    ).filter(isOff),
+    ...on.filter((id) => unticked.includes(id)),
   ];
-  // One that is on is no longer left out, though the account may still say so.
-  const { on } = row.choice;
-  const before = new Set(row.choice.leftOut.filter((id) => !on.includes(id)));
+  const before = new Set(leftOut.filter(isOff));
   return next.length === before.size && next.every((id) => before.has(id))
     ? undefined
     : next;

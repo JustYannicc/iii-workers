@@ -395,6 +395,26 @@ test("a service that is on is turned off though an old entry still says it was l
   assert.equal(leftOutNow(google, row, []), undefined);
 });
 
+test("a service that is on, but not in the list now, is never turned off by what is saved for another", () => {
+  const google = suite("google");
+  const choices = google.choices?.filter(({ id }) => id !== "google-drive");
+  assert.ok(choices);
+  const listed: SuiteRow = { ...google, choices };
+  const row: AccountRow = {
+    ...accountOf("google"),
+    choice: {
+      cannot: [],
+      leftOut: ["google-drive"],
+      on: ["gmail", "google-drive"],
+      withheld: [],
+    },
+    turnOn: [],
+  };
+  // Nothing was changed, so there is nothing to save.
+  assert.equal(leftOutNow(listed, row, []), undefined);
+  assert.deepEqual(leftOutNow(listed, row, ["gmail"]), ["gmail"]);
+});
+
 test("a working account says the day it ends, and offers a new sign-in only where one helps", () => {
   const now = new Date();
   const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5, 12);
