@@ -69,7 +69,7 @@ Layers and tools beside iii's own workers.
 | [pools](workers/pools) | Serves team model traffic for Account Pools on a private socket, behind the ordinary Gateway. |
 | [provider-edge](workers/provider-edge) | Microsoft Edge's online read-aloud voices as a speech provider behind llm-router's router::speak. |
 | [provider-nemo](workers/provider-nemo) | Transcribe speech with a local NeMo-Speech.cpp recognizer. |
-| [provider-sherpa](workers/provider-sherpa) | Local text-to-speech on sherpa-onnx (Supertonic, Piper, Kokoro, Kitten) behind the model router. |
+| [provider-sherpa](workers/provider-sherpa) | Local text-to-speech and speech-to-text on sherpa-onnx behind the model router. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
 | [swiss-open-data](workers/swiss-open-data) | Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection. |
