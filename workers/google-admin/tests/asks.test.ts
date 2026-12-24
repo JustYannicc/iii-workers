@@ -626,10 +626,16 @@ test("no function takes a password as an argument", () => {
 });
 
 test("a line says what Google's help says happens to the person", async () => {
-  const [suspended = "", moved = ""] = await linesOf(admin.describeUpdateUser, [
-    { ...deleting, changes: { suspended: true } },
-    { ...deleting, changes: { primaryEmail: "ada.king@example.com" } },
-  ]);
+  const name = { familyName: "King", givenName: "Ada" };
+  const [suspended = "", moved = "", renamed = "", elsewhere = ""] =
+    await linesOf(admin.describeUpdateUser, [
+      { ...deleting, changes: { suspended: true } },
+      { ...deleting, changes: { primaryEmail: "ada.king@example.com" } },
+      { ...deleting, changes: { name } },
+      { ...deleting, changes: { orgUnitPath: "/Sales" } },
+    ]);
+  assert.match(renamed, /"King"; Google says they LOSE their ChromeOS/u);
+  assert.match(elsewhere, /maybe another licence at another price/u);
   assert.match(suspended, /no new mail or invitations.*costs the same/u);
   assert.match(moved, /to sign in with.*stays an alias.*LOSE their ChromeOS/u);
   const [listed = ""] = await linesOf(admin.describeDeleteMobile, [
@@ -637,7 +643,7 @@ test("a line says what Google's help says happens to the person", async () => {
   ]);
   assert.equal(
     listed,
-    'Take the mobile device "Pixel 9" ("m1") of "ada@example.com" off the list: mostly no work data on it until its user signs in again. On some iPhones the work account, its data and apps are DELETED. As default account'
+    'Take the mobile device "Pixel 9" ("m1") of "ada@example.com" off the list: the work data on it STAYS, no more comes until a new sign-in. On some iPhones the work account, its data and apps are DELETED. As default account'
   );
 });
 
@@ -647,6 +653,17 @@ const reachedBy = (recoveryPhone: string) => ({
     primaryEmail: "ada@example.com",
     recoveryPhone,
   },
+});
+
+test("an org unit's name has no slash, which Google would change", () => {
+  const calling = { name: "R/D", org_unit: "/Sales", parent: "/" };
+  for (const each of [admin.createOrgUnit, admin.updateOrgUnit]) {
+    assert.throws(
+      () => Schema.decodeUnknownSync(each.input)(calling),
+      /no slash/u,
+      each.id
+    );
+  }
 });
 
 test("a recovery phone is a phone number, which no address can pass for", () => {
@@ -704,7 +721,7 @@ test("what asks says what a person would ask", async () => {
       ])),
     ],
     [
-      'DELETE the account of the SUPER ADMIN "ada@example.com" ("Ada Lovelace"): they lose it at once. It can be brought back for 20 days; then its mail, files and calendars, shared ones too, are gone for good unless handed over. As account "work"',
+      'DELETE the account of the SUPER ADMIN "ada@example.com" ("Ada Lovelace"): they lose it at once. It can be brought back for 20 days; then its mail, files and calendars, shared ones too, are gone for good unless handed over before. As account "work"',
       'DELETE the group "sales@example.com" ("Sales") for good, direct members: 12. It cannot be brought back, mail to it is not delivered, and its members lose whatever was shared with it. As default account',
       'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with its data and access, maybe suspended. It needs a free licence, which may cost money every month. As default account',
       'Restore deleted "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with data and access, maybe suspended, maybe an ADMIN. Needs a free licence, may cost money monthly. As default account',

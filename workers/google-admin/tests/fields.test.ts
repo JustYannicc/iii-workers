@@ -71,6 +71,7 @@ const asked = new Set<string>();
 
 /** What the samples name, as long as people's own names, addresses and devices often are. */
 const ORDINARY = new Map<string, string>([
+  ["/Sales", "/Sales/Switzerland"],
   ["1001", "115236789012345678901"],
   ["1002", "115236789012345678902"],
   ["123", `115236789012-${"a1b2c3d4".repeat(4)}.apps.googleusercontent.com`],
@@ -201,6 +202,9 @@ fields(
     ...ofUser,
     ...adminNow,
     ...USER_FIELDS.map((changes) => ({ changes })),
+    ...adminNow.flatMap((admin_was) =>
+      USER_FIELDS.map((changes) => ({ ...admin_was, changes }))
+    ),
     { changes: { orgUnitPath: "/Sales", suspended: true } },
   ]
 );
@@ -352,6 +356,7 @@ fields(admin.addMember, admin.describeAddMember, member, [
   ...ofMember,
   ...MAILS,
   { member_kind: "outside" },
+  { member_kind: "outside", role: "OWNER" },
   { role: "OWNER" },
   { role: "MANAGER" },
 ]);

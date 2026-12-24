@@ -51,7 +51,7 @@ export const getPhoto = defineFunction({
 export const setPhoto = defineFunction({
   ...asks(
     "google-admin::users::photos::set",
-    "Sets a user's photo from a JPEG, PNG, GIF, BMP or TIFF image given as base64. The one they had is gone unless google-admin::users::photos::get kept it."
+    "Sets a user's photo from a JPEG, PNG, GIF, BMP or TIFF image given as base64. Google says it keeps earlier photos in the user's own account."
   ),
   input: Schema.Struct({
     account,
@@ -71,7 +71,7 @@ export const describeSetPhoto = describeContract(setPhoto);
 export const deletePhoto = defineFunction({
   ...asks(
     "google-admin::users::photos::delete",
-    "Removes a user's photo for good, unless google-admin::users::photos::get kept it."
+    "Removes a user's photo, for everyone. Google says it keeps earlier photos in the user's own account; nothing here puts one back, so google-admin::users::photos::get reads it first where it matters."
   ),
   input: Schema.Struct({ account, ...onUser }).check(
     showsWhole(deletePhotoLine)

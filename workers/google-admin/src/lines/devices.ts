@@ -102,12 +102,15 @@ interface MobileNow {
   readonly users_now: readonly string[];
 }
 
-const mobile = ({
-  device: id,
-  model_now,
-  users_now,
-}: Pick<MobileNow, "device" | "model_now" | "users_now">) =>
-  `the mobile device ${named(model_now)} (${ending(id)}) of ${users_now.length === 0 ? "nobody Google names" : users_now.map(whole).join(" and ")}`;
+const mobile = (
+  {
+    device: id,
+    model_now,
+    users_now,
+  }: Pick<MobileNow, "device" | "model_now" | "users_now">,
+  what = "the mobile device"
+) =>
+  `${what} ${named(model_now)} (${ending(id)}) of ${users_now.length === 0 ? "nobody Google names" : users_now.map(whole).join(" and ")}`;
 
 export const actOnMobileLine = lineOf(
   ({
@@ -133,8 +136,8 @@ export const actOnMobileLine = lineOf(
 // https://knowledge.workspace.google.com/admin/devices/approve-block-unblock-or-delete-a-managed-device
 export const deleteMobileLine = lineOf((on: MobileNow, _most, isAmple) =>
   isAmple
-    ? `Take ${mobile(on)} off the list: mostly no work data on it until its user signs in again. On some iPhones the work account, its data and apps are DELETED`
-    : `Take ${mobile(on)} off the list: no work data until a new sign-in; some iPhones LOSE the work account, data, apps`
+    ? `Take ${mobile(on)} off the list: the work data on it STAYS, no more comes until a new sign-in. On some iPhones the work account, its data and apps are DELETED`
+    : `Take ${mobile(on, "the device")} off the list: its data STAYS, no more until a new sign-in; some iPhones LOSE work account, data, apps`
 );
 
 // https://knowledge.workspace.google.com/admin/devices/wipe-corporate-data-from-a-device

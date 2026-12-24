@@ -208,7 +208,7 @@ export const describeCreateUser = describeContract(createUser);
 export const updateUser = defineFunction({
   ...asks(
     "google-admin::users::update",
-    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
+    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} With another name, Google says, they get a new ChromeOS profile and lose the old one with what is saved in it. Another org unit brings its services and settings and, where it licenses automatically, another licence, which can cost another price. Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({
@@ -270,7 +270,7 @@ export const describeSetSignIn = describeContract(setSignIn);
 export const deleteUser = defineFunction({
   ...asks(
     "google-admin::users::delete",
-    "Deletes a user. For 20 days google-admin::users::undelete can bring them back; after that their mail, files and calendars, those they share with others too, are gone for good unless handed over. The account the call is made with is refused."
+    "Deletes a user. For 20 days google-admin::users::undelete can bring them back; after that their mail, files and calendars, those they share with others too, are gone for good unless handed over before the deletion, or after bringing them back. Google says that data only Vault's rules keep can be purged at once, and does not come back with them. The account the call is made with is refused."
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({ account, ...onUser, admin_now: AdminNow }).check(
