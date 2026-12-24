@@ -1,0 +1,15 @@
+iii: v1
+name: github-runner
+language: javascript
+description: Runs the GitHub Actions jobs of your private repositories on your own machine, each in a fresh virtual machine.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - github
+  - ci
+  - runner
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.29.0"
