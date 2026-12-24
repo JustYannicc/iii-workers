@@ -338,27 +338,62 @@ test.each(providers)(
   }
 );
 
+// Each account has this much left after an hour at this rate per minute.
+type Use = Plan & {
+  readonly left: number;
+  readonly rate: number;
+  readonly model?: string;
+  readonly paused?: boolean;
+};
+const after = (provider: Provider, uses: readonly Use[]) => {
+  const at = start + 2 * hour;
+  const history = Array.from({ length: 61 }, (_, i) => {
+    const time = at - (60 - i) * minute;
+    return sample(
+      time,
+      uses.map(({ left, rate, model = "one", paused, ...plan }) => ({
+        ...holding(provider, plan, time, left + (60 - i) * rate),
+        model,
+        healthy: paused !== true || i < 60,
+      }))
+    );
+  });
+  const { state, exhaustionAt } = forecast(provider, history, at);
+  return [state, exhaustionAt === null ? null : (exhaustionAt - at) / minute];
+};
+
+const paused: Use = { ...weekly, left: 9000, rate: 1, paused: true };
+const spent: Use = { ...weekly, left: 0, rate: 1 };
+
+test.each(
+  providers.flatMap((provider) =>
+    [paused, spent].map((stopped) => ({ provider, stopped }))
+  )
+)(
+  "$provider work without a place among the weekly-only accounts does not empty the pool",
+  ({ provider, stopped }) => {
+    const beside = (left: number, rate: number) =>
+      after(provider, [{ ...both, left, rate }, stopped]);
+    assert.deepEqual(beside(9000, 1), ["learning", null]);
+    // An account that nobody used in the last hour can serve as well.
+    assert.deepEqual(beside(9000, 0), ["learning", null]);
+    // It still runs out at its own rate.
+    assert.deepEqual(beside(10, 1), ["low", 11]);
+    assert.equal(beside(0, 1)[0], "exhausted");
+    assert.equal(beside(0, 0)[0], "exhausted");
+  }
+);
+
 test.each(providers)(
-  "a pause of the only %s plan without a five-hour limit does not empty the pool",
+  "a %s model without any usable account is exhausted beside one that is served",
   (provider) => {
-    const at = start + 2 * hour;
-    const state = (left: number) =>
-      forecast(
-        provider,
-        Array.from({ length: 61 }, (_, i) => {
-          const time = at - (60 - i) * minute;
-          return sample(time, [
-            holding(provider, both, time, left + 60 - i),
-            {
-              ...holding(provider, weekly, time, 9000 + 60 - i),
-              healthy: i < 60,
-            },
-          ]);
-        }),
-        at
-      ).state;
-    assert.equal(state(9000), "learning");
-    assert.equal(state(0), "exhausted");
+    const uses: Use[] = [
+      { ...both, left: 9000, rate: 1 },
+      paused,
+      { ...paused, account: "c", model: "two" },
+    ];
+    assert.equal(after(provider, uses)[0], "exhausted");
+    assert.equal(after(provider, uses.toReversed())[0], "exhausted");
   }
 );
 

@@ -58,28 +58,6 @@ func (r codexRate) weekAlone(primary, secondary *codexWindow) *codexWindow {
 	return w
 }
 
-// A refusal without a full window does not say which limit caused it, so it
-// counts against the session. One explained by a full week does not.
-func (r codexRate) emptySession(now int64) (until int64) {
-	var full, session bool
-	for _, raw := range []json.RawMessage{r.Primary, r.Secondary} {
-		var w codexWindow
-		if json.Unmarshal(raw, &w) != nil || w.Used == nil {
-			continue
-		}
-		full = full || spent(*w.Used)
-		if w.Seconds < 1 || w.Seconds*1000 >= weekMs {
-			continue
-		}
-		session = session || spent(*w.Used)
-		until = max(until, sessionEnd(now, w.Seconds*1000, w.Reset*1000))
-	}
-	if session || r.denied() && !full {
-		return until
-	}
-	return 0
-}
-
 func (r codexRate) denied() bool {
 	return r.Reached != nil && *r.Reached || r.Allowed != nil && !*r.Allowed
 }
@@ -128,7 +106,10 @@ func (u *usageWindows) codex(data []byte) bool {
 	if !ok {
 		return false
 	}
-	if week := body.Rate.weekAlone(primary, secondary); week != nil && !repeatsNames(data) {
+	if week := body.Rate.weekAlone(primary, secondary); week != nil {
+		if u.hidesSession(data) {
+			return false
+		}
 		primary, secondary = nil, week
 		u.blocked.noSession = true
 	} else if primary == nil || secondary == nil {
