@@ -161,24 +161,51 @@ const pendingLine = (suite: SuiteRow, row: AccountRow): string => {
     : "Your default is saved, but we couldn't confirm this account is active. A previous account may still be in use. We'll try again at the next check. If this doesn't change, whoever runs this server needs to look at it.";
 };
 
+const NAMES = new Intl.ListFormat("en-GB", {
+  style: "long",
+  type: "conjunction",
+});
+
 /**
- * What a row's only service loses once an account becomes the default: a copy kept only on the
- * person's Allow for another account, which ends with the switch. None when nothing is kept, or
- * another key is kept in its place. A row of several services asks nothing.
+ * What stops working once an account becomes the default, by service: copies kept only on the
+ * person's Allow for another account, which end with the switch, and those of services the account
+ * has not turned on; and what may stop while the account still needs a sign-in. None when nothing
+ * stops. A row of one service names itself.
  */
 export const lostBySwitch = (
   suite: SuiteRow,
-  row: AccountRow
+  { switchStops }: AccountRow
 ): string | undefined => {
-  const { declared } = suite;
-  return suite.services.length === 1 &&
-    declared?.onAllow === true &&
-    declared.keptFor !== undefined &&
-    declared.keptFor !== row.account &&
-    !declared.keptElsewhere &&
-    declared.keptUnreadable !== true
-    ? `${suite.name} stops working on this server at once, until you review and allow it for this account. Switching back needs a new Allow too.`
-    : undefined;
+  if (switchStops === undefined) {
+    return undefined;
+  }
+  const { endsAllow, notOn, untilAllowed, untilSignedIn } = switchStops;
+  const said = (names: readonly string[]) =>
+    suite.services.length === 1 ? suite.name : NAMES.format(names);
+  const lines: string[] = [];
+  if (untilAllowed.length > 0) {
+    const [stop, it] =
+      untilAllowed.length === 1 ? ["stops", "it"] : ["stop", "them"];
+    lines.push(
+      `${said(untilAllowed)} ${stop} working on this server at once, until you review and allow ${it} for this account.`
+    );
+  }
+  if (untilSignedIn.length > 0) {
+    lines.push(
+      `This account needs a sign-in first. Until then ${said(untilSignedIn)} can stop working on this server.`
+    );
+  }
+  if (notOn.length > 0) {
+    const [are, they] =
+      notOn.length === 1 ? ["isn't", "it stops"] : ["aren't", "they stop"];
+    lines.push(
+      `${said(notOn)} ${are} turned on for this account, so ${they} working on this server.`
+    );
+  }
+  if (endsAllow) {
+    lines.push("Switching back needs a new Allow too.");
+  }
+  return lines.join(" ");
 };
 
 /** Why an account is not in use yet, and what happens next. */

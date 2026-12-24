@@ -86,18 +86,17 @@ export const accessOf = (made: ReturnType<typeof makeWorld>, account: string) =>
 /** The page's question for one account: its status, body and the one-time token of its form. */
 export const ask = (
   account: string,
-  headers: Record<string, string> = OPERATOR
+  headers: Record<string, string> = OPERATOR,
+  service = "slack"
 ) =>
-  deliverPageLive
-    .handler({ headers, query_params: { account, service: "slack" } })
-    .pipe(
-      Effect.map((page) => ({
-        ...page,
-        offer:
-          /offer=(?<token>[A-Za-z0-9_-]{32})/u.exec(page.body)?.groups?.token ??
-          "",
-      }))
-    );
+  deliverPageLive.handler({ headers, query_params: { account, service } }).pipe(
+    Effect.map((page) => ({
+      ...page,
+      offer:
+        /offer=(?<token>[A-Za-z0-9_-]{32})/u.exec(page.body)?.groups?.token ??
+        "",
+    }))
+  );
 
 /** The person's answer: the form's POST, from `origin`, with the operator's login unless said. */
 export const answer = (
@@ -111,8 +110,8 @@ export const answer = (
   });
 
 /** Ask and answer, as a person on the page does. */
-export const allow = (account: string) =>
-  Effect.flatMap(ask(account), (page) => answer(page.offer));
+export const allow = (account: string, service?: string) =>
+  Effect.flatMap(ask(account, OPERATOR, service), (page) => answer(page.offer));
 
 /** The declared row of slack, as connect::services::list answers it. */
 export const rowOf = Effect.gen(function* row() {

@@ -238,6 +238,20 @@ export interface AccountRow {
    */
   readonly review?: { readonly url?: string };
   readonly reviewUnknown?: true;
+  /** What the server loses once this account is made the default; none when nothing stops. */
+  readonly switchStops?: SwitchStops;
+}
+
+/** The services, by name, whose copy a switch of the default takes from the account that has it. */
+export interface SwitchStops {
+  /** Whether a person's Allow ends with it, which switching back does not bring back. */
+  readonly endsAllow: boolean;
+  /** Turned on for the chosen account, and used again once the person allows it for that one. */
+  readonly untilAllowed: readonly string[];
+  /** Not turned on for the chosen account. */
+  readonly notOn: readonly string[];
+  /** Left with the account that has it, and renewed no more, until the chosen one is signed in. */
+  readonly untilSignedIn: readonly string[];
 }
 
 /** Who an account is at the service, when the service said: never connect's placeholder. */
@@ -333,8 +347,6 @@ export interface DeclaredRow {
   readonly oneCopy?: true;
   /** Its copy is kept only on the person's Allow. */
   readonly onAllow?: true;
-  /** The account its one copy belongs to now; none while nothing is kept. */
-  readonly keptFor?: string;
   /** The service whose logo the row wears, when its declaration names one the page has. */
   readonly logo?: string;
   /**
@@ -977,9 +989,6 @@ const declaredRowOf = (
   if (given.on_allow === true) {
     row.onAllow = true;
   }
-  if (given.kept_for !== undefined) {
-    row.keptFor = given.kept_for;
-  }
   if (given.copy_account !== undefined) {
     row.copyAccount = given.copy_account;
   }
@@ -1040,6 +1049,49 @@ const blockedRow = (
   return blocked === undefined
     ? waits
     : { ...waits, copyBlocked: blocked.name };
+};
+
+/**
+ * What stops when an account becomes the default: of the copies that follow the default and are
+ * kept for another account now, those that do not move to this one by themselves. One another key
+ * is kept for was never connect's to take.
+ */
+const switchStopsOf = (
+  account: Account | undefined,
+  members: readonly ServiceEntry[]
+): SwitchStops | undefined => {
+  const isOn = ({ id }: ServiceEntry) =>
+    account?.services.includes(id) === true;
+  const follows = members.filter(
+    ({ declared }) =>
+      declared?.one_copy === true &&
+      declared.kept_elsewhere !== true &&
+      declared.kept_unreadable !== true
+  );
+  const kept = follows.filter(
+    ({ declared }) =>
+      declared?.kept_for !== undefined && declared.kept_for !== account?.account
+  );
+  const onAllow = ({ declared }: ServiceEntry) => declared?.on_allow === true;
+  const untilAllowed = kept.filter((each) => onAllow(each) && isOn(each));
+  // An Allow ends whatever the others do; while none of the rest can switch, all keep the account
+  // they have.
+  const switches = follows.some(isOn);
+  const notOn = kept.filter(
+    (each) => !isOn(each) && (onAllow(each) || switches)
+  );
+  const untilSignedIn =
+    account?.status === "needs_sign_in"
+      ? kept.filter((each) => !onAllow(each) && isOn(each))
+      : [];
+  return untilAllowed.length + notOn.length + untilSignedIn.length === 0
+    ? undefined
+    : {
+        endsAllow: kept.some(onAllow),
+        notOn: notOn.map(({ name }) => name),
+        untilAllowed: untilAllowed.map(({ name }) => name),
+        untilSignedIn: untilSignedIn.map(({ name }) => name),
+      };
 };
 
 /**
@@ -1281,13 +1333,12 @@ export const signInsOf = (
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
         const others = own.filter((member) => member !== first);
-        row.accounts = row.accounts.map((account) =>
-          waitingRow(
-            account,
-            peers.find((peer) => peer.account === account.account),
-            [first, ...others]
-          )
-        );
+        row.accounts = row.accounts.map((account) => {
+          const peer = peers.find((each) => each.account === account.account);
+          const waits = waitingRow(account, peer, [first, ...others]);
+          const switchStops = switchStopsOf(peer, sorted);
+          return switchStops === undefined ? waits : { ...waits, switchStops };
+        });
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const site = readiness?.get(id);
