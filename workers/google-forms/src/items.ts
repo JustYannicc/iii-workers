@@ -1,37 +1,54 @@
 import { given } from "connect/service";
-// The handlers for typed changes to a form. Moving and deleting address an item by its id, so the
-// form is read first for its position, and the change applies only at that revision.
-// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request
+// The handlers for typed changes to a form. Each reads the form first, for whether it is published,
+// what it replaces and where an item is, and the change applies only at that revision.
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate#request
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
-import { apply, changed, readForm } from "./api.ts";
+import { apply, changed, formOf, kindOf } from "./api.ts";
+import { ASKING, heldTo, leftTo } from "./asks.ts";
 import {
   createQuestion,
   deleteItem,
+  describeDeleteItem,
   ItemNotFound,
   moveItem,
   setSettings,
   updateForm,
 } from "./contracts.ts";
+import type { Choice, Question } from "./contracts/requests.ts";
+import type { FormNow } from "./google.ts";
+import { changeDraft, draftNow, formAsRead } from "./on-form.ts";
+import { deleteItemLine } from "./request-lines.ts";
 import { service } from "./service.ts";
+import { describing, takesAll } from "./takes.ts";
 
 export const updateFormLive = implement(updateForm, (input) =>
-  apply({
-    account: input.account,
-    id: input.id,
-    requests: [
+  Effect.gen(function* updateFormHandler() {
+    yield* takesAll(updateForm, input);
+    const form = yield* draftNow(input);
+    const { description, title } = input;
+    const { answer } = yield* changeDraft(input, form, [
       {
         updateFormInfo: {
-          info: given({ description: input.description, title: input.title }),
+          info: given({ description, title }),
           updateMask: [
-            ...(input.title === undefined ? [] : ["title"]),
-            ...(input.description === undefined ? [] : ["description"]),
+            ...(title === undefined ? [] : ["title"]),
+            ...(description === undefined ? [] : ["description"]),
           ].join(","),
         },
       },
-    ],
-  }).pipe(Effect.map((answer) => changed(input.id, answer)))
+    ]);
+    return {
+      before: given({
+        description:
+          description === undefined ? undefined : (form.info.description ?? ""),
+        title: title === undefined ? undefined : (form.info.title ?? ""),
+      }),
+      ...changed(input.id, answer),
+    };
+  })
 );
 
 const COLLECTION = {
@@ -42,65 +59,74 @@ const COLLECTION = {
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#FormSettings
 export const setSettingsLive = implement(setSettings, (input) =>
-  apply({
-    account: input.account,
-    id: input.id,
-    requests: [
+  Effect.gen(function* setSettingsHandler() {
+    yield* takesAll(setSettings, input);
+    const { email_collection, is_quiz } = input;
+    yield* leftTo(ASKING.change, "quiz_off", is_quiz === false);
+    const form = yield* draftNow(input);
+    const { answer } = yield* changeDraft(input, form, [
       {
         updateSettings: {
           settings: given({
             emailCollectionType:
-              input.email_collection === undefined
+              email_collection === undefined
                 ? undefined
-                : COLLECTION[input.email_collection],
+                : COLLECTION[email_collection],
             quizSettings:
-              input.is_quiz === undefined
-                ? undefined
-                : { isQuiz: input.is_quiz },
+              is_quiz === undefined ? undefined : { isQuiz: is_quiz },
           }),
           updateMask: [
-            ...(input.is_quiz === undefined ? [] : ["quizSettings.isQuiz"]),
-            ...(input.email_collection === undefined
-              ? []
-              : ["emailCollectionType"]),
+            ...(is_quiz === undefined ? [] : ["quizSettings.isQuiz"]),
+            ...(email_collection === undefined ? [] : ["emailCollectionType"]),
           ].join(","),
         },
       },
-    ],
-  }).pipe(Effect.map((answer) => changed(input.id, answer)))
+    ]);
+    const now = formOf(form);
+    return {
+      before: given({
+        email_collection:
+          email_collection === undefined ? undefined : now.email_collection,
+        is_quiz: is_quiz === undefined ? undefined : now.is_quiz,
+      }),
+      ...changed(input.id, answer),
+    };
+  })
 );
 
 type QuestionInput = typeof createQuestion.input.Type;
 
-const choice = (input: QuestionInput, type: string) => ({
+const choice = (input: QuestionInput, type: Choice["type"]) => ({
   choiceQuestion: {
     options: (input.options ?? []).map((value) => ({ value })),
     type,
   },
 });
 
+const ICONS = { heart: "HEART", star: "STAR", thumb_up: "THUMB_UP" } as const;
+
 // One Question kind per type.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Question
 const QUESTIONS: Record<
   QuestionInput["type"],
-  (input: QuestionInput) => Record<string, unknown>
+  (input: QuestionInput) => Question
 > = {
   checkboxes: (input) => choice(input, "CHECKBOX"),
   date: () => ({ dateQuestion: { includeYear: true } }),
   dropdown: (input) => choice(input, "DROP_DOWN"),
-  linear_scale: (input) => ({
-    scaleQuestion: given({
-      high: input.scale?.high,
-      highLabel: input.scale?.high_label,
-      low: input.scale?.low,
-      lowLabel: input.scale?.low_label,
-    }),
+  // The contract gives a scale to every linear_scale.
+  linear_scale: ({ scale = { high: 5, low: 1 } }) => ({
+    scaleQuestion: {
+      high: scale.high,
+      low: scale.low,
+      ...given({ highLabel: scale.high_label, lowLabel: scale.low_label }),
+    },
   }),
   multiple_choice: (input) => choice(input, "RADIO"),
   paragraph: () => ({ textQuestion: { paragraph: true } }),
   rating: (input) => ({
     ratingQuestion: {
-      iconType: (input.rating?.icon ?? "star").toUpperCase(),
+      iconType: ICONS[input.rating?.icon ?? "star"],
       ratingScaleLevel: input.rating?.levels ?? 5,
     },
   }),
@@ -117,36 +143,28 @@ const CreateItemReply = Schema.Struct({
 
 export const createQuestionLive = implement(createQuestion, (input) =>
   Effect.gen(function* createQuestionHandler() {
-    // At the end unless told: Google wants a position, so the items are counted first, and the
-    // question goes in only at the revision they were counted at.
-    const counted =
-      input.index === undefined
-        ? yield* readForm(input.account, input.id)
-        : undefined;
-    const index = input.index ?? (counted?.items ?? []).length;
-    const answer = yield* apply({
-      account: input.account,
-      id: input.id,
-      requests: [
-        {
-          createItem: {
-            item: given({
-              description: input.description,
-              questionItem: {
-                question: {
-                  required: input.required ?? false,
-                  ...QUESTIONS[input.type](input),
-                },
+    yield* takesAll(createQuestion, input);
+    // At the end unless told: Google wants a position, so the question goes in only at the
+    // revision the items were counted at.
+    const form = yield* draftNow(input);
+    const { answer } = yield* changeDraft(input, form, [
+      {
+        createItem: {
+          item: {
+            ...given({ description: input.description }),
+            questionItem: {
+              question: {
+                required: input.required ?? false,
+                ...QUESTIONS[input.type](input),
               },
-              title: input.title,
-            }),
-            location: { index },
+            },
+            title: input.title,
           },
+          location: { index: input.index ?? (form.items ?? []).length },
         },
-      ],
-      revision: counted?.revisionId,
-    });
-    // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/response#createitemresponse
+      },
+    ]);
+    // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate#createitemresponse
     const reply = yield* Effect.succeed(answer.replies?.[0]).pipe(
       service.as(CreateItemReply)
     );
@@ -159,49 +177,55 @@ export const createQuestionLive = implement(createQuestion, (input) =>
   })
 );
 
-/** Where an item is, and the revision that was read, for a change that addresses it by id. */
-const locate = Effect.fn("google-forms.locate")(function* locate(
-  account: string | undefined,
-  id: string,
-  item: string
-) {
-  const form = yield* readForm(account, id);
-  const index = (form.items ?? []).findIndex((each) => each.itemId === item);
-  if (index === -1) {
-    return yield* new ItemNotFound({ form_id: id, item_id: item });
-  }
-  return { index, revision: form.revisionId };
-});
+/** Where an item is on a form that was read. */
+const placeOf = (form: FormNow, item_id: string) => {
+  const index = (form.items ?? []).findIndex((each) => each.itemId === item_id);
+  return index === -1
+    ? Effect.fail(new ItemNotFound({ form_id: form.formId, item_id }))
+    : Effect.succeed(index);
+};
 
 export const moveItemLive = implement(moveItem, (input) =>
   Effect.gen(function* moveItemHandler() {
-    const at = yield* locate(input.account, input.id, input.item_id);
-    const answer = yield* apply({
-      account: input.account,
-      id: input.id,
-      requests: [
-        {
-          moveItem: {
-            newLocation: { index: input.index },
-            originalLocation: { index: at.index },
-          },
+    yield* takesAll(moveItem, input);
+    const form = yield* draftNow(input);
+    const index = yield* placeOf(form, input.item_id);
+    const { answer } = yield* changeDraft(input, form, [
+      {
+        moveItem: {
+          newLocation: { index: input.index },
+          originalLocation: { index },
         },
-      ],
-      revision: at.revision,
-    });
-    return changed(input.id, answer);
+      },
+    ]);
+    return { before: { index }, ...changed(input.id, answer) };
   })
 );
 
 export const deleteItemLive = implement(deleteItem, (input) =>
   Effect.gen(function* deleteItemHandler() {
-    const at = yield* locate(input.account, input.id, input.item_id);
+    yield* requirePersonApproval(deleteItem);
+    yield* takesAll(deleteItem, input);
+    const form = yield* formAsRead(input);
+    const index = yield* placeOf(form, input.item_id);
+    const item = form.items?.[index] ?? {};
+    yield* heldTo(
+      "other_item",
+      index === input.index_now &&
+        (item.title ?? null) === input.item_title_now &&
+        kindOf(item) === input.item_kind
+    );
     const answer = yield* apply({
       account: input.account,
       id: input.id,
-      requests: [{ deleteItem: { location: { index: at.index } } }],
-      revision: at.revision,
+      requests: [{ deleteItem: { location: { index } } }],
+      revision: form.revisionId,
     });
     return changed(input.id, answer);
   })
+);
+
+export const describeDeleteItemLive = describing(
+  describeDeleteItem,
+  deleteItemLine
 );

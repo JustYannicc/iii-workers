@@ -261,22 +261,31 @@ const SHAPED = {
   type: "user",
 };
 
+/** The same in a list, which says of each whether it is for a published view alone. */
+const LISTED = { ...SHAPED, view: null };
+
 test("permissions: list, get, share by email, change and stop sharing", async () => {
   assert.deepEqual(
     await expectCall(
       listPermissions,
       { file_id: "file1" },
-      { kind: "drive#permissionList", permissions: [PERMISSION] },
+      {
+        kind: "drive#permissionList",
+        permissions: [PERMISSION, { ...PERMISSION, view: "published" }],
+      },
       {
         method: "GET",
         path: "/drive/v3/files/file1/permissions",
         query: {
-          fields: `nextPageToken,permissions(${PERMISSION_FIELDS})`,
+          fields: `nextPageToken,permissions(${PERMISSION_FIELDS},view)`,
           supportsAllDrives: "true",
         },
       }
     ),
-    { next_page_token: null, permissions: [SHAPED] }
+    {
+      next_page_token: null,
+      permissions: [LISTED, { ...LISTED, view: "published" }],
+    }
   );
   assert.deepEqual(
     await expectCall(

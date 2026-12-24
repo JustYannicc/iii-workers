@@ -59,6 +59,17 @@ export const GoogleForm = Schema.Struct({
 });
 export type GoogleForm = typeof GoogleForm.Type;
 
+/** An item as Google has it, every field of it. */
+export const ItemNow = Schema.Record(Schema.String, Schema.Json);
+export type ItemNow = typeof ItemNow.Type;
+
+/** The same form with its items whole, for a change that hands back what it replaces. */
+export const FormNow = Schema.Struct({
+  ...GoogleForm.fields,
+  items: Schema.optionalKey(Schema.Array(ItemNow)),
+});
+export type FormNow = typeof FormNow.Type;
+
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/setPublishSettings#response-body
 export const SetPublishSettingsAnswer = Schema.Struct({
   formId: Schema.String,

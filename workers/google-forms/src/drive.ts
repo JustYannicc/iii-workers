@@ -1,12 +1,14 @@
 import { ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused, UnexpectedAnswer } from "connect/service";
+import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 // Calling the google-drive worker for what Drive's API does with a form as a file. Its worker not
 // answering is ServiceUnavailable; a file that is not a Google Form is refused before it is touched.
 import { Effect } from "effect";
-import { getFile } from "google-drive/contracts";
+import { getFile, listPermissions } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import type { MayAnswer } from "./contracts.ts";
 import { service } from "./service.ts";
 
 export const GOOGLE_FORM = "application/vnd.google-apps.form";
@@ -85,3 +87,54 @@ export const theForm = (input: {
     }
     return { details, file };
   });
+
+/** More pages than anybody reads: past them, nobody can say who all may answer. */
+const PAGES = 20;
+
+/**
+ * Who can open the form and answer it once it is published: the permissions of its published view.
+ * null when Drive cannot be asked for this account, or does not come to an end.
+ * https://developers.google.com/workspace/forms/api/guides/publish-form
+ */
+export const mayAnswer = (input: {
+  readonly account?: string | undefined;
+  readonly id: string;
+}): Effect.Effect<MayAnswer, never, IIIWorker | EvlogLogger> =>
+  Effect.gen(function* look() {
+    const account = yield* accountFor(input);
+    const domains: string[] = [];
+    let anyone = false;
+    let named = 0;
+    let page_token: string | undefined;
+    for (let page = 0; page < PAGES; page += 1) {
+      const answer = yield* drive(listPermissions, {
+        account,
+        file_id: input.id,
+        published_view: true,
+        ...given({ page_token }),
+      });
+      for (const each of answer.permissions) {
+        if (each.view === "published") {
+          if (each.type === "anyone") {
+            anyone = true;
+          } else if (each.type === "domain" && each.domain !== null) {
+            domains.push(each.domain);
+          } else if (each.type === "user" || each.type === "group") {
+            named += 1;
+          } else {
+            return null;
+          }
+        }
+      }
+      if (answer.next_page_token === null) {
+        return { anyone, domains, named };
+      }
+      page_token = answer.next_page_token;
+    }
+    return null;
+  }).pipe(
+    Effect.tapError(({ _tag }) =>
+      Effect.annotateCurrentSpan({ responders_unread: _tag })
+    ),
+    Effect.orElseSucceed(() => null)
+  );

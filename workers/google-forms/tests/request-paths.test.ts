@@ -1,13 +1,10 @@
 // Where each function whose path is a template sends its request, as connect fills the template:
-// the exact method, path and query, through connect's stand-in. A change that reads the form first
-// (to find an item, or to count items) shows both requests.
+// the exact method, path and query, through connect's stand-in. A change reads the form first, so
+// it shows both requests.
 import assert from "node:assert/strict";
 
-import type { Answer } from "connect/testing";
 import { wentTo } from "connect/testing";
-import type { Effect } from "effect";
-import { call } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { Answer, Sent } from "connect/testing";
 import { test } from "vitest";
 
 import {
@@ -27,7 +24,7 @@ import {
   setSettings,
   updateForm,
 } from "../src/contracts.ts";
-import { forms } from "./harness.ts";
+import { allowed, ANYONE, ANYONE_NOW, runs } from "./approvals.ts";
 
 // Ids are letters, digits, _ and - (connect/service's Id), so nothing in them needs encoding.
 const FORM = "1FAIpQL_form-A";
@@ -42,52 +39,105 @@ const google: Answer = {
     items: [
       { itemId: "item_1", questionItem: { question: { questionId: "0a1b" } } },
     ],
+    // Never published, so what changes it runs.
+    publishSettings: {},
     replies: [{ createItem: { itemId: "item_2", questionId: ["0c2d"] } }],
     revisionId: "r1",
   },
   status: 200,
 };
 
+const there = { answer: () => google };
+
 // One function's call and the requests it sends, in order.
 type Case = readonly [
   name: string,
-  effect: Effect.Effect<unknown, unknown, IIIWorker>,
+  calling: () => Promise<{ readonly sent: readonly Sent[] }>,
   expected: readonly string[],
 ];
 
 const cases: readonly Case[] = [
-  ["getting a form", call(getForm, base), ["GET /v1/forms/1FAIpQL_form-A"]],
+  [
+    "getting a form",
+    async () => await runs(getForm, base, there),
+    ["GET /v1/forms/1FAIpQL_form-A"],
+  ],
   [
     "a batch update",
-    call(batchUpdate, {
-      ...base,
-      requests: [{ deleteItem: { location: { index: 0 } } }],
-    }),
-    ["POST /v1/forms/1FAIpQL_form-A:batchUpdate"],
+    async () =>
+      await runs(
+        batchUpdate,
+        {
+          ...base,
+          requests: [
+            {
+              moveItem: {
+                newLocation: { index: 0 },
+                originalLocation: { index: 0 },
+              },
+            },
+          ],
+        },
+        there
+      ),
+    [
+      "GET /v1/forms/1FAIpQL_form-A",
+      "POST /v1/forms/1FAIpQL_form-A:batchUpdate",
+    ],
   ],
   [
     "setting publish settings",
-    call(setPublishSettings, { ...base, published: true }),
-    ["POST /v1/forms/1FAIpQL_form-A:setPublishSettings"],
+    async () =>
+      await allowed(
+        setPublishSettings,
+        {
+          ...base,
+          may_answer_now: ANYONE_NOW,
+          published: true,
+          title_now: "Q3 plan/draft",
+        },
+        { ...there, permissions: ANYONE }
+      ),
+    [
+      "GET /v1/forms/1FAIpQL_form-A",
+      "POST /v1/forms/1FAIpQL_form-A:setPublishSettings",
+    ],
   ],
   [
     "a pre-filled link",
-    call(prefilledLink, { ...base, answers: { "0a1b": "a.b+c@example.com" } }),
+    async () =>
+      await runs(
+        prefilledLink,
+        { ...base, answers: { "0a1b": "a.b+c@example.com" } },
+        there
+      ),
     ["GET /v1/forms/1FAIpQL_form-A"],
   ],
   [
     "updating the title",
-    call(updateForm, { ...base, title: "Q3 plan/draft" }),
-    ["POST /v1/forms/1FAIpQL_form-A:batchUpdate"],
+    async () =>
+      await runs(updateForm, { ...base, title: "Q3 plan/draft" }, there),
+    [
+      "GET /v1/forms/1FAIpQL_form-A",
+      "POST /v1/forms/1FAIpQL_form-A:batchUpdate",
+    ],
   ],
   [
     "changing settings",
-    call(setSettings, { ...base, is_quiz: true }),
-    ["POST /v1/forms/1FAIpQL_form-A:batchUpdate"],
+    async () => await runs(setSettings, { ...base, is_quiz: true }, there),
+    [
+      "GET /v1/forms/1FAIpQL_form-A",
+      "POST /v1/forms/1FAIpQL_form-A:batchUpdate",
+    ],
   ],
   [
     "a question at the end",
-    call(createQuestion, { ...base, title: "Coming?", type: "short_answer" }),
+    async () =>
+      await runs(
+        createQuestion,
+        { ...base, title: "Coming?", type: "short_answer" },
+        there
+      ),
     [
       "GET /v1/forms/1FAIpQL_form-A",
       "POST /v1/forms/1FAIpQL_form-A:batchUpdate",
@@ -95,17 +145,26 @@ const cases: readonly Case[] = [
   ],
   [
     "a question at an index",
-    call(createQuestion, {
-      ...base,
-      index: 0,
-      title: "Coming?",
-      type: "short_answer",
-    }),
-    ["POST /v1/forms/1FAIpQL_form-A:batchUpdate"],
+    async () =>
+      await runs(
+        createQuestion,
+        {
+          ...base,
+          index: 0,
+          title: "Coming?",
+          type: "short_answer",
+        },
+        there
+      ),
+    [
+      "GET /v1/forms/1FAIpQL_form-A",
+      "POST /v1/forms/1FAIpQL_form-A:batchUpdate",
+    ],
   ],
   [
     "moving an item",
-    call(moveItem, { ...base, index: 0, item_id: "item_1" }),
+    async () =>
+      await runs(moveItem, { ...base, index: 0, item_id: "item_1" }, there),
     [
       "GET /v1/forms/1FAIpQL_form-A",
       "POST /v1/forms/1FAIpQL_form-A:batchUpdate",
@@ -113,7 +172,20 @@ const cases: readonly Case[] = [
   ],
   [
     "deleting an item",
-    call(deleteItem, { ...base, item_id: "item_1" }),
+    async () =>
+      await allowed(
+        deleteItem,
+        {
+          ...base,
+          index_now: 0,
+          item_id: "item_1",
+          item_kind: "question",
+          item_title_now: null,
+          published_now: false,
+          title_now: "Q3 plan/draft",
+        },
+        there
+      ),
     [
       "GET /v1/forms/1FAIpQL_form-A",
       "POST /v1/forms/1FAIpQL_form-A:batchUpdate",
@@ -121,59 +193,85 @@ const cases: readonly Case[] = [
   ],
   [
     "listing responses",
-    call(listResponses, { account: "work", form_id: FORM }),
+    async () =>
+      await runs(listResponses, { account: "work", form_id: FORM }, there),
     ["GET /v1/forms/1FAIpQL_form-A/responses"],
   ],
   [
     "listing responses' next page after a time",
-    call(listResponses, {
-      account: "work",
-      form_id: FORM,
-      limit: 10,
-      page_token: "a b/c+d",
-      submitted_after: "2026-12-01T09:00:00Z",
-    }),
+    async () =>
+      await runs(
+        listResponses,
+        {
+          account: "work",
+          form_id: FORM,
+          limit: 10,
+          page_token: "a b/c+d",
+          submitted_after: "2026-12-01T09:00:00Z",
+        },
+        there
+      ),
     [
       "GET /v1/forms/1FAIpQL_form-A/responses?filter=timestamp+%3E+2026-12-01T09%3A00%3A00Z&pageSize=10&pageToken=a+b%2Fc%2Bd",
     ],
   ],
   [
     "getting a response",
-    call(getResponse, { account: "work", form_id: FORM, id: "ACYDBN_resp-1" }),
+    async () =>
+      await runs(
+        getResponse,
+        { account: "work", form_id: FORM, id: "ACYDBN_resp-1" },
+        there
+      ),
     ["GET /v1/forms/1FAIpQL_form-A/responses/ACYDBN_resp-1"],
   ],
   [
     "creating a watch",
-    call(createWatch, {
-      account: "work",
-      event_type: "responses",
-      form_id: FORM,
-      topic: "projects/my-project/topics/form-events",
-      watch_id: "watch-1",
-    }),
+    async () =>
+      await runs(
+        createWatch,
+        {
+          account: "work",
+          event_type: "responses",
+          form_id: FORM,
+          topic: "projects/my-project/topics/form-events",
+          watch_id: "watch-1",
+        },
+        there
+      ),
     ["POST /v1/forms/1FAIpQL_form-A/watches"],
   ],
   [
     "listing watches",
-    call(listWatches, { account: "work", form_id: FORM }),
+    async () =>
+      await runs(listWatches, { account: "work", form_id: FORM }, there),
     ["GET /v1/forms/1FAIpQL_form-A/watches"],
   ],
   [
     "renewing a watch",
-    call(renewWatch, { account: "work", form_id: FORM, watch_id: "watch-1" }),
+    async () =>
+      await runs(
+        renewWatch,
+        { account: "work", form_id: FORM, watch_id: "watch-1" },
+        there
+      ),
     ["POST /v1/forms/1FAIpQL_form-A/watches/watch-1:renew"],
   ],
   [
     "deleting a watch",
-    call(deleteWatch, { account: "work", form_id: FORM, watch_id: "watch-1" }),
+    async () =>
+      await runs(
+        deleteWatch,
+        { account: "work", form_id: FORM, watch_id: "watch-1" },
+        there
+      ),
     ["DELETE /v1/forms/1FAIpQL_form-A/watches/watch-1"],
   ],
 ];
 
-for (const [name, effect, expected] of cases) {
+for (const [name, calling, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = forms(google);
-    await run(effect);
+    const { sent } = await calling();
     assert.deepEqual(sent.map(wentTo), expected);
   });
 }
