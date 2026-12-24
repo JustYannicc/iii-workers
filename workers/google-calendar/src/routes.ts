@@ -19,7 +19,7 @@ import { readIcs } from "./ics.ts";
 import type { IcsEvent } from "./ics.ts";
 import { exportCalendar, importIcs } from "./route-contracts.ts";
 import { service } from "./service.ts";
-import { neverAnothersOwn, notPublic } from "./sharing.ts";
+import { neverAnothersPrimary, notPublic } from "./sharing.ts";
 import { takesAll } from "./takes.ts";
 import { withSeconds } from "./time-math.ts";
 import { calendarZone } from "./times.ts";
@@ -94,7 +94,7 @@ export const importIcsLive = implement(importIcs, (input) =>
     const calendarId = input.calendar_id ?? PRIMARY;
     const { events: found, unreadable } = readIcs(input.ics);
     const { again, events } = oncePerUid(found);
-    yield* neverAnothersOwn(input.account, calendarId);
+    yield* neverAnothersPrimary(input.account, calendarId);
     yield* notPublic(input.account, calendarId, createAnyEvent);
     // A time the file names no zone for is meant in the calendar's; when the calendar does not
     // say, those events fail rather than land hours off.

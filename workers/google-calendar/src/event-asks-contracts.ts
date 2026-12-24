@@ -15,6 +15,7 @@ import {
   onEvent,
   onWholeEvent,
   nameNow,
+  namesItsZone,
   publicCalendar,
   publicDestination,
   SendFailure,
@@ -45,9 +46,9 @@ export const createAnyEvent = defineFunction({
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
-  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; in somebody else's own calendar; or in one everyone on the internet can see. ${ASKS} The person reads every guest and everything else it is given, so only as many as fit in one line go in one call: invite the rest with google-calendar::events::update-any.`,
+  description: `Creates an event where google-calendar::events::create refuses: with guests, whom Google invites; with its details for everyone who sees the calendar; in somebody else's primary calendar; or in one everyone on the internet can see. ${ASKS} The person reads every guest and everything else it is given, so only as many as fit in one line go in one call: invite the rest with google-calendar::events::update-any.`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: CreateInput.check(showsWhole(createLine)),
+  input: CreateInput.check(showsWhole(createLine), namesItsZone),
   onBehalf: "sends",
   output: Event,
 });
@@ -94,6 +95,7 @@ export const updateAnyEvent = defineFunction({
   error: EventSendFailure,
   input: UpdateInput.check(
     showsWhole(updateLine),
+    namesItsZone,
     changesSomething(
       "add_guests",
       "add_optional_guests",
@@ -102,6 +104,7 @@ export const updateAnyEvent = defineFunction({
       "color_id",
       "description",
       "end",
+      "end_time_zone",
       "guests_can_invite_others",
       "guests_can_modify",
       "guests_can_see_other_guests",
@@ -139,12 +142,18 @@ const DELETE = { id: "google-calendar::events::delete-any" };
 const DeleteInput = Schema.Struct({
   ...onWholeEvent,
   send_updates: SendUpdates,
+  status_now: Schema.NullOr(
+    Schema.Literals(["outOfOffice", "workingLocation"])
+  ).annotate({
+    description:
+      "What it tells others about the person: its event_type when that is outOfOffice or workingLocation, else null. The person reads it when approving, and nothing changes when it is otherwise.",
+  }),
 });
 export const deleteAnyEvent = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
-  description: `Deletes an event where google-calendar::events::delete refuses: with guests, who see it cancelled; an invitation, whose organizer is told the account declines; a repeating one with dates changed one by one; one Google made from a mail or a contact; or one in somebody else's own calendar. Google Calendar's bin keeps it for 30 days; guests of one it brings back have to answer again. ${ASKS}`,
+  description: `Deletes an event where google-calendar::events::delete refuses: with guests, who see it cancelled; an invitation, whose organizer is told the account declines; a repeating one with dates changed one by one; an out of office or a working location, which others see; one Google made from a mail or a contact; or one in somebody else's primary calendar. Google Calendar's bin keeps it for 30 days; guests of one it brings back have to answer again. ${ASKS}`,
   error: EventSendFailure,
   input: DeleteInput.check(showsWhole(deleteLine)),
   onBehalf: "sends",
@@ -208,10 +217,16 @@ export const duplicateAnyEvent = defineFunction({
   ...writes,
   ...DUPLICATE,
   approvalDescribe: describeId(DUPLICATE),
-  description: `Copies an event where google-calendar::events::duplicate refuses: with its guests, whom Google invites to the copy; one whose details everyone who sees the calendar reads; or into somebody else's own calendar, one everyone on the internet can see, or another somebody else has access to. Dates of a repeating event changed one by one are copied as they were. ${ASKS}`,
+  description: `Copies an event where google-calendar::events::duplicate refuses: with its guests, whom Google invites to the copy; one whose details everyone who sees the calendar reads; or into somebody else's primary calendar, one everyone on the internet can see, or another somebody else has access to. Dates of a repeating event changed one by one are copied as they were. ${ASKS}`,
   error: Schema.Union([SendFailure, BadTimes]),
   input: DuplicateInput.check(
     showsWhole(duplicateLine),
+    Schema.makeFilter(({ repeats_now, start, time_zone }) =>
+      repeats_now && start?.includes("T") === true && time_zone === undefined
+        ? "give time_zone with the new times of an event that repeats"
+        : true
+    ),
+    namesItsZone,
     Schema.makeFilter(({ destination, destination_name }) =>
       (destination === undefined) === (destination_name === undefined)
         ? true

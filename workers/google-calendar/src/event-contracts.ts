@@ -14,7 +14,7 @@ import {
   calendarId,
   CannotTellUid,
   EventCancelled,
-  SomebodyElsesOwn,
+  SomebodyElsesPrimary,
 } from "./common.ts";
 import { extras, guestsElsewhere, notInvited } from "./event-extras.ts";
 import { Event, EventTime, RecurrenceLine, TimeZone } from "./shapes.ts";
@@ -69,7 +69,7 @@ export const newEvent = {
 export const createEvent = defineFunction({
   ...writes,
   description:
-    "Creates an event without guests in a Google Calendar. start and end are days (all-day; end is the day after the last day), local times in the calendar's time zone, or moments with their offset. It can repeat (recurrence rules), carry a Google Meet link and set reminders. Guests, visibility public, somebody else's own calendar and one everyone on the internet can see fail with AsksFirst, making nothing: google-calendar::events::create-any does those, once the person approved it.",
+    "Creates an event without guests in a Google Calendar. start and end are days (all-day; end is the day after the last day), local times in the calendar's time zone, or moments with their offset. It can repeat (recurrence rules), carry a Google Meet link and set reminders. Guests, visibility public, somebody else's primary calendar and one everyone on the internet can see fail with AsksFirst, making nothing: google-calendar::events::create-any does those, once the person approved it.",
   error: Schema.Union([RunFailure, BadTimes]),
   id: "google-calendar::events::create",
   input: Schema.Struct({
@@ -97,9 +97,20 @@ export const changeable = {
       description: `${REMINDERS} null for the calendar's again.`,
     })
   ),
+  end_time_zone: Schema.optionalKey(
+    Schema.NullOr(TimeZone).annotate({
+      description:
+        "The end's own time zone, where it is not time_zone; null for none.",
+    })
+  ),
   start: Schema.optionalKey(EventTime),
   summary: Schema.optionalKey(Schema.String),
-  time_zone: timeZone,
+  time_zone: Schema.optionalKey(
+    Schema.NullOr(TimeZone).annotate({
+      description:
+        "The time zone local times are in, and the event's from then on, both ends unless end_time_zone is given or only one of start and end; null takes it away, for times with their offset.",
+    })
+  ),
 };
 
 /** The same as Google has it: a value a change would not take still comes back. */
@@ -116,6 +127,7 @@ const Before = Schema.Struct({
   color_id: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   end: Schema.optionalKey(Schema.String),
+  end_time_zone: Schema.optionalKey(Schema.NullOr(Schema.String)),
   guests_can_invite_others: Schema.optionalKey(Schema.Boolean),
   guests_can_modify: Schema.optionalKey(Schema.Boolean),
   guests_can_see_other_guests: Schema.optionalKey(Schema.Boolean),
@@ -125,7 +137,7 @@ const Before = Schema.Struct({
   reminders: Schema.optionalKey(Schema.NullOr(Schema.Array(Reminder))),
   start: Schema.optionalKey(Schema.String),
   summary: Schema.optionalKey(Schema.String),
-  time_zone: Schema.optionalKey(Schema.String),
+  time_zone: Schema.optionalKey(Schema.NullOr(Schema.String)),
   visibility: Schema.optionalKey(
     Schema.Literals(["default", "public", "private"])
   ),
@@ -140,7 +152,7 @@ const addMeet = Schema.optionalKey(
 
 export const updateEvent = defineFunction({
   ...writes,
-  description: `Changes an event without guests in a Google Calendar that is not somebody else's own: only the fields given change; recurrence and attachments replace the whole list. On a repeating event it changes every occurrence; on an occurrence's id, that occurrence only. ${HANDS_BACK} Colour and label alone change on an event with guests too, since they do not see them, and reminders alone on any event, since Google keeps them for each account by itself. AsksFirst says what it leaves to google-calendar::events::update-any, changing nothing: guests, an event with guests or one another calendar organizes, somebody else's own calendar, details shown to more people, or to fewer where somebody else has access, a calendar everyone on the internet can see, new times for a repeating event with dates changed one by one or for one that declines invitations, and anything but its reminders, colour and label of out of office or a working location.`,
+  description: `Changes an event without guests in a Google Calendar that is not somebody else's primary one: only the fields given change; recurrence and attachments replace the whole list. On a repeating event it changes every occurrence; on an occurrence's id, that occurrence only. ${HANDS_BACK} Colour and label alone change on an event with guests too, since they do not see them, and reminders alone on any event, since Google keeps them for each account by itself. AsksFirst says what it leaves to google-calendar::events::update-any, changing nothing: guests, an event with guests or one another calendar organizes, somebody else's primary calendar, details shown to more people, or to fewer where somebody else has access, a calendar everyone on the internet can see, new times for a repeating event with dates changed one by one or for one that declines invitations, and anything but its reminders, colour and label of out of office or a working location.`,
   error: Schema.Union([RunFailure, BadTimes, EventCancelled]),
   id: "google-calendar::events::update",
   input: Schema.Struct({
@@ -157,7 +169,7 @@ export const updateEvent = defineFunction({
     before: Schema.optionalKey(
       Before.annotate({
         description:
-          "What this call replaced, as it was just before: give it back to google-calendar::events::update to undo it. Showing its details to more people again asks the person.",
+          "What this call replaced, as it was just before; time_zone or end_time_zone is null where there was none, and this call may have added one. Give it back to google-calendar::events::update to undo it. Showing its details to more people again asks the person.",
       })
     ),
   }),
@@ -166,13 +178,13 @@ export const updateEvent = defineFunction({
 export const importEvent = defineFunction({
   ...writes,
   description:
-    "Puts a copy of an event from elsewhere into a Google Calendar by its iCalendar UID, without guests, as Google Calendar's own import does: for an event that exists in another calendar or app. It never changes one: a UID the calendar or its bin has already fails with AlreadyThere. When Google does not say whether the UID is there, it fails with CannotTellUid. Guests and a calendar everyone on the internet can see fail with AsksFirst, somebody else's own calendar with SomebodyElsesOwn, making nothing: no function imports there.",
+    "Puts a copy of an event from elsewhere into a Google Calendar by its iCalendar UID, without guests, as Google Calendar's own import does: for an event that exists in another calendar or app. It never changes one: a UID the calendar or its bin has already fails with AlreadyThere. When Google does not say whether the UID is there, it fails with CannotTellUid. Guests and a calendar everyone on the internet can see fail with AsksFirst, somebody else's primary calendar with SomebodyElsesPrimary, making nothing: no function imports there.",
   error: Schema.Union([
     RunFailure,
     AlreadyThere,
     BadTimes,
     CannotTellUid,
-    SomebodyElsesOwn,
+    SomebodyElsesPrimary,
   ]),
   id: "google-calendar::events::import",
   input: Schema.Struct({

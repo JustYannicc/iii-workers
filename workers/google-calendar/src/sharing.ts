@@ -6,7 +6,7 @@ import { Effect } from "effect";
 
 import { heldTo, leftTo } from "./asks.ts";
 import type { AsksFirst } from "./asks.ts";
-import { SomebodyElsesOwn } from "./common.ts";
+import { SomebodyElsesPrimary } from "./common.ts";
 import { GoogleCalendar, RuleList } from "./google-resources.ts";
 import type { GoogleRule } from "./google-resources.ts";
 import { PRIMARY, V3 } from "./google.ts";
@@ -84,41 +84,45 @@ const isPublic = (account: string | undefined, calendarId: string) =>
   );
 
 /**
- * Whether the calendar may be somebody else's own: neither one made beside people's own nor the
- * account's. A room's, a feed's and a holiday calendar's address counts too, since nobody can tell
+ * Whether the calendar may be somebody else's primary one: neither one made beside those, which
+ * people share whoever owns it, nor the account's own. A room's, a feed's and a holiday calendar's address counts too, since nobody can tell
  * from it whose day it is. An event's organizer.self says only that the calendar organizes it.
  */
-const isAnothersOwn = (account: string | undefined, calendarId: string) =>
+const isAnothersPrimary = (account: string | undefined, calendarId: string) =>
   calendarId === PRIMARY || isMade(calendarId)
     ? Effect.succeed(false)
     : readCalendar(account, PRIMARY).pipe(
         Effect.map(({ id }) => id.toLowerCase() !== calendarId.toLowerCase())
       );
 
-/** Leaves a write to `asking` when the calendar is somebody else's own. */
-export const notAnothersOwn = Effect.fnUntraced(function* notAnothersOwn(
-  account: string | undefined,
-  calendarId: string,
-  asking: { readonly id: string }
-) {
-  yield* leftTo(
-    asking,
-    "anothers_own",
-    yield* isAnothersOwn(account, calendarId)
-  );
-});
-
-/** Refuses a write that no function does in somebody else's own calendar. */
-export const neverAnothersOwn = Effect.fnUntraced(function* neverAnothersOwn(
-  account: string | undefined,
-  calendarId: string
-) {
-  if (yield* isAnothersOwn(account, calendarId)) {
-    return yield* new SomebodyElsesOwn({
-      function_id: "google-calendar::events::create-any",
-    });
+/** Leaves a write to `asking` when the calendar is somebody else's primary one. */
+export const notAnothersPrimary = Effect.fnUntraced(
+  function* notAnothersPrimary(
+    account: string | undefined,
+    calendarId: string,
+    asking: { readonly id: string }
+  ) {
+    yield* leftTo(
+      asking,
+      "anothers_primary",
+      yield* isAnothersPrimary(account, calendarId)
+    );
   }
-});
+);
+
+/** Refuses a write that no function does in somebody else's primary calendar. */
+export const neverAnothersPrimary = Effect.fnUntraced(
+  function* neverAnothersPrimary(
+    account: string | undefined,
+    calendarId: string
+  ) {
+    if (yield* isAnothersPrimary(account, calendarId)) {
+      return yield* new SomebodyElsesPrimary({
+        function_id: "google-calendar::events::create-any",
+      });
+    }
+  }
+);
 
 /**
  * Whether nobody but the account was given access: one person has it, and since the account could

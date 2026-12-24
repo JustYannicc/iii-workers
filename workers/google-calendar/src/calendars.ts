@@ -33,7 +33,7 @@ import {
   calendarAt,
   isCalled,
   isPublicAs,
-  notAnothersOwn,
+  notAnothersPrimary,
   notPublic,
   readCalendar,
 } from "./sharing.ts";
@@ -228,7 +228,7 @@ export const updateCalendarLive = implement(updateCalendar, (input) =>
       "working_hours",
       input.working_hours !== undefined
     );
-    yield* notAnothersOwn(account, calendar_id, updateAnyCalendar);
+    yield* notAnothersPrimary(account, calendar_id, updateAnyCalendar);
     const now = yield* readCalendar(account, calendar_id);
     yield* leftTo(
       updateAnyCalendar,
@@ -283,7 +283,12 @@ export const clearCalendarLive = implement(clearCalendar, (input) =>
     yield* requirePersonApproval(clearCalendar);
     yield* takesAll(clearCalendar, input);
     yield* logged("clear");
-    yield* isCalled(input.account, PRIMARY, input.calendar_name);
+    const now = yield* isCalled(input.account, PRIMARY, input.calendar_name);
+    yield* heldTo(
+      "calendar",
+      "other_owner",
+      now.id.toLowerCase() === input.address_now.toLowerCase()
+    );
     yield* service.send({
       account: input.account,
       method: "POST",

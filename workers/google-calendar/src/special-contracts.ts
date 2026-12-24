@@ -7,6 +7,7 @@ import { describeContract, describeId } from "person-approval/contract";
 
 import {
   ASKS,
+  namesItsZone,
   publicCalendar,
   RunFailure,
   SendFailure,
@@ -17,7 +18,7 @@ import {
   account,
   BadTimes,
   calendarId,
-  SomebodyElsesOwn,
+  SomebodyElsesPrimary,
   WriteFailure,
 } from "./common.ts";
 import { Event, EventTime, TimeZone } from "./shapes.ts";
@@ -69,7 +70,7 @@ export const createOutOfOffice = defineFunction({
   approvalDescribe: describeId(OUT),
   description: `Marks the account out of office between two moments (not whole days) on its primary calendar, optionally declining invitations in that time with a message. Others are shown it, also when they write to the account. A Google Workspace feature. ${ASKS}`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: OutInput.check(showsWhole(outOfOfficeLine)),
+  input: OutInput.check(showsWhole(outOfOfficeLine), namesItsZone),
   onBehalf: "sends",
   output: Event,
 });
@@ -127,7 +128,7 @@ export const createDecliningFocusTime = defineFunction({
   approvalDescribe: describeId(DECLINING),
   description: `Blocks focus time on the account's primary calendar and declines invitations in that time, whose organizers are told; or blocks it in a calendar everyone on the internet can see. A Google Workspace feature. ${ASKS}`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: DecliningInput.check(showsWhole(decliningFocusLine)),
+  input: DecliningInput.check(showsWhole(decliningFocusLine), namesItsZone),
   onBehalf: "sends",
   output: Event,
 });
@@ -135,8 +136,8 @@ export const createDecliningFocusTime = defineFunction({
 export const createBirthday = defineFunction({
   ...writes,
   description:
-    "Adds a birthday to a Google Calendar: a yearly all-day event, private and shown as free, as Google Calendar keeps birthdays. One on 29 February falls on the last day of February in other years. Somebody else's own calendar fails with SomebodyElsesOwn, adding nothing: no function adds a birthday there.",
-  error: Schema.Union([WriteFailure, SomebodyElsesOwn]),
+    "Adds a birthday to a Google Calendar: a yearly all-day event, private and shown as free, as Google Calendar keeps birthdays. One on 29 February falls on the last day of February in other years. Somebody else's primary calendar fails with SomebodyElsesPrimary, adding nothing: no function adds a birthday there.",
+  error: Schema.Union([WriteFailure, SomebodyElsesPrimary]),
   id: "google-calendar::birthdays::create",
   input: Schema.Struct({
     account,
@@ -183,6 +184,7 @@ export const setWorkingLocation = defineFunction({
   error: Schema.Union([SendFailure, BadTimes]),
   input: LocationInput.check(
     showsWhole(workingLocationLine),
+    namesItsZone,
     Schema.makeFilter(({ building_id, label, where }) =>
       (building_id === undefined || where === "office") &&
       (label === undefined || where !== "home")

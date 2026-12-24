@@ -9,7 +9,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { heldTo, leftTo } from "./asks.ts";
-import { SENT_TO } from "./common.ts";
+import { BadTimes, SENT_TO } from "./common.ts";
 import { describeUpdateAny, updateAnyEvent } from "./event-asks-contracts.ts";
 import { replaced, visibilityNow } from "./event-before.ts";
 import { updateLine } from "./event-change-lines.ts";
@@ -23,16 +23,18 @@ import {
   eventsAt,
   GoogleEvent,
   PRIMARY,
+  statusOf,
   toEvent,
 } from "./google.ts";
 import { service } from "./service.ts";
 import {
   isCalled,
   isPublicAs,
-  notAnothersOwn,
+  notAnothersPrimary,
   notPublic,
   onlyTheirs,
 } from "./sharing.ts";
+import { isNamed as isNamedZone } from "./span.ts";
 import { describing, takesAll } from "./takes.ts";
 import { calendarZone, meetRequest, timesOf } from "./times.ts";
 
@@ -67,6 +69,7 @@ const transparencyOf = (busy: boolean) => (busy ? "opaque" : "transparent");
 const movesIt = (input: Input) =>
   input.start !== undefined ||
   input.end !== undefined ||
+  input.end_time_zone !== undefined ||
   input.time_zone !== undefined;
 
 /** Whether the change moves the event or its dates. */
@@ -85,26 +88,49 @@ const changesOnly = (input: Input, fields: ReadonlySet<string>) =>
     ([name, value]) => value === undefined || fields.has(name)
   );
 
-/**
- * A zone alone, or a repeat added to a timed event written without one (Google needs it): the zone
- * on both ends, which a patch merges in beside their times.
- */
-const zoneOnly = (input: Input, calendarId: string, current: GoogleEvent) =>
-  Effect.gen(function* zone() {
-    if (input.start !== undefined || input.end !== undefined) {
-      return;
-    }
-    if (input.time_zone !== undefined) {
-      return { timeZone: input.time_zone };
-    }
-    const needs =
-      (input.recurrence ?? []).length > 0 &&
-      current.start?.dateTime !== undefined &&
-      current.start.timeZone === undefined;
-    return needs
-      ? { timeZone: yield* calendarZone(input.account, calendarId) }
-      : undefined;
-  });
+/** Whether a repeat is added to a timed event written without a zone, which Google then needs. */
+const needsZone = (input: Input, { start }: GoogleEvent) =>
+  input.start === undefined &&
+  input.end === undefined &&
+  input.time_zone === undefined &&
+  (input.recurrence ?? []).length > 0 &&
+  start?.dateTime !== undefined &&
+  start.timeZone === undefined;
+
+/** The zones of the ends whose times the call does not give, which a patch merges in beside them. */
+const zonesAlone = Effect.fnUntraced(function* zonesAlone(
+  input: Input,
+  current: GoogleEvent,
+  isNamed: boolean
+) {
+  const isAlone = input.start === undefined && input.end === undefined;
+  const added = needsZone(input, current);
+  if (added && isNamed) {
+    return yield* new BadTimes({
+      reason:
+        "an event that repeats needs a time zone, and this one has none: give time_zone",
+    });
+  }
+  const zone = added
+    ? yield* calendarZone(input.account, input.calendar_id ?? PRIMARY)
+    : input.time_zone;
+  // With one time given, time_zone is that time's.
+  const both = isAlone ? zone : undefined;
+  const { end_time_zone = both } = input;
+  if (
+    isAlone &&
+    current.start?.date !== undefined &&
+    [both, end_time_zone].some(isNamedZone)
+  ) {
+    return yield* new BadTimes({
+      reason: "a whole day has no time zone: give start and end as times too",
+    });
+  }
+  return {
+    end: end_time_zone === undefined ? undefined : { timeZone: end_time_zone },
+    start: both === undefined ? undefined : { timeZone: both },
+  };
+});
 
 /** A new Meet link only where there is none: another would change the link guests have. */
 const addsMeet = (input: Input, current: GoogleEvent) =>
@@ -119,6 +145,7 @@ const patch = Effect.fnUntraced(function* patch(
   input: Input,
   current: GoogleEvent,
   sendUpdates: string,
+  isNamed: boolean,
   attendees?: Guests
 ) {
   const calendarId = input.calendar_id ?? PRIMARY;
@@ -126,10 +153,17 @@ const patch = Effect.fnUntraced(function* patch(
   const times = yield* timesOf(
     input.account,
     calendarId,
-    { ...input, recurrence: input.recurrence ?? current.recurrence },
-    { replacing: true }
+    // One that has a zone keeps it beside its new times.
+    {
+      ...input,
+      recurrence:
+        current.start?.timeZone === undefined
+          ? (input.recurrence ?? current.recurrence)
+          : [],
+    },
+    { isNamed, replacing: true }
   );
-  const zone = yield* zoneOnly(input, calendarId, current);
+  const zones = yield* zonesAlone(input, current, isNamed);
   const meet = addsMeet(input, current);
   const event = yield* service
     .send({
@@ -139,11 +173,11 @@ const patch = Effect.fnUntraced(function* patch(
         attendees,
         conferenceData: meet ? meetRequest(randomUUID()) : undefined,
         description: input.description,
-        end: times.end ?? zone,
+        end: times.end ?? zones.end,
         location: input.location,
         recurrence: input.recurrence,
         reminders: remindersOf(input.reminders),
-        start: times.start ?? zone,
+        start: times.start ?? zones.start,
         summary: input.summary,
         transparency:
           input.busy === undefined ? undefined : transparencyOf(input.busy),
@@ -161,9 +195,6 @@ const patch = Effect.fnUntraced(function* patch(
 });
 
 const OPENNESS = { default: 1, private: 0, public: 2 } as const;
-
-/** Events that tell others about the person, each made only once they approved it. */
-const TELLS_OTHERS = new Set(["outOfOffice", "workingLocation"]);
 
 /** Leaves to update-any what others would see, be told of, or lose. */
 const reachesNobody = Effect.fnUntraced(function* reachesNobody(
@@ -189,11 +220,7 @@ const reachesNobody = Effect.fnUntraced(function* reachesNobody(
       "hides_details"
     );
   }
-  yield* leftTo(
-    updateAnyEvent,
-    "status",
-    TELLS_OTHERS.has(current.eventType ?? "default")
-  );
+  yield* leftTo(updateAnyEvent, "status", statusOf(current) !== null);
   // Who sees one date is who sees them all: Google changes the whole series.
   yield* leftTo(
     updateAnyEvent,
@@ -218,14 +245,14 @@ export const updateEventLive = implement(updateEvent, (asked) =>
     yield* leftTo(updateAnyEvent, "guests", isGiven);
     const calendarId = input.calendar_id ?? PRIMARY;
     if (!changesOnly(input, OWN_VIEW)) {
-      yield* notAnothersOwn(input.account, calendarId, updateAnyEvent);
+      yield* notAnothersPrimary(input.account, calendarId, updateAnyEvent);
     }
     const current = yield* readThere(input);
     if (!changesOnly(input, NOT_SEEN)) {
       yield* reachesNobody(input, current);
     }
-    const changed = yield* patch(input, current, "none");
-    const before = replaced(current, input);
+    const changed = yield* patch(input, current, "none", false);
+    const before = replaced(current, input, needsZone(input, current));
     return Object.keys(before).length === 0 ? changed : { ...changed, before };
   })
 );
@@ -311,6 +338,7 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
       input,
       current,
       input.send_updates ?? SENT_TO,
+      true,
       attendees ?? undefined
     );
   })

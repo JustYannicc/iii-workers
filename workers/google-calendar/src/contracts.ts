@@ -28,7 +28,7 @@ export {
   NeedsAnotherRoute,
   NotInvited,
   ServiceRefused,
-  SomebodyElsesOwn,
+  SomebodyElsesPrimary,
   UnexpectedAnswer,
 } from "./common.ts";
 export {

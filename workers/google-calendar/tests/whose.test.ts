@@ -1,4 +1,4 @@
-// Whose calendar a write is in, who sees it, and what Google does not say: on somebody else's own
+// Whose calendar a write is in, who sees it, and what Google does not say: on somebody else's primary
 // calendar nothing is written without asking, and an answer that leaves something out is never read
 // as none.
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ import {
   importEvent,
   importIcs,
   moveEvent,
-  SomebodyElsesOwn,
+  SomebodyElsesPrimary,
   updateAnyCalendar,
   updateAnyEvent,
   updateCalendar,
@@ -154,12 +154,12 @@ for (const [name, ran] of [
       ),
   ],
 ] as const) {
-  test(`somebody else's own calendar asks: ${name}`, async () => {
-    assert.equal(await reasonOf(ran()), "anothers_own");
+  test(`somebody else's primary calendar asks: ${name}`, async () => {
+    assert.equal(await reasonOf(ran()), "anothers_primary");
   });
 }
 
-test("what no function does in somebody else's own calendar is refused there", async () => {
+test("what no function does in somebody else's primary calendar is refused there", async () => {
   const results = await Promise.all([
     runs(importEvent, { ...plain, calendar_id: BOS, ical_uid: "u1" }, empty),
     runs(importIcs, { calendar_id: BOS, ics: ICS() }, empty),
@@ -170,7 +170,7 @@ test("what no function does in somebody else's own calendar is refused there", a
     ),
   ]);
   for (const { changes, failure } of results) {
-    assert.ok(failure instanceof SomebodyElsesOwn, JSON.stringify(failure));
+    assert.ok(failure instanceof SomebodyElsesPrimary, JSON.stringify(failure));
     assert.deepEqual(changes, []);
   }
 });
@@ -469,6 +469,7 @@ test("an approved call with a field it does not take is refused, and its line sa
     ...known,
     "bo@example.com": true,
     comment: "Sorry",
+    status_now: null,
   };
   const line = await runs(
     untyped(describeDeleteAny),
@@ -505,4 +506,22 @@ test("every guest field a change does not take names the function that does", as
     );
     assert.equal(reason, "guests", field);
   }
+});
+
+test("an out of office is deleted only once the person read that it is one", async () => {
+  const google = there({ event: { ...OWN, eventType: "outOfOffice" } });
+  const { changes, failure } = await allowed(
+    deleteAnyEvent,
+    { ...known, status_now: null },
+    google
+  );
+  assert.equal(at(failure, "reason"), "status_or_not");
+  assert.deepEqual(changes, []);
+  const input = { ...known, status_now: "outOfOffice" as const };
+  assert.match(
+    await lineOf(describeDeleteAny, input),
+    /, which tells others that the person is away\. The bin/u
+  );
+  const said = await allowed(deleteAnyEvent, input, google);
+  assert.equal(said.changes.length, 1);
 });

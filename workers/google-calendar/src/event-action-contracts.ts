@@ -14,7 +14,7 @@ const eventId = Id.annotate({ description: "The event's id." });
 export const deleteEvent = defineFunction({
   ...writes,
   description:
-    "Deletes an event without guests from a Google Calendar that is not somebody else's own; for a repeating event, every occurrence, for an occurrence's id, that one. Google Calendar's bin keeps it for 30 days, where the person can restore it. An event with guests or one another calendar organizes, any in somebody else's own calendar, a repeating one with dates changed one by one, and one Google made from a mail or a contact fail with AsksFirst, deleting nothing: google-calendar::events::delete-any does those, once the person approved it.",
+    "Deletes an event without guests from a Google Calendar that is not somebody else's primary one; for a repeating event, every occurrence, for an occurrence's id, that one. Google Calendar's bin keeps it for 30 days, where the person can restore it. An event with guests or one another calendar organizes, any in somebody else's primary calendar, a repeating one with dates changed one by one, an out of office or a working location, which others see, and one Google made from a mail or a contact fail with AsksFirst, deleting nothing: google-calendar::events::delete-any does those, once the person approved it.",
   error: Schema.Union([RunFailure, EventCancelled]),
   id: "google-calendar::events::delete",
   input: Schema.Struct({ account, calendar_id: calendarId, id: eventId }),
@@ -50,7 +50,7 @@ export const moveEvent = defineFunction({
 export const duplicateEvent = defineFunction({
   ...writes,
   description:
-    "Makes a copy of an event without guests, as Google Calendar's Duplicate does: the same title, place, description, repeat, colour and a new Meet link if it had one, at its own times or new ones, in its calendar or another nobody else was given access to. A copy of a deleted event brings it back as a new one. Guests, an event whose details everyone who sees the calendar reads, somebody else's own calendar, one everyone on the internet can see, and another calendar somebody else has access to fail with AsksFirst, making nothing: google-calendar::events::duplicate-any does those, once the person approved it.",
+    "Makes a copy of an event without guests, as Google Calendar's Duplicate does: the same title, place, description, repeat, colour and a new Meet link if it had one, at its own times or new ones, in its calendar or another nobody else was given access to. A copy of a deleted event brings it back as a new one. Guests, an event whose details everyone who sees the calendar reads, somebody else's primary calendar, one everyone on the internet can see, and another calendar somebody else has access to fail with AsksFirst, making nothing: google-calendar::events::duplicate-any does those, once the person approved it.",
   error: Schema.Union([RunFailure, BadTimes]),
   id: "google-calendar::events::duplicate",
   input: Schema.Struct({

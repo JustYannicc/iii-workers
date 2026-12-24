@@ -7,6 +7,8 @@ import { Effect, Schema } from "effect";
 import { BadTimes } from "./common.ts";
 import { V3 } from "./google.ts";
 import { service } from "./service.ts";
+import { isNamed as isNamedZone } from "./span.ts";
+import type { Zone } from "./span.ts";
 import { withSeconds } from "./time-math.ts";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -49,23 +51,20 @@ const ZoneAnswer = Schema.Struct({
 interface Asked {
   readonly start?: string | undefined;
   readonly end?: string | undefined;
-  readonly time_zone?: string | undefined;
+  /** The end's zone when it has one of its own; null for none. */
+  readonly end_time_zone?: Zone;
+  /** Null for none. */
+  readonly time_zone?: Zone;
   readonly recurrence?: readonly string[] | undefined;
 }
 
 // A change sends null for the other form: Google merges a patch's objects into what is there, so
 // an all-day event made timed would otherwise keep its date beside the new time.
-type GoogleTime =
-  | {
-      readonly date: string;
-      readonly dateTime?: null;
-      readonly timeZone?: null;
-    }
-  | {
-      readonly date?: null;
-      readonly dateTime?: string;
-      readonly timeZone?: string;
-    };
+interface GoogleTime {
+  readonly date?: string | null;
+  readonly dateTime?: string | null;
+  readonly timeZone?: string | null;
+}
 
 /** The calendar's own time zone, in which a local time is meant. */
 export const calendarZone = (account: string | undefined, calendarId: string) =>
@@ -94,54 +93,81 @@ export interface Times {
   readonly start: GoogleTime | undefined;
 }
 
+interface How {
+  /** The person reads the times: a zone the call does not name is refused, never looked up. */
+  readonly isNamed?: boolean;
+  /** The times replace those an event has. */
+  readonly replacing?: boolean;
+}
+
+const NO_ZONE =
+  "a local time, and any time of an event that repeats, needs a time zone: give time_zone";
+
 /**
  * start and end as Google's event takes them, each undefined when not given. Fails with BadTimes
- * when they cannot make an event, or a time zone is needed and the calendar has none.
+ * when they cannot make an event, or a time zone is needed and there is none.
  */
 export const timesOf = (
   account: string | undefined,
   calendarId: string,
   input: Asked,
-  { replacing = false }: { readonly replacing?: boolean } = {}
+  { isNamed = false, replacing = false }: How = {}
 ) =>
   Effect.gen(function* times() {
-    const { end, start } = input;
-    if (
-      input.time_zone !== undefined &&
-      [start, end].some((each) => each !== undefined && kindOf(each) === "day")
-    ) {
-      return yield* new BadTimes({
-        reason: "a whole day has no time zone: leave time_zone out",
-      });
-    }
+    const { end, start, time_zone } = input;
+    const { end_time_zone = time_zone } = input;
     const reason =
       start === undefined || end === undefined ? undefined : misfit(start, end);
     if (reason !== undefined) {
       return yield* new BadTimes({ reason });
     }
-    const kinds = [start, end].flatMap((each) =>
-      each === undefined ? [] : [kindOf(each)]
-    );
-    const repeating = (input.recurrence ?? []).length > 0;
-    const needsZone =
-      kinds.includes("local") ||
-      (repeating && kinds.some((kind) => kind !== "day"));
-    const zone =
-      input.time_zone ??
-      (needsZone ? yield* calendarZone(account, calendarId) : undefined);
-    const timeOf = (time: string | undefined): GoogleTime | undefined => {
+    const repeats = (input.recurrence ?? []).length > 0;
+    /** Whether the time needs a zone its call does not name. */
+    const lacksZone = (time: string | undefined, zone: Zone) =>
+      time !== undefined &&
+      !isNamedZone(zone) &&
+      (kindOf(time) === "local" || (repeats && kindOf(time) === "instant"));
+    const lacking = [
+      { time: start, zone: time_zone },
+      { time: end, zone: end_time_zone },
+    ].filter(({ time, zone }) => lacksZone(time, zone));
+    if (lacking.some(({ zone }) => isNamed || zone === null)) {
+      return yield* new BadTimes({ reason: NO_ZONE });
+    }
+    const ofCalendar =
+      lacking.length === 0
+        ? undefined
+        : yield* calendarZone(account, calendarId);
+    const timeOf = Effect.fnUntraced(function* timeOf(
+      time: string | undefined,
+      asked: Zone
+    ) {
       if (time === undefined) {
-        return undefined;
+        return;
       }
       if (kindOf(time) === "day") {
-        return replacing
+        if (isNamedZone(asked)) {
+          return yield* new BadTimes({
+            reason: "a whole day has no time zone: leave time_zone out",
+          });
+        }
+        const day: GoogleTime = replacing
           ? { date: time, dateTime: null, timeZone: null }
           : { date: time };
+        return day;
       }
-      const timed = given({ dateTime: withSeconds(time), timeZone: zone });
-      return replacing ? { date: null, ...timed } : timed;
+      const zone = lacksZone(time, asked) ? ofCalendar : asked;
+      const timed: GoogleTime = given({
+        date: replacing ? null : undefined,
+        dateTime: withSeconds(time),
+        timeZone: zone === null && !replacing ? undefined : zone,
+      });
+      return timed;
+    });
+    return {
+      end: yield* timeOf(end, end_time_zone),
+      start: yield* timeOf(start, time_zone),
     };
-    return { end: timeOf(end), start: timeOf(start) };
   });
 
 /** Ask Google to make a Meet link for the event. */

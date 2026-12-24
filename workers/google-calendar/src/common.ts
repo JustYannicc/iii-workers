@@ -73,13 +73,13 @@ export class CannotTellUid extends Schema.TaggedError<CannotTellUid>()(
   }
 }
 
-/** The calendar is somebody else's own, where this function writes nothing. */
-export class SomebodyElsesOwn extends Schema.TaggedError<SomebodyElsesOwn>()(
-  "SomebodyElsesOwn",
+/** The calendar is somebody else's primary one, where this function writes nothing. */
+export class SomebodyElsesPrimary extends Schema.TaggedError<SomebodyElsesPrimary>()(
+  "SomebodyElsesPrimary",
   { function_id: instead }
 ) {
   override get message() {
-    return `Nothing was made: the calendar is somebody else's own, or nobody can tell whose it is, and this function does not write there. ${this.function_id} makes an event there, once the person approved exactly that call.`;
+    return `Nothing was made: the calendar is somebody else's primary one, or nobody can tell whose it is, and this function does not write there. ${this.function_id} makes an event there, once the person approved exactly that call.`;
   }
 }
 

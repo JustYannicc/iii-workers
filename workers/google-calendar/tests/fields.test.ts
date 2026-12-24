@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { linesOf } from "./approvals.ts";
-import { BOS, TEAM_ID } from "./there.ts";
+import { BOS, GARDEN_ID, TEAM_ID } from "./there.ts";
 
 interface Case {
   readonly id: string;
@@ -102,11 +102,13 @@ const LONG = "Road trip ".repeat(25);
 const account = [{ account: "work" }];
 const onCalendar = {
   account,
-  calendar_id: [{ calendar_id: BOS }],
+  calendar_id: [{ calendar_id: BOS }, { calendar_id: GARDEN_ID }],
   calendar_name: [{ calendar_name: "Garden" }],
 };
 const onEvent = {
   ...onCalendar,
+  // An event is known by its title and time, so a made calendar comes by its name alone.
+  calendar_id: [{ calendar_id: BOS }],
   guests_now: [{ guests_now: 3 }, { guests_now: 0 }],
   id: KNOWN_BY_ITS_NAME,
   organizer_now: [{ organizer_now: "di@example.com" }],
@@ -130,10 +132,14 @@ const event = {
   start_now: "2026-12-09T10:00:00-06:00",
   summary_now: "Plants",
 };
-const when = { end: "2026-12-10T12:00", start: "2026-12-10T11:00" };
+const when = {
+  end: "2026-12-10T12:00",
+  start: "2026-12-10T11:00",
+  time_zone: "America/Chicago",
+};
 const times = {
-  end: [{ end: "2026-12-10T13:00" }],
-  start: [{ start: "2026-12-10T10:00" }],
+  end: [{ end: "2026-12-10T13:00:00-06:00" }],
+  start: [{ start: "2026-12-10T10:00:00-06:00" }],
   time_zone: [{ time_zone: "Asia/Tokyo" }],
 };
 const url = "https://drive.google.com/open?id=f1";
@@ -191,6 +197,7 @@ const cases: readonly Case[] = [
     { summary: LONG },
     {
       ...onCalendar,
+      calendar_id: onEvent.calendar_id,
       ...times,
       ...extras,
       attendees: [{ attendees: ["di@example.com"] }],
@@ -212,6 +219,11 @@ const cases: readonly Case[] = [
       ...extras,
       add_guests: [{ add_guests: ["di@example.com"] }],
       add_optional_guests: [{ add_optional_guests: ["di@example.com"] }],
+      end_time_zone: [
+        { end_time_zone: "Europe/Paris" },
+        { end_time_zone: null },
+      ],
+      time_zone: [{ time_zone: "Asia/Tokyo" }, { time_zone: null }],
       busy: [{ busy: true }, { busy: false }],
       make_optional: [{ make_optional: ["di@example.com"] }],
       make_required: [{ make_required: ["di@example.com"] }],
@@ -227,9 +239,16 @@ const cases: readonly Case[] = [
   fields(
     contracts.deleteAnyEvent,
     contracts.describeDeleteAny,
-    event,
+    { ...event, status_now: null },
     { summary_now: LONG },
-    { ...onEvent, send_updates }
+    {
+      ...onEvent,
+      send_updates,
+      status_now: [
+        { status_now: "outOfOffice" },
+        { status_now: "workingLocation" },
+      ],
+    }
   ),
   fields(
     contracts.moveAnyEvent,
@@ -286,6 +305,7 @@ const cases: readonly Case[] = [
     {},
     {
       ...onCalendar,
+      calendar_id: onEvent.calendar_id,
       public_calendar,
       send_updates,
       text: [{ text: "Lunch at one" }],
@@ -401,9 +421,13 @@ const cases: readonly Case[] = [
   fields(
     contracts.clearCalendar,
     contracts.describeClearCalendar,
-    { calendar_name: "Team" },
+    { address_now: "ada@example.com", calendar_name: "Team" },
     {},
-    { account, calendar_name: onCalendar.calendar_name }
+    {
+      account,
+      address_now: [{ address_now: "bo@example.com" }],
+      calendar_name: onCalendar.calendar_name,
+    }
   ),
   fields(
     contracts.transferCalendar,

@@ -22,7 +22,7 @@ import { service } from "./service.ts";
 import {
   isCalled,
   isPublicAs,
-  notAnothersOwn,
+  notAnothersPrimary,
   notPublic,
   onlyTheirs,
 } from "./sharing.ts";
@@ -51,7 +51,8 @@ const targetOf = ({ calendar_id, destination }: Copy) =>
 /** The copy's own times, or none for the original's. */
 const copyTimes = Effect.fnUntraced(function* copyTimes(
   input: Copy,
-  original: GoogleEvent
+  original: GoogleEvent,
+  isNamed: boolean
 ) {
   if ((input.start === undefined) !== (input.end === undefined)) {
     return yield* new BadTimes({
@@ -64,21 +65,24 @@ const copyTimes = Effect.fnUntraced(function* copyTimes(
     });
   }
   // A repeating copy at new moments needs a zone, as its original's rules do.
-  return yield* timesOf(input.account, targetOf(input), {
-    ...input,
-    recurrence: original.recurrence,
-  });
+  return yield* timesOf(
+    input.account,
+    targetOf(input),
+    { ...input, recurrence: original.recurrence },
+    { isNamed }
+  );
 });
 
 /** Makes the copy, inviting whoever is on the original. */
 const copy = Effect.fnUntraced(function* copy(
   input: Copy,
   original: GoogleEvent,
-  sendUpdates: string
+  sendUpdates: string,
+  isNamed: boolean
 ) {
   const log = yield* EvlogLogger;
   const target = targetOf(input);
-  const times = yield* copyTimes(input, original);
+  const times = yield* copyTimes(input, original, isNamed);
   const meet = original.hangoutLink !== undefined;
   const made = yield* service
     .send({
@@ -132,11 +136,11 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
       "public_event",
       original.visibility === "public"
     );
-    yield* notAnothersOwn(account, targetOf(input), duplicateAnyEvent);
+    yield* notAnothersPrimary(account, targetOf(input), duplicateAnyEvent);
     yield* destination === undefined || destination === calendar_id
       ? notPublic(account, calendar_id, duplicateAnyEvent)
       : onlyTheirs(account, destination, duplicateAnyEvent);
-    return yield* copy(input, original, "none");
+    return yield* copy(input, original, "none", false);
   })
 );
 
@@ -157,7 +161,7 @@ export const duplicateAnyEventLive = implement(duplicateAnyEvent, (input) =>
       (original.visibility === "public") === input.public_details
     );
     yield* isPublicAs(account, targetOf(input), input.public_destination);
-    return yield* copy(input, original, input.send_updates ?? SENT_TO);
+    return yield* copy(input, original, input.send_updates ?? SENT_TO, true);
   })
 );
 

@@ -77,7 +77,11 @@ const met = {
   summary_now: "Plants",
 };
 const invited = { ...met, guests_now: 1, organizer_now: "bo@example.com" };
-const when = { end: "2026-12-10T12:00", start: "2026-12-10T11:00" };
+const when = {
+  end: "2026-12-10T12:00",
+  start: "2026-12-10T11:00",
+  time_zone: "America/Chicago",
+};
 
 /** Everything the event and the calendars are called, and when it is, otherwise. */
 const otherwise: Route = there({
@@ -136,7 +140,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${TEAM}/events`,
-    'Create the event "Plants", 2026-12-10 11:00 to 12:00, calendar "Team", inviting "bo@example.com", inviting as optional "cy@example.com", place "Garden". Google mails guests not on Google Calendar. As account "work"'
+    'Create the event "Plants", 2026-12-10 11:00 to 12:00 (America/Chicago), calendar "Team", inviting "bo@example.com", inviting as optional "cy@example.com", place "Garden". Google mails guests not on Google Calendar. As account "work"'
   ),
   asking(
     updateAnyEvent,
@@ -156,7 +160,7 @@ const cases: readonly Case[] = [
   asking(
     deleteAnyEvent,
     describeDeleteAny,
-    met,
+    { ...met, status_now: null },
     there({ event: MET }),
     `DELETE ${TEAM}/events/e1`,
     'Delete the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests: it goes for them too. The bin keeps it 30 days, maybe not all of it. Google mails guests not on Google Calendar. As account "work"'
@@ -182,7 +186,7 @@ const cases: readonly Case[] = [
     { ...met, ...when, public_destination: false, public_details: false },
     there({ event: MET }),
     `POST ${TEAM}/events`,
-    'Copy the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests, into the same calendar, 2026-12-10 11:00 to 12:00, INVITING them. Google mails guests not on Google Calendar. As account "work"'
+    'Copy the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team", with its 2 guests, into the same calendar, 2026-12-10 11:00 to 12:00 (America/Chicago), INVITING them. Google mails guests not on Google Calendar. As account "work"'
   ),
   asking(
     respond,
@@ -212,7 +216,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${PRIMARY}/events`,
-    'Say "Out of office", 2026-12-10 11:00 to 12:00, on the person\'s own calendar, to all who see it. DECLINES all invitations then, accepted ones too, noting "Away"; organizers are told. As account "work"'
+    'Say "Out of office", 2026-12-10 11:00 to 12:00 (America/Chicago), on the person\'s own calendar, to all who see it. DECLINES all invitations then, accepted ones too, noting "Away"; organizers are told. As account "work"'
   ),
   asking(
     createDecliningFocusTime,
@@ -220,7 +224,7 @@ const cases: readonly Case[] = [
     { account: "work", ...when, auto_decline: "new", public_calendar: false },
     there(),
     `POST ${PRIMARY}/events`,
-    'Block "Focus time", 2026-12-10 11:00 to 12:00, on the person\'s own calendar. DECLINES new invitations then; organizers are told. As account "work"'
+    'Block "Focus time", 2026-12-10 11:00 to 12:00 (America/Chicago), on the person\'s own calendar. DECLINES new invitations then; organizers are told. As account "work"'
   ),
   asking(
     setWorkingLocation,
@@ -249,7 +253,7 @@ const cases: readonly Case[] = [
     },
     there({ answers: CALENDAR }),
     `PATCH ${TEAM}`,
-    'Change the calendar "Team", for everyone who has it: call it "Ours", TAKE the label "Client" off every event, then 1 label, "#00ff00". As account "work"'
+    'Change the calendar "Team" (id c_team1), for everyone who has it: call it "Ours", TAKE the label "Client" off every event, then 1 label, "#00ff00". As account "work"'
   ),
   asking(
     deleteCalendar,
@@ -257,15 +261,19 @@ const cases: readonly Case[] = [
     team,
     there(),
     `DELETE ${TEAM}`,
-    'Delete the calendar "Team" FOR GOOD, with every event in it, for everyone who has it. As account "work"'
+    'Delete the calendar "Team" (id c_team1) FOR GOOD, with every event in it, for everyone who has it. As account "work"'
   ),
   asking(
     clearCalendar,
     describeClearCalendar,
-    { account: "work", calendar_name: "Team" },
+    {
+      account: "work",
+      address_now: "ada@example.com",
+      calendar_name: "Team",
+    },
     there(),
     `POST ${PRIMARY}/clear`,
-    'Delete EVERY event of the account\'s own calendar, "Team", FOR GOOD, those with guests too. As account "work"'
+    'Delete EVERY event of the account\'s own calendar, "Team" of "ada@example.com", FOR GOOD, those with guests too. As account "work"'
   ),
   asking(
     transferCalendar,
@@ -273,7 +281,7 @@ const cases: readonly Case[] = [
     { ...team, new_owner: "bo@example.com", owner_now: "ada@example.com" },
     there(),
     `POST ${TEAM}/transferOwnership`,
-    'Give the calendar "Team", owned by "ada@example.com", to "bo@example.com", who then owns it. As account "work"'
+    'Give the calendar "Team" (id c_team1), owned by "ada@example.com", to "bo@example.com", who then owns it. As account "work"'
   ),
   asking(
     shareCalendar,
@@ -286,7 +294,7 @@ const cases: readonly Case[] = [
     },
     there({ answers: SHARED[1] ?? null }),
     `POST ${TEAM}/acl`,
-    'Share the calendar "Team" with "bo@example.com": they may then read its events. Google emails them. As account "work"'
+    'Share the calendar "Team" (id c_team1) with "bo@example.com": they may then read its events. Google emails them. As account "work"'
   ),
   asking(
     updateRule,
@@ -300,7 +308,7 @@ const cases: readonly Case[] = [
     },
     there({ answers: SHARED[1] ?? null }),
     `PATCH ${TEAM}/acl/user%3Abo%40example.com`,
-    'Change what "bo@example.com" may do with the calendar "Team", from "read its events" to "change all of it and share it". Google mails nobody. As account "work"'
+    'Change what "bo@example.com" may do with the calendar "Team" (id c_team1), from "read its events" to "change all of it and share it". Google mails nobody. As account "work"'
   ),
   asking(
     deleteRule,
@@ -308,7 +316,7 @@ const cases: readonly Case[] = [
     { ...team, rule_id: "user:bo@example.com" },
     there(),
     `DELETE ${TEAM}/acl/user%3Abo%40example.com`,
-    'Stop sharing the calendar "Team" with "bo@example.com": they can no longer open it. As account "work"'
+    'Stop sharing the calendar "Team" (id c_team1) with "bo@example.com": they can no longer open it. As account "work"'
   ),
 ];
 
@@ -443,7 +451,7 @@ test("a change that names no guest sends none, so none can be lost", async () =>
 test("the guests of single dates count, each once", async () => {
   const { changes, result } = await allowed(
     deleteAnyEvent,
-    { ...met, repeats_now: true },
+    { ...met, repeats_now: true, status_now: null },
     there({
       dates: [
         GONE_DATE,
@@ -509,7 +517,13 @@ test("an event without a title, for whole days, is the one the person read", asy
   const { summary: _none, ...untitled } = OWN;
   const { changes } = await allowed(
     deleteAnyEvent,
-    { ...met, guests_now: 0, start_now: "2026-12-24", summary_now: null },
+    {
+      ...met,
+      guests_now: 0,
+      start_now: "2026-12-24",
+      status_now: null,
+      summary_now: null,
+    },
     there({
       event: {
         ...untitled,

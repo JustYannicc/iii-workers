@@ -353,6 +353,7 @@ const cases: readonly Case[] = [
       ...asRead,
       calendar_id: MINE,
       send_updates: "all",
+      status_now: null,
     }),
     [
       `GET ${MINE_AT}`,
@@ -595,7 +596,7 @@ const cases: readonly Case[] = [
 
   [
     "clearing the primary calendar",
-    once(clearCalendar, onTeam),
+    once(clearCalendar, { ...onTeam, address_now: MINE }),
     [`GET ${V3}/calendars/primary`, `POST ${V3}/calendars/primary/clear`],
   ],
 

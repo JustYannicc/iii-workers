@@ -1,7 +1,7 @@
 // The lines about an event as a whole, as the person approving reads them: which one, when, in
 // which calendar, what happens to it and whom that reaches. Guests who stay as they are come by
 // their number; event-change-lines.ts names those a call adds or takes off.
-import { inZone, moment, spanOf } from "./span.ts";
+import { moment, timesSaid } from "./span.ts";
 import { calendarCalled, isMade } from "./whose.ts";
 import { quoted, whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
@@ -92,8 +92,17 @@ export const eventOf = (now: EventNow, { isAmple, most }: Room) => {
   return `${which}, calendar ${calendarCalled(now.calendar_name, now.calendar_id)}${guestsIn(now.guests_now, isAmple)}`;
 };
 
+/** What others no longer see once such an event is gone. */
+const STATUS = {
+  outOfOffice: ", which tells others that the person is away",
+  workingLocation: ", which tells others where the person works",
+} as const;
+
 export const deleteLine = (
-  input: EventNow & { readonly send_updates?: SendUpdates }
+  input: EventNow & {
+    readonly send_updates?: SendUpdates;
+    readonly status_now: keyof typeof STATUS | null;
+  }
 ): Line => ({
   account: input.account,
   says: (room) => {
@@ -103,10 +112,11 @@ export const deleteLine = (
       ? ": its organizer is told NO"
       : ": organizer told NO";
     const reach = isTheirs ? guests : declines;
+    const status = input.status_now === null ? "" : STATUS[input.status_now];
     const bin = room.isAmple
       ? "The bin keeps it 30 days, maybe not all of it"
       : "Bin 30 days, maybe not all";
-    return `Delete ${eventOf(input, room)}${reach}. ${bin}${mails(input.send_updates, !isTheirs || input.guests_now !== 0, room)}`;
+    return `Delete ${eventOf(input, room)}${status}${reach}. ${bin}${mails(input.send_updates, !isTheirs || input.guests_now !== 0, room)}`;
   },
 });
 
@@ -138,28 +148,6 @@ export const moveLine = (
     return `Move ${eventOf(input, room)}, to ${room.isAmple ? "the " : ""}calendar ${calendarCalled(input.destination_name, input.destination)}. ${seen}${losesDates(input.repeats_now, room)}${input.has_label_now ? ". Its label may be LOST" : ""}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null, room)}${seenByAll(input.public_destination)}`;
   },
 });
-
-/** When an event is from then on, or only its start, its end or its zone. */
-export const timesSaid = ({
-  end,
-  start,
-  time_zone,
-}: {
-  readonly end?: string | undefined;
-  readonly start?: string | undefined;
-  readonly time_zone?: string | undefined;
-}) => {
-  if (start !== undefined && end !== undefined) {
-    return spanOf({ end, start, time_zone });
-  }
-  if (start !== undefined) {
-    return `start ${moment(start)}${inZone(time_zone)}`;
-  }
-  if (end !== undefined) {
-    return `end ${moment(end)}${inZone(time_zone)}`;
-  }
-  return time_zone === undefined ? undefined : `time zone ${time_zone}`;
-};
 
 export const duplicateLine = (
   input: Destination &
