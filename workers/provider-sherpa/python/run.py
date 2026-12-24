@@ -179,6 +179,28 @@ def pieces(samples, rate):
     yield start, samples.size
 
 
+def words_of(result, offset, end):
+    """The words of one piece with their times. A token that starts with a space starts a word."""
+    words = []
+    starts = list(result.timestamps)
+    lengths = list(result.durations)
+    for at, token in enumerate(result.tokens):
+        begins = offset + starts[at]
+        stops = begins + (lengths[at] if at < len(lengths) else 0)
+        if token.strip() == "":
+            continue
+        if words and not token.startswith((" ", "\u2581")):
+            words[-1]["text"] += token
+            words[-1]["end_secs"] = min(max(stops, words[-1]["start_secs"]), end)
+        else:
+            words.append({
+                "text": token.strip(" \u2581"),
+                "start_secs": min(begins, end),
+                "end_secs": min(max(stops, begins), end),
+            })
+    return words
+
+
 def transcribe(args):
     samples, rate = read_wav(args["audio"])
     segments = []
@@ -189,9 +211,7 @@ def transcribe(args):
             stream = recognizer.create_stream()
             stream.accept_waveform(rate, samples[start:end])
             recognizer.decode_stream(stream)
-            text = stream.result.text.strip()
-            if text:
-                segments.append({"text": text, "start_secs": start / rate, "end_secs": end / rate})
+            segments += words_of(stream.result, start / rate, end / rate)
         seconds = time.perf_counter() - started
     return {
         "duration_secs": samples.size / rate,

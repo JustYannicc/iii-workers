@@ -46,13 +46,13 @@ test("a recording becomes text with timed segments, and its words stay out of th
     duration_secs: 40,
     model: PARAKEET.id,
     segments: HEARD.segments,
-    text: "Milch kaufen. Call the garage.",
+    text: "Milch kaufen.",
   });
   assert.equal(calls[0]?.op, "transcribe");
   assert.equal(calls[0]?.args.audio, "UklGRg==");
   const event = JSON.stringify(eventOf(events, transcribe.id));
-  assert.match(event, /"characters":30/u);
-  assert.doesNotMatch(event, /Milch|garage|UklGRg/u);
+  assert.match(event, /"characters":13/u);
+  assert.doesNotMatch(event, /Milch|kaufen|UklGRg/u);
 });
 
 test("each kind of model refuses the other's work, and none installed says so", async ({
@@ -118,11 +118,20 @@ const noPython = !existsSync(python);
 const Pieces = Schema.Array(Schema.Tuple([Schema.Finite, Schema.Finite]));
 let long: typeof Pieces.Type = [];
 let short: typeof Pieces.Type = [];
+const Words = Schema.Array(
+  Schema.Struct({
+    end_secs: Schema.Finite,
+    start_secs: Schema.Finite,
+    text: Schema.String,
+  })
+);
+let words: typeof Words.Type = [];
 
 // 70 seconds of steady noise with two quiet seconds, and 5 seconds of the same.
 const CUT = `
 import importlib.util, json, sys
 import numpy as np
+from types import SimpleNamespace
 spec = importlib.util.spec_from_file_location("run", sys.argv[1])
 run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
@@ -133,6 +142,11 @@ samples[50 * rate : 51 * rate] = 0
 print(json.dumps([
     [[a / rate, b / rate] for a, b in run.pieces(samples, rate)],
     [[a / rate, b / rate] for a, b in run.pieces(samples[: 5 * rate], rate)],
+    run.words_of(SimpleNamespace(
+        tokens=[" mor", "gen", ",", " Ste", "uer"],
+        timestamps=[0.5, 0.75, 1.0, 1.5, 1.75],
+        durations=[0.25, 0.25, 0.0, 0.25, 9.0],
+    ), 10.0, 12.0),
 ]))
 `;
 
@@ -144,8 +158,8 @@ beforeAll(() => {
     encoding: "utf-8",
   });
   assert.equal(answer.status, 0, answer.stderr);
-  [long, short] = Schema.decodeUnknownSync(
-    Schema.fromJsonString(Schema.Tuple([Pieces, Pieces]))
+  [long, short, words] = Schema.decodeUnknownSync(
+    Schema.fromJsonString(Schema.Tuple([Pieces, Pieces, Words]))
   )(answer.stdout);
 }, 60_000);
 
@@ -162,5 +176,15 @@ test.skipIf(noPython)(
     const [first = 0, second = 0] = cuts;
     assert.ok(first > 24 && first < 25, String(first));
     assert.ok(second > 50 && second < 51, String(second));
+  }
+);
+
+test.skipIf(noPython)(
+  "tokens become whole words, timed within the recording",
+  () => {
+    assert.deepEqual(words, [
+      { end_secs: 11, start_secs: 10.5, text: "morgen," },
+      { end_secs: 12, start_secs: 11.5, text: "Steuer" },
+    ]);
   }
 );
