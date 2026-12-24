@@ -1,0 +1,51 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harness tools, commit: beb91d555753f8e7a5655c8b6741cb310d044eff, folder: harness }
+          - { name: harness message, commit: 73451b5d7860389beb36a7ce6a7af78419b99c90, folder: harness }
+          - { name: shared crate, commit: b108d97e1532a87c92cd289f36e84b2b797ec3b2, folder: crates/chat-tools }
+          - { name: acp-client, commit: b108d97e1532a87c92cd289f36e84b2b797ec3b2, folder: acp-client }
+          - { name: claude-code, commit: b108d97e1532a87c92cd289f36e84b2b797ec3b2, folder: provider-claude-code }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/native-ui "${{ matrix.folder }}"/web 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Compile
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo check --tests --all-features --message-format short
+      - name: What the lock file needs
+        if: always()
+        run: git diff -- '*Cargo.lock'
+      - name: Test
+        working-directory: ${{ matrix.folder }}
+        run: cargo test --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: ${{ matrix.folder }}
+        run: cargo clippy --all-targets --all-features -- -D warnings
