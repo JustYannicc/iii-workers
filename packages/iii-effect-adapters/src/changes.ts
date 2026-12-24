@@ -230,7 +230,11 @@ export const changes = <C extends Change, R = never, RE = never>(
                 const now = yield* Clock.currentTimeMillis;
                 refusals.set(at, {
                   failures,
-                  until: now + Duration.toMillis(wait),
+                  // A poll by hand that fails never shortens what the service asked before.
+                  until: Math.max(
+                    before?.until ?? 0,
+                    now + Duration.toMillis(wait)
+                  ),
                 });
               })
             )
@@ -259,7 +263,8 @@ export const changes = <C extends Change, R = never, RE = never>(
             return yield* Effect.fail(
               new PollFailed({
                 reason: failures.map((failure) => failure.reason).join("; "),
-                retry_after_ms: Math.max(
+                // The soonest any key may be asked again: the others wait by themselves.
+                retry_after_ms: Math.min(
                   ...failures.map((failure) => failure.retry_after_ms ?? 0)
                 ),
               })
@@ -383,6 +388,8 @@ export const changes = <C extends Change, R = never, RE = never>(
                   )
                 );
                 const cleared = taken.flat();
+                // A person asked for a fresh start: the key is looked at on the next tick.
+                refusals.delete(at ?? "");
                 (yield* EvlogLogger).set({ changes: { cleared } });
                 return { cleared };
               })

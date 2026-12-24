@@ -26,12 +26,15 @@ const LabelIds = Schema.Array(Schema.String);
 /** `gmail::on-message-received`: one message that arrived. */
 export const MessageReceived = Schema.Struct({
   ...fields,
-  at: Schema.String.annotate({
-    description: "When Gmail took the message in (RFC 3339).",
-  }),
+  at: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "When Gmail took the message in (RFC 3339). For mail moved in from elsewhere it can be the message's own date. Left out when Gmail gave no time that can be read, and for the rest of a very large batch.",
+    })
+  ),
   label_ids: LabelIds.annotate({
     description:
-      "Gmail's ids of the labels it arrived with, such as UNREAD, IMPORTANT, CATEGORY_PROMOTIONS or Label_12 (names: gmail::labels::list). Empty when Gmail did not say.",
+      "Gmail's ids of its labels, those it arrived with where Gmail says them and otherwise those it has now, such as UNREAD, IMPORTANT, CATEGORY_PROMOTIONS or Label_12 (names: gmail::labels::list). Empty when Gmail did not say.",
   }),
   place: Schema.Literals(["inbox", "spam", "elsewhere"]).annotate({
     description:
@@ -45,7 +48,7 @@ export const MessageChanged = Schema.Struct({
   ...fields,
   kind: Schema.Literals(["relabelled", "deleted"]).annotate({
     description:
-      "relabelled is anything Gmail keeps as a label: read or unread, archived, starred, moved to the trash or to spam, a label of the person's own. deleted is gone for good.",
+      "relabelled is anything Gmail keeps as a label: read or unread, archived, starred, moved to the trash or to spam, a label of the person's own. deleted is gone for good; Gmail does not always say that it was only a draft.",
   }),
   labels_added: LabelIds.annotate({
     description:

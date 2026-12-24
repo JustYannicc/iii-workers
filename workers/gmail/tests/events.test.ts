@@ -7,7 +7,8 @@ import { getAccount, listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import {
   call,
@@ -16,11 +17,16 @@ import {
   memoryState,
   serve,
   testLayer,
+  waitFor,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { messageChanged, messageReceived } from "../src/contracts.ts";
+import {
+  messageChanged,
+  MessageReceived,
+  messageReceived,
+} from "../src/contracts.ts";
 import { changedEvents, receivedEvents } from "../src/events.ts";
 import { settings } from "../src/settings.ts";
 import { account, ok, refused } from "./harness.ts";
@@ -111,9 +117,18 @@ const mailbox = (
     raised,
     run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
       await Effect.runPromise(effect.pipe(Effect.provide(layer))),
+    /** The same on a clock that moves only when the test moves it, the worker's pauses included. */
+    runOnTestClock: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+      await Effect.runPromise(
+        effect.pipe(
+          Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer())))
+        )
+      ),
     sent,
   };
 };
+
+const readReceived = Schema.decodeUnknownSync(MessageReceived);
 
 const profile = (historyId: string) =>
   ok({
@@ -335,6 +350,87 @@ test("a message deleted since is no event, and one the history gives no labels h
     place: "inbox",
     thread_id: "t-bare",
   });
+});
+
+test("a time that cannot be read, or lies before 1970, holds no message back", async () => {
+  const times: ReadonlyMap<string, string> = new Map([
+    ["old", "-86400000"],
+    ["odd", "never"],
+  ]);
+  const { raised, run } = mailbox(
+    ({ path }) =>
+      path === `${ME}/profile`
+        ? profile("100")
+        : ok({
+            history: [
+              {
+                id: "101",
+                messagesAdded: ["old", "odd", "good"].map((id) => ({
+                  message: ref(id, ["INBOX"]),
+                })),
+              },
+            ],
+            historyId: "110",
+          }),
+    {
+      message: (path) => {
+        const internalDate = times.get(path.slice(`${ME}/messages/`.length));
+        return internalDate === undefined
+          ? timeAt(path)
+          : ok({ internalDate, labelIds: ["INBOX"] });
+      },
+    }
+  );
+  await run(
+    Effect.all([call(receivedEvents.spec, {}), call(receivedEvents.spec, {})])
+  );
+  assert.deepEqual(
+    raised.map(({ input }) => {
+      const { at, message_id } = readReceived(input);
+      return { at, message_id };
+    }),
+    [
+      { at: "1969-12-31T00:00:00.000Z", message_id: "old" },
+      { at: undefined, message_id: "odd" },
+      { at: AT, message_id: "good" },
+    ]
+  );
+});
+
+test("a batch of hundreds is read to its end in one look, the messages past the 80th without a time", async () => {
+  const ids = Array.from({ length: 300 }, (_, n) => `m${n}`);
+  const { raised, runOnTestClock, sent } = mailbox(({ path }) =>
+    path === `${ME}/profile`
+      ? profile("100")
+      : ok({
+          history: [
+            {
+              id: "101",
+              messagesAdded: ids.map((id) => ({ message: ref(id, ["INBOX"]) })),
+            },
+          ],
+          historyId: "110",
+        })
+  );
+  const read = () =>
+    sent.filter(({ path }) => path.startsWith(`${ME}/messages/`)).length;
+  const looked = await runOnTestClock(
+    Effect.gen(function* onTheClock() {
+      yield* call(receivedEvents.spec, {});
+      const look = yield* Effect.forkChild(call(receivedEvents.spec, {}));
+      // Each message's request, then the pause before the next one.
+      for (let n = 1; n < 80; n += 1) {
+        yield* waitFor(`request ${n}`, () => read() >= n);
+        yield* TestClock.adjust("500 millis");
+      }
+      return yield* Fiber.join(look);
+    })
+  );
+  assert.equal(read(), 80);
+  // As many as a look raises; the rest are due at the next one.
+  assert.equal(looked.emitted, 25);
+  assert.deepEqual(looked.looks?.[0]?.codes, ["more_due"]);
+  assert.equal(raised.length, 25);
 });
 
 test("a long history is read on from its last record, and an empty page by its token", async () => {

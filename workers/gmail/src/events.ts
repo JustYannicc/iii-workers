@@ -12,7 +12,6 @@
 import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
-import type { Duration } from "effect";
 import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 import { changes, refusedPoll } from "iii-effect-adapters/changes";
@@ -61,15 +60,24 @@ const NOT_FOUND = 404;
 const MOST_ARRIVALS = 25;
 const MOST_CHANGES = 100;
 const BETWEEN_MESSAGES = "500 millis";
+// A look has two minutes. Past this many messages, the rest go out without their time: one record
+// of hundreds would otherwise never be read to its end.
+const MOST_TIMED = 80;
 
 // The two fields asked for, so no first words of a message come with them.
 const Arrival = Schema.Struct({
-  internalDate: Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)),
+  internalDate: Schema.optionalKey(Schema.String),
   labelIds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 const mailboxOf = (identity: string) =>
   createHash("sha256").update(identity).digest("hex").slice(0, 16);
+
+/** Gmail's milliseconds as a time; none for what is no time, which never holds the message back. */
+const timeOf = (internalDate: string | undefined) => {
+  const at = new Date(Number(internalDate ?? Number.NaN));
+  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+};
 
 const eventIdOf = (account: string, message: string, record: HistoryRecord) =>
   `${account}/${message}/${record.id}`;
@@ -99,54 +107,63 @@ const readOrGone = <A>(
     Effect.mapError(refusedPoll)
   );
 
-/** One message that arrived, with its time; none when it was deleted since or is the person's own. */
-const readArrival = (
+/** The event of a message that arrived, or none when it is the person's own writing. */
+const arrivalOf = (
   { message, record }: Added,
   account: string,
-  pause: Duration.Input
-) =>
+  read: typeof Arrival.Type
+): readonly MessageReceived[] => {
+  // What the history says it arrived with; what it has now only where the history did not say.
+  const labels = message.labelIds ?? read.labelIds ?? [];
+  if (isOwn(labels)) {
+    return [];
+  }
+  const arrived: MessageReceived = {
+    account,
+    event_id: eventIdOf(account, message.id, record),
+    label_ids: labels,
+    message_id: message.id,
+    place: placeOf(labels),
+    thread_id: message.threadId,
+  };
+  const at = timeOf(read.internalDate);
+  return [at === undefined ? arrived : { ...arrived, at }];
+};
+
+/** A message's time and labels; undefined when it was deleted for good since. */
+const readArrival = (id: string, account: string) =>
   readOrGone(
     {
       account,
       method: "GET",
-      params: { id: message.id },
+      params: { id },
       path: `${ME}/messages/{id}`,
       query: { fields: "internalDate,labelIds", format: "minimal" },
     },
     Arrival
-  ).pipe(
-    Effect.delay(pause),
-    Effect.map((arrival): readonly MessageReceived[] => {
-      // What it arrived with; what it has now only where the history did not say.
-      const labels = message.labelIds ?? arrival?.labelIds ?? [];
-      return arrival === undefined || isOwn(labels)
-        ? []
-        : [
-            {
-              account,
-              at: new Date(Number(arrival.internalDate)).toISOString(),
-              event_id: eventIdOf(account, message.id, record),
-              label_ids: labels,
-              message_id: message.id,
-              place: placeOf(labels),
-              thread_id: message.threadId,
-            },
-          ];
-    })
   );
 
 /** The messages the records say arrived, read one after another. */
 const receivedIn = (records: readonly HistoryRecord[], account: string) =>
   Effect.gen(function* readArrivals() {
     const found: MessageReceived[] = [];
-    let pause: Duration.Input = 0;
+    let timed = 0;
     for (const record of records) {
       for (const { message } of record.messagesAdded ?? []) {
-        if (!isOwn(message.labelIds ?? [])) {
-          found.push(
-            ...(yield* readArrival({ message, record }, account, pause))
-          );
-          pause = BETWEEN_MESSAGES;
+        if (isOwn(message.labelIds ?? [])) {
+          continue;
+        }
+        if (timed >= MOST_TIMED) {
+          found.push(...arrivalOf({ message, record }, account, {}));
+          continue;
+        }
+        if (timed > 0) {
+          yield* Effect.sleep(BETWEEN_MESSAGES);
+        }
+        timed += 1;
+        const read = yield* readArrival(message.id, account);
+        if (read !== undefined) {
+          found.push(...arrivalOf({ message, record }, account, read));
         }
       }
     }
