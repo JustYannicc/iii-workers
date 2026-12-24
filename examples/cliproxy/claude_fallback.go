@@ -58,7 +58,7 @@ func (a *slot) fallbackMatches(r reading, now int64, model, proof string) bool {
 		seen[name] = true
 		switch name {
 		case "five_hour":
-			if w.PeriodMs != 18000000 {
+			if w.PeriodMs != sessionMs {
 				return false
 			}
 		case "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "seven_day_oauth_apps", "seven_day_cowork":

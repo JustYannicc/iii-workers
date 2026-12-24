@@ -413,6 +413,8 @@ interface Limit {
 const canAllocate = (route: RouteReading) =>
   route.connected && route.healthy && route.streams < route.maxStreams;
 
+const weeklyKey = (model: string) => JSON.stringify([model]);
+
 // Work measured without a shorter limit has an unknown cost on one, so only
 // accounts without it can take that work. Other work can go to either, and
 // uses the accounts it was measured on first.
@@ -429,7 +431,7 @@ const demandsOn = (
   }
   const other = { key: route.model, rates: split.other };
   return weeklyOnly(route)
-    ? [{ key: JSON.stringify([route.model]), rates: split.weekly }, other]
+    ? [{ key: weeklyKey(route.model), rates: split.weekly }, other]
     : [other];
 };
 
@@ -511,6 +513,23 @@ const allocate = (routes: readonly Limit[][]) => {
   };
 };
 
+// Work of the accounts without a shorter limit may have nowhere to go while
+// another account can still serve. What it would cost there is unknown, so
+// this proves no lack of capacity now.
+const servedElsewhere = (
+  { separate }: Pick<ReturnType<typeof estimateBurn>, "separate">,
+  groups: ReadonlyMap<string, readonly Limit[][]>,
+  blocked: string
+) => {
+  const model = [...separate.keys()].find((m) => weeklyKey(m) === blocked);
+  return (
+    model !== undefined &&
+    groups
+      .get(model)
+      ?.some((limits) => limits.every((l) => l.balance.left > 0)) === true
+  );
+};
+
 const simulate = (
   routes: readonly RouteReading[],
   burn: ReturnType<typeof estimateBurn>,
@@ -535,9 +554,12 @@ const simulate = (
       b.reset = reset;
       b.left = b.window.limit;
     }
-    for (const alternatives of groups.values()) {
+    for (const [key, alternatives] of groups) {
       const gap = allocate(alternatives);
       if (gap) {
+        if (offset === minute && servedElsewhere(burn, groups, key)) {
+          return;
+        }
         return { ...gap, exhaustionAt: at };
       }
     }

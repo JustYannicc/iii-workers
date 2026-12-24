@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Redacted } from "effect";
+import { validWindowReadings } from "pool-routing";
 import { validUndatedLimits } from "pool-routing/claude-windows";
 import { test } from "vitest";
 
@@ -149,6 +150,57 @@ test("inventory and snapshots require an explicit null on complete Claude counte
     proxy.closeAllConnections();
     proxy.close();
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// A provider can date a week that has just begun moments past seven days. That
+// may keep its own account out of use, never the rest of the pool.
+test("a week that ends moments late leaves the other accounts usable", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "quota-"));
+  const socket = path.join(home, "proxy");
+  const full = route(sonnet, "one", []);
+  const late = (row: Omit<typeof full, "quotaScope">, resetAt: number) => ({
+    ...row,
+    noSession: true as const,
+    windows: row.windows
+      .filter((w) => /-(?:seven_day|secondary)$/u.test(w.bucket))
+      .map((w) => ({ ...w, resetAt })),
+  });
+  const end = full.observedAt + 604_800_000;
+  const { quotaScope: _none, ...second } = route(sonnet, "two", []);
+  const replies = [second, { ...codexRow(), account: "two" }].map((row) => [
+    full,
+    late(row, end + 1000),
+  ]);
+  const pending = [...replies];
+  const proxy = createServer((req, res) => {
+    req.resume();
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(pending.shift()));
+  });
+  try {
+    proxy.listen(socket);
+    await once(proxy, "listening");
+    const client = proxyClient(socket, randomBytes(32).toString("hex"));
+    assert.deepEqual(await client.inventory(), replies[0]);
+    assert.deepEqual(await client.inventory(), replies[1]);
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+  const input = { now: full.observedAt, maxAgeMs: 60_000 };
+  for (const [, row] of replies) {
+    assert.ok(row);
+    const [week] = row.windows;
+    assert.ok(week);
+    assert.ok(!validWindowReadings(row, input));
+    assert.ok(
+      validWindowReadings(
+        { ...row, windows: [{ ...week, resetAt: end }] },
+        input
+      )
+    );
   }
 });
 

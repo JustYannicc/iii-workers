@@ -15,7 +15,12 @@ func sessionTestMember() (*quotaGroup, *quotaMember) {
 }
 
 func sessionTestReading(at, remaining, reset int64) reading {
+	var blocked usageBlocks
+	if remaining == 0 {
+		blocked.session = sessionZero{at: at, until: sessionEnd(at, sessionMs, reset)}
+	}
 	return reading{
+		blocked:    blocked,
 		Connected:  true,
 		Healthy:    true,
 		ObservedAt: at,
@@ -299,6 +304,11 @@ func TestFallbackRejectsRetainedSessionExhaustion(t *testing.T) {
 	proof := a.claudeFingerprint(r, sonnetModel)
 	if !a.fallbackMatches(r, now, sonnetModel, proof) {
 		t.Fatal("valid weekly-only fallback was rejected without retained exhaustion")
+	}
+	unconfirmed := r
+	unconfirmed.NoSession = false
+	if a.fallbackMatches(unconfirmed, now, sonnetModel, a.claudeFingerprint(unconfirmed, sonnetModel)) {
+		t.Fatal("fallback took a missing session for a plan without one")
 	}
 	member.publish(member.begin(), sessionTestReading(now, 0, 0))
 	if a.fallbackMatches(r, now, sonnetModel, proof) {

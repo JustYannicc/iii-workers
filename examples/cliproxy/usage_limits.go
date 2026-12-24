@@ -19,6 +19,7 @@ type usageBlocks struct {
 	all       bool
 	models    []string
 	noSession bool
+	session   sessionZero
 }
 
 func (b usageBlocks) denies(model string) bool {
@@ -52,6 +53,7 @@ type usageWindows struct {
 
 func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
 	u := usageWindows{slot: a, now: now}
+	u.blocked.session = a.exhaustedSession(data, now)
 	var ok bool
 	switch a.Provider {
 	case "claude":
@@ -159,7 +161,7 @@ func (u *usageWindows) claude(data []byte) bool {
 		period := weekMs
 		switch name {
 		case "five_hour":
-			period = 18000000
+			period = sessionMs
 			common++
 		case "seven_day":
 			common++
@@ -203,7 +205,7 @@ func (u *usageWindows) claude(data []byte) bool {
 		return true
 	}
 	week := slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-seven_day" })
-	u.blocked.noSession = common == 1 && week && !u.sessionRow && string(body["five_hour"]) == "null"
+	u.blocked.noSession = common == 1 && week && !u.sessionRow && explicitNull(body["five_hour"]) && !repeatsNames(data)
 	return u.blocked.noSession
 }
 
@@ -246,17 +248,18 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 	}
 	for _, entry := range rows {
 		var row struct {
-			Kind  string      `json:"kind"`
-			Scope claudeScope `json:"scope"`
+			Kind  string          `json:"kind"`
+			Group json.RawMessage `json:"group"`
+			Scope claudeScope     `json:"scope"`
 		}
 		if json.Unmarshal(entry, &row) != nil || row.Kind == "" {
 			return false
 		}
+		u.sessionRow = u.sessionRow || namesSession(row.Kind, row.Group)
 		name, model, period := "", "", weekMs
 		switch row.Kind {
 		case "session":
-			u.sessionRow = true
-			name, period = "five_hour", 18000000
+			name, period = "five_hour", sessionMs
 		case "weekly_all":
 			name = "seven_day"
 		case "weekly_scoped":

@@ -210,7 +210,7 @@ Read `usageShape` in the same private report. `checked` lists each provider whos
 | `claude_unknown_exhausted` | Verify which models the exhausted limit covers. |
 | `claude_conflicting_windows` | Compare duplicate counters for differences over one percentage point or one minute. |
 | `claude_invalid_usage` | Check required windows, scoped limits and the extra usage setting. |
-| `codex_invalid_usage` | Check the required primary and secondary windows. |
+| `codex_invalid_usage` | Check that both windows are valid, or that one is null and the other is a week. |
 | `codex_additional_limit` | Verify the scope of an additional rate limit. |
 | `codex_additional_blocked` | Check the extra limit for exhaustion, refusal or missing data. |
 | `invalid_header` | Check that the proxy and writer agree on the usage header format. |
