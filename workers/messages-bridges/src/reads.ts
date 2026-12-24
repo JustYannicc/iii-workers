@@ -29,7 +29,7 @@ import {
 } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { bridgeOf, Machine } from "./machine.ts";
-import { download, event, messages, searchRooms } from "./matrix.ts";
+import { download, editsOf, event, messages, searchRooms } from "./matrix.ts";
 import type { RoomEvent } from "./matrix.ts";
 import { accountOf, chatOf, namesOf } from "./portals.ts";
 import { settings } from "./settings.ts";
@@ -232,19 +232,39 @@ const sentBy = (each: Message, from: string | undefined) => {
   return each.sender.id === from;
 };
 
-/** The message an edit changed, as the search gives a result; none when it is gone. */
-const editedBy = (room: string, edit: RoomEvent) => {
-  const { target } = relation(edit);
-  return target === undefined
-    ? Effect.succeed([])
-    : event(room, target).pipe(
-        Effect.map((result) => [{ result, room }]),
-        Effect.catchIf(
-          (error) => error._tag === "Refused" && error.status === 404,
-          () => Effect.succeed([])
-        )
-      );
-};
+/** A message and its newest edits; nothing when it is gone. */
+const withEdits = (room: string, id: string) =>
+  Effect.all([event(room, id), editsOf(room, id)]).pipe(
+    Effect.map(([message, { chunk }]) => [message, ...chunk]),
+    Effect.catchIf(
+      (error) => error._tag === "Refused" && error.status === 404,
+      () => Effect.succeed([])
+    )
+  );
+
+/**
+ * What a search found in one chat, as messages. Words an edit brought in are found in the edit;
+ * what is shown is the message it changed, as it reads now.
+ */
+const foundIn = (
+  room: string,
+  { account, joined, self }: Portal,
+  hits: readonly RoomEvent[]
+) =>
+  Effect.gen(function* mapping() {
+    const changed = new Set(
+      hits.flatMap((hit) => (isEdit(hit) ? (relation(hit).target ?? []) : []))
+    );
+    const edited = yield* Effect.forEach(changed, (id) => withEdits(room, id), {
+      concurrency: 4,
+    });
+    const names = namesOf(joined.state?.events ?? []);
+    const found = pageOf({ account, names, room, self }, [
+      ...hits,
+      ...edited.flat(),
+    ]);
+    return found.filter((each) => each.deleted !== true);
+  });
 
 export const searchLive = implement(search, (input) =>
   Effect.gen(function* searching() {
@@ -278,32 +298,23 @@ export const searchLive = implement(search, (input) =>
         return portal === undefined ? [] : [[id, portal] as const];
       })
     );
-    // Words an edit brought in are found in the edit; what is shown is the message it changed.
-    const edited = yield* Effect.forEach(
-      found.results.filter(
-        ({ room, result }) => isEdit(result) && portals.has(room)
-      ),
-      ({ room, result }) => editedBy(room, result),
-      { concurrency: 4 }
-    );
-    const events = [...found.results, ...edited.flat()];
     const { after, before } = input;
-    const shown = [...portals]
-      .filter(
+    const inChats = yield* Effect.forEach(
+      [...portals].filter(
         ([, { account }]) =>
           input.account === undefined || account === input.account
-      )
-      .flatMap(([id, { account, joined, self }]) =>
-        pageOf(
-          {
-            account,
-            names: namesOf(joined.state?.events ?? []),
-            room: id,
-            self,
-          },
-          events.flatMap(({ room, result }) => (room === id ? [result] : []))
+      ),
+      ([id, portal]) =>
+        foundIn(
+          id,
+          portal,
+          found.results.flatMap(({ room, result }) =>
+            room === id ? [result] : []
+          )
         )
-      )
+    );
+    const shown = inChats
+      .flat()
       .filter(
         (each) =>
           sentBy(each, input.from) &&

@@ -173,7 +173,10 @@ const Filter = Schema.fromJsonString(
   })
 );
 const Relates = Schema.Struct({
-  "m.relates_to": Schema.Struct({ event_id: Schema.String }),
+  "m.relates_to": Schema.Struct({
+    event_id: Schema.String,
+    rel_type: Schema.optionalKey(Schema.String),
+  }),
 });
 const SearchBody = Schema.Struct({
   search_categories: Schema.Struct({
@@ -187,10 +190,11 @@ const AnyJson = Schema.fromJsonString(Schema.Json);
 const wire = ({ seq: _seq, ...each }: Event): Json => ({ ...each });
 const bodyOf = (each: Event) =>
   Option.getOrUndefined(Schema.decodeUnknownOption(Body)(each.content))?.body;
-const reactsTo = (each: Event) =>
+const relates = (each: Event) =>
   Option.getOrUndefined(Schema.decodeUnknownOption(Relates)(each.content))?.[
     "m.relates_to"
-  ].event_id;
+  ];
+const reactsTo = (each: Event) => relates(each)?.event_id;
 
 const PEOPLE = [
   [ROOM, true, [[ALICE, "Alice Example"]], "Alice Example"],
@@ -601,6 +605,18 @@ export const homeserver = (
       .map(wire),
   });
 
+  const edits = ({ found }: Asked): Answer => ({
+    chunk: all()
+      .filter((each) => {
+        const related = relates(each);
+        return (
+          related?.rel_type === "m.replace" && related.event_id === found.event
+        );
+      })
+      .toReversed()
+      .map(wire),
+  });
+
   const sent = ({ body, found }: Asked): Answer => ({
     event_id: arrive(
       found.room ?? "",
@@ -665,6 +681,11 @@ export const homeserver = (
       "GET",
       /^\/_matrix\/client\/v1\/rooms\/(?<room>[^/]+)\/relations\/(?<event>[^/]+)\/m\.annotation\/m\.reaction$/u,
       reactions,
+    ],
+    [
+      "GET",
+      /^\/_matrix\/client\/v1\/rooms\/(?<room>[^/]+)\/relations\/(?<event>[^/]+)\/m\.replace$/u,
+      edits,
     ],
     [
       "PUT",
