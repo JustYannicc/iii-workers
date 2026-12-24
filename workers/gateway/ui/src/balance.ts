@@ -32,7 +32,8 @@ export const reasonText = (
   account: BalanceAccount,
   even: boolean,
   now: number,
-  when: When
+  when: When,
+  tracked = true
 ): string => {
   const left =
     account.left === undefined ? "" : `${percent(account.left)} left`;
@@ -49,9 +50,7 @@ export const reasonText = (
         ? "another account has no reading yet: an even share"
         : `${left}, but another account has no reading yet: an even share`,
     "no-reading": () =>
-      even
-        ? "no reading yet: an even share"
-        : "no reading yet: the average share",
+      `${tracked ? "no reading yet" : "limits not tracked"}: ${even ? "an even share" : "the average share"}`,
     off: () => "turned off: none",
     pinned: () => `pinned at ${percent(account.share)}`,
     reading: () => `${left}${resets}: ${portionText(account.share)}`,

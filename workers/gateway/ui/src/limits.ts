@@ -1,6 +1,7 @@
 // Limit windows as the page reads them. Claude names its windows by length (7d, 5h, 7d_oi for one
 // model's); Codex names them primary and secondary and says their length in minutes, so which one
 // is the week is told by its minutes, never its name.
+import { coolingUntil } from "./account-state.ts";
 import type { Account, LimitWindow } from "./types.ts";
 
 export type WindowKind = "weekly" | "five-hour" | "other";
@@ -92,6 +93,12 @@ export const accountWindow = (
       isHeld(window, now)
   );
 
+/** When an account was last read, and whether it is cooling down now. */
+export interface Reading {
+  readonly at: number;
+  readonly cooling: boolean;
+}
+
 export interface PooledWindow {
   /** Accounts' worth left: each counted account's share of its window, summed. */
   readonly left: number;
@@ -104,8 +111,8 @@ export interface PooledWindow {
   readonly resetAt: string | null;
   /** How many counted accounts said when theirs resets. */
   readonly resets: number;
-  /** When the oldest counted reading arrived, so a late one can say its age. */
-  readonly readAt: number | null;
+  /** When each counted account was read, so a late reading can say its age. */
+  readonly readings: readonly Reading[];
 }
 
 /** One kind of window over a lab's accounts, each account counting as one; null when none reads. */
@@ -117,7 +124,7 @@ export const poolWindows = (
   let left = 0;
   let of = 0;
   let usedUp = 0;
-  let readAt: number | null = null;
+  const readings: Reading[] = [];
   const resets: string[] = [];
   for (const account of accounts) {
     const window = accountWindow(account, kind, now);
@@ -129,7 +136,10 @@ export const poolWindows = (
     usedUp += isUsedUp(window) ? 1 : 0;
     const observed = Date.parse(account.limits.observedAt ?? "");
     if (Number.isFinite(observed)) {
-      readAt = Math.min(readAt ?? observed, observed);
+      readings.push({
+        at: observed,
+        cooling: coolingUntil(account, now) !== null,
+      });
     }
     if (
       window.resetsAt !== undefined &&
@@ -145,7 +155,7 @@ export const poolWindows = (
   return {
     left,
     of,
-    readAt,
+    readings,
     resetAt: sorted[0] ?? null,
     resets: resets.length,
     share: left / of,
@@ -165,6 +175,10 @@ export const meterLevel = (share: number): "ok" | "warn" | "alert" => {
 const LABS_WITH_LIMITS = new Set(["claude", "codex"]);
 
 export const limitsRead = (lab: string) => LABS_WITH_LIMITS.has(lab);
+
+/** What a lab without them shows in place of a figure: no reading is on its way. */
+export const LIMITS_NOT_TRACKED = "Limits not tracked";
+export const labNotTracked = "Limits aren't tracked for this lab.";
 
 /** The account reports a window of this kind at all, whether or not its reading holds. */
 export const hasWindow = (account: Account, kind: WindowKind) =>
@@ -192,8 +206,12 @@ export const durationText = (ms: number) => {
   return `${minutes}m`;
 };
 
+/** "just now", "12m ago", "1d 2h ago". */
+export const sinceText = (at: number, now: number) =>
+  now - at < MINUTE ? "just now" : `${durationText(now - at)} ago`;
+
 /** "read 3h ago" once a reading is an hour old; nothing while it is fresh. */
 export const readAgeText = (at: number | null, now: number) =>
   at !== null && now - at >= READING_OLD_MS
-    ? `read ${durationText(now - at)} ago`
+    ? `read ${sinceText(at, now)}`
     : null;

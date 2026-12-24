@@ -85,6 +85,25 @@ export const UsageTitle = ({ updating }: { updating: boolean }) => (
   </div>
 );
 
+/** No history source is set up, so there is nothing to choose a range of. */
+export const HistorySetup = () => (
+  <section className="pool-summary-header">
+    <UsageTitle updating={false} />
+    <p className="pool-caption-pretty">
+      No usage history is set up.{" "}
+      <a
+        className="gateway-ui-link"
+        href="https://github.com/JustYannicc/iii-workers/blob/main/workers/gateway/README.md#usage-history"
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        Connect CPA Manager Plus
+      </a>{" "}
+      to see requests, tokens and cost here.
+    </p>
+  </section>
+);
+
 export const Header = function Header({
   controls,
   updating,

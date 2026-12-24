@@ -50,6 +50,52 @@ test("personal gauges use serving accounts' unexpired weekly readings with the w
   }
 });
 
+test("a dial's reading from another day says its age, not just a time of day", () => {
+  const account = sampleList.accounts.find((row) => row.kind === "codex");
+  assert.ok(account);
+  const readAt = (ms: number) =>
+    markup([
+      {
+        ...account,
+        limits: {
+          ...account.limits,
+          observedAt: new Date(SAMPLE_NOW - ms).toISOString(),
+        },
+      },
+    ]);
+  assert.match(readAt(26 * 3_600_000), /<dt>Read<\/dt><dd>1d 2h ago<\/dd>/u);
+  assert.match(readAt(10 * 60_000), /<dt>Read<\/dt><dd>10m ago<\/dd>/u);
+  assert.match(readAt(20_000), /<dt>Read<\/dt><dd>just now<\/dd>/u);
+});
+
+test("a lab whose limits are never read says so on its dial, not that a reading is missing", () => {
+  for (const [id, name] of [
+    ["xai", "xAI"],
+    ["antigravity", "Antigravity"],
+  ] as const) {
+    const [account] = sampleList.accounts;
+    assert.ok(account);
+    const html = renderToStaticMarkup(
+      createElement(WeeklyGauges, {
+        current: true,
+        view: {
+          accounts: [
+            { ...account, kind: id, limits: { signals: {}, windows: [] } },
+          ],
+          providers: [{ id, name }],
+        },
+        now: SAMPLE_NOW,
+        onOpenLab: constVoid,
+      })
+    );
+    assert.match(html, /Limits not tracked/u);
+    assert.doesNotMatch(
+      html,
+      /Reading unavailable|No complete weekly reading|%|pool-gauge-needle/u
+    );
+  }
+});
+
 const weeklyAccount = (leftPercent: number) => {
   const account = sampleList.accounts.find((row) => row.kind === "codex");
   assert.ok(account);

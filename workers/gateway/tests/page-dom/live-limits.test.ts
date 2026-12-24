@@ -63,7 +63,7 @@ const start = async (
   const container = await renderModels(host);
   const section = () =>
     container.querySelector('[aria-label="Left right now"]');
-  return { section, host };
+  return { container, section, host };
 };
 
 test("each reported limit counts a subscription once, including empty accounts and tied resets", async () => {
@@ -178,9 +178,129 @@ test("a reset expires between ticks, an older week lasts until its own reset", a
   const block = section();
   assert.ok(block);
   assert.match(block.textContent ?? "", /Session—Refilled, not read yet/u);
-  assert.match(block.textContent ?? "", /Weekly38%Resets in 2h 9mread 2h ago/u);
+  assert.match(block.textContent ?? "", /Weekly38%Resets in 2h 9m/u);
+  assert.match(block.querySelector("h3")?.textContent ?? "", /read 2h ago/u);
   assert.equal(block.querySelectorAll("button .pool-live-fill").length, 1);
   assert.doesNotMatch(block.textContent ?? "", /Fable|100%/u);
+});
+
+const readBefore = (hours: number, ...rows: Account[]) =>
+  rows.map((row) => ({
+    ...row,
+    limits: { ...row.limits, observedAt: stamp(-hours * 60 * minute) },
+  }));
+
+test("an age that holds for only some of a row's accounts says it is the oldest", async () => {
+  const fresh = account("fresh", win("7d", 60));
+  const mixed = await start(() => [
+    fresh,
+    ...readBefore(50, account("old", win("7d", 40))),
+  ]);
+  assert.match(mixed.section()?.textContent ?? "", /oldest read 2d 2h ago/u);
+});
+
+test("an age all of a row's accounts share is said plainly", async () => {
+  const same = await start(() =>
+    readBefore(3, account("a", win("7d", 60)), account("b", win("7d", 40)))
+  );
+  const text = same.section()?.textContent ?? "";
+  assert.match(text, /read 3h ago/u);
+  assert.doesNotMatch(text, /oldest/u);
+});
+
+test("the detail gives the same age as the row and a date with its full year", async () => {
+  const { section } = await start(() =>
+    readBefore(26, account("a", win("7d", 60)))
+  );
+  const tip = section()?.querySelector('[role="tooltip"]')?.textContent ?? "";
+  assert.match(tip, /1d 2h ago/u);
+  assert.doesNotMatch(tip, /1 day ago/u);
+  assert.match(tip, /Next reset 14\.03\.2026, \d{2}:\d{2}/u);
+});
+
+/** Used up and cooling down: the proxy sends it nothing, so its reading only gets older. */
+const resting = (hours: number, row: Account): Account[] =>
+  readBefore(hours, row).map((old) => ({
+    ...old,
+    available: false,
+    nextRetryAt: stamp(60 * minute),
+  }));
+
+test("an account that is cooling down is named on its own and never ages the others", async () => {
+  const { container, section } = await start(() => [
+    account("a", win("7d", 60), win("5h", 80)),
+    account("b", win("7d", 40), win("5h", 80)),
+    ...resting(119, account("spent", win("7d", 0))),
+  ]);
+  const text = section()?.textContent ?? "";
+  assert.match(text, /1 of 3 cooling down, last read 4d 23h ago/u);
+  assert.equal(text.match(/4d 23h/gu)?.length, 1);
+  assert.doesNotMatch(
+    section()?.querySelector("h3")?.textContent ?? "",
+    /ago/u
+  );
+  assert.match(text, /3 of 3 read · 1m ago/u);
+  assert.match(
+    container.querySelector("[data-weekly-gauges]")?.textContent ?? "",
+    /Read1m ago · 1 of 3 cooling down, last read 4d 23h ago/u
+  );
+});
+
+test("several cooling accounts read at different times say which age is the oldest", async () => {
+  const { section } = await start(() => [
+    account("a", win("7d", 6)),
+    ...resting(73, account("b", win("7d", 0))),
+    ...resting(42, account("c", win("7d", 0))),
+  ]);
+  assert.match(
+    section()?.textContent ?? "",
+    /2 of 3 cooling down, oldest read 3d 1h ago/u
+  );
+});
+
+test("a lab with one limit shows its age beside the name, like a lab with two", async () => {
+  const { section } = await start(() =>
+    readBefore(3, account("a", win("7d", 60)))
+  );
+  assert.match(
+    section()?.querySelector("h3")?.textContent ?? "",
+    /read 3h ago/u
+  );
+  assert.equal(section()?.textContent?.match(/read 3h ago/gu)?.length, 1);
+});
+
+const unread = (kind: string): Account => ({
+  ...account(kind),
+  kind,
+  limits: { signals: {}, windows: [] },
+});
+
+test("labs whose limits are not tracked are named instead of left out", async () => {
+  const { section } = await start(() => [
+    account("a", win("7d", 60)),
+    unread("xai"),
+    unread("antigravity"),
+  ]);
+  assert.match(
+    section()?.textContent ?? "",
+    /Limits not tracked: xAI, Antigravity/u
+  );
+  assert.equal(section()?.querySelectorAll("h3").length, 1);
+});
+
+const accountAge = (container: Element) =>
+  container.querySelector(".gateway-ui-account .gateway-ui-window-age")
+    ?.textContent;
+
+test("an account's old limits show their age, and fresh ones do not", async () => {
+  const old = await start(() => readBefore(26, account("a", win("7d", 60))));
+  assert.equal(accountAge(old.container), "read 1d 2h ago");
+});
+
+test("an account's fresh limits show no age", async () => {
+  const fresh = await start(() => [account("a", win("7d", 60))]);
+  assert.ok(fresh.container.querySelector(".gateway-ui-account"));
+  assert.equal(accountAge(fresh.container), undefined);
 });
 
 const advance = async () => {

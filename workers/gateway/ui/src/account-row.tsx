@@ -9,7 +9,14 @@ import { accountState, modelCooldowns } from "./account-state.ts";
 import type { AccountState, Tone } from "./account-state.ts";
 import { InlineError, Meter, ToneChip } from "./bits.tsx";
 import { percentText, planName } from "./format.ts";
-import { isHeld, leftShare, limitsRead, windowLabel } from "./limits.ts";
+import {
+  isHeld,
+  labNotTracked,
+  leftShare,
+  limitsRead,
+  readAgeText,
+  windowLabel,
+} from "./limits.ts";
 import type { Account, Limits, LimitWindow } from "./types.ts";
 
 type When = (at: string) => string;
@@ -81,7 +88,7 @@ const WindowLine = ({
 
 const noLimitsText = (account: Account) => {
   if (!limitsRead(account.kind)) {
-    return "Limits aren't read for this lab.";
+    return labNotTracked;
   }
   return account.limits.observedAt === undefined
     ? "No limit readings yet: it has not answered since the proxy started."
@@ -175,7 +182,11 @@ export const AccountRow = ({
 }) => {
   const state = accountState(account, now);
   const chip = stateChip(state, when);
-  const { windows } = limits ?? account.limits;
+  const { observedAt, windows } = limits ?? account.limits;
+  const age =
+    observedAt === undefined || windows.length === 0
+      ? null
+      : readAgeText(Date.parse(observedAt), now);
   return (
     <li
       aria-label={
@@ -213,6 +224,9 @@ export const AccountRow = ({
             window={window}
           />
         ))}
+        {age !== null && (
+          <span className="gateway-ui-quiet gateway-ui-window-age">{age}</span>
+        )}
       </div>
       {resets}
       {modelCooldowns(account, now).map((cooldown) => (

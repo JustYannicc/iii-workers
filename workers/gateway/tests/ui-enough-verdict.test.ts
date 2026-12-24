@@ -104,10 +104,15 @@ test("the 5-hour cell says how many accounts it covers, and tells no reading fro
   assert.equal(missingFiveHourText(stale), "No 5-hour reading");
 });
 
-test("pooled figures carry their oldest reading's time", () => {
+test("pooled figures carry each account's reading time and whether it is cooling down", () => {
   const claude = row("claude");
-  assert.equal(claude.weekly?.readAt, Date.parse("2026-03-14T10:00:00Z"));
-  assert.equal(row("codex").weekly?.readAt, Date.parse("2026-03-14T11:50:00Z"));
+  assert.deepEqual(claude.weekly?.readings, [
+    { at: Date.parse("2026-03-14T11:58:00Z"), cooling: false },
+    { at: Date.parse("2026-03-14T10:00:00Z"), cooling: true },
+  ]);
+  assert.deepEqual(row("codex").weekly?.readings, [
+    { at: Date.parse("2026-03-14T11:50:00Z"), cooling: false },
+  ]);
 });
 
 test("a lab none of whose accounts can serve is waiting, not tight", () => {

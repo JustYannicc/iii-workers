@@ -2,9 +2,10 @@ import { uiClasses } from "@iii-dev/console-ui";
 import type { ReactNode } from "react";
 
 import { whenText } from "../format.ts";
-import { readAgeText } from "../limits.ts";
+import { ageText, coolingText } from "../reading-age.ts";
 import { Button } from "./controls.tsx";
 import {
+  missingFiveHourText,
   missingWeeklyText,
   uncountedText,
   weeklyText,
@@ -87,7 +88,8 @@ const Weekly = function Weekly({
     weekly.resetAt !== null &&
       `${weekly.resets > 1 ? "first reset" : "resets"} ${whenText(weekly.resetAt)}`,
     why,
-    readAgeText(weekly.readAt, now),
+    ageText(weekly.readings, now),
+    coolingText(weekly.readings, row.serving, now),
   ].filter((note): note is string => typeof note === "string");
   const text = weeklyText(weekly, row.notServing);
   return (
@@ -113,13 +115,9 @@ const FiveHour = function FiveHour({
   now: number;
 }) {
   if (row.fiveHour === null) {
-    return (
-      <span className="pool-caption">
-        {row.fiveHourExpected ? "No 5-hour reading" : "no 5-hour window"}
-      </span>
-    );
+    return <span className="pool-caption">{missingFiveHourText(row)}</span>;
   }
-  const age = readAgeText(row.fiveHour.readAt, now);
+  const age = ageText(row.fiveHour.readings, now);
   return (
     <div className="pool-min-width">
       <div className="pool-short-figures">

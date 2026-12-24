@@ -2,7 +2,13 @@ import type { PoolCapacityHistory } from "../../../src/history-contract.ts";
 import { isServing, labHealth } from "../account-state.ts";
 import type { LabHealth } from "../account-state.ts";
 import { labName, planName } from "../format.ts";
-import { hasWindow, poolWindows } from "../limits.ts";
+import {
+  hasWindow,
+  LIMITS_NOT_TRACKED,
+  limitsRead,
+  poolWindows,
+} from "../limits.ts";
+import type { Reading } from "../limits.ts";
 import { blockedOf } from "../verdict.ts";
 import { labVerdict } from "./enough-verdict.ts";
 import type { LabVerdict } from "./enough-verdict.ts";
@@ -23,8 +29,8 @@ export interface LabWindow {
   /** Accounts the sum covers. */
   readonly of: number;
   readonly share: number;
-  /** When the oldest counted reading was taken, so a late one can say its age. */
-  readonly readAt: number | null;
+  /** When each counted account was read, so a late reading can say its age. */
+  readonly readings: readonly Reading[];
 }
 
 export interface EnoughRow {
@@ -148,9 +154,20 @@ export const weeklyText = function weeklyText(
 
 /** The weekly cell of a lab with no weekly figure: why, when its accounts say. */
 export const missingWeeklyText = function missingWeeklyText(row: EnoughRow) {
-  return row.notServing === row.accounts || row.unreadable > 0
-    ? uncountedText(row)
-    : "No weekly reading";
+  if (row.notServing === row.accounts || row.unreadable > 0) {
+    return uncountedText(row);
+  }
+  return limitsRead(row.lab) ? "No weekly reading" : LIMITS_NOT_TRACKED;
+};
+
+/** The 5-hour cell of a lab with no 5-hour figure. */
+export const missingFiveHourText = (
+  row: Pick<EnoughRow, "fiveHourExpected" | "lab">
+) => {
+  if (!limitsRead(row.lab)) {
+    return "—";
+  }
+  return row.fiveHourExpected ? "No 5-hour reading" : "no 5-hour window";
 };
 
 /** Why some accounts don't count toward the weekly figure, or null when all do. */

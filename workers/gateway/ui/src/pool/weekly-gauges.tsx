@@ -2,12 +2,18 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { isServing } from "../account-state.ts";
 import { plural, providerName, whenText } from "../format.ts";
-import { accountWindow, poolWindows } from "../limits.ts";
+import {
+  accountWindow,
+  LIMITS_NOT_TRACKED,
+  limitsRead,
+  poolWindows,
+} from "../limits.ts";
+import { coolingText, exactAgeText } from "../reading-age.ts";
+import { dayText } from "../resets.ts";
 import { weeklyPosition, weeklyReservePercent } from "../verdict.ts";
 import type { EnoughRow } from "./enough-accounts.ts";
 import { GaugeCard } from "./gauge.tsx";
 import type { GaugeDetail } from "./gauge.tsx";
-import { formatMoment } from "./moments.ts";
 import type { PoolView } from "./pool-types.ts";
 
 export { weeklyReservePercent } from "../verdict.ts";
@@ -90,7 +96,10 @@ const speedDetails = (speed: Speed, now: number) => {
       label: "Pace",
       value: "Last five minutes compared with recent active hours",
     },
-    { label: "Projected to", value: formatMoment(speed.until) },
+    {
+      label: "Projected to",
+      value: dayText(new Date(speed.until).toISOString()),
+    },
   ];
   if (speed.emptyAt !== undefined) {
     details.push({
@@ -197,6 +206,21 @@ export const WeeklyGauges = ({
               onOpenLab(id);
             },
           };
+          if (!limitsRead(id)) {
+            return (
+              <GaugeCard
+                key={id}
+                {...shared}
+                status={LIMITS_NOT_TRACKED}
+                details={[
+                  {
+                    label: "Why",
+                    value: "Gateway tracks limits for Claude and Codex only.",
+                  },
+                ]}
+              />
+            );
+          }
           if (!complete) {
             return (
               <GaugeCard
@@ -244,13 +268,12 @@ export const WeeklyGauges = ({
               value: warning.reason ?? warning.text,
             });
           }
-          if (weekly.readAt !== null) {
-            details.push({
-              label: "Read",
-              value: formatMoment(weekly.readAt, undefined, {
-                timeStyle: "short",
-              }),
-            });
+          const read = [
+            exactAgeText(weekly.readings, now),
+            coolingText(weekly.readings, weekly.of, now),
+          ].filter((part) => part !== null);
+          if (read.length > 0) {
+            details.push({ label: "Read", value: read.join(" · ") });
           }
           return (
             <GaugeCard
