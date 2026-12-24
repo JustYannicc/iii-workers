@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# A stack of eleven commits, each on top of the one before; L0 is main.
+# A stack of twelve commits, each on top of the one before; L0 is main.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
@@ -18,6 +18,7 @@ env:
   L9: 2ee11bcfcf8c03d213c1668c6f5f9dfc93f9ea1e
   L10: 9c63fffbc87f8895dcdb00835364e0f3d420c154
   L11: 018aa343285f989fe6631a33e7f2873dd4018845
+  L12: 184131163cdbe4a06935c040dfbd4f4a354ef37d
 
 jobs:
   test:
@@ -27,18 +28,18 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: checks, layers: "1 2 3 4 5 6 7 8 9 10 11", kind: checks }
+          - { name: checks, layers: "1 2 3 4 5 6 7 8 9 10 11 12", kind: checks }
           - { name: web, layers: "2 8", kind: web }
           - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
-          - { name: llm-router, layers: "1 2 3 4 5 7", kind: router, pages: llm-router, engine: true }
+          - { name: llm-router, layers: "1 2 3 4 5 7 12", kind: router, pages: llm-router, engine: true }
           - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
-          - { name: provider-openai, layers: "1 2 4 7", kind: crates, crates: provider-openai, pages: "llm-router provider-openai", engine: true }
-          - { name: anthropic-codex, layers: "1 2 3 7 8", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
-          - { name: claude-code-acp, layers: "2 6 7 9 10", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: providers-a, layers: "2 7 10", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
-          - { name: providers-b, layers: "2 7 10", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: contracts-a, layers: "1 2 3 4 5 6 7 10", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
-          - { name: contracts-b, layers: "1 2 3 4 5 7 8 10", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: provider-openai, layers: "1 2 4 7 12", kind: crates, crates: provider-openai, pages: "llm-router provider-openai", engine: true }
+          - { name: anthropic-codex, layers: "1 2 3 7 8 12", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
+          - { name: claude-code-acp, layers: "2 6 7 9 10 12", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: providers-a, layers: "2 7 10 12", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
+          - { name: providers-b, layers: "2 7 10 12", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: contracts-a, layers: "1 2 3 4 5 6 7 10 12", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
+          - { name: contracts-b, layers: "1 2 3 4 5 7 8 10 12", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
           - { name: clients, layers: "11", kind: clients, pages: ade }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -55,9 +56,9 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$L11"
+          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$L12"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
-          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L11"
+          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12"
       - name: Build the pages the crates carry
         if: matrix.pages
         run: |
@@ -154,7 +155,7 @@ jobs:
             for name in $CRATES; do
               # Only what this layer or the shared router under it changed.
               if git diff --quiet "$before" HEAD -- "$name" llm-router/src llm-router/model-manifest.json; then echo "RESULT L$n $name: unchanged, not run"; continue; fi
-              if [ "$name" = acp-client ] && [ "$n" != 9 ]; then continue; fi
+              if [ "$name" = acp-client ] && [ "$n" != 9 ] && [ "$n" != 12 ]; then continue; fi
               lint "$name"
               step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
             done
