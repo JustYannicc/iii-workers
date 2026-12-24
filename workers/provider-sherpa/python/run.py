@@ -55,6 +55,8 @@ PIECE_SECONDS = 30
 CUT_SECONDS = 10
 QUIET_SECONDS = 0.2
 
+MIN_RATE, MAX_RATE = 8_000, 192_000
+
 
 def write(message):
     line = json.dumps(message, separators=(",", ":"))
@@ -155,13 +157,17 @@ def read_wav(encoded):
             if audio.getsampwidth() != 2:
                 raise Failure("bad_audio", "the WAV is not 16-bit PCM")
             rate, channels = audio.getframerate(), audio.getnchannels()
+            if not MIN_RATE <= rate <= MAX_RATE:
+                raise Failure("bad_audio", f"the WAV has {rate} samples a second")
             samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2")
+            # A file that was cut off can end inside a frame.
+            samples = samples[: samples.size // channels * channels].reshape(-1, channels)
     except (wave.Error, EOFError, ValueError, binascii.Error):
         raise Failure("bad_audio", "the audio is not a WAV file") from None
     if samples.size == 0:
         raise Failure("bad_audio", "the WAV has no audio")
     samples = samples.astype(np.float32) / 32768.0
-    return samples.reshape(-1, channels).mean(axis=1) if channels > 1 else samples, rate
+    return samples.mean(axis=1), rate
 
 
 def pieces(samples, rate):

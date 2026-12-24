@@ -126,15 +126,28 @@ const Words = Schema.Array(
   })
 );
 let words: typeof Words.Type = [];
+let read: readonly string[] = [];
 
 // 70 seconds of steady noise with two quiet seconds, and 5 seconds of the same.
 const CUT = `
-import importlib.util, json, sys
+import base64, importlib.util, io, json, sys, wave
 import numpy as np
 from types import SimpleNamespace
 spec = importlib.util.spec_from_file_location("run", sys.argv[1])
 run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
+def heard(rate, channels, size):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as audio:
+        audio.setnchannels(channels)
+        audio.setsampwidth(2)
+        audio.setframerate(rate)
+        audio.writeframesraw(bytes(size))
+    try:
+        samples, _ = run.read_wav(base64.b64encode(out.getvalue()).decode())
+        return str(samples.shape[0])
+    except run.Failure as failure:
+        return failure.kind
 rate = 16000
 samples = np.full(70 * rate, 0.5, dtype=np.float32)
 samples[24 * rate : 25 * rate] = 0
@@ -147,6 +160,7 @@ print(json.dumps([
         timestamps=[0.25, 0.5, 0.75, 1.0, 1.5, 1.75],
         durations=[0.75, 0.0, 0.25, 0.0, 0.25, 9.0],
     ), 10.0, 12.0),
+    [heard(8000, 1, 8), heard(44100, 2, 10), heard(1, 1, 8), heard(16000, 1, 0)],
 ]))
 `;
 
@@ -158,8 +172,10 @@ beforeAll(() => {
     encoding: "utf-8",
   });
   assert.equal(answer.status, 0, answer.stderr);
-  [long, short, words] = Schema.decodeUnknownSync(
-    Schema.fromJsonString(Schema.Tuple([Pieces, Pieces, Words]))
+  [long, short, words, read] = Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Tuple([Pieces, Pieces, Words, Schema.Array(Schema.String)])
+    )
   )(answer.stdout);
 }, 60_000);
 
@@ -187,5 +203,12 @@ test.skipIf(noPython)(
       { end_secs: 11, start_secs: 10.75, text: "3." },
       { end_secs: 12, start_secs: 11.5, text: "Dezember" },
     ]);
+  }
+);
+
+test.skipIf(noPython)(
+  "odd rates and empty files are refused, a cut-off stereo frame is dropped",
+  () => {
+    assert.deepEqual(read, ["4", "2", "bad_audio", "bad_audio"]);
   }
 );
