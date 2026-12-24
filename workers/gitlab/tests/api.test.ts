@@ -120,10 +120,15 @@ test("gitlab::api::get reads REST only: GraphQL, secure files, Terraform state a
     "/api/v4/projects/42/secure_files/3/download.json",
     "/api/v4/projects/42/secure_files/3/download.bin",
     "/api/v4/projects/42/secure_files.foo/3/download",
-    "/api/v4/projects/42%2Fsecure_files%2F3%2Fdownload.bin",
+    "/api/v4/projects/42/secure_files%2F3%2Fdownload.bin",
     "/api/v4/user/support_pin",
     "/api/v4/user/support_pin.foo",
     "/api/v4/users/7/support_pin",
+    // A letter encoded without need, and a part that cannot be read as text.
+    "/api/v4/projects/42/variables%2Ex",
+    "/api/v4/projects/42/v%61riables.%ff",
+    "/api/v4/projects/42/secure_files/5/%64ownload.%ff",
+    "/api/v4/projects/42/wikis/%",
   ];
   await Promise.all(
     blocked.map(async (path) => {
@@ -151,6 +156,8 @@ test("connect withholds credentials by endpoint, and leaves fields that only sha
       },
       "/api/v4/projects/42/dora/metrics": [{ date: "2026-12-01", value: 4 }],
       "/api/v4/applications": [{ id: 1, secret: "app-secret" }],
+      "/api/v4/user/applications": [{ id: 2, secret: "own-app-secret" }],
+      "/api/v4/users/7/projects": [{ id: 42, runners_token: "GR-secret" }],
       "/api/v4/users/7/custom_attributes": [{ key: "team", value: "core" }],
       "/api/v4/users/7/whatever": { access_token: "oauth-secret" },
       "/api/v4/application/settings": {
@@ -171,6 +178,8 @@ test("connect withholds credentials by endpoint, and leaves fields that only sha
     ["/api/v4/projects/42/variables", "var-secret"],
     ["/api/v4/projects/team%2Fsub%2Fengine/variables/A", "var-secret"],
     ["/api/v4/applications", "app-secret"],
+    ["/api/v4/user/applications", "own-app-secret"],
+    ["/api/v4/users/7/projects", "GR-secret"],
     ["/api/v4/users/7/whatever", "oauth-secret"],
     ["/api/v4/application/settings", "akismet-secret"],
   ] as const;
@@ -208,6 +217,9 @@ test("a credential endpoint spelled so connect would not see it is refused", asy
     "/api/v4/projects/42/pipelines/9/variables.xml",
     "/api/v4/groups/team/runners.foo",
     "/api/v4/personal_access_tokens.foo",
+    "/api/v4/projects/42/variables.x%2FKEY",
+    "/api/v4/application.x/settings",
+    "/api/v4/user/applications.x",
   ];
   await Promise.all(
     spelled.map(async (path) => {

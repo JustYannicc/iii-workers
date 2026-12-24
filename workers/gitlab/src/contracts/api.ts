@@ -4,6 +4,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { NOT_CANONICAL, wrongWrite, writeLine } from "../api-writes.ts";
 import { segmentsOf } from "../paths.ts";
+import { belowProject, leadsElsewhere } from "../redirects.ts";
 import { asking, AskFailure, closed } from "./asking.ts";
 import { Refusal } from "./planned.ts";
 import { account, optional } from "./shapes.ts";
@@ -14,19 +15,16 @@ const isCalled = (word: string, segment: string) =>
 
 /**
  * Endpoints that hand over secrets whole rather than in a field: a project's secure files (signing
- * keys, keystores) and its Terraform state, which routinely holds provider credentials. Judged on
- * the path's segments as GitLab may read them, an encoded / split or not.
+ * keys, keystores) and its Terraform state, which routinely holds provider credentials. GitLab takes
+ * any ending for a format and drops it. A file or a branch of the same name lies deeper.
  */
+const SECRETS_WHOLE =
+  /^(?:secure_files(?:\.[^/]*)?\/.+\/download(?:[./]|$)|terraform(?:\.[^/]*)?\/state(?:[./]|$))/su;
+
+/** Such an endpoint, or a path whose first part holds more than its name, which no caller needs. */
 const holdsSecretsWhole = (segments: readonly string[]) =>
-  [segments, segments.flatMap((segment) => segment.split("/"))].some(
-    (reading) =>
-      reading.some(
-        (segment, at) =>
-          (isCalled("secure_files", segment) &&
-            reading.slice(at).some((below) => isCalled("download", below))) ||
-          (segment === "terraform" && isCalled("state", reading[at + 1] ?? ""))
-      )
-  );
+  segments[0]?.startsWith("projects/") === true ||
+  SECRETS_WHOLE.test(belowProject(segments) ?? "");
 
 /** The PIN by which GitLab's support knows the person: the account's own, or a user's for an admin. */
 const isSupportPin = ([first = "", ...rest]: readonly string[]) =>
@@ -40,6 +38,9 @@ const wrongPath = (path: string) => {
   }
   if (isSupportPin(segments)) {
     return "the support PIN proves to GitLab's support who the person is: they read it in GitLab";
+  }
+  if (leadsElsewhere(segments)) {
+    return "a release's downloads lead to another address: gitlab::release::view reads the release, and its links are under /releases/{tag}/assets/links";
   }
   return holdsSecretsWhole(segments)
     ? "secure files and Terraform state hold secrets whole, and a secret never reaches an agent: read them in GitLab"
@@ -69,7 +70,7 @@ const Query = optional(
 
 export const apiGet = defineFunction({
   description:
-    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked, and so does a token inside a text or an address; secure files, Terraform state and the support PIN are not offered.",
+    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked, and so does a token inside a text or an address; secure files, Terraform state, a release's downloads and the support PIN are not offered.",
   error: Refusal,
   id: "gitlab::api::get",
   input: closed(

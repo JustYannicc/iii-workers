@@ -18,6 +18,7 @@ import { credentialRefusal } from "./credentials.ts";
 import { heldTo } from "./held.ts";
 import { isFields } from "./json.ts";
 import type { Json } from "./json.ts";
+import { MOST_REDIRECTS, redirectedRead } from "./redirects.ts";
 import { API, note, pagingHeaders, service } from "./service.ts";
 import { blanked, blankedText } from "./tokens.ts";
 
@@ -43,8 +44,8 @@ interface Where {
   readonly path: string;
 }
 
-/** One request through connect, its answer as GitLab gave it. */
-const send = Effect.fnUntraced(function* send(
+/** One request through connect, its answer as GitLab gave it, and where that sends it on to. */
+const sendOnce = Effect.fnUntraced(function* sendOnce(
   where: Where,
   { account, body, method, query }: Sending
 ) {
@@ -52,6 +53,7 @@ const send = Effect.fnUntraced(function* send(
     ...where,
     ...given({ account, body, query }),
     method,
+    redirects: "away",
     service: service.id,
   }).pipe(
     Effect.catchTags({
@@ -73,7 +75,15 @@ const send = Effect.fnUntraced(function* send(
     })
   );
   yield* note({ status: answer.status });
-  return {
+  if (answer.redirect === undefined) {
+    // From another path, perhaps: connect did not say where the answer is from.
+    return yield* new ServiceUnavailable({
+      reason:
+        "connect is older than this worker and may have followed a redirect, so its answer is not passed on. The request may have been carried out. Update connect.",
+      service: service.id,
+    });
+  }
+  const said = {
     body: isJson(answer.body) ? blanked(answer.body) : null,
     // Only the typed list readers consume the extra paging headers.
     headers: pipe(
@@ -83,7 +93,23 @@ const send = Effect.fnUntraced(function* send(
     ),
     status: answer.status,
   };
+  return { account: answer.account, redirect: answer.redirect, said };
 });
+
+/** One request that is answered at the path it names, or not at all: a write, or a read before one. */
+const send = Effect.fnUntraced(function* send(where: Where, sending: Sending) {
+  const { redirect, said } = yield* sendOnce(where, sending);
+  return redirect === null
+    ? said
+    : yield* new ServiceRefused({
+        reason:
+          "GitLab has this under another address now, so nothing was sent on. Look up what the project or group is called, and ask again with that.",
+        service: "GitLab",
+        status: said.status,
+      });
+});
+
+const isRead = Schema.is(apiGet.input);
 
 /** Fails for a REST request that would reach or carry a credential. */
 const holdsNoCredential = (sent: Parameters<typeof credentialRefusal>[0]) => {
@@ -96,8 +122,33 @@ const holdsNoCredential = (sent: Parameters<typeof credentialRefusal>[0]) => {
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
   Effect.gen(function* read() {
     yield* note({ method: "GET" });
-    yield* holdsNoCredential({ path, query });
-    return yield* send(asRaw(path), { account, method: "GET", query });
+    let asked: Parameters<typeof credentialRefusal>[0] = { path, query };
+    let as = account;
+    for (let sent = 0; sent <= MOST_REDIRECTS; sent += 1) {
+      yield* holdsNoCredential(asked);
+      const answer = yield* sendOnce(asRaw(asked.path), {
+        account: as,
+        method: "GET",
+        query: asked.query,
+      });
+      if (answer.redirect === null) {
+        return answer.said;
+      }
+      const next = redirectedRead(answer.redirect);
+      if (next === undefined || !isRead(next)) {
+        break;
+      }
+      asked = next;
+      // The account that was redirected, also when the default changes meanwhile.
+      as = answer.account;
+      yield* note({ redirects: sent + 1 });
+    }
+    return yield* new NotOffered({
+      capability: "Following this redirect",
+      reason:
+        "GitLab answered with a redirect to an address that is not offered here, or with too many of them.",
+      route: "open it in GitLab.",
+    });
   })
 );
 
