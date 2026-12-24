@@ -62,7 +62,7 @@ const errors: NonNullable<Tools["errors"]> = {
   status_at: `${ERROR}/code`,
 };
 
-/** Calls a day for each product, all accounts and failed calls included, on the tier without billing. */
+/** Calls a day for each product, from every account and failed ones included, on the tier without billing. */
 const MOST_A_DAY = 5000;
 
 /**
