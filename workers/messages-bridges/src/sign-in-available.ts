@@ -15,6 +15,8 @@ import { Machine } from "./machine.ts";
 import { networkOf } from "./networks/index.ts";
 import type { BrowserSignIn } from "./networks/network.ts";
 import { note } from "./shared.ts";
+import { isLeft } from "./sign-in-left.ts";
+import { goesOn } from "./sign-in-registry.ts";
 import { isWaiting } from "./sign-in-waiting.ts";
 import { CANNOT_START, ENDS } from "./sign-in-words.ts";
 import { bridgeForRow } from "./sign-in.ts";
@@ -140,7 +142,7 @@ export const availableLive = implement(available, ({ service }) =>
     }
     const network = networkOf(bridge.network);
     const { browserSignIn } = network;
-    const [answers, browser, own] = yield* Effect.all(
+    const [answers, browser, own, left] = yield* Effect.all(
       [
         // Any answer but a list of its ways to sign in, in time, is a bridge that cannot sign in now.
         flowsOf(bridge, BRIDGE_SECONDS).pipe(
@@ -156,6 +158,11 @@ export const availableLive = implement(available, ({ service }) =>
           : bounded(isWaiting(bridge.network)).pipe(
               Effect.map(Option.getOrElse(() => false))
             ),
+        network.sessionLeft === undefined
+          ? Effect.succeed(false)
+          : bounded(isLeft(bridge.network, goesOn)).pipe(
+              Effect.map(Option.getOrElse(() => false))
+            ),
       ],
       { concurrency: "unbounded" }
     );
@@ -166,13 +173,19 @@ export const availableLive = implement(available, ({ service }) =>
       cannot,
       network: bridge.network,
     });
-    const removing =
-      network.removing === undefined ? {} : { removing: network.removing };
+    const beside = {
+      ...(network.removing === undefined
+        ? undefined
+        : { removing: network.removing }),
+      ...(left && network.sessionLeft !== undefined
+        ? { note: network.sessionLeft }
+        : undefined),
+    };
     return cannot === undefined
-      ? ({ available: true, ...removing } as const)
+      ? ({ available: true, ...beside } as const)
       : ({
           available: false,
-          ...removing,
+          ...beside,
           why: CANNOT_START[cannot](network.label),
         } as const);
   })

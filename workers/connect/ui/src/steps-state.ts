@@ -394,6 +394,8 @@ export const cancelOf = Atom.family((service: string) =>
             : { page: PAGE, service, sign_in_id: going.signInId }
         ).pipe(Effect.ignore);
       }
+      // Its worker may say something of the row now, such as a session the sign-in left.
+      registry.refresh(stepRows);
     })
   )
 );

@@ -3,7 +3,12 @@
 // ct0 and auth_token cookies go straight to the bridge. Only the existing
 // X Chat PIN belongs on the Connections page.
 // https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go
-import { ENDS, pinRetry, X_REMOVING } from "../sign-in-words.ts";
+import {
+  ENDS,
+  pinRetry,
+  X_REMOVING,
+  X_SESSION_LEFT,
+} from "../sign-in-words.ts";
 import type { NetworkModule } from "./network.ts";
 
 // login.go:643-652,919-938. Only the first line carries the error. Never display it verbatim.
@@ -57,6 +62,7 @@ export const twitter: NetworkModule = {
   },
   network: "twitter",
   removing: X_REMOVING,
+  sessionLeft: X_SESSION_LEFT,
   refuseField: (field) => {
     if (field.id === "pin" && field.name === "Create your PIN code") {
       return ENDS.setPin();

@@ -79,6 +79,8 @@ export interface StandIn {
   availability: "unserved" | "yes" | { readonly why: string };
   /** What the worker says a removal does beyond the machine, when it says so. */
   removing?: string;
+  /** What the worker says the person should know of the row now, when it says so. */
+  note?: string;
   /** Who a finished sign-in is. */
   identity: { readonly id: string; readonly name: string };
   /** The words the worker labels its phone field and its other way with. */
@@ -311,13 +313,17 @@ export const standInLayer = (
           // As a worker that serves no answer: the call fails, as one to an unknown function does.
           return yield* Effect.die(new Error(`no function ${input.service}`));
         }
-        const removing =
-          world.removing === undefined ? {} : { removing: world.removing };
+        const beside = {
+          ...(world.note === undefined ? undefined : { note: world.note }),
+          ...(world.removing === undefined
+            ? undefined
+            : { removing: world.removing }),
+        };
         return world.availability === "yes"
-          ? { available: true as const, ...removing }
+          ? { available: true as const, ...beside }
           : {
               available: false as const,
-              ...removing,
+              ...beside,
               why: world.availability.why,
             };
       })

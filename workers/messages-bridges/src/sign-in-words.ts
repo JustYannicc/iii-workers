@@ -27,6 +27,10 @@ export const SIGNAL_RELINKED =
 export const X_REMOVING =
   "If iii uses the sign-in from your own browser, X may sign you out there too.";
 
+/** Where X lists its sessions, by the names its settings give each page. */
+export const X_SESSION_LEFT =
+  "A recent X sign-in did not finish, so X may still list a session for it. You can end it on X, in Settings under Security and account access, Apps and sessions, Sessions.";
+
 /** Some chats do not identify which account sends into them. */
 export const secondAccount = ({ label, loginNoun }: Network) =>
   `This server is not set up for a second ${label} ${loginNoun} yet.`;

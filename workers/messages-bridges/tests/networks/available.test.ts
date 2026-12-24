@@ -14,7 +14,14 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { Effect, Layer, Predicate, Schema } from "effect";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import {
+  call,
+  defineFunction,
+  implement,
+  memoryState,
+  serve,
+  testLayer,
+} from "iii-effect";
 import { onTestFinished, test } from "vitest";
 import { canSignIn, handOverStart, UnknownSite } from "web-sessions/contracts";
 
@@ -26,7 +33,9 @@ import {
   functionsList,
   workersList,
 } from "../../src/sign-in-available.ts";
+import { sessionReached } from "../../src/sign-in-left.ts";
 import { secretGet } from "../../src/sign-in-waiting.ts";
+import { X_SESSION_LEFT } from "../../src/sign-in-words.ts";
 
 const SECRET = "bridge-secret-never-logged";
 const X = "messages-bridges-twitter";
@@ -111,6 +120,8 @@ interface World {
   readonly site: typeof canSignIn.output.Type | "unknown";
   /** Who may read a sign-in from the person's own browser that waits; none waits when left out. */
   readonly ownReaders?: readonly string[];
+  /** The network an earlier sign-in reached a session of, and did not finish; none when left out. */
+  readonly left?: string;
 }
 
 const everythingThere: World = {
@@ -122,7 +133,7 @@ const everythingThere: World = {
 
 /** Asks, as connect does, whether a row's sign-in can start in `world`. */
 const ask = async (world: Partial<World>, service = X, network = "twitter") => {
-  const { bridge, browser, handOver, ownReaders, site } = {
+  const { bridge, browser, handOver, left, ownReaders, site } = {
     ...everythingThere,
     ...world,
   };
@@ -163,11 +174,16 @@ const ask = async (world: Partial<World>, service = X, network = "twitter") => {
         user: "@owner:example.org",
       })
     ),
-    Layer.provideMerge(testLayer({ caller: { worker: "connect" } }))
+    Layer.provideMerge(
+      testLayer({ caller: { worker: "connect" }, state: memoryState() })
+    )
   );
   const started = Date.now();
   const answer = await Effect.runPromise(
-    call(available, { service }).pipe(Effect.provide(served))
+    (left === undefined ? Effect.void : sessionReached("earlier", left)).pipe(
+      Effect.andThen(call(available, { service })),
+      Effect.provide(served)
+    )
   );
   return { answer, took: Date.now() - started };
 };
@@ -187,6 +203,17 @@ test("what removing an X account does elsewhere is plain enough for connect to s
   assert.ok(plain(REMOVING, xRow));
   const { answer } = await ask({ browser: "gone" });
   assert.equal(answer.removing, REMOVING);
+});
+
+test("a session an earlier sign-in left at X is said on either answer, and one of another network is not", async () => {
+  const startable = await ask({ left: "twitter" });
+  assert.ok(startable.answer.available);
+  assert.equal(startable.answer.note, X_SESSION_LEFT);
+  const blocked = await ask({ browser: "gone", left: "twitter" });
+  assert.ok(!blocked.answer.available);
+  assert.equal(blocked.answer.note, X_SESSION_LEFT);
+  const other = await ask({ left: "another" });
+  assert.equal(other.answer.note, undefined);
 });
 
 test("X's sign-in can start when its bridge answers and web-sessions, iii's browser and X's site are there", async () => {

@@ -53,6 +53,11 @@ interface Answers {
     worker: string,
     service: string
   ) => Effect.Effect<Option.Option<Available>, never, IIIWorker>;
+  /** A sign-in of a worker's service ended: what it said of the row is asked again. */
+  readonly forgetAvailable: (
+    worker: string,
+    service: string
+  ) => Effect.Effect<void>;
   /** A worker came or went: whatever answered no is asked again. */
   readonly forgetRefusals: Effect.Effect<void>;
   /** Whether a website's sign-in can start now; none when web-sessions did not say. */
@@ -123,6 +128,7 @@ const kept = <A>(
       }
     );
     return {
+      forget: (about: string) => Cache.invalidate(cache, about),
       forgetRefusals: Effect.suspend(() => {
         const asked = [...refused];
         refused.clear();
@@ -200,6 +206,8 @@ export const sharedAnswersLayer = Layer.effect(
           }
           return answer.given;
         }),
+      forgetAvailable: (worker, service) =>
+        rows.forget(rowKey(worker, service)),
       forgetRefusals: Effect.all(
         [rows.forgetRefusals, sites.forgetRefusals, tools.forgetRefusals],
         { discard: true }

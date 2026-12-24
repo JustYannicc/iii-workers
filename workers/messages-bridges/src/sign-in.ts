@@ -47,8 +47,10 @@ import {
   handOverOver,
   planFor,
   startHandOver,
+  notingReached,
 } from "./sign-in-browser.ts";
 import type { HandOverNext } from "./sign-in-browser.ts";
+import { sessionSettled } from "./sign-in-left.ts";
 import {
   abandoning,
   keepFinished,
@@ -146,6 +148,9 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
         );
       }
       yield* note({ replaced: kept.replaced });
+      if (sign.reached !== undefined) {
+        yield* sessionSettled(sign.reached);
+      }
       // Connect shows the account connected once it takes this done: a later death is told at once.
       yield* shownConnected(bridge, sign.service, sign.account);
       sign.made.delete(login);
@@ -561,6 +566,7 @@ const fromBrowser = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
     if (status.state === "waiting") {
       return sign.shown ?? (yield* end(id, sign, ENDED));
     }
+    yield* notingReached(sign, id, status);
     if (status.state !== "submitted") {
       yield* handOverOver(sign);
       return yield* end(id, sign, endedAs(label, status));

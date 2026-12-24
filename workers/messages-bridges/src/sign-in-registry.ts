@@ -29,6 +29,7 @@ import {
   keptHandOvers,
   stepOf,
 } from "./sign-in-hand-overs.ts";
+import { forgetOldLeft } from "./sign-in-left.ts";
 import type { SignIn } from "./sign-in-show.ts";
 import { keepAccount, logOutUnkept, stopProcess } from "./sign-in-state.ts";
 import { dropStale } from "./sign-in-waiting.ts";
@@ -97,6 +98,9 @@ export const remember = (id: string, sign: SignIn, bridge: Bridge) =>
       signIns.set(id, sign);
     })
   );
+
+/** Whether a sign-in still goes on here, or is just ending. */
+export const goesOn = (id: string) => signIns.has(id) || ending.has(id);
 
 /** What the sign-ins in memory hold, for what the sweep lists as found. */
 export const heldInMemory: InMemory = {
@@ -216,7 +220,7 @@ export const letGoOfLeft = Effect.gen(function* lettingGoOfLeft() {
   const { handOverHours } = yield* settings.get;
   const { bridges } = yield* Machine;
   for (const held of left) {
-    if (signIns.has(held.sign_in) || ending.has(held.sign_in)) {
+    if (goesOn(held.sign_in)) {
       continue;
     }
     if (held.kept_at === undefined) {
@@ -340,6 +344,7 @@ export const sweeping = Layer.effectDiscard(
             Effect.logWarning("The sweep stopped short; it runs again later")
           )
         );
+        yield* forgetOldLeft;
         const { ownSignInHours, sweepMinutes } = yield* settings.get;
         const { bridges } = yield* Machine;
         yield* Effect.forEach(
