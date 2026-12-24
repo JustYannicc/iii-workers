@@ -6,7 +6,8 @@
 // III_HEAVY_SLOTS sets the pool's size (default 3). What a run starts runs inside its slot, and a
 // run in a heavy slot gets III_RUN_CORES, its share of the cores (scripts/run-cores.ts), which the
 // tools it starts keep to. On CI, where each job has a machine of its own, there is no pool and
-// no cap.
+// no cap. Before it waits and until it has a slot, a run needs enough free space
+// (scripts/free-space.ts).
 //   node scripts/heavy-slot.ts --pool land <script> [args…]
 // takes the one slot of the land pool instead: landings go one at a time, and one waiting on CI
 // holds no heavy slot, while the gates it runs take a heavy slot each like any other run.
@@ -17,147 +18,23 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statfsSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism, homedir, tmpdir } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Option, Schema } from "effect";
 
+import { checkFreeSpace, formatGB, HEAVY_HELD } from "./free-space.ts";
+import type { HostVolumeSpace } from "./free-space.ts";
 import { RUN_CORES, shareOf, VITEST_WORKERS } from "./run-cores.ts";
 
 const DEFAULT_SLOTS = 3;
-const DEFAULT_MIN_FREE_GB = 10;
-const BYTES_PER_GB = 1_000_000_000;
 const POLL_MS = 2000;
 // A slot taken by a process that died before it wrote its owner, after this long, is free again.
 const UNOWNED_GRACE_MS = 30_000;
-
-export interface HostVolumeSpace {
-  readonly label: string;
-  readonly path: string;
-  readonly freeBytes: number;
-}
-
-interface MinimumFreeGB {
-  readonly gb: number;
-  readonly malformed: boolean;
-}
-
-interface HostDiskCheck {
-  readonly refusal: string | undefined;
-  readonly spaces: HostVolumeSpace[];
-}
-
-interface StatfsSpace {
-  readonly bavail: number;
-  readonly bsize: number;
-}
-
-type StatfsProbe = (path: string) => StatfsSpace;
-
-export const minimumFreeGB = (
-  value = process.env.III_HEAVY_MIN_FREE_GB
-): MinimumFreeGB => {
-  if (value === undefined) {
-    return { gb: DEFAULT_MIN_FREE_GB, malformed: false };
-  }
-  const trimmed = value.trim();
-  const parsed = Number(trimmed);
-  if (
-    /^(?:\d+(?:\.\d*)?|\.\d+)$/u.test(trimmed) &&
-    Number.isFinite(parsed) &&
-    (parsed > 0 || trimmed === "0")
-  ) {
-    return { gb: parsed, malformed: false };
-  }
-  return { gb: DEFAULT_MIN_FREE_GB, malformed: true };
-};
-
-const freeSpaceOn = (
-  checkout: string,
-  temporary: string,
-  statfs: StatfsProbe = statfsSync
-): HostVolumeSpace[] => {
-  const byDevice = new Map<number, HostVolumeSpace>();
-  const candidates = [
-    { label: "checkout", path: checkout },
-    { label: "OS temp directory", path: temporary },
-  ];
-  for (const candidate of candidates) {
-    const device = statSync(candidate.path).dev;
-    const existing = byDevice.get(device);
-    if (existing !== undefined) {
-      byDevice.set(device, {
-        ...existing,
-        label: `${existing.label} and ${candidate.label}`,
-      });
-      continue;
-    }
-    const stats = statfs(candidate.path);
-    byDevice.set(device, {
-      freeBytes: stats.bavail * stats.bsize,
-      label: candidate.label,
-      path: candidate.path,
-    });
-  }
-  return [...byDevice.values()];
-};
-
-export const hostFreeSpace = (
-  options: {
-    readonly checkout?: string;
-    readonly temporary?: string;
-    readonly statfs?: StatfsProbe;
-  } = {}
-): HostVolumeSpace[] =>
-  freeSpaceOn(
-    options.checkout ?? process.cwd(),
-    options.temporary ?? tmpdir(),
-    options.statfs
-  );
-
-const formatGB = (bytes: number): string => {
-  const gb = Math.floor((bytes / BYTES_PER_GB) * 100) / 100;
-  return `${gb.toFixed(2).replace(/\.?0+$/u, "")} GB`;
-};
-
-export const checkHostDisk = (
-  script: string,
-  minimumGB: number,
-  options: {
-    readonly checkout?: string;
-    readonly temporary?: string;
-    readonly statfs?: StatfsProbe;
-  } = {}
-): HostDiskCheck => {
-  let spaces: HostVolumeSpace[];
-  try {
-    spaces = hostFreeSpace(options);
-  } catch (error) {
-    return {
-      refusal: `${script}: refusing heavy slot because free space could not be checked: ${error instanceof Error ? error.message : String(error)}`,
-      spaces: [],
-    };
-  }
-  const minimumBytes = minimumGB * BYTES_PER_GB;
-  const belowFloor = spaces.filter((space) => space.freeBytes < minimumBytes);
-  return {
-    refusal:
-      belowFloor.length === 0
-        ? undefined
-        : `${script}: refusing heavy slot: ${belowFloor
-            .map(
-              (space) =>
-                `${formatGB(space.freeBytes)} free on ${space.label} volume (${space.path})`
-            )
-            .join("; ")}; ${formatGB(minimumBytes)} minimum`,
-    spaces,
-  };
-};
 
 export const waitingLine = (
   script: string,
@@ -190,7 +67,7 @@ export interface Pool {
 }
 
 export const POOLS = {
-  heavy: { folder: "heavy-slots", held: "III_HEAVY_SLOT", slots: slotCount },
+  heavy: { folder: "heavy-slots", held: HEAVY_HELD, slots: slotCount },
   land: { folder: "land-slot", held: "III_LAND_SLOT", slots: () => 1 },
 } as const satisfies Record<string, Pool>;
 
@@ -305,13 +182,13 @@ const waitForSlot = async (
     readonly pool: string;
     readonly slots: number;
     readonly script: string;
-    readonly checkDisk: () => HostDiskCheck;
+    readonly checkSpace: () => ReturnType<typeof checkFreeSpace>;
   },
   said = ""
 ): Promise<string> => {
-  const disk = wait.checkDisk();
-  if (disk.refusal !== undefined) {
-    throw new Error(disk.refusal);
+  const { refusal, spaces } = wait.checkSpace();
+  if (refusal !== undefined) {
+    throw new Error(refusal);
   }
   const before = ahead(wait.queue, wait.me);
   const slot =
@@ -325,7 +202,7 @@ const waitForSlot = async (
   if (slot !== undefined) {
     return slot;
   }
-  const status = waitingLine(wait.script, before, wait.slots, disk.spaces);
+  const status = waitingLine(wait.script, before, wait.slots, spaces);
   if (status !== said) {
     console.error(status);
   }
@@ -375,18 +252,20 @@ const main = async (argv: readonly string[]): Promise<number> => {
   ) {
     return await runIt(script, args, process.env);
   }
-  const { gb: minimumGB, malformed } = minimumFreeGB();
-  if (parsed.pool === POOLS.heavy) {
-    if (malformed) {
-      console.error(
-        `${script}: invalid III_HEAVY_MIN_FREE_GB=${JSON.stringify(process.env.III_HEAVY_MIN_FREE_GB)}; using the ${DEFAULT_MIN_FREE_GB} GB default`
-      );
-    }
-    const disk = checkHostDisk(script, minimumGB);
-    if (disk.refusal !== undefined) {
-      console.error(disk.refusal);
-      return 1;
-    }
+  // The land pool's run only waits; the gates it starts are checked as heavy runs of their own.
+  const checkSpace = () => {
+    const space = checkFreeSpace(script);
+    return parsed.pool === POOLS.heavy
+      ? space
+      : { ...space, refusal: undefined, warnings: [] };
+  };
+  const { refusal, warnings } = checkSpace();
+  for (const warning of warnings) {
+    console.error(warning);
+  }
+  if (refusal !== undefined) {
+    console.error(refusal);
+    return 1;
   }
   const pool = poolDir(parsed.pool);
   const queue = path.join(pool, "waiting");
@@ -397,16 +276,7 @@ const main = async (argv: readonly string[]): Promise<number> => {
   let taken: string;
   try {
     taken = await waitForSlot({
-      checkDisk: () => {
-        if (parsed.pool === POOLS.heavy) {
-          return checkHostDisk(script, minimumGB);
-        }
-        try {
-          return { refusal: undefined, spaces: hostFreeSpace() };
-        } catch {
-          return { refusal: undefined, spaces: [] };
-        }
-      },
+      checkSpace,
       me,
       pool,
       queue,
