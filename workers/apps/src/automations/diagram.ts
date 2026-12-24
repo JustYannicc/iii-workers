@@ -1,33 +1,8 @@
 // An automation's picture, drawn from its definition and nothing else: what starts it, each step,
 // and the way it goes from one to the next.
+import type { Diagram, DiagramEdge, DiagramNode } from "../shapes.ts";
 import type { Definition, Step } from "./definition.ts";
 import { functionOf } from "./next.ts";
-
-export interface DiagramNode {
-  readonly id: string;
-  readonly kind:
-    | "app"
-    | "call"
-    | "choice"
-    | "end"
-    | "reacts"
-    | "step"
-    | "trigger";
-  readonly title: string;
-  /** Smaller text under the title. */
-  readonly detail?: string;
-  /** The app the node belongs to, when it is another one. */
-  readonly app?: string;
-}
-export interface DiagramEdge {
-  readonly from: string;
-  readonly to: string;
-  readonly label?: string;
-}
-export interface Diagram {
-  readonly nodes: readonly DiagramNode[];
-  readonly edges: readonly DiagramEdge[];
-}
 
 const TRIGGER = "(trigger)";
 const END = "(end)";
@@ -75,6 +50,7 @@ const nodeOf = (step: Step): DiagramNode => {
   }
   const details = {
     ask: "Asks you and waits",
+    collect: "Writes a list as one text",
     each: "Once for each item",
     stop: "Ends here",
     think: "Asks a model",

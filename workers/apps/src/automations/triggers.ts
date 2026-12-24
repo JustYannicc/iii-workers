@@ -5,6 +5,7 @@ import {
   Clock,
   Context,
   Cron,
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -27,6 +28,7 @@ import type { IIIWorker, ObserveSource } from "iii-effect";
 import { isFire, Tick, toIIIExpression } from "iii-effect-adapters/schedule";
 
 import { settings } from "../settings.ts";
+import type { SCHEDULE_FIELDS } from "./check.ts";
 import { onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import type { Trigger } from "./definition.ts";
@@ -71,6 +73,24 @@ const sourceOf = (trigger: Trigger): ObserveSource | undefined => {
       };
 };
 
+/** A time as the steps of a scheduled run read it: that day and hour where the person lives. */
+export const scheduledAt = (at: Date, timezone: string) => {
+  const local = DateTime.makeZonedUnsafe(at, { timeZone: timezone });
+  const starts = DateTime.startOf(local, "day");
+  const written = DateTime.formatIsoOffset(local);
+  return {
+    clock: written.slice(11, 16),
+    date: written.slice(0, 10),
+    dayEnds: DateTime.formatIsoOffset(
+      DateTime.startOf(DateTime.add(starts, { hours: 30 }), "day")
+    ),
+    dayStarts: DateTime.formatIsoOffset(starts),
+    // The time names the run, so a tick delivered twice starts one.
+    event_id: at.toISOString(),
+    time: at.toISOString(),
+  } satisfies Record<(typeof SCHEDULE_FIELDS)[number], string>;
+};
+
 /**
  * What the steps read as the event, or none for a tick that is not one of the schedule's: cron runs
  * in UTC, so a schedule in a zone is asked for more ticks than it has times.
@@ -89,9 +109,8 @@ const eventOf = (
   }
   const at = new Date(tick.value.scheduled_time);
   const superset = Cron.parseUnsafe(toIIIExpression(cron).expression, "UTC");
-  // The time names the run, so a tick delivered twice starts one.
   return isFire(cron, superset, at)
-    ? { event_id: at.toISOString(), time: at.toISOString() }
+    ? scheduledAt(at, trigger.timezone)
     : undefined;
 };
 

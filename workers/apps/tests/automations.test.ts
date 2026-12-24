@@ -16,6 +16,7 @@ import {
 import type { Definition } from "../src/automations/definition.ts";
 import { runOfChat } from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
+import { scheduledAt } from "../src/automations/triggers.ts";
 import { deliver, makeWorld, onWorld } from "./engine.ts";
 import type { World } from "./engine.ts";
 
@@ -234,4 +235,22 @@ test("only a running automation's step can have the model asked", async () => {
     Effect.exit(call(think, { answer: { a: "b" }, prompt: "?" }))
   );
   assert.ok(Exit.isFailure(exit));
+});
+
+test("a scheduled run reads its day on the clock of its time zone, also on the day it changes", () => {
+  assert.deepEqual(
+    scheduledAt(new Date("2026-12-24T23:30:00Z"), "Europe/Paris"),
+    {
+      clock: "00:30",
+      date: "2026-12-25",
+      dayEnds: "2026-12-26T00:00:00.000+01:00",
+      dayStarts: "2026-12-25T00:00:00.000+01:00",
+      event_id: "2026-12-24T23:30:00.000Z",
+      time: "2026-12-24T23:30:00.000Z",
+    }
+  );
+  const change = scheduledAt(new Date("2027-03-28T07:00:00Z"), "Europe/Paris");
+  assert.equal(change.dayStarts, "2027-03-28T00:00:00.000+01:00");
+  assert.equal(change.dayEnds, "2027-03-29T00:00:00.000+02:00");
+  assert.equal(change.clock, "09:00");
 });

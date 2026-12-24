@@ -6,12 +6,13 @@ import type * as Schema from "effect/Schema";
 import type {
   AskStep,
   CallStep,
+  CollectStep,
   EachStep,
   IfStep,
   Step,
   ThinkStep,
 } from "./definition.ts";
-import { fill, isList, judge } from "./values.ts";
+import { asText, fill, isList, judge } from "./values.ts";
 import type { Known } from "./values.ts";
 
 /** One finished call of a run, by the id `next` gave it. */
@@ -124,12 +125,11 @@ const request = (
     : lacks(step, filled.missing);
 };
 
-const each = (
-  step: EachStep,
-  known: Known,
-  suffix: string,
-  walk: Walk
-): Walked => {
+/** The items of a step's list, or why there are none to go through. */
+const itemsOf = (
+  step: CollectStep | EachStep,
+  known: Known
+): Walked | readonly Schema.Json[] => {
   const list = fill(step.list, known);
   if (!list.ok) {
     return lacks(step, list.missing);
@@ -137,13 +137,49 @@ const each = (
   if (!isList(list.value)) {
     return failed(step, "What it should go through is not a list.");
   }
-  if (list.value.length > MOST_ITEMS) {
-    return failed(
-      step,
-      `The list has ${list.value.length} items; it goes through at most ${MOST_ITEMS}.`
-    );
+  return list.value.length > MOST_ITEMS
+    ? failed(
+        step,
+        `The list has ${list.value.length} items; it goes through at most ${MOST_ITEMS}.`
+      )
+    : list.value;
+};
+
+const collect = (step: CollectStep, known: Known): Walked => {
+  const items = itemsOf(step, known);
+  if ("kind" in items) {
+    return items;
   }
-  for (const [index, item] of list.value.entries()) {
+  const lines: string[] = [];
+  for (const item of items) {
+    const inside = withKnown(known, step.as, item);
+    const judged = judge(step.onlyIf ?? {}, inside);
+    if (!judged.ok) {
+      return lacks(step, judged.missing);
+    }
+    if (judged.holds) {
+      const line = fill(step.text, inside);
+      if (!line.ok) {
+        return lacks(step, line.missing);
+      }
+      lines.push(asText(line.value));
+    }
+  }
+  const value = { count: lines.length, text: lines.join("\n") };
+  return { kind: "through", known: withKnown(known, step.id, value) };
+};
+
+const each = (
+  step: EachStep,
+  known: Known,
+  suffix: string,
+  walk: Walk
+): Walked => {
+  const items = itemsOf(step, known);
+  if ("kind" in items) {
+    return items;
+  }
+  for (const [index, item] of items.entries()) {
     const walked = walk(
       step.steps,
       withKnown(known, step.as, item),
@@ -183,6 +219,8 @@ export const nextOf = (
       let walked: Walked;
       if (step.kind === "each") {
         walked = each(step, current, suffix, walk);
+      } else if (step.kind === "collect") {
+        walked = collect(step, current);
       } else if (step.kind === "if") {
         walked = choose(step, current, suffix, walk);
       } else {

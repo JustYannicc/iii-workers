@@ -20,6 +20,7 @@ import {
   functionsInfo,
 } from "../src/automations/functions.ts";
 import { harnessSend, harnessStatus } from "../src/automations/harness.ts";
+import { routerProviders } from "../src/automations/model.ts";
 import { storeLayer } from "../src/automations/store.ts";
 import type { Store } from "../src/automations/store.ts";
 import { triggering, triggersLayer } from "../src/automations/triggers.ts";
@@ -34,6 +35,8 @@ export interface World {
   readonly observed: { source: ObserveSource; id: string }[];
   /** What `harness::status` says of every conversation. */
   status: { open_asks?: number; result_error?: string; status: string };
+  /** The model accounts that are set up. */
+  providers: (typeof routerProviders.output.Type)["providers"];
   /** How often the harness is away before it takes a conversation. */
   away: number;
   readonly state: MemoryState;
@@ -42,6 +45,7 @@ export interface World {
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
   observed: [],
+  providers: [],
   sent: [],
   state,
   status: { status: "running" },
@@ -81,6 +85,9 @@ const standIns = (world: World) =>
             : { function_id, ...known };
         }),
       })
+    ),
+    implement(routerProviders, () =>
+      Effect.sync(() => ({ providers: world.providers }))
     ),
     // No pre-call hook runs here: nothing is held and nothing refused.
     implement(

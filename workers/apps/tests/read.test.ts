@@ -2,17 +2,26 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
-import { call, serve, testLayer } from "iii-effect";
+import { call, memoryState, serve, testLayer } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
+import { withJournalScopes } from "iii-effect-workflow/testing";
 import { test } from "vitest";
 
+import { storeLayer } from "../src/automations/store.ts";
 import { get, list } from "../src/contracts.ts";
 import { getLive, listLive } from "../src/read.ts";
 import { engine, fails } from "./snapshot.ts";
 
 const worker = (intercept: NonNullable<TestLayerOptions["intercept"]>) =>
   serve(listLive, getLive).pipe(
-    Layer.provideMerge(testLayer({ intercept, name: "apps" }))
+    Layer.provide(storeLayer),
+    Layer.provideMerge(
+      testLayer({
+        intercept,
+        name: "apps",
+        state: withJournalScopes(memoryState()),
+      })
+    )
   );
 
 test("the list has automations first, then apps, then what is part of iii", async () => {

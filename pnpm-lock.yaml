@@ -904,6 +904,12 @@ importers:
       iii-effect-flow:
         specifier: workspace:*
         version: link:../../packages/iii-effect-flow
+      iii-effect-workflow:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-workflow
+      iii-sdk:
+        specifier: 0.28.0
+        version: 0.28.0
       service-logos:
         specifier: workspace:*
         version: link:../../packages/service-logos

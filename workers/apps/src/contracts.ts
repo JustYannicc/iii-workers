@@ -5,6 +5,22 @@ import { CallFailed, defineFunction } from "iii-effect/contract";
 
 import { AppSchema, AppSummarySchema } from "./shapes.ts";
 
+export {
+  ChangedMeanwhile,
+  getAutomation,
+  listAutomations,
+  NoAnswer,
+  NoSuchAutomation,
+  NotSaved,
+  NotStarted,
+  onTrigger,
+  runAutomation,
+  saveAutomation,
+  switchAutomation,
+  think,
+} from "./automations/contracts.ts";
+export { onRouterReady, stream } from "./automations/provider-contracts.ts";
+
 export class AppNotFound extends Schema.TaggedError<AppNotFound>()(
   "AppNotFound",
   { app: Schema.String }

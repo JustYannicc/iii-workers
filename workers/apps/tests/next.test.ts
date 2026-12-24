@@ -189,3 +189,70 @@ test("a definition reads back from JSON, and one with an unknown step does not",
     "Failure"
   );
 });
+
+const entry = (name: string, start: string, more = {}) => ({
+  name,
+  start,
+  ...more,
+});
+
+test("a list becomes one text, with the times as a person reads them", () => {
+  const steps: readonly Step[] = [
+    {
+      as: "item",
+      id: "day",
+      kind: "collect",
+      list: "{{event.events}}",
+      onlyIf: { isNot: true, value: "{{item.private?}}" },
+      text: "{{item.start|time}} {{item.name}} ({{item.start|date}})",
+      title: "Write the day down",
+    },
+    {
+      id: "any",
+      kind: "if",
+      title: "Anything today?",
+      when: { above: 0, value: "{{day.count}}" },
+      yes: [
+        {
+          function: "n::send",
+          id: "send",
+          kind: "call",
+          title: "Send it",
+          with: { body: "{{day.text}}" },
+        },
+      ],
+    },
+  ];
+  const from = {
+    events: [
+      entry("Dentist", "2026-12-24T09:30:00+01:00"),
+      entry("Secret", "2026-12-24T10:00:00+01:00", { private: true }),
+      entry("Holiday", "2026-12-24"),
+    ],
+  };
+  assert.deepEqual(play(steps, () => ok({}), from).made, [
+    'send n::send {"body":"09:30 Dentist (2026-12-24)\\n2026-12-24 Holiday (2026-12-24)"}',
+  ]);
+  assert.deepEqual(play(steps, () => ok({}), { events: [] }).made, []);
+});
+
+/** How many calls follow when the labels Invoices and Paid contain that. */
+const callsFor = (contains: string) =>
+  play(
+    [
+      {
+        id: "has",
+        kind: "if",
+        title: "Has it?",
+        when: { contains, value: "{{event.labels}}" },
+        yes: [{ function: "a::b", id: "a", kind: "call", title: "Go" }],
+      },
+    ],
+    () => ok({}),
+    { labels: ["Invoices", "Paid"] }
+  ).made.length;
+
+test("a list contains an entry whatever its case, never a part of one", () => {
+  assert.equal(callsFor("paid"), 1);
+  assert.equal(callsFor("invoice"), 0);
+});

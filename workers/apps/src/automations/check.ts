@@ -4,7 +4,20 @@ import type * as Schema from "effect/Schema";
 
 import { everyStep } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
+import { follow, itemOf, placeOf } from "./fields.ts";
+import type { Place } from "./fields.ts";
 import { pathsIn } from "./values.ts";
+import type { Named } from "./values.ts";
+
+/** What a scheduled run's steps read as the event (`triggers.ts` fills them in). */
+export const SCHEDULE_FIELDS = [
+  "clock",
+  "date",
+  "dayEnds",
+  "dayStarts",
+  "event_id",
+  "time",
+] as const;
 
 /** A function as the engine describes it, as far as a definition needs. */
 export interface FunctionFacts {
@@ -14,6 +27,8 @@ export interface FunctionFacts {
   readonly takes?: readonly string[];
   /** The arguments it cannot do without. */
   readonly needs: readonly string[];
+  /** What it answers; for an event, what it carries. */
+  readonly gives?: Schema.Json;
 }
 
 export type Facts = ReadonlyMap<string, FunctionFacts>;
@@ -44,6 +59,10 @@ const textsOf = (step: Step): readonly Schema.Json[] => {
     case "each": {
       return [step.list];
     }
+    // Its line and its condition know one name more, so they are looked at with it.
+    case "collect": {
+      return [step.list];
+    }
     case "stop": {
       return [];
     }
@@ -53,39 +72,119 @@ const textsOf = (step: Step): readonly Schema.Json[] => {
   }
 };
 
-const rootOf = (path: string) => path.split(".")[0] ?? "";
+/** What is known at a step, by name, with what its schema says of it. */
+type Scope = ReadonlyMap<string, Place | undefined>;
 
-/** Every `{{name…}}` a step uses must be known by then: a step before it, `event`, or its item. */
-const unknownNames = (
+const pathProblem = (
+  step: Step,
+  { optional, path }: Named,
+  scope: Scope
+): string | undefined => {
+  const [root = "", ...keys] = path.split(".");
+  if (!scope.has(root)) {
+    return `Step ${step.id} uses {{${path}}}, but nothing before it is called ${root}. Known there: ${[...scope.keys()].join(", ")}.`;
+  }
+  const place = scope.get(root);
+  const found = place === undefined ? undefined : follow(place, keys);
+  return found?.kind === "missing" && !optional
+    ? `Step ${step.id} uses {{${path}}}, and there is no ${found.name} there. It has ${found.has.join(", ")}. If it may be there all the same, write {{${path}?}}.`
+    : undefined;
+};
+
+const nameSchema = (names: readonly string[]) =>
+  placeOf({
+    properties: Object.fromEntries(names.map((name) => [name, {}])),
+    type: "object",
+  });
+
+/** What a step leaves behind for the ones after it. */
+const resultPlace = (step: Step, facts: Facts): Place | undefined => {
+  switch (step.kind) {
+    case "call": {
+      // One that may fail answers something else then.
+      const gives =
+        step.ifItFails === "goOn" ? undefined : facts.get(step.function)?.gives;
+      return gives === undefined ? undefined : placeOf(gives);
+    }
+    case "ask": {
+      return nameSchema(["answer"]);
+    }
+    case "think": {
+      return nameSchema(Object.keys(step.answer));
+    }
+    case "collect": {
+      return nameSchema(["count", "text"]);
+    }
+    case "each":
+    case "if":
+    case "stop": {
+      return undefined;
+    }
+    default: {
+      return step satisfies never;
+    }
+  }
+};
+
+const itemPlace = (list: string, scope: Scope): Place | undefined => {
+  const [root = "", ...keys] = (pathsIn(list)[0]?.path ?? "").split(".");
+  const place = scope.get(root);
+  const found = place === undefined ? undefined : follow(place, keys);
+  return found?.kind === "there" ? itemOf(found.place) : undefined;
+};
+
+/** Every `{{path}}` must lead somewhere: to a step before it, the event or its item, and a field it has. */
+const pathProblems = (
   steps: readonly Step[],
-  before: ReadonlySet<string>
+  before: Scope,
+  facts: Facts
 ): readonly string[] => {
-  const known = new Set(before);
+  const scope = new Map(before);
   const problems: string[] = [];
-  for (const step of steps) {
-    for (const path of textsOf(step).flatMap(pathsIn)) {
-      if (!known.has(rootOf(path))) {
-        problems.push(
-          `Step ${step.id} uses {{${path}}}, but nothing before it is called ${rootOf(path)}. Known there: ${[...known].join(", ")}.`
-        );
+  const look = (step: Step, texts: readonly Schema.Json[], known: Scope) => {
+    for (const named of texts.flatMap(pathsIn)) {
+      const problem = pathProblem(step, named, known);
+      if (problem !== undefined) {
+        problems.push(problem);
       }
     }
+  };
+  for (const step of steps) {
+    look(step, textsOf(step), scope);
     if (step.kind === "if") {
       problems.push(
-        ...unknownNames(step.yes, known),
-        ...unknownNames(step.no ?? [], known)
+        ...pathProblems(step.yes, scope, facts),
+        ...pathProblems(step.no ?? [], scope, facts)
       );
       // A later step may use what one way learned; a run that took the other says what is missing.
       for (const inner of everyStep([...step.yes, ...(step.no ?? [])])) {
-        known.add(inner.id);
+        scope.set(inner.id, resultPlace(inner, facts));
       }
-    } else if (step.kind === "each") {
-      problems.push(...unknownNames(step.steps, new Set([...known, step.as])));
+    } else if (step.kind === "each" || step.kind === "collect") {
+      const inside = new Map(scope).set(step.as, itemPlace(step.list, scope));
+      if (step.kind === "each") {
+        problems.push(...pathProblems(step.steps, inside, facts));
+      } else {
+        look(step, [step.text, ...conditionTexts(step.onlyIf ?? {})], inside);
+        scope.set(step.id, resultPlace(step, facts));
+      }
     } else {
-      known.add(step.id);
+      scope.set(step.id, resultPlace(step, facts));
     }
   }
   return problems;
+};
+
+const eventPlace = (
+  trigger: Definition["trigger"],
+  facts: Facts
+): Place | undefined => {
+  if (trigger.kind === "schedule") {
+    return nameSchema(SCHEDULE_FIELDS);
+  }
+  const gives =
+    trigger.kind === "event" ? facts.get(trigger.event)?.gives : undefined;
+  return gives === undefined ? undefined : placeOf(gives);
 };
 
 const repeated = (names: readonly string[]) => [
@@ -96,7 +195,9 @@ const nameProblems = (steps: readonly Step[]): readonly string[] => {
   const all = everyStep(steps);
   const names = [
     ...all.map((step) => step.id),
-    ...all.flatMap((step) => (step.kind === "each" ? [step.as] : [])),
+    ...all.flatMap((step) =>
+      step.kind === "each" || step.kind === "collect" ? [step.as] : []
+    ),
   ];
   return [
     ...repeated(names).map(
@@ -186,7 +287,11 @@ export const problemsOf = (
 ): readonly string[] => [
   ...eventProblems(definition.trigger, facts),
   ...nameProblems(definition.steps),
-  ...unknownNames(definition.steps, new Set(["event"])),
+  ...pathProblems(
+    definition.steps,
+    new Map([["event", eventPlace(definition.trigger, facts)]]),
+    facts
+  ),
   ...everyStep(definition.steps).flatMap((step) =>
     step.kind === "call" ? callProblems(step, facts) : []
   ),

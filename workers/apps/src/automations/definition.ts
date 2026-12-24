@@ -4,7 +4,8 @@
 // Inside a step's texts `{{path}}` stands for something known by then: `event` is what started the
 // run, `<step id>` is what that step answered, and inside `each` the name in `as` is the current
 // item. A text that is only `{{path}}` becomes the value itself, whatever its type. `{{path?}}` may
-// be missing: it becomes null alone, and nothing inside a longer text.
+// be missing: it becomes null alone, and nothing inside a longer text. `{{path|time}}` and
+// `{{path|date}}` take 09:30 or 2026-01-31 out of a timestamp.
 import * as Schema from "effect/Schema";
 
 /** A step's id: a word its result is known by. */
@@ -58,7 +59,7 @@ export const ConditionSchema: Schema.Codec<Condition> = Schema.Struct({
   contains: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "The value is a text with this in it, upper and lower case alike, or a list with it.",
+        "The value is a text with this anywhere in it, or a list with an entry that is exactly this. Upper and lower case count as the same.",
     })
   ),
   exists: Schema.optionalKey(
@@ -118,6 +119,15 @@ export interface EachStep {
   readonly as: string;
   readonly steps: readonly Step[];
 }
+export interface CollectStep {
+  readonly kind: "collect";
+  readonly id: string;
+  readonly title: string;
+  readonly list: string;
+  readonly as: string;
+  readonly onlyIf?: Condition;
+  readonly text: string;
+}
 export interface StopStep {
   readonly kind: "stop";
   readonly id: string;
@@ -126,6 +136,7 @@ export interface StopStep {
 export type Step =
   | AskStep
   | CallStep
+  | CollectStep
   | EachStep
   | IfStep
   | StopStep
@@ -164,7 +175,10 @@ const Ask = Schema.Struct({
   kind: Schema.Literal("ask"),
   options: Schema.Array(Schema.String.check(Schema.isMinLength(1)))
     .check(Schema.isMinLength(2), Schema.isMaxLength(4))
-    .annotate({ description: "Two to four answers to pick from." }),
+    .annotate({
+      description:
+        "Two to four answers to pick from; the result holds the picked one word for word. The person may type another answer instead.",
+    }),
   question: Schema.String.annotate({
     description: "The question to the person. May hold {{path}}.",
   }),
@@ -220,6 +234,28 @@ const Each = Schema.Struct({
   identifier: "EachStep",
 });
 
+const Collect = Schema.Struct({
+  ...common,
+  as: StepId.annotate({
+    description: "The name the current item goes by in text and onlyIf.",
+  }),
+  kind: Schema.Literal("collect"),
+  list: Schema.String.annotate({
+    description: "The list, such as {{agenda.events}}.",
+  }),
+  onlyIf: Schema.optionalKey(ConditionSchema).annotate({
+    description: "Leaves out the items for which this does not hold.",
+  }),
+  text: Schema.String.annotate({
+    description:
+      "One line per item, such as {{item.start|time}} {{item.title}}.",
+  }),
+}).annotate({
+  description:
+    "Writes a list as one text, a line per item, to send it in a single message. The result is { text, count }. Calls nothing.",
+  identifier: "CollectStep",
+});
+
 const Stop = Schema.Struct({
   ...common,
   kind: Schema.Literal("stop"),
@@ -234,6 +270,7 @@ export const StepSchema: Schema.Codec<Step> = Schema.Union([
   Think,
   If,
   Each,
+  Collect,
   Stop,
 ]).annotate({ identifier: "Step" });
 
@@ -265,7 +302,7 @@ export const TriggerSchema = Schema.Union([
     }),
   }).annotate({
     description:
-      "Runs at set times. A time that passes while the engine is off is left out.",
+      "Runs at set times. A time that passes while the engine is off is left out. The steps read the event as { date: 2026-01-31, clock: 09:00, time: the moment in UTC, dayStarts, dayEnds }, all but time on the clock of the time zone; dayStarts and dayEnds are timestamps, to ask a calendar for that day.",
   }),
   Schema.Struct({ kind: Schema.Literal("byHand") }).annotate({
     description:
