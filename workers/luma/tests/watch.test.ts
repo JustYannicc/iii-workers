@@ -187,6 +187,7 @@ test("watching: the first look remembers, the next raises what changed", async (
   );
   assert.notEqual(listed.last_check, null);
   assert.ok(removed.removed);
+  assert.equal(removed.watch?.note, "the book club");
 });
 
 test("a source that cannot be read is reported and the rest still looked at", async () => {

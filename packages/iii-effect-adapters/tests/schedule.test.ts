@@ -216,6 +216,17 @@ test("over a year the guarded UTC superset fires exactly when Effect does, acros
   }
 });
 
+test("a job's contract carries its mark, and none when it names none", () => {
+  const options = { cron: "0 9 * * *", description: "Test job." };
+  const marked = schedule(
+    { ...options, id: "test::marked", onBehalf: "nobody_else" },
+    () => Effect.void
+  );
+  const plain = schedule({ ...options, id: "test::plain" }, () => Effect.void);
+  assert.equal(marked.spec.onBehalf, "nobody_else");
+  assert.equal(plain.spec.onBehalf, undefined);
+});
+
 test("the job observes cron::on-tick with the converted expression", async () => {
   const job = schedule(
     { cron: "0 9 * * MON-FRI", description: "Test job.", id: "test::job" },
