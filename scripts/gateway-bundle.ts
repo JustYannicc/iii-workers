@@ -122,17 +122,38 @@ const written = (node: Node | undefined): boolean =>
     ? written(node.consequent) && written(node.alternate)
     : stringOf(node) !== undefined;
 
+/** Whether a binding exists for types only (`declare const x`, `import type { x }`): it is erased. */
+const isErased = ({ node, parent }: NodePath) =>
+  [node, parent].some((one) => "declare" in one && one.declare === true) ||
+  (parent.type === "ImportDeclaration" &&
+    (parent.importKind === "type" ||
+      ("importKind" in node && node.importKind === "type")));
+
 /** Whether `name` here is the module loader's own, not a variable of the file's. */
-const isLoaders = (at: NodePath, name: string) =>
-  !at.scope.hasBinding(name, { noGlobals: true });
+const isLoaders = (at: NodePath, name: string) => {
+  const binding = at.scope.getBinding(name);
+  return binding === undefined || isErased(binding.path);
+};
+
+// What of `require` loads nothing. `require.main` is a module, whose own `require` loads.
+const HARMLESS = new Set(["cache", "extensions", "main", "resolve"]);
+
+/** Whether `require` here is only asked for something that loads nothing. */
+const isHarmless = (at: NodePath) => {
+  const asked = pathOf(at.parent)?.[1];
+  const next = pathOf(at.parentPath?.parent)?.[2];
+  return asked !== undefined && HARMLESS.has(asked) && next !== "require";
+};
 
 /**
  * Loads whose module the graph cannot name: an `import()` or `require()` of something computed,
- * and `require` handed on under another name. Read from the source, before Rolldown folds
- * constants: what it cannot follow it leaves for the runtime without a word.
+ * `require` handed on under another name, and, in this repository's own files, a loader made with
+ * `createRequire`. Read from the source, before Rolldown folds constants: what it cannot follow it
+ * leaves for the runtime without a word. Code in a string (`eval`) is not read.
  */
 const hiddenLoads = (code: string, file: string): string[] => {
   const found: string[] = [];
+  const installed = file.split(/[\\/]/u).includes("node_modules");
   const report = (node: Node, what: string) => {
     found.push(`${file}:${placeOf(node).line}: ${what}`);
   };
@@ -144,6 +165,12 @@ const hiddenLoads = (code: string, file: string): string[] => {
     },
     Identifier(at) {
       const { node, parent } = at;
+      // A loader the file makes for itself, whatever it is called there. Installed packages read
+      // their own package.json that way (iii-sdk does), and none of them knows a pool.
+      if (node.name === "createRequire" && !installed) {
+        report(node, "a loader of its own (createRequire)");
+        return;
+      }
       if (!at.isReferencedIdentifier()) {
         return;
       }
@@ -164,8 +191,7 @@ const hiddenLoads = (code: string, file: string): string[] => {
         }
         return;
       }
-      // `require.resolve`, `require.cache` and the like load nothing.
-      if (!(parent.type === "MemberExpression" && parent.object === node)) {
+      if (!isHarmless(at)) {
         report(node, "an indirect use of require");
       }
     },
@@ -173,11 +199,11 @@ const hiddenLoads = (code: string, file: string): string[] => {
   return found;
 };
 
-// What a file that may load something hidden holds somewhere: `require`, an `import` that is a call
+// What a file that may load something hidden holds somewhere: `require`, `createRequire`, an `import` that is a call
 // (`import(`, `import.defer(`, a comment in between), or either spelled with escapes. A static import
 // and `import.meta` are neither.
 const MAY_LOAD =
-  /\brequire\b|\bimport\s*(?:[(/]|\.(?!meta\b))|\\u(?:\{0*|00)[67]/iu;
+  /require\b|\bimport\s*(?:[(/]|\.(?!meta\b))|\\u(?:\{0*|00)[67]/iu;
 
 /** Every module of the graph is checked, what tree-shaking leaves out of the bundle too. */
 export const gatewayBundle: Plugin = {
