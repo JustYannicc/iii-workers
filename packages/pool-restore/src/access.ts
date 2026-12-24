@@ -35,7 +35,7 @@ const directory = Schema.Struct({
   groups: Schema.Array(
     Schema.Struct({
       id,
-      externalId: Schema.NonEmptyString,
+      externalId: Schema.optionalKey(Schema.NonEmptyString),
       displayName: Schema.NonEmptyString,
       members: Schema.Array(id),
     })

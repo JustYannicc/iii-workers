@@ -17,6 +17,14 @@ export const TEAM_ROWS = [
   "t-four",
 ] as const;
 export const ADMIN_GROUP = "pool-admins";
+// Pushed without an external ID, so the policy knows them by their display name.
+const UNIDENTIFIED: ReadonlySet<string> = new Set([
+  "pool-team-t-swap",
+  "pool-team-t-two",
+]);
+const nameOf = (group: string) => `Group ${group}`;
+export const policyGroup = (group: string) =>
+  UNIDENTIFIED.has(group) ? { displayName: nameOf(group) } : group;
 const Json = Schema.Record(Schema.String, Schema.Json);
 const decodeJson = Schema.decodeUnknownSync(Json);
 const reply = async (response: Response) => {
@@ -81,11 +89,14 @@ export const directory = (scimPort: number, scim: string) => {
     if (teamsOnly) {
       assert.ok(TEAM_ROWS.some((team) => `pool-team-${team}` === externalId));
     }
-    const created = await provision("/scim/v2/Groups", {
+    const group = {
       schemas: [`${core}Group`],
-      externalId,
-      displayName: `group-${externalId}`,
-    });
+      displayName: nameOf(externalId),
+    };
+    const created = await provision(
+      "/scim/v2/Groups",
+      UNIDENTIFIED.has(externalId) ? group : { ...group, externalId }
+    );
     assert.equal(created.status, 201);
     const id = text(created.value, "id");
     if (teamsOnly) {

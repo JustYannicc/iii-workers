@@ -12,7 +12,8 @@ export interface User {
 }
 export interface Group {
   id: string;
-  externalId: string;
+  // Without one, the group is known by its current display name.
+  externalId?: string;
   displayName: string;
   members: string[];
 }
@@ -32,7 +33,7 @@ const message = "urn:ietf:params:scim:api:messages:2.0:";
 const base = "/scim/v2";
 const resourceRoute =
   /^\/scim\/v2\/(?<resource>Users|Groups)(?:\/(?<id>[a-f0-9-]+))?$/u;
-const text = Schema.String.check(
+export const text = Schema.String.check(
   Schema.isBetweenLength(1, 256),
   Schema.isPattern(/^[^\p{Cc}]+$/u)
 );
@@ -139,6 +140,25 @@ const list = (items: (User | Group)[], params: URLSearchParams): Reply => {
   };
 };
 
+const patchMembers = (
+  item: Group,
+  op: string,
+  value: Schema.Json | undefined
+) => {
+  if (op === "remove" && value === undefined) {
+    item.members = [];
+    return;
+  }
+  const ids = members(value);
+  if (op === "replace") {
+    item.members = ids;
+  } else if (op === "add") {
+    item.members = [...new Set([...item.members, ...ids])];
+  } else {
+    item.members = item.members.filter((id) => !ids.includes(id));
+  }
+};
+
 const patchField = (
   item: User | Group,
   op: string,
@@ -153,22 +173,15 @@ const patchField = (
       return;
     }
     if (key === "members") {
-      if (op === "remove" && value === undefined) {
-        item.members = [];
-        return;
-      }
-      const ids = members(value);
-      if (op === "replace") {
-        item.members = ids;
-      } else if (op === "add") {
-        item.members = [...new Set([...item.members, ...ids])];
-      } else {
-        item.members = item.members.filter((id) => !ids.includes(id));
-      }
+      patchMembers(item, op, value);
       return;
     }
     if (key === "displayname" && op !== "remove") {
       item.displayName = field(value);
+      return;
+    }
+    // Some directories repeat the ID when they rename a group.
+    if (key === "id" && op === "replace" && value === item.id) {
       return;
     }
   } else if (op !== "remove") {
@@ -181,7 +194,12 @@ const patchField = (
       return;
     }
   }
-  if (key === "externalid" && op !== "remove" && value === item.externalId) {
+  if (
+    key === "externalid" &&
+    op !== "remove" &&
+    value !== undefined &&
+    value === item.externalId
+  ) {
     return;
   }
   throw new DeniedError(400, "mutability");
@@ -213,9 +231,10 @@ const patch = (item: User | Group, input: Schema.JsonObject) => {
 
 const replace = (
   user: boolean,
-  id: string,
+  old: string | undefined,
   input: Schema.JsonObject
 ): User | Group => {
+  const id = old ?? randomUUID();
   if (
     !Schema.is(record)(input) ||
     !Array.isArray(input.schemas) ||
@@ -223,24 +242,34 @@ const replace = (
   ) {
     return invalid();
   }
-  const externalId = field(input.externalId);
   if (user) {
     if (!Schema.is(Schema.Boolean)(input.active)) {
       return invalid();
     }
     return {
       id,
-      externalId,
+      externalId: field(input.externalId),
       userName: field(input.userName),
       active: input.active,
     };
   }
-  return {
+  // A replacement has to name its members. Emptying the group instead would end
+  // their keys, and keeping them could leave access that should have ended.
+  if (
+    old !== undefined &&
+    (input.members === undefined || (input.id !== undefined && input.id !== id))
+  ) {
+    return invalid();
+  }
+  const group: Group = {
     id,
-    externalId,
     displayName: field(input.displayName),
     members: members(input.members === undefined ? [] : input.members),
   };
+  if (input.externalId !== undefined) {
+    group.externalId = field(input.externalId);
+  }
+  return group;
 };
 
 const save = (directory: Directory, item: User | Group) => {
@@ -265,7 +294,8 @@ const save = (directory: Directory, item: User | Group) => {
     directory.groups.some(
       (other) =>
         other.id !== item.id &&
-        (item.externalId === other.externalId ||
+        ((item.externalId !== undefined &&
+          item.externalId === other.externalId) ||
           item.displayName.toLowerCase() === other.displayName.toLowerCase())
     )
   ) {
@@ -328,7 +358,7 @@ export const scim = (
   const item =
     method === "PATCH"
       ? structuredClone(requireValue(old))
-      : replace(user, old?.id ?? randomUUID(), input);
+      : replace(user, old?.id, input);
   if (old && item.externalId !== old.externalId) {
     throw new DeniedError(400, "mutability");
   }
