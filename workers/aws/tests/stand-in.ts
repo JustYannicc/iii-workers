@@ -17,6 +17,7 @@ import {
 } from "connect/contracts";
 import { Effect, Layer, Predicate, Schema } from "effect";
 import type { Json, JsonObject } from "effect/Schema";
+import { TestClock } from "effect/testing";
 import {
   CallFailed,
   call,
@@ -31,7 +32,7 @@ import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { GateStandIn } from "person-approval/testing";
 
 import { checkJob } from "../src/check-contract.ts";
-import { checkerLive } from "../src/check.ts";
+import { checkerLive, takenOverAtStart } from "../src/check.ts";
 import { SCOPE } from "../src/choices.ts";
 import type { Reply, Sent } from "../src/connect.ts";
 import { onAccountsChanged, runScript } from "../src/contracts.ts";
@@ -93,6 +94,10 @@ export interface Fake {
   raiseFails: number;
   /** The sign-ins connect has; the first is the default. */
   signIns: FakeSignIn[];
+  /** How often connect was asked which account a name is (connect::accounts::get). */
+  lookups: number;
+  /** Called with each request connect is asked for, before it is answered. */
+  whenAsked: ((sent: Sent) => void) | undefined;
   /** Called before the state worker answers a call; a true answer is the engine failing it. */
   stateFails: (functionId: string, key: string) => boolean;
 }
@@ -259,6 +264,8 @@ export const standIn = (
     readonly gate?: boolean;
     readonly caller?: string;
     readonly missingDevice?: boolean;
+    /** Do what the worker does when it starts, beside each run, on a test clock. */
+    readonly starts?: boolean;
   } = {}
 ) => {
   const fake: Fake = {
@@ -287,6 +294,8 @@ export const standIn = (
       },
     ],
     stateFails: () => false,
+    lookups: 0,
+    whenAsked: undefined,
     unavailableAt: undefined,
     unavailableReason: "aws did not answer in time",
     signInAgain: undefined,
@@ -367,6 +376,7 @@ export const standIn = (
     implement(request, (input) =>
       Effect.gen(function* answering() {
         sent.push(input);
+        fake.whenAsked?.(input);
         if (fake.unknown) {
           return yield* new UnknownService({ known: [], service: "aws" });
         }
@@ -403,15 +413,16 @@ export const standIn = (
             url: "http://127.0.0.1:3111/connect/start?service=aws",
           })
     ),
-    implement(getAccount, (input) =>
-      held(input.service, input.account).pipe(
+    implement(getAccount, (input) => {
+      fake.lookups += 1;
+      return held(input.service, input.account).pipe(
         Effect.map((signIn) =>
           signIn.id === undefined
             ? shown(signIn)
             : { ...shown(signIn), account_id: signIn.id }
         )
-      )
-    ),
+      );
+    }),
     // As connect lists them: without the accounts' own ids.
     implement(listConnected, () =>
       Effect.succeed({
@@ -429,7 +440,8 @@ export const standIn = (
   const raised: unknown[] = [];
   const worker = Layer.mergeAll(
     functions,
-    checkJob.layer.pipe(Layer.provide(checkerLive))
+    checkJob.layer.pipe(Layer.provide(checkerLive)),
+    options.starts === true ? takenOverAtStart : Layer.empty
   ).pipe(
     Layer.provide(
       settings.of({
@@ -527,7 +539,12 @@ export const standIn = (
     /** Run an effect, usually a `call` of one of the functions, and get its result. */
     run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
       await Effect.runPromise(
-        Effect.result(effect).pipe(Effect.provide(layer))
+        options.starts === true
+          ? Effect.result(effect).pipe(
+              Effect.provide(layer),
+              Effect.provide(TestClock.layer())
+            )
+          : Effect.result(effect).pipe(Effect.provide(layer))
       ),
     sent,
     /** iii's state worker as the functions see it. */

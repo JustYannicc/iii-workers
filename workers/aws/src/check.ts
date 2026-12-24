@@ -1,11 +1,13 @@
 // The scheduled look: every sign-in connect has whose accounts were last read check_every_hours
 // ago or more is read again (raising aws::on-accounts-changed for what changed), and the approvals
 // an earlier version prepared are dropped, since nothing reads them. A sign-in that cannot be read
-// is skipped, counted with its failure on the wide event; the next look tries again.
+// is skipped, counted with its failure on the wide event; the next look tries again. And, once
+// when the worker starts, what an earlier version saved under the sign-ins' names is taken over.
 import { listAccounts as listSignIns } from "connect/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { KeyValueStore } from "effect/persistence";
+import * as Schedule from "effect/Schedule";
 import { call, EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -13,7 +15,7 @@ import { refresh } from "./accounts.ts";
 import { PREFIX } from "./approvals.ts";
 import { Checker } from "./check-contract.ts";
 import { load } from "./choices.ts";
-import { signInOf } from "./send.ts";
+import { signInOf, takeOverFor } from "./send.ts";
 import { settings } from "./settings.ts";
 
 /** The sign-ins connect has now, by the names they have now. */
@@ -65,6 +67,27 @@ const look = Effect.gen(function* looking() {
     },
   });
 });
+
+/**
+ * Right after the worker starts, take over what an earlier version saved for every sign-in
+ * connect has: a rename before that loses it. Connect or state may be starting too, so it is
+ * tried again for a minute; after that, a call or the scheduled look does it.
+ */
+export const takenOverAtStart = Layer.effectDiscard(
+  signInNames.pipe(
+    // Every sign-in is tried, whatever another one's outcome.
+    Effect.flatMap((names) =>
+      Effect.validate(names, takeOverFor, { discard: true })
+    ),
+    Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 12 }),
+    Effect.catch(() =>
+      Effect.logWarning(
+        "what an earlier version saved for the sign-ins was not all taken over at start; a call or the scheduled check does it"
+      )
+    ),
+    Effect.forkScoped
+  )
+);
 
 /** The check, on the settings, iii's state and the connection the worker gives it. */
 export const checkerLive = Layer.effect(

@@ -2,7 +2,9 @@
 // whoever has the name next starts with none of them.
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import type { Result } from "effect";
+import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -10,11 +12,13 @@ import { checkAccounts } from "../src/check-contract.ts";
 import { SCOPE } from "../src/choices.ts";
 import {
   ConnectNotReady,
+  getTasks,
   listAccounts,
   refreshAccounts,
   ServiceUnavailable,
   setDefault,
   setProduction,
+  SignInRequired,
 } from "../src/contracts.ts";
 import { standIn, WORK_ID } from "./stand-in.ts";
 import type { FakeSignIn } from "./stand-in.ts";
@@ -389,4 +393,200 @@ test("the scheduled check asks AWS nothing for a sign-in that was never listed",
   await world.run(call(checkAccounts, {}));
   assert.equal(world.sent.length, 0);
   assert.equal(textAt(world, OWN), null);
+});
+
+test("a call takes over the choices of a sign-in that has expired, so a rename before signing in again keeps them", async () => {
+  const world = standIn({ needsSignIn: true });
+  put(world, NAMED, earlierEntry());
+  const result = await world.run(call(listAccounts, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof SignInRequired
+  );
+  rename(world, "work", "home");
+  world.fake.needsSignIn = false;
+  assert.deepEqual(await seenBy(world, "home"), CHOSEN);
+});
+
+test("so does the scheduled check, asking AWS nothing", async () => {
+  const world = standIn({ needsSignIn: true });
+  put(world, NAMED, earlierEntry());
+  await world.run(call(checkAccounts, {}));
+  assert.equal(world.sent.length, 0);
+  rename(world, "work", "home");
+  world.fake.needsSignIn = false;
+  assert.deepEqual(await seenBy(world, "home"), CHOSEN);
+});
+
+test("an expired sign-in still says to sign in when its earlier choices cannot be taken over yet", async () => {
+  const world = standIn({ needsSignIn: true, stateFails: () => true });
+  const old = earlierEntry();
+  put(world, NAMED, old);
+  const result = await world.run(call(listAccounts, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof SignInRequired
+  );
+  assert.equal(textAt(world, NAMED), old);
+});
+
+test.each([
+  ["before this one reads the account's entry", "state::get"],
+  ["before this one writes it", "state::compare-and-set"],
+])(
+  "an account unmarked right after another process took the choices over stays unmarked: %s",
+  async (_when, at) => {
+    const world = standIn();
+    put(world, NAMED, earlierEntry());
+    let raced = false;
+    world.fake.stateFails = (functionId, key) => {
+      if (functionId === at && key === OWN && !raced) {
+        raced = true;
+        // The other process: took the entry over, marked it, and the person unmarked the sandbox.
+        put(world, OWN, earlierEntry({ marks: { [SANDBOX]: false } }));
+        put(
+          world,
+          NAMED,
+          JSON.stringify({ ...JSON.parse(earlierEntry()), taken_over: true })
+        );
+      }
+      return false;
+    };
+    assert.equal(await productionFor(world, "work"), false);
+    assert.ok(raced);
+  }
+);
+
+/** While AWS is asked for `path`, the sign-in is renamed and another takes its name. */
+const swapNamesDuring = (world: World, path: string) => {
+  let swapped = false;
+  world.fake.whenAsked = (sent) => {
+    if (sent.path === path && !swapped) {
+      swapped = true;
+      rename(world, "work", "home");
+      world.fake.signIns.push({
+        ...OTHER,
+        accounts: [{ id: SANDBOX, name: "Sandbox", roles: ["ReadOnly"] }],
+      });
+    }
+  };
+};
+
+/** What another sign-in answered, having taken the name meanwhile, is not saved as this one's. */
+const savedNothing = async (
+  world: World,
+  path: string,
+  ask: () => Promise<Result.Result<unknown, unknown>>
+) => {
+  await chooseIn(world, "work");
+  const before = textAt(world, OWN);
+  swapNamesDuring(world, path);
+  const result = await ask();
+  assert.equal(textAt(world, OWN), before);
+  assert.deepEqual(world.raised, []);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceUnavailable,
+    JSON.stringify(result)
+  );
+  assert.match(result.failure.message, /renamed/u);
+  assert.deepEqual(await seenBy(world, "home"), CHOSEN);
+};
+
+test("a refresh another sign-in answers, having taken the name meanwhile, saves and tells nothing", async () => {
+  const world = standIn();
+  await savedNothing(
+    world,
+    "/assignment/accounts",
+    async () => await world.run(call(refreshAccounts, { account: "work" }))
+  );
+});
+
+test("a call whose roles another sign-in answers, having taken the name meanwhile, saves and tells nothing", async () => {
+  const world = standIn();
+  const asked = call(getTasks, {
+    account: "work",
+    arguments: {},
+    aws_account: SANDBOX,
+    role: "ReadOnly",
+  });
+  await savedNothing(
+    world,
+    "/assignment/roles",
+    async () => await world.run(asked)
+  );
+});
+
+test("an ordinary call asks connect for the sign-in once, a refresh twice", async () => {
+  const world = standIn();
+  await seenBy(world, "work");
+  world.fake.lookups = 0;
+  await seenBy(world, "work");
+  assert.equal(world.fake.lookups, 1);
+  await world.run(call(refreshAccounts, {}));
+  assert.equal(world.fake.lookups, 3);
+});
+
+/** Until the earlier entry is marked as taken over, which only the worker's start does here. */
+const takenOver = (world: World) =>
+  Effect.yieldNow.pipe(
+    Effect.repeat({
+      until: () => (textAt(world, NAMED) ?? "").includes('"taken_over":true'),
+    })
+  );
+
+test.each([
+  ["connected", false],
+  ["expired", true],
+])(
+  "starting takes over the choices of a sign-in nobody asks about: %s",
+  async (_status, needsSignIn) => {
+    const world = standIn({ needsSignIn }, { starts: true });
+    put(world, NAMED, earlierEntry());
+    await world.run(takenOver(world));
+    assert.equal(world.sent.length, 0);
+    rename(world, "work", "home");
+    world.fake.needsSignIn = false;
+    assert.deepEqual(await seenBy(world, "home"), CHOSEN);
+  }
+);
+
+test("starting takes over every other sign-in's choices when one's cannot be read", async () => {
+  const world = standIn({}, { starts: true });
+  world.fake.signIns.unshift({ ...OTHER, name: "broken" });
+  put(world, "choices/broken", "{not json");
+  put(world, NAMED, earlierEntry());
+  await world.run(takenOver(world));
+  assert.deepEqual(entryAt(world, OWN).marks, { [SANDBOX]: true });
+  assert.equal(textAt(world, "choices/broken"), "{not json");
+});
+
+test("starting tries again five seconds later when state did not answer", async () => {
+  const world = standIn({ needsSignIn: true }, { starts: true });
+  put(world, NAMED, earlierEntry());
+  let refused = 0;
+  let away = true;
+  world.fake.stateFails = (_functionId, key) => {
+    refused += away && key === OWN ? 1 : 0;
+    return away && key === OWN;
+  };
+  const refusedOnce = Effect.yieldNow.pipe(
+    Effect.repeat({ until: () => refused > 0 })
+  );
+  await world.run(
+    Effect.gen(function* comesBack() {
+      yield* refusedOnce;
+      away = false;
+      yield* TestClock.adjust("5 seconds");
+      yield* takenOver(world);
+    })
+  );
+  assert.deepEqual(entryAt(world, OWN).marks, { [SANDBOX]: true });
+});
+
+test("what an expired sign-in's call could not take over, the next check does", async () => {
+  const world = standIn({ needsSignIn: true, stateFails: () => true });
+  put(world, NAMED, earlierEntry());
+  await world.run(call(listAccounts, {}));
+  assert.equal(textAt(world, OWN), null);
+  world.fake.stateFails = () => false;
+  await world.run(call(checkAccounts, {}));
+  assert.deepEqual(entryAt(world, OWN).marks, { [SANDBOX]: true });
 });

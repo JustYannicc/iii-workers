@@ -6,7 +6,7 @@ import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import manifest from "../package.json" with { type: "json" };
 import { checkJob } from "./check-contract.ts";
-import { checkerLive } from "./check.ts";
+import { checkerLive, takenOverAtStart } from "./check.ts";
 import { SCOPE } from "./choices.ts";
 import { registered } from "./connect.ts";
 import { functions } from "./functions.ts";
@@ -22,13 +22,14 @@ const worker = layer({
 
 const store = keyValueStore({ scope: SCOPE });
 
-// The functions and the scheduled check on their settings and iii's state, the console page, and
-// the description connect needs, registered at start.
+// The functions, the scheduled check and the take-over at start on their settings and iii's state,
+// the console page, and the description connect needs, registered at start.
 runMain(
   Layer.mergeAll(
     Layer.mergeAll(
       functions,
-      checkJob.layer.pipe(Layer.provide(checkerLive))
+      checkJob.layer.pipe(Layer.provide(checkerLive)),
+      takenOverAtStart
     ).pipe(Layer.provide(settings.layer), Layer.provide(store)),
     // Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships.
     consolePage(new URL("../ui/dist/", import.meta.url)),
