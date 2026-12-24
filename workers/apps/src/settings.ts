@@ -18,7 +18,7 @@ export const settings = defineSettings({
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     model: Schema.String.annotate({
       description:
-        "The model that answers the steps of an automation that need a judgment or a text. Left empty, it is the default model of the first account that is set up.",
+        "The model for the steps of an automation that need a judgment or a text, or empty for the default model of the first account that is set up.",
       title: "Model for thinking steps",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     mostRunsPerHour: Schema.Int.check(
