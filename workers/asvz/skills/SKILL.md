@@ -51,7 +51,7 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - `asvz::card::show` — show the card at the entrance; always `NotPossible`
 - `asvz::follows::add` — follow a lesson, or with `whole_class` every coming lesson of its class
 - `asvz::follows::list` — what is followed
-- `asvz::follows::remove` — stop following
+- `asvz::follows::remove` — stop following, and get back what was followed
 - `asvz::follows::check` — look at followed lessons now; it also runs every minute
 - `asvz::on-enrolment-opening` — event: a followed lesson's enrolment opens soon
 - `asvz::on-place-freed` — event: a full followed lesson has a free place
