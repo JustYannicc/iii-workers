@@ -4,7 +4,7 @@ import type { CallFailed, IIIWorker } from "iii-effect";
 
 import type { Answer, Item } from "./contracts.ts";
 import { InboxError } from "./contracts.ts";
-import { askAnswer, needsYouList } from "./stock-contracts.ts";
+import { askAnswer } from "./stock-contracts.ts";
 import type { AskEntry, NeedYouItem } from "./stock-contracts.ts";
 import {
   approvalItem,
@@ -17,7 +17,7 @@ import {
   asksForSessions,
   isSpecialAsk,
   pendingFor,
-  read,
+  waiting,
 } from "./stock-lookup.ts";
 import type { AskLookup } from "./stock-lookup.ts";
 
@@ -101,18 +101,22 @@ const questionRow = (
 
 /** Reads the stock harness index and turns its waiting records into Inbox items. */
 export const stockItems = (): Effect.Effect<
-  { readonly items: readonly Item[]; readonly stockAvailable: boolean },
+  {
+    readonly items: readonly Item[];
+    readonly stockAvailable: boolean;
+    readonly unreadable: number;
+  },
   InboxError,
   IIIWorker
 > =>
   Effect.gen(function* readStockItems() {
-    const { items } = yield* read(call(needsYouList, {}));
+    const { sources, unreadable } = yield* waiting;
     const { asks, stockAvailable: initialStockAvailable } =
-      yield* asksForSessions(items);
-    let stockAvailable = initialStockAvailable;
+      yield* asksForSessions(sources);
+    let stockAvailable = initialStockAvailable && unreadable === 0;
     const now = yield* Clock.currentTimeMillis;
     const inboxItems: Item[] = [];
-    for (const source of items) {
+    for (const source of sources) {
       if (source.kind === "approval") {
         const row = yield* approvalRow(source);
         if (!row.stockAvailable) {
@@ -136,7 +140,7 @@ export const stockItems = (): Effect.Effect<
         inboxItems.push(row.item);
       }
     }
-    return { items: inboxItems, stockAvailable };
+    return { items: inboxItems, stockAvailable, unreadable };
   });
 
 type NativeReply = (typeof askAnswer.input.Type)["answers"][number];
@@ -191,8 +195,8 @@ export const answerStock = (
   input: Answer
 ): Effect.Effect<Item, InboxError, IIIWorker> =>
   Effect.gen(function* answerStockCall() {
-    const { items } = yield* read(call(needsYouList, {}));
-    const source = items.find((item) => item.id === input.id);
+    const { sources } = yield* waiting;
+    const source = sources.find((item) => item.id === input.id);
     if (source === undefined) {
       return yield* Effect.fail(failure("missing"));
     }

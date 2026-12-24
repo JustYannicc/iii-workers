@@ -155,6 +155,72 @@ test("stock reads show ordinary questions, approvals and special items with safe
   assert.deepEqual(result.items[2]?.prompts, []);
 });
 
+test("a held message, a kind Inbox does not know, is opened in its conversation beside an approval", async () => {
+  const layer = live((request) =>
+    request.functionId === "harness::needs-you::list"
+      ? {
+          items: [
+            {
+              ...questionSource,
+              id: "ny_q_4_s1.m1",
+              kind: "message",
+              ref: { question_id: "m1" },
+              summary: "Message from another conversation",
+            },
+            {
+              ...questionSource,
+              id: "ny_a_4_s2.c2",
+              session_id: "s2",
+              kind: "approval",
+              ref: { function_call_id: "c2" },
+            },
+          ],
+          revision: 3,
+        }
+      : { pending: pendingCall }
+  );
+  const { items, stockAvailable } = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(stockAvailable, true);
+  assert.deepEqual(
+    items.map(({ body, kind, prompts }) => [kind, prompts.length, body]).at(0),
+    ["external", 0, "Message from another conversation"]
+  );
+  assert.equal(items[1]?.kind, "approval");
+  assert.equal(items[1]?.functionId, "mail::send");
+});
+
+test("a question in a state Inbox does not know is shown and takes no answer", async () => {
+  const layer = live((request) => {
+    if (request.functionId === "harness::needs-you::list") {
+      return { items: [questionSource], revision: 3 };
+    }
+    if (request.functionId === "harness::ask::list") {
+      return {
+        entries: [
+          { ...ordinaryAsk, about: { class: "new class" }, state: "paused" },
+        ],
+      };
+    }
+    throw new Error(`Unexpected call ${request.functionId}`);
+  });
+  const { items, stockAvailable } = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(stockAvailable, true);
+  assert.equal(items[0]?.kind, "external");
+  const result = await Effect.runPromise(
+    outcome(
+      answerStock({
+        id: questionSource.id,
+        replies: [{ choices: ["Audio"] }],
+      }).pipe(Effect.provide(layer))
+    )
+  );
+  assert.ok(result.tag === "failure" && result.error.reason === "conflict");
+});
+
 test("a failed pending lookup marks stock partial without hiding healthy rows", async () => {
   const missingApproval = {
     ...questionSource,

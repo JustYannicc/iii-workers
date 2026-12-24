@@ -33,16 +33,17 @@ import {
 import { answerStock, stockItems } from "./stock.ts";
 import { questions, receipts } from "./store.ts";
 
+const noStock = { items: [], stockAvailable: false, unreadable: 0 };
 const stock = stockItems().pipe(
   sayingChanges("inbox reading the harness index", { say: "kind" }),
-  Effect.orElseSucceed(() => ({ items: [], stockAvailable: false }))
+  Effect.orElseSucceed(() => noStock)
 );
 const listLive = implement(list, ({ includeClosed, scope }) =>
   Effect.gen(function* pending() {
     const all = scope === "all";
     const caller = yield* authorize(all ? "readers" : "owners");
     const local = yield* questions;
-    const native = all ? yield* stock : { items: [], stockAvailable: false };
+    const native = all ? yield* stock : noStock;
     const now = yield* Clock.currentTimeMillis;
     const items = local
       .filter((item) => all || item.asker === caller)
@@ -53,7 +54,11 @@ const listLive = implement(list, ({ includeClosed, scope }) =>
         ? items
         : items.filter((item) => item.status === "open");
     (yield* EvlogLogger).set({
-      inbox: { count: selected.length, stockAvailable: native.stockAvailable },
+      inbox: {
+        count: selected.length,
+        stockAvailable: native.stockAvailable,
+        unreadable: native.unreadable,
+      },
     });
     return {
       items: selected.toSorted((a, b) => a.raisedAt - b.raisedAt),
@@ -91,6 +96,7 @@ export const reconcile = Effect.gen(function* reconcileItems() {
     inbox: {
       questions: local.length,
       stockAvailable: native.stockAvailable,
+      unreadable: native.unreadable,
     },
   });
 });
