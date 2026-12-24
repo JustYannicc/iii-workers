@@ -171,7 +171,7 @@ Each invocation is one wide event with the account, Audible's status, and what t
 
 | File | For |
 | --- | --- |
-| `src/contracts.ts`, `src/contracts/` | Every function's contract (`audible/contracts`) |
+| `src/contracts.ts`, `src/contracts/` | Every function's contract (`audible/contracts`); `contracts/purchased-book.ts` (`audible/purchased-book`) is the book `audible::on-purchase` hands on, for a worker whose console page needs contracts without Node |
 | `src/service.ts` | Where the API lives, the marketplaces and their stores, the Amazon device sign-in connect makes |
 | `src/reach.ts` | Which marketplaces an account reaches, found and kept in `state` |
 | `src/answers.ts` | Audible's answers and how they become this worker's shapes |

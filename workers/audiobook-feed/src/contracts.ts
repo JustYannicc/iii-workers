@@ -3,13 +3,16 @@
 // are already in storage, and the feeds' addresses. The feeds themselves are http routes
 // (src/routes.ts), read by podcast apps, not functions.
 
-import {
-  Failure as AudibleFailure,
-  Marketplace,
-  Purchase,
-} from "audible/contracts";
-import { Schema } from "effect";
+import { Marketplace, Purchase } from "audible/purchased-book";
+import { serviceContract } from "connect/service-contract";
+import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
+
+/** What a call of Audible can fail with, from modules a console page can load too. */
+const { Failure: AudibleFailure } = serviceContract({
+  id: "audible",
+  name: "Audible",
+});
 
 export const Asin = Schema.String.check(
   Schema.isPattern(/^[A-Z0-9]{10}$/u)
@@ -102,6 +105,28 @@ export const Entry = Schema.Struct({
   tried_at: Schema.optionalKey(Schema.String),
 });
 export type Entry = typeof Entry.Type;
+
+/** A book as `audiobook-feed::books::list` answers it. */
+export const ListedEntry = Schema.Struct({
+  ...Entry.fields,
+  has_token: Schema.Boolean.annotate({
+    description:
+      "Whether the book's own feed has a token now. Minting another ends that one, for every app that uses it.",
+  }),
+});
+export type ListedEntry = typeof ListedEntry.Type;
+
+/** From where the feeds' addresses open, by the privateAddress setting. */
+export const Reach = Schema.Literals([
+  "private_network",
+  "this_machine",
+  "nowhere",
+]).annotate({
+  description:
+    "private_network: at the address the privateAddress setting names. this_machine: none is set, so only on the engine's own machine. nowhere: the one set is public, so nothing is served.",
+});
+export type Reach = typeof Reach.Type;
+
 /** An Audible marketplace a book is owned in. */
 export type BookMarketplace = typeof Marketplace.Type;
 
@@ -141,11 +166,15 @@ export const listBooks = defineFunction({
   id: "audiobook-feed::books::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
-    books: Schema.Array(Entry),
+    books: Schema.Array(ListedEntry),
     library_feed: Schema.String.annotate({
       description:
         "The feed with every ready book. A podcast app adds it with the library feed's token (audiobook-feed::feeds::mint).",
     }),
+    library_has_token: Schema.Boolean.annotate({
+      description: "Whether the library feed has a token now.",
+    }),
+    reach: Reach,
   }),
   readOnly: true,
 });
@@ -267,6 +296,8 @@ export const mintToken = defineFunction({
     "Mints a new token for one feed, the library's unless a book is named, replacing the one before, and returns it this once: the person adds the feed in their podcast app with it. Only its hash is kept, so it is never shown again; mint another to replace it. For a person to call: agents are denied it.",
   id: "audiobook-feed::feeds::mint",
   input: feedInput,
+  // An observer is handed what the call returned, and this returns a token.
+  observable: false,
   returnsCredential:
     "The person adding a feed to their podcast app: the token opens their books.",
   output: Schema.Struct({

@@ -45,6 +45,16 @@ export const keptToken = (feed: string) =>
     return yield* store.get(`${TOKEN}${feed}`);
   }).pipe(Effect.orDie);
 
+/** The feeds that have a token now, by name; never a token or its hash. */
+export const feedsWithToken = Effect.gen(function* readFeeds() {
+  const store = yield* KeyValueStore.KeyValueStore;
+  return new Set(
+    (yield* store.keys).flatMap((key) =>
+      key.startsWith(TOKEN) ? [key.slice(TOKEN.length)] : []
+    )
+  );
+}).pipe(Effect.orDie);
+
 /** Keep a feed's token hash, replacing the one before. */
 export const keepToken = (feed: string, hash: string) =>
   Effect.gen(function* writeToken() {

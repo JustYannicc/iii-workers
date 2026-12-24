@@ -26,21 +26,38 @@ import {
   removeBook,
 } from "./contracts.ts";
 import { copy, copyAsked, now, withFeed } from "./copy.ts";
+import { reachOf } from "./reach.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { deleteObject, headObject } from "./storage.ts";
-import { entries, entry, forgetToken, keepToken, save } from "./store.ts";
+import {
+  entries,
+  entry,
+  feedsWithToken,
+  forgetToken,
+  keepToken,
+  save,
+} from "./store.ts";
 import { accountOf, isFor, startedFor } from "./whose.ts";
 
 export const listBooksLive = implement(listBooks, () =>
   Effect.gen(function* listing() {
     const { privateAddress } = yield* settings.get;
+    const open = yield* feedsWithToken;
     const books = (yield* entries)
-      .map((each) => withFeed(each, privateAddress))
+      .map((each) => ({
+        ...withFeed(each, privateAddress),
+        has_token: open.has(each.asin),
+      }))
       .toSorted((a, b) => a.title.localeCompare(b.title));
     const log = yield* EvlogLogger;
     log.set({ feed: { books: books.length } });
-    return { books, library_feed: libraryFeedUrl(privateAddress) };
+    return {
+      books,
+      library_feed: libraryFeedUrl(privateAddress),
+      library_has_token: open.has(LIBRARY),
+      reach: reachOf(privateAddress),
+    };
   })
 );
 
