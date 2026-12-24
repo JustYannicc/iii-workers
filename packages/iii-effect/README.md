@@ -588,6 +588,8 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | File | For |
 | --- | --- |
 | `src/contract.ts` | Contracts, schema-to-format derivation, the non-finite number check |
+| `src/taking-entry.ts` | `iii-effect/taking`: which fields of a call a schema takes, for person-approval |
+| `src/takes-only.ts`, `src/taking.ts`, `src/taking-loses.ts`, `src/taking-schema.ts` | `takesOnly`; the fields a codec leaves out, followed step by step; the build-time check for a step that would lose one; how a schema is read |
 | `src/console-page.ts` | `consolePage`: a worker's page in iii's console |
 | `src/client-entry.ts`, `src/wire-call.ts` | `iii-effect/client`, and the caller's half of the failure wire format |
 | `src/contract-entry.ts`, `src/failures.ts`, `src/is-record.ts` | `iii-effect/contract`, and the parts of it kept apart from modules that need Node |

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { Predicate, Result, Schema, SchemaTransformation } from "effect";
 import { test } from "vitest";
 
-import { takesOnly } from "../src/line.ts";
+import { takesOnly } from "../src/takes-only.ts";
 
 type Json = typeof Schema.Json.Type;
 type Part = Schema.Codec<unknown, unknown>;

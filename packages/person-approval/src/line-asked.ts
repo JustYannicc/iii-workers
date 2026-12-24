@@ -5,12 +5,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
+import { DESCRIBES, taking, takesOnly, written } from "iii-effect/taking";
+import type { Json } from "iii-effect/taking";
 
 import { CAN_LEAVE_OUT, lineBy, madeAs } from "./line-made.ts";
-import { DESCRIBES, REFUSES_UNTAKEN, written } from "./line-schema.ts";
-import type { Path } from "./line-schema.ts";
-import { taking } from "./line-taking.ts";
-import type { Json } from "./line-taking.ts";
 import { hasTotals, readOf } from "./line-totals.ts";
 import type { ElseTotals } from "./line-totals.ts";
 import { SHOWN, started } from "./line-words.ts";
@@ -23,30 +21,6 @@ export type LineOf<I> = (input: I) => Said;
 export const REFUSED = "This will be refused: ";
 
 const jsonSent = Schema.decodeUnknownSync(Schema.Json);
-
-/** A name a field could have, or a place in a list. */
-const NAME = /^(?:[A-Za-z_]\w{0,39}|\[\d+\])$/u;
-
-/** The same for a failure, which is kept in traces: any other name could be a person's words. */
-const withoutWords = (path: Path) =>
-  written(path.map((name) => (NAME.test(name) ? name : "…")));
-
-/** Most fields a failure names. */
-const MOST_NAMED = 5;
-
-/**
- * The input of a function that refuses a field it does not take, at any depth, by its path
- * (`guests[1].role`). A struct alone drops it in silence, and the call would do something else than
- * its caller was told; a struct without fields takes none. A part whose fields are the service's own
- * is open: `Schema.Json`, or a record. Throws where a schema leaves open which fields a call may have.
- */
-export const takesOnly = <I>(struct: Schema.Codec<I, unknown>) => {
-  const { codec, sent, untaken } = taking(struct);
-  return sent((call) => {
-    const named = untaken(call).slice(0, MOST_NAMED).map(withoutWords);
-    return named.length === 0 || `it takes no field ${named.join(", ")}`;
-  }).pipe(Schema.decodeTo(codec, REFUSES_UNTAKEN));
-};
 
 /** Where the input of `asked` holds the line that its calls are held to. */
 const LINE = "person-approval/line";

@@ -5,8 +5,7 @@
 import { memoize } from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import type * as SchemaAST from "effect/SchemaAST";
-
-import { partsAt } from "./line-loses.ts";
+import { partsAt } from "iii-effect/taking";
 
 /** What the check of an input is annotated with whose line can leave names out. */
 export const CAN_LEAVE_OUT = "person-approval/canLeaveOut";

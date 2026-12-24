@@ -13,8 +13,8 @@ import {
   takesName,
   takesObjects,
   unfolded,
-} from "./line-schema.ts";
-import type { Path } from "./line-schema.ts";
+} from "./taking-schema.ts";
+import type { Path } from "./taking-schema.ts";
 
 /** What a step hands on: a class with the fields of the struct it is made from. */
 const handedOn = (ast: SchemaAST.AST): SchemaAST.AST => {

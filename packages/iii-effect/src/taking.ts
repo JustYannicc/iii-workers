@@ -8,7 +8,7 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { losesIn } from "./line-loses.ts";
+import { losesIn } from "./taking-loses.ts";
 import {
   handsOnAsIs,
   isEmpty,
@@ -18,8 +18,8 @@ import {
   takesObjects,
   unfolded,
   written,
-} from "./line-schema.ts";
-import type { Path } from "./line-schema.ts";
+} from "./taking-schema.ts";
+import type { Path } from "./taking-schema.ts";
 
 export type Json = typeof Schema.Json.Type;
 
@@ -249,7 +249,7 @@ export const taking = <I>(struct: Schema.Codec<I, unknown>) => {
       Schema.Json.check(
         Schema.makeFilter(check, {
           representation: {
-            id: "person-approval/taking",
+            id: "iii-effect/taking",
             payload: null,
             schemas: [Schema.toEncoded(codec).ast],
           },
