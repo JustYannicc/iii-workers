@@ -160,7 +160,6 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `simplelogin` | — | Simple Icons | — |
 | `slack` | `slack.svg` | — | — |
 | `spotify` | `spotify.svg` | Simple Icons | — |
-| `t3-code` | — | — | `t3.codes` |
 | `tailscale` | — | Simple Icons | — |
 | `todoist` | `todoist.svg` | Simple Icons | — |
 | `trello` | `trello.svg` | Simple Icons | — |

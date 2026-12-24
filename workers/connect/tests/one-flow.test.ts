@@ -191,7 +191,7 @@ const MAY_NAME: ReadonlyMap<string, readonly string[]> = new Map([
   ["failure-words.ts", ["aws", "tailscale"]],
   // The Coding agents page says which tools connect's key page has a line for. None is a service
   // here; service-logos knows the names for the pages that show models.
-  ["agents.ts", ["claude", "codex", "t3 code"]],
+  ["agents.ts", ["claude", "codex"]],
 ]);
 
 test("nothing in the page's code names a service", () => {
