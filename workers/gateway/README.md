@@ -302,9 +302,9 @@ The estimate assumes separate, equal allowances. It requires a common known plan
 
 `gateway::capacity::runway` says when each kind of account runs dry at the pace of the last hours, so a person or an automation can see it coming and check it every half hour.
 
-- **Readings.** Every `capacitySampleMinutes` (10 by default) the gateway reads each instance's accounts and keeps, per account, its longest window: the used share and when the window resets. The readings live in iii's state, scope `gateway.balance`, and are dropped after twice `capacityPaceHours`.
+- **Readings.** Every `capacitySampleMinutes` (10 by default) the gateway reads each instance's accounts and keeps, per account, its longest window: the used share and when the window resets. The readings live in iii's state, scope `gateway.capacity`, and are dropped after twice `capacityPaceHours`.
 - **Pace.** The pace is how much the used shares grew over the last `capacityPaceHours` (3 by default), summed over the accounts of a kind, per hour. A window that reset between two readings adds nothing.
-- **Running dry.** The runway takes what is left now on the available accounts, uses it up at that pace, and gives an account's used share back when its window resets on the way. The answer per kind:
+- **Running dry.** The runway takes what is left now on the available accounts (nothing for one without a reading of its own), uses it up at that pace, and gives an account's used share back when its window resets on the way. The answer per kind:
   - `dryAt`: when nothing is left;
   - `backAt`: the first reset after that;
   - `status`: `runs-dry`, or `lasts` (no use, or more than 14 days at this pace), or `unknown` (fewer than two readings 20 minutes apart).
