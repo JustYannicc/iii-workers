@@ -22,7 +22,8 @@ const joined = (parts: readonly (string | undefined)[]) =>
 export const restoreLine = (input: OneEvent): Line => ({
   account: input.account,
   says: () =>
-    `Take ${eventCalled(input)} back out of the bin, for its guests too`,
+    // https://support.google.com/calendar/answer/37113
+    `Take ${eventCalled(input)} back out of the bin, for its guests too, who then answer again`,
 });
 
 export const proposeLine = (
@@ -41,7 +42,8 @@ export const changeOwnerLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Ask ${whole(input.new_owner)} to take over ${eventCalled(input)}: Google emails them`,
+    // https://support.google.com/calendar/answer/78739
+    `Ask ${whole(input.new_owner)} to take over ${eventCalled(input)}: Google emails them, and it is theirs once they accept, within 60 days`,
 });
 
 export const emailGuestsLine = (
@@ -59,6 +61,7 @@ export const emailGuestsLine = (
     ]),
 });
 
+/** The page shows who the person is (https://support.google.com/calendar/answer/10729749). */
 export const bookingLine = (input: {
   readonly account?: string | undefined;
   readonly availability: Hours["times"];
@@ -90,7 +93,7 @@ export const bookingLine = (input: {
       textSaid("place", input.location, most),
       textSaid("description", input.description, most),
       input.meet === true ? "Meet links" : undefined,
-    ])}: whoever has its link sees free times and can book`,
+    ])}: whoever has its link sees the person's name, photo and free times, and can book`,
 });
 
 export const subscribeLine = (input: {
