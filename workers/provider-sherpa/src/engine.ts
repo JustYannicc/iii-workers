@@ -21,9 +21,9 @@ const READY_MS = 60_000;
 export class Engine extends Context.Service<
   Engine,
   {
-    /** Run one operation of python/run.py: speak, transcribe, unpack or forget (a no-op while none runs). */
+    /** Run one operation of python/run.py: speak, transcribe, follow, unpack or forget (a no-op while none runs). */
     readonly run: (
-      op: "speak" | "transcribe" | "unpack" | "forget",
+      op: "speak" | "transcribe" | "follow" | "unpack" | "forget",
       args: EngineArgs,
       model: string | null
     ) => Effect.Effect<unknown, SherpaFailed>;
@@ -59,6 +59,7 @@ const failed = (reason: Reason, message: string, model: string | null) =>
 
 /** Any other failure of an operation. */
 const OTHERWISE = {
+  follow: "transcription_failed",
   forget: "engine_unavailable",
   speak: "synthesis_failed",
   transcribe: "transcription_failed",
@@ -199,9 +200,12 @@ const send = (
       );
     });
     running.child.stdin.write(`${JSON.stringify({ args, id, op })}\n`);
-    // Interrupted: forget the request, so its late answer is dropped.
+    // Interrupted: a late answer is dropped, and what the request still waits to do is not done.
     return Effect.sync(() => {
       running.pending.delete(id);
+      if (running.exited === undefined) {
+        running.child.stdin.write(`${JSON.stringify({ id, op: "cancel" })}\n`);
+      }
     });
   });
 

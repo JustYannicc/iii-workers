@@ -3,7 +3,7 @@
 import { Effect, Schema, Stream } from "effect";
 import { constUndefined } from "effect/Function";
 import type { WireSchema } from "iii-effect/contract";
-import { InputStream } from "iii-sdk";
+import { InputStream, OutputStream } from "iii-sdk";
 
 /**
  * A contract field that holds an iii stream. It passes `iii-effect`'s JSON codec untouched, so
@@ -16,6 +16,17 @@ export const IIIStream = Schema.declare(
     description:
       "An iii stream (0.27): a stream ref on the wire, newline-delimited JSON values in its bytes.",
     identifier: "IIIStream",
+    toCodecJson: constUndefined,
+  }
+);
+
+/** The write end of an engine pipe: travels as its ref when sent on unread. */
+export const IIIOutputStream = Schema.declare(
+  (input: unknown): input is OutputStream => input instanceof OutputStream,
+  {
+    description:
+      "The write end of an iii stream (0.27): a stream ref on the wire.",
+    identifier: "IIIOutputStream",
     toCodecJson: constUndefined,
   }
 );

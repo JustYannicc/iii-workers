@@ -4,8 +4,7 @@ import { Effect, Result, Schema, Stream } from "effect";
 import type { Scope } from "effect";
 import { Base64 } from "effect/encoding";
 
-import { IIIOutputStream } from "./router-wire.ts";
-import { IIIStream } from "./stream.ts";
+import { IIIOutputStream, IIIStream } from "./stream.ts";
 
 export const ProfileId = Schema.String.check(
   Schema.isPattern(/^[a-zA-Z0-9_.-]{1,64}$/u)

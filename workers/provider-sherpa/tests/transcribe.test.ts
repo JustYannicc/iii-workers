@@ -80,7 +80,7 @@ test("each kind of model refuses the other's work, and none installed says so", 
   );
 });
 
-test("the router hears which way each model works", async ({
+test("the router hears which way each model works and that it writes live", async ({
   onTestFinished,
 }) => {
   const folder = modelFolder(onTestFinished);
@@ -99,16 +99,19 @@ test("the router hears which way each model works", async ({
     models: Schema.Array(
       Schema.Struct({
         id: Schema.String,
-        speech: Schema.Struct({ modality: Schema.String }),
+        speech: Schema.Struct({
+          modality: Schema.String,
+          streaming: Schema.Boolean,
+        }),
       })
     ),
   });
   const { models } = Schema.decodeUnknownSync(Seen)(router.reconciled[0]);
   assert.deepEqual(
-    models.map((model) => [model.id, model.speech.modality]),
+    models.map(({ id, speech }) => [id, speech.modality, speech.streaming]),
     [
-      [KITTEN.id, "tts"],
-      [PARAKEET.id, "stt"],
+      [KITTEN.id, "tts", false],
+      [PARAKEET.id, "stt", true],
     ]
   );
 });

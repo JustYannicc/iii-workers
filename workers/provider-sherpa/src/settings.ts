@@ -34,10 +34,19 @@ export const settings = defineSettings({
         title: "Models kept loaded",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2))),
+    liveSeconds: Schema.Finite.check(
+      Schema.isBetween({ maximum: 10, minimum: 0.3 })
+    )
+      .annotate({
+        description:
+          "How much new speech is waited for before the text so far is read again. Less shows words sooner and keeps the processor busier.",
+        title: "Live text step (seconds)",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(0.8))),
     threads: Schema.Int.check(Schema.isBetween({ maximum: 64, minimum: 1 }))
       .annotate({
         description:
-          "Processor threads one request may use. More speaks sooner until the processor is full.",
+          "Processor threads one request may use. More is faster, up to the number of processors the machine or its container has.",
         title: "Threads per request",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(4))),

@@ -1,6 +1,6 @@
 # provider-sherpa
 
-Local speech for iii's model router, in both directions. It runs [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) models on the machine's processor, no graphics card and no account. For text to speech: Supertonic 3 (31 languages), Piper's voices (several hundred, in dozens of languages), Kokoro and KittenTTS. For speech to text: Moondream's [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (25 languages, recognised by itself). It registers with stock [`llm-router`](https://github.com/iii-hq/workers/tree/main/llm-router) as provider `sherpa`, so `router::speak` and `router::transcribe` (and `voice`, which uses both) can use every model installed here. It also downloads, checks and removes the models.
+Local speech for iii's model router, in both directions. It runs [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) models on the machine's processor, no graphics card and no account. For text to speech: Supertonic 3 (31 languages), Piper's voices (several hundred, in dozens of languages), Kokoro and KittenTTS. For speech to text: Moondream's [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (25 languages, recognised by itself). It registers with stock [`llm-router`](https://github.com/iii-hq/workers/tree/main/llm-router) as provider `sherpa`, so `router::speak`, `router::transcribe` and `router::transcribe_live` (and `voice`, which uses all three) can use every model installed here. It also downloads, checks and removes the models.
 
 It also declares `supports_voice_listing` beside `supports_model_listing`, serves `provider::sherpa::voices` and takes `words`, for a router that lists providers' voices and asks for word timings; today's `llm-router` ignores them.
 
@@ -19,7 +19,7 @@ It needs iii's `llm-router` to be reached through `router::speak`, and iii's `st
 - **Python and packages.** A Python 3.12 with the packages of `python/requirements.txt`: `sherpa-onnx` 1.13.8 and `sherpa-onnx-core` 1.13.8, with `numpy`, each pinned to a version and its SHA-256. With [`uv`](https://docs.astral.sh/uv/), `pnpm --filter provider-sherpa python` makes it in `python/.venv`, which is where the worker looks by default. A bundle installed from the registry has no virtual environment, so make one beside it: `uv venv --python 3.12 <dir> && uv pip sync --python <dir>/bin/python --require-hashes python/requirements.txt`. Then set `SHERPA_PYTHON=<dir>/bin/python` in the worker's environment. Wheels exist for Linux on x86-64 and ARM64 and for macOS. Nothing is fetched when the worker starts.
 - **Why 1.13.8.** It is the last sherpa-onnx with espeak-ng. Piper, KittenTTS and Kokoro's languages other than English and Chinese read text through it, and 2.0 removed it.
 - **A folder for the models.** `SHERPA_MODELS_DIR`, by default `$XDG_DATA_HOME/provider-sherpa/models` (`~/.local/share/…`). Each model takes about its download size again on disk once unpacked: Supertonic 3 needs 129 MB to download and about 140 MB unpacked, a medium Piper voice about 70 MB, Kokoro v1.0 350 MB (130 MB in int8), Parakeet Ultra 488 MB to download and about 670 MB unpacked.
-- **Memory and processor.** A loaded model takes about its size in memory, more while it speaks. `keepLoaded` sets how many voices stay loaded; one speech-to-text model stays loaded beside them. Each request runs on `threads` processor threads. Speaking takes one request at a time and so does transcribing, and neither waits for the other.
+- **Memory and processor.** A loaded model takes about its size in memory, more while it speaks. `keepLoaded` sets how many voices stay loaded; one speech-to-text model stays loaded beside them. Each request runs on `threads` processor threads. Speaking takes one request at a time and so does listening, and neither waits for the other. Speech that is still being said, and a recording of up to 20 seconds, goes before a longer recording. That one gives way after each of its pieces of up to 30 seconds. It goes on once nobody has dictated for 2 seconds; after 30 seconds of waiting it takes turns with those who dictate. From 120 seconds after it came, a recording takes such turns at once, so that a long one is done before voice and llm-router give up on it (300 seconds).
 
 ## Quickstart
 
@@ -34,6 +34,9 @@ iii call provider::sherpa::models::install model=sherpa-onnx-nemo-parakeet-tdt-0
 iii call voice::transcribe path=./note.wav
 # with voice's stt.backend set to router and stt.router.model to sherpa::sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8
 
+iii call voice::choices::set for=listening option=service:sherpa live_words=true live_words_from=service:sherpa
+# every dictation through voice now shows its words while they are said, in 25 languages
+
 iii call provider::sherpa::voices language=de
 # { "voices": [ { "model": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11", "id": "F1", "languages": ["ar", …], "gender": "female", … }, … ] }
 ```
@@ -46,7 +49,8 @@ Entry `default-provider-sherpa` in the default Compose namespace (`provider-sher
 | --- | --- | --- |
 | `installOnStart` | Supertonic 3 and `vits-piper-de_DE-thorsten-medium` | Models installed when the worker starts and finds them missing, once it has read the stored settings. A model removed with `models::remove` comes back at the next start while it is listed here |
 | `defaultModel` | Supertonic 3 | The model a request without one is spoken with |
-| `threads` | 4 | Processor threads one request may use |
+| `liveSeconds` | 0.8 | How much new speech is waited for before the text so far is read again |
+| `threads` | 4 | Processor threads one request may use, at most as many as the machine or its container has processors |
 | `keepLoaded` | 2 | Models kept in memory between requests |
 | `waitSeconds` | 20 | How long `models::install` waits before answering `working` |
 
@@ -58,6 +62,7 @@ Where models are kept and which Python runs sherpa-onnx are the machine's: `SHER
 | --- | --- | --- |
 | `provider::sherpa::speak` | `{model?, text, voice?, format?, language?, speed?, words?}` → `{model, voice, audio_base64, mime, sample_rate, duration_secs}`. Called by `router::speak` | `unknown_model`, `not_installed`, `unknown_voice`, `no_text`, `engine_unavailable`, `synthesis_failed` |
 | `provider::sherpa::transcribe` | `{model?, audio_base64, mime?, language?, prompt?}` → `{model, text, segments: [{text, start_secs, end_secs}], duration_secs}`. Called by `router::transcribe` | `invalid_audio`, `unknown_model`, `not_installed`, `engine_unavailable`, `transcription_failed` |
+| `provider::sherpa::transcribe_live` | `{model?, audio, sample_rate?, partials, language?}`, where `audio` is a stream of 16-bit mono PCM and `partials` a stream that gets `{text}` messages → `{model, text, duration_secs}` once `audio` ends. Called by `router::transcribe_live` | `audio_stopped`, `unknown_model`, `not_installed`, `engine_unavailable`, `transcription_failed` |
 | `provider::sherpa::voices` | `{model?, language?}` → `{voices: [{model, id, name, languages, gender?}]}` for the installed models | `unknown_model`, `not_installed` |
 | `provider::sherpa::models::list` | `{language?, family?, installed?}` → every model it can run: installed, installing, download size, languages, licence, notes | — |
 | `provider::sherpa::models::install` | `{model, wait_seconds?}` → `{status: "done" \| "working", stage, received_bytes, total_bytes}`. Call again to join it | `unknown_model`, `installing` (being removed), `download_failed`, `checksum_mismatch`, `unpack_failed`, `disk_failed`, `engine_unavailable` |
@@ -69,6 +74,10 @@ Where models are kept and which Python runs sherpa-onnx are the machine's: `SHER
 **Audio** is 16-bit mono at the model's rate (22 050 Hz for most Piper voices, 24 000 for Kokoro and Kitten, 44 100 for Supertonic). It comes as WAV, or raw with `format: "pcm16"`, whose `mime` names the rate (`audio/pcm;rate=24000`), since a caller through the router gets no other field for it. MP3 and Opus would need an encoder whose licence this bundle does not take (LAME is LGPL), so those requests are answered as WAV and `mime` says so, as llm-router's contract allows. `duration_secs` is counted from the samples. sherpa-onnx gives no word timings, so `words` is never in the answer, even when asked for.
 
 **Recordings** are 16-bit PCM WAV with 8,000 to 192,000 samples a second; stereo is mixed to mono. A recording longer than 30 seconds is read in pieces, each cut at the quietest moment in its last 10 seconds. `segments` holds one entry per word, since llm-router passes a segment's times on and drops any other field. The words joined by spaces are `text`. Continuous loud speech can still be cut inside a word. `language` and `prompt` are accepted for the router and not used. Without a `model`, the first installed speech-to-text model is used.
+
+**Speech while it is said.** Parakeet reads whole sentences only, so what was said so far is read again after every `liveSeconds` of new speech, or as soon as the last reading ended when that takes longer. Each `{text}` replaces the one before and can change its words ("halb 91" becomes "halb neun"); it leaves out the closing full stop, which the model puts after every reading. The answer is a reading of the whole sentence, so it is as good as a recording's. After 20 seconds the text of what came before a quiet moment is settled and not read again. Silence and a hum give no text, and noise hardly ever. Sound that never had a word is not read again, but for its last 2 seconds. The model can read nothing where it read a word before, once a pause follows the word: a word that two readings had stays. A `partials` reader that is slow or gone does not hold the sound back. Sound that is given up has no answer and is not read any further; a reading under way ends unheard. When a call fails after some text was settled, that text is the last message and the error says up to which second it goes. The first call after a start also loads the model, about 2 seconds on two server processors; a caller that waits less long still gets its text through `router::transcribe`.
+
+With `threads` 2 on two processors, a reading of five seconds of speech takes 0.4 to 0.7 s on AMD EPYC machines and about 2.5 s on Intel Xeon ones; twenty seconds take 0.9 to 2 s and 3.2 to 3.9 s. The final text comes about one reading after the last sound, up to two when one was under way. With both default voices and Parakeet Ultra loaded the Python process peaks at 1.8 GB. `pnpm --filter provider-sherpa live <file.wav>…` dictates recordings through stock `voice` on a scratch engine and prints when each text came.
 
 **Languages.** Supertonic takes the text's language (`language`), or decides itself when it is not one of its 31. Kokoro v1.0 reads English (its British voices with the British lexicon, the rest with the American one) and Chinese from its lexicons, and its Spanish, French, Hindi, Italian, Japanese and Portuguese voices through espeak-ng.
 

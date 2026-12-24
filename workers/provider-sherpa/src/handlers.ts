@@ -22,6 +22,7 @@ import {
 import { Engine } from "./engine.ts";
 import type { CatalogEntry } from "./families.ts";
 import { Installs } from "./install.ts";
+import { listener } from "./listening.ts";
 import { Router } from "./router.ts";
 import { settings } from "./settings.ts";
 import { isInstalled, Models } from "./store.ts";
@@ -156,29 +157,9 @@ const Heard = Schema.Struct({
 export const transcribeLive = implement(transcribe, (input) =>
   Effect.gen(function* transcribeHandler() {
     const log = yield* EvlogLogger;
-    const models = yield* Models;
-    const wanted = input.model ?? undefined;
-    const installed =
-      wanted === undefined
-        ? (yield* models.all).find((one) => one.entry.family === "parakeet")
-        : yield* models.installed(wanted);
-    if (installed === undefined) {
-      return yield* new SherpaFailed({
-        message:
-          "No speech-to-text model is installed: provider::sherpa::models::list with family parakeet lists them",
-        model: null,
-        reason: "not_installed",
-      });
-    }
+    const installed = yield* listener(input.model);
     const model = installed.entry.id;
     log.set({ sherpa: { model } });
-    if (installed.entry.family !== "parakeet") {
-      return yield* new SherpaFailed({
-        message: `${model} speaks: use router::speak`,
-        model,
-        reason: "unknown_model",
-      });
-    }
     const { threads } = yield* settings.get;
     const answer = yield* (yield* Engine).run(
       "transcribe",

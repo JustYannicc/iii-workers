@@ -19,6 +19,9 @@ rules:
   - "!provider::sherpa::on_router_ready"
   - provider::sherpa::speak
   - provider::sherpa::transcribe
+  # Speech that is still being said, over two streams router::transcribe_live hands on: voice's
+  # call, one a sentence. Nothing is kept, and an agent has no microphone.
+  - provider::sherpa::transcribe_live
   - provider::sherpa::voices
   - provider::sherpa::models::list
   # Downloads a model from k2-fsa's release into this worker's folder, or deletes one: disk and

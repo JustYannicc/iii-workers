@@ -16,6 +16,7 @@ import {
   voicesLive,
 } from "./handlers.ts";
 import { Installs, installsLive } from "./install.ts";
+import { followLive } from "./live.ts";
 import { machineOf } from "./machine.ts";
 import { followRouter, Router, routerLive } from "./router.ts";
 import { settings } from "./settings.ts";
@@ -73,6 +74,7 @@ runMain(
     serve(
       speakLive,
       transcribeLive,
+      followLive,
       voicesLive,
       modelsListLive,
       modelsInstallLive,

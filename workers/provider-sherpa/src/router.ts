@@ -48,6 +48,7 @@ export const register = defineFunction({
     credential_optional: Schema.Boolean,
     display_name: Schema.String,
     id: Schema.String,
+    locality: Schema.Literal("local"),
     models: Schema.Array(SpeechModel),
     supports_model_listing: Schema.Boolean,
     supports_voice_listing: Schema.Boolean,
@@ -80,7 +81,8 @@ export const modelRecord = (model: Installed): typeof SpeechModel.Type => ({
   speech: {
     languages: model.entry.languages,
     modality: model.entry.family === "parakeet" ? "stt" : "tts",
-    streaming: false,
+    // Every model that listens also writes while speech is said (provider::sherpa::transcribe_live).
+    streaming: model.entry.family === "parakeet",
   },
 });
 
@@ -162,6 +164,8 @@ export const routerLive = Layer.effect(
         credential_optional: true,
         display_name: "sherpa-onnx (local)",
         id: PROVIDER,
+        // Nothing leaves the machine and nothing is charged: voice says so where a person chooses.
+        locality: "local",
         models: yield* records,
         supports_model_listing: true,
         supports_voice_listing: true,

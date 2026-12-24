@@ -1,10 +1,12 @@
 /* oxlint-disable no-redeclare -- a schema and its type share one name, as Effect schemas do */
 // What the worker offers. llm-router calls provider::sherpa::speak for router::speak and
-// provider::sherpa::transcribe for router::transcribe; voices and
+// provider::sherpa::transcribe and ::transcribe_live for router::transcribe and
+// router::transcribe_live; voices and
 // the models (::models::*) are for people, agents and a router that lists providers' voices. Model ids are
 // the names of k2-fsa's `tts-models` and `asr-models` releases (the ones every sherpa-onnx app shares); a voice is
 // a speaker of a model, by name or number.
 import { Schema } from "effect";
+import { IIIOutputStream, IIIStream } from "iii-effect-adapters/stream";
 import { defineFunction } from "iii-effect/contract";
 
 /** Why a call did not work. Callers branch on this, not on the message. */
@@ -17,6 +19,7 @@ export const Reason = Schema.Literals([
   "synthesis_failed",
   "invalid_audio",
   "transcription_failed",
+  "audio_stopped",
   "download_failed",
   "checksum_mismatch",
   "unpack_failed",
@@ -141,6 +144,44 @@ export const transcribe = defineFunction({
         text: Schema.String,
       })
     ),
+    text: Schema.String,
+  }),
+  readOnly: true,
+});
+
+export const follow = defineFunction({
+  description:
+    "Speech to text while it is said, on a local sherpa-onnx model behind router::transcribe_live: a stream of mono pcm16 in, the text so far out as {text} messages, and the final text as the answer once the sound ends. What was said so far is read again as it grows, so a later message can change earlier words.",
+  error: SherpaFailed,
+  id: "provider::sherpa::transcribe_live",
+  input: Schema.Struct({
+    audio: IIIStream.annotate({
+      description:
+        "16-bit little-endian mono PCM, while it is said. Its end asks for the final text. Aborted, no more of it is read and the call fails; text that was settled by then is the last partial.",
+    }),
+    language: optionalString.annotate({
+      description: "Not used: the model recognises the language by itself",
+    }),
+    model: Schema.optionalKey(
+      Schema.NullOr(ModelId).annotate({
+        description:
+          "An installed speech-to-text model; the first one when omitted",
+      })
+    ),
+    partials: IIIOutputStream.annotate({
+      description:
+        "Gets {text} messages: the whole text so far, each in place of the one before. Closed when the call ends.",
+    }),
+    sample_rate: Schema.optionalKey(
+      Schema.NullOr(Schema.Int).annotate({
+        description: "Samples a second, 8000 to 48000; 16000 when omitted",
+      })
+    ),
+  }),
+  internal: true,
+  output: Schema.Struct({
+    duration_secs: Schema.Finite,
+    model: Schema.String,
     text: Schema.String,
   }),
   readOnly: true,
