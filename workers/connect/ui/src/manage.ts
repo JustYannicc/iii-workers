@@ -2,7 +2,7 @@
 // what it may do, check it, remove it. Each is a function only this page may call.
 import { isOwnLabel } from "../../src/own-label.ts";
 import { accountTitle } from "./look.ts";
-import type { AccountRow, SuiteRow } from "./suites.ts";
+import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
 
 /** Each takes the account's row: connect's name for it is sent, its identity named. */
 export interface Manage {
@@ -16,6 +16,12 @@ export interface Manage {
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
   /** Ends an open sign-in with the account it made; nothing for an account that was here before. */
   readonly cancelSignIn: (suite: SuiteRow, row: AccountRow) => void;
+  /** Deletes one saved input; settles once connect has answered, with why when it stayed. */
+  readonly deleteInput: (
+    suite: SuiteRow,
+    row: AccountRow,
+    input: InputRow
+  ) => Promise<string | undefined>;
   /** The person says the open website sign-in is done; settles when connect has answered. */
   readonly finishSignIn: (suite: SuiteRow, row: AccountRow) => Promise<void>;
   /** Shows a tab of iii's browser beside the page; none on a console without panels. */

@@ -71,6 +71,7 @@ import {
   installed,
   checkAgain,
   continueSignIn,
+  deleteInput,
   discardSignIn,
   giveInput,
   putAwayInputs,
@@ -740,6 +741,7 @@ export const AccountsPage = ({
   const endSignIn = useAtomSet(cancelSignIn);
   const askAgain = useAtomSet(checkAgain, { mode: "promise" });
   const drop = useAtomSet(discardSignIn, { mode: "promise" });
+  const deleteOne = useAtomSet(deleteInput, { mode: "promise" });
   const manage = useMemo<Manage>(
     () => ({
       leaveOut: (suite, row, services) => {
@@ -771,6 +773,15 @@ export const AccountsPage = ({
           });
         }
       },
+      deleteInput: async (suite, row, input) =>
+        await deleteOne({
+          account: row.account,
+          input: input.name,
+          label: input.label,
+          service: input.service,
+          suite,
+          who: accountTitle(row).title,
+        }),
       finishSignIn: async (suite, row) => {
         if (row.openSignIn !== undefined) {
           await finish({
@@ -807,6 +818,7 @@ export const AccountsPage = ({
     }),
     [
       askAgain,
+      deleteOne,
       drop,
       endSignIn,
       finish,

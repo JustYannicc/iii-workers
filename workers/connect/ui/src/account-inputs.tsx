@@ -2,6 +2,7 @@
 // password for one function: its name and its form.
 import { inputSend } from "./actions.ts";
 import type { Give } from "./actions.ts";
+import { inputName } from "./asked-words.ts";
 import { ConnectionLogo } from "./connection-logo.tsx";
 import { InputForm } from "./give.tsx";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
@@ -18,10 +19,7 @@ export const InputLabel = ({
     {suite.services.length > 1 && (
       <ConnectionLogo decorative service={input.service} size={16} />
     )}
-    <span className="min-w-0">
-      {input.label}
-      {suite.services.length > 1 ? ` · ${input.serviceName}` : ""}
-    </span>
+    <span className="min-w-0">{inputName(suite, input)}</span>
   </>
 );
 

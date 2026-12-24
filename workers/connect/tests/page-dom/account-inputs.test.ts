@@ -3,12 +3,13 @@
 // in-memory console, with an account whose services may ask for a file or a password.
 import assert from "node:assert/strict";
 
-import { fakeConsole } from "iii-effect-ui/testing";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
 import { mountConnections } from "./connections-page.ts";
+import { buttonIn, dialog as opened, findButton, pressIn } from "./flow-dom.ts";
 
 const BASE = "https://engine.example.com:3111";
 
@@ -238,4 +239,265 @@ test("a key is replaced through Sign in again, on its own account", async () => 
       .map(({ payload }) => payload),
     [{ account: "main", key: "new-key", service: "notes" }]
   );
+});
+
+/** The page over these services and accounts, whose deletes connect answers as `remove` says. */
+const kept = async ({
+  accounts,
+  remove = () => ({}),
+  services: listed,
+}: {
+  readonly accounts: readonly Account[];
+  readonly remove?: () => object;
+  readonly services: readonly ServiceEntry[];
+}) => {
+  const lists = { accounts };
+  const client = fakeConsole((id) => {
+    switch (id) {
+      case "connect::services::list": {
+        return { services: listed };
+      }
+      case "connect::accounts::list": {
+        return { accounts: lists.accounts };
+      }
+      case "connect::clients::list": {
+        return { clients: [] };
+      }
+      case "connect::steps::list": {
+        return { services: [] };
+      }
+      case "connect::connections::list": {
+        return { workers: [] };
+      }
+      case "connect::inputs::remove": {
+        return remove();
+      }
+      default: {
+        return {};
+      }
+    }
+  });
+  const drawn = await mountConnections(client);
+  /** Opens "What it may do" of an account, by the name its row shows. */
+  const uses = async (who: string) => {
+    await drawn.press(`More for ${who}`);
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find(({ textContent }) => textContent === "What it may do");
+    assert.ok(item, "the menu offers it");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+  };
+  /** What connect was asked to delete. */
+  const deleted = () =>
+    client.calls
+      .filter(({ functionId }) => functionId === "connect::inputs::remove")
+      .map(({ payload }) => payload);
+  /** Connect's own word that an input went, as another open window hears it. */
+  const gone = async (left: readonly Account[]) => {
+    lists.accounts = left;
+    await act(async () => {
+      await client.fire("connect::inputs::on-changed", {
+        account: "main",
+        input: "certificate",
+        service: "notes",
+        status: "not_given",
+      });
+    });
+  };
+  return { ...drawn, deleted, gone, lists, uses };
+};
+
+const signing = {
+  ...certificate,
+  does: ["add a certificate", "sign a message"],
+} as const;
+const GIVEN = ["notes:certificate", "notes:password"];
+const holding: Account = { ...ada, inputs: GIVEN };
+const said = () => opened().textContent ?? "";
+const saved = () =>
+  [...opened().querySelectorAll("ul[aria-labelledby] > li")].map(
+    ({ textContent }) => textContent
+  );
+const DELETE = "Delete Your certificate";
+const QUESTION = /Delete \u201CYour certificate\u201D\?/u;
+
+test("what is saved is listed with what it is for, each with a Delete of its own; nothing else is", async () => {
+  const other = { ...password, label: "Never given", name: "other" };
+  const { uses } = await kept({
+    accounts: [
+      {
+        ...holding,
+        inputs_asked: [{ doing: "add a user", input: "notes:other" }],
+      },
+    ],
+    services: [mail([signing, password, other])],
+  });
+  await uses("ada@example.com");
+  assert.deepEqual(saved(), [
+    "Your certificateOnly for signed mail.Delete",
+    "Its passwordDelete",
+  ]);
+  assert.ok(findButton(opened(), DELETE));
+  assert.ok(findButton(opened(), "Delete Its password"));
+  const list = opened().querySelector("ul[aria-labelledby]");
+  assert.equal(
+    document.querySelector(`[id="${list?.getAttribute("aria-labelledby")}"]`)
+      ?.textContent,
+    "Saved for this account"
+  );
+  assert.doesNotMatch(said(), /Never given|INPUT__|secret:\/\//u);
+});
+
+test("an account with nothing saved has no such list", async () => {
+  const { uses } = await kept({ accounts: [ada], services: [mail()] });
+  await uses("ada@example.com");
+  assert.doesNotMatch(said(), /Saved for this account|Delete/u);
+});
+
+test("the question says what stops, and Cancel deletes nothing", async () => {
+  const { deleted, uses } = await kept({
+    accounts: [holding],
+    services: [mail([signing, password])],
+  });
+  await uses("ada@example.com");
+  await pressIn(opened(), DELETE);
+  assert.match(said(), QUESTION);
+  assert.match(said(), /ada@example\.com/u);
+  assert.match(said(), /iii can't add a certificate or sign a message/u);
+  assert.match(said(), /Only for signed mail\./u);
+  assert.doesNotMatch(said(), /can't work without/u);
+  assert.ok(
+    opened().contains(document.activeElement),
+    "the keyboard stays in the dialog"
+  );
+  await pressIn(opened(), "Cancel");
+  assert.equal(saved().length, 2);
+  assert.deepEqual(deleted(), []);
+});
+
+test("the question says so when the service can't work without it, or says nothing of its use", async () => {
+  const { uses } = await kept({
+    accounts: [holding],
+    services: [mail([{ ...signing, needed: "always" }, password])],
+  });
+  await uses("ada@example.com");
+  await pressIn(opened(), DELETE);
+  assert.match(said(), /Notes can't work without this\./u);
+  await pressIn(opened(), "Cancel");
+  await pressIn(opened(), "Delete Its password");
+  assert.match(said(), /Whatever uses it in Notes stops working\./u);
+});
+
+test("yes deletes exactly that one, once, with the button off until connect answered", async () => {
+  const answer = Promise.withResolvers<object>();
+  const drawn = await kept({
+    accounts: [holding],
+    remove: async () => await answer.promise,
+    services: [mail([signing, password])],
+  });
+  await drawn.uses("ada@example.com");
+  await pressIn(opened(), DELETE);
+  await pressIn(opened(), "Delete");
+  assert.equal(buttonIn(opened(), "Delete").disabled, true);
+  await pressIn(opened(), "Delete");
+  drawn.lists.accounts = [{ ...ada, inputs: ["notes:password"] }];
+  await act(async () => {
+    answer.resolve({ account: "main", input: "certificate", service: "notes" });
+    await vi.waitFor(() => {
+      assert.deepEqual(saved(), ["Its passwordDelete"]);
+    });
+  });
+  assert.deepEqual(drawn.deleted(), [
+    { account: "main", input: "certificate", service: "notes" },
+  ]);
+  assert.match([...drawn.said.values()].join(" "), /Your certificate/u);
+});
+
+test("a refused delete says why in the page's words, and it stays listed", async () => {
+  const { deleted, uses } = await kept({
+    accounts: [holding],
+    remove: () => {
+      throw typedFailure("connect::inputs::remove", {
+        _tag: "ServiceUnavailable",
+        reason: "raw store words",
+        said: { args: {}, id: "input-functions.store-silent" },
+        service: "notes",
+      });
+    },
+    services: [mail([signing, password])],
+  });
+  await uses("ada@example.com");
+  await pressIn(opened(), DELETE);
+  await pressIn(opened(), "Delete");
+  await vi.waitFor(() => {
+    assert.equal(
+      opened().querySelector('[role="alert"]')?.textContent,
+      "Something on this server didn't answer just now. Try again in a moment."
+    );
+  });
+  assert.doesNotMatch(said(), /raw store words/u);
+  assert.equal(buttonIn(opened(), "Delete").disabled, false);
+  assert.equal(deleted().length, 1);
+  await pressIn(opened(), "Cancel");
+  assert.equal(saved().length, 2);
+  // Asked about another, the dialog no longer says why the first one stayed.
+  await pressIn(opened(), "Delete Its password");
+  assert.equal(opened().querySelectorAll('[role="alert"]').length, 0);
+});
+
+test("one deleted in another window goes from the list, and its question with it", async () => {
+  const { deleted, gone, uses } = await kept({
+    accounts: [holding],
+    services: [mail([signing, password])],
+  });
+  await uses("ada@example.com");
+  await pressIn(opened(), DELETE);
+  await gone([{ ...ada, inputs: ["notes:password"] }]);
+  await vi.waitFor(() => {
+    assert.deepEqual(saved(), ["Its passwordDelete"]);
+  });
+  assert.doesNotMatch(said(), QUESTION);
+  assert.deepEqual(deleted(), []);
+});
+
+/** One service of a sign-in several share, whose requests may carry the certificate. */
+const office = (id: string, name: string): ServiceEntry => ({
+  ...mail([signing]),
+  accounts: ["main", "work"],
+  id,
+  name,
+  suite: "office",
+  suite_name: "Office",
+});
+
+test("of several services and accounts, only the one pressed is deleted, a service turned off included", async () => {
+  const inputs = ["notes:certificate", "files:certificate"];
+  const main: Account = {
+    ...ada,
+    inputs,
+    service: "office",
+    // Files is off, and what was given for it is still kept.
+    services: ["notes"],
+  };
+  const work: Account = {
+    ...main,
+    account: "work",
+    default: false,
+    identity: { id: "u2", name: "bo@example.com" },
+  };
+  const { deleted, uses } = await kept({
+    accounts: [main, work],
+    services: [office("notes", "Notes"), office("files", "Files")],
+  });
+  await uses("bo@example.com");
+  assert.equal(saved().length, 2);
+  await pressIn(opened(), `${DELETE} · Files`);
+  assert.match(said(), /bo@example\.com/u);
+  await pressIn(opened(), "Delete");
+  assert.deepEqual(deleted(), [
+    { account: "work", input: "certificate", service: "files" },
+  ]);
 });

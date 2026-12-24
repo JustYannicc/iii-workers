@@ -576,7 +576,7 @@ export const ServiceInput = Schema.Struct({
   needed: Schema.optionalKey(
     Schema.Literals(["on_demand", "always"]).annotate({
       description:
-        "on_demand, unless given: only some functions need it, so the page asks for it once a request that carries it was refused, and lists it in the account's menu until then. always: the service cannot work without it, so the page asks for it at once.",
+        "on_demand, unless given: only some functions need it, so the page asks for it once a request that carries it was refused. always: the service cannot work without it, so the page asks for it at once.",
     })
   ),
   max_bytes: Schema.optionalKey(
@@ -2297,6 +2297,12 @@ export const listServices = defineFunction({
         inputs: Schema.optionalKey(
           Schema.Array(
             Schema.Struct({
+              does: Schema.optionalKey(
+                Schema.Array(Schema.String).annotate({
+                  description:
+                    "What the requests that carry it do, where the description says, such as create a user.",
+                })
+              ),
               kind: ServiceInput.fields.kind,
               label: Schema.String,
               name: Schema.String,
