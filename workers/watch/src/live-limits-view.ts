@@ -171,8 +171,12 @@ const pools = (reading: Reading | undefined): Pool[] => {
         sum: values.reduce((n, w) => n + w.remaining, 0),
         first: dated.length > 0 ? Math.min(...dated) : undefined,
         // Without a reset time, assume the window is as old as it can be.
+        // With one, allow for a provider clock a minute ahead of ours.
         began: Math.min(
-          ...values.map((w) => (w.resetAt ?? w.observedAt) - period)
+          ...values.map(
+            (w) =>
+              (w.resetAt === null ? w.observedAt : w.resetAt - minute) - period
+          )
         ),
         together: resets.size === 1 && dated.length === 1,
         oldest: Math.min(...values.map((w) => w.observedAt)),

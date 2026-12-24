@@ -96,7 +96,7 @@ The predecessor enrols three synthetic people through SCIM. With the writer stop
 
 Each of two accounts spends 1,000 of its 10,000 weekly basis points on six days. The five-hour limits reset between daily debits. Weekly demand is 12,000 out of 20,000, leaving **40% spare**. At a 20% reserve each account supplies 8,000 points. Three people need **two accounts** and six need **three**. The app checks both stages and the four-week gauge through Gateway, then repeats on a fresh capture after writer exit 81. With the writer stopped again, the fixture deletes one populated seal from the newest closed week. Both panels must answer `learning` without figures.
 
-Add a dashboard read to [panels.json](panels.json) with its team function suffix and optional input. Registration and app calls use the same list. Repeating an entry exercises a refresh. Set `waiting` to the one failure code a young pool may answer with. Subscription balances need a capture from the last quarter-hour close, which can predate the pool.
+Add a dashboard read to [panels.json](panels.json) with its team function suffix and optional input. Registration and app calls use the same list. Repeating an entry exercises a refresh. Set `waiting` to the one failure code a young pool may answer with. Subscription balances need a capture from the last quarter-hour close, which can predate the pool. The harness accepts `waiting` from them only while the database holds no such capture.
 
 ## Check the ordinary Gateway in managed mode
 

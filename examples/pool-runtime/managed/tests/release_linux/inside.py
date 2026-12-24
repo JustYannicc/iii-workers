@@ -190,7 +190,7 @@ def scenarios(host, tasks, candidate, previous, cluster, supervise, wait_ready, 
         with gateway.observe_case(failures, "Watch enrollment, policy and regular captures"):
             inside_panels.history(host, release, task, cluster)
         with gateway.observe_case(failures, "dashboard panel reads"):
-            inside_panels.reads(project)
+            inside_panels.reads(project, cluster)
         with gateway.observe_case(failures, "database pause"):
             inside_recovery.pause(host, cluster, child, task, project, token, snapshot)
         with gateway.observe_case(failures, "Gateway reconnect"):

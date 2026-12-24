@@ -186,3 +186,19 @@ test("a reset, a shared key or a provider clock just ahead never removes a band"
   assert.deepEqual(ahead(minute), ahead(0));
   assert.deepEqual(ahead(minute + 1), []);
 });
+
+test("a provider clock a minute ahead cannot pass off an earlier window as a later one", () => {
+  const a = route(start, [1000, 1000], "a", "model", start - 10 * minute);
+  const closing = sample(start, [a]);
+  const cadences = (since: number) =>
+    limitReport({
+      closing,
+      latest: closing,
+      close: start,
+      now: start,
+      since,
+      reserve: 0.2,
+    })?.rows.map((r) => r.cadence);
+  assert.deepEqual(cadences(start - 11 * minute), ["live", "live"]);
+  assert.deepEqual(cadences(start - 11 * minute + 1), ["quarter", "quarter"]);
+});
