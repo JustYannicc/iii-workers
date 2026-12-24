@@ -6,6 +6,7 @@ export { elseTotals, named } from "./line-totals.ts";
 export type { ElseTotals, Part, Totals } from "./line-totals.ts";
 export {
   approvalLine,
+  bare,
   count,
   cut,
   cutList,
@@ -14,9 +15,12 @@ export {
   exactList,
   joined,
   line,
+  mayGo,
   moment,
   nothing,
   own,
+  shorter,
+  shortestOf,
   shown,
 } from "./line-words.ts";
 export type { ActsFor, Said } from "./line-words.ts";
