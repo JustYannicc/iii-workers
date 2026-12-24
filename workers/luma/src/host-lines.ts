@@ -27,7 +27,7 @@ const refunds = (paid: boolean, refund: boolean | undefined) => {
     return own("Nobody paid for it");
   }
   return refund === true
-    ? own("Everybody who paid is refunded")
+    ? own("Everybody who paid by card is refunded, crypto is not")
     : own("Those who paid are NOT refunded");
 };
 
@@ -39,7 +39,8 @@ export const cancelLine = (
   }
 ) =>
   approvalLine(
-    line`Cancel ${eventOf(input)} for good: it is deleted, and all guests are told (${input.guest_count} are going). ${refunds(input.paid, input.refund)}`,
+    // Luma emails the guests of an event that has ended only when it refunds them.
+    line`Cancel ${eventOf(input)} for good: it is deleted, and guests (${input.guest_count} going) are told, ${input.paid ? own("after its end only if refunded") : own("but not after its end")}. ${refunds(input.paid, input.refund)}`,
     { account: input.account, id: input.event_id }
   );
 

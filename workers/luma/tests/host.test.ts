@@ -281,7 +281,12 @@ const showsEachField = async <I extends object, O, E>(
 test("the line of a cancellation says whom it reaches and what happens to their money", async () => {
   assert.equal(
     await lineOf(describeCancelEvent, { account: "work", ...cancelling }),
-    'Cancel the Luma event "Summer meetup" of 2027-01-20 18:00 UTC for good: it is deleted, and all guests are told (12 are going). Everybody who paid is refunded. As account "work" (evt-Meetup1)'
+    'Cancel the Luma event "Summer meetup" of 2027-01-20 18:00 UTC for good: it is deleted, and guests (12 going) are told, after its end only if refunded. Everybody who paid by card is refunded, crypto is not. As account "work" (evt-Meetup1)'
+  );
+  const { refund: _refund, ...free } = cancelling;
+  assert.match(
+    await lineOf(describeCancelEvent, { ...free, paid: false }),
+    /guests \(12 going\) are told, but not after its end\. Nobody paid for it\./u
   );
   await showsEachField(cancelEvent, describeCancelEvent, {
     crowd: { event_name: "Meetup ".repeat(60) },

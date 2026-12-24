@@ -78,7 +78,7 @@ export const cancellation = asked(
     ...cancelling,
     refund: optional(
       Schema.Boolean,
-      "Refund every paying guest. Required when any guest paid, refused otherwise."
+      "Refund every guest who paid by card. Required when any guest paid, refused otherwise."
     ),
   }),
   cancelLine,
@@ -95,7 +95,7 @@ export const cancellation = asked(
 export const cancelEvent = defineFunction({
   approvalDescribe: describeId({ id: "luma::events::cancel" }),
   description:
-    "Cancels an event of the connected calendar for good: it is deleted and every guest is told; nothing brings it back. Pass what luma::events::cancel::preview answers, and refund (true or false) when any guest paid. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when Luma has the event otherwise (EventChanged). Luma's MCP server cannot do this.",
+    "Cancels an event of the connected calendar for good: it is deleted, and nothing brings it back. Luma tells its guests, after the event's end only those it refunds. A refund goes back to those who paid by card: crypto the host refunds by hand, outside of Luma, and the card's and Luma's fees stay with the host. Pass what luma::events::cancel::preview answers, and refund (true or false) when any guest paid. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when Luma has the event otherwise (EventChanged). Luma's MCP server cancels only an event without guests.",
   error: Asked,
   id: "luma::events::cancel",
   onBehalf: "sends",
@@ -140,7 +140,7 @@ export const addition = asked(
 export const addGuests = defineFunction({
   approvalDescribe: describeId({ id: "luma::guests::add" }),
   description:
-    "Puts people straight on an event's guest list as Going (or pending or waitlist) with a free ticket, as a host does by hand, without an invitation to accept. It never charges them. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), who has to read every address: more people than fit in 256 characters are refused, so add a few at a time. Luma's MCP server invites people; it does not add them.",
+    "Puts people straight on an event's guest list as Going (or pending or waitlist) with a free ticket, as a host does by hand, without an invitation to accept. It never charges them. Each of them uses one of the calendar's weekly sends, also when Luma sends them nothing. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), who has to read every address: more people than fit in 256 characters are refused, so add a few at a time. Luma's MCP server invites people; it does not add them.",
   error: Asked,
   id: "luma::guests::add",
   onBehalf: "sends",

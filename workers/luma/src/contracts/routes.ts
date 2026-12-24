@@ -226,7 +226,7 @@ export const buy = defineFunction(
 export const cancelRegistration = defineFunction(
   acting(
     "luma::registration::cancel",
-    "Cancels the person's registration for an event (Not going); refunds are the host's to give.",
+    "Cancels the person's registration for an event (Not going). A paid one is not refunded by that: refunds are the host's to give.",
     "sends"
   )
 );
