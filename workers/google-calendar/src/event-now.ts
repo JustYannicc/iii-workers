@@ -33,57 +33,53 @@ export const readThere = (which: Which) =>
     )
   );
 
-/**
- * Fails unless the event is the version `said`: with CannotTellVersion when Google does not say
- * which it is, also when the call names none.
- */
-export const isVersion = Effect.fnUntraced(function* isVersion(
-  { etag, id }: GoogleEvent,
-  said: string | undefined = etag
-) {
-  if (etag === undefined) {
-    return yield* new CannotTellVersion({ event_id: id });
-  }
-  if (etag !== said) {
-    return yield* new ChangedMeanwhile({ event_id: id });
-  }
-});
+/** Fails with ChangedMeanwhile unless the event is the version `said`, when that is given. */
+export const isVersion = (
+  { fingerprint, id }: GoogleEvent,
+  said: string | undefined
+) =>
+  said === undefined || said === fingerprint
+    ? Effect.void
+    : Effect.fail(new ChangedMeanwhile({ event_id: id }));
 
 /** The event to change, which is there and the version the call names, when it names one. */
 export const readToChange = (which: Which & { readonly version?: string }) =>
   readThere(which).pipe(Effect.tap((event) => isVersion(event, which.version)));
 
-/** Looks at the event once more, the last thing before a change of it: is it as it was `seen`? */
+/**
+ * The event at a last look, right before a change of it: as it was `seen`, but for what moves by
+ * itself, such as a guest's answer given since.
+ */
 export const stillAs = (which: Which, seen: GoogleEvent) =>
-  readThere(which).pipe(Effect.flatMap((event) => isVersion(event, seen.etag)));
+  readThere(which).pipe(
+    Effect.tap((event) => isVersion(event, seen.fingerprint))
+  );
 
 /** What Google answers a change meant for another version of the event than it has. */
 const OTHER_VERSION = 412;
 
 /**
- * Sends a change of the event as it was `seen`, after a last look. Google holds a deletion to the
- * version in If-Match; it documents that for a full update too, but not for a patch, so nothing
- * here relies on it alone.
+ * Sends a change of the event as it is at that last look, which `If-Match` names by Google's own
+ * version, so that not even an answer given after it is written over. Google holds a deletion to
+ * that; it documents it for a full update too, but not for a patch.
  */
-export const sendIfStillAs = (
-  which: Which,
-  seen: GoogleEvent,
+export const sendFor = Effect.fnUntraced(function* sendFor(
+  { etag, id }: GoogleEvent,
   request: Omit<Parameters<typeof service.send>[0], "headers">
-) =>
-  stillAs(which, seen).pipe(
-    Effect.andThen(
-      service.send({
-        ...request,
-        headers:
-          seen.etag === undefined ? undefined : { "if-match": seen.etag },
-      })
-    ),
-    Effect.mapError((failure) =>
-      failure._tag === "ServiceRefused" && failure.status === OTHER_VERSION
-        ? new ChangedMeanwhile({ event_id: which.id })
-        : failure
-    )
-  );
+) {
+  if (etag === undefined) {
+    return yield* new CannotTellVersion({ event_id: id });
+  }
+  return yield* service
+    .send({ ...request, headers: { "if-match": etag } })
+    .pipe(
+      Effect.mapError((failure) =>
+        failure._tag === "ServiceRefused" && failure.status === OTHER_VERSION
+          ? new ChangedMeanwhile({ event_id: id })
+          : failure
+      )
+    );
+});
 
 export const isRepeating = ({ recurrence }: GoogleEvent) =>
   (recurrence ?? []).length > 0;

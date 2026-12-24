@@ -2,16 +2,17 @@
 // What Google Calendar answers, the parts this worker reads, and how they become the functions'
 // shapes. Everything else in an answer is dropped.
 import type { ServiceCall } from "connect/service";
-import { Schema } from "effect";
+import { Effect, Schema, SchemaGetter } from "effect";
+import { decodeUnknownEffect } from "effect/SchemaParser";
 
+import { fingerprintOf } from "./fingerprint.ts";
 import { Response } from "./shapes.ts";
 import type { Event, When } from "./shapes.ts";
 
+export { PRIMARY } from "./whose.ts";
+
 /** Under the service's base_url. */
 export const V3 = "/calendar/v3";
-
-/** Google's word for the account's own calendar. */
-export const PRIMARY = "primary";
 
 /** Where a request goes: a path template, and the values connect fills it in with. */
 export type At = Pick<ServiceCall, "params" | "path">;
@@ -62,7 +63,7 @@ const Declining = Schema.Struct({
 });
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/events#resource
-export const GoogleEvent = Schema.Struct({
+const EventFields = Schema.Struct({
   attachments: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -109,7 +110,7 @@ export const GoogleEvent = Schema.Struct({
       useDefault: Schema.optionalKey(Schema.Boolean),
     })
   ),
-  // Which version of the event this is; another after every change of it.
+  // Google's own version, another after every change of it, a guest's answer too.
   etag: Schema.optionalKey(Schema.String),
   eventLabelId: Schema.optionalKey(Schema.String),
   eventType: Schema.optionalKey(Schema.String),
@@ -134,6 +135,23 @@ export const GoogleEvent = Schema.Struct({
   transparency: Schema.optionalKey(Schema.String),
   visibility: Schema.optionalKey(Schema.String),
 });
+
+/** An event, with the version the worker tells from all of Google's answer, unread fields too. */
+export const GoogleEvent = Schema.Record(Schema.String, Schema.Json).pipe(
+  Schema.decodeTo(
+    Schema.toType(
+      Schema.Struct({ ...EventFields.fields, fingerprint: Schema.String })
+    ),
+    {
+      decode: SchemaGetter.transformEffect((raw) =>
+        decodeUnknownEffect(EventFields)(raw).pipe(
+          Effect.map((event) => ({ ...event, fingerprint: fingerprintOf(raw) }))
+        )
+      ),
+      encode: SchemaGetter.forbidden(() => "An event is only read."),
+    }
+  )
+);
 export type GoogleEvent = typeof GoogleEvent.Type;
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/events/list#response
@@ -271,7 +289,7 @@ export const toEvent = (calendarId: string, event: GoogleEvent): Event => ({
   recurring_event_id: event.recurringEventId ?? null,
   status: event.status ?? "confirmed",
   summary: event.summary ?? null,
-  version: event.etag ?? null,
+  version: event.fingerprint,
   visibility: event.visibility ?? "default",
   when: whenOf(event),
 });

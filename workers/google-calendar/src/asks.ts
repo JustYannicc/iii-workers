@@ -11,6 +11,7 @@ import {
   BadTimes,
   calendarId,
   NotThatEvent,
+  Version,
   WriteFailure,
 } from "./common.ts";
 import { isReal } from "./shapes.ts";
@@ -224,9 +225,9 @@ export const onEvent = {
   summary_now: Schema.NullOr(Schema.String).annotate({
     description: `Its title now; null when it has none. ${READ}`,
   }),
-  version: Schema.String.annotate({
+  version: Version.annotate({
     description:
-      "The version these were read from, as google-calendar::events::get gives it. Once somebody changed anything of the event since, also while the person decides, nothing is done.",
+      "The version these were read from, as google-calendar::events::get gives it. Once somebody changed the event since, also while the person decides, nothing is done; a guest's answer is no such change.",
   }),
 };
 
