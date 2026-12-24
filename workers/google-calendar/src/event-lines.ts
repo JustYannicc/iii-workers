@@ -2,6 +2,7 @@
 // which calendar, what happens to it and whom that reaches. Guests who stay as they are come by
 // their number; event-change-lines.ts names those a call adds or takes off.
 import {
+  approvalLine,
   count,
   exact,
   line,
@@ -11,12 +12,10 @@ import {
   shorter,
 } from "person-approval/line";
 
-import { hasSpare, sized, spreads } from "./event-parts.ts";
+import { sized, spreads } from "./event-parts.ts";
 import type { RightsNow } from "./event-parts.ts";
 import { moment, timesSaid } from "./span.ts";
 import { calendarCalled, isMade, isSameName } from "./whose.ts";
-import { quoted, textOf, whole } from "./words.ts";
-import type { Line, Room } from "./words.ts";
 
 export type SendUpdates = "all" | "externalOnly" | "none" | undefined;
 
@@ -117,50 +116,48 @@ const STATUS = {
   workingLocation: ", which tells others where the person works",
 } as const;
 
+const BIN = shorter(
+  own("The bin keeps it 30 days, maybe not all of it"),
+  own("Bin 30 days, maybe not all")
+);
 /**
  * What the bin has of an event of the calendar's own. Guests of one it gives back have to answer
  * again (https://support.google.com/calendar/answer/37113).
  */
-const keptInBin = (hasGuests: boolean, room: Room) => {
-  const { isAmple } = room;
-  if (!isAmple) {
-    const short = "Bin 30 days, maybe not all";
-    return hasGuests && hasSpare(room)
-      ? `${short}, guests then answer again`
-      : short;
-  }
-  const kept = "The bin keeps it 30 days, maybe not all of it";
-  return hasGuests ? `${kept}, and guests then answer again` : kept;
-};
+const keptInBin = (hasGuests: boolean) =>
+  hasGuests
+    ? line`${BIN}${shorter(own(", and guests then answer again"), own(", guests then answer again"), nothing)}`
+    : BIN;
 
 /**
  * An event made on a calendar the person may not change does not show in their bin
  * (https://support.google.com/calendar/answer/37113).
  */
-const notInBin = ({ isAmple }: Room) =>
-  isAmple ? "The bin may not have it afterwards" : "Maybe not in the bin";
+const NOT_IN_BIN = shorter(
+  own("The bin may not have it afterwards"),
+  own("Maybe not in the bin")
+);
 
 export const deleteLine = (
   input: EventNow & {
     readonly send_updates?: SendUpdates;
     readonly status_now: keyof typeof STATUS | null;
   }
-): Line => ({
-  account: input.account,
-  says: (room) => {
-    const isTheirs = input.organizer_now === null;
-    const guests = input.guests_now === 0 ? "" : ": it goes for them too";
-    const declines = room.isAmple
-      ? ": its organizer is told NO"
-      : ": organizer told NO";
-    const reach = isTheirs ? guests : declines;
-    const status = input.status_now === null ? "" : STATUS[input.status_now];
-    const bin = isTheirs
-      ? keptInBin(input.guests_now !== 0, room)
-      : notInBin(room);
-    return `Delete ${textOf(eventOf(input), room)}${status}${reach}. ${bin}${textOf(mails(input.send_updates, !isTheirs || input.guests_now !== 0), room)}`;
-  },
-});
+) => {
+  const isTheirs = input.organizer_now === null;
+  const hasGuests = input.guests_now !== 0;
+  const guests = hasGuests ? own(": it goes for them too") : nothing;
+  const declines = shorter(
+    own(": its organizer is told NO"),
+    own(": organizer told NO")
+  );
+  const status =
+    input.status_now === null ? nothing : own(STATUS[input.status_now]);
+  return approvalLine(
+    line`Delete ${eventOf(input)}${status}${isTheirs ? guests : declines}. ${isTheirs ? keptInBin(hasGuests) : NOT_IN_BIN}${mails(input.send_updates, !isTheirs || hasGuests)}`,
+    { account: input.account }
+  );
+};
 
 interface Destination {
   readonly destination?: string | undefined;
@@ -175,6 +172,23 @@ export const losesDates = (repeats: boolean) =>
     ? line`. ${shorter(own("What was changed on single dates"), own("Changed dates"))} may be LOST`
     : nothing;
 
+/** The same with the label a moved event has, both in one where room is short. */
+const losesByMoving = (repeats: boolean, hasLabel: boolean) => {
+  if (!hasLabel) {
+    return losesDates(repeats);
+  }
+  const label = shorter(
+    own(". Its label may be LOST"),
+    own(". Label may be LOST")
+  );
+  return repeats
+    ? shorter(
+        line`${losesDates(repeats)}${label}`,
+        own(". Changed dates, label may be LOST")
+      )
+    : label;
+};
+
 /**
  * A move also changes who organizes the event
  * (https://developers.google.com/workspace/calendar/api/v3/reference/events/move).
@@ -185,38 +199,38 @@ export const moveLine = (
       readonly destination_name: string;
       readonly has_label_now: boolean;
     }
-): Line => ({
-  account: input.account,
-  says: (room) => {
-    const seen = room.isAmple
-      ? "Those who see only the first LOSE sight of it, those of the second then see it"
-      : "Old viewers LOSE it, new see it";
-    const label = room.isAmple
-      ? ". Its label may be LOST"
-      : ". Label may be LOST";
-    const lost = `${textOf(losesDates(input.repeats_now), room)}${input.has_label_now ? label : ""}`;
-    // Both in one where room is short.
-    const both =
-      input.repeats_now && input.has_label_now && !room.isAmple
-        ? ". Changed dates, label may be LOST"
-        : lost;
-    const isPublic =
-      input.public_destination && !room.isAmple
-        ? ". It is PUBLIC"
-        : textOf(seenByAll(input.public_destination), room);
-    // Two names tell the two calendars apart where room is short; one name for both does not.
-    const withId =
-      room.isAmple || isSameName(input.calendar_name, input.destination_name);
-    return `Move ${textOf(eventOf(input, withId), room)}, to ${room.isAmple ? "the " : ""}calendar ${textOf(calendarCalled(input.destination_name, input.destination, withId), room)}, ${room.isAmple ? "which then organizes it" : "new organizer"}. ${seen}${both}${textOf(mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null), room)}${isPublic}`;
-  },
-});
+) => {
+  const { calendar_name, destination, destination_name } = input;
+  // Two names tell the two calendars apart where room is short; one name for both does not.
+  const isOneName = isSameName(calendar_name, destination_name);
+  const from = shorter(eventOf(input), eventOf(input, isOneName));
+  const to = shorter(
+    line`the calendar ${calendarCalled(destination_name, destination)}`,
+    line`calendar ${calendarCalled(destination_name, destination, isOneName)}`
+  );
+  const seen = shorter(
+    own(
+      "Those who see only the first LOSE sight of it, those of the second then see it"
+    ),
+    own("Old viewers LOSE it, new see it")
+  );
+  const isPublic = input.public_destination
+    ? shorter(seenByAll(true), own(". It is PUBLIC"))
+    : nothing;
+  return approvalLine(
+    line`Move ${from}, to ${to}, ${shorter(own("which then organizes it"), own("new organizer"))}. ${seen}${losesByMoving(input.repeats_now, input.has_label_now)}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null)}${isPublic}`,
+    { account: input.account }
+  );
+};
 
 /** What those a line has just named may do then. */
-const whoMay = (now: RightsNow, room: Room) => {
+const whoMay = (now: RightsNow) => {
   const may = spreads(now);
-  return may === undefined || !hasSpare(room)
-    ? ""
-    : `, who may ${textOf(may, room)}`;
+  if (may === undefined) {
+    return nothing;
+  }
+  const said = line`, who may ${may}`;
+  return shorter(said, said, nothing);
 };
 
 export const duplicateLine = (
@@ -228,24 +242,22 @@ export const duplicateLine = (
       readonly start?: string;
       readonly time_zone?: string;
     }
-): Line => ({
-  account: input.account,
-  says: (room) => {
-    const { isAmple } = room;
-    const { destination, destination_name } = input;
-    const where =
-      destination_name === undefined
-        ? "into the same calendar"
-        : `into ${isAmple ? "the calendar " : ""}${textOf(calendarCalled(destination_name, destination), room)}, ${isAmple ? "whose people see it" : "seen there"}`;
-    const times = timesSaid(input);
-    const when = times === undefined ? "" : `, ${textOf(times, room)}`;
-    const details = input.public_details
-      ? `, details ${isAmple ? "for all who see the calendar" : "PUBLIC"}`
-      : "";
-    const hasGuests = input.guests_now !== 0;
-    return `Copy ${textOf(eventOf(input), room)}, ${where}${when}${details}${hasGuests ? `, INVITING them${whoMay(input, room)}` : ""}${textOf(mails(input.send_updates, hasGuests), room)}${textOf(seenByAll(input.public_destination), room)}`;
-  },
-});
+) => {
+  const { destination, destination_name } = input;
+  const where =
+    destination_name === undefined
+      ? own("into the same calendar")
+      : line`into ${shorter(own("the calendar "), nothing)}${calendarCalled(destination_name, destination)}, ${shorter(own("whose people see it"), own("seen there"))}`;
+  const times = timesSaid(input);
+  const details = input.public_details
+    ? line`, details ${shorter(own("for all who see the calendar"), own("PUBLIC"))}`
+    : nothing;
+  const hasGuests = input.guests_now !== 0;
+  return approvalLine(
+    line`Copy ${eventOf(input)}, ${where}${times === undefined ? nothing : line`, ${times}`}${details}${hasGuests ? line`, INVITING them${whoMay(input)}` : nothing}${mails(input.send_updates, hasGuests)}${seenByAll(input.public_destination)}`,
+    { account: input.account }
+  );
+};
 
 const ANSWERS = {
   accepted: "YES",
@@ -259,20 +271,22 @@ export const respondLine = (
     readonly response: keyof typeof ANSWERS;
     readonly send_updates?: SendUpdates;
   }
-): Line => ({
-  account: input.account,
-  says: (room) => {
-    // "Your note is visible to all invitees" (https://support.google.com/calendar/answer/37135).
-    // Who reads it is said however little room there is.
-    const short = hasSpare(room) ? "guests see note:" : "all see note:";
-    const seen = room.isAmple ? "with a note every guest can read:" : short;
-    const note =
-      input.comment === undefined
-        ? ""
-        : `, ${seen} ${quoted(input.comment, room.most)}`;
-    return `Answer ${ANSWERS[input.response]} to ${textOf(eventOf(input), room)}${note}. ${room.isAmple ? "The organizer is told" : "Organizer is told"}${textOf(mailed(input.send_updates), room)}`;
-  },
-});
+) => {
+  // "Your note is visible to all invitees" (https://support.google.com/calendar/answer/37135).
+  const seen = shorter(
+    own("with a note every guest can read:"),
+    own("guests see note:"),
+    own("all see note:")
+  );
+  const note =
+    input.comment === undefined
+      ? nothing
+      : line`, ${seen} ${sized(input.comment)}`;
+  return approvalLine(
+    line`Answer ${own(ANSWERS[input.response])} to ${eventOf(input)}${note}. ${shorter(own("The organizer is told"), own("Organizer is told"))}${mailed(input.send_updates)}`,
+    { account: input.account }
+  );
+};
 
 export const quickAddLine = (input: {
   readonly account?: string | undefined;
@@ -281,9 +295,8 @@ export const quickAddLine = (input: {
   readonly public_calendar: boolean;
   readonly send_updates?: SendUpdates;
   readonly text: string;
-}): Line => ({
-  account: input.account,
-  says: (room) =>
-    `Make an event from ${whole(input.text)}, calendar ${textOf(calendarCalled(input.calendar_name, input.calendar_id), room)}. Google INVITES whoever it reads as a guest${whoMay({}, room)}${textOf(mailed(input.send_updates), room)}${textOf(seenByAll(input.public_calendar), room)}`,
-  tooLong: "Too long a sentence to show",
-});
+}) =>
+  approvalLine(
+    line`Make an event from ${exact(input.text)}, calendar ${calendarCalled(input.calendar_name, input.calendar_id)}. Google INVITES whoever it reads as a guest${whoMay({})}${mailed(input.send_updates)}${seenByAll(input.public_calendar)}`,
+    { account: input.account }
+  );

@@ -4,7 +4,7 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { leftTo } from "./asks.ts";
 import { BadTimes } from "./common.ts";
@@ -21,12 +21,7 @@ import {
   describeWorkingLocation,
   setWorkingLocation,
 } from "./special-contracts.ts";
-import {
-  decliningFocusLine,
-  outOfOfficeLine,
-  workingLocationLine,
-} from "./special-lines.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 import { kindOf, timesOf } from "./times.ts";
 
 const DECLINE = {
@@ -87,7 +82,6 @@ const create = (
 export const createOutOfOfficeLive = implement(createOutOfOffice, (input) =>
   Effect.gen(function* away() {
     yield* requirePersonApproval(createOutOfOffice);
-    yield* takesAll(createOutOfOffice, input);
     yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
     return yield* create(input, "outOfOffice", {
       outOfOfficeProperties: declining(input),
@@ -132,7 +126,6 @@ export const createDecliningFocusTimeLive = implement(
   (input) =>
     Effect.gen(function* focusing() {
       yield* requirePersonApproval(createDecliningFocusTime);
-      yield* takesAll(createDecliningFocusTime, input);
       yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
       return yield* focus(input, true);
     })
@@ -199,7 +192,6 @@ export const createBirthdayLive = implement(createBirthday, (input) =>
 export const setWorkingLocationLive = implement(setWorkingLocation, (input) =>
   Effect.gen(function* working() {
     yield* requirePersonApproval(setWorkingLocation);
-    yield* takesAll(setWorkingLocation, input);
     yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
     return yield* create(input, "workingLocation", {
       // Google shows a working location to everyone and never as busy.
@@ -210,15 +202,15 @@ export const setWorkingLocationLive = implement(setWorkingLocation, (input) =>
   })
 );
 
-export const describeOutOfOfficeLive = describing(
+export const describeOutOfOfficeLive = implementDescription(
   describeOutOfOffice,
-  outOfOfficeLine
+  describeOutOfOffice.line
 );
-export const describeDecliningFocusTimeLive = describing(
+export const describeDecliningFocusTimeLive = implementDescription(
   describeDecliningFocusTime,
-  decliningFocusLine
+  describeDecliningFocusTime.line
 );
-export const describeWorkingLocationLive = describing(
+export const describeWorkingLocationLive = implementDescription(
   describeWorkingLocation,
-  workingLocationLine
+  describeWorkingLocation.line
 );

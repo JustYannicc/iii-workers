@@ -2,9 +2,10 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import { describeId } from "person-approval/contract";
+import { asked } from "person-approval/line";
 
-import { ASKS, HANDS_BACK, SendFailure, showsWhole } from "./asks.ts";
+import { ASKS, describedBy, HANDS_BACK, SendFailure } from "./asks.ts";
 import { removeFromListLine } from "./calendar-lines.ts";
 import { ListEntry, Notification, Reminder } from "./calendar-shapes.ts";
 import {
@@ -113,13 +114,14 @@ const RemoveInput = Schema.Struct({
       "What the list calls it: its summary in google-calendar::calendars::list, the account's own name for it when it has one. The person reads it when approving, and nothing changes when it is called otherwise.",
   }),
 });
+const remove = asked(RemoveInput, removeFromListLine);
 export const removeListEntry = defineFunction({
   ...writes,
   ...REMOVE,
   approvalDescribe: describeId(REMOVE),
   description: `Takes a calendar someone else owns off the account's list, as Google Calendar's Unsubscribe does. The calendar stays, but the account may not find it again unless its owner shares it anew. google-calendar::calendar-list::update with hidden puts it out of sight just as well, asks nobody and can be undone: use that unless the person wants it gone. Google takes no calendar off its owner's list, so the account's own fail with OnOwnersList. ${ASKS}`,
   error: Schema.Union([SendFailure, OnOwnersList]),
-  input: RemoveInput.check(showsWhole(removeFromListLine)),
+  input: remove.input,
   onBehalf: "deletes_for_good",
   output: Schema.Struct({
     before: LookNow.annotate({
@@ -131,7 +133,4 @@ export const removeListEntry = defineFunction({
 });
 
 /** What the person approving it reads; approval-gate calls it. It changes nothing. */
-export const describeRemoveListEntry = describeContract({
-  ...removeListEntry,
-  input: RemoveInput,
-});
+export const describeRemoveListEntry = describedBy(removeListEntry, remove);

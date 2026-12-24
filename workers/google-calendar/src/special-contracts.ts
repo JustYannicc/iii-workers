@@ -3,15 +3,16 @@
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import { describeId } from "person-approval/contract";
+import { asked } from "person-approval/line";
 
 import {
   ASKS,
+  describedBy,
   namesItsZone,
   publicCalendar,
   RunFailure,
   SendFailure,
-  showsWhole,
 } from "./asks.ts";
 import { Reminder } from "./calendar-shapes.ts";
 import {
@@ -64,13 +65,14 @@ const OutInput = Schema.Struct({
   public_calendar: publicCalendar,
   summary,
 });
+const away = asked(OutInput, outOfOfficeLine);
 export const createOutOfOffice = defineFunction({
   ...writes,
   ...OUT,
   approvalDescribe: describeId(OUT),
   description: `Marks the account out of office between two moments (not whole days) on its primary calendar, optionally declining invitations in that time with a message. Others are shown it, also when they write to the account. A Google Workspace feature. ${ASKS}`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: OutInput.check(showsWhole(outOfOfficeLine), namesItsZone),
+  input: away.input.check(namesItsZone),
   onBehalf: "sends",
   output: Event,
 });
@@ -122,13 +124,14 @@ const DecliningInput = Schema.Struct({
   public_calendar: publicCalendar,
   summary,
 });
+const focus = asked(DecliningInput, decliningFocusLine);
 export const createDecliningFocusTime = defineFunction({
   ...writes,
   ...DECLINING,
   approvalDescribe: describeId(DECLINING),
   description: `Blocks focus time on the account's primary calendar and declines invitations in that time, whose organizers are told; or blocks it in a calendar everyone on the internet can see. A Google Workspace feature. ${ASKS}`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: DecliningInput.check(showsWhole(decliningFocusLine), namesItsZone),
+  input: focus.input.check(namesItsZone),
   onBehalf: "sends",
   output: Event,
 });
@@ -177,14 +180,14 @@ const LocationInput = Schema.Struct({
   public_calendar: publicCalendar,
   where: Schema.Literals(["home", "office", "elsewhere"]),
 });
+const location = asked(LocationInput, workingLocationLine);
 export const setWorkingLocation = defineFunction({
   ...writes,
   ...LOCATION,
   approvalDescribe: describeId(LOCATION),
   description: `Says where the account works on a day or for some hours: at home, at an office, or elsewhere, as Google Calendar's working location shows it, to everyone with access to its calendar. ${ASKS}`,
   error: Schema.Union([SendFailure, BadTimes]),
-  input: LocationInput.check(
-    showsWhole(workingLocationLine),
+  input: location.input.check(
     namesItsZone,
     Schema.makeFilter(({ building_id, label, where }) =>
       (building_id === undefined || where === "office") &&
@@ -198,15 +201,12 @@ export const setWorkingLocation = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeOutOfOffice = describeContract({
-  ...createOutOfOffice,
-  input: OutInput,
-});
-export const describeDecliningFocusTime = describeContract({
-  ...createDecliningFocusTime,
-  input: DecliningInput,
-});
-export const describeWorkingLocation = describeContract({
-  ...setWorkingLocation,
-  input: LocationInput,
-});
+export const describeOutOfOffice = describedBy(createOutOfOffice, away);
+export const describeDecliningFocusTime = describedBy(
+  createDecliningFocusTime,
+  focus
+);
+export const describeWorkingLocation = describedBy(
+  setWorkingLocation,
+  location
+);

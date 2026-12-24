@@ -2,7 +2,7 @@ import { given } from "connect/service";
 // Who a calendar is shared with, and the account's colours and settings.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   deleteRule,
@@ -27,9 +27,7 @@ import {
 } from "./google-resources.ts";
 import { V3 } from "./google.ts";
 import { service } from "./service.ts";
-import { deleteRuleLine, shareLine, updateRuleLine } from "./sharing-lines.ts";
 import { aclAt, isCalled } from "./sharing.ts";
-import { describing, takesAll } from "./takes.ts";
 
 // Settings come 250 to a page; there are a few dozen.
 const MOST_SETTING_PAGES = 5;
@@ -80,7 +78,6 @@ export const getRuleLive = implement(getRule, (input) =>
 export const shareCalendarLive = implement(shareCalendar, (input) =>
   Effect.gen(function* sharing() {
     yield* requirePersonApproval(shareCalendar);
-    yield* takesAll(shareCalendar, input);
     yield* logRule(input.role, input.scope_type);
     yield* isCalled(input.account, input.calendar_id, input.calendar_name);
     return yield* service
@@ -101,7 +98,6 @@ export const shareCalendarLive = implement(shareCalendar, (input) =>
 export const updateRuleLive = implement(updateRule, (input) =>
   Effect.gen(function* changing() {
     yield* requirePersonApproval(updateRule);
-    yield* takesAll(updateRule, input);
     yield* logRule(input.role);
     yield* isCalled(input.account, input.calendar_id, input.calendar_name);
     const { role } = yield* readRule(input);
@@ -121,7 +117,6 @@ export const updateRuleLive = implement(updateRule, (input) =>
 export const deleteRuleLive = implement(deleteRule, (input) =>
   Effect.gen(function* stopping() {
     yield* requirePersonApproval(deleteRule);
-    yield* takesAll(deleteRule, input);
     yield* isCalled(input.account, input.calendar_id, input.calendar_name);
     yield* service.send({
       account: input.account,
@@ -132,14 +127,17 @@ export const deleteRuleLive = implement(deleteRule, (input) =>
   })
 );
 
-export const describeShareLive = describing(describeShare, shareLine);
-export const describeUpdateRuleLive = describing(
-  describeUpdateRule,
-  updateRuleLine
+export const describeShareLive = implementDescription(
+  describeShare,
+  describeShare.line
 );
-export const describeDeleteRuleLive = describing(
+export const describeUpdateRuleLive = implementDescription(
+  describeUpdateRule,
+  describeUpdateRule.line
+);
+export const describeDeleteRuleLive = implementDescription(
   describeDeleteRule,
-  deleteRuleLine
+  describeDeleteRule.line
 );
 
 const listOf = (map: typeof Colors.Type.calendar) =>

@@ -2,7 +2,7 @@
 // the help denies. The pages are named beside each line in src/.
 import assert from "node:assert/strict";
 
-import { nothing } from "person-approval/line";
+import { nothing, inRoom } from "person-approval/line";
 import { test } from "vitest";
 
 import {
@@ -25,9 +25,8 @@ import {
   NotWhatWasApproved,
   updateAnyEvent,
 } from "../src/contracts.ts";
-import { hasSpare, rightsSaid } from "../src/event-parts.ts";
+import { rightsSaid } from "../src/event-parts.ts";
 import type { Rights, RightsNow } from "../src/event-parts.ts";
-import { textOf } from "../src/words.ts";
 import { allowed, AS_IT_IS, lineOf, linesOf, runs } from "./approvals.ts";
 import { GARDEN_ID, MET, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
 
@@ -196,7 +195,7 @@ const rights = GIVEN.flatMap((guests_can_invite_others) =>
 );
 
 test("a right given and one refused are never taken for each other, in any combination", () => {
-  const ample = { isAmple: true, most: 60 };
+  const ample = { most: 60, words: 0 } as const;
   for (const [input, isAmple] of [
     ...rights,
     ...rights.flatMap((each) =>
@@ -214,7 +213,9 @@ test("a right given and one refused are never taken for each other, in any combi
   )) {
     const piece = rightsSaid(input);
     const said =
-      piece === undefined ? "" : textOf(piece, { isAmple, most: 60 });
+      piece === undefined
+        ? ""
+        : inRoom(piece, { most: 60, words: isAmple ? 0 : 1 });
     const [may = "", mayNot = ""] = [
       /guests may (?!NOT)[^,]*(?:, invite(?: others and see each other|, see each other))?/u.exec(
         said
@@ -248,7 +249,7 @@ test("a right given and one refused are never taken for each other, in any combi
     }
   }
   assert.equal(
-    textOf(
+    inRoom(
       rightsSaid({
         guests_can_invite_others: false,
         guests_can_modify: true,
@@ -258,7 +259,7 @@ test("a right given and one refused are never taken for each other, in any combi
     "guests may change it, invite others and see each other, although set NOT to invite others"
   );
   assert.equal(
-    textOf(
+    inRoom(
       rightsSaid({
         guests_can_invite_others: false,
         guests_can_modify: false,
@@ -418,7 +419,6 @@ test("that guests may invite others stands, by their number where not all fit, a
   });
   assert.match(away, /Calendar is PUBLIC\. DECLINES new invitations/u);
   assert.doesNotMatch(away, /refused/u);
-  assert.ok(!hasSpare({ isAmple: false, most: 16 }));
 });
 
 const plants = {

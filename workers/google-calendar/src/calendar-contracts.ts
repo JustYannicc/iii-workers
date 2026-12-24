@@ -3,17 +3,18 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import { describeId } from "person-approval/contract";
+import { asked } from "person-approval/line";
 
 import {
   ASKS,
   changesSomething,
+  describedBy,
   HANDS_BACK,
   nameNow,
   publicCalendar,
   RunFailure,
   SendFailure,
-  showsWhole,
 } from "./asks.ts";
 import {
   clearLine,
@@ -201,14 +202,14 @@ const UpdateInput = Schema.Struct({
     })
   ),
 });
+const update = asked(UpdateInput, updateCalendarLine);
 export const updateAnyCalendar = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
   description: `Changes a calendar where google-calendar::calendars::update refuses: takes labels off it and off every event that has them, sets the account's working hours, or changes somebody else's primary calendar or one everyone on the internet can see. ${ASKS}`,
   error: SendFailure,
-  input: UpdateInput.check(
-    showsWhole(updateCalendarLine),
+  input: update.input.check(
     changesSomething(
       "description",
       "event_labels",
@@ -236,13 +237,14 @@ const DeleteInput = Schema.Struct({
   calendar_name: nameNow,
   called_so_now,
 });
+const remove = asked(DeleteInput, deleteCalendarLine);
 export const deleteCalendar = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
   description: `Deletes a secondary calendar and every event in it, for everyone who has it. Only its owner may (data_owner of google-calendar::calendars::get). It cannot be undone; google-calendar::calendar-list::update with hidden puts one out of sight instead. A primary calendar cannot be deleted (see google-calendar::calendars::clear). ${ASKS}`,
   error: SendFailure,
-  input: DeleteInput.check(showsWhole(deleteCalendarLine)),
+  input: remove.input,
   onBehalf: "sends",
   output: Removed,
 });
@@ -256,13 +258,14 @@ const ClearInput = Schema.Struct({
   }),
   calendar_name: nameNow,
 });
+const clear = asked(ClearInput, clearLine);
 export const clearCalendar = defineFunction({
   ...writes,
   ...CLEAR,
   approvalDescribe: describeId(CLEAR),
   description: `Deletes every event of the account's primary calendar, those with guests included. It cannot be undone. ${ASKS}`,
   error: SendFailure,
-  input: ClearInput.check(showsWhole(clearLine)),
+  input: clear.input,
   onBehalf: "sends",
   output: Removed,
 });
@@ -279,13 +282,14 @@ const TransferInput = Schema.Struct({
       "Who owns it now: data_owner of google-calendar::calendars::get. The person reads it when approving, and nothing changes when it is someone else.",
   }),
 });
+const transfer = asked(TransferInput, transferLine);
 export const transferCalendar = defineFunction({
   ...writes,
   ...TRANSFER,
   approvalDescribe: describeId(TRANSFER),
   description: `Gives a secondary calendar to another person of the same Google Workspace organization, who becomes its owner. Only a Workspace administrator with the Manage Calendars privilege may, and the account has to be able to read the calendar. ${ASKS}`,
   error: SendFailure,
-  input: TransferInput.check(showsWhole(transferLine)),
+  input: transfer.input,
   onBehalf: "sends",
   output: Schema.Struct({
     calendar_id: Schema.String,
@@ -294,19 +298,7 @@ export const transferCalendar = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeUpdateCalendarAny = describeContract({
-  ...updateAnyCalendar,
-  input: UpdateInput,
-});
-export const describeDeleteCalendar = describeContract({
-  ...deleteCalendar,
-  input: DeleteInput,
-});
-export const describeClearCalendar = describeContract({
-  ...clearCalendar,
-  input: ClearInput,
-});
-export const describeTransferCalendar = describeContract({
-  ...transferCalendar,
-  input: TransferInput,
-});
+export const describeUpdateCalendarAny = describedBy(updateAnyCalendar, update);
+export const describeDeleteCalendar = describedBy(deleteCalendar, remove);
+export const describeClearCalendar = describedBy(clearCalendar, clear);
+export const describeTransferCalendar = describedBy(transferCalendar, transfer);

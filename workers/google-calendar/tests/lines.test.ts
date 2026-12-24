@@ -247,7 +247,7 @@ test("a sentence that does not fit whole is refused, and the line says so", asyn
   };
   assert.equal(
     await lineOf(describeQuickAdd, input),
-    "Too long a sentence to show: this will be refused"
+    "This will be refused: it is too much to show you whole"
   );
   const { changes, failure } = await runs(quickAdd, input, there());
   assert.equal(codeOf(failure), "invalid_input");
@@ -379,7 +379,7 @@ test("a calendar, a label or an owner is never shortened: a name with no room re
     ]);
     assert.equal(
       line,
-      "Too many changes to show at once: this will be refused"
+      "This will be refused: it is too much to show you whole"
     );
     assert.equal(codeOf(failure), "invalid_input");
     assert.deepEqual(changes, []);

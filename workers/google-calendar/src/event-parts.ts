@@ -12,23 +12,22 @@ import {
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
-import { quoted } from "./words.ts";
-import type { Room } from "./words.ts";
-
 /** A title or a text by how it begins, and how long all of it is when it was cut. */
 export const sized = (words: string) =>
   cutSized(words, shorter(own(" characters"), nothing));
 
 /** A long text by its beginning and length; an empty one takes away what was there. */
-export const textSaid = (
-  what: string,
-  text: string | undefined,
-  most: number
-) => {
+export const textSaid = (what: Said, text: string | undefined) => {
   if (text === undefined) {
     return;
   }
-  return text === "" ? `NO ${what}` : `${what} ${quoted(text, most)}`;
+  return text === "" ? line`NO ${what}` : line`${what} ${sized(text)}`;
+};
+
+/** The parts there are, one after the other; undefined for none. */
+export const together = (parts: readonly (Said | undefined)[]) => {
+  const said = parts.filter((part) => part !== undefined);
+  return said.length === 0 ? undefined : joined(said);
 };
 
 export const repeatSaid = (recurrence: readonly string[] | undefined) => {
@@ -166,12 +165,6 @@ export const rightsSaid = (input: Rights & RightsNow) => {
   ].filter((each) => each !== false);
   return said.length === 0 ? undefined : joined(said);
 };
-
-/**
- * Whether there is room for what follows from a call beside what it does. The texts of an ordinary call
- * are not cut to a few letters for it, nor the call refused: the README lists what is left out then.
- */
-export const hasSpare = ({ isAmple, most }: Room) => isAmple || most >= 20;
 
 /**
  * What the guests a call invites may do that nothing else in its line says: Google lets them invite

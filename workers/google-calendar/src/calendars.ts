@@ -3,7 +3,7 @@ import { given } from "connect/service";
 // hours, event labels and public addresses.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { heldTo, leftTo } from "./asks.ts";
 import {
@@ -19,12 +19,6 @@ import {
   updateAnyCalendar,
   updateCalendar,
 } from "./calendar-contracts.ts";
-import {
-  clearLine,
-  deleteCalendarLine,
-  transferLine,
-  updateCalendarLine,
-} from "./calendar-lines.ts";
 import type { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
 import { GoogleCalendar } from "./google-resources.ts";
 import { PRIMARY, under, V3 } from "./google.ts";
@@ -38,7 +32,7 @@ import {
   notPublic,
   readCalendar,
 } from "./sharing.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 import { when } from "./when.ts";
 
 const DAYS = new Set([
@@ -268,7 +262,6 @@ const sorted = (names: readonly string[] | null) =>
 export const updateAnyCalendarLive = implement(updateAnyCalendar, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateAnyCalendar);
-    yield* takesAll(updateAnyCalendar, input);
     yield* logged("update-any");
     const { account, calendar_id, labels_gone } = input;
     const now = yield* isCalled(account, calendar_id, input.calendar_name);
@@ -296,7 +289,6 @@ const isOneOf = Effect.fnUntraced(function* isOneOf(
 export const deleteCalendarLive = implement(deleteCalendar, (input) =>
   Effect.gen(function* deleting() {
     yield* requirePersonApproval(deleteCalendar);
-    yield* takesAll(deleteCalendar, input);
     yield* logged("delete");
     const { account, calendar_id } = input;
     const now = yield* isCalled(account, calendar_id, input.calendar_name);
@@ -313,7 +305,6 @@ export const deleteCalendarLive = implement(deleteCalendar, (input) =>
 export const clearCalendarLive = implement(clearCalendar, (input) =>
   Effect.gen(function* clearing() {
     yield* requirePersonApproval(clearCalendar);
-    yield* takesAll(clearCalendar, input);
     yield* logged("clear");
     const now = yield* isCalled(input.account, PRIMARY, input.calendar_name);
     yield* heldTo(
@@ -333,7 +324,6 @@ export const clearCalendarLive = implement(clearCalendar, (input) =>
 export const transferCalendarLive = implement(transferCalendar, (input) =>
   Effect.gen(function* transferring() {
     yield* requirePersonApproval(transferCalendar);
-    yield* takesAll(transferCalendar, input);
     yield* logged("transfer");
     const { account, calendar_id, calendar_name, new_owner, owner_now } = input;
     const now = yield* isCalled(account, calendar_id, calendar_name);
@@ -354,19 +344,19 @@ export const transferCalendarLive = implement(transferCalendar, (input) =>
   })
 );
 
-export const describeUpdateCalendarAnyLive = describing(
+export const describeUpdateCalendarAnyLive = implementDescription(
   describeUpdateCalendarAny,
-  updateCalendarLine
+  describeUpdateCalendarAny.line
 );
-export const describeDeleteCalendarLive = describing(
+export const describeDeleteCalendarLive = implementDescription(
   describeDeleteCalendar,
-  deleteCalendarLine
+  describeDeleteCalendar.line
 );
-export const describeClearCalendarLive = describing(
+export const describeClearCalendarLive = implementDescription(
   describeClearCalendar,
-  clearLine
+  describeClearCalendar.line
 );
-export const describeTransferCalendarLive = describing(
+export const describeTransferCalendarLive = implementDescription(
   describeTransferCalendar,
-  transferLine
+  describeTransferCalendar.line
 );
