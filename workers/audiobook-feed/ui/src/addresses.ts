@@ -17,6 +17,7 @@ import {
   problem,
   question,
   said,
+  sayingNext,
   working,
 } from "./state.ts";
 import type { Feed, Question } from "./state.ts";
@@ -65,11 +66,7 @@ export const useAddresses = () => {
   // A frame later: while a question is open, a screen reader hears nothing beside it.
   const say = (text: string) => {
     requestAnimationFrame(() => {
-      setSaid((last) => ({
-        seq: (last?.seq ?? 0) + 1,
-        text,
-        urgency: "polite",
-      }));
+      setSaid(sayingNext(text));
     });
   };
 

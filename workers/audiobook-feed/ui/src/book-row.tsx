@@ -88,8 +88,8 @@ export const BookRow = ({
           ) : null}
         </div>
       </div>
-      {/* A book taken out or being copied again has no feed; its address is shown again with it. */}
-      {status === "ready" ? <NewAddress feed={feed} /> : null}
+      {/* Hidden while it opens nothing: the book taken out or copied again, or the feeds off. */}
+      {status === "ready" && canOpen ? <NewAddress feed={feed} /> : null}
       <AddressProblem feed={feed} />
     </li>
   );
