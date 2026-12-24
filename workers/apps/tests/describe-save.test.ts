@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import { test } from "vitest";
 
+import { DefinitionSchema } from "../src/automations/definition.ts";
 import type { Definition, Step } from "../src/automations/definition.ts";
 import { describeSaving, SHOWN } from "../src/automations/describe-save.ts";
+import { differences } from "../src/automations/differences.ts";
 import { apart } from "../src/automations/links.ts";
 import { fill } from "../src/automations/values.ts";
 
@@ -259,4 +261,285 @@ test("no written link hides behind another address or a word", () => {
       body
     );
   }
+});
+
+const lines: Step = {
+  as: "it",
+  id: "lines",
+  kind: "collect",
+  list: "{{event.items}}",
+  onlyIf: { is: true, value: "{{it.isNew}}" },
+  text: "{{it.name}}",
+  title: "Lines",
+};
+const { onlyIf: _condition, ...unguarded } = lines;
+const asks: Step = {
+  id: "ok",
+  kind: "ask",
+  options: ["Yes", "No"],
+  question: "Send it?",
+  title: "Ask",
+};
+const when = { all: [{ exists: true, value: "{{event.a}}" }] };
+const inIf = (steps: readonly Step[], more: Partial<Definition> = {}) => ({
+  mostRunsPerHour: 5,
+  steps: [
+    lines,
+    { id: "choice", kind: "if", title: "?", when, yes: steps } as const,
+    step("send", "m::send", { query: "is:unread", to: "ann@example.com" }),
+  ],
+  trigger: { ...trigger, where: { from: "ann", place: "inbox" } },
+  ...more,
+});
+
+const readDefinition = Schema.decodeUnknownSync(DefinitionSchema);
+const named = { description: "", name: "A" };
+
+test("whatever a change makes different is named, what is gone first", () => {
+  const was = inIf([asks]);
+  const { mostRunsPerHour: _limit, ...unlimited } = was;
+  const [, choice, send] = was.steps;
+  for (const [now, said] of [
+    [was, []],
+    [unlimited, ["limit 5 gone"]],
+    [{ ...was, mostRunsPerHour: 1000 }, ["limit 5 to 1000"]],
+    [
+      { ...was, trigger: { ...trigger, where: { from: "bob" } } },
+      ["filter place gone", "filter from"],
+    ],
+    [
+      { ...was, steps: [unguarded, ...was.steps.slice(1)] },
+      ["condition of lines gone"],
+    ],
+    [inIf([]), ["step ok gone"]],
+    [inIf([step("ok", "a::b", {})]), ["step ok is now call"]],
+    [
+      { ...was, steps: [lines, asks, inIf([]).steps[1], send] },
+      ["place of ok", "order of steps"],
+    ],
+    [
+      { ...was, steps: [lines, { ...choice, when: { any: [] } }, send] },
+      ["condition of choice"],
+    ],
+    [
+      {
+        ...was,
+        steps: [
+          ...was.steps.slice(0, 2),
+          { ...send, ifItFails: "goOn", with: { cc: "x", to: "bob" } },
+          step("more", "a::b", {}),
+        ],
+      },
+      [
+        "query of send gone",
+        "to of send",
+        "way to fail of send new",
+        "cc of send new",
+        "step more new",
+      ],
+    ],
+  ] as const) {
+    assert.deepEqual(
+      differences(was, readDefinition({ ...named, ...now })),
+      said,
+      JSON.stringify(said)
+    );
+  }
+});
+
+test("the same thing written in another order is no change", () => {
+  const now = inIf([asks], {
+    trigger: { ...trigger, where: { place: "inbox", from: "ann" } },
+  });
+  assert.deepEqual(differences(inIf([asks]), now), []);
+  const [was, turned] = [
+    { is: 1, value: "{{event.a}}" },
+    { value: "{{event.a}}", is: 1 },
+  ].map((onlyIf) => ({ steps: [{ ...lines, onlyIf }], trigger }));
+  assert.ok(was !== undefined && turned !== undefined);
+  assert.deepEqual(differences(was, turned), []);
+});
+
+test("a change never costs the first address its place, and is counted when it is long", () => {
+  const address = "bookkeeping@example.com";
+  const long = {
+    id: "weekly-invoices-for-bookkeeper-a1b2c3",
+    name: "Weekly invoices for bookkeeper",
+    on: true,
+    steps: [step("a", "gmail::messages::send", { to: address })],
+    trigger: {
+      at: "0 9 * * 1-5",
+      kind: "schedule",
+      timezone: "Europe/Berlin",
+    },
+  } as const;
+  const gone = [
+    "limit 3 gone",
+    "step findInvoices gone",
+    "step readAttachments gone",
+  ];
+  const alone = describeSaving({ ...long, on: false });
+  assert.match(alone, /Goes to: "bookkeeping@example\.com"\./u);
+  for (const changes of [gone, "unread"] as const) {
+    const said = describeSaving(long, changes);
+    assert.ok(said.length <= SHOWN, `${said.length}`);
+    assert.match(said, /Goes to: "bookkeeping@example\.com"\./u);
+  }
+  // A short one has no less right to its place, at the longest start there is.
+  for (const short of ["#general", "C0123ABCD", "me"]) {
+    for (const changes of [gone, "unread"] as const) {
+      const said = describeSaving(
+        {
+          ...long,
+          id: "i".repeat(60),
+          name: "n".repeat(120),
+          on: false,
+          steps: [step("a", "slack::messages::send", { channel: short })],
+          trigger: { event: `mail::${"e".repeat(90)}`, kind: "event" },
+        },
+        changes
+      );
+      assert.ok(said.length <= SHOWN, `${said.length}`);
+      assert.ok(said.includes(`Goes to: "${short}".`), said);
+      assert.match(said, /Not shown: .*(?:changes?|what it changes)\.$/u);
+    }
+  }
+  assert.match(
+    describeSaving(long, gone),
+    /Changes: limit 3 gone\..*Not shown: .*2 changes\.$/u
+  );
+  assert.match(
+    describeSaving(long, "unread"),
+    /Not shown: .*what it changes\.$/u
+  );
+});
+
+test("a function it calls anew is named before the ones it called already", () => {
+  const steps = [step("a", "mail::read", {}), step("b", "mail::send", {})];
+  const said = (before: readonly string[]) =>
+    describeSaving(
+      { id: "a-1", name: "A", steps, trigger },
+      [],
+      new Set(before)
+    );
+  assert.match(said(["mail::read"]), /Calls: mail::send, mail::read\./u);
+  assert.match(said([]), /Calls: mail::read, mail::send\./u);
+});
+
+const having = (...steps: readonly Step[]) => ({ steps, trigger });
+
+test("to stop when a step fails is the same said or not", () => {
+  const send = {
+    function: "m::send",
+    id: "send",
+    kind: "call",
+    title: "Send",
+  } as const;
+  const stops = having({ ...send, ifItFails: "stop" });
+  assert.deepEqual(differences(having(send), stops), []);
+  assert.deepEqual(differences(stops, having({ ...send, ifItFails: "goOn" })), [
+    "way to fail of send new",
+  ]);
+  assert.deepEqual(
+    differences(having(send), having({ ...send, title: "Other" })),
+    []
+  );
+});
+
+const nested = (outer: string, inner: string) =>
+  having({
+    as: outer,
+    id: "mine",
+    kind: "each",
+    list: "{{event.a}}",
+    steps: [
+      {
+        as: inner,
+        id: "theirs",
+        kind: "each",
+        list: "{{event.b}}",
+        steps: [step("send", "m::send", { to: "{{b.email}}" })],
+        title: "Theirs",
+      },
+    ],
+    title: "Mine",
+  });
+
+test("two loops that swap the names of their items are a change", () => {
+  assert.deepEqual(differences(nested("a", "b"), nested("b", "a")), [
+    "item name of mine",
+    "item name of theirs",
+  ]);
+});
+
+const at = (times: string, timezone = "Europe/Berlin") => ({
+  steps: [],
+  trigger: { at: times, kind: "schedule", timezone } as const,
+});
+
+test("another start is a change, whichever part of it is another", () => {
+  const weekly = at("0 9 * * 1");
+  assert.deepEqual(differences(weekly, at("0 9 * * 1")), []);
+  for (const other of [
+    at("* * * * *"),
+    at("0 9 * * 1", "Asia/Tokyo"),
+    { steps: [], trigger },
+    { steps: [], trigger: { kind: "byHand" } as const },
+  ]) {
+    assert.deepEqual(differences(weekly, other), ["what starts it"]);
+  }
+});
+
+test("a change is told whole or counted, never cut", () => {
+  const said = describeSaving(
+    {
+      id: "weekly-invoices-for-bookkeeper-a1b2c3",
+      name: "Weekly invoices for bookkeeper",
+      steps: [
+        step("a", "gmail::messages::send", { to: "bookkeeping@example.com" }),
+      ],
+      trigger: {
+        at: "0 9 * * 1",
+        kind: "schedule",
+        timezone: "Europe/Berlin",
+      },
+    },
+    ["condition of onlyUnpaidInvoices gone", "text of mail"]
+  );
+  assert.doesNotMatch(said, /Changes:/u);
+  assert.match(said, /Not shown: .*2 changes\.$/u);
+});
+
+test("a question's title counts, and its text whatever it says", () => {
+  const question = {
+    id: "ok",
+    kind: "ask",
+    options: ["Yes", "No"],
+    question: "Send it?",
+    title: "Ask",
+  } as const;
+  for (const [now, said] of [
+    [{ ...question, title: "Pay" }, "title of ok"],
+    [{ ...question, question: "stop" }, "question of ok"],
+  ] as const) {
+    assert.deepEqual(differences(having(question), having(now)), [said]);
+    assert.deepEqual(differences(having(now), having(question)), [said]);
+  }
+});
+
+test("a filter's name cannot pass for the line's own words", () => {
+  const by = (name: string) => ({
+    steps: [],
+    trigger: { ...trigger, where: { [name]: "x" } },
+  });
+  const none = { steps: [], trigger };
+  assert.deepEqual(differences(by("x Goes to nobody"), none), [
+    'filter "x Goes to nobody" gone',
+  ]);
+  assert.deepEqual(differences(by("x".repeat(50)), none), [
+    `filter "${"x".repeat(23)}…" gone`,
+  ]);
+  assert.deepEqual(differences(by('a\u{202E}b\u{2028}c"d'), none), [
+    'filter "a b c d" gone',
+  ]);
 });

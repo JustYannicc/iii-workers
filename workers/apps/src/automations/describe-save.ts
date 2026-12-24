@@ -9,13 +9,15 @@ import type * as Schema from "effect/Schema";
 import { everyStep } from "./definition.ts";
 import type { Definition, Step } from "./definition.ts";
 import { LINK } from "./links.ts";
-import { functionOf } from "./next.ts";
+import { calledBy } from "./next.ts";
 import { isList, isObject } from "./values.ts";
 import { saysWhere } from "./where.ts";
 
 /** What approval-gate shows of a description. */
 export const SHOWN = 256;
 const NAME_SHOWN = 30;
+/** Its name is beside it. */
+const ID_SHOWN = 24;
 const TRIGGER_SHOWN = 48;
 const PART_SHOWN = 60;
 
@@ -31,7 +33,8 @@ const cut = (text: string, most: number) => {
     : line;
 };
 
-const cutEnd = (text: string, most: number) => {
+/** Its start, on one line. */
+export const cutEnd = (text: string, most: number) => {
   const line = plain(text);
   return line.length > most ? `${line.slice(0, most - 1)}…` : line;
 };
@@ -219,6 +222,7 @@ const startsOn = ({ trigger }: Pick<Definition, "trigger">): string => {
 };
 
 const LEFT_OUT = " Not shown: 9999 addresses, 9999 functions.".length;
+const UNREAD = "what it changes";
 
 /** `parts` after `label` while they fit in `room`, and how many did not. */
 const listed = (
@@ -234,7 +238,9 @@ const listed = (
     // The first is cut to what there is, so the line never names none.
     const most = shown === 0 ? room - before.length - 3 : PART_SHOWN;
     const next = `${before}${written(part, Math.min(most, PART_SHOWN))}`;
-    if (next.length + 1 > room || most < 12) {
+    // One that has room whole is shown however short; one cut to a few characters says nothing.
+    const isWhole = next === `${before}${written(part, PART_SHOWN)}`;
+    if (next.length + 1 > room || (most < 12 && !isWhole)) {
       break;
     }
     line = next;
@@ -246,44 +252,72 @@ const listed = (
 const counted = (count: number, one: string, more: string) =>
   count === 0 ? [] : [`${count} ${count === 1 ? one : more}`];
 
-export const describeSaving = ({
-  id,
-  name,
-  on,
-  steps,
-  trigger,
-}: Pick<Definition, "name" | "steps" | "trigger"> & {
-  readonly id?: string;
-  readonly on?: boolean;
-}): string => {
+const CHANGES_SHOWN = 90;
+
+export const describeSaving = (
+  {
+    id,
+    name,
+    on,
+    steps,
+    trigger,
+  }: Pick<Definition, "name" | "steps" | "trigger"> & {
+    readonly id?: string;
+    readonly on?: boolean;
+  },
+  /** What a change makes different, or that the one that is there could not be compared with. */
+  changes: readonly string[] | "unread" = [],
+  /** The functions it called before: what it calls anew is named first. */
+  calledBefore: ReadonlySet<string> = new Set()
+): string => {
   const all = everyStep(steps);
   const addresses = [
     ...new Set(all.flatMap((step) => addressesIn(textsOf(step), false))),
   ];
-  const functions = [
-    ...new Set(
-      all.flatMap((step) =>
-        step.kind === "ask" || step.kind === "call" || step.kind === "think"
-          ? [functionOf(step)]
-          : []
-      )
-    ),
-  ];
+  const functions = calledBy(steps);
+  const calledNew = functions.filter((one) => !calledBefore.has(one));
+  const calledAgain = functions.filter((one) => calledBefore.has(one));
   const named = `"${cutEnd(name, NAME_SHOWN)}"`;
   const what =
     id === undefined
       ? `Save automation ${named}`
-      : `Change automation ${idAs(id, 38)} to ${named}`;
+      : `Change automation ${idAs(id, ID_SHOWN)} to ${named}`;
   const turned = on === true ? " and switch it on" : " and switch it off";
   const start = `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.`;
   // Where it reaches comes first: that is what a person cannot guess from its name.
-  const room = SHOWN - LEFT_OUT - start.length;
-  const to = listed("Goes to", addresses, room, addressAs);
-  const calls = listed("Calls", functions, room - to.line.length, idAs);
+  const room =
+    SHOWN -
+    LEFT_OUT -
+    (changes.length === 0 ? 0 : `, ${UNREAD}`.length) -
+    start.length;
+  const known = changes === "unread" ? [] : changes;
+  // The first address keeps its place whatever a change does.
+  const first = listed("Goes to", addresses.slice(0, 1), room, addressAs);
+  const changed = listed(
+    "Changes",
+    known,
+    Math.min(room - first.line.length, CHANGES_SHOWN),
+    // Whole or counted: cut, it could lose that something is gone, or which step it is about.
+    (part) => part
+  );
+  const to = listed(
+    "Goes to",
+    addresses,
+    room - changed.line.length,
+    addressAs
+  );
+  const calls = listed(
+    "Calls",
+    [...calledNew, ...calledAgain],
+    room - changed.line.length - to.line.length,
+    idAs
+  );
   const left = [
     ...counted(to.left, "address", "addresses"),
     ...counted(calls.left, "function", "functions"),
+    ...counted(changed.left, "change", "changes"),
+    ...(changes === "unread" ? [UNREAD] : []),
   ];
   const rest = left.length === 0 ? "" : ` Not shown: ${left.join(", ")}.`;
-  return `${start}${to.line}${calls.line}${rest}`;
+  return `${start}${to.line}${calls.line}${changed.line}${rest}`;
 };

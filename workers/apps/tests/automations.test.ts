@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option, Predicate, Schema } from "effect";
+import { Duration, Effect, Exit, Option, Predicate, Schema } from "effect";
 import { call, defineFunction, memoryState, waitFor } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
+  describeSave,
   getAutomation,
   listAutomations,
   onTrigger,
@@ -57,6 +58,17 @@ const invoices: Definition = {
     where: { place: "inbox" },
   },
 };
+/** A change as an agent makes one: read first, for the revision. */
+const correct = ({
+  id,
+  ...definition
+}: Definition & { readonly id: string; readonly on?: boolean }) =>
+  Effect.gen(function* correcting() {
+    const { automation } = yield* call(getAutomation, { id });
+    const { revision } = automation;
+    return yield* call(saveAutomation, { ...definition, id, revision });
+  });
+
 const arrived = { event_id: "e1", message_id: "m1", place: "inbox" };
 
 const watching = (world: World) =>
@@ -80,7 +92,7 @@ test("a saved automation is watched for at once, and goes on being watched throu
         filters: { "input.place": { $eq: "inbox" } },
         function_id: "mail::on-received",
       });
-      yield* call(saveAutomation, { ...invoices, id: saved.id, name: "Bills" });
+      yield* correct({ ...invoices, id: saved.id, name: "Bills" });
       const { automations } = yield* call(listAutomations, {});
       assert.deepEqual(
         automations.map(({ name, startedBy }) => [name, startedBy]),
@@ -298,7 +310,7 @@ test("what happened before it watched is left out, also after it was off for a w
       assert.deepEqual(yield* deliver(first, arrivedAt(during, "new")), {
         started: true,
       });
-      yield* call(saveAutomation, {
+      yield* correct({
         ...invoices,
         id,
         mostRunsPerHour: 10,
@@ -467,13 +479,13 @@ test("an old copy changes nothing, and a correction brings back nothing", async 
       const old = { ...invoices, id, on: true, revision: automation.revision };
       const refused = yield* Effect.flip(call(saveAutomation, old));
       assert.equal(refused._tag, "ChangedMeanwhile");
-      yield* call(saveAutomation, { ...invoices, id, name: "Bills" });
+      yield* correct({ ...invoices, id, name: "Bills" });
       const { automation: kept } = yield* call(getAutomation, { id });
       assert.deepEqual(
         [kept.name, kept.on, kept.removed],
         ["Bills", false, true]
       );
-      yield* call(saveAutomation, { ...invoices, id, on: true });
+      yield* correct({ ...invoices, id, on: true });
       assert.equal((yield* call(listAutomations, {})).automations.length, 1);
     })
   );
@@ -558,12 +570,12 @@ test("saved as off, it stops its runs just the same", async () => {
     world,
     Effect.gen(function* savingOff() {
       const { chat, id, seen } = yield* running(world);
-      yield* call(saveAutomation, { ...invoices, id, on: false });
+      yield* correct({ ...invoices, id, on: false });
       assert.deepEqual(world.stopped, [chat]);
       assert.deepEqual(yield* seen, ["stopped", "It was switched off."]);
       // One started by hand while it is off is the person's own, and a correction leaves it alone.
       yield* call(runAutomation, { event: { event_id: "own" }, id });
-      yield* call(saveAutomation, { ...invoices, id, name: "Bills" });
+      yield* correct({ ...invoices, id, name: "Bills" });
       assert.equal(world.stopped.length, 1);
     })
   );
@@ -650,7 +662,7 @@ test("whoever follows an older copy watches what is kept now", async () => {
     Effect.gen(function* followingLate() {
       const { id } = yield* call(saveAutomation, invoices);
       const { automation: old } = yield* call(getAutomation, { id });
-      yield* call(saveAutomation, {
+      yield* correct({
         ...invoices,
         id,
         trigger: { event: "mail::on-received", kind: "event" },
@@ -725,9 +737,9 @@ test("a change leaves one that is off off, and why it was stopped with it", asyn
     Effect.gen(function* editing() {
       const { id } = yield* call(saveAutomation, invoices);
       yield* call(switchAutomation, { id, to: "off" });
-      const saved = yield* call(saveAutomation, { ...invoices, id });
+      const saved = yield* correct({ ...invoices, id });
       assert.equal(saved.on, false);
-      const again = yield* call(saveAutomation, { ...invoices, id, on: true });
+      const again = yield* correct({ ...invoices, id, on: true });
       assert.equal(again.on, true);
     })
   );
@@ -745,7 +757,7 @@ test("a run by hand never stands in for an event's, and an old trigger starts no
       const before = yield* watching(world);
       yield* call(runAutomation, { event: arrived, id });
       assert.deepEqual(yield* deliver(before, arrived), { started: true });
-      yield* call(saveAutomation, {
+      yield* correct({
         ...invoices,
         id,
         mostRunsPerHour: 10,
@@ -754,7 +766,7 @@ test("a run by hand never stands in for an event's, and an old trigger starts no
       const late = { ...arrived, event_id: "e2" };
       assert.deepEqual(yield* deliver(before, late), { started: true });
       const { trigger: _was, ...rest } = invoices;
-      yield* call(saveAutomation, {
+      yield* correct({
         ...rest,
         id,
         mostRunsPerHour: 10,
@@ -899,7 +911,7 @@ test("another event that names its change alike starts a run of its own", async 
       const first = yield* watching(world);
       assert.deepEqual(yield* deliver(first, arrived), { started: true });
       assert.deepEqual(yield* deliver(first, arrived), { started: false });
-      yield* call(saveAutomation, {
+      yield* correct({
         ...invoices,
         id,
         steps: invoices.steps.map((step) => ({
@@ -1355,4 +1367,103 @@ test("a call of the harness's question is judged as any other call, a question s
     kinds.map(({ kind }) => kind),
     ["unknown", "fine"]
   );
+});
+
+test("a change needs the revision it was made from, and changes nothing without it", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* changingBlind() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const blind = yield* Effect.flip(
+        call(saveAutomation, { ...invoices, id, name: "Bills" })
+      );
+      assert.equal(blind._tag, "NotSaved");
+      assert.match(blind.message, /apps::automations::get.*revision/u);
+      const { automation } = yield* call(getAutomation, { id });
+      assert.deepEqual(
+        [automation.name, automation.revision],
+        [invoices.name, 1]
+      );
+    })
+  );
+});
+
+const asked = (input: typeof saveAutomation.input.Type) =>
+  call(describeSave, { arguments: input }).pipe(
+    Effect.map(({ summary }) => summary)
+  );
+
+test("the question for a change says what is different, or that it could not be compared", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* askingForChange() {
+      const { id } = yield* call(saveAutomation, {
+        ...invoices,
+        mostRunsPerHour: 3,
+      });
+      const same = { ...invoices, id, mostRunsPerHour: 3, revision: 1 };
+      assert.doesNotMatch(yield* asked(same), /[Cc]hanges/u);
+      // On as it was, it is not switched.
+      assert.doesNotMatch(yield* asked({ ...same, on: true }), /switch it/u);
+      assert.match(yield* asked({ ...same, on: false }), /switch it off/u);
+      const { mostRunsPerHour: _limit, ...unlimited } = same;
+      const trigger = { event: "mail::on-received", kind: "event" } as const;
+      assert.match(
+        yield* asked({ ...unlimited, trigger }),
+        /Changes: limit 3 gone, filter place gone\./u
+      );
+      for (const other of [{ id: "nothing-000000" }, { revision: 2 }]) {
+        assert.match(
+          yield* asked({ ...same, ...other }),
+          /Not shown: what it changes\.$/u
+        );
+      }
+      assert.doesNotMatch(yield* asked(invoices), /[Cc]hanges/u);
+    })
+  );
+});
+
+test("off sent for one that is off is said, since it ends a run started by hand", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* askingForOff() {
+      const { id } = yield* call(saveAutomation, { ...invoices, on: false });
+      const again = { ...invoices, id, on: false, revision: 1 };
+      assert.match(yield* asked(again), /switch it off/u);
+    })
+  );
+});
+
+test("the question comes for one whose stored copy cannot be read", async () => {
+  const memory = memoryState();
+  const world = makeWorld(
+    withJournalScopes((id, payload) =>
+      id === stateGet.id ? { value: { name: 1 } } : memory(id, payload)
+    )
+  );
+  const summary = await onWorld(
+    world,
+    asked({ ...invoices, id: "bills-1a2b3c", revision: 1 })
+  );
+  assert.match(summary, /mail::read.*Not shown: what it changes\.$/u);
+});
+
+test("the question comes in time while the store does not answer", async () => {
+  const memory = memoryState();
+  const world = makeWorld(
+    withJournalScopes((id, payload) => {
+      if (id === stateGet.id) {
+        throw new Error("the store is away");
+      }
+      return memory(id, payload);
+    })
+  );
+  const [took, summary] = await onWorld(
+    world,
+    Effect.timed(asked({ ...invoices, id: "bills-1a2b3c", revision: 1 }))
+  );
+  assert.ok(Duration.toMillis(took) < 500, Duration.format(took));
+  assert.match(summary, /mail::read.*Not shown: what it changes\.$/u);
 });
