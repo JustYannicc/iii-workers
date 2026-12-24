@@ -100,3 +100,26 @@ test("a boiler can be exempt but an explicit always-ask name still wins", async 
   const blocked = await strict.run(call(callAction, input));
   assert.ok(blocked._tag === "Failure" && blocked.failure._tag === "Sensitive");
 });
+
+test("a climate exception still asks for fridges and freezers by ID or device name", async () => {
+  const { live, fake } = fakeBackend("fake");
+  fake.flat.facts.set("climate.living", { deviceName: "Chest freezer" });
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["climate"] } },
+  });
+  const calls = ["fake:climate.fridge", "fake:climate.living"].map(
+    async (entity) =>
+      await run(
+        call(callAction, {
+          action: "climate.set_temperature",
+          target: { entities: [entity] },
+          data: { temperature: 20 },
+        })
+      )
+  );
+  const results = await Promise.all(calls);
+  for (const result of results) {
+    assert.ok(result._tag === "Failure" && result.failure._tag === "Sensitive");
+  }
+  assert.deepEqual(fake.acted, []);
+});
