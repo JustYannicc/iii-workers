@@ -197,6 +197,11 @@ export const whyNotWords = (service: Service): Said | undefined =>
     service.known_limit,
     service.lasts?.instead,
     service.unticked_because,
+    // As the person reads them, with a number where it goes; without its place, the braces fail.
+    ...(service.removal_costs ?? []).flatMap(({ one, several }) => [
+      one,
+      several.includes("{count}") ? several.replace("{count}", "2") : "{count}",
+    ]),
   ].every(
     (words) =>
       words === undefined || (WORDS.test(words) && !/\S\.\S/u.test(words))

@@ -3,6 +3,7 @@
 // being sent is neither stopped nor sent twice. The worker lives through each test.
 import assert from "node:assert/strict";
 
+import { NotConnect } from "connect/removal-costs";
 import type { Sent } from "connect/testing";
 import { Deferred, Effect, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
@@ -12,6 +13,7 @@ import { test } from "vitest";
 
 import {
   AccountChanged,
+  accountRemovalCosts,
   cancelScheduled,
   cancelSnoozed,
   createScheduled,
@@ -22,6 +24,7 @@ import {
   messageReceived,
   onAccountRemoved,
 } from "../src/contracts.ts";
+import { service } from "../src/service.ts";
 import { gmail, ok, refused } from "./harness.ts";
 import type { Options } from "./harness.ts";
 
@@ -83,6 +86,7 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
   };
   return {
     connected,
+    work,
     dispose,
     /** Takes one field off a row, as a version without it wrote it. */
     drop: (scope: string, id: string, field: string) => {
@@ -115,7 +119,6 @@ const world = ({ answer, ...options }: WorldOptions = {}) => {
       state("state::set", { key, scope: "changes", value });
     },
     watches: () => keysIn("changes"),
-    work,
     /** Every key left in state, as `scope key`. */
     left: () =>
       [...scopes].flatMap((scope) =>
@@ -627,4 +630,33 @@ test("a run that finds its own earlier claim goes on, one from before claims wer
   );
   assert.equal(w.putBacks(), 2);
   await w.dispose();
+});
+
+test("connect is told what removing an account would stop, only what waits and only that account's; nobody else is", async () => {
+  const w = world({ caller: "connect" });
+  await w.schedule("work", HOUR);
+  await w.schedule("work", 2 * HOUR);
+  const done = await w.schedule("work", HOUR);
+  await w.run(call(cancelScheduled, { id: done }));
+  await w.schedule("home", HOUR);
+  await w.snooze("work", HOUR);
+  const { account_id } = w.work;
+  const costs = await w.run(call(accountRemovalCosts, { account_id }));
+  assert.ok(costs._tag === "Success");
+  const { counts } = costs.success;
+  assert.deepEqual(counts, { conversations: 1, mails: 2 });
+  assert.deepEqual(
+    service.service.removal_costs?.map(({ id }) => id).toSorted(),
+    Object.keys(counts).toSorted(),
+    "the description has words for every kind counted"
+  );
+  const rows = await w.scheduled();
+  assert.equal(rows.length, 4, "asking changes nothing");
+  await w.dispose();
+
+  const other = world({ caller: "harness" });
+  const denied = await other.run(call(accountRemovalCosts, { account_id }));
+  assert.ok(denied._tag === "Failure");
+  assert.ok(denied.failure instanceof NotConnect);
+  await other.dispose();
 });

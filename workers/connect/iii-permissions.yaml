@@ -43,6 +43,8 @@ rules:
   # belong to, which an agent has no need of.
   - "!connect::declared::status"
   - "!connect::limits"
+  # What ends with an account, for the Remove dialog of the Connections page alone.
+  - "!connect::accounts::removal-costs"
   - "!connect::limits::on-changed"
   - "!connect::clients::on-changed"
   - "!connect::mcp-accounts::on-changed"

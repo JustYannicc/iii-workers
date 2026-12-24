@@ -30,4 +30,6 @@ rules:
   - "!gmail::workflow::sweep"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!gmail::on-account-removed"
+  # What would end with an account, for connect's Remove dialog; it refuses every other caller.
+  - "!gmail::accounts::removal-costs"
   - gmail::spam::report::describe
