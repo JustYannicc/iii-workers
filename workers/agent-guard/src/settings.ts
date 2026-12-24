@@ -143,7 +143,7 @@ export const settings = defineSettings({
     ),
     reads: ids(
       "Functions allowed as reads",
-      "Treat an exact function ID or namespace/ID as a read unless it also needs approval or you chose otherwise on the Agent Guard page."
+      "Let agents call an exact function ID or namespace/ID without asking, unless it also needs approval or you chose otherwise on the Agent Guard page."
     ),
     asks: ids(
       "Functions that need approval",
