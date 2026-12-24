@@ -991,15 +991,44 @@ export const chosenDefault = (service: string) =>
       Effect.map((saved) => saved.pipe(Option.map(({ account }) => account)))
     );
 
-/** A service's accounts and which of them is the default, read together. */
+/** Who an account is: at another site the same id is someone else. */
+export interface Person {
+  readonly identity: { readonly id: string };
+  readonly site?: string | undefined;
+}
+
+export const samePerson = (a: Person, b: Person) =>
+  a.identity.id === b.identity.id && a.site === b.site;
+
+/**
+ * The services on among accounts, each on the account of its own suite: one turned on before it was
+ * kept apart is on no more, though the old account still lists it. One whose worker is stopped is
+ * on: nobody turned it off.
+ */
+export const onAmong = (
+  records: readonly AccountRecord[],
+  registered: readonly Service[]
+): readonly string[] => {
+  const suites = new Map(
+    registered.map((member) => [member.id, suiteOf(member)])
+  );
+  return records.flatMap((record) =>
+    Object.keys(onOf(record)).filter(
+      (id) => (suites.get(id) ?? record.service) === record.service
+    )
+  );
+};
+
+/** A service's accounts and which of them is the default, read together with every other account. */
 const accountsAndDefault = Effect.fnUntraced(function* accountsAndDefault(
   service: string
 ) {
-  const [chosen, records] = yield* Effect.all(
-    [chosenDefault(service), accountsOf(service)],
+  const [chosen, all] = yield* Effect.all(
+    [chosenDefault(service), accountsOf()],
     { concurrency: "unbounded" }
   );
-  return { fallback: defaultFrom(chosen, records), records };
+  const records = all.filter((record) => record.service === service);
+  return { all, fallback: defaultFrom(chosen, records), records };
 });
 
 export const defaultOf = Effect.fnUntraced(function* defaultOf(
@@ -2042,6 +2071,8 @@ const shown = (
   isDefault: boolean,
   registered: readonly Service[],
   peers: readonly AccountRecord[],
+  /** Every account, of which the person's own beside this one say what is on for them there. */
+  all: readonly AccountRecord[],
   at: number
 ) => {
   const member = registered.find(
@@ -2074,6 +2105,15 @@ const shown = (
             appSuite(suiteOf(service)) === appSuite(record.service)
         )
     );
+  const onBeside = onAmong(
+    all.filter(
+      (other) =>
+        other.service !== record.service &&
+        appSuite(other.service) === appSuite(record.service) &&
+        samePerson(other, record)
+    ),
+    registered
+  );
   const refusal = blockedSite(record, place, registered);
   // A pending tab says nothing about the account's last check.
   const status = refusal === undefined ? record.status : "needs_sign_in";
@@ -2132,7 +2172,8 @@ const shown = (
         ...(record.not_for_account ?? []),
       ]),
       notFor: known(record.not_for_account),
-      leftOut: known(record.left_out),
+      // An old entry for what another account of theirs has on is no choice of theirs any more.
+      leftOut: known(record.left_out).filter((id) => !onBeside.includes(id)),
       on: turnedOn,
     }),
     ...reasonsShown(record, status),
@@ -2164,7 +2205,7 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
   // The registry, read now: a stored reason names services by the names registered under them,
   // and an identity is shown as its suite's sign-in says.
   const registered = yield* services.list;
-  const { fallback, records } = yield* accountsAndDefault(record.service);
+  const { all, fallback, records } = yield* accountsAndDefault(record.service);
   const base = yield* publicUrl;
   return shown(
     record,
@@ -2173,6 +2214,7 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
     Option.isSome(fallback) && fallback.value.account === record.account,
     registered,
     records,
+    all,
     yield* Clock.currentTimeMillis
   );
 });
@@ -2183,9 +2225,12 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
   otherAccounts?: ReadonlyMap<string, readonly Pick<Account, "account">[]>
 ) {
   // The registry is read with them: a stored reason names services by the names registered now.
-  const [base, records, chosen, registered] = yield* Effect.all(
-    [publicUrl, accountsOf(service), defaults.list, services.list],
+  const [base, all, chosen, registered] = yield* Effect.all(
+    [publicUrl, accountsOf(), defaults.list, services.list],
     { concurrency: "unbounded" }
+  );
+  const records = all.filter(
+    (record) => service === undefined || record.service === service
   );
   const place = yield* placeHere(base);
   const at = yield* Clock.currentTimeMillis;
@@ -2205,6 +2250,7 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
       Option.isSome(fallback) && fallback.value.account === record.account,
       registered,
       mine,
+      all,
       at
     );
   });
