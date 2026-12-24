@@ -34,10 +34,28 @@ The policy fields are required. Empty permission lists grant nothing.
 | `deviceEndpoint`, `tokenEndpoint`, `jwksUri`, `verificationOrigin` | Trusted HTTPS endpoints and origin of the user verification page |
 | `authorizationEndpoint` | Optional. The issuer's HTTPS authorization endpoint for administrator sign-in. Register `http://127.0.0.1/callback` with any port as a redirect for `clientId` and allow the authorization code grant with PKCE (S256). Give the endpoint without a query: Access writes the whole query and refuses to start otherwise. Without it no session is ever an administrator. Adding it changes the policy, which invalidates all sessions and keys once. |
 | `adminCallbackPort` | Optional. One fixed port for the administrator callback, for an issuer that accepts only the exact addresses registered with it. See [Fix the administrator callback port](#fix-the-administrator-callback-port). Without it each administrator command uses a free port of its own. |
-| `teams` | Array of `{group,team}` mappings from group external IDs to team slugs |
-| `admins`, `toolsOnly` | Arrays of group external IDs. The first grants administrative access to team members. The second allows tool reporting without a team. |
-| `entitlements` | Array of exact `{provider,organization,workspace,project,product,group,expiresAt}` grants. Time is UTC epoch milliseconds. |
+| `teams` | Array of `{group,team}` mappings from [groups](#name-a-group) to team slugs |
+| `admins`, `toolsOnly` | Arrays of [groups](#name-a-group). The first grants administrative access to team members. The second allows tool reporting without a team. |
+| `entitlements` | Array of exact `{provider,organization,workspace,project,product,group,expiresAt}` grants. `group` is the external ID of the group that holds the grant. For a group without one, add `heldBy` with [its name](#name-a-group). Time is UTC epoch milliseconds. |
 | `maxConcurrent`, `staticPerMinute` | Positive integers. The relay enforces concurrency. Access counts static key validations per person per UTC minute across rotations. |
+
+### Name a group
+
+The policy refers to a group in one of two ways:
+
+```json
+"teams": [
+  { "group": "00g-example", "team": "blue" },
+  { "group": { "displayName": "Green Team" }, "team": "green" }
+]
+```
+
+A string is the group's external ID. Use it whenever your directory sends one: it never changes, so a rename has no effect. `{"displayName": …}` is the current name of a group **without** an external ID. The two never stand for each other. A group named like another group's external ID gets nothing from it, and a group that has an external ID is never found by its name. To see which kind a pushed group is, read it with `GET /scim/v2/Groups?filter=displayName eq "Green Team"` and look for `externalId`.
+
+- A name counts exactly as written, capitals and spaces included. No two groups can have the same name, even in different capitals.
+- **Renaming a group away from the name in the policy takes its rights away at once** and ends its members' sessions and keys. Renaming a group to that name grants the rights. Renaming any other group ends nothing. Whoever may create, rename or fill groups in the directory therefore decides who is on which team and who administers the pool.
+- `admins` and `toolsOnly` take the same two forms, for example `"admins": [{ "displayName": "Pool Admins" }]`.
+- In `entitlements`, `group` is also what a model restriction asks for. For a group without an external ID, keep `group` as that label and name the holder: `"group": "research", "heldBy": { "displayName": "Research" }`.
 
 ## Sign-in and key lifecycle
 
@@ -98,6 +116,10 @@ On the private listener, an administrator session may call `listKeys(session, of
 
 A successful administrator revocation writes the private audit and enqueues `key.revoke` with outcome `applied` in the same database transaction. The shared `events_admin_outbox` receives no user or credential information. A failure to record the change prevents revocation. Reads, logout and refused requests enqueue nothing. Preprovision the table for restricted deployments and grant Access only insertion of `operation` and `outcome` there. In the managed layout, Access inserts through a view and Pools delivers pending records to the administrative Events index. Before startup, [verify that both roles use the same outbox](https://github.com/JustYannicc/iii-workers/blob/main/examples/pool-runtime/managed/database.md). The private audit remains the authoritative record.
 
+## Going back to an older Access
+
+An Access from before groups could lack an external ID refuses to start with a policy that names a group by `displayName`, and cannot read a directory that holds a group without an external ID. To go back, first delete those groups through this version and take their names out of the policy. The older restore check refuses a backup of such a directory too, so update it together with Access.
+
 ## Upgrading private verification clients
 
 Upgrade every relay that reads Access replies before a server starts including directory evidence. Rebuild bundled clients and drain old instances. For rollback, stop sending the fields and drain outstanding replies before restoring an older client. An older strict reader can reject a successful reply after Access has consumed a tools key. Treat that upload as uncertain and never repeat it.
@@ -108,9 +130,15 @@ Use the pair only for private continuity checks. It grants no permissions. Missi
 
 ## Provisioning
 
-The separate listener supports SCIM 2.0 core `/scim/v2/Users` and `/scim/v2/Groups` with bearer authentication. Use POST, GET, PUT, PATCH and DELETE. Supply the core schema, immutable `externalId` and either `userName` and boolean `active`, or `displayName` and optional `members` containing user `value` IDs. A user's external ID must equal the issuer's subject exactly. Group names and user names never grant access. Use equality filters on IDs or names, `startIndex` and `count` (up to 200). Patch supports core name, active and member operations, including filtered member removal. Nested groups, profile extensions, bulk, sorting and arbitrary filters are outside this profile.
+The separate listener supports SCIM 2.0 core `/scim/v2/Users` and `/scim/v2/Groups` with bearer authentication. Use POST, GET, PUT, PATCH and DELETE. Supply the core schema. A user needs an immutable `externalId`, `userName` and boolean `active`. The external ID must equal the issuer's subject exactly, and a `PUT` has to repeat it. A group needs `displayName` and can have an immutable `externalId` and `members` containing user `value` IDs. A user's name never grants access. A group's name does only where the policy [names it](#name-a-group). Use equality filters on IDs or names, `startIndex` and `count` (up to 200). Patch supports core name, active and member operations, including filtered member removal.
 
-Device sign-in proves who the person is. Provisioning determines their groups. To assign a team, map a group's `externalId` in `policy.teams` and push the User's Access `id` as the member's `value`. A transfer can briefly leave the person in both groups or neither. Access permits inference only for an active user with exactly one distinct mapped team. Multiple groups mapped to that same team count once.
+A request that says nothing about members never removes any. Creating a group without `members` creates an empty one. A `PUT` on a group without `members` is refused with 400, because emptying the group would end its members' keys and keeping them could leave somebody access they should lose. Send an empty list to empty the group. A group's external ID can be neither added, changed nor dropped later. `id` in a `PUT` or a `replace` on a group must be the group's own.
+
+The group requests in [Okta's SCIM 2.0 guide](https://developer.okta.com/docs/api/openapi/okta-scim/guides/scim-20/) work as documented there, without an external ID. Its sample `PUT` for a user has no `externalId` and is refused.
+
+Nested groups, profile extensions, bulk, sorting and arbitrary filters are outside this profile.
+
+Device sign-in proves who the person is. Provisioning determines their groups. To assign a team, [map a group](#name-a-group) in `policy.teams` and push the User's Access `id` as the member's `value`. A transfer can briefly leave the person in both groups or neither. Access permits inference only for an active user with exactly one distinct mapped team. Multiple groups mapped to that same team count once.
 
 A committed group membership change takes effect without a restart, even when the group mappings stay the same. The change, deletion or deactivation permanently revokes that person's sessions and keys in the same transaction. After transfer or reactivation, sign in again and issue a new key. Changing the mappings themselves requires a policy restart.
 

@@ -18,7 +18,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { freePort } from "../../../../../../scripts/engine-process.ts";
 import { start as startProcess } from "../processes.ts";
 import type { Owned } from "../processes.ts";
-import { directory, ADMIN_GROUP, TEAM_ROWS } from "./directory.ts";
+import { directory, ADMIN_GROUP, policyGroup, TEAM_ROWS } from "./directory.ts";
 import { field, post } from "./http.ts";
 
 export interface AccessOptions {
@@ -95,7 +95,7 @@ export const startAccess = async (
   const scimPort = await freePort([apiPort]);
   const config = path.join(options.runDir, "access-config.json");
   const teams = TEAM_ROWS.map((team) => ({
-    group: `pool-team-${team}`,
+    group: policyGroup(`pool-team-${team}`),
     team,
   }));
   writeFileSync(

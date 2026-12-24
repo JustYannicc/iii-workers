@@ -30,7 +30,7 @@ export const stored = Schema.Struct({
     Schema.Array(
       Schema.Struct({
         id: Schema.String,
-        externalId: Schema.String,
+        externalId: Schema.optionalKey(Schema.String),
         displayName: Schema.String,
         members: Schema.mutable(Schema.Array(Schema.String)),
       })

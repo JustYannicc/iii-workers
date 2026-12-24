@@ -160,6 +160,20 @@ const state: AccessSnapshot = {
   outbox: [],
 };
 const reference = signed(accessMessage(cutoff, state));
+it("accepts a directory with a group that has no external ID", () => {
+  const groups = [{ id: randomUUID(), displayName: "Example", members: [] }];
+  const kept: AccessSnapshot = {
+    ...state,
+    directory: {
+      ...state.directory,
+      document: JSON.stringify({ ...document, groups }),
+    },
+  };
+  const own = signed(accessMessage(cutoff, kept));
+  expect(verifyAccess(trust, own, kept, 1050)).toEqual({
+    status: "evidence_matches",
+  });
+});
 it("holds while the lease is live on either clock and discloses no protected data", () => {
   const held = { status: "hold", reason: "live_lease" };
   expect(verifyAccess(trust, reference, state, 1049)).toEqual(held);

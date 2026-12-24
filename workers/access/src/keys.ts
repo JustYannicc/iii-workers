@@ -1,11 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+import { Predicate } from "effect";
+
 import type { Principal } from "./client.ts";
-import type { Directory, User } from "./directory.ts";
+import type { Directory, Group, User } from "./directory.ts";
 import { DeniedError, requireValue } from "./error.ts";
 import type { AccessKey } from "./key-page.ts";
 import { pageSize } from "./key-page.ts";
-import type { Policy } from "./trust.ts";
+import type { GroupRef, Policy } from "./trust.ts";
 
 export const privateReplyLimit = 16_384;
 const minute = 60_000;
@@ -49,23 +51,25 @@ export const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export const secret = () => randomBytes(32).toString("base64url");
 
+// An external ID and a display name never stand for each other, whatever they
+// contain: a group named like another group's external ID gets nothing from it.
+const keyOf = (ref: GroupRef) =>
+  Predicate.isString(ref) ? `id:${ref}` : `name:${ref.displayName}`;
+const identity = ({ externalId, displayName }: Group) =>
+  keyOf(externalId ?? { displayName });
+const groupsOf = (directory: Directory, user: User) =>
+  directory.groups.filter((group) => group.members.includes(user.id));
+
 const membership = (directory: Directory, user: User, policy: Policy) => {
-  const groups = new Set(
-    directory.groups
-      .filter((group) => group.members.includes(user.id))
-      .map((group) => group.externalId)
-  );
+  const groups = new Set(groupsOf(directory, user).map(identity));
+  const holds = (ref: GroupRef) => groups.has(keyOf(ref));
   const teams = new Set(
-    policy.teams
-      .filter((rule) => groups.has(rule.group))
-      .map((rule) => rule.team)
+    policy.teams.filter((rule) => holds(rule.group)).map((rule) => rule.team)
   );
   const team = user.active && teams.size === 1 ? [...teams][0] : undefined;
   const toolsOnly =
-    user.active &&
-    teams.size === 0 &&
-    policy.toolsOnly.some((group) => groups.has(group));
-  return { groups, team, toolsOnly };
+    user.active && teams.size === 0 && policy.toolsOnly.some(holds);
+  return { holds, team, toolsOnly };
 };
 
 export const counts = (directory: Directory, policy: Policy) => {
@@ -79,13 +83,37 @@ export const counts = (directory: Directory, policy: Policy) => {
   return result;
 };
 
+const referredGroups = (policy: Policy) =>
+  new Set(
+    [
+      ...policy.teams.map(({ group }) => group),
+      ...policy.admins,
+      ...policy.toolsOnly,
+      ...policy.entitlements.map(({ group, heldBy }) => heldBy ?? group),
+    ].map(keyOf)
+  );
+// What a person's keys rest on: the groups they are in and, where the policy
+// refers to a group, what it calls it. Renaming any other group ends no key.
+const standing = (
+  directory: Directory,
+  user: User,
+  referred: ReadonlySet<string>
+) =>
+  new Set(
+    groupsOf(directory, user).map((group) => {
+      const key = identity(group);
+      return referred.has(key) ? `${group.id} ${key}` : group.id;
+    })
+  );
+
 // Invalidate rather than restoring old credentials if a person is added again.
 export const invalidate = (tx: Transaction, before: Directory) => {
   const changed = new Set<string>();
+  const referred = referredGroups(tx.policy);
   for (const old of before.users) {
     const current = tx.state.users.find((user) => user.id === old.id);
-    const previous = membership(before, old, tx.policy).groups;
-    const next = current && membership(tx.state, current, tx.policy).groups;
+    const previous = standing(before, old, referred);
+    const next = current && standing(tx.state, current, referred);
     if (
       !current ||
       !current.active ||
@@ -144,13 +172,13 @@ export const login = (
     400,
     "access_denied"
   );
-  const { team, toolsOnly, groups } = membership(tx.state, user, tx.policy);
+  const { team, toolsOnly, holds } = membership(tx.state, user, tx.policy);
   if ((team === undefined && !toolsOnly) || revision !== tx.state.revision) {
     throw new DeniedError(400);
   }
   if (
     kind === "admin" &&
-    (team === undefined || !tx.policy.admins.some((group) => groups.has(group)))
+    (team === undefined || !tx.policy.admins.some(holds))
   ) {
     throw new DeniedError(400, "access_denied");
   }
@@ -225,7 +253,7 @@ export const verify = (
   bearer: string,
   purpose: "session" | "tools" | "verify"
 ): Principal => {
-  const { team, groups, key } = authenticate(tx, bearer);
+  const { team, holds, key } = authenticate(tx, bearer);
   const expected = purposeOf[key.kind];
   if (purpose !== expected || (team === undefined && purpose !== "tools")) {
     throw new DeniedError();
@@ -237,7 +265,7 @@ export const verify = (
     purpose === "session" &&
     key.kind === "admin" &&
     tx.now < key.issued + short &&
-    tx.policy.admins.some((group) => groups.has(group));
+    tx.policy.admins.some(holds);
   const principal = {
     admin,
     caller: key.owner,
@@ -247,9 +275,13 @@ export const verify = (
     maxConcurrent: tx.policy.maxConcurrent,
     entitlements:
       purpose === "verify" || admin
-        ? tx.policy.entitlements.filter(
-            (scope) => groups.has(scope.group) && scope.expiresAt > tx.now
-          )
+        ? tx.policy.entitlements
+            .filter(
+              ({ group, heldBy, expiresAt }) =>
+                holds(heldBy ?? group) && expiresAt > tx.now
+            )
+            // Who holds a grant stays here. A verifier only reads its scope.
+            .map(({ heldBy: _, ...scope }) => scope)
         : [],
   };
   if (purpose === "session") {

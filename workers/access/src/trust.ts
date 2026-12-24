@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { EntitlementSchema, ScopeName, Team } from "./client.ts";
+import { text } from "./directory.ts";
 
 const unusable = new Set([
   // The client listens here for a provider's own sign-in.
@@ -16,6 +17,14 @@ const CallbackPort = Schema.Int.check(
 // Trust roots belong to the deployment. A change through an ordinary settings call must
 // never be able to appoint an issuer, redirect a credential or grant an administrator.
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
+const GroupName = Schema.Struct({
+  displayName: text.check(Schema.isTrimmed()),
+  // A group with an external ID is known by that alone. Naming both is a mistake.
+  externalId: Schema.optionalKey(Schema.Never),
+});
+// A string is an external ID. A display name is always spelled out as one.
+const GroupRefSchema = Schema.Union([ScopeName, GroupName]);
+export type GroupRef = typeof GroupRefSchema.Type;
 export const PolicySchema = Schema.Struct({
   issuer: Schema.NonEmptyString,
   clientId: Schema.NonEmptyString,
@@ -29,10 +38,17 @@ export const PolicySchema = Schema.Struct({
   jwksUri: Schema.NonEmptyString,
   verificationOrigin: Schema.NonEmptyString,
   acr: Schema.NonEmptyString,
-  teams: Schema.Array(Schema.Struct({ group: ScopeName, team: Team })),
-  admins: Schema.Array(ScopeName),
-  toolsOnly: Schema.Array(ScopeName),
-  entitlements: Schema.Array(EntitlementSchema),
+  teams: Schema.Array(Schema.Struct({ group: GroupRefSchema, team: Team })),
+  admins: Schema.Array(GroupRefSchema),
+  toolsOnly: Schema.Array(GroupRefSchema),
+  entitlements: Schema.Array(
+    Schema.Struct({
+      ...EntitlementSchema.fields,
+      // Without it, `group` is also the external ID of the group that holds the
+      // grant. With it, `group` is only what a model restriction asks for.
+      heldBy: Schema.optionalKey(GroupName),
+    })
+  ),
   maxConcurrent: positive,
   staticPerMinute: positive,
 }).check(
