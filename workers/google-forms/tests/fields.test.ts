@@ -155,52 +155,6 @@ fields(
   ]
 );
 
-fields(
-  contracts.shareForm,
-  contracts.describeShare,
-  {
-    email: "ada@example.com",
-    id: "f1",
-    name_now: "Party",
-    role: "editor",
-    type: "user",
-  },
-  { name_now: LONG },
-  [
-    account,
-    id,
-    { email: "bo@example.com" },
-    { message: "For the plans" },
-    { name_now: "Trip" },
-    { notify: false },
-    { type: "group" },
-  ],
-  // A domain takes no email, so it has a test of its own, below; to let someone answer is refused.
-  ["domain", "role"]
-);
-
-test("sharing with a domain and with anyone says so", async () => {
-  const on = { id: "f1", name_now: "Party", role: "editor" } as const;
-  const lines = await linesOf(contracts.describeShare, [
-    { ...on, domain: "b.example", type: "domain" },
-    { ...on, type: "anyone" },
-  ]);
-  assert.deepEqual(lines, [
-    'Let everyone at "b.example" edit the Google Form "Party" (…f1) and read everyone\'s answers. As default account',
-    'Let ANYONE with the link edit the Google Form "Party" (…f1) and read everyone\'s answers. As default account',
-  ]);
-});
-
-test("a responder's line says that it will be refused", async () => {
-  const line = await lineOf(contracts.describeShare, {
-    id: "f1",
-    name_now: "Party",
-    role: "responder",
-    type: "anyone",
-  });
-  assert.match(line, /ANYONE with the link answer .*will be refused/u);
-});
-
 const item = {
   id: "f1",
   index_now: 1,

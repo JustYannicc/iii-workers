@@ -67,7 +67,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-forms::forms::rename` | Its name in Drive (through `google-drive`) |
 | `google-forms::forms::trash` | Moves a form of the account's own that is not published to the bin, or out (through `google-drive`) |
 | `google-forms::forms::trash-any` | **Asks.** The same for a published form, or one that is not the account's own |
-| `google-forms::forms::share` | **Asks.** Adds an editor (through `google-drive`); a responder fails with `NeedsAnotherRoute` until `google-drive` sets a published-view permission |
+| `google-forms::forms::share` | Adds an editor (through `google-drive`); a responder fails with `NeedsAnotherRoute` until `google-drive` sets a published-view permission |
 | `google-forms::forms::prefilled-link` | A link that opens the form with some answers filled in |
 | `google-forms::forms::update` | Changes the title or description people see, on a draft |
 | `google-forms::forms::set-settings` | Makes a draft a quiz; sets whether it collects addresses |
@@ -99,7 +99,7 @@ pnpm call google-forms::responses::list '{"form_id":"<id>","submitted_after":"20
 
 ### What asks the person
 
-Whatever people who answer a form see, whoever gains or loses it, and whatever is lost for good runs only once the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). The rest runs. A function that runs leaves such a call to the one that asks: it fails with `AsksFirst`, which names it, and changes nothing.
+Whatever people who answer a form see, whoever loses it, and whatever is lost for good runs only once the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). The rest runs. A function that runs leaves such a call to the one that asks: it fails with `AsksFirst`, which names it, and changes nothing.
 
 | Runs | Asks | When it asks |
 | --- | --- | --- |
@@ -114,6 +114,7 @@ Whatever people who answer a form see, whoever gains or loses it, and whatever i
 
 - **What the person reads.** Every field of the call, with its value, in 256 characters. A long text is cut where it can be seen, with its length; addresses, links and account names never are. A call that does not fit is refused: change less at once.
 - **What they read is held to.** The call carries the form's title or name, whether it is published and what an item is called, as they are now. The worker reads them again after the approval, and fails with `NotWhatWasApproved`, changing nothing, when one is otherwise.
+- **Sharing** gives rights and does not ask by itself yet: a deployment keeps `google-forms::forms::share` in `approval-gate`'s `always_ask`.
 - **Whose form it is** is not looked at when its contents change: an editor changes a draft of somebody else's without asking, and gets back what was replaced.
 - **What is left open.** A form published by someone else between the worker's look and its change is changed without asking: Google's revision says when a form's contents changed, not when it was published.
 

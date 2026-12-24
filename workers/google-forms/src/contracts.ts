@@ -23,7 +23,6 @@ export {
 } from "./contracts/forms.ts";
 export {
   copyForm,
-  describeShare,
   describeTrashAny,
   renameForm,
   shareForm,
