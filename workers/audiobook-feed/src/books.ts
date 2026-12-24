@@ -12,6 +12,10 @@ import {
   implement,
   saidOnce,
 } from "iii-effect";
+import {
+  isNotInStorage,
+  storageError,
+} from "iii-effect-adapters/storage-error";
 
 import { hashOf, LIBRARY, mintToken as newToken } from "./access.ts";
 import {
@@ -28,16 +32,19 @@ import {
   onNewBook,
   OtherBucket,
   removeBook,
+  StorageSilent,
   WrongFile,
 } from "./contracts.ts";
 import type { Entry, Kept, StoredFile } from "./contracts.ts";
 import { copy, copyAsked, now, withFeed } from "./copy.ts";
+import type { Asked } from "./copy.ts";
 import { hadOf, keeping } from "./kept.ts";
 import { reachOf } from "./reach.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { headObject, isInStorage } from "./storage.ts";
 import {
+  change,
   entries,
   entry,
   feedsWithToken,
@@ -83,6 +90,10 @@ const FILES_AWAY =
 const STORAGE_AWAY =
   "storage did not say whether its files are there, so nothing was changed; try again";
 
+/** Whether a book is in the feeds, or a copy of it is under way. */
+const isIn = (record: Entry | undefined) =>
+  record?.status === "ready" || record?.status === "copying";
+
 /** Whether storage has every file of a book: only then can the feeds serve it. */
 const filesOf = ({ cover, files }: Kept["book"]) =>
   Effect.forEach(
@@ -105,14 +116,7 @@ const filesOf = ({ cover, files }: Kept["book"]) =>
  * be made: its files are gone, or the call names another account or marketplace than it was copied
  * for. An imported book is nobody's copy, so only a named account asks for another.
  */
-const putBack = (
-  known: Entry,
-  had: Kept,
-  asked: {
-    readonly account?: string | undefined;
-    readonly marketplace?: Entry["marketplace"];
-  }
-) =>
+const putBack = (known: Entry, had: Kept, asked: Asked) =>
   Effect.gen(function* puttingBack() {
     const { asin } = known;
     const isImported = had.account_id === undefined;
@@ -138,13 +142,18 @@ const putBack = (
         ? yield* new CopyFailed({ asin, reason: FILES_AWAY })
         : undefined;
     }
-    return yield* save({
-      ...had,
-      asin,
-      status: "ready",
-      title: had.book.title,
-      tried_at: now(),
-    });
+    // Unless it is in the feeds since, or being copied: that is the later word.
+    return yield* change(asin, (since) =>
+      isIn(since)
+        ? since
+        : {
+            ...had,
+            asin,
+            status: "ready",
+            title: had.book.title,
+            tried_at: now(),
+          }
+    );
   });
 
 export const addBookLive = implement(
@@ -154,30 +163,14 @@ export const addBookLive = implement(
       const { privateAddress, waitSeconds } = yield* settings.get;
       const known = yield* entry(asin);
       const had = hadOf(known);
-      const isOut = known?.status === "skipped" || known?.status === "failed";
-      if (known !== undefined && isOut && had !== undefined) {
-        const back = yield* putBack(known, had, { account, marketplace });
+      const asked = { account, marketplace };
+      if (known !== undefined && !isIn(known) && had !== undefined) {
+        const back = yield* putBack(known, had, asked);
         if (back !== undefined) {
           return withFeed(back, privateAddress);
         }
       }
-      // Added by hand: a book taken out before is wanted again.
-      if (known?.status === "skipped") {
-        yield* save({
-          asin,
-          ...keeping(known),
-          reason: "added again",
-          status: "failed",
-          title: known.title,
-          tried_at: now(),
-        });
-      }
-      return yield* copyAsked(
-        asin,
-        wait_seconds ?? waitSeconds,
-        account,
-        marketplace ?? had?.marketplace
-      );
+      return yield* copyAsked(asin, wait_seconds ?? waitSeconds, asked, known);
     })
 );
 
@@ -213,7 +206,11 @@ const isAudio = (type: string, key: string) =>
 /** A stored file's size and type, once it is what `wanted` says. */
 const stored = ({ bucket, key }: StoredFile, wanted: WrongFile["wanted"]) =>
   call(headObject, { bucket, key }).pipe(
-    Effect.mapError(() => new MissingFile({ bucket, key })),
+    Effect.mapError((failed) =>
+      isNotInStorage(failed)
+        ? new MissingFile({ bucket, key })
+        : new StorageSilent({ bucket, code: storageError(failed).code, key })
+    ),
     Effect.filterOrFail(
       ({ content_type }) =>
         wanted === "audio"
@@ -225,8 +222,7 @@ const stored = ({ bucket, key }: StoredFile, wanted: WrongFile["wanted"]) =>
 
 export const importBookLive = implement(importBook, (input) =>
   Effect.gen(function* importing() {
-    const known = yield* entry(input.asin);
-    if (known?.status === "ready" || known?.status === "copying") {
+    if (isIn(yield* entry(input.asin))) {
       return yield* new AlreadyInFeed({ asin: input.asin });
     }
     const { importBuckets, privateAddress } = yield* settings.get;
@@ -259,6 +255,11 @@ export const importBookLive = implement(importBook, (input) =>
         }))
       )
     );
+    // Read again: storage took a while, and a copy may have begun meanwhile.
+    const known = yield* entry(input.asin);
+    if (isIn(known)) {
+      return yield* new AlreadyInFeed({ asin: input.asin });
+    }
     const before = hadOf(known)?.book;
     const saved = yield* save({
       asin: input.asin,

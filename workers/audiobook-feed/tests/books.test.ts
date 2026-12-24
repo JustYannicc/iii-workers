@@ -35,6 +35,7 @@ import {
   OtherBucket,
   removeBook,
   revokeToken,
+  StorageSilent,
   sync,
   WrongFile,
 } from "../src/contracts.ts";
@@ -83,8 +84,8 @@ interface World {
   /** Calls to download per ASIN; a book answers working until its count reaches `readyAfter`. */
   readonly downloads: Map<string, number>;
   readyAfter: number;
-  /** When what `worker` was given runs: while a copy is made, the library read or connect asked. */
-  during: "connect" | "copy" | "library" | null;
+  /** When what `worker` was given runs, once: while a copy is made, or one of the others is asked. */
+  during: "connect" | "copy" | "library" | "storage" | null;
   /** Whether storage answers nothing. */
   silent: boolean;
   readonly failing: Set<string>;
@@ -106,6 +107,13 @@ interface World {
 }
 
 const WORK_ID = "0d7a1f3e-5b2c-4e8a-9f61-3c4b2a1d0e9f";
+
+const HOME = { account: "home", id: "7b1e0c52-9d3a-4f6b-8a47-5e2c9f1b0d63" };
+const withHome = () =>
+  new Map([
+    ["work", WORK_ID],
+    [HOME.account, HOME.id],
+  ]);
 
 const world = (extra: Partial<World> = {}): World => ({
   asked: new Map(),
@@ -130,6 +138,14 @@ const worker = (
   options: Partial<typeof defaults> = {},
   meanwhile: Effect.Effect<unknown, never, IIIWorker> = Effect.void
 ) => {
+  const at = (when: World["during"]) =>
+    Effect.suspend(() => {
+      if (state.during !== when) {
+        return Effect.void;
+      }
+      state.during = null;
+      return meanwhile;
+    });
   const standIns = serve(
     implement(getAccount, ({ account, service }) => {
       const found = {
@@ -147,7 +163,7 @@ const worker = (
       const id = state.ids.get(account ?? "work");
       // A connect from before ids answers none.
       return Effect.as(
-        state.during === "connect" ? meanwhile : Effect.void,
+        at("connect"),
         id === undefined ? found : { ...found, account_id: id }
       );
     }),
@@ -182,7 +198,7 @@ const worker = (
         );
       }
       return Effect.as(
-        state.during === "copy" ? meanwhile : Effect.void,
+        at("copy"),
         count >= state.readyAfter
           ? copyOf(
               asin,
@@ -198,7 +214,7 @@ const worker = (
       );
     }),
     implement(listLibrary, ({ page }) =>
-      Effect.as(state.during === "library" ? meanwhile : Effect.void, {
+      Effect.as(at("library"), {
         items:
           (page ?? 1) === 1
             ? state.library.map((asin) => ({
@@ -214,14 +230,24 @@ const worker = (
             : [],
       })
     ),
-    implement(headObject, ({ bucket, key }) => {
-      if (state.silent) {
-        return Effect.die(new Error("the storage worker broke"));
-      }
-      return state.stored.has(`${bucket}/${key}`)
-        ? Effect.succeed({ content_type: typeOf(key), size: 4242 })
-        : Effect.die(new Error("OBJECT_NOT_FOUND: no such object"));
-    })
+    implement(headObject, ({ bucket, key }) =>
+      Effect.andThen(
+        at("storage"),
+        Effect.suspend(() => {
+          if (state.silent) {
+            return Effect.die(new Error("the storage worker broke"));
+          }
+          // As iii's storage worker says it, behind the prefix its SDK puts there.
+          return state.stored.has(`${bucket}/${key}`)
+            ? Effect.succeed({ content_type: typeOf(key), size: 4242 })
+            : Effect.die(
+                new Error(
+                  `handler error: ${JSON.stringify({ bucket, code: "OBJECT_NOT_FOUND", key })}`
+                )
+              );
+        })
+      )
+    )
   );
   const functions = serve(
     listBooksLive,
@@ -587,10 +613,7 @@ test("an imported book whose files are away, or that storage says nothing of, st
 for (const ends of ["fails", "is not done"] as const) {
   test(`another account's copy that ${ends} loses nothing of the book that was taken out`, async () => {
     const state = world({
-      ids: new Map([
-        ["work", WORK_ID],
-        ["home", "7b1e0c52-9d3a-4f6b-8a47-5e2c9f1b0d63"],
-      ]),
+      ids: withHome(),
       stored: new Set(FILES),
     });
     const result = await worker(state)(
@@ -701,6 +724,174 @@ test("an imported book taken out while another account's copy is made is not rep
   const { before, ended } = result.success;
   assert.equal(ended.status, "skipped");
   assert.deepEqual(ended.book, before.book);
+});
+
+test("a book is being copied from the first call on, so no import comes in while Audible is asked", async () => {
+  const state = world({ stored: new Set(FILES) });
+  const { asin } = IMPORTED;
+  const seen: unknown[] = [];
+  const result = await worker(
+    state,
+    {},
+    call(importBook, IMPORTED).pipe(
+      Effect.flip,
+      Effect.map((failure) => seen.push(failure)),
+      Effect.ignore
+    )
+  )(
+    Effect.suspend(() => {
+      state.during = "copy";
+      return call(addBook, { asin });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(seen[0] instanceof AlreadyInFeed, JSON.stringify(seen));
+  assert.equal(result.success.status, "ready");
+  assert.equal(result.success.account_id, WORK_ID);
+});
+
+test("an import looks at the book again once storage has answered: a copy begun meanwhile is left alone", async () => {
+  const state = world({ readyAfter: 9, stored: new Set(FILES) });
+  const { asin } = IMPORTED;
+  const result = await worker(
+    state,
+    {},
+    call(addBook, { asin }).pipe(Effect.ignore)
+  )(
+    Effect.gen(function* racing() {
+      state.during = "storage";
+      const refused = yield* Effect.flip(call(importBook, IMPORTED));
+      const { books } = yield* call(listBooks, {});
+      return { books, refused };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(result.success.refused instanceof AlreadyInFeed);
+  assert.equal(result.success.books[0]?.status, "copying");
+});
+
+/** A book imported while a call that looked at it before waits for connect or storage. */
+for (const waits of ["connect", "storage"] as const) {
+  test(`a book imported while a call to add it waits for ${waits} stays as it was imported`, async () => {
+    const state = world({ stored: new Set(FILES) });
+    const { asin } = IMPORTED;
+    const newer = {
+      asin,
+      files: [{ bucket: "media", key: "other.mp3" }] as const,
+      title: "Another edition",
+    };
+    const result = await worker(
+      state,
+      {},
+      call(importBook, newer).pipe(Effect.ignore)
+    )(
+      Effect.gen(function* racing() {
+        if (waits === "storage") {
+          yield* call(importBook, IMPORTED);
+          yield* call(removeBook, { asin });
+        }
+        state.during = waits;
+        return yield* call(addBook, { asin });
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.status, "ready");
+    assert.equal(result.success.book?.title, "Another edition");
+    assert.equal(state.downloads.size, 0);
+  });
+}
+
+/** What ends another account's copy: a call that waited for it, or a sync that looks at it again. */
+const ENDS = [
+  {
+    waits: "copy" as const,
+    what: "the call that asked for it",
+    run: (asin: string) => call(addBook, { account: HOME.account, asin }),
+  },
+  {
+    waits: "library" as const,
+    what: "a sync",
+    run: () => call(sync, {}),
+  },
+];
+
+for (const { run, waits, what } of ENDS) {
+  test(`an imported book put back while another account's copy runs stays when ${what} ends it`, async () => {
+    const { asin } = IMPORTED;
+    const state = world({ ids: withHome(), stored: new Set(FILES) });
+    const result = await worker(
+      state,
+      { copy: "all" },
+      call(removeBook, { asin }).pipe(
+        Effect.andThen(call(addBook, { asin })),
+        Effect.ignore
+      )
+    )(
+      Effect.gen(function* racing() {
+        const before = yield* call(importBook, IMPORTED);
+        state.readyAfter = 2;
+        yield* call(addBook, { account: HOME.account, asin });
+        state.during = waits;
+        yield* run(asin);
+        const { books } = yield* call(listBooks, {});
+        return { before, books };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    const { before, books } = result.success;
+    assert.equal(books[0]?.status, "ready");
+    assert.equal(books[0].account_id, undefined);
+    assert.deepEqual(books[0].book, before.book);
+  });
+}
+
+test("a book whose first copy failed, or whose files are gone, is asked for the account and marketplace it had", async () => {
+  const state = world({ ids: withHome(), stored: new Set(FILES) });
+  const failed = "B000000004";
+  const gone = "B000000003";
+  const result = await worker(state)(
+    Effect.gen(function* together() {
+      const from = { account: HOME.account, marketplace: "de" as const };
+      state.failing.add(failed);
+      yield* Effect.flip(call(addBook, { ...from, asin: failed }));
+      state.failing.delete(failed);
+      const again = yield* call(addBook, { asin: failed });
+      yield* call(addBook, { ...from, asin: gone });
+      yield* call(removeBook, { asin: gone });
+      state.stored.delete(`media/audible/${gone}/book.m4b`);
+      const copied = yield* call(addBook, { asin: gone });
+      yield* call(removeBook, { asin: gone });
+      // The name is another account's since: no copy is made for that one, nor for the default.
+      state.ids.set(HOME.account, "c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e0f");
+      const refused = yield* Effect.flip(call(addBook, { asin: gone }));
+      const { books } = yield* call(listBooks, {});
+      return { again, books, copied, refused };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { again, books, copied, refused } = result.success;
+  for (const book of [again, copied]) {
+    assert.equal(book.status, "ready");
+    assert.equal(book.account_id, HOME.id);
+    assert.equal(book.marketplace, "de");
+  }
+  for (const asin of [failed, gone]) {
+    assert.deepEqual(state.askedFor.get(asin), ["home", "home"]);
+    assert.deepEqual(state.asked.get(asin), ["de", "de"]);
+  }
+  assert.ok(refused instanceof CopyFailed);
+  assert.match(refused.reason, /name the account/u);
+  const left = books.find(({ asin }) => asin === gone);
+  assert.equal(left?.status, "skipped");
+  assert.deepEqual(left.book, copied.book);
+});
+
+test("an import while storage does not answer says so, not that the file is missing", async () => {
+  const state = world({ silent: true, stored: new Set(FILES) });
+  const result = await worker(state)(Effect.flip(call(importBook, IMPORTED)));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(result.success instanceof StorageSilent);
+  assert.match(result.success.message, /did not say whether it has media\//u);
 });
 
 test("a copy that ends after its book was taken out does not bring it back, and is there when it is wanted", async () => {
@@ -1175,10 +1366,7 @@ for (const { run, waits, what } of BY_ITSELF) {
   test(`a book taken out while ${what} is under way stays out`, async () => {
     const asin = "B000000003";
     const state = world({
-      ids: new Map([
-        ["work", WORK_ID],
-        ["home", "7b1e0c52-9d3a-4f6b-8a47-5e2c9f1b0d63"],
-      ]),
+      ids: withHome(),
       library: [asin],
       stored: new Set(FILES),
     });

@@ -18,8 +18,8 @@ import { saidOf } from "./copy-said.ts";
 import { hadOf, keeping } from "./kept.ts";
 import { bookFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
-import { entry, save } from "./store.ts";
-import { accountOf, isFor, startedFor } from "./whose.ts";
+import { change, entry, save } from "./store.ts";
+import { accountOf, isFor, startedFor, waitsFor } from "./whose.ts";
 import type { Whose } from "./whose.ts";
 
 export const now = () => new Date().toISOString();
@@ -36,35 +36,58 @@ export const NO_ACCOUNT_ID =
 export const OTHERS_UNDER_WAY =
   "a copy of this book for another account or marketplace is under way";
 
+export const NOT_ITS_ACCOUNT =
+  "connect does not give the Audible account this book was copied for under its name; name the account to copy it for";
+
 /**
- * Records how a copy went, unless the book was taken out while it ran: then it stays out. It keeps
- * the finished book for when it is wanted again, but never in the place of one the feeds had.
+ * Records how a copy went, while the book's record still waits for it: one that was put back,
+ * imported or copied for somebody else meanwhile stays as it is. One that was taken out stays out;
+ * it keeps the finished book for when it is wanted again, but never in the place of one the feeds
+ * had.
  */
-const saveUnlessTakenOut = (value: Entry) =>
-  Effect.gen(function* saving() {
-    const since = yield* entry(value.asin);
-    if (since?.status !== "skipped") {
-      return yield* save(value);
+const ended = (
+  asin: string,
+  whose: Whose,
+  outcome: (since: Entry) => Entry
+): Effect.Effect<Entry, never, KeyValueStore.KeyValueStore> =>
+  change(asin, (since) => {
+    if (since.status === "skipped" && since.book === undefined) {
+      const value = outcome(since);
+      return value.status === "ready" ? { ...value, status: "skipped" } : since;
     }
-    return value.status === "ready" && since.book === undefined
-      ? yield* save({ ...value, status: "skipped" })
-      : since;
-  });
+    return waitsFor(since, whose) ? outcome(since) : since;
+  }).pipe(
+    Effect.flatMap((saved) =>
+      saved === undefined
+        ? Effect.die(new Error("a book being copied has no record"))
+        : Effect.succeed(saved)
+    )
+  );
 
 /**
  * Copy one book for exactly this account and marketplace, or look at its copy under way: ready,
- * still copying, or failed. A failure is recorded on the book and returned as CopyFailed. Without
- * an account connect gives an id for, nothing is copied or recorded.
+ * still copying, or failed. The record says `copying` before Audible is asked, so nobody takes the
+ * book for one nothing happens to. A failure is recorded on the book and returned as CopyFailed.
+ * Without an account connect gives an id for, nothing is copied or recorded. A book that was taken
+ * out is copied only when `byHand`: a person wants it again.
  */
-export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
+export const copy = (
+  asin: string,
+  wait: number,
+  whose: Whose | undefined,
+  { byHand = false }: { readonly byHand?: boolean } = {}
+) =>
   Effect.gen(function* copying() {
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
-    const known = yield* entry(asin);
     if (whose === undefined) {
       return yield* new CopyFailed({ asin, reason: NO_ACCOUNT_ID });
     }
-    if (known?.status === "ready" && isFor(known, whose)) {
+    const known = yield* entry(asin);
+    if (
+      (known?.status === "ready" && isFor(known, whose)) ||
+      (known?.status === "skipped" && !byHand)
+    ) {
       return withFeed(known, current.privateAddress);
     }
     // Another account's copy under way is that account's to finish; a record from before
@@ -77,17 +100,27 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
       log.set({ copy: { asin, held: "another account's copy is under way" } });
       return yield* new CopyFailed({ asin, reason: OTHERS_UNDER_WAY });
     }
-    // Until there is a new copy, what the feeds had stays beside it: nothing is lost if none comes.
-    const trying = (value: Entry): Entry => ({
-      ...placed(value),
-      ...keeping(known),
-    });
     const placed = (value: Entry): Entry => ({
       ...value,
       account: whose.account,
       account_id: whose.accountId,
       marketplace: whose.marketplace,
     });
+    // Until there is a new copy, what the feeds had stays beside it: nothing is lost if none comes.
+    const trying =
+      (value: Pick<Entry, "reason" | "status">) =>
+      (since: Entry | undefined): Entry => ({
+        ...placed({
+          asin,
+          ...value,
+          title: since?.title ?? asin,
+          tried_at: now(),
+        }),
+        ...keeping(since),
+      });
+    if (known?.status !== "copying" || !isFor(known, whose)) {
+      yield* save(trying({ status: "copying" })(known));
+    }
     const answer = yield* call(downloadBook, {
       account: whose.account,
       asin,
@@ -108,14 +141,10 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
           CallFailed | CopyFailed,
           KeyValueStore.KeyValueStore
         > =>
-          saveUnlessTakenOut(
-            trying({
-              asin,
-              reason: saidOf(error),
-              status: "failed",
-              title: known?.title ?? asin,
-              tried_at: now(),
-            })
+          ended(
+            asin,
+            whose,
+            trying({ reason: saidOf(error), status: "failed" })
           ).pipe(
             Effect.andThen(
               Effect.fail(
@@ -129,79 +158,99 @@ export const copy = (asin: string, wait: number, whose: Whose | undefined) =>
     );
     log.set({ copy: { asin, status: answer.status } });
     if (answer.status === "working") {
-      return yield* saveUnlessTakenOut(
-        trying({
-          asin,
-          status: "copying",
-          title: known?.title ?? asin,
-          tried_at: now(),
-        })
-      );
+      const under = yield* ended(asin, whose, trying({ status: "copying" }));
+      return withFeed(under, current.privateAddress);
     }
-    const book: Book = {
-      added_at: hadOf(known)?.book.added_at ?? now(),
-      asin,
-      authors: answer.authors,
-      chapters: answer.chapters,
-      files: [
-        {
-          bucket: answer.file.bucket,
-          bytes: answer.bytes,
-          content_type: answer.content_type,
-          duration_ms: answer.runtime_ms,
-          key: answer.file.key,
-        },
-      ],
-      narrators: answer.narrators,
-      title: answer.title,
-      ...(answer.cover ? { cover: answer.cover } : {}),
-      ...(answer.summary !== undefined && answer.summary !== ""
-        ? { summary: answer.summary }
-        : {}),
-    };
-    // The audible worker's own word on whose copy it is, in case the name moved meanwhile.
-    const ready = yield* saveUnlessTakenOut({
-      ...placed({
+    const ready = yield* ended(asin, whose, (since) => {
+      const book: Book = {
+        added_at: hadOf(since)?.book.added_at ?? now(),
         asin,
-        book,
-        status: "ready",
-        title: book.title,
-        tried_at: now(),
-      }),
-      account: answer.account,
-      account_id: answer.account_id,
+        authors: answer.authors,
+        chapters: answer.chapters,
+        files: [
+          {
+            bucket: answer.file.bucket,
+            bytes: answer.bytes,
+            content_type: answer.content_type,
+            duration_ms: answer.runtime_ms,
+            key: answer.file.key,
+          },
+        ],
+        narrators: answer.narrators,
+        title: answer.title,
+        ...(answer.cover ? { cover: answer.cover } : {}),
+        ...(answer.summary !== undefined && answer.summary !== ""
+          ? { summary: answer.summary }
+          : {}),
+      };
+      return {
+        ...placed({
+          asin,
+          book,
+          status: "ready",
+          title: book.title,
+          tried_at: now(),
+        }),
+        // The audible worker's own word on whose copy it is, in case the name moved meanwhile.
+        account: answer.account,
+        account_id: answer.account_id,
+      };
     });
     return withFeed(ready, current.privateAddress);
   });
 
+/** What a caller names of the copy they want. */
+export interface Asked {
+  readonly account?: string | undefined;
+  readonly marketplace?: Entry["marketplace"];
+}
+
 /**
- * Copy one book for the account a caller names (else the setting's, else the default) in a
- * marketplace (us unless given): the account by connect's id, asked once here.
+ * For whom a call by hand copies: the account it names, else, for a book taken out or failed, the
+ * one it was copied for, else the setting's or the default. The marketplace goes with the account:
+ * the one kept for it, else the book's, else us.
  */
+const wantedFor = (asin: string, asked: Asked, known: Entry | undefined) =>
+  Effect.gen(function* findingWhose() {
+    const { account: usual } = yield* settings.get;
+    const kept = [startedFor(hadOf(known)), startedFor(known)].filter(
+      (each) => each !== undefined
+    );
+    const isOut = known?.status === "skipped" || known?.status === "failed";
+    const own = isOut && asked.account === undefined ? kept.at(0) : undefined;
+    const name = asked.account ?? own?.account ?? usual;
+    const found = yield* accountOf(name === "" ? undefined : name);
+    if (own !== undefined && found?.accountId !== own.accountId) {
+      return yield* new CopyFailed({ asin, reason: NOT_ITS_ACCOUNT });
+    }
+    const its = kept.find(({ accountId }) => accountId === found?.accountId);
+    const marketplace =
+      asked.marketplace ?? (its ?? kept.at(0))?.marketplace ?? "us";
+    return found === undefined ? undefined : { ...found, marketplace };
+  });
+
+/** Copy one book by hand: `known` is its record as the call found it. */
 export const copyAsked = (
   asin: string,
   wait: number,
-  account: string | undefined,
-  marketplace: Entry["marketplace"]
+  asked: Asked,
+  known: Entry | undefined
 ) =>
-  Effect.gen(function* asked() {
-    const current = yield* settings.get;
-    const found = yield* accountOf(
-      account ?? (current.account === "" ? undefined : current.account)
-    );
-    return yield* copy(
-      asin,
-      wait,
-      found === undefined
-        ? undefined
-        : { ...found, marketplace: marketplace ?? "us" }
-    );
+  Effect.gen(function* copyingAsked() {
+    const whose = yield* wantedFor(asin, asked, known);
+    // In the feeds since this was asked, by an import or another call: that is the later word.
+    const since = yield* entry(asin);
+    if (since?.status === "ready" && known?.status !== "ready") {
+      const { privateAddress } = yield* settings.get;
+      return withFeed(since, privateAddress);
+    }
+    return yield* copy(asin, wait, whose, { byHand: true });
   });
 
 /**
  * Look again at an unfinished copy, for exactly the account and marketplace it was started for:
- * only while its name still stands for the same account in connect. A record without them, or
- * whose name is now another account's or none, is left as it is.
+ * only while its name still stands for the same account in connect and the record still waits for
+ * it. A record without them, or whose name is now another account's or none, is left as it is.
  */
 export const resume = (record: Entry) =>
   Effect.gen(function* resuming() {
@@ -209,9 +258,15 @@ export const resume = (record: Entry) =>
     const whose = startedFor(record);
     const standsFor =
       whose === undefined ? undefined : yield* accountOf(whose.account);
-    if (whose === undefined || standsFor?.accountId !== whose.accountId) {
+    // Read again: the book may have been put back, taken out or imported since the sync looked.
+    const since = yield* entry(record.asin);
+    if (
+      whose === undefined ||
+      standsFor?.accountId !== whose.accountId ||
+      !waitsFor(since, whose)
+    ) {
       log.set({ copy: { asin: record.asin, resumed: false } });
-      return record;
+      return since ?? record;
     }
     return yield* copy(record.asin, 0, whose);
   });
