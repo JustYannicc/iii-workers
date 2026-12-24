@@ -1950,6 +1950,9 @@ importers:
       evlog:
         specifier: 2.39.0
         version: 2.39.0(effect@4.2.1)(react@19.3.1)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.27.7)(jiti@2.7.0)(yaml@2.9.1))
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -1959,6 +1962,9 @@ importers:
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

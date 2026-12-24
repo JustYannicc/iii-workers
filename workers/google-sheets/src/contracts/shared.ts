@@ -3,8 +3,8 @@
 // Google takes, and the shapes of a tab, a range's values, a write and a data filter.
 import { Id } from "connect/service";
 import { Schema } from "effect";
+import { staysInside } from "google-suite/formulas";
 
-import { staysInside } from "../formulas.ts";
 import { service } from "../service.ts";
 
 /** What any Sheets function can fail with. The first two say what a person has to do. */

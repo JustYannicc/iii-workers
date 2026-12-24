@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
 import { Layer } from "effect";
+import { LONGEST_FORMULA, staysInside } from "google-suite/formulas";
 import { call, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
@@ -17,7 +18,6 @@ import {
   updateAnyFormula,
   updateValues,
 } from "../src/contracts.ts";
-import { LONGEST_FORMULA, staysInside } from "../src/formulas.ts";
 import { functions, ID } from "./harness.ts";
 
 test.each([

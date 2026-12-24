@@ -36,12 +36,13 @@ import { fileIdOf } from "./links.ts";
 import { partOf, rangeHeader } from "./parts.ts";
 import { service } from "./service.ts";
 import { isPlainTable } from "./table-text.ts";
+import { EXCEL, plainWorkbook } from "./workbook.ts";
 
 const GOOGLE = "application/vnd.google-apps.";
 const PDF = "application/pdf";
 const OFFICE = {
   doc: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  sheet: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  sheet: EXCEL,
   slides:
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
@@ -174,7 +175,31 @@ const multipart = (
 /** google-sheets' own import has its place in a deployment's lists, as this function has. */
 const isSheets = (worker: string) => worker === "google-sheets";
 
-/** Fails for what only the person may let happen: google-drive::files::upload is for the rest. */
+type Bytes = Pick<typeof uploadFile.input.Type, "base64" | "content_type">;
+
+/**
+ * What may become a Google Sheet without asking: a table, or an Excel workbook, whose formulas stay
+ * inside it, as the bytes to send; undefined for any other file.
+ */
+const plainSheet = ({ base64, content_type }: Bytes): Bytes | undefined => {
+  if (isPlainTable(content_type, base64)) {
+    // What was looked through as UTF-8 is read as that, not as what Drive guesses.
+    return {
+      base64,
+      content_type: `${content_type.split(";")[0]}; charset=utf-8`,
+    };
+  }
+  const workbook =
+    content_type.toLowerCase() === EXCEL ? plainWorkbook(base64) : undefined;
+  return workbook === undefined
+    ? undefined
+    : { base64: workbook, content_type: EXCEL };
+};
+
+/**
+ * Fails for what only the person may let happen: google-drive::files::upload is for the rest.
+ * Answers the bytes to send.
+ */
 const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
   Effect.gen(function* newAndOwn() {
     if (input.replace_id !== undefined) {
@@ -190,25 +215,24 @@ const onlyNewAndOwn = (input: typeof uploadFile.input.Type) =>
         "content_type says what the bytes are, never one of Google's own types: convert_to makes it a Google Doc, Sheet or Slides"
       );
     }
-    if (
-      input.convert_to === "spreadsheet" &&
-      !isPlainTable(input.content_type, input.base64) &&
-      !(yield* callerIs(isSheets))
-    ) {
+    const plain =
+      input.convert_to === "spreadsheet" ? plainSheet(input) : input;
+    if (plain === undefined && !(yield* callerIs(isSheets))) {
       return yield* refuse(
         403,
-        "a formula in the Google Sheet may fetch an address: upload the file as it is, without convert_to, then make it a Sheet with google-drive::files::copy-any, which needs the person's approval"
+        "something in the file may fetch an address once it is a Google Sheet, such as a formula with IMAGE, or it could not be read through: upload the file as it is, without convert_to, then make it a Sheet with google-drive::files::copy-any, which needs the person's approval"
       );
     }
     if (input.parent_id !== undefined) {
       yield* notShared(input.account, input.parent_id);
     }
+    return plain ?? input;
   });
 
 // https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart
 export const uploadFileLive = implement(uploadFile, (input) =>
   Effect.gen(function* upload() {
-    yield* onlyNewAndOwn(input);
+    const { base64, content_type } = yield* onlyNewAndOwn(input);
     const meta = given({
       description: input.description,
       mimeType:
@@ -218,15 +242,7 @@ export const uploadFileLive = implement(uploadFile, (input) =>
     });
     const uploaded = yield* ask(DriveFileDetails, {
       account: input.account,
-      bytes: multipart(
-        JSON.stringify(meta),
-        // What was looked through as UTF-8 is read as that, not as what Drive guesses.
-        input.convert_to === "spreadsheet" &&
-          isPlainTable(input.content_type, input.base64)
-          ? `${input.content_type.split(";")[0]}; charset=utf-8`
-          : input.content_type,
-        input.base64
-      ),
+      bytes: multipart(JSON.stringify(meta), content_type, base64),
       method: "POST",
       path: "/upload/drive/v3/files",
       query: {
@@ -240,7 +256,7 @@ export const uploadFileLive = implement(uploadFile, (input) =>
       file: {
         converted: input.convert_to ?? null,
         id: uploaded.id,
-        size: sizeOf(input.base64),
+        size: sizeOf(base64),
       },
     });
     return detailed(uploaded);
