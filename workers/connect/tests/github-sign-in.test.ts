@@ -17,6 +17,7 @@ import { authGetTokenLive } from "../src/auth-token.ts";
 import { codeSignInLive } from "../src/code-sign-in.ts";
 import { judge } from "../src/declared-entries.ts";
 import {
+  listAccountsLive,
   removeAccountLive,
   requestLive,
   signInLive,
@@ -25,6 +26,8 @@ import { importLive } from "../src/importer.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { canSignInHereLive } from "../src/sign-in-here.ts";
+import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import { CODE } from "./github-cli-stand-in.ts";
 import {
   entryAt,
@@ -318,6 +321,80 @@ test("over a key connect did not write nothing starts, and the row says who can 
   assert.equal(services[0]?.declared?.kept_unreadable, true);
   assert.equal(services[0]?.declared?.kept_elsewhere, undefined);
 });
+
+test.each(["kept by hand", "kept from connect"])(
+  "with a copy per account, the one whose key is %s says that connect cannot replace it, as connect then refuses",
+  async (how) => {
+    const secret = "GH_{ACCOUNT}_TOKEN";
+    const { connect, ended, exit, github, made, run } = await world(
+      {},
+      {
+        entries: (origin) => [
+          { ...entryAt(origin), store_as: { readers: ["github"], secret } },
+        ],
+      }
+    );
+    const { account } = await connect();
+    const other = await run(
+      codeSignInLive.handler({ account: "other", service: "github" })
+    );
+    await github.enter(SECOND, { id: 8, login: "grace" });
+    assert.equal(await ended(other.attempt), "done");
+    const name = `GH_${account.toUpperCase()}_TOKEN`;
+    assert.equal(made.secrets.get(name), FIRST);
+    const again = { again: true, service: "github" } as const;
+    const listed = async () => {
+      const { services } = await run(listServicesLive.handler({}));
+      const { accounts } = await run(listAccountsLive.handler({}));
+      const [suite] = suitesOf(services, accounts);
+      assert.ok(suite);
+      const rows = accountsFrom(suite);
+      return {
+        blocked: rows.find(({ id }) => id === account),
+        free: rows.find(({ id }) => id === "other"),
+      };
+    };
+    if (how === "kept by hand") {
+      made.secrets.set(name, "kept by hand");
+    } else {
+      made.forbidden.add(name);
+    }
+    const { blocked, free } = await listed();
+    assert.equal(blocked?.status.state, "error");
+    assert.match(
+      blocked.status.said ?? "",
+      /already kept on this server, and this page can't replace it\. Whoever runs this server needs to remove it first/u
+    );
+    assert.equal(blocked.status.fix, undefined);
+    assert.equal(blocked.cannot?.includes("again"), true);
+    assert.match(
+      why(await exit(codeSignInLive.handler({ ...again, account }))),
+      /needs to remove it first/u
+    );
+    // The account beside it signs in as ever.
+    assert.equal(free?.cannot, undefined);
+    assert.notEqual(free?.status.state, "error");
+    // Nor is it offered once its sign-in has run out, and why is said beside that.
+    made.changeAccount("github", account, (record) => ({
+      ...record,
+      reason: { args: {}, id: "sign-in.expired" },
+      status: "needs_sign_in",
+    }));
+    const out = await listed();
+    assert.deepEqual(out.blocked?.status, { state: "needs_sign_in" });
+    assert.match(
+      out.blocked.about?.join(" ") ?? "",
+      /this page can't replace it/u
+    );
+    // Removed, connect takes the sign-in, and the row offers it.
+    made.secrets.delete(name);
+    made.forbidden.clear();
+    const offered = await listed();
+    assert.deepEqual(offered.blocked?.status.fix, { does: "sign-in" });
+    const { code } = await run(codeSignInLive.handler({ ...again, account }));
+    assert.equal(code, CODE);
+  }
+);
 
 test("one sign-in asks for what every service of the account needs", async () => {
   const { ended, github, run } = await world(

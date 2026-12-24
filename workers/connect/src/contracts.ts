@@ -2406,6 +2406,12 @@ export const listServices = defineFunction({
                   "The accounts whose copy waits on a key connect did not write, kept where it goes: they are connected, but nothing uses them yet. Signing one in again with replace writes the copy.",
               })
             ),
+            kept_unreadable_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "The accounts whose sign-in connect refuses, since a key it did not write is kept where their own copy goes and a sign-in with a code cannot say replace. Whoever runs the server removes that key first.",
+              })
+            ),
             sign_in_again_accounts: Schema.optionalKey(
               Schema.Array(AccountLabel).annotate({
                 description:
