@@ -7,6 +7,7 @@ import { AppSchema, AppSummarySchema } from "./shapes.ts";
 
 export {
   ChangedMeanwhile,
+  describeSave,
   getAutomation,
   listAutomations,
   NoAnswer,

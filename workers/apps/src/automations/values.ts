@@ -69,6 +69,9 @@ export const pathsIn = (value: Schema.Json): readonly Named[] => {
 export const asText = (value: Schema.Json): string =>
   Predicate.isString(value) ? value : JSON.stringify(value);
 
+/** Whether a text is one `{{path}}` and nothing else, so that it becomes the value itself. */
+export const isOnePath = (text: string): boolean => ONLY.test(text);
+
 /** The date or the time of a timestamp, on the clock it is written in; anything else as it is. */
 const partOf = (value: Schema.Json, as: string | undefined): Schema.Json => {
   const stamp = Predicate.isString(value)

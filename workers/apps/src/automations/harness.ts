@@ -2,11 +2,17 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { MessageSchema } from "./transcript.ts";
+import { MessageSchema } from "./message.ts";
 
 /** The provider id and the model a run's conversation names: this worker, behind llm-router. */
 export const PROVIDER = "apps";
 export const MODEL = "automation";
+
+/**
+ * Sent to a run whose turn ended before the run did: the harness ends a turn after a number of steps
+ * of its own. It is nobody's answer, and a run reads past it.
+ */
+export const GO_ON = "(This run goes on.)";
 
 export const harnessSend = defineFunction({
   description: "Starts a turn of a conversation; the same key starts it once.",
@@ -41,11 +47,14 @@ export const harnessStatus = defineFunction({
   description: "Where a conversation stands.",
   id: "harness::status",
   input: Schema.Struct({ session_id: Schema.String }),
-  output: Schema.Struct({
-    open_asks: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-    result_error: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    status: Schema.String,
-  }),
+  // null for a conversation there is none of.
+  output: Schema.NullOr(
+    Schema.Struct({
+      open_asks: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+      status: Schema.String,
+      turn_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    })
+  ),
 });
 
 export const harnessRetry = defineFunction({
@@ -61,6 +70,7 @@ export const sessionMessages = defineFunction({
   input: Schema.Struct({
     cursor: Schema.optionalKey(Schema.String),
     include_image_data: Schema.Boolean,
+    limit: Schema.Int,
     session_id: Schema.String,
   }),
   output: Schema.Struct({

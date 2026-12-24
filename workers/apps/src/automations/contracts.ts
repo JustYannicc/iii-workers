@@ -2,6 +2,7 @@
 // What the worker offers for automations: write one, look at it, switch it, start it, see its runs.
 import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
 import { DefinitionSchema } from "./definition.ts";
 
@@ -179,6 +180,8 @@ export const saveAutomation = defineFunction({
     ChangedMeanwhile,
     CallFailed,
   ]),
+  // A deployment that wants every new automation confirmed puts this in the gate's always_ask.
+  approvalDescribe: describeId({ id: "apps::automations::save" }),
   id: "apps::automations::save",
   input: Schema.Struct({
     ...DefinitionSchema.fields,
@@ -186,7 +189,7 @@ export const saveAutomation = defineFunction({
     on: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Whether it starts by itself from now on. true when left out.",
+          "Whether it starts by itself from now on. Left out, a new one is on and one that exists stays as it is.",
       })
     ),
   }).annotate({ examples: [EXAMPLE] }),
@@ -198,8 +201,13 @@ export const saveAutomation = defineFunction({
     }),
     id: Schema.String,
     on: Schema.Boolean,
+    watching: Schema.Boolean.annotate({
+      description:
+        "false: what starts it did not answer yet, so it starts nothing until that app is back. Tell the person which.",
+    }),
   }),
 });
+export const describeSave = describeContract(saveAutomation);
 
 export const listAutomations = defineFunction({
   description:

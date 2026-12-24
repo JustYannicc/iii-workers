@@ -907,9 +907,9 @@ importers:
       iii-effect-workflow:
         specifier: workspace:*
         version: link:../../packages/iii-effect-workflow
-      iii-sdk:
-        specifier: 0.28.0
-        version: 0.28.0
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
       service-logos:
         specifier: workspace:*
         version: link:../../packages/service-logos

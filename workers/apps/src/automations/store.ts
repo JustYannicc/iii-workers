@@ -1,5 +1,6 @@
 // The automations and their runs, in the state worker: every write a compare-and-set that is on disk
-// before it counts. Runs are kept per automation, so one that runs often slows no other down.
+// before it counts. A run under way holds its steps and what started it; once over, only a line of it
+// is kept, so an automation that ran a thousand times is as quick to read as a new one.
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { makeStateJournal } from "iii-effect-workflow/journal";
@@ -12,33 +13,64 @@ import { DefinitionSchema } from "./definition.ts";
 
 const WORKER = "apps";
 const AUTOMATIONS = "apps.automations";
-const runsOf = (automation: string) => `apps.runs.${automation}`;
-const runSlot = (run: {
+const STARTS = "apps.starts";
+const TOKEN = { key: "token", scope: "apps.router" };
+
+interface Key {
   readonly automation: string;
   readonly id: string;
-}) => ({ key: run.id, scope: runsOf(run.automation) });
+}
+const liveSlot = ({ automation, id }: Key) => ({
+  key: id,
+  scope: `apps.runs.${automation}`,
+});
+const overSlot = ({ automation, id }: Key) => ({
+  key: id,
+  scope: `apps.over.${automation}`,
+});
 
-export const StoredRun = Schema.Struct({
+const startsSlot = (key: string) => ({ key, scope: STARTS });
+
+const run = {
   automation: Schema.String,
-  endedAt: Schema.optionalKey(Schema.Finite),
-  event: Schema.Json,
   id: Schema.String,
   name: Schema.String,
   startedAt: Schema.Finite,
+};
+
+export const StoredRun = Schema.Struct({
+  ...run,
+  event: Schema.Json,
   /** `starting` until the harness has it. */
-  state: Schema.Literals(["starting", "running", "done", "failed"]),
+  state: Schema.Literals(["starting", "running"]),
   /** The steps as they were when it started: a change reaches the next run, not this one. */
   steps: DefinitionSchema.fields.steps,
-  why: Schema.optionalKey(Schema.String),
 });
 export type Run = typeof StoredRun.Type;
+
+export const StoredEnd = Schema.Struct({
+  ...run,
+  endedAt: Schema.Finite,
+  state: Schema.Literals(["done", "failed"]),
+  why: Schema.optionalKey(Schema.String),
+});
+export type Ended = typeof StoredEnd.Type;
+
+const StoredStarts = Schema.Struct({ at: Schema.Array(Schema.Finite) });
 
 const automations: Table<Automation> = {
   codec: Schema.toCodecJson(StoredAutomation),
 };
-const runs: Table<Run> = { codec: Schema.toCodecJson(StoredRun) };
-const TOKEN = { key: "token", scope: "apps.router" };
+const live: Table<Run> = { codec: Schema.toCodecJson(StoredRun) };
+const over: Table<Ended> = { codec: Schema.toCodecJson(StoredEnd) };
+const starts: Table<typeof StoredStarts.Type> = {
+  codec: Schema.toCodecJson(StoredStarts),
+};
 const tokens: Table<string> = { codec: Schema.toCodecJson(Schema.String) };
+
+const HOUR = 60 * 60 * 1000;
+/** Rounds of a change that keeps meeting somebody else's. */
+const ROUNDS = 10;
 
 type Kept<A> = Effect.Effect<A, CallFailed>;
 
@@ -51,13 +83,26 @@ export class Store extends Context.Service<
     readonly create: (automation: Automation) => Kept<boolean>;
     /** False when it is no longer `was`. */
     readonly replace: (was: Automation, now: Automation) => Kept<boolean>;
-    readonly run: (automation: string, id: string) => Kept<Option.Option<Run>>;
-    /** The latest first. */
-    readonly runs: (automation: string) => Kept<readonly Run[]>;
+    /** Whether a run with that id is there, under way or over. */
+    readonly has: (key: Key) => Kept<boolean>;
+    readonly run: (key: Key) => Kept<Option.Option<Run>>;
+    /** The runs under way. */
+    readonly live: (automation: string) => Kept<readonly Run[]>;
+    readonly over: (automation: string) => Kept<readonly Ended[]>;
     /** False when this run was there already: the same event, delivered twice. */
     readonly begin: (run: Run) => Kept<boolean>;
-    readonly move: (was: Run, now: Run) => Kept<boolean>;
-    readonly forget: (run: Run) => Kept<void>;
+    /** The harness has it. */
+    readonly taken: (run: Run) => Kept<void>;
+    /** Writes how a run ended; a second end changes nothing. */
+    readonly end: (run: Run, at: number, why?: string) => Kept<void>;
+    readonly forget: (run: Ended) => Kept<void>;
+    /** Counts a start and answers none, or how many the last hour had once that is `most`. */
+    readonly countStart: (
+      automation: string,
+      now: number,
+      most: number
+    ) => Kept<Option.Option<number>>;
+    readonly forgetStarts: (automation: string) => Kept<void>;
     /** What llm-router knows this worker's provider by; it refuses to be told again without it. */
     readonly token: Kept<Option.Option<string>>;
     readonly keepToken: (token: string) => Kept<void>;
@@ -75,16 +120,77 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
       worker: WORKER,
     });
     const slot = (key: string) => ({ key, scope: AUTOMATIONS });
+    const isOver = (key: Key) =>
+      journal.get(over, overSlot(key)).pipe(Effect.map(Option.isSome));
     return Store.of({
       automation: (id) => journal.get(automations, slot(id)),
       automations: journal.list(automations, AUTOMATIONS),
-      begin: (run) =>
-        journal.create(runs, runSlot(run), run).pipe(Effect.map(Option.isNone)),
+      begin: (started) =>
+        Effect.gen(function* beginRun() {
+          const was = yield* journal.create(live, liveSlot(started), started);
+          if (Option.isSome(was)) {
+            return false;
+          }
+          // Looked at after the write: a run is kept as over before it stops being under way, so
+          // one that ended just now is found here.
+          if (yield* isOver(started)) {
+            yield* journal.remove(liveSlot(started));
+            return false;
+          }
+          return true;
+        }),
+      countStart: (automation, now, most) =>
+        Effect.gen(function* countOne() {
+          for (let round = 0; round < ROUNDS; round += 1) {
+            const was = yield* journal.get(starts, startsSlot(automation));
+            const recent = Option.match(was, {
+              onNone: (): readonly number[] => [],
+              onSome: ({ at }) => at.filter((time) => time > now - HOUR),
+            });
+            if (recent.length >= most) {
+              return Option.some(recent.length);
+            }
+            const next = { at: [...recent, now] };
+            const wrote = Option.isNone(was)
+              ? Option.isNone(
+                  yield* journal.create(starts, startsSlot(automation), next)
+                )
+              : yield* journal.swap(
+                  starts,
+                  startsSlot(automation),
+                  was.value,
+                  next
+                );
+            if (wrote) {
+              break;
+            }
+          }
+          return Option.none<number>();
+        }),
       create: (automation) =>
         journal
           .create(automations, slot(automation.id), automation)
           .pipe(Effect.map(Option.isNone)),
-      forget: (run) => journal.remove(runSlot(run)),
+      end: ({ event: _event, steps: _steps, ...ended }, at, why) =>
+        Effect.gen(function* endRun() {
+          const done: Ended = { ...ended, endedAt: at, state: "done" };
+          yield* journal.create(
+            over,
+            overSlot(ended),
+            why === undefined ? done : { ...done, state: "failed", why }
+          );
+          yield* journal.remove(liveSlot(ended));
+        }),
+      forget: (ended) => journal.remove(overSlot(ended)),
+      forgetStarts: (automation) => journal.remove(startsSlot(automation)),
+      has: (key) =>
+        journal
+          .get(live, liveSlot(key))
+          .pipe(
+            Effect.flatMap((found) =>
+              Option.isSome(found) ? Effect.succeed(true) : isOver(key)
+            )
+          ),
       keepToken: (token) =>
         Effect.gen(function* keepToken() {
           const was = yield* journal.create(tokens, TOKEN, token);
@@ -92,17 +198,19 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
             yield* journal.swap(tokens, TOKEN, was.value, token);
           }
         }),
-      move: (was, now) => journal.swap(runs, runSlot(was), was, now),
+      live: (automation) =>
+        journal.list(live, liveSlot({ automation, id: "" }).scope),
+      over: (automation) =>
+        journal.list(over, overSlot({ automation, id: "" }).scope),
       replace: (was, now) => journal.swap(automations, slot(was.id), was, now),
-      run: (automation, id) => journal.get(runs, runSlot({ automation, id })),
-      runs: (automation) =>
+      run: (key) => journal.get(live, liveSlot(key)),
+      taken: (started) =>
         journal
-          .list(runs, runsOf(automation))
-          .pipe(
-            Effect.map((found) =>
-              found.toSorted((a, b) => b.startedAt - a.startedAt)
-            )
-          ),
+          .swap(live, liveSlot(started), started, {
+            ...started,
+            state: "running",
+          })
+          .pipe(Effect.asVoid),
       token: journal.get(tokens, TOKEN),
     });
   })

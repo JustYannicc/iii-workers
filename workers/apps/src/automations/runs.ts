@@ -4,7 +4,7 @@
 // restart of anything. This file keeps the record beside it: what started it, and how it ended.
 import { createHash, randomUUID } from "node:crypto";
 
-import { Clock, Effect, Option, Predicate, Schedule } from "effect";
+import { Clock, Effect, Predicate, Schedule } from "effect";
 import type { Schema } from "effect";
 import { call, EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -14,6 +14,7 @@ import type { Automation, RunRow } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import {
+  GO_ON,
   harnessRetry,
   harnessSend,
   harnessStatus,
@@ -21,10 +22,10 @@ import {
   PROVIDER,
   sessionMessages,
 } from "./harness.ts";
+import type { Message } from "./message.ts";
 import { functionOf } from "./next.ts";
 import { Store } from "./store.ts";
-import type { Run } from "./store.ts";
-import type { Message } from "./transcript.ts";
+import type { Ended, Run } from "./store.ts";
 
 const PREFIX = "automation";
 /** The most calls one run makes. */
@@ -46,8 +47,11 @@ export const runOfChat = (
     : undefined;
 };
 
+/** Who asked for a run: its ids are kept apart, so a run by hand never stands in for an event's. */
+export type By = "event" | "hand";
+
 /** The run's id: the same for the same change delivered twice, where the event names the change. */
-const runIdOf = (event: Schema.Json): string => {
+const runIdOf = (by: By, event: Schema.Json): string => {
   const named =
     Predicate.hasProperty(event, "event_id") &&
     Predicate.isString(event.event_id)
@@ -55,7 +59,7 @@ const runIdOf = (event: Schema.Json): string => {
       : undefined;
   return named === undefined
     ? randomUUID()
-    : createHash("sha256").update(named).digest("hex").slice(0, 32);
+    : createHash("sha256").update(`${by}:${named}`).digest("hex").slice(0, 32);
 };
 
 /** All a run may call: what its steps name, nothing else on the engine. */
@@ -69,13 +73,13 @@ export const allowedFor = (steps: readonly Step[]): readonly string[] => [
   ),
 ];
 
-const send = (run: Run) => {
+const send = (run: Run, message: string, key: string) => {
   const chat = chatOf(run);
   return call(
     harnessSend,
     {
-      idempotency_key: chat,
-      message: `Run ${run.name}`,
+      idempotency_key: key,
+      message,
       model: MODEL,
       options: {
         functions: { allow: allowedFor(run.steps), deny: [] },
@@ -102,7 +106,7 @@ const send = (run: Run) => {
 export const handOver = (run: Run) =>
   Effect.gen(function* handOverRun() {
     const store = yield* Store;
-    yield* send(run).pipe(
+    yield* send(run, `Run ${run.name}`, chatOf(run)).pipe(
       Effect.tapError((failed) =>
         Effect.logWarning(
           `The harness did not take run ${run.id} of ${run.automation} yet (${failed.code}).`
@@ -115,17 +119,16 @@ export const handOver = (run: Run) =>
         ])
       )
     );
-    yield* store.move(run, { ...run, state: "running" });
+    yield* store.taken(run);
   });
 
-/** Saves a run before anything else, since the engine delivers an event once. None: it was there. */
-export const begin = (automation: Automation, event: Schema.Json) =>
-  Effect.gen(function* beginRun() {
-    const store = yield* Store;
+/** A run as it is saved before anything else, since the engine delivers an event once. */
+export const newRun = (automation: Automation, event: Schema.Json, by: By) =>
+  Effect.gen(function* makeRun() {
     const run: Run = {
       automation: automation.id,
       event,
-      id: runIdOf(event),
+      id: runIdOf(by, event),
       name: automation.name,
       startedAt: yield* Clock.currentTimeMillis,
       state: "starting",
@@ -134,7 +137,7 @@ export const begin = (automation: Automation, event: Schema.Json) =>
     (yield* EvlogLogger).set({
       automation: { id: automation.id, run: run.id },
     });
-    return (yield* store.begin(run)) ? Option.some(run) : Option.none<Run>();
+    return run;
   });
 
 /** Every message of a run's conversation. */
@@ -143,7 +146,11 @@ export const messagesOf = (
 ): Effect.Effect<readonly Message[], CallFailed, IIIWorker> =>
   Effect.gen(function* readMessages() {
     const found: Message[] = [];
-    const first = { include_image_data: false, session_id: chat };
+    const first = {
+      include_image_data: false,
+      limit: 200,
+      session_id: chat,
+    };
     let cursor: string | undefined;
     do {
       const page = yield* call(
@@ -157,84 +164,71 @@ export const messagesOf = (
     return found;
   });
 
-/** Writes how a run ended, whatever state it was in; a second end changes nothing. */
+/** Writes how a run ended. */
 export const finish = (run: Run, why?: string) =>
   Effect.gen(function* finishRun() {
-    const store = yield* Store;
-    const now = yield* Clock.currentTimeMillis;
-    for (let round = 0; round < 5; round += 1) {
-      const found = yield* store.run(run.automation, run.id);
-      if (Option.isNone(found) || found.value.endedAt !== undefined) {
-        return;
-      }
-      const done: Run = { ...found.value, endedAt: now, state: "done" };
-      const ended: Run =
-        why === undefined ? done : { ...done, state: "failed", why };
-      if (yield* store.move(found.value, ended)) {
-        return;
-      }
-    }
+    const at = yield* Clock.currentTimeMillis;
+    yield* (yield* Store).end(run, at, why);
   });
 
 /**
- * A run the harness gave up on while this worker was away goes on: a run that failed by its own
- * steps has its end written down, so one without an end only lost its model for a while.
+ * Looks after a run the harness has: one it gave up on while this worker or the router was away goes
+ * on, one whose turn ended early gets another, and one that can no longer go on is over. A run that
+ * ended by its own steps has its end written down and is not looked at.
  */
-export const revive = (run: Run) =>
-  Effect.gen(function* reviveRun() {
+export const lookAfter = (run: Run) =>
+  Effect.gen(function* lookAfterRun() {
     const chat = chatOf(run);
-    const { status } = yield* call(harnessStatus, { session_id: chat });
-    if (status === "failed") {
-      yield* call(harnessRetry, { session_id: chat });
-    } else if (status === "cancelled") {
+    const found = yield* call(harnessStatus, { session_id: chat });
+    if (found === null) {
+      yield* finish(run, "Its conversation was deleted.");
+    } else if (found.status === "cancelled") {
       yield* finish(run, "It was stopped.");
+    } else if (found.status === "failed") {
+      yield* call(harnessRetry, { session_id: chat });
+    } else if (found.status === "completed" && (found.open_asks ?? 0) === 0) {
+      // Once per turn that ended, however often it is looked at.
+      yield* send(run, GO_ON, `${chat}/${found.turn_id ?? ""}`);
     }
-  }).pipe(
-    Effect.catchTag("CallFailed", (failed) =>
-      Effect.logWarning(
-        `Run ${run.id} of ${run.automation} could not be looked at (${failed.code})`
-      )
-    )
-  );
+  });
 
 type Row = typeof RunRow.Type;
 
-const WAITS: ReadonlySet<string> = new Set(["awaiting_functions"]);
-const OVER: ReadonlySet<string> = new Set(["cancelled", "failed"]);
+export const rowOfEnded = (run: Ended): Row => {
+  const row = {
+    automation: run.automation,
+    chat: chatOf(run),
+    endedAt: run.endedAt,
+    run: run.id,
+    startedAt: run.startedAt,
+    state: run.state,
+  };
+  return run.why === undefined ? row : { ...row, why: run.why };
+};
 
-/** A run as a person sees it: one the harness has is asked about, since only it knows of a wait. */
+/** A run under way as a person sees it: the harness is asked, since only it knows of a wait. */
 export const rowOf = (run: Run) =>
   Effect.gen(function* describeRun() {
+    const chat = chatOf(run);
     const row: Row = {
       automation: run.automation,
-      chat: chatOf(run),
+      chat,
       run: run.id,
       startedAt: run.startedAt,
       state: run.state,
     };
-    if (run.endedAt !== undefined) {
-      const over = { ...row, endedAt: run.endedAt };
-      return run.why === undefined ? over : { ...over, why: run.why };
-    }
-    if (run.state !== "running") {
+    if (run.state === "starting") {
       return row;
     }
     const status = yield* call(
       harnessStatus,
-      { session_id: row.chat },
+      { session_id: chat },
       { timeout: "2 seconds" }
-    ).pipe(Effect.option);
-    if (Option.isNone(status)) {
+    ).pipe(Effect.orElseSucceed(() => null));
+    if (status === null) {
       return row;
     }
-    if (OVER.has(status.value.status)) {
-      return {
-        ...row,
-        state: "failed" as const,
-        why: status.value.result_error ?? "It was stopped.",
-      };
-    }
-    return WAITS.has(status.value.status) || (status.value.open_asks ?? 0) > 0
-      ? { ...row, state: "waitingForYou" as const }
-      : row;
+    const waits =
+      (status.open_asks ?? 0) > 0 || status.status === "awaiting_functions";
+    return waits ? { ...row, state: "waitingForYou" as const } : row;
   });

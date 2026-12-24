@@ -1,12 +1,12 @@
 // What is wrong with a definition before it is saved, in sentences an agent can act on. It reads
-// what the engine knows of the functions it names; `gate.ts` says which of them ask the person.
+// what the engine knows of the functions it names; `functions.ts` asks the engine's rules which of them the person is asked about.
 import type * as Schema from "effect/Schema";
 
 import { everyStep } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
-import { pathsIn } from "./values.ts";
+import { isOnePath, pathsIn } from "./values.ts";
 import type { Named } from "./values.ts";
 
 /** What a scheduled run's steps read as the event (`triggers.ts` fills them in). */
@@ -241,12 +241,71 @@ const callProblems = (
   ];
 };
 
+/**
+ * Workers whose events no automation may start from. They carry what passes between the person, their
+ * agents and iii itself: every chat's messages, stored values, settings, secrets' names, held calls.
+ * iii gives an agent none of them, and an automation is written by one. Times have a trigger of
+ * their own, and this worker's own event would start automations from automations.
+ */
+const CLOSED = new Set([
+  "ade",
+  "agent-guard",
+  "approval",
+  "approval-gate",
+  "apps",
+  "auth",
+  "bridge",
+  "capture",
+  "client-auth",
+  "code-runner",
+  "coder",
+  "compose",
+  "configuration",
+  "context",
+  "cron",
+  "directory",
+  "engine",
+  "events",
+  "harness",
+  "http",
+  "iii",
+  "inbox",
+  "judge",
+  "mcp",
+  "mcp-client",
+  "mcp-server",
+  "memory",
+  "observability",
+  "onepassword",
+  "provider",
+  "publish",
+  "queue",
+  "rbac-proxy",
+  "router",
+  "rules",
+  "secrets",
+  "session",
+  "shell",
+  "state",
+  "stream",
+  "web-sessions",
+  "workflow",
+]);
+
+export const isClosed = (event: string): boolean =>
+  CLOSED.has(event.split("::")[0] ?? "");
+
 const eventProblems = (
   trigger: Definition["trigger"],
   facts: Facts
 ): readonly string[] => {
   if (trigger.kind !== "event") {
     return [];
+  }
+  if (isClosed(trigger.event)) {
+    return [
+      `${trigger.event} is part of iii itself, and no automation may watch it. For set times use a schedule trigger.`,
+    ];
   }
   const known = facts.get(trigger.event);
   if (known === undefined) {
@@ -268,6 +327,82 @@ const eventProblems = (
           (name) =>
             `${trigger.event} has no field ${name}. It has ${takes.join(", ")}.`
         );
+};
+
+const TESTS = ["above", "below", "contains", "exists", "is", "isNot"] as const;
+
+/** A condition that tests nothing would hold for everything. */
+const conditionProblems = (
+  step: Step,
+  condition: Condition
+): readonly string[] => {
+  const tests = TESTS.filter((test) => condition[test] !== undefined);
+  const groups = [condition.all, condition.any].filter(
+    (group) => group !== undefined
+  );
+  const inner = groups.flat();
+  const single = groups.length === 0 && condition.value !== undefined;
+  const right = single
+    ? tests.length > 0
+    : groups.length === 1 &&
+      inner.length > 0 &&
+      tests.length === 0 &&
+      condition.value === undefined;
+  return right
+    ? inner.flatMap((each) => conditionProblems(step, each))
+    : [
+        `Step ${step.id}: a condition is either value with at least one of ${TESTS.join(", ")}, or all or any with conditions in it.`,
+      ];
+};
+
+/** The longest an option of the harness's question card may be. */
+const LONGEST_OPTION = 80;
+
+const wordingProblems = (step: Step): readonly string[] => {
+  const blank = step.title.trim() === "" || /[\n\r]/u.test(step.title);
+  const problems = blank
+    ? [`Step ${step.id}: its title is one line of words.`]
+    : [];
+  if (step.kind !== "ask") {
+    return problems;
+  }
+  const options = step.options.map((option) => option.trim());
+  const fits =
+    new Set(options).size === options.length &&
+    options.every(
+      (option) =>
+        option !== "" &&
+        option.length <= LONGEST_OPTION &&
+        !/[\n\r]/u.test(option) &&
+        pathsIn(option).length === 0
+    );
+  return [
+    ...problems,
+    ...(step.question.trim() === ""
+      ? [`Step ${step.id}: its question is empty.`]
+      : []),
+    ...(fits
+      ? []
+      : [
+          `Step ${step.id}: its options are different from each other, one line of at most ${LONGEST_OPTION} characters each, with no {{…}} in them.`,
+        ]),
+  ];
+};
+
+const listProblems = (step: Step): readonly string[] =>
+  (step.kind === "each" || step.kind === "collect") && !isOnePath(step.list)
+    ? [
+        `Step ${step.id}: list is exactly one {{path}}, such as {{found.items}}.`,
+      ]
+    : [];
+
+const conditionsOf = (step: Step): readonly Condition[] => {
+  if (step.kind === "if") {
+    return [step.when];
+  }
+  return step.kind === "collect" && step.onlyIf !== undefined
+    ? [step.onlyIf]
+    : [];
 };
 
 /** The functions a definition names: the ones to ask the engine about. */
@@ -292,7 +427,10 @@ export const problemsOf = (
     new Map([["event", eventPlace(definition.trigger, facts)]]),
     facts
   ),
-  ...everyStep(definition.steps).flatMap((step) =>
-    step.kind === "call" ? callProblems(step, facts) : []
-  ),
+  ...everyStep(definition.steps).flatMap((step) => [
+    ...wordingProblems(step),
+    ...listProblems(step),
+    ...conditionsOf(step).flatMap((each) => conditionProblems(step, each)),
+    ...(step.kind === "call" ? callProblems(step, facts) : []),
+  ]),
 ];

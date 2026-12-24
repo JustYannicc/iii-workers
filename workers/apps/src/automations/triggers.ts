@@ -8,7 +8,6 @@ import {
   DateTime,
   Deferred,
   Effect,
-  Exit,
   FiberMap,
   FiberSet,
   Layer,
@@ -22,38 +21,57 @@ import {
   EvlogLogger,
   implement,
   observe,
+  saidOnce,
   serve,
 } from "iii-effect";
 import type { IIIWorker, ObserveSource } from "iii-effect";
 import { isFire, Tick, toIIIExpression } from "iii-effect-adapters/schedule";
 
 import { settings } from "../settings.ts";
+import { isClosed } from "./check.ts";
 import type { SCHEDULE_FIELDS } from "./check.ts";
 import { onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import type { Trigger } from "./definition.ts";
-import { begin, handOver, revive } from "./runs.ts";
+import { handOver, lookAfter, newRun } from "./runs.ts";
+import type { By } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 
-const HOUR = 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
 const observerId = (automation: Automation) =>
   `${onTrigger.id}@${automation.id}.${automation.revision}`;
-const automationOf = (observer: string | undefined) =>
-  observer?.startsWith(`${onTrigger.id}@`) === true
-    ? observer.slice(onTrigger.id.length + 1).replace(/\.\d+$/u, "")
+/** Which automation, and which revision of it, an observer of ours is for. */
+const watcherOf = (observer: string | undefined) => {
+  const found = /@(?<id>[^@]+)\.(?<revision>\d+)$/u.exec(
+    observer ?? ""
+  )?.groups;
+  return found?.id !== undefined &&
+    observer === `${onTrigger.id}@${found.id}.${found.revision}`
+    ? { id: found.id, revision: Number(found.revision) }
     : undefined;
+};
 
-/** The times of a schedule, or none when they cannot be read. Seconds are not offered. */
-export const cronOf = (trigger: Extract<Trigger, { kind: "schedule" }>) =>
-  trigger.at.trim().split(/\s+/u).length === 5
-    ? Option.getOrUndefined(
-        Result.getSuccess(Cron.parse(trigger.at, trigger.timezone))
-      )
-    : undefined;
+/** The times of a schedule, or none when they cannot be read or never come. */
+export const cronOf = (trigger: Extract<Trigger, { kind: "schedule" }>) => {
+  // Seconds are not offered.
+  const cron =
+    trigger.at.trim().split(/\s+/u).length === 5
+      ? Option.getOrUndefined(
+          Result.getSuccess(Cron.parse(trigger.at, trigger.timezone))
+        )
+      : undefined;
+  const comes =
+    cron !== undefined &&
+    Result.isSuccess(Result.try(() => Cron.next(cron, new Date())));
+  return comes ? cron : undefined;
+};
 
 const sourceOf = (trigger: Trigger): ObserveSource | undefined => {
   if (trigger.kind === "event") {
+    if (isClosed(trigger.event)) {
+      return undefined;
+    }
     const where = Object.entries(trigger.where ?? {});
     return {
       capture: ["input"],
@@ -117,8 +135,12 @@ const eventOf = (
 export class Triggers extends Context.Service<
   Triggers,
   {
-    /** Watches for an automation, or stops, by how it stands now. Ends once that is so, or in 5 s. */
-    readonly follow: (automation: Automation) => Effect.Effect<void>;
+    /**
+     * Watches for an automation, or stops, by how it stands now. True once that is so; false when
+     * what it watches did not take the observer within 5 s: its worker is away, and it is watched
+     * when that is back, or it refuses.
+     */
+    readonly follow: (automation: Automation) => Effect.Effect<boolean>;
     /** Takes a saved run to the harness, in the background. */
     readonly start: (run: Run) => Effect.Effect<void>;
   }
@@ -158,12 +180,14 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
           automation.trigger.kind === "byHand"
         ) {
           yield* FiberMap.remove(watched, automation.id);
-          return;
+          return true;
         }
         const active = yield* Deferred.make<boolean>();
         runWatch(automation.id, watch(automation, active));
-        // Still waiting after that: the event's worker is away, and it is watched once it is back.
-        yield* Deferred.await(active).pipe(Effect.timeoutOption("5 seconds"));
+        const took = yield* Deferred.await(active).pipe(
+          Effect.timeoutOption("5 seconds")
+        );
+        return Option.isSome(took);
       }),
     start: (run) =>
       Effect.sync(() => {
@@ -172,24 +196,16 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
   });
 });
 
-/** Switches off an automation that starts too often; true when it did. */
-const brake = (automation: Automation) =>
+/** Switches off an automation that starts too often. */
+const brake = (automation: Automation, times: number) =>
   Effect.gen(function* brakeOne() {
     const store = yield* Store;
-    const { mostRunsPerHour } = yield* settings.get;
-    const now = yield* Clock.currentTimeMillis;
-    const recent = (yield* store.runs(automation.id)).filter(
-      (run) => run.startedAt > now - HOUR
-    );
-    if (recent.length < mostRunsPerHour) {
-      return false;
-    }
     const off: Automation = {
       ...automation,
-      changedAt: now,
+      changedAt: yield* Clock.currentTimeMillis,
       on: false,
       revision: automation.revision + 1,
-      stoppedBecause: `It started ${recent.length} times within an hour. Check whether it sets itself off, then switch it on again.`,
+      stoppedBecause: `It started ${times} times within an hour, so the next start was left out. Check whether it sets itself off, then switch it on again.`,
     };
     if (yield* store.replace(automation, off)) {
       yield* (yield* Triggers).follow(off);
@@ -198,7 +214,6 @@ const brake = (automation: Automation) =>
       "An automation was switched off: it started too often",
       { automation: { id: automation.id } }
     );
-    return true;
   });
 
 /** What came of asking for a run: it started, it was there already, or there were too many. */
@@ -208,30 +223,48 @@ export type Started =
   | { readonly kind: "tooMany" };
 
 /** The one door to a run, whoever asks, so an automation that starts itself is stopped too. */
-export const startRun = (automation: Automation, event: Schema.Json) =>
+export const startRun = (automation: Automation, event: Schema.Json, by: By) =>
   Effect.gen(function* startOne() {
-    if (yield* brake(automation)) {
-      return { kind: "tooMany" } satisfies Started;
-    }
-    const run = yield* begin(automation, event);
-    if (Option.isNone(run)) {
+    const store = yield* Store;
+    const run = yield* newRun(automation, event, by);
+    if (yield* store.has(run)) {
       return { kind: "already" } satisfies Started;
     }
-    yield* (yield* Triggers).start(run.value);
-    return { kind: "started", run: run.value } satisfies Started;
+    const { mostRunsPerHour } = yield* settings.get;
+    const times = yield* store.countStart(
+      automation.id,
+      run.startedAt,
+      mostRunsPerHour
+    );
+    if (Option.isSome(times)) {
+      yield* brake(automation, times.value);
+      return { kind: "tooMany" } satisfies Started;
+    }
+    if (!(yield* store.begin(run))) {
+      return { kind: "already" } satisfies Started;
+    }
+    yield* (yield* Triggers).start(run);
+    return { kind: "started", run } satisfies Started;
   });
 
 export const onTriggerLive = implement(onTrigger, ({ input }) =>
   Effect.gen(function* triggered() {
     const log = yield* EvlogLogger;
     // Only the engine names an observer: a call by hand carries none and starts nothing.
-    const id = automationOf((yield* CurrentInvocation)?.observer);
+    const watcher = watcherOf((yield* CurrentInvocation)?.observer);
     const store = yield* Store;
     const found =
-      id === undefined
+      watcher === undefined
         ? Option.none<Automation>()
-        : yield* store.automation(id);
-    if (Option.isNone(found) || !found.value.on || found.value.removed) {
+        : yield* store.automation(watcher.id);
+    // A delivery for an earlier revision was on its way when it changed: the new trigger sees what
+    // it should see itself.
+    if (
+      Option.isNone(found) ||
+      !found.value.on ||
+      found.value.removed ||
+      found.value.revision !== watcher?.revision
+    ) {
       log.set({ automation: { skipped: "nothing to start" } });
       return { started: false };
     }
@@ -240,21 +273,35 @@ export const onTriggerLive = implement(onTrigger, ({ input }) =>
     if (event === undefined) {
       return { started: false };
     }
-    const { kind } = yield* startRun(automation, event);
+    const { kind } = yield* startRun(automation, event, "event");
     log.set({ automation: { start: kind } });
     return { started: kind === "started" };
   })
 );
 
-/** Every hour, runs that ended long ago go. */
+/** Runs that ended long ago go. */
 const tidy = Effect.gen(function* tidyRuns() {
   const store = yield* Store;
   const { keepDays } = yield* settings.get;
-  const before = (yield* Clock.currentTimeMillis) - keepDays * 24 * HOUR;
+  const before = (yield* Clock.currentTimeMillis) - keepDays * DAY;
   for (const automation of yield* store.automations) {
-    for (const run of yield* store.runs(automation.id)) {
-      if (run.endedAt !== undefined && run.endedAt < before) {
+    for (const run of yield* store.over(automation.id)) {
+      if (run.endedAt < before) {
         yield* store.forget(run);
+      }
+    }
+  }
+});
+
+/** Runs the harness stopped before their end, for whatever reason, go on or are over. */
+const lookAfterAll = Effect.gen(function* lookAfterRuns() {
+  const store = yield* Store;
+  for (const automation of yield* store.automations) {
+    for (const run of yield* store.live(automation.id)) {
+      if (run.state === "running") {
+        yield* lookAfter(run).pipe(
+          saidOnce(`looking after a run of ${automation.id}`)
+        );
       }
     }
   }
@@ -270,11 +317,9 @@ const resume = Effect.gen(function* resumeAll() {
     discard: true,
   });
   for (const automation of all) {
-    for (const run of yield* store.runs(automation.id)) {
+    for (const run of yield* store.live(automation.id)) {
       if (run.state === "starting") {
         yield* triggers.start(run);
-      } else if (run.state === "running") {
-        yield* revive(run);
       }
     }
   }
@@ -292,13 +337,13 @@ export const triggering = serve(onTriggerLive).pipe(
     Layer.effectDiscard(
       Effect.gen(function* background() {
         yield* Effect.forkScoped(resume);
+        yield* lookAfterAll.pipe(
+          saidOnce("looking after the automations' runs"),
+          Effect.repeat(Schedule.spaced("1 minute")),
+          Effect.forkScoped
+        );
         yield* tidy.pipe(
-          Effect.exit,
-          Effect.tap((exit) =>
-            Exit.isFailure(exit)
-              ? Effect.logWarning("Old runs were not cleared", exit.cause)
-              : Effect.void
-          ),
+          saidOnce("clearing old runs"),
           Effect.repeat(Schedule.spaced("1 hour")),
           Effect.forkScoped
         );

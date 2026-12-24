@@ -21,7 +21,7 @@
     "iii-effect-adapters": "workspace:*",
     "iii-effect-flow": "workspace:*",
     "iii-effect-workflow": "workspace:*",
-    "iii-sdk": "0.28.0",
+    "person-approval": "workspace:*",
     "service-logos": "workspace:*"
   },
   "devDependencies": {

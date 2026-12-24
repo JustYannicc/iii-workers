@@ -8,7 +8,7 @@ description: >-
 
 An app is a worker on the engine; an automation is an app described as data: what starts it, and the steps it takes. `apps::automations::save` stores one and it works at once, with no code, no deployment and no restart. Each run makes its calls under the same rules as yours: a step that sends, spends, deletes for good or changes something at home waits for the person's yes, every time, and a run can wait for days. Steps cost no tokens, except `think` steps.
 
-To build one: find the event and the functions (`directory::search_functions`, or `engine::functions::list`; events are the functions marked private), read their fields with `engine::functions::info`, save, then tell the person in a sentence what it will do and which steps will ask them (`asksFirst` in the answer). An event says that something changed, not what is in it: the first step is usually the function its description names for reading the item. Never guess an id or a field; `NotSaved` lists every problem at once, so correct them all and save again. The input's schema carries a whole example.
+To build one: find the event and the functions (`directory::search_functions`, or `engine::functions::list`; events are the functions marked private), read their fields with `engine::functions::info`, save, then tell the person in a sentence what it will do, which steps will ask them (`asksFirst` in the answer) and, when `watching` is false, which app has to come back first. An event says that something changed, not what is in it: the first step is usually the function its description names for reading the item. Never guess an id or a field; `NotSaved` lists every problem at once, so correct them all and save again. The input's schema carries a whole example.
 
 `{{mail.subject}}` is a field of what the step `mail` answered, `{{event.…}}` a field of what started the run. A text that is only `{{path}}` keeps the value's type; `{{path?}}` may be missing; `{{path|time}}` and `{{path|date}}` take 09:30 or 2026-01-31 out of a timestamp. A scheduled run's event is `{ date, clock, time, dayStarts, dayEnds }`, that day in its time zone, so a calendar can be asked from `{{event.dayStarts}}` to `{{event.dayEnds}}`. Titles are what the person reads in the diagram: plain words.
 
@@ -27,6 +27,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - A run sees an answer whole or not at all: ask functions for few items and few fields, since more than about 250 KB fails the step.
 - Work that needs an agent to decide what to do next is not an automation: use a scheduled chat or iii's `workflow`.
 - A run keeps the steps it started with; a change reaches the next run.
+- Events of iii itself (`session`, `state`, `approval`, `harness`, `cron` and the like) cannot start one; for set times use the `schedule` trigger.
 - `apps::think` and `apps::on-trigger` are for running automations, never for you.
 
 ## Functions
