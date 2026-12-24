@@ -89,7 +89,10 @@ export const setPublishSettings = defineFunction({
     }),
     title_now: formTitle,
   }).check(
-    showsWhole(publishLine),
+    showsWhole(
+      publishLine,
+      "everybody this opens the form to or closes it for: publish it while fewer domains have responder access, after which they share it with the others in Google Forms, or let them do all of it there"
+    ),
     Schema.makeFilter(({ accepting_responses, published }) =>
       accepting_responses === true && !published
         ? "a form that is not published takes no answers"
