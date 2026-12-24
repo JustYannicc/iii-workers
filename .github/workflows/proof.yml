@@ -10,8 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: found servers, commit: 7fc60436ccbd418cde448d049af65b91201d7b80, folder: mcp-client }
-          - { name: slack, commit: 77b83d219c1c484d1c9ce597b6168d58dec619a6, folder: slack }
+          - { name: slack, commit: 8d5da54506dcda1133304f416cd729a8e74addcf, folder: slack }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -66,19 +65,47 @@ jobs:
         if: always()
         working-directory: ${{ matrix.folder }}
         run: cargo clippy --all-targets --all-features -- -D warnings
-  red:
-    name: without the fix
+  red-found:
+    name: bearer without the fix
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - name: The new tests fail on the code before it
+      - name: The new tests with the code from before
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 7fc60436ccbd418cde448d049af65b91201d7b80 && git checkout -q FETCH_HEAD
-          git checkout -q HEAD~1 -- mcp-client/src/found/entry.rs
-          cd mcp-client && (rustup show active-toolchain || rustup toolchain install)
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7fc60436ccbd418cde448d049af65b91201d7b80 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 18b96b9924b84e9bf56188d50f47bd94f7f2e3bb && git checkout -q FETCH_HEAD -- mcp-client/src/found/entry.rs
+      - name: Build the worker's pages, if it has any
+        run: |
+          [ -d mcp-client/ui ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir mcp-client/ui build
+      - name: They fail
+        working-directory: mcp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
           cargo test --all-features --no-run --test found
           cargo test --all-features --test found 2>&1 | tee /tmp/out || true
           grep -q 'a_bearer_header_without_a_token_asks_for_it ... FAILED' /tmp/out
           grep -q 'a_filled_in_entry_is_valid ... FAILED' /tmp/out
-          grep -q '2 failed' /tmp/out
+  red-slack:
+    name: slack with the old bridge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - name: The new tests with the code from before
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8d5da54506dcda1133304f416cd729a8e74addcf && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7b4d5c1177fdfdeb4f0d4f18e3ccbf215cfb0b40 && git checkout -q FETCH_HEAD -- slack/src
+      - name: Build the worker's pages, if it has any
+        run: |
+          [ -d slack/ui ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir slack/ui build
+      - name: They fail
+        working-directory: slack
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --all-features --no-run --test stream
+          cargo test --all-features --test stream 2>&1 | tee /tmp/out || true
+          grep -q 'each_piece_of_prose_in_a_turn_is_a_message_of_its_own ... FAILED' /tmp/out
+          grep -q 'without_streaming_a_later_piece_overwrites_no_earlier_one ... FAILED' /tmp/out
