@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
-import type { Answer, Sent } from "connect/testing";
+import type { Answer, Sent, StandInOptions } from "connect/testing";
 import { Layer, Result } from "effect";
 import { serve } from "iii-effect";
 
@@ -13,7 +13,8 @@ import { settings } from "../src/settings.ts";
 
 export const zendesk = (
   answers: Readonly<Record<string, Answer | ((sent: Sent) => Answer)>>,
-  { pageSize = 25, site = "acme" } = {}
+  { pageSize = 25, site = "acme" } = {},
+  options?: StandInOptions
 ) =>
   withConnect(
     serve(...functions).pipe(Layer.provide(settings.of({ pageSize }))),
@@ -27,7 +28,7 @@ export const zendesk = (
       }
       return typeof answer === "function" ? answer(sent) : answer;
     },
-    { account: { site }, service: service.service }
+    options ?? { account: { site }, service: service.service }
   );
 
 export const ok = (body: unknown, status = 200): Answer => ({ body, status });

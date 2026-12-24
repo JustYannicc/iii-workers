@@ -1,4 +1,5 @@
 // The handlers of reach.ts: any endpoint, a drawn dashboard, and the planned routes.
+import type { RedirectedTo } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -7,6 +8,7 @@ import {
   apiGet,
   apiSend,
   BROWSER,
+  mayRead,
   NeedsAnotherRoute,
   PLANNED,
   renderDashboard,
@@ -49,16 +51,18 @@ const asRaw = (path: string) => {
     : { params: { raw: rest }, path: `${prefix}{+raw}` };
 };
 
+/** A redirect within Grafana is followed only where the contract would let the caller go. */
+const held = ({ path, query }: RedirectedTo) =>
+  mayRead(path, query) ? asRaw(path) : undefined;
+
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
   Effect.gen(function* apiGetHandler() {
     const log = yield* EvlogLogger;
     log.set({ grafana: { path } });
-    const body = yield* grafana.send({
-      account,
-      method: "GET",
-      ...asRaw(path),
-      query,
-    });
+    const body = yield* grafana.sendHeld(
+      { account, method: "GET", ...asRaw(path), query },
+      held
+    );
     return { body };
   })
 );
@@ -69,13 +73,10 @@ export const apiSendLive = implement(
     Effect.gen(function* apiSendHandler() {
       const log = yield* EvlogLogger;
       log.set({ grafana: { method, path } });
-      const answer = yield* grafana.send({
-        account,
-        body,
-        method,
-        ...asRaw(path),
-        query,
-      });
+      const answer = yield* grafana.sendHeld(
+        { account, body, method, ...asRaw(path), query },
+        held
+      );
       return { body: answer };
     })
 );
