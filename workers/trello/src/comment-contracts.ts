@@ -89,7 +89,7 @@ const CreateInput = Schema.Struct({
 
 export const createComment = defineFunction({
   approvalDescribe: describeId({ id: "trello::comments::create" }),
-  description: `Adds a comment to a Trello card, in the person's name; Trello tells whoever watches the card, its list or its board, and those it mentions: @card is everyone on the card, @board everyone on the board, and @name someone who can see the board. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
+  description: `Adds a comment to a Trello card, in the person's name; Trello tells whoever watches the card, its list or its board, and those it mentions: @card is everyone on the card, @board everyone on the board, and @name someone on the board, or in its Workspace when that sees the board. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
   error: ChangeFailure,
   id: "trello::comments::create",
   input: CreateInput.check(showsWhole(commentLine)),

@@ -168,8 +168,8 @@ const nowSeen = {
     `Let everyone in the Workspace ${workspace} see ${board}, and join and change it unless its settings forbid that`,
   private: (board: string, workspace: string) =>
     `Show ${board} to its members alone${workspace === "" ? "" : ", and to the admins of a paid Workspace"}`,
-  public: (board: string) =>
-    `Show ${board} and files to ANYONE on the internet; whoever uses Trello may comment and vote on it`,
+  public: (board: string, workspace: string) =>
+    `Show ${board} and files to ANYONE on the internet; whoever uses Trello may comment and vote on it${workspace === "" ? "" : `, everyone in the Workspace ${workspace} may join and change it`}`,
 } as const;
 
 /** Who no longer can: whoever saw it and is not among those who do then. */
@@ -217,7 +217,7 @@ export const describeArchiveSharedBoardLive = implementDescription(
 // Whoever is on it alone counts among a free Workspace's 10 people again, and above that every board
 // there can only be looked at (`workspace-user-limit`); guests: `multi-board-guests`.
 const GUESTS =
-  "Refused if guests cost money or lose it; a free Workspace over 10 people goes view-only";
+  "Refused if a guest costs money or is shut out; a free Workspace over 10 people is view-only";
 
 export const describeReopenBoardLive = implementDescription(
   describeReopenBoard,
@@ -232,8 +232,8 @@ export const describeReopenBoardLive = implementDescription(
 
 /** Who sees a board in the Workspace it moves to. */
 const thenSeen = {
-  org: "everyone there sees it and may change it, those here no longer",
-  private: "its members see it, and a paid Workspace's admins there, not here",
+  org: "everyone there sees and may change it, here only its members",
+  private: "its members see it, and paid Workspace admins there, not here",
   public: "ANYONE on the internet sees it, everyone there may change it",
 } as const;
 

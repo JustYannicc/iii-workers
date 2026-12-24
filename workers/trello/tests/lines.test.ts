@@ -119,13 +119,27 @@ for (const [kind, long] of TEXTS) {
       })
     );
     isShown(
-      await lineOf(describeMoveBoard, {
+      await lineOf(describeSetBoardVisibility, {
         ...board,
-        visibility_now: "public",
-        workspace_id: "5abbe4b7ddc1b351ef961419",
+        visibility: "public",
+        visibility_now: "org",
         workspace_name: long,
       })
     );
+    const moves = await Promise.all(
+      (["private", "org", "public"] as const).map(
+        async (visibility_now) =>
+          await lineOf(describeMoveBoard, {
+            ...board,
+            visibility_now,
+            workspace_id: "5abbe4b7ddc1b351ef961419",
+            workspace_name: long,
+          })
+      )
+    );
+    for (const line of moves) {
+      isShown(line);
+    }
   });
 
   for (const [keep, takes] of [
@@ -138,11 +152,11 @@ for (const [kind, long] of TEXTS) {
     [["due", "labels"], "without comments, files, people"],
   ] as const) {
     for (const [seen, seers] of [
-      [[true, false], "ANYONE on the internet"],
-      [[false, true], "everyone in its Workspace"],
-      [[false, false], "its members (and paid Workspace admins)"],
+      [[true, false], "ANYONE on the internet sees"],
+      [[false, true], "everyone in its Workspace sees"],
+      [[false, false], "its members (and paid Workspace admins) see"],
     ] as const) {
-      test(`a copy says what it takes along and that ${seers} can see it: ${takes}, ${kind}`, async () => {
+      test(`a copy says what it takes along and that ${seers} it: ${takes}, ${kind}`, async () => {
         const copy = {
           ...card,
           name: long,
@@ -159,7 +173,7 @@ for (const [kind, long] of TEXTS) {
           keep === undefined ? copy : { ...copy, keep }
         );
         isShown(line);
-        assert.ok(line.includes(`, ${takes}: ${seers} see it, `), line);
+        assert.ok(line.includes(`, ${takes}: ${seers} it. Told: `), line);
       });
     }
   }
@@ -433,7 +447,7 @@ for (const [text, told] of [
   ],
   [
     "@card and @ada",
-    "Everyone on the card, @ada and watchers of the card, list or board are told (the named if they can see the board)",
+    "Everyone on the card, @ada and watchers of the card, list or board are told (those not on the board maybe not)",
   ],
 ] as const) {
   test(`a comment says whom Trello tells: ${text}`, async () => {
@@ -545,5 +559,145 @@ test("who is invited, and where a link leads, is said with what is odd about the
       lineOf: async (input) => await lineOf(describeCreateAttachment, input),
     }),
     []
+  );
+});
+
+/** A link on a card with everyday names. */
+const linked = {
+  account: "private",
+  board_name: "Summer holiday",
+  card_id: "AbCd1234",
+  card_name: "Book the ferry for the family",
+  name: "Google sign-in page",
+  to_public_board: false,
+  to_workspace_board: false,
+};
+
+for (const [what, url, shown] of [
+  [
+    "a host that begins like another",
+    "https://accounts.google.com.sign-in.example.net/session/new",
+    '"https://accounts.google.com.sign-in.example.net',
+  ],
+  [
+    "a name before the host that looks like one",
+    "https://accounts.google.com@example.net/s",
+    '"https://…@example.net/s" (GOES TO "example.net")',
+  ],
+  [
+    "a letter of another alphabet",
+    "https://ex\u0430mple.net/s",
+    '"https://ex\u0430mple.net/s" (CYRILLIC \u0430)',
+  ],
+  ["a host and nothing more", "https://example.net", '"https://example.net"'],
+  [
+    "a port",
+    "http://example.net:8080/a?b=c#d",
+    '"http://example.net:8080/a?b=c#d"',
+  ],
+] as const) {
+  test(`an attached link shows where it leads: ${what}`, async () => {
+    const said = await lineOf(describeCreateAttachment, { ...linked, url });
+    assert.ok(said.includes(`Attach the link ${shown}`), said);
+    assert.ok(said.length <= SHOWN, said);
+    // The same beside the longest texts, where everything else is cut.
+    const full = await lineOf(describeCreateAttachment, {
+      ...linked,
+      board_name: LONG,
+      card_name: LONG,
+      name: LONG,
+      url,
+    });
+    // As the call has it: a browser writes other letters in another form.
+    const host = /^https?:\/\/(?:[^/@]*@)?(?<host>[^/]*)/u.exec(url)?.groups
+      ?.host;
+    assert.ok(host !== undefined);
+    assert.ok(full.includes(host), full);
+    assert.ok(full.length <= SHOWN, full);
+  });
+}
+
+test("a link whose host the line has no room for is refused, and its line says so", async () => {
+  const { run, sent } = standIn(NOTHING);
+  const label = "a".repeat(60);
+  const input = {
+    ...linked,
+    url: `https://${label}.${label}.${label}.example.net/`,
+  };
+  const asked = await run(call(createAttachment, input, fromSession));
+  assert.equal(asked._tag, "Failure");
+  assert.equal(
+    await lineOf(describeCreateAttachment, input),
+    "Too long an address to show: this will be refused"
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("a text is never cut inside the host of a link in it", async () => {
+  const link = "https://google.com.example.net/session/new";
+  // Wherever the cut falls, the host is whole or not there.
+  const lines = await Promise.all(
+    Array.from(
+      { length: 60 },
+      async (_, at) =>
+        await lineOf(describeCreateComment, {
+          ...linked,
+          text: `${"x".repeat(at)} ${link} ${LONG}`,
+        })
+    )
+  );
+  for (const said of lines) {
+    assert.ok(
+      !said.includes("https://") ||
+        said.includes("https://google.com.example.net"),
+      said
+    );
+  }
+  assert.ok(lines.some((said) => said.includes("https://")));
+  assert.ok(lines.some((said) => !said.includes("https://")));
+});
+
+test("the watchers of the list and the board are told too, in the short form as well", async () => {
+  const said = await lineOf(describeCreateComment, {
+    ...linked,
+    board_name: LONG,
+    card_name: LONG,
+    text: `${LONG} @card and @ada and @ben`,
+  });
+  assert.ok(said.includes("@ada, @ben and all watchers are told"), said);
+  const attached = await lineOf(describeCreateAttachment, {
+    ...linked,
+    url: "https://example.net",
+  });
+  assert.ok(attached.includes("all watchers are told"), attached);
+});
+
+test("a board opened to everyone names its Workspace only when it has one", async () => {
+  const said = await lineOf(describeSetBoardVisibility, {
+    board_id: "dQHqCohZ",
+    board_name: "Roadmap",
+    visibility: "public",
+    visibility_now: "private",
+    workspace_name: null,
+  });
+  assert.equal(
+    said,
+    'Show the Trello board "Roadmap" with all its cards and files to ANYONE on the internet; whoever uses Trello may comment and vote on it. As default account (dQHqCohZ)'
+  );
+});
+
+test("an item nobody has and nobody gets says so", async () => {
+  const said = await lineOf(describeUpdateCheckItemTelling, {
+    board_name: "Roadmap",
+    card_id: "AbCd1234",
+    card_name: "Report",
+    id: "5dc9",
+    name_now: "Ask",
+    username: null,
+    username_now: null,
+  });
+  assert.equal(
+    said,
+    'Trello check item "Ask", card "Report", board "Roadmap": leave it with nobody. As default account (5dc9)'
   );
 });

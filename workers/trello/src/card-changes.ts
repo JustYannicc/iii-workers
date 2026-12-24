@@ -19,7 +19,7 @@ import {
 } from "./contracts.ts";
 import { cardOf, orRefused, setMembersLine } from "./lines.ts";
 import { note, service } from "./service.ts";
-import { SEERS, seenBy } from "./visibility.ts";
+import { seenAs, seenBy } from "./visibility.ts";
 import { membersOn } from "./who.ts";
 import { fitted, quoted } from "./words.ts";
 
@@ -214,7 +214,7 @@ const taking = (keep: readonly string[] = TELLING) => {
 
 /** Whom Trello tells of a new card: whoever watches its list or board, and whoever is put on it. */
 const toldOfCopy = (keep: readonly string[] = TELLING) =>
-  keep.includes("members") ? "people, watchers told" : "watchers told";
+  keep.includes("members") ? "people, watchers" : "watchers";
 
 // Its words are few: five texts, all it can take along, who sees it then and who is told have to fit.
 // Where in the list it goes changes nothing for anybody, so only the call says that.
@@ -232,7 +232,7 @@ export const describeCopyCardLive = implementDescription(
   }: typeof copyCard.input.Type) =>
     fitted(
       (most) =>
-        `Copy Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ${to_another_board ? `ANOTHER board ${quoted(to_board_name, most)}` : "the same board"}, list ${quoted(to_list_name, most)}${name === undefined ? "" : `, as ${quoted(name, most)}`}, ${taking(keep)}: ${SEERS[seenBy(to)]} see it, ${toldOfCopy(keep)}`,
+        `Copy Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ${to_another_board ? `ANOTHER board ${quoted(to_board_name, most)}` : "the same board"}, list ${quoted(to_list_name, most)}${name === undefined ? "" : `, as ${quoted(name, most)}`}, ${taking(keep)}: ${seenAs(seenBy(to), "it")}. Told: ${toldOfCopy(keep)}`,
       account,
       card_id
     )
@@ -251,7 +251,7 @@ export const describeMoveCardLive = implementDescription(
   }: typeof moveCard.input.Type) =>
     fitted(
       (most) =>
-        `Move Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ANOTHER board, ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}: ${SEERS[seenBy(to)]} see it, not the old board. Lost: history, members not there. Watchers told`,
+        `Move Trello card ${quoted(to.card_name, most)}, board ${quoted(to.board_name, most)}, to ANOTHER board ${quoted(to_board_name, most)}, list ${quoted(to_list_name, most)}: ${seenAs(seenBy(to), "it")}, off the old board. Lost: history, members not there. Told: watchers`,
       account,
       card_id
     )
