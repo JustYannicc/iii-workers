@@ -24,6 +24,7 @@ const retry: Parameters<typeof mergeRetry>[2] = {
   answers: new Map([[hold.since, { next_batch: "end" }]]),
   codes: new Set(),
   next: accept(before, backlog, before.since, []),
+  late: [],
   older: 0,
   retryAt: 30_000,
   taken: backlog.length,

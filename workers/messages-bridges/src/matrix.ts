@@ -9,6 +9,7 @@ import { Refused } from "messages/backend";
 import { askJson, BACKEND, bytes, part } from "./http.ts";
 import type { Request } from "./http.ts";
 import { homeserver } from "./machine.ts";
+import type { Profile } from "./rooms-noted.ts";
 
 /** How long any one request but a sync waits. */
 const SECONDS = 30;
@@ -65,7 +66,11 @@ export const SyncAnswer = Schema.Struct({
   next_batch: Schema.String,
   rooms: Schema.optionalKey(
     Schema.Struct({
+      // Read one at a time (invitations.ts): anyone on the homeserver may invite this account, and
+      // one invitation in an unknown shape must not cost the whole sync.
+      invite: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
       join: Schema.optionalKey(Schema.Record(Schema.String, JoinedRoom)),
+      leave: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
     })
   ),
 });
@@ -133,6 +138,8 @@ export const sync = (options: {
       query: {
         filter: JSON.stringify(options.filter),
         full_state: options.fullState === true ? true : undefined,
+        // Reading is not being there: without this a sync shows the account online.
+        set_presence: "offline",
         since: options.since,
         timeout: options.seconds * 1000,
       },
@@ -252,6 +259,38 @@ export const sendEvent = (
     },
     Sent
   ).pipe(Effect.map(({ event_id }) => event_id));
+
+/** How long accepting one invitation waits. */
+const JOIN_SECONDS = 5;
+
+/**
+ * Accepts an invitation of a network's bridge, as the bridge itself does for an account whose token
+ * it holds (mautrix-go v0.34.0 appservice/intent.go L330-336 and L187-240): the account's own member
+ * event, marked with the bridge's name. The bridge drops an event with its own mark before anything
+ * reaches the network (bridgev2/matrix/matrix.go L33 and L211-223; the same in v0.33.0). Without the
+ * mark (`/join`), a Signal group's bridge sends Signal a change of the group, accepting an
+ * invitation that may still be open there (mautrix-signal v0.2612.0 pkg/connector/handlematrix.go
+ * L567-573 and L655). The mark is the program's name, `mautrix-<network>`.
+ */
+export const acceptInvitation = (
+  roomId: string,
+  user: string,
+  network: string,
+  profile: Profile
+) =>
+  ask(
+    {
+      json: {
+        ...profile,
+        "fi.mau.double_puppet_source": `mautrix-${network}`,
+        membership: "join",
+      },
+      method: "PUT",
+      path: `${room(roomId)}/state/m.room.member/${part(user)}`,
+      seconds: JOIN_SECONDS,
+    },
+    Sent
+  );
 
 /** Redacts an event: for a message, unsending it for everyone. */
 export const redact = (roomId: string, eventId: string) =>

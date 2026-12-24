@@ -14,6 +14,7 @@ import {
   accountId,
   accountOfPortal,
   accountParts,
+  botOf,
   everyLogin,
   portalInfo,
   selfOf,
@@ -64,7 +65,9 @@ export const snapshotFilter = (rooms?: readonly string[]): Schema.Json => {
         "uk.half-shot.bridge",
       ],
     },
-    timeline: { limit: 1, types: ["m.room.message", "m.sticker"] },
+    // The newest message, and room for what may come after it: a homeserver may cut to the newest
+    // events of any type first, and in a room just joined the newest is the join itself.
+    timeline: { limit: 20, types: ["m.room.message", "m.sticker"] },
   };
   return { account_data: { types: [] }, presence: { types: [] }, room };
 };
@@ -219,10 +222,6 @@ export const isKept = (
     kept.get(parts.network)?.some((login) => login.id === parts.login) === true
   );
 };
-
-/** The bridge bot of a network, which every portal of it holds. */
-export const botOf = (network: string) => (id: string) =>
-  id.startsWith(`@${network}bot:`);
 
 /** A joined room as a portal, or none when no bridge says it is one. */
 export const portalOf = (

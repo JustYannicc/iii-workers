@@ -1,6 +1,7 @@
 // New messages, found by a /sync long-poll from the homeserver's token where the last look got to,
 // and handed to the messages hub one at a time, which raises messages::on-message for each. Edits
-// and redactions are not passed on: messages::list shows them.
+// and redactions are not passed on: messages::list shows them. The invitations into the bridges'
+// rooms are accepted on the way (joining.ts), since a chat can only be read once they are.
 //
 // It follows the events rule of workers/watching/README.md. What a look took, the token it got to
 // and how often each event was raised live in iii's state (record.ts), so a restart neither
@@ -13,17 +14,25 @@ import { Clock, Effect, Option, Semaphore } from "effect";
 import { implement, saidOnce } from "iii-effect";
 
 import * as c from "./contracts.ts";
-import { lookFilter, poll, takeBatch } from "./look-batch.ts";
+import { acceptAtStart, acceptEvery, pollAccepting } from "./joining.ts";
+import { lookFilter, takeBatch } from "./look-batch.ts";
 import { sync } from "./matrix.ts";
 import { raiseInTurn, readRecord } from "./raising.ts";
 import { giveUp, startingPoint } from "./record.ts";
 import type { FollowedRecord } from "./record.ts";
 import { mergeRetry } from "./retry.ts";
+import { loadRooms, roomsNoted } from "./rooms-noted.ts";
 import { settings } from "./settings.ts";
 import { keptLoginsByNetwork, note } from "./shared.ts";
 import { drawMissingLines } from "./sign-in-state.ts";
 
 type LookCode = typeof c.LookCode.Type;
+
+/** What did not answer: the homeserver's failures are the messages model's, iii's state has others. */
+const notAnswering = ({ _tag }: { readonly _tag: string }): LookCode =>
+  _tag === "BackendUnavailable" || _tag === "Refused"
+    ? "homeserver_unavailable"
+    : "state_unavailable";
 
 /**
  * Each account's line for this look, by account id: when it was kept, a stored time. An account
@@ -100,8 +109,22 @@ export const lookLive = (() => {
         waiting: 0,
       };
 
-      // Swallowed on purpose: a record that cannot be read ends the look as state_unavailable, on its wide event.
-      const read = yield* Effect.option(readRecord);
+      if (only === "invitations") {
+        yield* acceptEvery.pipe(
+          // Swallowed on purpose: the look's code says what did not answer, on its wide event.
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              codes.push(notAnswering(error));
+            })
+          )
+        );
+        return yield* ended(nothing);
+      }
+      const read = yield* loadRooms.pipe(
+        Effect.andThen(readRecord),
+        // Swallowed on purpose: a record that cannot be read ends the look as state_unavailable, on its wide event.
+        Effect.option
+      );
       if (Option.isNone(read)) {
         codes.push("state_unavailable");
         return yield* ended(nothing);
@@ -126,6 +149,13 @@ export const lookLive = (() => {
           codes.push("homeserver_unavailable");
           return yield* ended(nothing);
         }
+        // This answer holds every invitation that waits, and the token kept is past them.
+        // Swallowed on purpose: rooms that cannot be noted end the look as state_unavailable.
+        const joined = yield* acceptAtStart(now.value).pipe(Effect.option);
+        if (Option.isNone(joined)) {
+          codes.push("state_unavailable");
+          return yield* ended(nothing);
+        }
         const started = yield* read.value.restart(
           startingPoint(now.value.next_batch)
         );
@@ -144,13 +174,19 @@ export const lookLive = (() => {
         ? yield* linesFor(logins.value.since, undrawn)
         : undefined;
       const canRead = room > 0 && lineOf !== undefined;
+      let unread: LookCode = "homeserver_unavailable";
       const main =
         canRead && only !== "held"
-          ? yield* poll(
-              before.since,
+          ? yield* pollAccepting(
+              before,
               before.waiting.length > 0 ? 0 : syncSeconds
             ).pipe(
-              // Swallowed on purpose: homeserver_unavailable reports a failed poll and the queue still drains.
+              Effect.tapError((failure) =>
+                Effect.sync(() => {
+                  unread = notAnswering(failure);
+                })
+              ),
+              // Swallowed on purpose: the look's code reports a failed poll and the queue still drains.
               Effect.option
             )
           : Option.none();
@@ -183,6 +219,7 @@ export const lookLive = (() => {
           let next: FollowedRecord = kept.record;
           let taken = 0;
           let older = 0;
+          let late: readonly string[] = [];
           const space = mostWaiting - next.waiting.length;
           if (room <= 0 || space <= 0) {
             codes.push("full");
@@ -198,7 +235,7 @@ export const lookLive = (() => {
             next = merged;
             ({ older, taken } = retry);
           } else if (Option.isNone(main)) {
-            codes.push("homeserver_unavailable");
+            codes.push(unread);
           } else if (next.since === before.since) {
             const took = yield* takeBatch(
               next,
@@ -208,7 +245,7 @@ export const lookLive = (() => {
               lineOf
             );
             codes.push(...took.codes);
-            ({ next, older, taken } = took);
+            ({ late, next, older, taken } = took);
           } else {
             codes.push("record_conflict");
             return yield* ended(nothing);
@@ -225,6 +262,13 @@ export const lookLive = (() => {
           }
           if (run.stopped !== undefined) {
             codes.push(run.stopped);
+          }
+          // What new chats joined late had is in the record now, so they are asked for no more.
+          if (run.stopped === undefined || run.writes > 0) {
+            const rooms = yield* roomsNoted;
+            for (const id of late) {
+              rooms.late.delete(id);
+            }
           }
           // A first write that lost its compare recorded nothing: what was given up is still waiting.
           const unwritten =

@@ -40,6 +40,7 @@ test("a token the homeserver takes for the configured account is ok", async () =
     ok: true,
     shared_rooms: { networks: [], unchecked: [] },
     user_id: USER,
+    waiting_rooms: { networks: [], unchecked: [] },
   });
   // whoami, then one sync of each room's bridge info for the rooms that name no receiver.
   assert.deepEqual(
@@ -62,6 +63,7 @@ test("a token of another account is not ok, and names that account", async () =>
     ok: false,
     shared_rooms: { networks: [], unchecked: [] },
     user_id: other,
+    waiting_rooms: { networks: [], unchecked: [] },
   });
   tokenStaysIn(w, result);
 });
@@ -75,6 +77,7 @@ test("a token the homeserver refuses is null and not ok", async () => {
     // The homeserver refuses the token, so which rooms name no receiver could not be read.
     shared_rooms: { networks: [], unchecked: ["whatsapp"] },
     user_id: null,
+    waiting_rooms: { networks: [], unchecked: ["whatsapp"] },
   });
   tokenStaysIn(w, result);
 });
