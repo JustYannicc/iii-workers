@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 
 import type { Service } from "connect/contracts";
-import { Effect, Layer } from "effect";
+import { Clock, Effect, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { call, memoryState, testLayer } from "iii-effect";
+import { call, CallFailed, memoryState, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -24,12 +24,34 @@ const SERVICE: Service = {
   suite: { id: "acme", name: "Acme" },
 };
 
+/** A clock that stands at `ms` and wakes nobody, so the worker's own looks rest. */
+const clockAt = (ms: number) => {
+  const nanos = BigInt(ms) * 1_000_000n;
+  return Layer.succeed(Clock.Clock, {
+    currentTimeMillis: Effect.succeed(ms),
+    currentTimeMillisUnsafe: () => ms,
+    currentTimeNanos: Effect.succeed(nanos),
+    currentTimeNanosUnsafe: () => nanos,
+    monotonicTimeNanos: Effect.succeed(nanos),
+    monotonicTimeNanosUnsafe: () => nanos,
+    sleep: () => Effect.never,
+  });
+};
+
 const world = () => {
   const connect = connectAccounts("notes", "acme");
   const state = memoryState();
   const records: Owner[] = [];
   const observed: unknown[] = [];
   let busy = false;
+  let engineAway = false;
+  let expired = 0;
+  let expiry: Effect.Effect<void> = Effect.void;
+  let looks = 0;
+  const back = Effect.runSync(PubSub.unbounded<undefined>());
+  /** A second kind of record, which cannot be read or deleted while it is broken. */
+  let broken = false;
+  const others: Owner[] = [];
   const keep = (name: string) => {
     const owner = ownerOf(connect.add(name));
     assert.ok(owner !== undefined);
@@ -50,23 +72,58 @@ const world = () => {
           }),
         owners: Effect.sync(() => [...records]),
       },
+      {
+        forget: ({ account_id }) =>
+          broken
+            ? Effect.die(new Error("a record that does not decode"))
+            : Effect.sync(() => {
+                const left = others.filter(
+                  (each) => each.account_id !== account_id
+                );
+                others.splice(0, others.length, ...left);
+              }),
+        owners: Effect.sync(() => [...others]),
+      },
     ],
+    expire: Effect.suspend(() => {
+      expired += 1;
+      return expiry;
+    }),
     service: SERVICE,
   });
-  const run = async <A, E>(program: Effect.Effect<A, E, IIIWorker>) =>
+  const run = async <A, E>(
+    program: Effect.Effect<A, E, IIIWorker>,
+    clock: Layer.Layer<never> = TestClock.layer()
+  ) =>
     await Effect.runPromise(
       program.pipe(
         Effect.provide(
           Layer.mergeAll(forgetting, connect.layer).pipe(
             Layer.provideMerge(
               testLayer({
+                intercept: (made, proceed) => {
+                  if (made.functionId !== contract.id) {
+                    return proceed;
+                  }
+                  looks += 1;
+                  return engineAway
+                    ? Effect.fail(
+                        new CallFailed({
+                          code: "TIMEOUT",
+                          functionId: made.functionId,
+                          message: "the engine is away",
+                        })
+                      )
+                    : proceed;
+                },
+                reconnects: Stream.fromPubSub(back),
                 onObserve: (observer) => {
                   observed.push(observer);
                 },
                 state,
               })
             ),
-            Layer.provideMerge(TestClock.layer())
+            Layer.provideMerge(clock)
           )
         )
       )
@@ -79,7 +136,28 @@ const world = () => {
       state("state::get", { key: contract.id, scope: "removed-accounts" })
         ?.value,
     observed,
+    /** The engine is there again: the worker is told so. */
+    comeBack: Effect.suspend(() => {
+      engineAway = false;
+      return PubSub.publish(back, undefined);
+    }),
+    expired: () => expired,
+    goAway: () => {
+      engineAway = true;
+    },
+    keepOther: (owner: Owner) => {
+      others.push(owner);
+    },
+    looks: () => looks,
+    othersKept: () => others.map(({ account }) => account),
+    records,
     run,
+    setBroken: (now: boolean) => {
+      broken = now;
+    },
+    setExpiry: (next: Effect.Effect<void>) => {
+      expiry = next;
+    },
     setBusy: (now: boolean) => {
       busy = now;
     },
@@ -229,4 +307,135 @@ test("the worker hears connect's removals and looks by itself", async () => {
       target: contract.id,
     },
   ]);
+});
+
+test("a record connect cannot read for 25 hours is no account gone", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.remove("work");
+  at.connect.setUnreadable(true);
+  await at.run(hours(25).pipe(Effect.andThen(look)));
+  assert.deepEqual(at.kept(), ["work"]);
+  assert.equal(at.ledger(), null, "nothing is counted against it");
+});
+
+const HOUR = 3_600_000;
+const START = 1_800_000_000_000;
+
+/** One look by hand at a time of the test's own. */
+const lookAt = async (at: ReturnType<typeof world>, ms: number) =>
+  await at.run(look, clockAt(ms));
+
+test("a clock that jumps a day ahead between two answers deletes nothing", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.remove("work");
+  await lookAt(at, START);
+  const jumped = await lookAt(at, START + 30 * HOUR);
+  assert.equal(jumped.missing, 1);
+  assert.deepEqual(at.kept(), ["work"]);
+});
+
+test("a clock set back begins the day again, which then has to pass whole", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.remove("work");
+  const early = START - 100 * HOUR;
+  /** An answer every half hour of the clock's new time. */
+  const answers = async (from: number, to: number) => {
+    for (let half = from; half <= to; half += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each look follows the one before it
+      await lookAt(at, early + (half * HOUR) / 2);
+    }
+  };
+  await lookAt(at, START);
+  await answers(0, 47);
+  assert.deepEqual(at.kept(), ["work"]);
+  await answers(48, 48);
+  assert.deepEqual(at.kept(), []);
+});
+
+test("a removal said while connect does not answer is forgotten once connect has the account", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.rename("work", "office");
+  at.connect.setAway(true);
+  // connect says removed of the old name too.
+  await at.run(told("work"));
+  assert.notEqual(at.ledger(), null);
+  at.connect.setAway(false);
+  await at.run(look);
+  assert.equal(at.ledger(), null);
+  at.connect.remove("office");
+  const after = await at.run(look);
+  assert.equal(after.missing, 1);
+  assert.deepEqual(at.kept(), ["work"], "one answer is not enough again");
+});
+
+test("an account whose records give it two names is matched by either", async () => {
+  const at = world();
+  at.keep("work");
+  const [first] = at.records;
+  assert.ok(first !== undefined);
+  at.keepOther({ ...first, account: "office" });
+  at.connect.remove("work");
+  const done = await at.run(told("office"));
+  assert.equal(done.forgotten, 1);
+  assert.deepEqual([...at.kept(), ...at.othersKept()], []);
+});
+
+test("one kind of record that cannot be deleted holds up neither the other nor another account", async () => {
+  const at = world();
+  at.keep("work");
+  at.keep("home");
+  for (const owner of at.records) {
+    at.keepOther(owner);
+  }
+  at.connect.remove("work");
+  at.connect.remove("home");
+  at.setBroken(true);
+  await at.run(told("work").pipe(Effect.andThen(told("home"))));
+  assert.deepEqual(at.kept(), []);
+  assert.deepEqual(at.othersKept(), ["work", "home"]);
+  at.setBroken(false);
+  const done = await at.run(look);
+  assert.equal(done.forgotten, 2);
+  assert.deepEqual(at.othersKept(), []);
+});
+
+test("what is old failing to go does not hold up a removed account", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.remove("work");
+  at.setExpiry(Effect.die(new Error("one bad old row")));
+  const done = await at.run(told("work"));
+  assert.equal(done.forgotten, 1);
+  assert.equal(at.expired(), 1);
+  assert.deepEqual(at.kept(), []);
+});
+
+test("after hours away the worker looks a minute after the engine is back, not an hour later", async () => {
+  const at = world();
+  at.goAway();
+  const [away, later] = await at.run(
+    Effect.gen(function* outage() {
+      yield* hours(3);
+      const before = at.looks();
+      yield* at.comeBack;
+      yield* TestClock.adjust("2 minutes");
+      return [before, at.looks()] as const;
+    })
+  );
+  assert.equal(later, away + 1);
+});
+
+test("something that cannot go for long is looked at ever less often, not every minute", async () => {
+  const at = world();
+  at.keep("work");
+  at.connect.remove("work");
+  at.setBusy(true);
+  await at.run(told("work").pipe(Effect.andThen(hours(6))));
+  // 1, 2, 4, 8, 16 and 32 minutes, then hourly, and the one the event asked for.
+  assert.ok(at.looks() < 16, String(at.looks()));
+  assert.deepEqual(at.kept(), ["work"]);
 });

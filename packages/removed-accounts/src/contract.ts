@@ -6,7 +6,7 @@ import { CallFailed, defineFunction } from "iii-effect/contract";
 export const accountRemoved = (worker: string) =>
   defineFunction({
     description:
-      "Deletes what this worker keeps about accounts removed on Connections. It runs when connect says an account was removed, when the worker starts and every hour; agents do not call it. An account that was renamed or needs a new sign-in keeps everything.",
+      "Deletes what this worker keeps about accounts removed on Connections. It runs when connect says an account was removed, when the worker starts and every hour; agents do not call it. A rename or a new sign-in deletes nothing.",
     // state not answering: nothing more is deleted, and it is asked again.
     error: CallFailed,
     id: `${worker}::on-account-removed`,
@@ -28,7 +28,7 @@ export const accountRemoved = (worker: string) =>
       }),
       waiting: Schema.Int.annotate({
         description:
-          "Accounts asked about again soon: connect did not say whether they are still there, or something could not go yet, such as a mail being sent.",
+          "Accounts asked about again soon: connect did not say whether they are still there, or something could not go yet, such as a mail being sent. A kind of record that could not be read counts as one.",
       }),
       missing: Schema.Int.annotate({
         description:

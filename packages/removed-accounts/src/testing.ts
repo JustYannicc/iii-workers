@@ -2,6 +2,7 @@
 // renames and removes them, and connect can be away. Answers as connect does: a rename keeps the
 // id and the time, connecting again after a removal makes both anew.
 import {
+  AccountsUnreadable,
   ExactAccountRefused,
   getAccount,
   getAccountById,
@@ -19,6 +20,7 @@ export const connectAccounts = (service: string, suite = service) => {
   let made = 0;
   let registered = true;
   let away = false;
+  let unreadable = false;
   const answering = Effect.suspend(() =>
     away ? Effect.die(new Error("connect is away")) : Effect.void
   );
@@ -77,9 +79,14 @@ export const connectAccounts = (service: string, suite = service) => {
               const [found, another] = [...accounts.values()].filter(
                 ({ account_id }) => account_id === input.account_id
               );
-              return found === undefined || another !== undefined
-                ? Effect.fail(new ExactAccountRefused())
-                : Effect.succeed(found);
+              if (found !== undefined && another === undefined) {
+                return Effect.succeed(found);
+              }
+              return Effect.fail<AccountsUnreadable | ExactAccountRefused>(
+                found === undefined && !unreadable
+                  ? new ExactAccountRefused()
+                  : new AccountsUnreadable()
+              );
             })
           )
         )
@@ -107,6 +114,10 @@ export const connectAccounts = (service: string, suite = service) => {
     /** Whether connect answers at all. */
     setAway: (now: boolean) => {
       away = now;
+    },
+    /** Whether a record connect keeps cannot be read: an account not found is not said gone. */
+    setUnreadable: (now: boolean) => {
+      unreadable = now;
     },
     /** Whether the worker's service is known to connect yet. */
     setRegistered: (now: boolean) => {
