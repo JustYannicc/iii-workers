@@ -2,12 +2,11 @@
 // asked, and its answer read as a feed.
 import { Effect, Option, Redacted } from "effect";
 
-import { keptAddress, siteOf } from "./addresses.ts";
+import { keptAddress, keysIn, siteOf } from "./addresses.ts";
 import { FeedRefused } from "./errors.ts";
 import type { FeedRow } from "./feed-store.ts";
 import { Fetcher } from "./fetch-feed.ts";
 import type { Address, Validators } from "./fetch-feed.ts";
-import { digestOf } from "./marks.ts";
 import { readFeed } from "./read-feed.ts";
 import { settings } from "./settings.ts";
 
@@ -19,6 +18,7 @@ export const addressOf = (row: FeedRow) =>
 /** What a host sent, read: the feed, or that it has not changed. */
 export const askHost = (
   address: Redacted.Redacted<Address>,
+  isPrivate: boolean,
   validators?: Validators
 ) =>
   Effect.gen(function* asking() {
@@ -36,12 +36,17 @@ export const askHost = (
     const feed = yield* Effect.try({
       // The parser's words can quote the feed, so only the fact is kept.
       catch: () => new FeedRefused({ host, reason: "not_a_feed" }),
-      try: () => readFeed(fetched.text, fetched.at),
+      try: () =>
+        readFeed(
+          fetched.text,
+          fetched.at,
+          isPrivate ? keysIn(Redacted.value(address)) : undefined
+        ),
     });
     // A host that sends an empty feed for a while must not empty what is kept.
     return feed.episodes.length === 0
       ? yield* new FeedRefused({ host, reason: "nothing_to_play" })
-      : Option.some({ ...fetched, digest: digestOf(fetched.text), feed });
+      : Option.some({ ...fetched, feed });
   });
 
 /** A date a host sent, in the one form it is sent back in: the text itself could be anything. */

@@ -6,6 +6,7 @@ import {
   holdsKey,
   keepAddress,
   ownName,
+  sameDoor,
   siteOf,
 } from "./addresses.ts";
 import { askHost } from "./ask-host.ts";
@@ -56,7 +57,7 @@ export const mayMove = (
   const refused =
     (was.protocol === "https:" && will.protocol !== "https:") ||
     // A sign-in is for the host it was given for.
-    (from.username !== undefined && was.origin !== will.origin) ||
+    (from.username !== undefined && !sameDoor(was, will)) ||
     // An address with a key in it is no public feed's.
     (row.private === 0 && holdsKey(will)) ||
     // An address the person keeps under a name of their own is theirs to change.
@@ -73,23 +74,39 @@ export const announcesMove = (
   movedTo !== undefined &&
   alikeOf(digestOf, movedTo) !== alike;
 
+/** What became of a move a feed announces: made, not to be made, or not known yet. */
+export type Announced =
+  | { readonly kind: "moved"; readonly to: string }
+  | { readonly kind: "stays" }
+  | { readonly kind: "unproven" };
+
 /**
- * Where a public feed says it lives now, once that address was read and is the same show: it has
- * an episode this feed has. What a feed merely claims never moves it.
+ * Whether a public feed moves to where it says it lives now: once that address was read and is the
+ * same show, having an episode this feed has. What a feed merely claims never moves it, and an
+ * address that leads back here, or says the show lives here, is no move.
  */
-export const provenMove = (row: FeedRow, feed: ReadFeed) =>
+export const announcedMove = (row: FeedRow, feed: ReadFeed) =>
   Effect.gen(function* proving() {
     const { movedTo } = feed;
     if (movedTo === undefined || !announcesMove(row, feed)) {
-      return;
+      return { kind: "stays" } satisfies Announced;
     }
-    const there = yield* askHost(Redacted.make({ url: movedTo })).pipe(
+    const there = yield* askHost(Redacted.make({ url: movedTo }), false).pipe(
       Effect.orElseSucceed(() => Option.none())
     );
+    if (Option.isNone(there)) {
+      return { kind: "unproven" } satisfies Announced;
+    }
+    const { at, feed: found } = there.value;
+    const leadsBack = [at, found.movedTo].some(
+      (address) =>
+        address !== undefined && alikeOf(digestOf, address) === row.alike
+    );
+    if (leadsBack) {
+      return { kind: "stays" } satisfies Announced;
+    }
     const guids = new Set(feed.episodes.map(({ guid }) => guid));
-    return Option.exists(there, (read) =>
-      read.feed.episodes.some(({ guid }) => guids.has(guid))
-    )
-      ? movedTo
-      : undefined;
+    return found.episodes.some(({ guid }) => guids.has(guid))
+      ? ({ kind: "moved", to: movedTo } satisfies Announced)
+      : ({ kind: "unproven" } satisfies Announced);
   });

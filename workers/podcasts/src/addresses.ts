@@ -13,47 +13,56 @@ import type { Address } from "./fetch-feed.ts";
 /** Under this name, this worker's own secrets; one a person named themselves is only read. */
 const OWN = `${manifest.name}.feed.`;
 
-const KEY_NAMES =
-  /^(?:.*(?:auth|key|token|secret|sig|signature|pass|password|pwd|jwt|user|member|subscriber|session|access|hash|pin|code).*)$/iu;
+/** Words that name a key in a query, as whole parts of a name: `auth_token`, never `author`. */
+const KEY_NAMES = new Set(
+  "access accesstoken apikey auth authkey authtoken code hash jwt key member memberid pass passwd password pin pwd secret session sid sig signature subscriber subscriberid token uid user userid".split(
+    " "
+  )
+);
+const namesKey = (name: string) =>
+  name
+    .replaceAll(/(?<=[a-z])(?=[A-Z])/gu, "_")
+    .split(/[^a-z]+/iu)
+    .some((part) => KEY_NAMES.has(part.toLowerCase()));
 const KEY_PATHS = /\/(?:private|members?|premium|subscribers?|rss-auth)\//iu;
 /** Services that give each listener an address of their own. */
 const KEY_HOSTS =
-  /(?:^|\.)(?:patreon\.com|supportingcast\.fm|supercast\.(?:com|tech)|memberful\.com|glow\.fm|libsynpro\.com)$/iu;
+  /(?:^|\.)(?:patreon\.com|supportingcast\.fm|supercast\.(?:com|tech)|memberful\.com|glow\.fm)$/iu;
+
 /**
  * Whether an address plainly holds a key. An agent may not hand one over: it was in a chat then.
+ * One that does not may hold a key all the same, since a key can look like a word: every address
+ * is kept as private until somebody says that anyone can have it.
  */
 export const holdsKey = (url: URL) =>
   url.username !== "" ||
   url.password !== "" ||
   KEY_HOSTS.test(url.hostname) ||
   KEY_PATHS.test(url.pathname) ||
-  [...url.searchParams.keys()].some((name) => KEY_NAMES.test(name));
+  [...url.searchParams.keys()].some(namesKey);
 
-const WORDY =
-  /^(?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6})(?:[-_.+](?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6}))*$/u;
-const HARMLESS = new Set(["feed", "fmt", "format", "lang", "type"]);
-
-/**
- * Whether nothing in an address could be a key: every part of it is words and short numbers. Many
- * public shows have one that is not, and count as private until somebody says they are public.
- */
-export const looksOpen = (url: URL) =>
-  !holdsKey(url) &&
-  url.pathname.split("/").every((part) => part === "" || WORDY.test(part)) &&
-  [...url.searchParams].every(
-    ([name, value]) => HARMLESS.has(name) && value.length <= 8
-  );
-
-/** Long and mixed enough to be a key rather than a word. */
-const isOpaque = (text: string) =>
-  text.length >= 12 && /\d/u.test(text) && /[a-z]/iu.test(text);
+/** Long, or long and mixed, enough to be a key rather than a site's name. */
+const isOpaque = (label: string) =>
+  label.length >= 16 ||
+  (label.length >= 12 && /\d/u.test(label) && /[a-z]/iu.test(label));
 
 /** The site an address is on, as it may be shown: a key can be part of a host's name too. */
 export const siteOf = (address: string) => {
-  const labels = new URL(address).hostname.split(".");
-  const shown = labels.filter((label) => !isOpaque(label));
+  const shown = new URL(address).hostname
+    .split(".")
+    .filter((label) => label !== "" && !isOpaque(label));
   return shown.length === 0 ? "a host" : shown.join(".");
 };
+
+/**
+ * Whether a sign-in given for one address may go to another: the same host, or that host once it
+ * asks to be read over HTTPS.
+ */
+export const sameDoor = (from: URL, to: URL) =>
+  from.origin === to.origin ||
+  (from.protocol === "http:" &&
+    to.protocol === "https:" &&
+    from.host === to.host);
 
 /** Percent-encoding undone, or the text as it is when it is not that. */
 const plainly = (text: string) => {
@@ -64,9 +73,22 @@ const plainly = (text: string) => {
   }
 };
 
+/** Words and short numbers, as a path is mostly made of. */
+const WORDY =
+  /^(?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6})(?:[-_.+](?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6}))*$/u;
+/** Query fields that say how a feed is wanted, not whose it is. */
+const HARMLESS = new Set(["feed", "fmt", "format", "lang", "type"]);
+
+/** A part of an address in each spelling it may turn up in elsewhere. */
+const spellings = (part: string) => {
+  const plain = plainly(part);
+  const spaced = plainly(part.replaceAll("+", " "));
+  return [part, plain, spaced, encodeURIComponent(plain)];
+};
+
 /**
- * What in a feed's address could be the key, the longest first: long or mixed parts of its path, with
- * and without their ending, its query's values, and its sign-in.
+ * What in a private feed's address could be the key, the longest first: every part of its path that
+ * is long or no plain word, its query's values, long labels of its host, and its sign-in.
  */
 export const keysIn = ({
   password = "",
@@ -74,20 +96,29 @@ export const keysIn = ({
   username = "",
 }: Address) => {
   const url = new URL(text);
+  const values = url.search
+    .slice(1)
+    .split("&")
+    .flatMap((field) => {
+      const [name = "", ...rest] = field.split("=");
+      // A field without a value is one itself: ?KEY.
+      const value = rest.length === 0 ? name : rest.join("=");
+      return value.length < 4 || (HARMLESS.has(name) && value.length <= 8)
+        ? []
+        : [value];
+    });
   const parts = [
-    ...url.hostname.split(".").filter((label) => isOpaque(label)),
+    ...url.hostname.split(".").filter(isOpaque),
     ...url.pathname
       .split("/")
       .flatMap((part) => [part, ...part.split(/[.:~]/u)])
       .filter(
-        (part) =>
-          part.length >= 12 ||
-          (part.length >= 6 && /\d/u.test(part) && /[a-z]/iu.test(part))
+        (part) => part.length >= 12 || (part.length >= 5 && !WORDY.test(part))
       ),
-    ...[...url.searchParams.values()].filter((value) => value.length >= 5),
+    ...values,
     ...[username, password].filter((word) => word.length >= 4),
   ];
-  return [...new Set(parts.flatMap((part) => [part, plainly(part)]))].toSorted(
+  return [...new Set(parts.flatMap(spellings))].toSorted(
     (a, b) => b.length - a.length
   );
 };
@@ -140,7 +171,7 @@ const AddressJson = Schema.fromJsonString(
   })
 );
 
-export const compareAndSet = defineFunction({
+const compareAndSet = defineFunction({
   description:
     "Replace a vault secret if its value matches expected; null expects absence.",
   id: "secrets::compare-and-set",
@@ -153,7 +184,7 @@ export const compareAndSet = defineFunction({
   output: Schema.Struct({ swapped: Schema.Boolean }),
 });
 
-export const secretDelete = defineFunction({
+const secretDelete = defineFunction({
   description: "Delete a secret.",
   id: "secrets::delete",
   input: Schema.Struct({ name: Schema.String }),

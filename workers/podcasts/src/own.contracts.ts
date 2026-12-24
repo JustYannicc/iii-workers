@@ -11,6 +11,7 @@ import {
   FeedRefused,
   NoSuchEpisode,
   NoSuchFeed,
+  NotThatFeed,
   PrivateAddress,
   StoreUnavailable,
 } from "./errors.ts";
@@ -31,6 +32,7 @@ export {
   FeedRefused,
   NoSuchEpisode,
   NoSuchFeed,
+  NotThatFeed,
   PrivateAddress,
   StoreUnavailable,
 } from "./errors.ts";
@@ -72,6 +74,11 @@ export const search = defineFunction({
   readOnly: true,
 });
 
+const anyway = optional(
+  Schema.Boolean,
+  "True to follow it beside another feed that looks like the same show, once the person said so."
+);
+
 export const follow = defineFunction({
   description:
     "Follows a podcast feed: reads it now, keeps its episodes, and reads it again on a schedule. Its old episodes are not reported as new. An address that plainly holds the person's own key (a paid show's) is refused with PrivateAddress: ask the person to add it on the Podcasts page, never to paste it into a chat.",
@@ -84,9 +91,10 @@ export const follow = defineFunction({
   id: "podcasts::feeds::follow",
   input: Schema.Struct({
     address: optional(Schema.NonEmptyString, "The feed's public address."),
+    anyway,
     public: optional(
       Schema.Boolean,
-      "True when anybody can have the address, as when it came from podcasts::search. Without it, one that might hold a key is kept secret, and its shows' titles stay out of events."
+      "True when anybody can have the address, as when it came from podcasts::search. Without it the feed is private: its address is kept secret, no link in it is shown, and its titles stay out of events."
     ),
     secret: optional(
       Schema.String.check(
@@ -122,6 +130,7 @@ export const add = defineFunction({
   observable: false,
   input: Schema.Struct({
     address: Schema.NonEmptyString,
+    anyway,
     password: Schema.optionalKey(Schema.String),
     public: open,
     username: Schema.optionalKey(Schema.String),
@@ -151,6 +160,23 @@ export const move = defineFunction({
   visibility: ["app"],
 });
 
+export const openFeed = defineFunction({
+  callers: "app",
+  description:
+    "Makes a private feed public, once the person said that anyone can have its address: the address, its links and its titles are shown from now on. One with a sign-in, or whose address plainly holds a key, stays private.",
+  error: Schema.Union([
+    FeedRefused,
+    NoSuchFeed,
+    PrivateAddress,
+    StoreUnavailable,
+  ]),
+  id: "podcasts::feeds::open",
+  input: Schema.Struct({ id: FeedId }),
+  onBehalf: "nobody_else",
+  output: Feed,
+  visibility: ["app"],
+});
+
 export const importFeeds = defineFunction({
   callers: "app",
   description:
@@ -161,6 +187,10 @@ export const importFeeds = defineFunction({
   observable: false,
   input: Schema.Struct({
     opml: Schema.NonEmptyString.check(Schema.isMaxLength(5_000_000)),
+    public: optional(
+      Schema.Boolean,
+      "True when none of them is a paid podcast. Without it each is private; an address that plainly holds a key is private either way."
+    ),
   }),
   onBehalf: "nobody_else",
   output: Schema.Struct({
@@ -225,7 +255,7 @@ export const unfollow = defineFunction({
 
 export const resume = defineFunction({
   description:
-    "Follows a feed again that was unfollowed. What came out meanwhile is kept and not reported as new.",
+    "Follows a feed again that was unfollowed, also one that looks like a show followed from another address. What came out meanwhile is kept and not reported as new.",
   error: Kept,
   id: "podcasts::feeds::resume",
   input: Schema.Struct({ id: FeedId }),
@@ -240,11 +270,12 @@ export const remove = defineFunction({
   approvalDescribe: describeId(REMOVE),
   description:
     "Deletes a feed for good: its episodes, where the person is in them, and the private address kept for it. podcasts::feeds::unfollow only stops it. Ask the person first.",
-  error: Schema.Union([FeedRefused, NoSuchFeed, StoreUnavailable]),
+  error: Schema.Union([FeedRefused, NoSuchFeed, NotThatFeed, StoreUnavailable]),
   input: Schema.Struct({
     id: FeedId,
     title: Schema.String.annotate({
-      description: "The show's title, which the person reads when asked.",
+      description:
+        "The show's title as podcasts::feeds::list has it. The person reads it when asked, and nothing is deleted when the feed is called otherwise.",
     }),
   }),
   onBehalf: "nobody_else",

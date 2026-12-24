@@ -163,11 +163,8 @@ try {
 } finally {
   await Promise.all(
     [open, paid].map(
-      async ({ id }) =>
-        await ask(Schema.Unknown, "podcasts::feeds::remove", {
-          id,
-          title: "proof",
-        })
+      async ({ id, title }) =>
+        await ask(Schema.Unknown, "podcasts::feeds::remove", { id, title })
     )
   );
   host.closeAllConnections();

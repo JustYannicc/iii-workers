@@ -33,7 +33,7 @@ test("only what comes out after a feed was followed is new, oldest first, and an
   host.pages.set("/feed.xml", { body: rss([{ at: recent(9), guid: "one" }]) });
   const start = await store(newSince(undefined));
   const { id } = Result.getOrThrow(
-    await run(call(follow, { address: host.at("/feed.xml") }))
+    await run(call(follow, { address: host.at("/feed.xml"), public: true }))
   );
   const followed = await store(newSince(start.cursor));
   assert.deepEqual(followed.changes, []);
@@ -89,7 +89,7 @@ test("a feed whose every id, file and title is replaced reports no archive; one 
     return changes.map(({ title }) => title);
   };
   host.pages.set("/feed.xml", { body: rss([{ at: day(3), guid: "a" }]) });
-  await run(call(follow, { address: host.at("/feed.xml") }));
+  await run(call(follow, { address: host.at("/feed.xml"), public: true }));
   assert.deepEqual(await readAs([{ at: day(4), guid: "b" }]), ["b"]);
   assert.deepEqual(
     await readAs([
@@ -105,7 +105,9 @@ test("one feed followed twice at the same moment is followed once", async () => 
   const host = await podcastHost();
   const { database, run } = podcasts();
   host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
-  const once = Effect.result(call(follow, { address: host.at("/feed.xml") }));
+  const once = Effect.result(
+    call(follow, { address: host.at("/feed.xml"), public: true })
+  );
   const both = Result.getOrThrow(
     await run(Effect.all([once, once], { concurrency: 2 }))
   );
@@ -120,7 +122,7 @@ test("more new episodes than a page are read on, none twice and none left out", 
   const host = await podcastHost();
   const { database, run, store } = podcasts();
   host.pages.set("/feed.xml", { body: rss([{ guid: "first" }]) });
-  await run(call(follow, { address: host.at("/feed.xml") }));
+  await run(call(follow, { address: host.at("/feed.xml"), public: true }));
   const { cursor } = await store(newSince(undefined));
   const guids = Array.from({ length: 120 }, (_, at) => `e${at}`);
   host.pages.set("/feed.xml", {
@@ -174,7 +176,7 @@ test("behind the watching layer: shows, releases, where the person is and what t
   const seen = Result.getOrThrow(
     await run(
       Effect.gen(function* seen() {
-        yield* call(follow, { address: host.at("/feed.xml") });
+        yield* call(follow, { address: host.at("/feed.xml"), public: true });
         const out = yield* call(releases, { since: "2026-12-04T00:00:00Z" });
         const all = yield* call(releases, {
           limit: 1,

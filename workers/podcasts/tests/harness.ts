@@ -3,7 +3,6 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { Effect, Layer, Result, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -65,6 +64,8 @@ export interface Answer {
   readonly status?: number;
 }
 
+const Listening = Schema.Struct({ port: Schema.Int });
+
 /** A podcast host: what it answers at each path, and what it was asked. */
 export const podcastHost = async () => {
   const pages = new Map<string, Answer>();
@@ -91,8 +92,7 @@ export const podcastHost = async () => {
     server.closeAllConnections();
     server.close();
   });
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, gdp-ts/no-type-assertion -- SAFETY: a server listening on a port has an address object
-  const { port } = server.address() as AddressInfo;
+  const { port } = Schema.decodeUnknownSync(Listening)(server.address());
   return {
     asked,
     at: (path: string) => `http://127.0.0.1:${port}${path}`,
@@ -138,7 +138,7 @@ const secretsOf =
 /** The worker, kept across the runs of one test: its database, its secrets and its events. */
 export const podcasts = (
   settled: Partial<typeof settings.schema.Type> = {},
-  { allowPrivate = true, secrets = true } = {}
+  { allowPrivate = true, secrets = true, slowDatabase = false } = {}
 ) => {
   const events: WideEvent[] = [];
   const vault = new Map<string, string>();
@@ -178,7 +178,12 @@ export const podcasts = (
         // Calls come from the worker's page, the only door for a private address.
         caller: { worker: "browser:console" },
         // Without it, a call of it finds no such function.
-        intercept: secrets ? secretsOf(vault) : (_call, proceed) => proceed,
+        intercept: (asked, proceed) => {
+          const answer = secrets ? secretsOf(vault)(asked, proceed) : proceed;
+          return slowDatabase && asked.functionId.startsWith("database::")
+            ? Effect.delay(answer, "4 millis")
+            : answer;
+        },
         name: "podcasts",
         onEvent: (event) => {
           events.push(event);

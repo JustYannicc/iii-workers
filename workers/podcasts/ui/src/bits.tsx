@@ -102,30 +102,38 @@ const SignIn = ({ busy }: { readonly busy: boolean }) => {
   );
 };
 
-/** The person saying the address is no secret; until they do, it is kept as one. */
-const OpenToAll = ({ busy }: { readonly busy: boolean }) => {
+/** The person saying that something is no secret; until they do, it is kept as one. */
+export const OpenToAll = ({
+  about,
+  busy,
+  checked,
+  label,
+  onChange,
+}: {
+  readonly about: string;
+  readonly busy: boolean;
+  readonly checked: boolean;
+  readonly label: string;
+  readonly onChange: (checked: boolean) => void;
+}) => {
   const id = useId();
-  const [given, setGiven] = useAtom(typed);
   return (
     <div className="flex items-start gap-2.5 text-sm">
       <input
         aria-describedby={`${id}-about`}
-        checked={given.open}
+        checked={checked}
         className="accent-primary mt-0.5 size-4 shrink-0"
         disabled={busy}
         id={id}
         onChange={(event) => {
-          setGiven({ ...given, open: event.target.checked });
+          onChange(event.target.checked);
         }}
         type="checkbox"
       />
       <div className="flex min-w-0 flex-col gap-0.5">
-        <label htmlFor={id}>
-          Anyone can open this address (a free podcast)
-        </label>
+        <label htmlFor={id}>{label}</label>
         <span className="text-muted-foreground text-pretty" id={`${id}-about`}>
-          Leave this off and the address and the links inside the feed stay
-          hidden.
+          {about}
         </span>
       </div>
     </div>
@@ -135,18 +143,15 @@ const OpenToAll = ({ busy }: { readonly busy: boolean }) => {
 /** The address of a feed, hidden as it is typed, and the sign-in when the person opens it. */
 export const AddressFields = ({
   busy,
-  mayBeOpen,
   problem,
 }: {
   readonly busy: boolean;
-  /** Whether it can be an open address: a podcast that was private stays private. */
-  readonly mayBeOpen: boolean;
   readonly problem: string | undefined;
 }) => {
   const id = useId();
   const [given, setGiven] = useAtom(typed);
   const [shown, setShown] = useState(false);
-  const [signsIn, setSignsIn] = useState(false);
+  const { signsIn } = given;
   const failed = problem !== undefined;
   return (
     <div className="flex flex-col gap-4">
@@ -186,15 +191,30 @@ export const AddressFields = ({
         ) : null}
       </Field>
       {/* A feed with a sign-in is always private. */}
-      {mayBeOpen && !signsIn ? <OpenToAll busy={busy} /> : null}
+      {signsIn ? null : (
+        <OpenToAll
+          about="Leave this off and the address and the links inside the feed stay hidden."
+          busy={busy}
+          checked={given.open}
+          label="Anyone can open this address (a free podcast)"
+          onChange={(open) => {
+            setGiven({ ...given, open });
+          }}
+        />
+      )}
       <Button
         aria-expanded={signsIn}
         className="self-start"
         disabled={busy}
         onClick={() => {
           // What is not shown any more is not sent either.
-          setGiven({ ...given, open: false, password: "", username: "" });
-          setSignsIn(!signsIn);
+          setGiven({
+            ...given,
+            open: false,
+            password: "",
+            signsIn: !signsIn,
+            username: "",
+          });
         }}
         size="sm"
         type="button"

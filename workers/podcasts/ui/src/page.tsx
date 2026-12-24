@@ -27,8 +27,9 @@ import { TryAgain } from "./bits.tsx";
 import { AskedDialog, ImportDialog } from "./dialogs.tsx";
 import { EpisodesSheet } from "./episodes-sheet.tsx";
 import { FeedRow } from "./feed-row.tsx";
+import { importShown } from "./import-state.ts";
 import { lastOf } from "./last.ts";
-import { adding, feeds, importShown, said, stoppedShown } from "./state.ts";
+import { adding, feeds, said, stoppedShown } from "./state.ts";
 import { UNREAD } from "./words.ts";
 
 type Feeds = readonly (typeof Feed.Type)[];

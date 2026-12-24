@@ -71,13 +71,30 @@ export class PrivateAddress extends Schema.TaggedError<PrivateAddress>()(
   }
 }
 
-/** The show is already followed, perhaps under another address. */
+/** The show is already followed: from the same address, or, by all the feed says, from another. */
 export class AlreadyFollowed extends Schema.TaggedError<AlreadyFollowed>()(
   "AlreadyFollowed",
-  { feed_id: Schema.String, title: Schema.String }
+  {
+    feed_id: Schema.String,
+    /** False when only what the feed says makes it the same show, which any feed can copy. */
+    same_address: Schema.Boolean,
+    title: Schema.String,
+  }
 ) {
   override get message() {
-    return `${this.title} is already followed.`;
+    return this.same_address
+      ? `${this.title} is already followed.`
+      : `This looks like ${this.title}, which is already followed from another address. If it is another show, or should be followed too, follow it with anyway: true.`;
+  }
+}
+
+/** The id and the title given are not of one feed, so what a person approved is not what would go. */
+export class NotThatFeed extends Schema.TaggedError<NotThatFeed>()(
+  "NotThatFeed",
+  { id: Schema.String, title: Schema.String }
+) {
+  override get message() {
+    return `The feed ${this.id} is called ${JSON.stringify(this.title)}, not what was given, so nothing was deleted. Ask the person about that one.`;
   }
 }
 

@@ -11,7 +11,7 @@ import { Context, Effect, Layer, Redacted, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
-import { siteOf } from "./addresses.ts";
+import { sameDoor, siteOf } from "./addresses.ts";
 import { FeedRefused } from "./errors.ts";
 import type { FeedProblem } from "./errors.ts";
 
@@ -83,7 +83,7 @@ const retryAfter = (value: string | undefined, nowMs: number) => {
 };
 
 /** The text of a feed's bytes, in the encoding it names: its mark, its header, or its first line. */
-export const decoded = (bytes: Uint8Array, contentType: string) => {
+const decoded = (bytes: Uint8Array, contentType: string) => {
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200));
   const marked =
     (bytes[0] === 0xfe && bytes[1] === 0xff && "utf-16be") ||
@@ -137,8 +137,7 @@ const make = Effect.gen(function* makeFetcher() {
   const ask = (url: URL, address: Address, validators: Validators) => {
     // The password goes to the address it was given for, and to no host a redirect names.
     const signsIn =
-      address.username !== undefined &&
-      url.origin === new URL(address.url).origin;
+      address.username !== undefined && sameDoor(new URL(address.url), url);
     return HttpClientRequest.get(url).pipe(
       HttpClientRequest.setHeaders({
         accept: ACCEPT,

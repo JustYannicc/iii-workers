@@ -7,18 +7,12 @@ import { Input } from "console-blocks/ui/input";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import type { Feed } from "../../src/own.contracts.ts";
-import { AddressFields, Problem } from "./bits.tsx";
-import {
-  asked,
-  deleteFeed,
-  importFile,
-  importShown,
-  moveTyped,
-  typed,
-} from "./state.ts";
+import { AddressFields, OpenToAll, Problem } from "./bits.tsx";
+import { importFile, importShown } from "./import-state.ts";
+import { asked, deleteFeed, moveTyped, typed } from "./state.ts";
 import { failureWords, importFailureWords, importWords } from "./words.ts";
 
 interface AboutFeed {
@@ -66,7 +60,6 @@ const MoveDialog = ({ feed }: AboutFeed) => {
       >
         <AddressFields
           busy={moved.waiting}
-          mayBeOpen={!feed.private}
           problem={
             AsyncResult.isFailure(moved) && !moved.waiting
               ? failureWords(failureOf(moved))
@@ -139,6 +132,7 @@ export const ImportDialog = () => {
   const id = useId();
   const [open, setOpen] = useAtom(importShown);
   const [imported, importIt] = useAtom(importFile);
+  const [free, setFree] = useState(false);
   const failed = AsyncResult.isFailure(imported) && !imported.waiting;
   const done = AsyncResult.isSuccess(imported) && !imported.waiting;
   return (
@@ -169,13 +163,14 @@ export const ImportDialog = () => {
       title="Import podcasts"
     >
       <form
+        className="flex flex-col gap-4"
         id={id}
         method="post"
         onSubmit={(event) => {
           event.preventDefault();
           const file = new FormData(event.currentTarget).get(FILE);
           if (file instanceof File && file.name !== "") {
-            importIt(file);
+            importIt({ file, open: free });
           }
         }}
       >
@@ -197,6 +192,13 @@ export const ImportDialog = () => {
             </FieldError>
           ) : null}
         </Field>
+        <OpenToAll
+          about="Leave this off and all of them are kept private: their addresses, links and pictures stay hidden. You can change each one later."
+          busy={imported.waiting}
+          checked={free}
+          label="These are all free podcasts"
+          onChange={setFree}
+        />
       </form>
       {/* Always there, so a screen reader announces the counts when they arrive. */}
       <output className="flex flex-col gap-1 text-sm">
