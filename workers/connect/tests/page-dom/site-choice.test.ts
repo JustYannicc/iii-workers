@@ -133,6 +133,9 @@ test("an address is taken letter by letter: one with an accent is another addres
   assert.equal(valueOf(options, " Example.com "), "example.com");
   assert.equal(valueOf(options, "exämple.com"), "exämple.com");
   assert.equal(valueOf(options, "éxample (example.com)"), "example.com");
+  const bare = [{ label: "example.com", value: "example.com" }];
+  assert.equal(valueOf(bare, "Example.com"), "example.com");
+  assert.equal(valueOf(bare, "exämple.com"), "exämple.com");
 });
 
 test("a country typed and left becomes its region in the field", async () => {
