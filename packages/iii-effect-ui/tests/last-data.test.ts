@@ -142,6 +142,7 @@ const page = (read: Read) => {
 
 interface Options {
   readonly forgetOn?: readonly string[];
+  readonly outdateOn?: readonly string[];
   readonly remember?: boolean;
 }
 
@@ -492,6 +493,22 @@ test("an answer that lands as the page closes is not kept where nothing listens 
   await engine.host.fire(pointedElsewhere);
   engine.answers(waits);
   assert.deepEqual(visit(engine, Page, options).first, NOTHING);
+});
+
+test("a change made elsewhere while the page is closed is heard where the page asks for it", async () => {
+  const options = { outdateOn: [add.id] };
+  const { engine, Page } = await readOnce(query(list, {}, [add]), options);
+  await engine.host.fire(add.id);
+  engine.answers(waits);
+  assert.deepEqual(visit(engine, Page, options).first, NOTHING);
+});
+
+test("such a change outdates only the reads that depend on it", async () => {
+  const options = { outdateOn: [add.id] };
+  const { engine, Page } = await readOnce(query(list, {}), options);
+  await engine.host.fire(add.id);
+  engine.answers(waits);
+  assert.equal(visit(engine, Page, options).first.words, "one");
 });
 
 test("a lost connection may have hidden such a call, so nothing from before it is shown", async () => {

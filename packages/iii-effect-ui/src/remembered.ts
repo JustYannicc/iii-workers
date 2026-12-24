@@ -38,10 +38,13 @@ const isExpired = ({ inUse, usedAt }: Held): boolean => {
   return !inUse() && (idle >= KEPT_FOR_MS || idle < -SWEEP_MS);
 };
 
-/** What makes a page's answers another thing's: see `ConsolePage`'s `forgetOn`. */
+/** What a memory listens for by itself, page open or not: see `ConsolePage`. */
 export interface Watch {
-  readonly functions: readonly string[];
+  /** What makes a page's answers another thing's: `forgetOn`. */
+  readonly forgetOn: readonly string[];
   readonly iii: ExtensionIii;
+  /** What outdates the answers that depend on it: `outdateOn`. */
+  readonly outdateOn: readonly string[];
 }
 
 /** Which answers one page script keeps for one engine client, and until when. */
@@ -58,7 +61,8 @@ export interface Memory {
   readonly forget: (held: Held) => void;
   /**
    * A page is open until the returned function says it closed. What `watch` names is observed for as
-   * long as anything is kept, so its call clears everything, page open or not.
+   * long as anything is kept: a call of `forgetOn` clears everything, page open or not, and one of
+   * `outdateOn` counts while no page is open, since an open one hears it and reads again.
    */
   readonly hold: (watch?: Watch) => () => void;
   /** Keeps `held`, as the one shown last. */
@@ -75,14 +79,18 @@ export interface Memory {
   ) => number;
 }
 
-/**
- * Runs `clear` on every call of `functions`, and `missed` when the connection is lost: the engine
- * tells an observer that is away nothing, then or later. Undefined where the console cannot say.
- */
+/** What a memory does with what it hears. */
+interface Hears {
+  readonly clear: () => void;
+  /** The connection was lost: the engine tells an observer that is away nothing, then or later. */
+  readonly missed: () => void;
+  readonly outdated: (functionId: string) => void;
+}
+
+/** Listens for what `watch` names. Undefined where the console cannot say. */
 const observing = (
-  { functions, iii }: Watch,
-  clear: () => void,
-  missed: () => void
+  { forgetOn, iii, outdateOn }: Watch,
+  { clear, missed, outdated }: Hears
 ): (() => void) | undefined => {
   const id = `iii-effect-ui::forget::${randomId()}`;
   const ends: (() => void)[] = [];
@@ -100,8 +108,17 @@ const observing = (
       }),
       iii.on(id, clear)
     );
-    for (const functionId of functions) {
+    for (const functionId of forgetOn) {
       ends.push(iii.observe(functionId, `${id}::${iii.browserId}`, {}));
+    }
+    for (const functionId of outdateOn) {
+      const own = `iii-effect-ui::outdate::${randomId()}`;
+      ends.push(
+        iii.on(own, () => {
+          outdated(functionId);
+        }),
+        iii.observe(functionId, `${own}::${iii.browserId}`, {})
+      );
     }
     return end;
   } catch {
@@ -183,7 +200,15 @@ export const makeMemory = (): Memory => {
       open += 1;
       if (watch !== undefined) {
         watched = true;
-        unwatch ??= observing(watch, clear, outdate);
+        unwatch ??= observing(watch, {
+          clear,
+          missed: outdate,
+          outdated: (functionId) => {
+            if (open === 0) {
+              changed(functionId);
+            }
+          },
+        });
       }
       return () => {
         open -= 1;
