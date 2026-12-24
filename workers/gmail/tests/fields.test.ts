@@ -518,7 +518,6 @@ const cases: readonly Case[] = [
       account,
       disposition: [
         { disposition: "archive" },
-        { disposition: "dispositionUnspecified" },
         { disposition: "leaveInInbox" },
         { disposition: "markRead" },
         { disposition: "trash" },

@@ -1,6 +1,7 @@
 // Reporting mail as spam, on the person's approval of exactly that call (`onBehalf: "sends"`):
 // Google "receives a copy of the email" that is moved to Spam and may analyze it
-// (https://support.google.com/mail/answer/1366858). gmail::messages::modify and
+// (https://support.google.com/mail/answer/1366858), "and any attachments"
+// (https://support.google.com/mail/answer/8253). gmail::messages::modify and
 // gmail::threads::modify refuse it and name this function.
 import { Id } from "connect/service";
 import { Schema } from "effect";
@@ -84,8 +85,8 @@ export const reportLine = (input: Report): Line => {
     account,
     people: (senders ?? []).map(addressed),
     refused: refusedFor(input),
-    says: ({ people }) =>
-      `Report ${what} as spam, ${people === "" ? "from senders this does not name" : `from ${people}`}. Google gets a copy, and it goes to Spam`,
+    says: ({ isAmple, people }) =>
+      `Report ${what} as spam, ${people === "" ? "from senders this does not name" : `from ${people}`}. Google gets a copy, files too, and it goes to Spam${isAmple ? "; later mail from the same senders may too" : ""}`,
   };
 };
 
@@ -93,7 +94,7 @@ export const reportSpam = defineFunction({
   ...writes,
   ...REPORT,
   approvalDescribe: describeId(REPORT),
-  description: `Reports messages and whole conversations of a Gmail account as spam and moves them to Spam; Google gets a copy of them. More than 1000 messages go in several requests: message_ids are those reported, not_changed and unknown those that were not or may not have been. gmail::messages::modify and gmail::threads::modify with spam: false take them back out. ${ASKS} A conversation with more senders than fit in the line is reported by its messages, fewer at once.`,
+  description: `Reports messages and whole conversations of a Gmail account as spam and moves them to Spam; Google gets a copy of them, files too, and later mail from the same senders may go to Spam. More than 1000 messages go in several requests: message_ids are those reported, not_changed and unknown those that were not or may not have been. gmail::messages::modify and gmail::threads::modify with spam: false take them back out. ${ASKS} A conversation with more senders than fit in the line is reported by its messages, fewer at once.`,
   error: SendFailure,
   input: ReportInput.check(showsWhole(reportLine)),
   onBehalf: "sends",

@@ -26,12 +26,43 @@ const textSaid = (what: string, text: string | undefined, most: number) =>
     words === "" ? `NO ${what}` : `${what} ${quoted(words, most)}`
   );
 
+/** Whether an automatic reply would end before it starts, which Google does not take. */
+const endsFirst = (start: string | undefined, end: string | undefined) =>
+  start !== undefined && end !== undefined && Number(start) >= Number(end);
+
 /** Milliseconds since 1970 as a time; what is none, as it is written. */
 const timeSaid = (ms: string) => {
   const at = new Date(Number(ms));
   return /^\d+$/u.test(ms) && !Number.isNaN(at.getTime())
     ? at.toISOString()
     : whole(ms);
+};
+
+// Who gets a vacation reply, and until when: "only available for Google Workspace users" is the limit
+// to the own domain, and of a text and an HTML the HTML is used
+// (https://developers.google.com/workspace/gmail/api/reference/rest/v1/VacationSettings). It can be
+// on "indefinitely" (https://developers.google.com/workspace/gmail/api/guides/vacation_settings), and
+// a signature "shows below the reply" (https://support.google.com/mail/answer/25922).
+const vacationRefused = (input: {
+  readonly enableAutoReply?: boolean;
+  readonly endTime?: string;
+  readonly responseBodyHtml?: string;
+  readonly responseBodyPlainText?: string;
+  readonly responseSubject?: string;
+  readonly startTime?: string;
+}) => {
+  if (endsFirst(input.startTime, input.endTime)) {
+    return "the vacation reply ends before it starts";
+  }
+  const texts = [
+    input.responseSubject,
+    input.responseBodyPlainText,
+    input.responseBodyHtml,
+  ];
+  return input.enableAutoReply === true &&
+    texts.every((text) => (text ?? "") === "")
+    ? "a vacation reply needs a subject or a text"
+    : undefined;
 };
 
 export const vacationLine = (
@@ -47,31 +78,46 @@ export const vacationLine = (
   }
 ): Line => ({
   account: input.account,
-  refused:
-    input.enableAutoReply === true &&
-    [
-      input.responseSubject,
-      input.responseBodyPlainText,
-      input.responseBodyHtml,
-    ].every((text) => (text ?? "") === "")
-      ? "a vacation reply needs a subject or a text"
-      : undefined,
-  says: ({ isAmple, most }) =>
-    `${
-      input.enableAutoReply === true
-        ? "Answer whoever writes, by itself"
-        : "Set the vacation reply, turned OFF"
-    }: ${listing(
-      textSaid("subject", input.responseSubject, most),
-      textSaid("text", input.responseBodyPlainText, most),
-      textSaid("HTML", input.responseBodyHtml, most),
+  refused: vacationRefused(input),
+  says: ({ isAmple, most }) => {
+    const isOn = input.enableAutoReply === true;
+    const isBesideHtml = (input.responseBodyHtml ?? "") !== "";
+    const unused = isAmple ? "text (NOT used beside HTML)" : "UNUSED text";
+    const what = listing(
+      // Whom it reaches first.
       yesNo(input.restrictToContacts, "only contacts", "not only contacts"),
-      yesNo(input.restrictToDomain, "only the own domain", "any domain"),
+      yesNo(
+        input.restrictToDomain,
+        isAmple
+          ? "only the own domain (Workspace only)"
+          : "only the own domain (Workspace)",
+        "any domain"
+      ),
+      textSaid("subject", input.responseSubject, most),
+      textSaid(
+        isBesideHtml ? unused : "text",
+        input.responseBodyPlainText,
+        most
+      ),
+      textSaid("HTML", input.responseBodyHtml, most),
+      isAmple && isOn && "a signature, if one is set, below it",
       given(input.startTime, (at) => `from ${timeSaid(at)}`),
-      given(input.endTime, (at) => `until ${timeSaid(at)}`)
-    )}. ${isAmple ? "It replaces the whole vacation reply set now" : "Replaces the old"}`,
+      input.endTime === undefined
+        ? isOn && "with NO END until it is turned off"
+        : `until ${timeSaid(input.endTime)}`
+    );
+    const isForAll =
+      input.restrictToContacts !== true && input.restrictToDomain !== true;
+    const answers = isForAll
+      ? "Answer whoever writes, by itself"
+      : "Answer mail by itself";
+    return `${isOn ? answers : "Set the vacation reply, turned OFF"}: ${what === "" ? "nothing in it" : what}. ${isAmple ? "It replaces the whole vacation reply set now" : "Replaces the old"}`;
+  },
 });
 
+// The default is also the address "sending a vacation auto-reply", and treatAsAlias "only applies to
+// custom from aliases", which the account's own address, the only one changed here, is not:
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.sendAs
 export const sendAsLine = (
   input: Whose & {
     readonly displayName?: string;
@@ -90,18 +136,31 @@ export const sendAsLine = (
     signature: input.signature,
     treatAsAlias: input.treatAsAlias,
   }),
-  says: ({ most }) =>
+  says: ({ isAmple, most }) =>
     `For mail sent from ${addressed(input.sendAsEmail)}: ${listing(
       given(input.replyToAddress, (to) =>
         to === "" ? "answers go to it again" : `ANSWERS GO TO ${addressed(to)}`
       ),
-      given(input.displayName, (name) => `name ${whole(name)}`),
+      given(input.displayName, (name) =>
+        name === "" ? "NO name" : `name ${whole(name)}`
+      ),
       textSaid("signature", input.signature, most),
-      input.isDefault === true && "send from it unless told otherwise",
-      yesNo(input.treatAsAlias, "an alias", "not an alias")
+      input.isDefault === true &&
+        (isAmple
+          ? "send from it unless told otherwise, vacation replies too"
+          : "the default, for vacation replies too"),
+      given(input.treatAsAlias, (is) =>
+        listing(
+          is ? "an alias" : "not an alias",
+          isAmple && "which only counts for an added address"
+        )
+      )
     )}`,
 });
 
+// A mail goes when it is "marked as deleted and expunged from the last visible IMAP folder"
+// (https://developers.google.com/workspace/gmail/api/reference/rest/v1/ImapSettings), and with a
+// personal account IMAP "is always turned on" (https://support.google.com/mail/answer/7126229).
 export const imapLine = (
   input: Whose & {
     readonly autoExpunge?: boolean;
@@ -111,22 +170,37 @@ export const imapLine = (
   }
 ): Line => ({
   account: input.account,
-  says: () =>
-    `IMAP: from now on mail deleted in a mail program is gone FOR GOOD, not in the bin. ${listing(
-      "Replaces the IMAP settings",
-      yesNo(input.enabled, "IMAP on", "IMAP off"),
-      yesNo(input.autoExpunge, "at once", "when the program says so"),
+  says: ({ isAmple }) => {
+    const goes = isAmple
+      ? "mail that a mail program deletes from the last folder it is in is gone FOR GOOD, not in the bin"
+      : "mail a program deletes from its last folder is gone FOR GOOD";
+    const when =
+      input.enabled === false
+        ? "Turn IMAP OFF (Workspace only). Where it is on,"
+        : "IMAP: from now on";
+    return `${when} ${goes}. ${listing(
+      isAmple ? "Replaces the IMAP settings" : "Replaces the settings",
+      input.enabled === undefined && "does not say whether IMAP stays on",
+      input.enabled === true && "IMAP on",
+      yesNo(
+        input.autoExpunge,
+        "gone once marked deleted",
+        "gone once the program clears it out"
+      ),
       given(input.maxFolderSize, (most) =>
         most === 0 ? "folders of any size" : `at most ${most} mails a folder`
       )
-    )}`,
+    )}`;
+  },
 });
 
+// POP gives a program "every email you send or receive", and all of it is "even mail that's already
+// been downloaded": https://support.google.com/mail/answer/7104828
 const WINDOW = {
-  accessWindowUnspecified: "which mail it fetches not said",
-  allMail: "ALL mail",
-  disabled: "POP off",
-  fromNowOn: "new mail only",
+  accessWindowUnspecified: "which mail a program fetches is left open",
+  allMail: "a program fetches ALL mail, old mail too",
+  disabled: undefined,
+  fromNowOn: "a program fetches new mail only",
 } as const;
 
 export const popLine = (
@@ -137,12 +211,17 @@ export const popLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `POP: from now on every mail a mail program fetches goes to the BIN, where Gmail deletes it after 30 days. ${listing(
+    `${input.accessWindow === "disabled" ? "Turn POP OFF. Once it is on again," : "POP: from now on"} every mail a mail program fetches, sent ones too, goes to the BIN, where Gmail deletes it after 30 days. ${listing(
       "Replaces the POP settings",
-      given(input.accessWindow, (window) => WINDOW[window])
+      input.accessWindow === undefined
+        ? "does not say whether POP stays on"
+        : WINDOW[input.accessWindow]
     )}`,
 });
 
+// It goes through "standard email delivery scanning and classification similar to receiving via SMTP";
+// whether filters or the vacation reply act on it is not said:
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/import
 export const importLine = (
   input: Whose & {
     readonly internal_date_source?: "dateHeader" | "receivedTime";
@@ -158,7 +237,7 @@ export const importLine = (
     : "raw is not base64",
   says: ({ isAmple, most }) => {
     const { bytes, date, from, subject, text, to } = headOf(input.raw);
-    return `Put a mail in as if it had arrived${isAmple ? "; filters may forward or answer it" : " (filters act on it)"}: ${listing(
+    return `Put a mail in as if it had arrived${isAmple ? "; filters may forward or answer it" : " (filters may act on it)"}: ${listing(
       from === null ? "from NOBODY" : `from ${addressed(from)}`,
       to !== null && `to ${addressed(to)}`,
       subject === null ? "no subject" : `subject ${quoted(subject, most)}`,
@@ -194,10 +273,9 @@ export const watchLine = (
       : undefined,
   says: ({ isAmple }) =>
     `For a week, tell whoever reads the Pub/Sub topic ${whole(input.topicName)} each time the mailbox changes${isAmple ? ": its address and that it changed, no mail" : ""}${
-      given(
-        input.labels,
-        (names) => `. Labels: ${names.map(whole).join(", ")}`
-      ) ?? ""
+      (input.labels ?? []).length === 0
+        ? ""
+        : `. Labels: ${(input.labels ?? []).map(whole).join(", ")}`
     }${
       given(input.labelFilterBehavior, (how) =>
         how === "include" ? ", only these" : ", all but these"
@@ -205,6 +283,8 @@ export const watchLine = (
     }`,
 });
 
+// "It's up to the sender to remove you", which may "only unsubscribe you from a single mailing list":
+// https://support.google.com/mail/answer/15621070, https://support.google.com/mail/answer/15433283
 export const unsubscribeLine = (
   input: Whose & {
     readonly body: string;
@@ -215,6 +295,6 @@ export const unsubscribeLine = (
 ): Line => ({
   account: input.account,
   refused: input.to.length === 0 ? "it goes to nobody" : undefined,
-  says: ({ most }) =>
-    `Unsubscribe from mail of ${input.from === null ? "an unnamed sender" : addressed(input.from)}: mail ${input.to.map(addressed).join(", ")}, subject ${quoted(input.subject, most)}, text ${quoted(input.body, most)}. They learn that this address reads it`,
+  says: ({ isAmple, most }) =>
+    `${isAmple ? "Ask to be taken off a mailing list of" : "Ask to leave a list of"} ${input.from === null ? "an unnamed sender" : addressed(input.from)}: mail ${input.to.map(addressed).join(", ")}, subject ${quoted(input.subject, most)}, text ${quoted(input.body, most)}. ${isAmple ? "They learn that this address is in use, and may take days" : "They learn that this address is in use"}`,
 });

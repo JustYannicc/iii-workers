@@ -106,7 +106,7 @@ export const unsubscribe = defineFunction({
   ...writes,
   ...UNSUBSCRIBE,
   approvalDescribe: describeId(UNSUBSCRIBE),
-  description: `Unsubscribes from the mailing list a message came from, by sending the mail its List-Unsubscribe header names. Read it with gmail::messages::how-to-unsubscribe and give its mail with message_id: nothing is sent when the message says otherwise. A list that names only a web link is left by the person opening it. ${ASKS}`,
+  description: `Unsubscribes from the mailing list a message came from, by sending the mail its List-Unsubscribe header names. Read it with gmail::messages::how-to-unsubscribe and give its mail with message_id: nothing is sent when the message says otherwise. A list that names only a web link is left by the person opening it. It is up to the sender to stop, which can take days, and it may be only one of their lists; Gmail's own Unsubscribe puts later mail from them in Spam, this does not. ${ASKS}`,
   error: Schema.Union([SendFailure, InvalidMessage, TooLarge]),
   input: UnsubscribeInput.check(showsWhole(unsubscribeLine)),
   onBehalf: "sends",
