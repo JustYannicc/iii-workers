@@ -132,8 +132,17 @@ try {
     ["check:public", "--staged", ...changed, "--since", "HEAD"],
     { cwd: root, env: staged, stdio: "inherit" }
   );
-  // Every worker is read, since some rules compare them; only what names a copy counts here.
-  run("node", "scripts/check-worker.ts", "--only", WORKER, SERVICE);
+  // Every worker is read, since some rules compare them; only what names a copy counts here. The
+  // lists that only shrink are held against the source commit too, for the same reason.
+  run(
+    "node",
+    "scripts/check-worker.ts",
+    "--only",
+    WORKER,
+    SERVICE,
+    "--since",
+    "HEAD"
+  );
   run("pnpm", "check:runners");
   for (const folder of [WORKER, SERVICE]) {
     // tsrs with Effect's diagnostics, and tsc beside it on CI, as pnpm typecheck runs them.

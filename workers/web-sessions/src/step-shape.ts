@@ -239,8 +239,8 @@ export const commitsAt = (steps: readonly Step[]): number[] =>
  * Whether a step acts on the site rather than looking at it: a click, a key press, typing,
  * picking an option, a call that is not a GET, or a page opened as the commit. A run's effect is
  * read from its steps, never from what the caller says it is. Opening a page, a GET call and a
- * download otherwise count as looking: a site that changes something on a GET is written to with
- * that go marked commits.
+ * download otherwise count as looking: a go marked commits says that opening
+ * the page changes something, and no run opens it (see `unreadRequest`).
  */
 export const acts = (step: Step): boolean =>
   step.do === "click" ||
@@ -249,6 +249,22 @@ export const acts = (step: Step): boolean =>
   step.do === "choose" ||
   (step.do === "json" && step.method !== "GET") ||
   (step.do === "go" && step.commits === true);
+
+/**
+ * The first step, from the commit on, that sends a request of its own instead of acting on the page
+ * the person's facts were read from: nothing compares what it sends with what they approved. A json
+ * call that is not a GET, or an address whose opening is the commit.
+ */
+export const unreadRequest = (steps: readonly Step[]): number | undefined => {
+  const [commit = steps.length] = commitsAt(steps);
+  const at = steps.findIndex(
+    (step, index) =>
+      index >= commit &&
+      ((step.do === "json" && step.method !== "GET") ||
+        (step.do === "go" && step.commits === true))
+  );
+  return at === -1 ? undefined : at;
+};
 
 /**
  * The person's approval of a write, as person-approval's proof carries it, put on the run by the
