@@ -4,14 +4,19 @@ import { Effect, Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { automationFunctions } from "./automations/functions.ts";
+import { providing } from "./automations/provider.ts";
+import { storeLayer } from "./automations/store.ts";
+import { triggering, triggersLayer } from "./automations/triggers.ts";
 import { changedLive, makeChanges } from "./changes.ts";
 import { getLive, listLive } from "./read.ts";
+import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
   connections: manifest.connections,
   description:
-    "Shows every app on the engine in one place, with what each does, what starts it, what reacts to it and a diagram.",
+    "Shows every app on the engine in one place, with what each does, what starts it and a diagram, and runs the automations a person describes to an agent.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -31,4 +36,13 @@ const functions = Layer.unwrap(
   )
 );
 
-runMain(Layer.mergeAll(functions, page).pipe(Layer.provide(worker)));
+const automations = Layer.mergeAll(automationFunctions, providing, triggering);
+
+runMain(
+  Layer.mergeAll(functions, page, automations).pipe(
+    Layer.provide(triggersLayer),
+    Layer.provide(storeLayer),
+    Layer.provide(settings.layer),
+    Layer.provide(worker)
+  )
+);

@@ -11,42 +11,19 @@ import {
   sayingChanges,
   serve,
 } from "iii-effect";
-import { IIIOutputStream } from "iii-effect-adapters/router-wire";
 import { defineFunction } from "iii-effect/contract";
 import type { CallFailed } from "iii-effect/contract";
+import { OutputStream } from "iii-sdk";
 
 import { MODEL, PROVIDER } from "./harness.ts";
 import { nextOf } from "./next.ts";
+import { onRouterReady, stream } from "./provider-contracts.ts";
 import { finish, messagesOf, runOfChat } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { readRun } from "./transcript.ts";
 
 const ROUTER = "llm-router";
-
-export const stream = defineFunction({
-  description:
-    "Answers the next step of a running automation as a model's message. llm-router calls it.",
-  id: `provider::${PROVIDER}::stream`,
-  input: Schema.Struct({
-    model: Schema.String,
-    session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    writer_ref: IIIOutputStream,
-  }),
-  internal: true,
-  onBehalf: "nobody_else",
-  output: Schema.Struct({ ok: Schema.Boolean }),
-});
-
-export const onRouterReady = defineFunction({
-  description:
-    "Declares this worker to llm-router again, each time the router starts.",
-  id: `provider::${PROVIDER}::on_router_ready`,
-  input: Schema.Unknown,
-  internal: true,
-  onBehalf: "nobody_else",
-  output: Schema.Struct({ ok: Schema.Boolean }),
-});
 
 /** What the run's conversation gets next. */
 export type Said =
@@ -178,10 +155,14 @@ export const streamLive = implement(stream, (input) =>
       automation: { chat: input.session_id ?? "", says: said.kind },
     });
     const frame = frameOf(said, input.model, yield* Clock.currentTimeMillis);
+    const writer = input.writer_ref;
+    if (!(writer instanceof OutputStream)) {
+      return { ok: false };
+    }
     // A reader that left is the router's to deal with: it asks again, and gets the same step.
     yield* Effect.tryPromise(async () => {
-      await input.writer_ref.send(frame);
-      await input.writer_ref.close();
+      await writer.send(frame);
+      await writer.close();
     }).pipe(
       Effect.catch(() =>
         Effect.sync(() => {
@@ -197,6 +178,7 @@ export const routerRegister = defineFunction({
   description: "Declares a provider to llm-router.",
   id: "router::provider::register",
   input: Schema.Struct({
+    credential_env_var: Schema.String,
     display_name: Schema.String,
     id: Schema.String,
     locality: Schema.Literal("local"),
@@ -223,7 +205,8 @@ const declare = Effect.gen(function* declareOnce() {
   const store = yield* Store;
   const kept = Option.getOrUndefined(yield* store.token);
   const declaration = {
-    // Without a key and without saying so, it counts as not set up: model pickers leave it out.
+    // A key nobody has: so it counts as not set up, and no model picker offers it. Runs name it.
+    credential_env_var: "APPS_IS_NOT_A_MODEL_TO_PICK",
     display_name: "Automations",
     id: PROVIDER,
     locality: "local",

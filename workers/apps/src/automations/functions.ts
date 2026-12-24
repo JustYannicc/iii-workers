@@ -8,13 +8,16 @@ import {
   CurrentInvocation,
   EvlogLogger,
   implement,
+  isObserved,
+  raise,
+  saidOnce,
   serve,
 } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 import { defineFunction } from "iii-effect/contract";
 
-import { settings } from "../settings.ts";
+import { changed } from "../contracts.ts";
 import { namedFunctions, problemsOf } from "./check.ts";
 import type { FunctionFacts } from "./check.ts";
 import {
@@ -34,6 +37,7 @@ import type { Automation } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import { diagramOf } from "./diagram.ts";
+import { thinkingModel } from "./model.ts";
 import { chatOf, rowOf, runOfChat } from "./runs.ts";
 import { Store } from "./store.ts";
 import { cronOf, startRun, Triggers } from "./triggers.ts";
@@ -57,7 +61,8 @@ export const functionsInfo = defineFunction({
         error: Schema.optionalKey(Schema.NullOr(Schema.String)),
         function_id: Schema.String,
         private: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-        request_schema: Schema.optionalKey(Schema.Unknown),
+        request_schema: Schema.optionalKey(Schema.Json),
+        response_schema: Schema.optionalKey(Schema.Json),
       })
     ),
   }),
@@ -68,7 +73,12 @@ const factsOf = (
 ): FunctionFacts => {
   const takesThese = Option.getOrUndefined(readArguments(fn.request_schema));
   const isPrivate = fn.private === true;
-  const facts = { needs: takesThese?.required ?? [], private: isPrivate };
+  const gives = (isPrivate ? fn.request_schema : fn.response_schema) ?? {};
+  const facts = {
+    gives,
+    needs: takesThese?.required ?? [],
+    private: isPrivate,
+  };
   const named = takesThese?.properties;
   // Fields a schema does not list are refused only by one that says it lists them all; an event's
   // listed fields are the ones to filter on.
@@ -139,12 +149,21 @@ const existing = (id: string) =>
       : yield* new NoSuchAutomation({ id });
   });
 
+/** The page reads the apps again. It is only its news: a save stands whether or not this got out. */
+const announce = Effect.gen(function* announceChange() {
+  if (yield* isObserved(changed)) {
+    const all = yield* (yield* Store).automations;
+    yield* raise(changed, { apps: all.length });
+  }
+}).pipe(saidOnce("telling the page that an automation changed"));
+
 const change = (was: Automation, now: Automation) =>
   Effect.gen(function* changeOne() {
     if (!(yield* (yield* Store).replace(was, now))) {
       return yield* new ChangedMeanwhile({ id: was.id });
     }
     yield* (yield* Triggers).follow(now);
+    yield* announce;
     return now;
   });
 
@@ -154,8 +173,8 @@ const saveLive = implement(saveAutomation, ({ id, on = true, ...definition }) =>
     const was = id === undefined ? undefined : yield* existing(id);
     const facts = yield* readFacts(namedFunctions(definition));
     const gate = yield* askGate(definition);
-    const { model } = yield* settings.get;
     const thinks = everyStep(definition.steps).some((s) => s.kind === "think");
+    const model = thinks ? yield* thinkingModel : undefined;
     const { trigger } = definition;
     const problems = [
       ...problemsOf(definition, facts),
@@ -165,9 +184,9 @@ const saveLive = implement(saveAutomation, ({ id, on = true, ...definition }) =>
             `The times ${trigger.at} in ${trigger.timezone} cannot be read: five cron fields and an IANA time zone.`,
           ]
         : []),
-      ...(thinks && model === ""
+      ...(thinks && model === undefined
         ? [
-            "It has a think step, and no model is set for those: the person picks one in the settings of Apps.",
+            "It has a think step, and no model is set up on this engine: the person adds a model account first.",
           ]
         : []),
     ];
@@ -191,6 +210,7 @@ const saveLive = implement(saveAutomation, ({ id, on = true, ...definition }) =>
         return yield* new ChangedMeanwhile({ id: next.id });
       }
       yield* (yield* Triggers).follow(next);
+      yield* announce;
     } else {
       yield* change(was, next);
     }
@@ -286,10 +306,15 @@ const thinkLive = implement(think, ({ answer, prompt }) =>
         reason: "Only a step of a running automation can ask this.",
       });
     }
-    const { model } = yield* settings.get;
-    if (model === "") {
+    const choice = yield* thinkingModel.pipe(
+      Effect.mapError(
+        (failed) =>
+          new NoAnswer({ reason: `No model could be found (${failed.code}).` })
+      )
+    );
+    if (choice === undefined) {
       return yield* new NoAnswer({
-        reason: "No model is set for thinking steps in the settings of Apps.",
+        reason: "No model is set up on this engine.",
       });
     }
     const fields = Object.entries(answer).map(
@@ -303,7 +328,7 @@ const thinkLive = implement(think, ({ answer, prompt }) =>
     }).pipe(
       Effect.provide(
         IiiLanguageModel.layer({
-          model,
+          ...choice,
           sessionId: stamp.value.__harness_session,
         })
       ),
