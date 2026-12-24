@@ -22,7 +22,7 @@ import { Effect, Exit, Predicate, Scope } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
-import { addressOf, pagePlace } from "../src/decide/place.ts";
+import { pagePlace } from "../src/decide/place.ts";
 import { publicLine } from "../src/decide/signature.ts";
 import { listen } from "../src/decide/socket.ts";
 
@@ -40,27 +40,23 @@ const keyFile = (type: "ed25519" | "x25519") => {
   return file;
 };
 
-test("the page is off until the environment names a login, and a wrong value stops the start", async () => {
+test("the page is off until the environment names its address, and a wrong value stops the start", async () => {
   const good = {
-    INBOX_DECIDE_DEVICES: "192.0.2.7, 2001:DB8:0::7",
     INBOX_DECIDE_KEY_FILE: keyFile("ed25519"),
-    INBOX_DECIDE_LOGIN: "Person@Example",
     INBOX_DECIDE_SOCKET: "folder/page.sock",
     INBOX_DECIDE_URL: "https://page.example.org:8765",
   };
   assert.equal(await Effect.runPromise(pagePlace({})), undefined);
   const place = await Effect.runPromise(pagePlace(good));
   assert.ok(place !== undefined);
-  assert.equal(place.login, "person@example");
+  assert.equal(place.rpId, "page.example.org");
+  assert.equal(place.folder, path.resolve("folder"));
   assert.equal(place.socket, path.resolve("folder/page.sock"));
-  assert.deepEqual([...place.devices], ["192.0.2.7", "2001:db8::7"]);
   assert.ok(publicLine(place.key).startsWith("ssh-ed25519 AAAA"));
   const wrong = [
-    { INBOX_DECIDE_DEVICES: "" },
-    { INBOX_DECIDE_DEVICES: "192.0.2.7, phone" },
-    { INBOX_DECIDE_DEVICES: "192.0.2.0/24" },
-    { INBOX_DECIDE_LOGIN: "one@example, two@example" },
-    { INBOX_DECIDE_LOGIN: "*@example" },
+    // What the page went by before: a start that still names them expects a check that is gone.
+    { INBOX_DECIDE_DEVICES: "192.0.2.7" },
+    { INBOX_DECIDE_LOGIN: "person@example" },
     { INBOX_DECIDE_SOCKET: "" },
     { INBOX_DECIDE_SOCKET: "folder/" },
     { INBOX_DECIDE_URL: "http://page.example.org:8765" },
@@ -188,14 +184,6 @@ test("a page takes over the socket of one that crashed or still runs, and keeps 
   assert.equal(await ask(), "new");
   await stopNew();
   assert.deepEqual(readdirSync(root), []);
-});
-
-test("an address is compared in one spelling", () => {
-  assert.equal(addressOf("2001:0DB8::0007"), "2001:db8::7");
-  assert.equal(addressOf("192.0.2.7"), "192.0.2.7");
-  for (const other of ["", "192.0.2.7, 192.0.2.8", "fe80::1%en0", "phone"]) {
-    assert.equal(addressOf(other), undefined, other);
-  }
 });
 
 test("no function of this worker decides a held call", () => {

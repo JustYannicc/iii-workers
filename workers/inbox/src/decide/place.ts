@@ -1,10 +1,9 @@
-// The page where a person allows or denies a held call: where it listens, whom it answers and the
-// key its decisions are signed with. All of it is the machine's choice, from the environment: any
+// The page where a person allows or denies a held call: where it listens, its address and the key its
+// decisions are signed with. All of it is the machine's choice, from the environment: any
 // caller of configuration::set can change a setting.
 import { createHash, createPrivateKey } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { isIPv4, isIPv6 } from "node:net";
 import path from "node:path";
 
 import { Context, Data, Effect, Option } from "effect";
@@ -20,14 +19,14 @@ export class PageFailed extends Data.TaggedError("PageFailed")<{
 }
 
 export interface Place {
-  /** The one Tailscale login it answers, lowercase. */
-  readonly login: string;
-  /** The tailnet addresses of the devices it answers, written as `addressOf` writes them. */
-  readonly devices: ReadonlySet<string>;
-  /** The page's public origin, HTTPS with its port: the only one a decision may come from. */
+  /** The page's public origin, HTTPS: the only one a decision may come from. */
   readonly origin: string;
-  /** The Unix socket Tailscale Serve hands requests to, as an absolute path. */
+  /** The name a passkey is made for: the origin's host, so no page on another name can ask for it. */
+  readonly rpId: string;
+  /** The Unix socket the HTTPS server hands requests to, as an absolute path. */
   readonly socket: string;
+  /** The socket's folder, closed to everyone else, where the passkeys are kept. */
+  readonly folder: string;
   /** The private half of the key approval-gate knows this worker's decisions by. */
   readonly key: KeyObject;
 }
@@ -41,6 +40,8 @@ export const PageOrigin = Context.Reference<Option.Option<string>>(
 export const DECIDE_PATH = "/decide";
 /** Where a "Take back" is posted. */
 export const ALWAYS_PATH = `${DECIDE_PATH}/always`;
+export const SIGN_IN_PATH = `${DECIDE_PATH}/sign-in`;
+export const REGISTER_PATH = `${DECIDE_PATH}/register`;
 const HELD_ID_CHARS = 32;
 
 /** A held call's name in a link: it opens the page and says nothing about the call. */
@@ -67,31 +68,6 @@ const readOrigin = (given: string) => {
       );
 };
 
-/** An IP address in its one usual spelling; undefined for anything else. */
-export const addressOf = (given: string) => {
-  if (isIPv4(given)) {
-    return given;
-  }
-  return isIPv6(given) && !given.includes("%")
-    ? new URL(`http://[${given}]`).hostname.slice(1, -1)
-    : undefined;
-};
-
-const readDevices = (given: string) =>
-  Effect.gen(function* readAddresses() {
-    const devices = new Set<string>();
-    for (const each of given.split(",")) {
-      const address = addressOf(each.trim());
-      if (address === undefined) {
-        return yield* misconfigured(
-          "INBOX_DECIDE_DEVICES must list the tailnet addresses of the devices that may decide, separated by commas"
-        );
-      }
-      devices.add(address);
-    }
-    return devices;
-  });
-
 const readKey = (file: string) =>
   Effect.try({
     catch: () =>
@@ -106,24 +82,42 @@ const readKey = (file: string) =>
     )
   );
 
-/** Where the page is, or undefined when INBOX_DECIDE_LOGIN names nobody: then it is off. */
+/** What the page used to go by. A start that still names them expects a check that is gone. */
+const REPLACED = ["INBOX_DECIDE_LOGIN", "INBOX_DECIDE_DEVICES"] as const;
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+const readSocket = (env: Environment) => {
+  const socket = (env.INBOX_DECIDE_SOCKET ?? "").trim();
+  return socket === "" || socket.endsWith("/")
+    ? Effect.fail(misconfigured("INBOX_DECIDE_SOCKET must name a file"))
+    : Effect.succeed(path.resolve(socket));
+};
+
+/** Where passkeys are kept and what page they are for, without the page's key: for the command line. */
+export const passkeyPlace = (env: Environment) =>
+  Effect.gen(function* readPasskeyPlace() {
+    const socket = yield* readSocket(env);
+    const origin = yield* readOrigin((env.INBOX_DECIDE_URL ?? "").trim());
+    return { folder: path.dirname(socket), origin, socket };
+  });
+
+/** Where the page is, or undefined when INBOX_DECIDE_URL is unset: then it is off. */
 export const pagePlace = (
-  env: Readonly<Record<string, string | undefined>>
+  env: Environment
 ): Effect.Effect<Place | undefined, PageFailed> =>
   Effect.gen(function* readPlace() {
-    const login = (env.INBOX_DECIDE_LOGIN ?? "").trim().toLowerCase();
-    if (login === "") {
+    for (const name of REPLACED) {
+      if ((env[name] ?? "").trim() !== "") {
+        return yield* misconfigured(
+          `${name} no longer applies: the page goes by passkeys (README, "Deciding a held call"). Unset it`
+        );
+      }
+    }
+    if ((env.INBOX_DECIDE_URL ?? "").trim() === "") {
       return;
     }
-    if (/[\s,*]/u.test(login)) {
-      return yield* misconfigured("INBOX_DECIDE_LOGIN must be one exact login");
-    }
-    const devices = yield* readDevices(env.INBOX_DECIDE_DEVICES ?? "");
-    const socket = (env.INBOX_DECIDE_SOCKET ?? "").trim();
-    if (socket === "" || socket.endsWith("/")) {
-      return yield* misconfigured("INBOX_DECIDE_SOCKET must name a file");
-    }
-    const origin = yield* readOrigin((env.INBOX_DECIDE_URL ?? "").trim());
+    const place = yield* passkeyPlace(env);
     const key = yield* readKey((env.INBOX_DECIDE_KEY_FILE ?? "").trim());
-    return { devices, key, login, origin, socket: path.resolve(socket) };
+    return { ...place, key, rpId: new URL(place.origin).hostname };
   });

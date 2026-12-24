@@ -29,14 +29,14 @@ import {
 } from "../src/decide/gate.ts";
 import type { HeldCall } from "../src/decide/gate.ts";
 import { makeListener } from "../src/decide/listener.ts";
+import { invite } from "../src/decide/passkeys.ts";
 import { heldId } from "../src/decide/place.ts";
 import { listen } from "../src/decide/socket.ts";
+import { askedBy, phone } from "./phone.ts";
+import type { Lies } from "./phone.ts";
 
-const LOGIN = "person@example";
 const HOST = "page.example.org:8765";
 export const ORIGIN = `https://${HOST}`;
-export const SERVER = "192.0.2.1";
-const PHONE = "192.0.2.7";
 
 export const held: HeldCall = {
   account: "Work",
@@ -52,14 +52,8 @@ export const held: HeldCall = {
 };
 export const link = `/decide/${heldId(held.session_id, held.function_call_id)}`;
 
-/** What Tailscale Serve passes on from the person's phone, to a socket. */
-export const fromPhone = {
-  host: "localhost",
-  "tailscale-user-login": LOGIN,
-  "x-forwarded-for": PHONE,
-  "x-forwarded-host": HOST,
-  "x-forwarded-proto": "https",
-};
+/** What the server that ends HTTPS passes on to the socket. */
+export const fromPhone = { host: HOST, "x-forwarded-proto": "https" };
 /** What a browser adds to this page's own form. */
 export const fromPage = {
   "content-type": "application/x-www-form-urlencoded",
@@ -114,7 +108,19 @@ interface GateState {
   readonly told: string[];
 }
 
-export const decideWorld = async (first: HeldCall = held) => {
+interface Options {
+  /** Whether the device counts its uses, as one that keeps its key does. */
+  readonly counts?: boolean;
+  /** Whether its passkey may be copied to other devices. */
+  readonly syncs?: boolean;
+  /** Without a passkey made and a session opened first. */
+  readonly signedIn?: boolean;
+}
+
+export const decideWorld = async (
+  first: HeldCall = held,
+  options: Options = {}
+) => {
   const { privateKey } = generateKeyPairSync("ed25519");
   const publicKey = createPublicKey(privateKey);
   const gate: GateState = {
@@ -344,70 +350,130 @@ export const decideWorld = async (first: HeldCall = held) => {
   const folder = mkdtempSync(path.join(tmpdir(), "inbox-"));
   const socket = path.join(folder, "page.sock");
   const server = await Effect.runPromise(
-    makeListener(
-      {
-        // The server is listed by mistake, and must be refused all the same.
-        devices: new Set([PHONE, SERVER]),
-        key: privateKey,
-        login: LOGIN,
-        origin: ORIGIN,
-        socket,
-      },
-      () => new Set([SERVER])
-    ).pipe(Effect.provide(context))
+    makeListener({
+      folder,
+      key: privateKey,
+      origin: ORIGIN,
+      rpId: "page.example.org",
+      socket,
+    }).pipe(Effect.provide(context))
   );
   await Effect.runPromise(listen(server, socket).pipe(Scope.provide(scope)));
 
   // Not fetch: it sets Host, Origin and Sec-Fetch-Site itself.
+  let cookie = "";
+  /** What each showing asks the device to sign, by its token. */
+  const asked = new Map<string, string>();
   const send = async (
     method: string,
-    asked: string,
+    to: string,
     headers: OutgoingHttpHeaders,
     body = ""
   ) => {
     const answered = Promise.withResolvers<IncomingMessage>();
     request(
       {
-        headers: { ...headers, "content-length": Buffer.byteLength(body) },
+        headers: {
+          cookie,
+          ...headers,
+          "content-length": Buffer.byteLength(body),
+        },
         method,
-        path: asked,
+        path: to,
         socketPath: socket,
       },
       answered.resolve
     ).end(body);
     const response = await answered.promise;
-    return {
-      headers: response.headers,
-      html: await text(response),
-      status: response.statusCode,
-    };
+    const html = await text(response);
+    for (const answer of ["allow", "always"]) {
+      const challenged = askedBy(html, answer);
+      if (challenged !== undefined) {
+        asked.set(`${tokenOf(html)} ${answer}`, challenged);
+      }
+    }
+    return { headers: response.headers, html, status: response.statusCode };
   };
+  const post = async (
+    to: string,
+    fields: Readonly<Record<string, string>>,
+    headers: OutgoingHttpHeaders = fromBoth
+  ) => await send("POST", to, headers, new URLSearchParams(fields).toString());
+
+  const device = phone(ORIGIN, options);
+  /** Makes a passkey on a device from a link, as the person does. */
+  const register = async (
+    invited = invite(folder, Date.now()),
+    made = device,
+    lies: Lies = {}
+  ) => {
+    const started = await post("/decide/register", {
+      link: invited,
+      step: "start",
+    });
+    const challenged = askedBy(started.html, "make");
+    return challenged === undefined
+      ? started
+      : await post("/decide/register", {
+          proof: made.make(challenged, lies),
+          step: "make",
+          token: tokenOf(started.html),
+        });
+  };
+  /** Signs in with a passkey and keeps the session, when it gets one. */
+  const signIn = async (
+    to = "/decide",
+    made = device,
+    lies: Lies = {},
+    headers: OutgoingHttpHeaders = fromBoth
+  ) => {
+    const shown = await send("GET", to, { ...fromPhone, cookie: "" });
+    const entered = await post(
+      "/decide/sign-in",
+      {
+        proof: made.sign(askedBy(shown.html, "sign-in") ?? "", lies),
+        to,
+        token: tokenOf(shown.html),
+      },
+      headers
+    );
+    const [given] = entered.headers["set-cookie"] ?? [];
+    cookie = given?.split(";")[0] ?? cookie;
+    return entered;
+  };
+  if (options.signedIn !== false) {
+    await register();
+    await signIn();
+  }
   return {
     answer: async (
       token: string,
       decision: string,
-      headers: OutgoingHttpHeaders = fromBoth
+      headers: OutgoingHttpHeaders = fromBoth,
+      proof = device.sign(asked.get(`${token} ${decision}`) ?? "")
     ) =>
-      await send(
-        "POST",
+      await post(
         "/decide",
-        headers,
-        new URLSearchParams({ decision, token }).toString()
+        { decision, token, ...(decision !== "deny" && { proof }) },
+        headers
       ),
     close: async () => {
       await Effect.runPromise(Scope.close(scope, Exit.void));
       rmSync(folder, { force: true, recursive: true });
     },
+    /** The challenge a showing asks the device to sign for one answer. */
+    challengeFor: (token: string, decision: string) =>
+      asked.get(`${token} ${decision}`) ?? "",
+    device,
+    folder,
     gate,
+    post,
+    register,
+    signIn,
     /** Posts a "Take back", as the list's button does. */
     takeBack: async (id: string, headers: OutgoingHttpHeaders = fromBoth) =>
-      await send(
-        "POST",
-        "/decide/always",
-        headers,
-        new URLSearchParams({ always: id }).toString()
-      ),
-    open: async (asked = link) => await send("GET", asked, fromPhone),
+      await post("/decide/always", { always: id }, headers),
+    open: async (to = link) => await send("GET", to, fromPhone),
     send,
   };
 };

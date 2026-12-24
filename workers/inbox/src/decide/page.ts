@@ -7,12 +7,10 @@ import type { Answer, HeldCall, Told } from "./gate.ts";
 import { DECIDE_PATH, heldId } from "./place.ts";
 import { said, visible } from "./shown.ts";
 import type { Blocked, Shown } from "./shown.ts";
+import { asking } from "./sign-in-page.ts";
+import type { Asked } from "./sign-in-page.ts";
 
-export const notYours = page(
-  403,
-  "Not available here",
-  paragraph("Open this from your own device on the tailnet.")
-);
+export const notHere = page(403, "Not available here", "");
 // What the person sent just now did nothing. What they sent before is not known here.
 const didNothing = (status: number, why: string) =>
   page(
@@ -27,6 +25,10 @@ export const notFromHere = didNothing(
   "A decision has to come from this page."
 );
 export const usedUp = didNothing(409, "This page is no longer valid.");
+export const notProven = didNothing(
+  403,
+  "Your fingerprint or PIN was not confirmed for this call."
+);
 export const gone = page(
   404,
   "This is no longer waiting",
@@ -114,28 +116,26 @@ const news = (held: HeldCall, reached: "changed" | "opened") => {
     : `<div class="note">${lines.map(paragraph).join("")}</div>`;
 };
 
-/** One token for one answer, and which answers it takes. */
+/** One token for one answer, and what the device signs for each Allow it takes. */
 export interface Offer {
   readonly token: string;
-  readonly mayAlways: boolean;
+  readonly allow?: Asked;
+  readonly always?: Asked;
 }
 
 /** What the wider answer covers, said before it can be given. */
-const always = (held: HeldCall) =>
-  `<p>Or stop being asked: every later call of ${escape(visible(held.function_id))} in this chat then runs without asking, whatever it does, also when it sends, buys or deletes something. ${ENDS}</p><button name="decision" value="always">Allow in this chat from now on</button>`;
+const always = (held: HeldCall, asked: Asked) =>
+  `<p>Or stop being asked: every later call of ${escape(visible(held.function_id))} in this chat then runs without asking, whatever it does, also when it sends, buys or deletes something. ${ENDS}</p><button name="decision" value="always" ${asking(asked)}>Allow in this chat from now on</button>`;
 
 /** The answers, or after an answer that was not sent a link to them: a late second tap decides nothing. */
-const answers = (
-  held: HeldCall,
-  offer: Offer | undefined,
-  mayAllow: boolean
-) => {
+const answers = (held: HeldCall, offer: Offer | undefined) => {
   if (offer === undefined) {
     return `<p><a href="${linkTo(held)}">Answer this</a></p>`;
   }
-  const allow = mayAllow
-    ? `<button name="decision" value="allow">Allow once</button>${offer.mayAlways ? always(held) : ""}`
-    : "";
+  const allow =
+    offer.allow === undefined
+      ? ""
+      : `<button name="decision" value="allow" ${asking(offer.allow)}>Allow once</button>${offer.always === undefined ? "" : always(held, offer.always)}`;
   return `<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(offer.token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`;
 };
 
@@ -157,7 +157,7 @@ export const heldPage = (held: HeldCall, shown: Shown, offer?: Offer): Page => {
   return page(
     200,
     titleOf(held),
-    `${news(held, reached)}${details(held, shown)}${blocked}${answers(held, offer, reasons.length === 0)}`
+    `${news(held, reached)}${details(held, shown)}${blocked}${answers(held, offer)}`
   );
 };
 

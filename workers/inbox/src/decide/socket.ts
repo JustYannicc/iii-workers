@@ -1,5 +1,6 @@
-// The Unix socket the page listens on. What Tailscale Serve says of the caller is believed because
-// nobody but this worker's user and root can open it, so its folder must keep everyone else out.
+// The Unix socket the page listens on, for the server that ends HTTPS. Nobody but this worker's user and
+// root can open or replace it, so no other program can answer under the page's name; the passkeys lie in
+// the same folder.
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -80,7 +81,7 @@ const isKept = (folder: string) => {
  * Makes the folder when it is missing. True when it is this user's, closed to everyone else, and
  * nobody else can swap it, a folder above it or a link on the way.
  */
-const isPrivate = (folder: string) => {
+export const isPrivate = (folder: string) => {
   mkdirSync(folder, { mode: OWNER_ONLY, recursive: true });
   const found = lstatSync(folder);
   return (
