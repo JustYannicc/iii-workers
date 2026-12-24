@@ -52,6 +52,17 @@ const Outcome = Schema.Struct({
   status: Schema.Literals(["back", "failed"]),
 });
 
+/** How a snooze ends whose conversation could not be put back. */
+const notBack = (failure: {
+  readonly _tag: string;
+  readonly status?: number;
+}) => {
+  const ended = { failure: failure._tag, status: "failed" as const };
+  return failure._tag === "ServiceRefused" && failure.status !== undefined
+    ? { ...ended, gmail_status: failure.status }
+    : ended;
+};
+
 export const Snooze = Workflow.make("Snooze", {
   error: CallFailed,
   idempotencyKey: ({ id }) => id,
@@ -107,13 +118,7 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
         Effect.andThen(backInInbox(payload.account, payload.thread_id)),
         Effect.retry({ schedule: throughGmail, while: passing }),
         Effect.match({
-          onFailure: (failure) => ({
-            failure: failure._tag,
-            status: "failed" as const,
-            ...(failure._tag === "ServiceRefused"
-              ? { gmail_status: failure.status }
-              : {}),
-          }),
+          onFailure: notBack,
           onSuccess: () => ({ status: "back" as const }),
         })
       ),
@@ -269,15 +274,7 @@ export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
       // Gmail no longer has the conversation: there is nothing to put back.
       Effect.catchIf(isGone, () => Effect.void),
       // It stays archived, so its row stays listed and can be cancelled again.
-      Effect.tapError((failure) =>
-        endBack(id, {
-          failure: failure._tag,
-          status: "failed",
-          ...(failure._tag === "ServiceRefused"
-            ? { gmail_status: failure.status }
-            : {}),
-        })
-      )
+      Effect.tapError((failure) => endBack(id, notBack(failure)))
     );
     const ended = yield* endBack(id, { status: "cancelled" });
     return ended.row ?? row;
