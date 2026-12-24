@@ -50,7 +50,7 @@ export const restoreEvent = defineFunction({
 export const proposeTime = defineFunction({
   ...writes,
   ...notOffered(
-    "Proposes another time for an event to its organizer, as a guest, with an optional note."
+    "Proposes another time for an event to its organizer, as a guest, with an optional note. Google Calendar offers that for no all-day event and none with more than 200 guests."
   ),
   error: Schema.Union([
     Failure,
@@ -80,7 +80,7 @@ export const proposeTime = defineFunction({
 export const changeOwner = defineFunction({
   ...writes,
   ...notOfferedSend(
-    "Asks another person to take over an event as its organizer (Change owner)."
+    "Asks another person to take over an event as its organizer (Change owner). It is theirs once they accept, within 60 days."
   ),
   approvalDescribe: describeId({ id: "google-calendar::events::change-owner" }),
   id: "google-calendar::events::change-owner",

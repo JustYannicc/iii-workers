@@ -141,7 +141,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${TEAM}/events`,
-    'Create the event "Plants", 2026-12-10 11:00 to 12:00 (America/Chicago), calendar "Team" (id c_team1), inviting "bo@example.com", inviting as optional "cy@example.com", place "Garden". Google mails guests not on Google Calendar. As account "work"'
+    'Create "Plants", 2026-12-10 11:00 to 12:00 (America/Chicago), calendar "Team" (id c_team1), inviting "bo@example.com", inviting as optional "cy@example.com", place "Garden", guests may invite. Mails non-Google guests. As account "work"'
   ),
   asking(
     updateAnyEvent,
@@ -164,7 +164,7 @@ const cases: readonly Case[] = [
     { ...met, status_now: null },
     there({ event: MET }),
     `DELETE ${TEAM}/events/e1`,
-    'Delete the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 2 guests: it goes for them too. The bin keeps it 30 days, maybe not all of it. Google mails guests not on Google Calendar. As account "work"'
+    'Delete "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), 2 guests: it goes for them too. Bin 30 days, maybe not all, guests then answer again. Mails non-Google guests. As account "work"'
   ),
   asking(
     moveAnyEvent,
@@ -179,7 +179,7 @@ const cases: readonly Case[] = [
     },
     there({ event: MET }),
     `POST ${TEAM}/events/e1/move`,
-    'Move "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), 2 guests, to calendar "Team" (id …_garden1). Its viewers LOSE it, new ones see it. No mails, but guests see it. As account "work"'
+    'Move "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), 2 guests, to calendar "Team" (id …_garden1), new organizer. Old viewers LOSE it, new see it. No mails, some may miss it. As account "work"'
   ),
   asking(
     duplicateAnyEvent,
@@ -195,7 +195,7 @@ const cases: readonly Case[] = [
     { ...invited, comment: "Will be late", response: "accepted" },
     there({ event: INVITED }),
     `PATCH ${TEAM}/events/e1`,
-    'Answer YES to the event "Plants" by "bo@example.com", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 1 guest, with the note "Will be late". The organizer is told. Google mails only guests not on Google Calendar. As account "work"'
+    'Answer YES to "Plants" by "bo@example.com", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), 1 guest, guests see note: "Will be late". Organizer is told. Mails non-Google guests. As account "work"'
   ),
   asking(
     quickAdd,
@@ -217,7 +217,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${PRIMARY}/events`,
-    'Say "Out of office", 2026-12-10 11:00 to 12:00 (America/Chicago), on the person\'s primary calendar, to all who see it. DECLINES all invitations then, accepted ones too, noting "Away"; organizers are told. As account "work"'
+    'Say "Out of office", 2026-12-10 11:00 to 12:00 (America/Chicago), on their calendar, to all who see it, maybe Gmail too. DECLINES all, accepted ones too, noting "Away"; organizers told. As account "work"'
   ),
   asking(
     createDecliningFocusTime,
@@ -284,7 +284,7 @@ const cases: readonly Case[] = [
     { ...team, new_owner: "bo@example.com", owner_now: "ada@example.com" },
     there(),
     `POST ${TEAM}/transferOwnership`,
-    'Give the calendar "Team" (id c_team1), owned by "ada@example.com", to "bo@example.com", who then owns it. As account "work"'
+    'Give the calendar "Team" (id c_team1), owned by "ada@example.com", to "bo@example.com", who then owns it and alone can delete it. As account "work"'
   ),
   asking(
     shareCalendar,
@@ -297,7 +297,7 @@ const cases: readonly Case[] = [
     },
     there({ answers: SHARED[1] ?? null }),
     `POST ${TEAM}/acl`,
-    'Share the calendar "Team" (id c_team1) with "bo@example.com": they may then read its events. Google emails them. As account "work"'
+    'Share the calendar "Team" (id c_team1) with "bo@example.com": they may then read its events, private ones only as busy. Google emails them. As account "work"'
   ),
   asking(
     updateRule,
@@ -311,7 +311,7 @@ const cases: readonly Case[] = [
     },
     there({ answers: SHARED[1] ?? null }),
     `PATCH ${TEAM}/acl/user%3Abo%40example.com`,
-    'Change what "bo@example.com" may do with the calendar "Team" (id c_team1), from "read its events" to "change all of it and share it". Google mails nobody. As account "work"'
+    'Change sharing of the calendar "Team" (id c_team1) with "bo@example.com": they may then change all of it and share it (until now read its events, private ones only as busy). Google mails nobody. As account "work"'
   ),
   asking(
     deleteRule,
@@ -319,7 +319,7 @@ const cases: readonly Case[] = [
     { ...team, rule_id: "user:bo@example.com" },
     there(),
     `DELETE ${TEAM}/acl/user%3Abo%40example.com`,
-    'Stop sharing the calendar "Team" (id c_team1) with "bo@example.com": they can no longer open it. As account "work"'
+    'Stop sharing the calendar "Team" (id c_team1) with "bo@example.com": they can no longer open it, unless another rule or a public calendar lets them. As account "work"'
   ),
 ];
 

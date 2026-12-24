@@ -18,7 +18,6 @@ import {
   updateRule,
 } from "./access-contracts.ts";
 import { heldTo } from "./asks.ts";
-import { deleteRuleLine, shareLine, updateRuleLine } from "./calendar-lines.ts";
 import {
   Colors,
   GoogleRule,
@@ -28,6 +27,7 @@ import {
 } from "./google-resources.ts";
 import { V3 } from "./google.ts";
 import { service } from "./service.ts";
+import { deleteRuleLine, shareLine, updateRuleLine } from "./sharing-lines.ts";
 import { aclAt, isCalled } from "./sharing.ts";
 import { describing, takesAll } from "./takes.ts";
 

@@ -5,9 +5,9 @@ import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
 import { ASKS, onCalendar, SendFailure, showsWhole } from "./asks.ts";
-import { deleteRuleLine, shareLine, updateRuleLine } from "./calendar-lines.ts";
 import { AclRule, Color, Role, RuleId, Setting } from "./calendar-shapes.ts";
 import { account, calendarId, Failure } from "./common.ts";
+import { deleteRuleLine, shareLine, updateRuleLine } from "./sharing-lines.ts";
 
 const notify = Schema.optionalKey(
   Schema.Boolean.annotate({
