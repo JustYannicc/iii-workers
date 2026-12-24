@@ -6,11 +6,19 @@ import type { ComponentType, ReactNode } from "react";
 import {
   accountChanged,
   clientsChanged,
+  inputChanged,
+  keeperSettingsChanged,
+  labelAccount,
   leaveOutServices,
+  registerService,
   removeClient,
   removeService,
   renameAccount,
+  setClient,
   setDefaultAccount,
+  stepsForget,
+  stepsRename,
+  stepsWorkersChanged,
 } from "../../src/contracts.ts";
 import { AgentsPage } from "./agents-page.tsx";
 import { CONNECTIONS_PAGE, openWhenBack } from "./come-back.ts";
@@ -28,18 +36,26 @@ export type ConsoleUi = Pick<
 };
 
 /**
- * Heard while Connections is closed too: an account, an app or a service that another tab, an agent
- * or the service itself changed or took away does not come back from the last visit as it was. The
- * functions beside the two events are those that raise neither.
+ * Heard while Connections is closed too: what another tab, an agent or a worker changed, added or
+ * took away does not come back from the last visit as it was. The functions beside the events are
+ * those that raise none.
  */
 const CHANGED_ELSEWHERE = [
   accountChanged,
   clientsChanged,
+  inputChanged,
+  keeperSettingsChanged,
+  labelAccount,
   leaveOutServices,
+  registerService,
   removeClient,
   removeService,
   renameAccount,
+  setClient,
   setDefaultAccount,
+  stepsForget,
+  stepsRename,
+  stepsWorkersChanged,
 ].map(({ id }) => id);
 
 export const registerPages = (

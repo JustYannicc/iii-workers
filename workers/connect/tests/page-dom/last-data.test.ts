@@ -16,18 +16,24 @@ import {
   addClient,
   attemptEnded,
   clientsChanged,
+  inputChanged,
+  keeperSettingsChanged,
+  labelAccount,
   linkNewKey,
   leaveOutServices,
+  registerService,
   removeAccount,
   removeClient,
   removeService,
   renameAccount,
+  setClient,
   setDefaultAccount,
   setInput,
   signIn,
   signInHereFn,
   stepsForget,
   stepsRename,
+  stepsWorkersChanged,
   webSignInFn,
 } from "../../src/contracts.ts";
 import { forNextVisit } from "../../ui/src/last-visit.ts";
@@ -771,6 +777,35 @@ test("Enter in a form whose sign-in can't start any more keeps the pasted key", 
   );
 });
 
+test("an app list left open in a form that can't start a sign-in any more adds no app", async () => {
+  const music = service("music", "Music", "sign_in");
+  const engine = tab({ accounts: [], services: [music] });
+  const page = await engine.open();
+  await until(() => {
+    assert.equal(page.button("Add account for Music").disabled, false);
+  });
+  await page.press("Add account for Music");
+  const list = [...dialog().querySelectorAll("button")].find(
+    ({ textContent }) => textContent.includes("House app")
+  );
+  assert.ok(list);
+  await click(list);
+  assert.ok(findButton(document, "Add OAuth app"));
+  engine.world.services = [
+    { ...music, connecting: { not_yet: "Music isn't ready yet." } },
+  ];
+  await act(async () => {
+    await engine.client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await until(() => {
+    assert.match(dialog().textContent, /Music isn't ready yet/u);
+  });
+  await pressIn(document, "Add OAuth app");
+  assert.match(dialog().textContent, /Music isn't ready yet/u);
+  assert.equal(findButton(dialog(), "Save and continue"), undefined);
+  assert.equal(findButton(dialog(), "Save and sign in"), undefined);
+});
+
 test("a website's half-filled form outlives a read that fails, and offers no sign-in meanwhile", async () => {
   const homes = ["https://shop.example.com", "https://shop.example.org"];
   const engine = tab({
@@ -919,6 +954,53 @@ test("an MCP sign-in is not called unfinished because the list could not be read
   });
 });
 
+test("an MCP sign-in that connect can't check now says so, with a way to try again", async () => {
+  const engine = tab({
+    accounts: [],
+    mcp: [cloud("sign_in_again")],
+    services: [service("cloud", "Cloud", "mcp_client")],
+  });
+  engine.extra.set("connect::mcp-accounts::sign-in-again", {
+    attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+    authorize_url: "https://login.example.com/authorize",
+  });
+  const page = await engine.open();
+  await until(() => {
+    assert.equal(page.button("Sign in again: clouds").disabled, false);
+  });
+  await page.press("Sign in again: clouds");
+  await pressIn(dialog(), "Sign in");
+  await until(() => {
+    assert.match(dialog().textContent, /in the tab that opened/u);
+  });
+  // An answer, not a failed read: nothing reads it again by itself.
+  engine.extra.set(MCP, {
+    services: [
+      {
+        accounts: [cloud("unknown")],
+        guard: "ready",
+        guard_glob: "mcp::cloud-*::*",
+        mcp_client: "cant_check",
+        service: "cloud",
+      },
+    ],
+  });
+  engine.extra.set("connect::accounts::attempt", {
+    account: "clouds",
+    service: "cloud",
+    state: "done",
+  });
+  await act(async () => {
+    await engine.client.fire(attemptEnded.id, {
+      attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+    });
+  });
+  await until(() => {
+    assert.match(dialog().textContent, /Can't check this right now/u);
+  });
+  assert.ok(findButton(dialog(), "Try again"));
+});
+
 test("where the lists cannot be read again the rows stay locked, with why and Try again", async () => {
   const engine = await seenOnce();
   engine.fail(LISTS, "TIMEOUT");
@@ -1037,10 +1119,14 @@ test("an account removed right before leaving does not come back", async () => {
 for (const { id } of [
   accountChanged,
   clientsChanged,
+  inputChanged,
+  labelAccount,
   leaveOutServices,
+  registerService,
   removeClient,
   removeService,
   renameAccount,
+  setClient,
   setDefaultAccount,
 ]) {
   test(`${id} while the page is closed keeps what it changed from coming back`, async () => {
@@ -1062,6 +1148,29 @@ for (const { id } of [
     await until(() => {
       lineOf(back.container, "songs");
     });
+  });
+}
+
+for (const [id, old] of [
+  [stepsForget.id, /pocket/u],
+  [stepsRename.id, /pocket/u],
+  [stepsWorkersChanged.id, /TypeSafe/u],
+  [keeperSettingsChanged.id, /TypeSafe/u],
+] as const) {
+  test(`${id} while the page is closed keeps its list from coming back`, async () => {
+    const engine = await seenOnce();
+    await until(() => {
+      assert.deepEqual(
+        engine.client.observers.filter(
+          ({ target }) => !/^iii-effect-ui::(?:forget|outdate)::/u.test(target)
+        ),
+        []
+      );
+    });
+    await engine.client.fire(id, {});
+    engine.hold(APPS, STEPS);
+    const back = await engine.open();
+    assert.doesNotMatch(back.text(), old);
   });
 }
 

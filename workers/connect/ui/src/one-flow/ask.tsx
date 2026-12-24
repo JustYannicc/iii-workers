@@ -184,6 +184,10 @@ const Uses = ({
   );
 };
 
+const nothing = () => {
+  // No sign-in can start, so no app is chosen, added or edited for one.
+};
+
 export const Ask = ({
   about,
   apps,
@@ -289,7 +293,8 @@ export const Ask = ({
             <AppChoice
               apps={apps}
               flow={flow}
-              onHappen={onHappen}
+              // Its list opens outside this form, where the fieldset turns nothing off.
+              onHappen={blocked ? nothing : onHappen}
               service={service}
             />
           </fieldset>

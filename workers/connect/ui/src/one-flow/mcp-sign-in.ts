@@ -157,9 +157,14 @@ const useOpenSignIn = (
 const idsOf = (accounts: readonly Account[]) =>
   new Set(accounts.map(({ id }) => id));
 
-/** Whether the list could not be read: it says nothing of how a sign-in went since. */
+/**
+ * Whether the list could not be read: it says nothing of how a sign-in went since, and is read again
+ * by itself. Where connect did answer, that it can't check now, its accounts are unknown and the
+ * dialog says so.
+ */
 const isUnread = ({ row }: McpServiceShown): boolean =>
-  row?.mcp_client === "cant_check";
+  row?.mcp_client === "cant_check" &&
+  !row.accounts.some(({ state }) => state === "unknown");
 
 /** The dialog that adds an account or signs one in again: its step, and what a press does. */
 export const useMcpDialog = ({
