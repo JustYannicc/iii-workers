@@ -1,11 +1,19 @@
 // What the pages say about held calls. Everything a call holds is shown as text.
-import { alwaysSection, endOf, ENDS } from "./always-page.ts";
+import {
+  ago,
+  alwaysSection,
+  endOf,
+  ENDS,
+  lasting,
+  timeOf,
+} from "./always-page.ts";
 import type { Always } from "./always.ts";
 import { escape, page, paragraph } from "./document.ts";
 import type { Page } from "./document.ts";
+import { isOutside } from "./gate.ts";
 import type { Answer, HeldCall, Told } from "./gate.ts";
 import { DECIDE_PATH, heldId } from "./place.ts";
-import { said, visible } from "./shown.ts";
+import { nameGiven, said, visible } from "./shown.ts";
 import type { Blocked, Shown } from "./shown.ts";
 import { asking } from "./sign-in-page.ts";
 import type { Asked } from "./sign-in-page.ts";
@@ -59,6 +67,8 @@ const WHY: Record<Blocked, string> = {
   not_held:
     "The approval gate has no copy of this call that matches its record, so it can't confirm what would run. It restarted, the call waited too long, or something changed the record.",
   number: "It holds a number too large to show exactly.",
+  question:
+    "It asks something else than whether this may run, and this page can't show that yet.",
   rewritten:
     "Something changed the record of this call since it was asked, so it can't be trusted.",
   started: "",
@@ -78,6 +88,12 @@ const linkTo = ({ function_call_id: call, session_id: session }: HeldCall) =>
 const titleOf = (held: HeldCall) =>
   held.summary === undefined ? visible(held.function_id) : said(held.summary);
 
+/** In a list, where nothing else says who asks. */
+const lineOf = (held: HeldCall) =>
+  isOutside(held)
+    ? `${titleOf(held)} (asked with a key, not by iii's own agent)`
+    : titleOf(held);
+
 const entries = (lines: Shown["lines"]) =>
   `<dl>${lines.map(({ name, text }) => entry(name, text)).join("")}</dl>`;
 
@@ -93,8 +109,19 @@ const contents = (held: HeldCall, { lines }: Shown) => {
   return `<h2>Exactly what it would send</h2>${lines.length === 0 ? paragraph("Nothing: it takes no values.") : entries(lines)}`;
 };
 
-const details = (held: HeldCall, shown: Shown) =>
-  `<dl>${entry("Asked by", held.asked_by === undefined ? undefined : said(held.asked_by))}${entry("Account", held.account === undefined ? "Not stated" : said(held.account))}${entry("Function", visible(held.function_id))}${entry("Runs in", place(held))}</dl>${contents(held, shown)}`;
+const MINUTE = 60_000;
+/** How long whoever asked from outside may be silent before the page says so. */
+const SILENT_MS = 10 * MINUTE;
+
+/** Who asks from outside, with what the call only claims kept apart from what the engine knows. */
+const asker = (held: HeldCall, now: number) => {
+  const { asked_by, asked_by_id, expires_at, held_by, last_heard_at } = held;
+  const silent = last_heard_at === undefined ? 0 : now - last_heard_at;
+  return `<h2>Who asks</h2>${paragraph("Another program asks with a key, not iii's own agent. iii can't tell which chat it comes from, if any.")}<dl>${entry("Came in through", held_by === undefined ? "Not stated" : said(held_by))}${entry("Name it gave, not checked", asked_by === undefined ? "None" : `“${nameGiven(asked_by)}”`)}${entry("Key it named, not checked", asked_by_id === undefined ? "None" : `“${nameGiven(asked_by_id)}”`)}${entry("Asked", ago(held.pending_at, now))}${expires_at === undefined ? "" : `<dt>Waits until</dt><dd>${timeOf(expires_at, now)}</dd>`}</dl>${silent < SILENT_MS ? "" : paragraph(`The agent hasn't asked about it for ${lasting(silent)}. The call would still run.`)}<h2>What it would do</h2>`;
+};
+
+const details = (held: HeldCall, shown: Shown, now: number) =>
+  `${isOutside(held) ? asker(held, now) : ""}<dl>${entry("Asked by", held.asked_by === undefined || isOutside(held) ? undefined : said(held.asked_by))}${entry("Account", held.account === undefined ? "Not stated" : said(held.account))}${entry("Function", visible(held.function_id))}${entry("Runs in", place(held))}</dl>${contents(held, shown)}`;
 
 /** What may differ from the message that led here, or from the page that was open. */
 const news = (held: HeldCall, reached: "changed" | "opened") => {
@@ -142,14 +169,22 @@ const answers = (held: HeldCall, offer: Offer | undefined) => {
   return `<form method="post" action="${DECIDE_PATH}"><input type="hidden" name="token" value="${escape(offer.token)}"><button name="decision" value="deny">Deny</button>${allow}</form>`;
 };
 
+const RUNNING =
+  "This was allowed and is running. It will not be repeated. Open the link again to see how it ended.";
+
 /** One held call, with Allow only when all of it is on the page. Without an offer it changed under an open page. */
-export const heldPage = (held: HeldCall, shown: Shown, offer?: Offer): Page => {
+export const heldPage = (
+  held: HeldCall,
+  shown: Shown,
+  now: number,
+  offer?: Offer
+): Page => {
   const reached = offer === undefined ? "changed" : "opened";
   if (shown.blocked.includes("started")) {
     return page(
       200,
       titleOf(held),
-      `${news(held, reached)}<div class="note">${paragraph("This is marked as allowed, and no answer came back. It may have run, may still be running, or never started. It will not be repeated. Check the result where it would show.")}</div>${details(held, shown)}`
+      `${news(held, reached)}<div class="note">${paragraph(isOutside(held) ? RUNNING : "This is marked as allowed, and no answer came back. It may have run, may still be running, or never started. It will not be repeated. Check the result where it would show.")}</div>${details(held, shown, now)}`
     );
   }
   const reasons = shown.blocked.map((why) => WHY[why]);
@@ -160,7 +195,7 @@ export const heldPage = (held: HeldCall, shown: Shown, offer?: Offer): Page => {
   return page(
     200,
     titleOf(held),
-    `${news(held, reached)}${details(held, shown)}${blocked}${answers(held, offer)}`
+    `${news(held, reached)}${details(held, shown, now)}${blocked}${answers(held, offer)}`
   );
 };
 
@@ -172,8 +207,7 @@ const links = (held: readonly HeldCall[]) =>
     .toSorted((one, other) => other.pending_at - one.pending_at)
     .slice(0, MOST_LINKS)
     .map(
-      (each) =>
-        `<li><a href="${linkTo(each)}">${escape(titleOf(each))}</a></li>`
+      (each) => `<li><a href="${linkTo(each)}">${escape(lineOf(each))}</a></li>`
     )
     .join(
       ""
@@ -194,12 +228,19 @@ export const listPage = (
     );
   }
   const waiting = held.filter((each) => each.approved !== true);
-  const released = held.filter((each) => each.approved === true);
+  const allowed = held.filter((each) => each.approved === true);
+  const outside = allowed.filter(isOutside);
+  const released = allowed.filter((each) => !isOutside(each));
+  // The gate itself runs a call from outside, so it knows this one runs.
+  const started =
+    outside.length === 0
+      ? ""
+      : `<h2>Allowed, running now</h2>${links(outside)}`;
   const unknown =
     released.length === 0
       ? ""
       : `<h2>Allowed, not known whether it ran</h2>${paragraph("Nothing to decide here. Check the result where it would show.")}${links(released)}`;
-  const rest = `${unknown}${running}`;
+  const rest = `${started}${unknown}${running}`;
   return waiting.length === 0
     ? page(200, "Nothing is waiting", rest)
     : page(200, "Waiting for you", `${links(waiting)}${rest}`);
@@ -239,10 +280,30 @@ const wider = (
 };
 
 /** What the person is told after their answer. */
-export const outcomePage = (answer: Answer, told: Told, now: number): Page => {
+export const outcomePage = (
+  answer: Answer,
+  told: Told,
+  held: HeldCall,
+  now: number
+): Page => {
   const { outcome } = told;
   const decision = answer === "deny" ? "deny" : "allow";
   const more = wider(answer, told, now);
+  if (outcome === "settled" && isOutside(held)) {
+    return decision === "allow"
+      ? page(
+          200,
+          "Allowed",
+          paragraph(
+            "This one call is running now. The result goes to whoever asked. Open the link again to see how it ended."
+          )
+        )
+      : page(
+          200,
+          "Denied",
+          paragraph("It will not run. A Deny is for this call alone.")
+        );
+  }
   if (outcome === "settled") {
     return decision === "allow"
       ? page(

@@ -132,18 +132,23 @@ export const askAnswer = defineFunction({
 
 export const pendingRecord = Schema.Struct({
   session_id: Schema.String,
-  turn_id: Schema.String,
+  turn_id: optionalString,
   function_call_id: Schema.String,
   function_id: Schema.String,
   namespace: optionalString,
   implicit_namespace: optionalString,
   // The approval gate redacts and clips this before retaining or returning it.
-  arguments_excerpt: Schema.Unknown,
+  arguments_excerpt: Schema.optionalKey(Schema.Unknown),
+  /** For a call from outside iii's chats: the name it gave, which nobody checked. */
+  asked_by: optionalString,
+  /** The worker that handed the call to the gate, as the engine names it. */
+  held_by: optionalString,
+  outside_chat: Schema.optionalKey(Schema.Boolean),
   pending_at: Schema.Int,
   session_title: optionalString,
   summary: optionalString,
   session_description: optionalString,
-  depth: Schema.Int,
+  depth: optionalInt,
   assistant_excerpt: optionalString,
   kind: Schema.Literals(["function", "filesystem_access"]),
   approved: Schema.optionalKey(Schema.Boolean),

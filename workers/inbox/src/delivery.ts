@@ -7,7 +7,8 @@ import { notify } from "notify/contracts";
 
 import { raised, settled } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
-import { heldId, linkTo, PageOrigin } from "./decide/place.ts";
+import { remember } from "./decide/links.ts";
+import { heldId, linkTo, OpenPage } from "./decide/place.ts";
 import { settings } from "./settings.ts";
 import { mark, receipt } from "./store.ts";
 
@@ -18,7 +19,7 @@ export const digest = (parts: readonly string[]) =>
 // decided, when this installation has one.
 export const noticeOf = (item: Item) =>
   Effect.gen(function* writeNotice() {
-    const origin = yield* PageOrigin;
+    const open = yield* OpenPage;
     const { functionCallId, kind, sessionId } = item;
     if (kind !== "approval") {
       return {
@@ -26,18 +27,25 @@ export const noticeOf = (item: Item) =>
         title: "Your Inbox needs you",
       };
     }
-    return Option.isNone(origin) ||
+    if (
+      Option.isNone(open) ||
       functionCallId === undefined ||
       sessionId === undefined
-      ? {
-          body: "Open Inbox in the console to review what is waiting.",
-          title: "Approval requested",
-        }
-      : {
-          body: "Open the link to see it and allow or deny it.",
-          link: linkTo(origin.value, heldId(sessionId, functionCallId)),
-          title: "An agent asks for your approval",
-        };
+    ) {
+      return {
+        body: "Open Inbox in the console to review what is waiting.",
+        title: "Approval requested",
+      };
+    }
+    const { folder, origin } = open.value;
+    yield* remember(folder, [
+      { function_call_id: functionCallId, session_id: sessionId },
+    ]);
+    return {
+      body: "Open the link to see it and allow or deny it.",
+      link: linkTo(origin, heldId(sessionId, functionCallId)),
+      title: "An agent asks for your approval",
+    };
   });
 
 /** What notify and messages fail with when nothing was sent for certain. */

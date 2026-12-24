@@ -18,15 +18,18 @@ import {
 import { alwaysId, alwaysNow, grantedNow } from "./always.ts";
 import { HEADERS } from "./document.ts";
 import type { Page } from "./document.ts";
+import { endedPage } from "./ended.ts";
 import {
   decide,
   decisionOn,
   endAlways,
   heldCalls,
   heldNamed,
+  isOutside,
   isSameRequest,
 } from "./gate.ts";
 import type { Answer, Found, HeldCall } from "./gate.ts";
+import { remember } from "./links.ts";
 import * as pages from "./page.ts";
 import { askToSign, challengeOf } from "./passkey-check.ts";
 import {
@@ -69,11 +72,10 @@ const present = (
   Effect.gen(function* presentHeld() {
     const shown = shownOf(held);
     const mayAllow = shown.blocked.length === 0;
-    const mayAlways = mayAllow && offered;
-    const token = tickets.issue(
-      { held, mayAllow, mayAlways },
-      yield* Clock.currentTimeMillis
-    );
+    // Whoever asks from outside has no chat an approval could be for.
+    const mayAlways = mayAllow && offered && !isOutside(held);
+    const now = yield* Clock.currentTimeMillis;
+    const token = tickets.issue({ held, mayAllow, mayAlways }, now);
     (yield* EvlogLogger).set({
       decide: { blocked: shown.blocked, function: held.function_id },
     });
@@ -81,7 +83,7 @@ const present = (
       askToSign(place, challengeOf(token, held, wanted)).pipe(
         Effect.map((get) => ({ get }))
       );
-    return pages.heldPage(held, shown, {
+    return pages.heldPage(held, shown, now, {
       token,
       ...(mayAllow && { allow: yield* ask("allow") }),
       ...(mayAlways && { always: yield* ask("always") }),
@@ -90,8 +92,13 @@ const present = (
 
 const show = (id: string, desk: Desk) =>
   Effect.gen(function* showHeld() {
-    const held = yield* heldNamed(desk.place.key, id);
-    return Option.isNone(held) ? pages.gone : yield* present(held.value, desk);
+    const { place } = desk;
+    const found = yield* heldNamed(place.key, id);
+    if (Option.isNone(found)) {
+      return yield* endedPage(id, place);
+    }
+    yield* remember(place.folder, [found.value.held]);
+    return yield* present(found.value, desk);
   });
 
 /**
@@ -106,7 +113,11 @@ const settle = (held: HeldCall, decision: Answer, place: Place) =>
       (yield* EvlogLogger).set({
         decide: { decision, function: held.function_id, outcome: "changed" },
       });
-      return pages.heldPage(now.value.held, shownOf(now.value.held));
+      return pages.heldPage(
+        now.value.held,
+        shownOf(now.value.held),
+        yield* Clock.currentTimeMillis
+      );
     }
     const told = yield* decide(place.key, decisionOn(held, decision)).pipe(
       Effect.catchCause(() =>
@@ -116,7 +127,12 @@ const settle = (held: HeldCall, decision: Answer, place: Place) =>
     (yield* EvlogLogger).set({
       decide: { decision, function: held.function_id, ...told },
     });
-    return pages.outcomePage(decision, told, yield* Clock.currentTimeMillis);
+    return pages.outcomePage(
+      decision,
+      told,
+      held,
+      yield* Clock.currentTimeMillis
+    );
   }).pipe(
     // Only the reading above can fail, so nothing was sent.
     Effect.catchCause(() => Effect.succeed(pages.notSent))
@@ -205,20 +221,25 @@ const takeBack = (form: URLSearchParams, { place }: Desk) =>
       : alwaysEnded(function_id);
   });
 
-const list = Effect.gen(function* listAll() {
-  const [held, granted] = yield* Effect.all(
-    [Effect.option(heldCalls), Effect.option(alwaysNow)],
-    { concurrency: 2 }
-  );
-  if (Option.isNone(held) && Option.isNone(granted)) {
-    return pages.unavailable;
-  }
-  return pages.listPage(
-    Option.getOrUndefined(held),
-    Option.getOrUndefined(granted),
-    yield* Clock.currentTimeMillis
-  );
-});
+const list = (folder: string) =>
+  Effect.gen(function* listAll() {
+    const [held, granted] = yield* Effect.all(
+      [Effect.option(heldCalls), Effect.option(alwaysNow)],
+      { concurrency: 2 }
+    );
+    if (Option.isNone(held) && Option.isNone(granted)) {
+      return pages.unavailable;
+    }
+    yield* remember(
+      folder,
+      Option.getOrElse(held, () => [])
+    );
+    return pages.listPage(
+      Option.getOrUndefined(held),
+      Option.getOrUndefined(granted),
+      yield* Clock.currentTimeMillis
+    );
+  });
 
 /** What a form does. Without a session it can only open one, or make a passkey from a link. */
 const post = (
@@ -254,7 +275,7 @@ const get = (path: string, desk: Desk, isIn: boolean) => {
   if (!isIn) {
     return desk.signIn.ask(path);
   }
-  return id === undefined ? list : show(id, desk);
+  return id === undefined ? list(desk.place.folder) : show(id, desk);
 };
 
 const route = (request: IncomingMessage, desk: Desk) =>

@@ -43,6 +43,7 @@ export type Blocked =
   | "cut"
   | "folder"
   | "number"
+  | "question"
   | "not_held"
   | "rewritten"
   | "started";
@@ -179,6 +180,16 @@ const linesOf = (value: Schema.Json): readonly Line[] => {
 export const said = (text: string) =>
   isCredential(text) ? HIDDEN : visible(text).replaceAll("\n", " ");
 
+/** The most of a name someone else chose: what follows it stays in sight. */
+const MOST_NAME = /^.{0,120}/su;
+
+/** A name whoever asks gave itself, on one line, cut where it is long. */
+export const nameGiven = (name: string) => {
+  const line = said(name);
+  const [start = ""] = MOST_NAME.exec(line) ?? [];
+  return start.length < line.length ? `${start} ${CUT}` : line;
+};
+
 export const shownOf = (held: HeldCall): Shown => {
   const blocked = new Set<Blocked>();
   if (held.kind !== "function") {
@@ -186,6 +197,10 @@ export const shownOf = (held: HeldCall): Shown => {
   } else if (held.access_request !== undefined) {
     // The gate writes a folder only on a folder request, so something else wrote this one.
     blocked.add("rewritten");
+  }
+  if (held.about !== undefined && held.about !== "call") {
+    // This page knows no other question, so an Allow could mean more than it shows.
+    blocked.add("question");
   }
   if (held.approved === true) {
     blocked.add("started");

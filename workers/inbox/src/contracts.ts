@@ -42,6 +42,8 @@ export const ItemSchema = Schema.Struct({
   functionId: Schema.optionalKey(Schema.String),
   functionCallId: Schema.optionalKey(Schema.String),
   namespace: Schema.optionalKey(Schema.String),
+  /** A held call that did not come from a chat of iii's own agent. */
+  outsideChat: Schema.optionalKey(Schema.Boolean),
   reason: Schema.optionalKey(Schema.String),
   status: Schema.Literals(["open", "answered", "expired"]),
   replies: Schema.optionalKey(Schema.Array(ReplySchema)),

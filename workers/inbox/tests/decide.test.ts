@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import type { OutgoingHttpHeaders } from "node:http";
 
 import { Effect, Option } from "effect";
+import { withLogger } from "evlog/effect";
 import { onTestFinished, test } from "vitest";
 
 import type { Item } from "../src/contracts.ts";
 import type { HeldCall } from "../src/decide/gate.ts";
-import { PageOrigin } from "../src/decide/place.ts";
+import { OpenPage } from "../src/decide/place.ts";
 import { shownOf } from "../src/decide/shown.ts";
 import { LASTS_MS, Tickets } from "../src/decide/tickets.ts";
 import { noticeKey, noticeOf } from "../src/delivery.ts";
@@ -583,15 +584,19 @@ test("the message to the phone carries the link and nothing of the call", async 
     status: "open",
     title: "Send a message to #team",
   };
+  const { folder } = await world();
   const on = await Effect.runPromise(
-    noticeOf(item).pipe(Effect.provideService(PageOrigin, Option.some(ORIGIN)))
+    noticeOf(item).pipe(
+      Effect.provideService(OpenPage, Option.some({ folder, origin: ORIGIN })),
+      withLogger("test")
+    )
   );
   assert.equal(on.link, `${ORIGIN}${link}`);
   const said = JSON.stringify(on);
   for (const text of ["Plan", "Hello", "chat::send", "#team", "s_1", "c_1"]) {
     assert.ok(!said.includes(text), text);
   }
-  const off = await Effect.runPromise(noticeOf(item));
+  const off = await Effect.runPromise(noticeOf(item).pipe(withLogger("test")));
   assert.ok(!("link" in off));
   // The same call asking again, for a folder, is told again. A question is told once.
   assert.equal(noticeKey(item), noticeKey({ ...item, title: "Other" }));
