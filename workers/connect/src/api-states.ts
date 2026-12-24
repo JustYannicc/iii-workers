@@ -36,6 +36,8 @@ const ON_AGAIN_MS = 24 * RED_AGAIN_MS;
 /** Nobody waits longer for one read: Check now ends only after them all. */
 const PATIENCE = "5 seconds";
 const AT_ONCE = 8;
+/** Less than any caller of a request waits for its answer. */
+const KEPT_WITHIN = "2 seconds";
 
 interface Asked {
   readonly api: ApiSwitch;
@@ -72,22 +74,25 @@ const unsaidKey = (record: AccountRecord, name: string) =>
 
 const isDue = (record: AccountRecord, name: string, at: number): boolean => {
   const before = record.api_states?.[name];
+  const times = [
+    before === undefined ? undefined : Date.parse(before.at),
+    unsaid.get(unsaidKey(record, name)),
+  ];
+  // One from later than now is from before the clock was set back, and says nothing of when.
   const last = Math.max(
-    before === undefined ? -Infinity : Date.parse(before.at),
-    unsaid.get(unsaidKey(record, name)) ?? -Infinity
+    ...times.map((time) => (time === undefined || time > at ? -Infinity : time))
   );
   // One that did not say is asked again as soon as one that is off.
   const every =
     before !== undefined && before.off !== true ? ON_AGAIN_MS : OFF_AGAIN_MS;
-  // One from later than now says that the clock was set back since.
-  return last > at || at - last >= every;
+  return at - last >= every;
 };
 
 /**
  * What is known of an account is never worth what it stands beside: a state store that fails while it
  * is kept loses it, and a request, a check or a round goes on.
  */
-const orUnchanged = <R>(asking: Effect.Effect<boolean, never, R>) =>
+const orUnchanged = <E, R>(asking: Effect.Effect<boolean, E, R>) =>
   asking.pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning(
@@ -99,21 +104,26 @@ const orUnchanged = <R>(asking: Effect.Effect<boolean, never, R>) =>
 
 type Known = States[string];
 
+/** Two answers kept at once may each be a moment later than the other's now. */
+const MOMENT_MS = 60_000;
+
 /** What an API's entry becomes with an answer asked for `at`; undefined where it stays as it is. */
 const withAnswer = (
   before: Known | undefined,
   state: State,
-  { at, now }: { readonly at: string; readonly now: string }
+  { at, now }: { readonly at: number; readonly now: number }
 ): Known | "none" | undefined => {
-  // An answer asked for earlier takes nothing back that a later one said. One said later than now
+  const kept = before === undefined ? -Infinity : Date.parse(before.at);
+  // An answer asked for earlier takes nothing back that a later one said. One said well after now
   // was said before the clock was set back.
-  if (before !== undefined && before.at > at && before.at <= now) {
+  if (kept > at && kept <= now + MOMENT_MS) {
     return undefined;
   }
   if (state === "unknown") {
     return before?.off === true ? "none" : undefined;
   }
-  return state === "off" ? { at, off: true } : { at };
+  const said = new Date(at).toISOString();
+  return state === "off" ? { at: said, off: true } : { at: said };
 };
 
 /** Keeps what was found while it is still the account and the sign-in that was asked. */
@@ -125,10 +135,7 @@ const keep = Effect.fnUntraced(function* keep(
   if (found.size === 0) {
     return false;
   }
-  const times = {
-    at: new Date(askedAt).toISOString(),
-    now: new Date(yield* Clock.currentTimeMillis).toISOString(),
-  };
+  const times = { at: askedAt, now: yield* Clock.currentTimeMillis };
   const changed = yield* modifyAccount(record, (current) => {
     if (
       current.status !== "connected" ||
@@ -240,7 +247,10 @@ export const askDueApis = Effect.gen(function* askDueApis() {
   }
   const records = yield* accountsOf();
   const changed = yield* Effect.all(
-    records.map((record) => askApis(known, record, "due"))
+    records.map((record) =>
+      // One whose state cannot be kept leaves the others their turn.
+      askApis(known, record, "due").pipe(orUnchanged)
+    )
   );
   return changed.includes(true);
 }).pipe(orUnchanged);
@@ -274,7 +284,9 @@ export const heedApi = (
     Effect.flatMap((at) =>
       keep(record, new Map([[api.name, isOff ? "off" : "on"]]), at)
     ),
-    orUnchanged,
-    Effect.flatMap((changed) => (changed ? rereadPages : Effect.void))
+    Effect.tap((changed) => (changed ? rereadPages : Effect.void)),
+    // Nor does the answer wait for a store, or a page, that stays silent.
+    Effect.timeout(KEPT_WITHIN),
+    orUnchanged
   );
 };

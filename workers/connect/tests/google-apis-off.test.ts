@@ -3,7 +3,7 @@
 // switches exactly those on, by the descriptions the Google workers register themselves.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
@@ -15,7 +15,7 @@ import * as drive from "../../google-drive/src/service.ts";
 import { findAccount, services } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
 import { askApisOf, askDueApis } from "../src/api-states.ts";
-import { signsIn } from "../src/contracts.ts";
+import { checksFinished, signsIn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { nextFirstCheck } from "../src/first-checks.ts";
 import {
@@ -307,6 +307,23 @@ test("a clock set back since freezes nothing", async () => {
   );
 });
 
+test("after a clock was set back, an API that does not say is asked no oftener than any", async () => {
+  const { asked, run, say } = google(() => FOUND);
+  await run(
+    Effect.gen(function* unclear() {
+      yield* TestClock.adjust("2 days");
+      yield* signIn([gmail.service.service]);
+      yield* TestClock.setTime(0);
+      say(() => ({ status: 500 }));
+      yield* askDueApis;
+      asked.length = 0;
+      yield* TestClock.adjust("10 minutes");
+      yield* askDueApis;
+      assert.deepEqual(asked, []);
+    })
+  );
+});
+
 test("what a request finds is never worth its answer: a state store that fails then loses only that", async () => {
   let fails = false;
   const { run, say } = google(undefined, ({ functionId }, proceed) =>
@@ -333,6 +350,64 @@ test("what a request finds is never worth its answer: a state store that fails t
       assert.deepEqual((yield* offNow)?.services, IDS);
       yield* checkNow;
       assert.equal(yield* offNow, undefined);
+    })
+  );
+});
+
+test.for(["state::compare-and-set", checksFinished.id])(
+  "nor does its answer wait for a silent %s",
+  async (silent) => {
+    let hangs = false;
+    const { run, say } = google(undefined, ({ functionId }, proceed) =>
+      hangs && functionId === silent ? Effect.never : proceed
+    );
+    await run(
+      Effect.gen(function* staysSilent() {
+        yield* signIn();
+        say(() => FOUND);
+        hangs = true;
+        const sending = yield* Effect.forkChild(
+          requestLive.handler({
+            body: { raw: "made-up" },
+            method: "POST",
+            path: "/gmail/v1/users/me/messages/send",
+            service: "gmail",
+          })
+        );
+        yield* TestClock.adjust("2 seconds");
+        const sent = yield* Fiber.join(sending);
+        assert.equal(sent.status, 200);
+      })
+    );
+  }
+);
+
+test("one account whose state cannot be kept leaves the others their turn", async () => {
+  const ofMain = Schema.is(
+    Schema.Struct({ key: Schema.Literal("google:main") })
+  );
+  let fails = false;
+  const { run, say } = google(undefined, ({ functionId, payload }, proceed) =>
+    fails && functionId === "state::compare-and-set" && ofMain(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  await run(
+    Effect.gen(function* others() {
+      yield* signIn([gmail.service.service]);
+      say(() => DISABLED, "grace");
+      yield* signIn([drive.service.service], undefined, "work");
+      say(() => FOUND);
+      fails = true;
+      yield* TestClock.adjust("15 minutes");
+      assert.equal(yield* askDueApis, true);
+      const { accounts } = yield* listAccountsLive.handler({});
+      assert.deepEqual(
+        accounts.map((each) =>
+          "apis_off" in each ? each.apis_off?.services : undefined
+        ),
+        [["gmail"], undefined]
+      );
     })
   );
 });
@@ -395,8 +470,8 @@ test("a new sign-in starts without what the one before was told, and so does sig
 });
 
 test("an answer that comes after the account was signed in anew, or after a later answer, writes nothing", async () => {
-  // By another round a moment later, before this one's answer is kept.
-  const later = new Date(1000).toISOString();
+  // By another round, a moment after this one looked at the clock.
+  const later = new Date(3000).toISOString();
   const name = API_OF.get("gmail") ?? assert.fail();
   const meanwhile: readonly ((stored: AccountRecord) => AccountRecord)[] = [
     (stored) => ({
@@ -414,7 +489,7 @@ test("an answer that comes after the account was signed in anew, or after a late
         const context = yield* Effect.context();
         say(async () => {
           change(how);
-          // The clock goes on while Google answers, so what was kept later is not from the future.
+          // The clock goes on while Google answers.
           await Effect.runPromiseWith(context)(TestClock.setTime(2000));
           return DISABLED;
         });
@@ -440,6 +515,7 @@ test("a service turned off, or at another address since, is neither shown nor as
         ...stored,
         on: { "google-drive": "https://elsewhere.example.com" },
       }));
+      assert.equal(yield* offNow, undefined);
       asked.length = 0;
       yield* askApisOf(MAIN, "all");
       assert.deepEqual(asked, []);

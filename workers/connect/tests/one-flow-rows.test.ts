@@ -209,6 +209,14 @@ test("an account with a service whose API is switched off is no working one, and
     }
   );
   assert.deepEqual([lost.state, lost.fix?.does], ["error", "app"]);
+  // Where another row has the app, there is nothing to press here, and its line says where.
+  const elsewhere = { ...google, appSetupOn: "Google", clients: [] };
+  const apart = { ...row, trouble: "app_secret_missing" } as const;
+  assert.equal(
+    statusFrom(elsewhere, { ...apart, apisOff: { names: ["Gmail"], url } })
+      .said,
+    statusFrom(elsewhere, apart).said
+  );
   // What only the person can do for the account itself comes first.
   assert.equal(
     statusOf(["Gmail"], { needsPerson: true }).state,

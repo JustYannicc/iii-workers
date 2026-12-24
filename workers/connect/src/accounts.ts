@@ -1969,12 +1969,15 @@ const askedShown = (
 /** The services an account has on whose API last said that it is switched off. */
 const switchedOff = (record: AccountRecord, registered: readonly Service[]) => {
   const on = onOf(record);
-  return registered.filter(
-    ({ api, id }) =>
-      on[id] !== undefined &&
-      api.switch !== undefined &&
-      record.api_states?.[api.switch.name]?.off === true
-  );
+  return registered.filter((service) => {
+    const { switch: api } = service.api;
+    return (
+      api !== undefined &&
+      // At another address since, it is asked nothing (api-states.ts): nothing is known of it.
+      on[service.id] === boundOf(service) &&
+      record.api_states?.[api.name]?.off === true
+    );
+  });
 };
 
 /**
