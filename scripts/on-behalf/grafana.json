@@ -1,18 +1,6 @@
 {
-  "sendsOrSpends": {
-    "grafana::annotations::create": "Unsure: a note on dashboards others share",
-    "grafana::api::send": "any write request as the account",
-    "grafana::assistant::ask": "Unsure: asks Grafana's assistant, which may cost the account (refuses until its route is built)",
-    "grafana::invites::create": "invites a person by email",
-    "grafana::invites::revoke": "takes back an invitation sent to someone",
-    "grafana::silences::create": "Unsure: stops alerts reaching the people they notify",
-    "grafana::silences::expire": "Unsure: lets alerts reach people again"
-  },
-  "backlog": [
-    "grafana::api::get",
-    "grafana::contact-points::secrets::keep",
-    "grafana::datasources::run",
-    "grafana::plugins::install",
-    "grafana::service-accounts::tokens::create"
+  "exits": [
+    {"id":"grafana::api::get","to":"readOnly","why":"takes only a list of exact paths known to read what Grafana itself keeps; any other path refuses, and grafana::api::get-through asks the person or refuses too"},
+    {"id":"grafana::contact-points::secrets::keep","to":"nobody_else","why":"refuses every call for now; it would only copy a contact point's secrets into the person's own secret store, changing nothing in Grafana"}
   ]
 }

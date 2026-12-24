@@ -5,6 +5,7 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { createAnnotation, listAnnotations } from "../src/contracts.ts";
+import { gated, once } from "./gate.ts";
 import { grafana, ok } from "./harness.ts";
 
 test("annotations are listed without Grafana's blanks: no panel, no end, no dashboard", async () => {
@@ -61,11 +62,14 @@ test("annotations are listed without Grafana's blanks: no panel, no end, no dash
 });
 
 test("an annotation is written at the time given, with only the fields given", async () => {
-  const { run, sent } = grafana({
-    "POST /api/annotations": ok({ id: 42, message: "Annotation added" }),
-  });
+  const { run, sent } = grafana(
+    {
+      "POST /api/annotations": ok({ id: 42, message: "Annotation added" }),
+    },
+    gated
+  );
   const result = await run(
-    call(createAnnotation, { tags: ["deploy"], text: "v2.5.0", time: 1234 })
+    once(createAnnotation, { tags: ["deploy"], text: "v2.5.0", time: 1234 })
   );
   assert.deepEqual(sent[0]?.body, {
     tags: ["deploy"],

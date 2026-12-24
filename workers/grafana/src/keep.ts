@@ -7,9 +7,12 @@ import { Id } from "connect/service";
 // the credential itself kept for later waits for connect to keep it in the secret store.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
+import { AskFailure, asking, refused } from "./asking.ts";
 import { NeedsAnotherRoute } from "./reach.ts";
 import { grafana } from "./service.ts";
+import { fitted, quoted, whole } from "./words.ts";
 
 const { account, Failure } = grafana;
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
@@ -44,41 +47,65 @@ export const listInvites = defineFunction({
   readOnly: true,
 });
 
-export const createInvite = defineFunction({
-  description:
-    "Invites someone to the organisation with a role: Grafana emails them a link to join, or adds a Grafana user with that address at once. Needs Grafana to be able to send email: without it Grafana keeps the invitation unsent and refuses, and this fails saying so.",
-  error: Failure,
-  id: "grafana::invites::create",
-  input: Schema.Struct({
-    account,
-    email: Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)).annotate(
-      {
+const ROLES = {
+  Admin: "ADMIN, who can change everything and everyone in it",
+  Editor: "Editor, who can change its dashboards and alerts",
+  None: "a member without a role",
+  Viewer: "Viewer, who can read its dashboards",
+} as const;
+
+export const { contract: createInvite, describe: describeCreateInvite } =
+  asking({
+    description:
+      "Invites someone to the organisation with a role: Grafana emails them a link to join, or adds a Grafana user with that address at once. Needs Grafana to be able to send email: without it Grafana keeps the invitation unsent and refuses, and this fails saying so.",
+    error: AskFailure,
+    id: "grafana::invites::create",
+    input: Schema.Struct({
+      account,
+      email: Schema.String.check(
+        Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)
+      ).annotate({
         description:
           "Their email address. Grafana emails them a link, or adds them at once when a Grafana user has that address.",
-      }
-    ),
-    name: optional(Schema.String, "Their name, for the email."),
-    role: Role.annotate({ description: "The role they join with." }),
-  }),
-  output: Schema.Struct({
-    message: Schema.String.annotate({
-      description: "Grafana's word on it, such as Sent invite to ….",
+      }),
+      name: optional(Schema.String, "Their name, for the email."),
+      role: Role.annotate({ description: "The role they join with." }),
     }),
-  }),
-});
+    line: (input) =>
+      fitted(
+        () =>
+          `Invite ${whole(input.email)}${input.name === undefined ? "" : ` (${whole(input.name)})`} to the whole Grafana organisation as ${ROLES[input.role]}. Grafana mails them, or adds them at once`,
+        input.account
+      ),
+    output: Schema.Struct({
+      message: Schema.String.annotate({
+        description: "Grafana's word on it, such as Sent invite to ….",
+      }),
+    }),
+  });
 
-export const revokeInvite = defineFunction({
-  description: `Withdraws the pending invitation of an email address, so its link no longer joins. It fails with NeedsAnotherRoute until ${MASKED_PATH}.`,
-  error: Schema.Union([Failure, NeedsAnotherRoute]),
-  id: "grafana::invites::revoke",
-  input: Schema.Struct({
-    account,
-    email: Schema.NonEmptyString.annotate({
-      description: "The email address the invitation went to.",
+export const { contract: revokeInvite, describe: describeRevokeInvite } =
+  refused({
+    description: `Withdraws the pending invitation of an email address, so its link no longer joins. It fails with NeedsAnotherRoute until ${MASKED_PATH}.`,
+    error: Schema.Union([Failure, NeedsAnotherRoute, NeedsPersonApproval]),
+    id: "grafana::invites::revoke",
+    input: Schema.Struct({
+      account,
+      email: Schema.NonEmptyString.annotate({
+        description: "The email address the invitation went to.",
+      }),
     }),
-  }),
-  output: Schema.Struct({ revoked: Schema.Int }),
-});
+    line: ({ account: as, email }) =>
+      fitted(
+        () =>
+          `Withdraw the invitation of ${whole(email)} to the Grafana organisation: its link no longer lets them in`,
+        as
+      ),
+    onBehalf: "sends",
+    output: Schema.Struct({ revoked: Schema.Int }),
+    refuses:
+      "Grafana takes an invitation's code only in the path, which connect cannot keep out of its log yet.",
+  });
 
 export const ContactPoint = Schema.Struct({
   disableResolveMessage: Schema.Boolean,
@@ -89,7 +116,7 @@ export const ContactPoint = Schema.Struct({
   }),
   settings: Schema.Record(Schema.String, Schema.Unknown).annotate({
     description:
-      "The integration's settings as Grafana keeps them, secrets null. Grafana does not count every address as a secret: a generic webhook's url comes as it is.",
+      "The integration's settings, with its secrets, the addresses it posts to and its headers null.",
   }),
   type: Schema.String.annotate({
     description: "Such as slack, email, pagerduty or webhook.",
@@ -99,7 +126,7 @@ export const ContactPoint = Schema.Struct({
 
 export const listContactPoints = defineFunction({
   description:
-    "Lists the contact points alerts notify: each integration's type and settings, with its secrets (webhook addresses, keys, passwords) blanked and named.",
+    "Lists the contact points alerts notify: each integration's type and settings, with its secrets (the addresses it posts to, keys, passwords, headers) blanked and named.",
   error: Failure,
   id: "grafana::contact-points::list",
   input: Schema.Struct({
@@ -156,29 +183,46 @@ export const keepContactPointSecrets = defineFunction({
       description: "Each secret setting's secret:// name.",
     }),
   }),
+  onBehalf: "nobody_else",
+  refuses:
+    "a contact point's secrets cannot go from Grafana's answer straight into the secret store yet.",
 });
 
-export const createToken = defineFunction({
-  ...waiting(
-    "grafana::service-accounts::tokens::create",
-    "Makes a token for a service account, keeps it in iii's secret store and returns its secret:// name, which connect can link as another account."
-  ),
-  input: Schema.Struct({
-    account,
-    name: Schema.NonEmptyString.annotate({ description: "The token's name." }),
-    secondsToLive: optional(
-      Schema.Int,
-      "How long it works, in seconds; for ever unless given."
+export const { contract: createToken, describe: describeCreateToken } = refused(
+  {
+    ...waiting(
+      "grafana::service-accounts::tokens::create",
+      "Makes a token for a service account, keeps it in iii's secret store and returns its secret:// name, which connect can link as another account."
     ),
-    serviceAccount: Schema.Int.annotate({
-      description: "The service account's id.",
+    error: Schema.Union([Failure, NeedsAnotherRoute, NeedsPersonApproval]),
+    input: Schema.Struct({
+      account,
+      name: Schema.NonEmptyString.annotate({
+        description: "The token's name.",
+      }),
+      secondsToLive: optional(
+        Schema.Int,
+        "How long it works, in seconds; for ever unless given."
+      ),
+      serviceAccount: Schema.Int.annotate({
+        description: "The service account's id.",
+      }),
     }),
-  }),
-  output: Schema.Struct({
-    id: Schema.Int,
-    secret: SecretReference.annotate({
-      description:
-        "Where the token is kept, such as secret://GRAFANA_TOKEN_CI.",
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Make the token ${quoted(input.name, most)} for the Grafana service account ${input.serviceAccount}, which acts with its rights ${input.secondsToLive === undefined ? "FOR EVER" : `for ${input.secondsToLive} seconds`}`,
+        input.account
+      ),
+    onBehalf: "sends",
+    output: Schema.Struct({
+      id: Schema.Int,
+      secret: SecretReference.annotate({
+        description:
+          "Where the token is kept, such as secret://GRAFANA_TOKEN_CI.",
+      }),
     }),
-  }),
-});
+    refuses:
+      "a token cannot go from Grafana's answer straight into the secret store yet.",
+  }
+);

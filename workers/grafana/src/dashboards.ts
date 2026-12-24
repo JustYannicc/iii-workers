@@ -205,25 +205,38 @@ const variableOf = (raw: typeof RawVariable.Type) => {
   };
 };
 
+/** A dashboard as Grafana has it, with every panel on it. */
+export const readDashboard = Effect.fnUntraced(function* readDashboard(
+  account: string | undefined,
+  uid: string
+) {
+  const { dashboard, meta } = yield* grafana
+    .send({
+      account,
+      method: "GET",
+      params: { uid },
+      path: `/api/dashboards/uid/{uid}`,
+    })
+    .pipe(grafana.as(RawDashboard));
+  const panels = [
+    ...panelsOf(dashboard.panels ?? []),
+    ...(dashboard.rows ?? []).flatMap((old) =>
+      (old.panels ?? []).flatMap((inner) => panelOf(inner, text(old.title)))
+    ),
+  ];
+  return { dashboard, meta, panels, title: dashboard.title };
+});
+
 export const getDashboardLive = implement(
   getDashboard,
   ({ account, panel, uid }) =>
     Effect.gen(function* getDashboardHandler() {
       const log = yield* EvlogLogger;
-      const { dashboard, meta } = yield* grafana
-        .send({
-          account,
-          method: "GET",
-          params: { uid },
-          path: `/api/dashboards/uid/{uid}`,
-        })
-        .pipe(grafana.as(RawDashboard));
-      const all = [
-        ...panelsOf(dashboard.panels ?? []),
-        ...(dashboard.rows ?? []).flatMap((old) =>
-          (old.panels ?? []).flatMap((inner) => panelOf(inner, text(old.title)))
-        ),
-      ];
+      const {
+        dashboard,
+        meta,
+        panels: all,
+      } = yield* readDashboard(account, uid);
       const panels =
         panel === undefined ? all : all.filter(({ id }) => id === panel);
       log.set({

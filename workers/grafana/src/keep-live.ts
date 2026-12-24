@@ -1,9 +1,9 @@
 import { ServiceRefused } from "connect/service";
 // The handlers of keep.ts. An invitation's code never passes through here: the list drops it, and
 // revoking, which would put it in a path connect logs, waits for connect.
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect/contract";
+import { refusing, requirePersonApproval } from "person-approval";
 
 import { text } from "./fields.ts";
 import {
@@ -16,6 +16,7 @@ import {
   WAITING,
 } from "./keep.ts";
 import { NeedsAnotherRoute } from "./reach.ts";
+import { settingsWithout } from "./secrets.ts";
 import { grafana } from "./service.ts";
 
 const INVITES = "/api/org/invites";
@@ -62,6 +63,7 @@ export const createInviteLive = implement(
   createInvite,
   ({ account, email, name, role }) =>
     Effect.gen(function* createInviteHandler() {
+      yield* requirePersonApproval(createInvite);
       const log = yield* EvlogLogger;
       // Always by email: an invitation not emailed could only be used through its link.
       const answer = yield* grafana
@@ -101,40 +103,11 @@ const RawContactPoint = Schema.Struct({
   disableResolveMessage: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   settings: Schema.optionalKey(
-    Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))
+    Schema.NullOr(Schema.Record(Schema.String, Schema.Json))
   ),
   type: Schema.String,
   uid: Schema.String,
 });
-
-// Without decrypt, Grafana answers each secret setting with this in place of its value.
-const REDACTED = "[REDACTED]";
-
-type Settings = Readonly<Record<string, unknown>>;
-
-/** Settings with every redacted value null, at any depth, and the dotted path of each. */
-export const blanked = (
-  settings: Settings,
-  at = ""
-): { readonly secretFields: string[]; readonly settings: Settings } => {
-  const secretFields: string[] = [];
-  const copy = Object.fromEntries(
-    Object.entries(settings).map(([field, value]) => {
-      const path = `${at}${field}`;
-      if (value === REDACTED) {
-        secretFields.push(path);
-        return [field, null];
-      }
-      if (Predicate.isObject(value) && !Array.isArray(value)) {
-        const inner = blanked(value, `${path}.`);
-        secretFields.push(...inner.secretFields);
-        return [field, inner.settings];
-      }
-      return [field, value];
-    })
-  );
-  return { secretFields, settings: copy };
-};
 
 export const listContactPointsLive = implement(
   listContactPoints,
@@ -152,7 +125,9 @@ export const listContactPointsLive = implement(
       log.set({ grafana: { contactPoints: found.length } });
       return {
         contactPoints: found.map((point) => {
-          const { secretFields, settings } = blanked(point.settings ?? {});
+          const { secretFields, settings } = settingsWithout(
+            point.settings ?? {}
+          );
           return {
             disableResolveMessage: point.disableResolveMessage ?? false,
             name: point.name,
@@ -166,25 +141,26 @@ export const listContactPointsLive = implement(
     })
 );
 
-const wait = <I, O, E>(contract: FunctionSpec<I, O, E | NeedsAnotherRoute>) =>
-  implement(contract, () =>
-    Effect.gen(function* waitHandler() {
-      const log = yield* EvlogLogger;
-      log.set({ grafana: { planned: contract.id } });
-      return yield* new NeedsAnotherRoute(
-        WAITING.get(contract.id) ?? {
-          capability: contract.id,
-          route: "none named",
-        }
-      );
-    })
+/** Why each waits, by its id. */
+const waits = (id: string) =>
+  new NeedsAnotherRoute(
+    WAITING.get(id) ?? { capability: id, route: "none named" }
   );
 
 export const keepLive = [
   listInvitesLive,
   createInviteLive,
-  wait(revokeInvite),
+  implement(
+    revokeInvite,
+    refusing(revokeInvite, () => waits(revokeInvite.id))
+  ),
   listContactPointsLive,
-  wait(keepContactPointSecrets),
-  wait(createToken),
+  implement(
+    keepContactPointSecrets,
+    refusing(keepContactPointSecrets, () => waits(keepContactPointSecrets.id))
+  ),
+  implement(
+    createToken,
+    refusing(createToken, () => waits(createToken.id))
+  ),
 ] as const;
