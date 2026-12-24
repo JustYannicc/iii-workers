@@ -29,6 +29,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - Every function not marked `readOnly` acts in the person's name where colleagues see it. Confirm with the person first; deleting an issue, a project or a bulk delete cannot be undone.
 - JQL must be bounded: Jira refuses a query without a restriction such as `project = X` or `assignee = currentUser()`.
 - Hand-written text is plain both ways; Jira's formatting is not kept. For rich text, call the generated function with an Atlassian Document Format body.
+- A comment with `visible_to` (`role Administrators`) is seen by them alone: tell the person, and pass exactly that `visible_to` to `jira::comments::update`, which keeps it so. The generated `jira::api::update-comment` sends only what you give, so give it the comment's `visibility` too.
 - A generated function answers Jira's JSON as it comes, and refuses an input that does not match Atlassian's documented parameters before sending it.
 - A download larger than connect's answer limit fails with `AnswerTooLarge`.
 - Atlassian refuses OAuth apps the automation rules, the language and redaction; those functions fail with `NotOffered` naming an API token account as the route, which connect cannot hold beside a sign-in in one suite yet. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
