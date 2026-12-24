@@ -16,7 +16,6 @@ import { AnkiFailure } from "./failures.ts";
 import {
   APPROVED,
   DeckName,
-  DryRun,
   forGood,
   NoteTypeName,
   previewOf,
@@ -264,31 +263,6 @@ export const optionsSet = defineFunction({
       description:
         "The options this call changed, as they were just before: hand them back as options to undo it.",
     }),
-  }),
-});
-
-export const fsrsSet = defineFunction({
-  description:
-    "Switches FSRS on or off for the whole collection, as the FSRS switch in Anki's deck options does. Existing schedules stay until cards are next answered. Switching it off drops what FSRS knows (stability, difficulty) of every card with entries in the review log here, and switching it on works that out again from them. A card whose entries FSRS cannot work from, such as only a manual reschedule, loses it for good; one with only a part of its reviews here gets other values than it had. A card with no entries keeps its values.",
-  error: AnkiFailure,
-  id: "anki::fsrs::set",
-  input: Schema.Struct({ enabled: Schema.Boolean }),
-  onBehalf: "nobody_else",
-  output: Schema.Struct({ fsrs: Schema.Boolean }),
-});
-
-export const fsrsOptimize = defineFunction({
-  description:
-    "Fits FSRS's parameters to the review history of the decks sharing a deck's options preset, as Anki's Optimize button does. The dry run, the default, gives the parameters without saving them.",
-  error: AnkiFailure,
-  id: "anki::fsrs::optimize",
-  input: Schema.Struct({ deck: DeckName, dry_run: DryRun }),
-  onBehalf: "nobody_else",
-  output: Schema.Struct({
-    dry_run: Schema.Boolean,
-    params: Schema.Array(Schema.Finite),
-    preset: Schema.String,
-    reviews_used: Schema.Int,
   }),
 });
 

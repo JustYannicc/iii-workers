@@ -11,8 +11,9 @@
 # Those Anki cannot give back the worker itself refuses without the person's approval of exactly
 # that call (package person-approval). Keep them in approval-gate's always_ask: anki::notes::delete,
 # ::notes::change-type, ::notes::find-replace, ::tags::remove, ::cards::reschedule, ::cards::forget,
-# ::decks::delete, ::note-types::delete, ::media::delete and ::sync::full-download. Their previews
-# change nothing and are open; their ::describe functions are what the person reads there.
+# ::decks::delete, ::note-types::delete, ::media::delete, ::fsrs::switch, ::fsrs::optimize and
+# ::sync::full-download. Their previews change nothing and are open; their ::describe functions are
+# what the person reads there.
 #
 # The events and the tick are the worker's own: only it raises them, and the cron runs the tick.
 #
@@ -55,3 +56,5 @@ rules:
   - anki::cards::reschedule::preview
   - anki::cards::forget::preview
   - anki::media::delete::preview
+  - anki::fsrs::switch::preview
+  - anki::fsrs::optimize::preview

@@ -32,8 +32,22 @@ must("configure", folder=folder)
 must("decks.create", name="Below::One")
 must("note-types.create", name="Three", copy_of="Basic", fields=["Front", "Back", "Source"])
 spec = {"deck": "Default", "tags": ["lang", "lang::es"]}
-ids = [must("notes.add", note_type="Basic", fields={"Front": f"word {at}"}, **spec)["result"]["id"] for at in range(60)]
+ids = [must("notes.add", note_type="Basic", fields={"Front": f"word {at}"}, **spec)["result"]["id"] for at in range(120)]
+# Three months of reviews for forty of them, enough for FSRS to fit its parameters to.
+for at, note in enumerate(ids[:40]):
+    card = STORE.col.get_note(note).card_ids()[0]
+    for days, after in ((90, 2), (80, 5), (65, 12), (40, 30), (9, 60)):
+        moment = int(time.time() * 1000) - days * 86400000 + at
+        rating = 1 if (at + days) % 7 == 0 else 3
+        STORE.col.db.execute("insert into revlog values (?,?,?,?,?,?,?,?,?)", moment, card, -1, rating, after, 1, 2500, 1000, int(days != 90))
+    STORE.col.db.execute("update cards set type = 2, queue = 2, due = 5, ivl = 60, factor = 2500, reps = 5 where id = ?", card)
 must("media.add", filename="held.txt", data="aGVsZA==")
+# One card with a memory from another device and only a manual reschedule here: switching FSRS on
+# cannot be taken back for it, so fsrs.set tries it on a copy and refuses.
+card = STORE.col.get_note(ids[40]).card_ids()[0]
+STORE.col.db.execute("insert into revlog values (?,?,?,?,?,?,?,?,?)", int(time.time() * 1000) - 86400000, card, -1, 0, 30, 20, 2500, 0, 4)
+elsewhere = json.dumps({"s": 55.5, "d": 4.4, "dr": 0.9})
+STORE.col.db.execute("update cards set type = 2, queue = 2, due = 5, ivl = 30, factor = 2500, reps = 4, data = ? where id = ?", elsewhere, card)
 
 of = {"ids": ids[-2:]}
 package = must("export", deck="Default")["result"]["data"]
@@ -41,6 +55,9 @@ QUIET = {
     "cards.forget.preview": {"query": "deck:Default"},
     "cards.reschedule.preview": {"query": "deck:Default"},
     "decks.delete.preview": {"deck": "Below"},
+    "fsrs.optimize.preview": {"deck": "Default"},
+    "fsrs.set": {"enabled": True},
+    "fsrs.switch.preview": {"enabled": True},
     "import": {"data": package, "format": "apkg"},
     "media.delete.preview": {"filenames": ["held.txt"]},
     "note-types.delete.preview": {"note_type": "Three"},
@@ -99,12 +116,12 @@ for op, args in QUIET.items():
         "wrote": quiet["wrote"] or quiet_again["wrote"],
     }
 # A collection that synced once, with sync switched off since: the two changes that force a full sync
-# are refused in their previews already, as the changes themselves are.
+# are refused in their previews already, as the changes themselves are. fsrs.set asks first.
 STORE.col.db.execute("update col set ls = scm + 1")
 STORE.close()
 must("configure", folder=folder)
 refused = {}
-for op in ("note-types.delete.preview", "notes.change-type.preview"):
+for op in ("fsrs.set", "note-types.delete.preview", "notes.change-type.preview"):
     refused[op] = handle({"id": 1, "op": op, "args": QUIET[op]}).get("failure", {}).get("_tag")
 # A full sync is owed, sync still switched off: a preview is refused as the change itself is.
 STORE.owe_full_sync("either")

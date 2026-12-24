@@ -17,6 +17,15 @@ def deck_id(col: Collection, name: str) -> int:
     return int(found)
 
 
+def own_deck_id(col: Collection, name: str) -> int:
+    """The deck a change that asks names. Anki finds one in any case; the person reads the name the
+    call gives, so it has to be the deck's own."""
+    did = deck_id(col, name)
+    if deck_name(col, did) != name:
+        raise not_found("deck", name)
+    return did
+
+
 def deck_name(col: Collection, did: int) -> str:
     deck = col.decks.get(did, default=False)
     return deck["name"] if deck else str(did)
@@ -98,10 +107,7 @@ def rename(args: dict[str, Any]) -> dict[str, Any]:
 
 def going(col: Collection, name: str) -> tuple[int, list[int], list[str]]:
     """The deck's id, the cards that go with it, and its subdecks by name."""
-    did = deck_id(col, name)
-    if deck_name(col, did) != name:
-        # Anki finds a deck in any case; the person reads the name the call gives.
-        raise not_found("deck", name)
+    did = own_deck_id(col, name)
     if did == 1:
         raise bad("the Default deck cannot be deleted")
     # By id, not by name: a name with quotes, _ or * would read as a search. Only normal decks'

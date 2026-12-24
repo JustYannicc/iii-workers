@@ -20,6 +20,8 @@ import {
   describeCardsForget,
   describeCardsReschedule,
   describeDecksDelete,
+  describeFsrsOptimize,
+  describeFsrsSwitch,
   describeFullDownload,
   describeMediaDelete,
   describeNotesChangeType,
@@ -27,6 +29,8 @@ import {
   describeNotesFindReplace,
   describeNoteTypesDelete,
   describeTagsRemove,
+  fsrsOptimize,
+  fsrsSwitch,
   fullDownload,
   mediaDelete,
   notesChangeType,
@@ -101,6 +105,15 @@ const SEEN = [
   { seen: { ...seen, examples: ["adiós", "gato", "perro"] } },
 ];
 const crowd = { seen: { ...seen, examples: [LONG, LONG, LONG] } };
+
+const FIT = {
+  cards_now: 340,
+  deck: "Spanish",
+  decks_now: 3,
+  params_now: [0.1955, 1.1922],
+  preset_now: "Languages",
+  reviews_now: 1052,
+};
 
 const checks = [
   {
@@ -338,6 +351,54 @@ const checks = [
           { filenames: ["hola.mp3", "hola.jpg"] },
           { still_used_now: 1 },
           { still_used_now: 2 },
+        ],
+      }),
+  },
+  {
+    contract: fsrsSwitch,
+    line: async () =>
+      await lineOf(describeFsrsSwitch, {
+        cards_lost_now: 12,
+        cards_now: 340,
+        enabled: false,
+      }),
+    says: "Switch FSRS off for the whole Anki collection. What it remembers of 340 cards is dropped. Switching it on again does not give 12 of them back what they have now",
+    unshown: async () =>
+      await unshownFields({
+        contract: fsrsSwitch,
+        crowd: {},
+        held: {},
+        lineOf: async (input) => await lineOf(describeFsrsSwitch, input),
+        plain: { cards_lost_now: 0, cards_now: 340, enabled: false },
+        samples: [
+          { cards_lost_now: 1 },
+          { cards_lost_now: 2 },
+          { cards_now: 341 },
+          { enabled: true },
+          { cards_lost_now: 2, enabled: true },
+        ],
+      }),
+  },
+  {
+    contract: fsrsOptimize,
+    line: async () => await lineOf(describeFsrsOptimize, FIT),
+    says: 'Fit FSRS anew to 1052 reviews for the Anki deck "Spanish", whose options "Languages" 3 decks use. It then remembers 340 cards otherwise, and the parameters it has now are not kept',
+    unshown: async () =>
+      await unshownFields({
+        contract: fsrsOptimize,
+        crowd: {},
+        held: {
+          params_now:
+            "itself: they say nothing to a person, and fitted otherwise by then they are refused",
+        },
+        lineOf: async (input) => await lineOf(describeFsrsOptimize, input),
+        plain: FIT,
+        samples: [
+          { cards_now: 1 },
+          { deck: "French" },
+          { decks_now: 1 },
+          { preset_now: "Default" },
+          { reviews_now: 1053 },
         ],
       }),
   },

@@ -124,6 +124,18 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   }
 }
 
+/** It could not be taken back whole, so another function does it, which asks the person. */
+export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
+  function_id: Schema.String.annotate({
+    description:
+      "The function that does it, once the person approved exactly that call",
+  }),
+}) {
+  override get message() {
+    return `Nothing was changed: this could not be taken back whole. ${this.function_id} does it, once the person approved exactly that call.`;
+  }
+}
+
 /**
  * What the call would change is no longer what the person approving it read about. Nothing was
  * changed. It holds none of their words, since a failure ends up in traces.
@@ -138,6 +150,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "files",
       "note_type",
       "notes",
+      "preset",
       "tags",
     ]),
   }
@@ -161,6 +174,7 @@ export const AnkiFailure = Schema.Union([
   SyncFailed,
   TooLarge,
   NotOffered,
+  AsksFirst,
   NotWhatWasApproved,
 ]);
 export type Failure = typeof AnkiFailure.Type;

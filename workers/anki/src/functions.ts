@@ -34,8 +34,6 @@ import {
   decksList,
   decksRename,
   decksStudy,
-  fsrsOptimize,
-  fsrsSet,
   noteTypesCreate,
   noteTypesDeletePreview,
   noteTypesEdit,
@@ -54,6 +52,11 @@ import {
   mediaGet,
   mediaList,
 } from "./contract/files.ts";
+import {
+  fsrsOptimizePreview,
+  fsrsSet,
+  fsrsSwitchPreview,
+} from "./contract/fsrs.ts";
 import {
   notesAdd,
   notesAddMany,
@@ -174,7 +177,8 @@ export const functions = [
   answerLive,
   bridged(reviewUndo),
   bridged(fsrsSet),
-  bridged(fsrsOptimize),
+  bridged(fsrsSwitchPreview),
+  bridged(fsrsOptimizePreview),
   bridged(due),
   bridged(reviewsList),
   bridged(stats),
