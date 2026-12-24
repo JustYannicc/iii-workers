@@ -9,6 +9,8 @@ import { createHash } from "node:crypto";
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
 
+import { mayRead, reader, switchOf, unchecked } from "./agents.ts";
+import type { NetworkSwitch } from "./agents.ts";
 import { ATTACHMENTS_BUCKET, Buckets, FILE_BUCKETS } from "./environment.ts";
 import { Refused } from "./model.ts";
 import type { FileShown, StoredFile } from "./operations.ts";
@@ -25,6 +27,29 @@ import {
 
 /** Where messages::attachments::get puts files in its bucket; the sweep deletes nothing else. */
 export const ATTACHMENTS = "attachments/";
+
+/**
+ * The folder of a received file says which switch its network is under, so what storage has of it
+ * can be refused later. By the network a switch names; `other` for those under the last one.
+ */
+const FOLDERS = {
+  otherNetworks: "other",
+  signal: "signal",
+  telegram: "telegram",
+  whatsapp: "whatsapp",
+  x: "x",
+} as const satisfies Record<NetworkSwitch, string>;
+/** The network each folder stands for, in the words a refusal names. */
+const NETWORK_IN: ReadonlyMap<string, string> = new Map([
+  [
+    FOLDERS.otherNetworks,
+    "networks other than WhatsApp, X, Signal and Telegram",
+  ],
+  [FOLDERS.signal, "Signal"],
+  [FOLDERS.telegram, "Telegram"],
+  [FOLDERS.whatsapp, "WhatsApp"],
+  [FOLDERS.x, "X"],
+]);
 
 const MIB = 1_048_576;
 
@@ -131,6 +156,31 @@ export const bytesOf = (shown: typeof FileShown.Type, field: string) =>
     };
   });
 
+/** Segments a storage may read as another key than the one written. */
+const ODD = new Set(["", ".", ".."]);
+
+/**
+ * Refuses what storage has of a file received on a network closed to the call. A received file
+ * whose folder names no network (the hub did not know it when it was fetched) is refused too; a
+ * file that messages::attachments::get did not put there is no chat's, and passes.
+ */
+export const mayReadFile = ({ bucket, key }: typeof StoredFile.Type) =>
+  Effect.gen(function* checking() {
+    const { attachments } = yield* Buckets;
+    const segments = key.split("/");
+    const received =
+      Option.contains(attachments, bucket) &&
+      (key.startsWith(ATTACHMENTS) || segments.some((each) => ODD.has(each)));
+    if ((yield* reader).all || !received) {
+      return;
+    }
+    const [, folder = "", ...file] = segments;
+    const named = file.length === 1 ? NETWORK_IN.get(folder) : undefined;
+    yield* named === undefined
+      ? unchecked("fetch it again with messages::attachments::get")
+      : mayRead(named);
+  });
+
 /** The bucket messages::attachments::get puts files into, refused when none is named. */
 export const attachmentsBucket = Effect.gen(function* naming() {
   const { attachments } = yield* Buckets;
@@ -145,16 +195,19 @@ export const attachmentsBucket = Effect.gen(function* naming() {
 
 /**
  * Puts a file a backend handed over into `bucket` and says where, at which etag, with the type
- * and size storage now has. Its key comes from the attachment's id, so fetching the same
- * attachment again replaces it.
+ * and size storage now has. Its key comes from the attachment's id, under its network's folder
+ * when the hub knows the network, so fetching the same attachment again replaces it.
  */
 export const keep = (
   bucket: string,
   attachment: string,
-  fetched: { readonly base64: string; readonly mime_type?: string }
+  fetched: { readonly base64: string; readonly mime_type?: string },
+  network?: string
 ) =>
   Effect.gen(function* keeping() {
-    const key = `${ATTACHMENTS}${createHash("sha256").update(attachment).digest("hex")}`;
+    const folder =
+      network === undefined ? "" : `${FOLDERS[switchOf(network)]}/`;
+    const key = `${ATTACHMENTS}${folder}${createHash("sha256").update(attachment).digest("hex")}`;
     const content_type = fetched.mime_type ?? "application/octet-stream";
     const put = yield* call(putObject, {
       body_base64: fetched.base64,

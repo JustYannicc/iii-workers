@@ -39,6 +39,7 @@ import { hub } from "../src/hub.ts";
 import type { Message } from "../src/model.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { chatOnWhatsApp } from "./support/chat.ts";
 
 const b = backendContracts("alpha");
 
@@ -56,6 +57,13 @@ const said = (id: string, minute: number): Message => ({
 });
 
 const defaults: Settings = {
+  agentsMayRead: {
+    otherNetworks: false,
+    signal: true,
+    telegram: false,
+    whatsapp: true,
+    x: true,
+  },
   attachmentHours: 24,
   backendSeconds: 5,
   backfillDays: 36_500,
@@ -114,6 +122,7 @@ const setup = (env: Record<string, string>) => {
       asked.push(b.chats.id);
       return Effect.succeed({ chats: [], has_more: false });
     }),
+    chatOnWhatsApp(b),
     implement(b.list, () => {
       asked.push(b.list.id);
       return Effect.succeed({

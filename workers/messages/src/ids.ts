@@ -105,9 +105,12 @@ export const tag = (backend: string) => {
   };
 };
 
-/** One backend's cursor in the joined form, for a call that asked only that backend. */
-export const cursorOf = (backend: string, cursor: string) =>
-  Buffer.from(JSON.stringify({ [backend]: cursor })).toString("base64url");
+/**
+ * One cursor in the joined form, for a call that asked only one: of a backend, or of one account
+ * where the backend was asked account by account (route.ts).
+ */
+export const cursorOf = (key: string, cursor: string) =>
+  Buffer.from(JSON.stringify({ [key]: cursor })).toString("base64url");
 
 /**
  * One cursor for a call that asked several backends: each backend's own cursor, by name, in
@@ -145,14 +148,32 @@ export const backendCursor = (cursor: string) =>
     })
   );
 
-/** Each backend's cursor from a joined one; a cursor that is not one is `BadId`. */
+/** A joined cursor: by backend, or by account's id where a backend was asked account by account. */
+const joinedCursorsOf = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Record(
+      Schema.String.check(
+        Schema.isPattern(new RegExp(`^${BACKEND_NAME}(?::.+)?$`, "su"))
+      ),
+      Schema.String
+    )
+  )
+);
+
+/** Each backend's or account's cursor from a joined one; a cursor that is not one is `BadId`. */
 export const splitCursors = (
   cursor: string
 ): Effect.Effect<Readonly<Record<string, string>>, BadId> =>
-  Option.match(cursorsOf(Buffer.from(cursor, "base64url").toString("utf-8")), {
-    onNone: () =>
-      Effect.fail(
-        new BadId({ id: cursor, reason: "not a cursor this function gave out" })
-      ),
-    onSome: Effect.succeed,
-  });
+  Option.match(
+    joinedCursorsOf(Buffer.from(cursor, "base64url").toString("utf-8")),
+    {
+      onNone: () =>
+        Effect.fail(
+          new BadId({
+            id: cursor,
+            reason: "not a cursor this function gave out",
+          })
+        ),
+      onSome: Effect.succeed,
+    }
+  );

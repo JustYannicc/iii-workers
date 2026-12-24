@@ -4,10 +4,34 @@
 import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
+/** One network's switch. */
+const mayRead = (title: string, whose: string, usual: boolean) =>
+  Schema.Boolean.annotate({
+    description: `Whether agents may read ${whose} chats, messages, people and files. Off, only you can, in the console.`,
+    title,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(usual)));
+
 export const settings = defineSettings({
   description:
-    "How the messages hub waits for its backends, how large and how long-lived the files it moves are, the pace of writes to people, and how it fills its store of message history.",
+    "Which networks agents may read, how the messages hub waits for its backends, how large and how long-lived the files it moves are, the pace of writes to people, and how it fills its store of message history.",
   schema: Schema.Struct({
+    agentsMayRead: Schema.Struct({
+      otherNetworks: mayRead(
+        "Every other network",
+        "any other network's",
+        false
+      ),
+      signal: mayRead("Signal", "Signal", true),
+      telegram: mayRead("Telegram", "Telegram", false),
+      whatsapp: mayRead("WhatsApp", "WhatsApp", true),
+      x: mayRead("X (Twitter)", "X", true),
+    })
+      .annotate({
+        description:
+          "Which networks agents may read through Messages. A network that is off is also closed to other workers and the command line, since an agent can come through them. Its messages are still stored, and sending still asks you.",
+        title: "Networks agents may read",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
     attachmentHours: Schema.Int.check(
       Schema.isBetween({ maximum: 8760, minimum: 1 })
     )

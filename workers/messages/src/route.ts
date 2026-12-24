@@ -5,9 +5,9 @@ import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import { reader, uncheckedReason } from "./agents.ts";
 import type { BackendContracts } from "./backend.ts";
 import { ask, running } from "./backends.ts";
-import type { Gathered } from "./backends.ts";
 import {
   cursorOf,
   joinCursors,
@@ -16,6 +16,7 @@ import {
   splitSame,
 } from "./ids.ts";
 import { BadId } from "./model.ts";
+import { accountsSeen } from "./networks.ts";
 
 /** What a hub function learned, for its wide event: counts, backends and flags, never content. */
 type Noted = Readonly<Record<string, string | number | boolean | undefined>>;
@@ -50,38 +51,181 @@ export const viaChat = <I extends { readonly chat: string }, O, E>(
   pick: (contracts: BackendContracts) => FunctionSpec<I, O, E>
 ) => via("chat", input, pick);
 
+/** The networks a listing left out, for its answer: nothing when it left none out. */
+export const leftOutOf = (networks: Iterable<string>) => {
+  const names = [...new Set(networks)].toSorted();
+  return names.length === 0 ? {} : { networks_left_out: names };
+};
+
+/**
+ * One thing a listing asks: a backend for everything it has, or for one account of it. `key`
+ * names it in the joined cursor: the backend's name, or the account's id.
+ */
+export interface Asked {
+  readonly key: string;
+  readonly backend: string;
+  /** The account's id as its backend has it; none when the backend is asked for everything. */
+  readonly account: string | undefined;
+}
+
+/** What could not answer, or could not be checked, and why. */
+interface Missing {
+  readonly asked: Asked;
+  readonly reason: string;
+}
+
+/** What each asked answered, and what is missing. */
+interface Answers<A> {
+  readonly answers: readonly { readonly answer: A; readonly asked: Asked }[];
+  readonly missing: readonly Missing[];
+}
+
+/** Asks each at once; one failing leaves the rest. */
+export const askEach = <A, E extends { readonly message: string }, R>(
+  planned: { readonly asks: readonly Asked[] },
+  one: (asked: Asked) => Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* asking() {
+    const { asks } = planned;
+    const results = yield* Effect.forEach(
+      asks,
+      (asked) =>
+        one(asked).pipe(
+          Effect.result,
+          Effect.map((result) => ({ asked, result }))
+        ),
+      { concurrency: "unbounded" }
+    );
+    const gathered: Answers<A> = {
+      answers: results.flatMap(({ asked, result }) =>
+        result._tag === "Success" ? [{ answer: result.success, asked }] : []
+      ),
+      missing: results.flatMap(({ asked, result }) =>
+        result._tag === "Failure"
+          ? [{ asked, reason: result.failure.message }]
+          : []
+      ),
+    };
+    return gathered;
+  });
+
 /**
  * The page across backends: `older` joins the cursors of those with more before their page, so
  * paging back ends when none has. A backend that could not answer is said to have not answered,
  * with the cursor that asks it again where it was; it does not keep `has_more` true.
  */
 export const pageAcross = (
-  gathered: Gathered<{ readonly older?: string; readonly has_more: boolean }>,
-  own: (backend: string) => { readonly cursor?: string }
+  gathered: Answers<{ readonly older?: string; readonly has_more: boolean }>,
+  planned: {
+    readonly own: (key: string) => { readonly cursor?: string };
+    readonly unchecked: readonly Missing[];
+  }
 ) => {
   const older = joinCursors(
     Object.fromEntries(
-      gathered.answers.map(({ answer, backend }) => [
-        backend,
+      gathered.answers.map(({ answer, asked }) => [
+        asked.key,
         answer.has_more ? answer.older : undefined,
       ])
     )
   );
-  const unanswered = gathered.unanswered.map(({ backend, reason }) => {
-    const { cursor } = own(backend);
-    const missing = { backend, reason };
-    return cursor === undefined
-      ? missing
-      : { ...missing, cursor: cursorOf(backend, cursor) };
-  });
+  const unanswered = [...gathered.missing, ...planned.unchecked].map(
+    ({ asked, reason }) => {
+      const { cursor } = planned.own(asked.key);
+      const missing = { backend: asked.backend, reason };
+      return cursor === undefined
+        ? missing
+        : { ...missing, cursor: cursorOf(asked.key, cursor) };
+    }
+  );
   const page = { has_more: older !== undefined, unanswered };
   return older === undefined ? page : { ...page, older };
 };
 
+const whole = (backend: string): Asked => ({
+  account: undefined,
+  backend,
+  key: backend,
+});
+
+/** What a key of a joined cursor asks: a backend's name, or an account's id. */
+const askedBy = (key: string) =>
+  key.includes(":")
+    ? split(key).pipe(
+        Effect.map(({ backend, native }): Asked => ({
+          account: native,
+          backend,
+          key,
+        }))
+      )
+    : Effect.succeed(whole(key));
+
 /**
- * Which backends a listing asks: the one an account or chat names (several named must share it),
- * else those a cursor still has more for, else every running one. The input goes on without the
- * hub's cursor; each backend gets its own from `own`.
+ * What a listing that names no account may ask for this caller. A backend with only open networks
+ * is asked for everything, as for a caller nothing is closed to. One that has a closed network too
+ * is asked for each open account alone: what it leaves out is then never read, so no page is cut
+ * short by it and no count or cursor tells of it. A backend that does not say which networks its
+ * accounts are on is not asked, and says so as unanswered.
+ */
+const narrowed = (given: readonly Asked[], cursor: string | undefined) =>
+  Effect.gen(function* narrowing() {
+    const { all, closed } = yield* reader;
+    const asks: Asked[] = [];
+    const unchecked: Missing[] = [];
+    const leftOut = new Set<string>();
+    if (all) {
+      return { asks: given, leftOut, unchecked };
+    }
+    const listed = yield* accountsSeen([
+      ...new Set(given.map(({ backend }) => backend)),
+    ]);
+    const accountsBy = new Map(
+      listed.answers.map(({ answer, backend }) => [backend, answer])
+    );
+    for (const asked of given) {
+      const accounts = accountsBy.get(asked.backend);
+      const kept = accounts?.filter(({ network }) => !closed(network)) ?? [];
+      for (const { network } of accounts ?? []) {
+        if (closed(network)) {
+          leftOut.add(network);
+        }
+      }
+      if (accounts === undefined) {
+        const failed = listed.unanswered.find(
+          ({ backend }) => backend === asked.backend
+        );
+        unchecked.push({ asked, reason: failed?.reason ?? "" });
+      } else if (asked.account !== undefined) {
+        if (kept.some(({ id }) => id === asked.key)) {
+          asks.push(asked);
+        } else if (!accounts.some(({ id }) => id === asked.key)) {
+          const reason = uncheckedReason("its backend lists no such account");
+          unchecked.push({ asked, reason });
+        }
+      } else if (kept.length === accounts.length) {
+        asks.push(asked);
+      } else if (cursor === undefined) {
+        for (const { id } of kept) {
+          asks.push(yield* askedBy(id));
+        }
+      } else {
+        // It pages everything the backend has, the closed network's too.
+        return yield* new BadId({
+          id: cursor,
+          reason:
+            "which networks agents may read changed since it was given out: start again without it",
+        });
+      }
+    }
+    yield* note({ networks_left_out: leftOut.size });
+    return { asks, leftOut, unchecked };
+  });
+
+/**
+ * What a listing asks: the backend an account or chat names (several named must share it, and
+ * the caller was checked to may read it), else those a cursor still has more for, else every
+ * running one, as far as the caller may read (`narrowed`). The input goes on without the hub's
+ * cursor; each asked gets its own from `own`.
  */
 export const plan = <I extends { readonly cursor?: string }>(
   input: I,
@@ -94,31 +238,40 @@ export const plan = <I extends { readonly cursor?: string }>(
       input.cursor === undefined
         ? undefined
         : yield* splitCursors(input.cursor);
-    let backends: readonly string[];
-    if (same?.backend !== undefined) {
-      backends = [same.backend];
-    } else if (cursors === undefined) {
-      backends = yield* running;
-    } else {
-      backends = Object.keys(cursors);
-    }
-    // A cursor given out for another call holds no page of the backend named here: refuse it
-    // rather than hand a backend something that is not its own.
-    const missing = backends.find(
-      (backend) => cursors !== undefined && cursors[backend] === undefined
-    );
-    if (missing !== undefined && input.cursor !== undefined) {
-      return yield* new BadId({
-        id: input.cursor,
-        reason: `it holds no page of ${missing}`,
-      });
-    }
     const { cursor: _hubs, ...rest } = input;
-    const own = (backend: string): { readonly cursor?: string } => {
-      const cursor = cursors?.[backend];
+    const own = (key: string): { readonly cursor?: string } => {
+      const cursor = cursors?.[key];
       return cursor === undefined ? {} : { cursor };
     };
-    return { backends, natives: same?.natives ?? [], own, rest };
+    const natives = same?.natives ?? [];
+    if (same?.backend !== undefined) {
+      // A cursor given out for another call holds no page of the backend named here: refuse it
+      // rather than hand a backend something that is not its own.
+      if (
+        input.cursor !== undefined &&
+        own(same.backend).cursor === undefined
+      ) {
+        return yield* new BadId({
+          id: input.cursor,
+          reason: `it holds no page of ${same.backend}`,
+        });
+      }
+      const asks: readonly Asked[] = [whole(same.backend)];
+      const unchecked: readonly Missing[] = [];
+      return {
+        asks,
+        leftOut: new Set<string>(),
+        natives,
+        own,
+        rest,
+        unchecked,
+      };
+    }
+    const given =
+      cursors === undefined
+        ? (yield* running).map(whole)
+        : yield* Effect.all(Object.keys(cursors).map(askedBy));
+    return { ...(yield* narrowed(given, input.cursor)), natives, own, rest };
   });
 
 const time = (at?: string) => {

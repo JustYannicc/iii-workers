@@ -83,6 +83,7 @@ import { functions } from "../src/functions.ts";
 import { historyLayer, historyReady } from "../src/history-state.ts";
 import { ROUTE_LEAD } from "../src/model.ts";
 import type { Chat, Message, Person } from "../src/model.ts";
+import { knownLayer } from "../src/networks.ts";
 import { OwnChats } from "../src/own.ts";
 import { recipientsOf } from "../src/recipients.ts";
 import { settings } from "../src/settings.ts";
@@ -518,6 +519,8 @@ const run = async <A, E>(
     readonly buckets?: FileBuckets;
     /** The chats the hub's environment names as the person's own; four of the stand-in's unless given. */
     readonly ownChats?: readonly string[];
+    /** Agents may read every network, so the hub looks none up; the shipped defaults otherwise. */
+    readonly everyNetwork?: boolean;
     /** Counts the pace in iii's state, as the hub does, rather than in memory. */
     readonly paceInState?: boolean;
   } = {}
@@ -580,6 +583,7 @@ const run = async <A, E>(
     sweep.layer
   ).pipe(
     Layer.provideMerge(history),
+    Layer.provide(knownLayer),
     // The chats named as the person's own, as the hub's environment would give them.
     Layer.provide(
       Layer.succeed(
@@ -612,6 +616,13 @@ const run = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        agentsMayRead: {
+          otherNetworks: options.everyNetwork === true,
+          signal: true,
+          telegram: options.everyNetwork === true,
+          whatsapp: true,
+          x: true,
+        },
         attachmentHours: 24,
         backendSeconds: 5,
         backfillDays: 90,
@@ -690,7 +701,9 @@ test("merges chats newest first, and a joined cursor asks only the backend with 
 });
 
 test("a backend that did not answer is named with the cursor that asks it again; it does not keep has_more true", async () => {
-  const { result } = await run(call(chatsList, { account: "gamma:acc" }));
+  const { result } = await run(call(chatsList, { account: "gamma:acc" }), {
+    everyNetwork: true,
+  });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.has_more, false);
   assert.deepEqual(
@@ -2636,7 +2649,8 @@ test("messages::files::get says what storage has for a file, as a write passes i
 
 test("an attachment is put into storage, and the answer says where and at which etag, never its bytes", async () => {
   const { result } = await run(
-    call(attachmentsGet, { attachment: "alpha:mxc://file" })
+    call(attachmentsGet, { attachment: "alpha:mxc://file" }),
+    { everyNetwork: true }
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const key = `attachments/${createHash("sha256").update("alpha:mxc://file").digest("hex")}`;
@@ -2659,7 +2673,11 @@ test("an attachment is put into storage, and the answer says where and at which 
 test("what attachments::get answers is what a send of that file passes, and it goes out", async () => {
   gate.clear();
   const { result: fetched } = await run(
-    call(attachmentsGet, { attachment: "alpha:mxc://file" })
+    // As an agent does: the message, then the file in it.
+    Effect.andThen(
+      call(contracts.get, { chat: "alpha:room", message: "m1" }),
+      call(attachmentsGet, { attachment: "alpha:mxc://file" })
+    )
   );
   assert.ok(fetched._tag === "Success", JSON.stringify(fetched));
   const { file, mime_type, size_bytes } = fetched.success;
