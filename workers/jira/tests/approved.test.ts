@@ -114,6 +114,7 @@ const cases: Case[] = [
   ),
 ];
 
+const EVERYONE = "everyone who sees the issue";
 const COLUMNS = "/rest/api/3/filter/10001/columns";
 
 const changes = (sent: readonly string[]) =>
@@ -153,7 +154,8 @@ const another = (name: Schema.Json): Schema.Json => {
 const renamed = cases.flatMap((each_) => {
   const { names = {} } = each_.input;
   return Object.entries(isRecord(names) ? names : {}).flatMap(([key, name]) =>
-    Array.isArray(name) && name.length === 0
+    // Who reads a new comment is one of two, each with a line of its own: which.test.ts.
+    name === EVERYONE || (Array.isArray(name) && name.length === 0)
       ? []
       : [
           {

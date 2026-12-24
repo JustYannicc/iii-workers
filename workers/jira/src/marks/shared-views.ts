@@ -3,13 +3,14 @@
 import {
   either,
   exact,
+  listAt,
   textAt,
   textsAt,
   valueAt,
   whole,
   words,
 } from "atlassian";
-import type { Given } from "atlassian";
+import type { Given, Show } from "atlassian";
 
 import { idOf, kept, keptOf, whatItIs } from "../before.ts";
 import { changesNothing } from "../lacks.ts";
@@ -115,6 +116,26 @@ const BULK = new Map([
   ["removePermission", "NO LONGER"],
 ]);
 const actionOf = (given: Given) => textAt(given, "body", "action") ?? "";
+const LISTS = ["editPermissions", "sharePermissions"];
+/** One of the two lists a bulk change carries; an empty one adds nobody and takes nobody away. */
+const bulkShares = (by: string, from?: (given: Given) => number): Show => {
+  const said = shares(
+    (given) => `${BULK.get(actionOf(given)) ?? ""} ${by}`,
+    from
+  );
+  return (value, call) =>
+    Array.isArray(value) &&
+    value.length === 0 &&
+    actionOf(call.given) !== "changePermission"
+      ? `${by} the same as now`
+      : said(value, call);
+};
+/** A list to add or to take away that names nobody. */
+const namesNobody = (given: Given) =>
+  ["addPermission", "removePermission"].includes(actionOf(given)) &&
+  LISTS.every(
+    (list) => listAt(given, "body", "permissionDetails", list).length === 0
+  );
 const wrongBulk = (given: Given) => {
   if (textsAt(given, "body", "entityIds").length !== 1) {
     return "it takes one dashboard at a time, so that the person reads who has it now";
@@ -126,8 +147,11 @@ const wrongBulk = (given: Given) => {
   if (!has(wanted)(given)) {
     return `this action needs body.${wanted}`;
   }
-  return has(other)(given)
-    ? `body.${other} is not taken for this action`
+  if (has(other)(given)) {
+    return `body.${other} is not taken for this action`;
+  }
+  return namesNobody(given)
+    ? "body.permissionDetails has to name whom"
     : undefined;
 };
 
@@ -232,11 +256,9 @@ export const sharedViews: JiraMarks = {
           "renaming it where the name is taken",
           "failing where the name is taken"
         ),
-        "body.permissionDetails.sharePermissions": shares(
-          (given) => `${BULK.get(actionOf(given)) ?? ""} seen by`
-        ),
-        "body.permissionDetails.editPermissions": shares(
-          (given) => `${BULK.get(actionOf(given)) ?? ""} changed by`,
+        "body.permissionDetails.sharePermissions": bulkShares("seen by"),
+        "body.permissionDetails.editPermissions": bulkShares(
+          "changed by",
           (given) =>
             sharedProjectsAt("body.permissionDetails.sharePermissions")(given)
               .length

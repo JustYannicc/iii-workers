@@ -4,7 +4,6 @@ import {
   exact,
   exactList,
   listAt,
-  one,
   quoted,
   richText,
   textAt,
@@ -13,22 +12,25 @@ import {
   words,
 } from "atlassian";
 import type { Asks, Given, LineOf } from "atlassian";
-import { Effect } from "effect";
 
+import { changesNothing } from "../lacks.ts";
 import {
   commentAuthor,
+  commentReadBy,
   commentSeenBy,
   commentText,
   fieldNames,
   issueTitle,
   subtasks,
-  transitionsOf,
+  transitionNames,
 } from "../names/issues.ts";
 import { projectName } from "../names/places.ts";
-import { asks } from "../names/reads.ts";
+import { asks, has, issueOf } from "../names/reads.ts";
 import type { Fails, Needs, Site } from "../names/reads.ts";
 import { customFieldsAt, issueFields } from "../shows/fields.ts";
-import { findTransition } from "../transition.ts";
+import { isSaid } from "../transition.ts";
+import { theComment, toCustomer, wrongReaders } from "../visibility.ts";
+import { taking } from "./issues.ts";
 
 type JiraAsks = Asks<Site, Fails, Needs>;
 
@@ -50,6 +52,27 @@ const VALUES = {
   labels: exactList("labels"),
   priority: exact("priority"),
 };
+
+/** Jira's fields that have an input of their own here, by that input. */
+const OWN = {
+  assignee: "assignee_id",
+  description: "description",
+  duedate: "due_date",
+  labels: "labels",
+  priority: "priority",
+  summary: "summary",
+};
+/** Why `fields` is refused: what stands in two places goes out once, and the person reads both. */
+const ownInput =
+  (inputs: Readonly<Record<string, string>>) =>
+  (given: Given): string | undefined => {
+    const twice = Object.entries(inputs).find(
+      ([field]) => valueAt(given, "fields", field) !== undefined
+    );
+    return twice === undefined
+      ? undefined
+      : `fields.${twice[0]} is not taken: ${twice[1]} is the input for it`;
+  };
 
 const newAssignee = (
   call: Pick<LineOf<string>, "given" | "person" | "text">
@@ -86,7 +109,12 @@ export const createIssueMark: JiraAsks = {
   refusedFor: (given) =>
     NUMBER.test(textAt(given, "issue_type") ?? "")
       ? "issue_type has to be the type's name: a number tells the person nothing"
-      : undefined,
+      : ownInput({
+          ...OWN,
+          issuetype: "issue_type",
+          parent: "parent",
+          project: "project",
+        })(given),
   why: "A new issue on a shared tracker; those the project tells are mailed.",
 };
 
@@ -101,11 +129,12 @@ export const updateIssueMark: JiraAsks = {
   }),
   mark: "sends",
   refusedFor: (given) =>
-    [...Object.keys(VALUES), "assignee_id", "summary"].every(
+    changesNothing(VALUES)(given) !== undefined &&
+    ["assignee_id", "labels", "summary"].every(
       (field) => valueAt(given, field) === undefined
     )
       ? "it names nothing to change"
-      : undefined,
+      : ownInput(OWN)(given),
   why: "Its watchers are mailed.",
 };
 
@@ -129,39 +158,44 @@ export const deleteIssueMark: JiraAsks = {
   why: "Takes it from everyone, with no bin.",
 };
 
-/** The status the transition a call names moves the issue to, found as the handler finds it. */
-const newStatus = one<Site, Fails, Needs>({
-  description:
-    "The status the transition moves the issue to (jira::transitions::list).",
-  of: ["to"],
-  read: (given: Given, at) =>
-    transitionsOf(at, textAt(given, "key") ?? "").pipe(
-      Effect.map(
-        (offered) => findTransition(offered, textAt(given, "to") ?? "")?.to
-      )
-    ),
-});
-
 export const transitionIssueMark: JiraAsks = {
   asks: asks({
     also: { comment: richText("commenting"), fields: issueFields(customOf) },
-    names: { fields, issue: issueTitle("key"), status: newStatus },
+    names: {
+      fields,
+      issue: issueTitle("key"),
+      ...transitionNames((given) => textAt(given, "to") ?? ""),
+      seenBy: commentReadBy(issueOf, has("comment")),
+    },
     said: ["key", "to"],
-    says: (call) =>
-      `Move ${theIssue(call)} to ${whole(call.name("status"))}, mailing its watchers`,
+    says: (call) => {
+      const to = call.text("to");
+      return `${toCustomer(call.given, "THE COMMENT")}Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), NUMBER.test(to) ? to : "")}, mailing its watchers`;
+    },
   }),
   mark: "sends",
+  refusedFor: (given) =>
+    ownInput({ comment: "comment", status: "to" })(given) ??
+    wrongReaders(given) ??
+    (isSaid(textAt(given, "to") ?? "", {
+      status: textAt(given, "names", "status") ?? "",
+      transition: textAt(given, "names", "transition") ?? "",
+    })
+      ? undefined
+      : "to has to be the transition's id, or what names.transition or names.status says"),
   why: "Its watchers are mailed, and the workflow can act by itself.",
 };
 
 export const createCommentMark: JiraAsks = {
   asks: asks({
     also: { text: richText("saying") },
-    names: { issue: issueTitle("key") },
+    names: { issue: issueTitle("key"), seenBy: commentReadBy() },
     said: ["key"],
-    says: (call) => `Comment on ${theIssue(call)}, mailing its watchers`,
+    says: (call) =>
+      `${toCustomer(call.given)}Comment on ${theIssue(call)}, mailing its watchers`,
   }),
   mark: "sends",
+  refusedFor: wrongReaders,
   why: "Its watchers are mailed.",
 };
 
@@ -172,10 +206,11 @@ export const updateCommentMark: JiraAsks = {
       author: commentAuthor,
       issue: issueTitle("key"),
       seenBy: commentSeenBy,
+      text: commentText,
     },
     said: ["id", "key"],
     says: (call) =>
-      `Change the comment by ${whole(call.name("author"))}, still read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, mailing its watchers`,
+      `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, mailing its watchers, from ${quoted(call.name("text"), call.most)}`,
   }),
   mark: "sends",
   why: "Everyone who sees the issue reads it, and they are mailed.",

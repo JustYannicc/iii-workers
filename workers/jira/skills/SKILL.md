@@ -17,7 +17,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - A person asks what they are working on: `jira::issues::search` with JQL such as `assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC`.
 - A person names an issue (`PROJ-12`): `jira::issues::get`, then `jira::comments::list` and `jira::worklogs::list`.
 - A person wants an issue created: `jira::projects::list`, `jira::issue-types::list` and `jira::create-fields::list`, then `jira::issues::create`.
-- A person says an issue is done or started: `jira::issues::transition` with `to` set to the status, such as `Done`.
+- A person says an issue is done or started: `jira::issues::transition` with `to` set to the status, such as `Done`, and the transition's own name in `names` (`jira::transitions::list`). When several lead to that status, it fails listing them: ask which, and give its id.
 - A person wants someone assigned or mentioned: `jira::users::search` for the account id, then `assignee_id`, or `[~accountid:<id>]` in a comment's text.
 - A person logs time: `jira::worklogs::add` with `time_spent` such as `1h 30m`.
 - A person attaches a file: `jira::api::add-attachment` with `files` as base64; to read one, `jira::attachments::download` with its id from `jira::api::get-issue` (fields `attachment`).
@@ -27,7 +27,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 ## Boundaries
 
 - Reads run, and so do the person's own stars, preferences, columns and watching. Every other write asks the person before it does anything, or always refuses; its description says which.
-- A call that asks carries `names`: what each thing it names by id is called now (`names: { issue: "Fix the roof", people: ["Ada Lovelace"] }`), as its `request_format` lists. Read them first. `NotWhatWasApproved` means one is called otherwise by now, `what` says which: read it and ask again. A field a function does not take is refused by name; a call too long for the person's line is refused, so send less at once.
+- A call that asks carries `names`: what each thing it names by id is called now (`names: { issue: "Fix the roof", people: ["Ada Lovelace"] }`), as its `request_format` lists. Read them first. `NotWhatWasApproved` means one is called otherwise by now, `what` says which: read it and ask again. A new comment says in `names.seenBy` who reads it: "everyone who sees the issue", or in a project of the type `service_desk` "the customer and everyone who sees the request"; an internal note goes through `jira-service-management::comments::create`. A field a function does not take is refused by name; a call too long for the person's line is refused, so send less at once.
 - A new value in place of an old one answers the old one as `before`; keep it to put things back. What is added, deleted or put in another order has none, and an issue, a comment or a bulk delete has no bin. Changing a restricted comment or logged time by `jira::api::*` needs its `body.visibility` too.
 - Users, groups, permissions, schemes, shared fields, screens, workflows and site settings always refuse with `NotOffered`: a Jira admin does those in Jira. So do hidden properties, pictures, `jira::api::submit-bulk-edit` (use `jira::api::edit-issue` per issue) and changing a plan.
 - JQL must be bounded: Jira refuses a query without a restriction such as `project = X` or `assignee = currentUser()`.

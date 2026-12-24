@@ -29,7 +29,7 @@ import { transitionsOf } from "./names/issues.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
 import { API, below, pageOf, siteOf } from "./site.ts";
-import { findTransition } from "./transition.ts";
+import { transitionsCalled } from "./transition.ts";
 
 const LIST_FIELDS = [
   "summary",
@@ -312,12 +312,16 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
     const offered = yield* transitionsOf(at, input.key);
-    const transition = findTransition(offered, input.to);
-    if (transition === undefined) {
+    const [transition, ...more] = transitionsCalled(offered, input.to);
+    if (transition === undefined || more.length > 0) {
+      const available =
+        transition === undefined ? offered : [transition, ...more];
       return yield* new ChoiceNotFound({
-        available: offered.map((each) => `${each.name} (to ${each.to})`),
+        available: available.map(
+          (each) => `${each.name} (${each.id}, to ${each.to})`
+        ),
         given: input.to,
-        what: `transition of ${input.key} now`,
+        what: `${transition === undefined ? "" : "single "}transition of ${input.key} now`,
       });
     }
     yield* transitionIssueAsked.heldTo(input, at);

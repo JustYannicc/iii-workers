@@ -30,6 +30,8 @@ import {
 } from "../src/contracts.ts";
 import { ok, worker } from "./worker.ts";
 
+const EVERYONE = "everyone who sees the issue";
+
 test("the sites are the account's, and a call goes to the one site under its cloud id", async () => {
   const { run, sent } = worker();
   assert.deepEqual(ok(await run(call(listSites, { account: "work" }))), {
@@ -214,7 +216,12 @@ test("a transition is found by the status it moves to, and carries its comment",
   const { approved, sent, jira } = worker();
   const moved = ok(
     await approved(transitionIssue, {
-      names: { issue: "Fix the roof", status: "Done" },
+      names: {
+        issue: "Fix the roof",
+        seenBy: EVERYONE,
+        status: "Done",
+        transition: "Finish",
+      },
       comment: "Done, tiles in.",
       key: "PROJ-1",
       to: "done",
@@ -256,14 +263,14 @@ test("a transition is found by the status it moves to, and carries its comment",
 test("a transition the issue does not offer fails naming the ones it does", async () => {
   const { approved, run, sent } = worker();
   const result = await approved(transitionIssue, {
-    names: { issue: "Fix the roof", status: "Done" },
+    names: { issue: "Fix the roof", status: "Archived", transition: "Archive" },
     key: "PROJ-1",
     to: "Archived",
   });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ChoiceNotFound
   );
-  assert.match(result.failure.message, /Finish \(to Done\)/u);
+  assert.match(result.failure.message, /Finish \(21, to Done\)/u);
   assert.ok(sent.every((each) => each.method === "GET"));
   const listed = ok(await run(call(listTransitions, { key: "PROJ-1" })));
   assert.equal(listed.transitions.length, 3);
@@ -273,14 +280,14 @@ test("comments are added, listed newest first, changed and deleted", async () =>
   const { approved, run } = worker();
   const first = ok(
     await approved(createComment, {
-      names: { issue: "Fix the roof" },
+      names: { issue: "Fix the roof", seenBy: EVERYONE },
       key: "PROJ-1",
       text: "First",
     })
   );
   ok(
     await approved(createComment, {
-      names: { issue: "Fix the roof" },
+      names: { issue: "Fix the roof", seenBy: EVERYONE },
       key: "PROJ-1",
       text: "Second",
     })
@@ -297,7 +304,8 @@ test("comments are added, listed newest first, changed and deleted", async () =>
       names: {
         author: "Ada Example",
         issue: "Fix the roof",
-        seenBy: "everyone who sees the issue",
+        seenBy: EVERYONE,
+        text: "First",
       },
       id: first.id,
       key: "PROJ-1",
@@ -434,7 +442,7 @@ test("wide events carry keys and the site, never an issue's or a comment's text"
   );
   ok(
     await approved(createComment, {
-      names: { issue: "Private summary" },
+      names: { issue: "Private summary", seenBy: EVERYONE },
       key: "PROJ-2",
       text: "Hidden words",
     })
@@ -476,7 +484,7 @@ test("an API token account serves the same functions: its site by name, never a 
   );
   ok(
     await approved(createComment, {
-      names: { issue: "Fix the roof" },
+      names: { issue: "Fix the roof", seenBy: EVERYONE },
       key: "PROJ-1",
       site: "example.atlassian.net",
       text: "Same function",

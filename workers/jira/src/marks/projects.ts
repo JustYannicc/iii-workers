@@ -241,7 +241,7 @@ export const projects: JiraMarks = {
       people: ["body.leadAccountId"],
       said: ["body.key", "body.name"],
       says: ({ text }) =>
-        `Make the Jira project ${whole(text("body.name"))} (${text("body.key")}), open to whom Jira's default says`,
+        `Make the Jira project ${whole(text("body.name"))} (${whole(text("body.key"))}), open to whom Jira's default says`,
     }),
     mark: "sends",
     refusedFor: (given) => allSaid(given, "body.leadAccountId"),

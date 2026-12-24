@@ -106,7 +106,10 @@ export const moves: Show = (_value, { given, name, names }) => {
   const what = move.issues
     .map((issue, at) => `${issue} ${whole(titles[at] ?? "")}`)
     .join(", ");
-  const under = move.parent === undefined ? "" : ` under ${move.parent}`;
+  const under =
+    move.parent === undefined
+      ? ""
+      : ` under ${move.parent} ${whole(name("parent"))}`;
   const fitting = ["Jira's defaults for what does not fit", ...without];
   const below = move.sources[SUBTASKS] === true ? "with" : "WITHOUT";
   return `${what}, ${below} their subtasks, to the project ${whole(name("project"))} as ${whole(name("type"))}${under}, with ${fitting.join(", ")}`;

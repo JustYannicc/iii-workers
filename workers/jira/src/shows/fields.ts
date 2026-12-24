@@ -81,12 +81,14 @@ const fieldsOf = (
   const custom = Object.keys(record).filter(isCustom);
   return every(
     Object.entries(record).map(([field, held]) => {
-      const name = names[from + custom.indexOf(field)];
-      // Jira has no field with a space or a comma in its id; such words are not one's name.
-      const called = isCustom(field) || !FIELD.test(field) ? name : field;
-      return called === undefined
-        ? undefined
-        : after(`${isCustom(field) ? whole(called) : field} `, say(held));
+      if (isCustom(field)) {
+        const name = names[from + custom.indexOf(field)];
+        return name === undefined
+          ? undefined
+          : after(`${whole(name)} `, say(held));
+      }
+      // Jira has no field with a space or a comma in its id: such words would read as the line's.
+      return FIELD.test(field) ? after(`${field} `, say(held)) : undefined;
     })
   )?.join(", ");
 };

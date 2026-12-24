@@ -16,7 +16,9 @@ const says = (given: Given, path: string) => {
 export const lacks =
   (path: string, why: string) =>
   (given: Given): string | undefined =>
-    says(given, path) ? undefined : `${path} ${why}`;
+    says(given, path) && valueAt(given, ...path.split(".")) !== ""
+      ? undefined
+      : `${path} ${why}`;
 
 /** Refuses a change that names none of the fields of `shows`. */
 export const changesNothing =

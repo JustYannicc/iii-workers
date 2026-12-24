@@ -56,6 +56,7 @@ const theDashboard = {
   seenBy: ["the project Website"],
 };
 const restricted = { seenBy: "the role Developers" };
+const readBy = { seenBy: "everyone who sees the issue" };
 
 /** Several objects as one, a later one's fields over an earlier one's. */
 export const joined = (...parts: readonly Schema.JsonObject[]): Given =>
@@ -273,7 +274,7 @@ export const examples = {
     call: {
       body: { body: say("Done"), visibility },
       issueIdOrKey: ISSUE,
-      names: issue,
+      names: { ...issue, ...readBy },
     },
     others: kinds,
   },
@@ -361,7 +362,8 @@ export const examples = {
         works: ["1h by Ada Lovelace", "2h by Bentley Cook"],
       },
     },
-    others: { adjustEstimate: "leave" },
+    // Not the other one's id: the list takes each once.
+    others: { adjustEstimate: "leave", "body.ids.0": 3 },
   },
   "api::bulk-edit-dashboards": [
     {
@@ -404,7 +406,7 @@ export const examples = {
       instead: {
         "body.action": {
           body: {
-            action: "addPermission",
+            action: "changePermission",
             entityIds: [10_000],
             permissionDetails: NOBODY,
           },
@@ -763,7 +765,7 @@ export const examples = {
         update: { labels: [{ add: "roof" }] },
       },
       issueIdOrKey: ISSUE,
-      names: { ...issue, status: "Done" },
+      names: { ...issue, status: "Done", transition: "Finish" },
     },
   },
   "api::duplicate-plan": {
@@ -778,7 +780,7 @@ export const examples = {
         outwardIssue: { key: "PROJ-2" },
         type: { name: "Blocks" },
       },
-      names: { inward: TITLE, outward: "Paint the door" },
+      names: { ...readBy, inward: TITLE, outward: "Paint the door" },
     },
     others: { "body.comment.visibility.type": "group" },
   },
@@ -921,7 +923,12 @@ export const examples = {
           },
         },
       },
-      names: { ...project, issues: [TITLE], type: "Task" },
+      names: {
+        ...project,
+        issues: [TITLE],
+        parent: "The roof",
+        type: "Task",
+      },
     },
   },
   "api::submit-bulk-transition": {
@@ -933,7 +940,11 @@ export const examples = {
         ],
         sendBulkNotification: true,
       },
-      names: { ...issues, statuses: ["Done", "In Progress"] },
+      names: {
+        ...issues,
+        statuses: ["Done", "In Progress"],
+        transitions: ["Finish", "Start"],
+      },
     },
   },
   "api::toggle-feature-for-project": {
@@ -954,7 +965,12 @@ export const examples = {
       body: { body: say("Done"), visibility },
       id: "100",
       issueIdOrKey: ISSUE,
-      names: { ...issue, author: "Bentley Cook", ...restricted },
+      names: {
+        ...issue,
+        ...restricted,
+        author: "Bentley Cook",
+        text: "Looks fine",
+      },
       notifyUsers: true,
     },
     others: kinds,
@@ -1097,7 +1113,7 @@ export const byHand = {
   "comments::create": {
     call: {
       key: ISSUE,
-      names: { ...issue, people: ADA },
+      names: { ...issue, ...readBy, people: ADA },
       text: "Done [~accountid:u-1]",
     },
     others: { text: "Gone [~accountid:u-1]" },
@@ -1113,7 +1129,12 @@ export const byHand = {
     call: {
       id: "100",
       key: ISSUE,
-      names: { ...issue, author: "Bentley Cook", ...restricted },
+      names: {
+        ...issue,
+        ...restricted,
+        author: "Bentley Cook",
+        text: "Looks fine",
+      },
       text: "Done",
     },
   },
@@ -1149,8 +1170,8 @@ export const byHand = {
       comment: "Dry now",
       fields: { resolution: { name: "Done" } },
       key: ISSUE,
-      names: { ...issue, status: "Done" },
-      to: "Finish",
+      names: { ...issue, ...readBy, status: "Done", transition: "Finish" },
+      to: "21",
     },
   },
   "issues::update": {

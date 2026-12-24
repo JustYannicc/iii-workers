@@ -20,11 +20,12 @@ import {
   fieldNames,
   issueTitle,
   issueTitles,
-  newStatus,
+  parentTitle,
   transitionsOf,
   subtasks,
   subtasksOfAll,
   titlesOf,
+  transitionNames,
 } from "../names/issues.ts";
 import { projectName } from "../names/places.ts";
 import { all, asks } from "../names/reads.ts";
@@ -96,19 +97,33 @@ const moved = (given: Given) =>
 const andSubtasks = (keys: readonly string[]) =>
   keys.length === 0 ? "" : `, and their subtasks ${keys.join(", ")}`;
 
-/** The one status a transition moves all of a step's issues to; undefined when they differ. */
-const statusOfAll = (at: Site, step: Schema.Json) => {
+/** What a step's transition says of itself, the same for all of its issues; undefined when they differ. */
+const saidOfAll = (at: Site, step: Schema.Json, says: "name" | "to") => {
   const id = textAt(step, "transitionId");
   return Effect.forEach(textsAt(step, "selectedIssueIdsOrKeys"), (issue) =>
     transitionsOf(at, issue).pipe(
-      Effect.map((offered) => offered.find((each) => each.id === id)?.to)
+      Effect.map((offered) => offered.find((each) => each.id === id)?.[says])
     )
   ).pipe(
     Effect.map(([first, ...others]) =>
-      others.every((status) => status === first) ? first : undefined
+      others.every((other) => other === first) ? first : undefined
     )
   );
 };
+const ofEachStep = (says: "name" | "to", description: string) =>
+  several<Site, Fails, Needs>({
+    count: (given) => steps(given).length,
+    description: `${description}, in order. A transition that is another one for some of its issues is refused: give each a step of its own.`,
+    of: [],
+    read: (given, at) =>
+      Effect.forEach(steps(given), (step) => saidOfAll(at, step, says)).pipe(
+        Effect.map(all)
+      ),
+  });
+
+/** A transition as a line names it: where it leads, its own name, and its id. */
+export const taking = (status: string, transition: string, id: string) =>
+  `to ${whole(status)} by the transition ${whole(transition)}${id === "" ? "" : ` (${id})`}`;
 
 /** Many issues to their new statuses. */
 const transitions: Show = (_value, { given, most, names }) => {
@@ -124,7 +139,7 @@ const transitions: Show = (_value, { given, most, names }) => {
       keys.length > 0 &&
       keys.length === listAt(step, "selectedIssueIdsOrKeys").length;
     return isWhole
-      ? `${theIssues(keys, titles, most)} to ${whole(names("statuses")[at] ?? "")}`
+      ? `${theIssues(keys, titles, most)} ${taking(names("statuses")[at] ?? "", names("transitions")[at] ?? "", textAt(step, "transitionId") ?? "")}`
       : undefined;
   });
   const shown = said.filter((part) => part !== undefined);
@@ -173,6 +188,13 @@ const tellsSomebody = (given: Given) => {
 };
 
 const NOT_HERE = "nobody asked would see what it does";
+
+/** A comment among the changes: a customer may read it, so it goes where the line says who does. */
+const aComment = (given: Given) =>
+  valueAt(given, "body", "update", "comment") === undefined &&
+  valueAt(given, "body", "fields", "comment") === undefined
+    ? undefined
+    : "a comment goes through jira::comments::create, or jira::issues::transition with its comment, which say who reads it";
 
 export const issues: JiraMarks = {
   "api::archive-issues": {
@@ -294,18 +316,21 @@ export const issues: JiraMarks = {
       names: {
         fields: fieldNames(customIn),
         issue: issueTitle(),
-        status: newStatus,
+        ...transitionNames(
+          (given) => textAt(given, "body", "transition", "id") ?? "",
+          (offered, wanted) => offered.filter(({ id }) => id === wanted)
+        ),
       },
       said: ["body.transition.id", "issueIdOrKey"],
       says: (call) =>
-        `Move ${theIssue(call)} to ${whole(call.name("status"))}, mailing its watchers`,
+        `Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), call.text("body.transition.id"))}, mailing its watchers`,
     }),
     before: fieldsNow("status"),
     mark: "sends",
     refusedFor: (given) =>
       textAt(given, "body", "transition", "id") === undefined
         ? "body.transition.id has to name the transition"
-        : undefined,
+        : aComment(given),
     why: "Its watchers are mailed, and the workflow can act by itself.",
     without: { "body.historyMetadata": NOT_HERE, "body.properties": NOT_HERE },
   },
@@ -329,7 +354,7 @@ export const issues: JiraMarks = {
     }),
     before: fieldsNow(),
     mark: "sends",
-    refusedFor: changesNothing(changed),
+    refusedFor: (given) => changesNothing(changed)(given) ?? aComment(given),
     why: "Its watchers are mailed.",
     without: {
       "body.historyMetadata": NOT_HERE,
@@ -386,6 +411,7 @@ export const issues: JiraMarks = {
       },
       names: {
         issues: titlesOf((given) => moveOf(given)?.issues ?? []),
+        parent: parentTitle((given) => moveOf(given)?.parent),
         project: targetName,
         type: typeName,
       },
@@ -410,16 +436,14 @@ export const issues: JiraMarks = {
       },
       names: {
         issues: titlesOf(moved),
-        statuses: several<Site, Fails, Needs>({
-          count: (given) => steps(given).length,
-          description:
-            "The status each transition of the call moves its issues to, in order. A transition that leads its issues to different statuses is refused: give each status a step of its own.",
-          of: ["body.bulkTransitionInputs.transitionId"],
-          read: (given, at) =>
-            Effect.forEach(steps(given), (step) => statusOfAll(at, step)).pipe(
-              Effect.map(all)
-            ),
-        }),
+        statuses: ofEachStep(
+          "to",
+          "The status each transition of the call moves its issues to"
+        ),
+        transitions: ofEachStep(
+          "name",
+          "Each transition's own name, such as Approve"
+        ),
       },
       said: [MANY],
       says: ({ given }) => `Move, ${mailingMany({ given })}`,

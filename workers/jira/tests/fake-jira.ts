@@ -198,7 +198,7 @@ export const fakeJira = (
         created: now(),
         labels: [],
         priority: { name: "Medium" },
-        project: { key: "PROJ", name: "Project" },
+        project: { id: "10000", key: "PROJ", name: "Project" },
         reporter: ME,
         status: { name: "To Do", statusCategory: { key: "new" } },
         subtasks: [],
@@ -277,7 +277,7 @@ export const fakeJira = (
       ...fields,
       ...(assignee === undefined ? {} : { assignee: { ...ME, ...assignee } }),
       issuetype: { name: known.name },
-      project: { key: "PROJ", name: "Project" },
+      project: { id: "10000", key: "PROJ", name: "Project" },
     });
     return ok({ id: issue.id, key: issue.key, self: "" }, 201);
   };
@@ -423,7 +423,7 @@ export const fakeJira = (
           ? ok(ME)
           : ok({ accountId: query?.accountId, displayName: "Bentley Cook" }),
     ],
-    ["GET", /^\/project\/PROJ$/u, () => ok(PROJECTS[0])],
+    ["GET", /^\/project\/(?:PROJ|10000)$/u, () => ok(PROJECTS[0])],
     [
       "GET",
       /^\/field$/u,

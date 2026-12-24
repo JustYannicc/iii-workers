@@ -6,7 +6,14 @@ import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
 import { API } from "../site.ts";
-import { EVERYONE, readBy, Visibility } from "../visibility.ts";
+import { transitionsCalled } from "../transition.ts";
+import {
+  CUSTOMER,
+  EVERYONE,
+  INTERNAL,
+  readBy,
+  Visibility,
+} from "../visibility.ts";
 import {
   Named,
   Whose,
@@ -18,7 +25,7 @@ import {
   path,
   text,
 } from "./reads.ts";
-import type { Reads, Site } from "./reads.ts";
+import type { Fails, Needs, Reads, Site } from "./reads.ts";
 
 const Titled = Schema.Struct({
   fields: Schema.optionalKey(Schema.Struct({ summary: text })),
@@ -44,6 +51,17 @@ export const issueTitle = (field = "issueIdOrKey"): Reads =>
     of: [field],
     read: (given, at) => titleOf(at, idAt(given, field)),
     when: has(field),
+  });
+
+/** The title of the issue others are put under, when the call names one. */
+export const parentTitle = (
+  parent: (given: Given) => string | undefined
+): Reads =>
+  one({
+    description: "The title of the issue they are put under.",
+    of: [],
+    read: (given, at) => titleOf(at, parent(given) ?? ""),
+    when: (given) => parent(given) !== undefined,
   });
 
 /** The titles of the issues `issues` finds in a call, in that order. */
@@ -153,15 +171,79 @@ const readComment = (given: Given, at: Site) =>
         Schema.Struct({
           author: Whose,
           body: Schema.optionalKey(Schema.Unknown),
+          jsdPublic: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
           visibility: Visibility,
         })
       )
     );
 
+/** Whether an issue is a service desk's request, which a customer reads; undefined when Jira does not say. */
+const isRequest = (at: Site, issue: string) =>
+  Effect.gen(function* isRequestOf() {
+    const { fields } = yield* at
+      .send({
+        method: "GET",
+        params: { issue },
+        path: `${API}/issue/{issue}`,
+        query: { fields: "project" },
+      })
+      .pipe(
+        service.as(
+          Schema.Struct({
+            fields: Schema.optionalKey(
+              Schema.Struct({
+                project: Schema.optionalKey(
+                  Schema.NullOr(Schema.Struct({ id: text }))
+                ),
+              })
+            ),
+          })
+        )
+      );
+    const project = known(fields?.project?.id);
+    if (project === undefined) {
+      return;
+    }
+    const { projectTypeKey } = yield* at
+      .send({
+        method: "GET",
+        params: { project },
+        path: `${API}/project/{project}`,
+      })
+      .pipe(service.as(Schema.Struct({ projectTypeKey: text })));
+    const kind = known(projectTypeKey);
+    return kind === undefined ? undefined : kind === "service_desk";
+  });
+
+/** What makes a public or an internal comment on a request, and says which itself. */
+const ON_A_REQUEST = "jira-service-management::comments::create";
+
+/** Who reads a new comment; undefined when Jira does not say what it is made on. */
+const newReaders = (request: boolean | undefined) => {
+  if (request === undefined) {
+    return;
+  }
+  return request ? CUSTOMER : EVERYONE;
+};
+
+/** Who reads a comment made on the issue `issue` finds in a call, when it makes one. */
+export const commentReadBy = (
+  issue: (given: Given) => string = issueOf,
+  when?: (given: Given) => boolean
+): Reads =>
+  one({
+    description: `Who will read the comment: "${EVERYONE}"; or "${CUSTOMER}", in a project of the type service_desk (jira::projects::list).`,
+    instead: ON_A_REQUEST,
+    of: [],
+    read: (given, at) =>
+      isRequest(at, issue(given)).pipe(Effect.map(newReaders)),
+    when,
+  });
+
 /** Whose a comment is, and what it says now: what a change or a deletion takes away. */
 export const commentAuthor: Reads = one({
   description: "Who wrote the comment, by their name at Jira.",
-  of: ["id"],
+  of: [],
   read: (given, at) =>
     readComment(given, at).pipe(
       Effect.map(({ author }) => known(author?.displayName))
@@ -177,14 +259,25 @@ export const commentText: Reads = one({
 });
 
 /** Who may read a comment or a logged time now. */
-const SEEN_BY = `Who may read it now: ${EVERYONE}; or, when its visibility says so, the role or the group, as in: the role Developers.`;
+const SEEN_BY = `Who may read it now: "${EVERYONE}"; or, when its visibility says so, the role or the group, as in: the role Developers.`;
 export const commentSeenBy: Reads = one({
-  description: SEEN_BY,
+  description: `${SEEN_BY} In a project of the type service_desk (jira::projects::list): "${CUSTOMER}", or "${INTERNAL}" when its jsdPublic is false.`,
+  instead: "the person, in Jira",
   of: [],
   read: (given, at) =>
-    readComment(given, at).pipe(
-      Effect.map(({ visibility }) => readBy(visibility))
-    ),
+    Effect.gen(function* commentSeenByNow() {
+      const { jsdPublic, visibility } = yield* readComment(given, at);
+      const readers = readBy(visibility);
+      const request = yield* isRequest(at, issueOf(given));
+      if (request === undefined || !request) {
+        return request === undefined ? undefined : readers;
+      }
+      if (jsdPublic === false) {
+        return readers === EVERYONE ? INTERNAL : readers;
+      }
+      // Nothing says whether a customer reads one that is public and kept to a role.
+      return jsdPublic === true && readers === EVERYONE ? CUSTOMER : undefined;
+    }),
 });
 
 const Work = Schema.Struct({
@@ -224,7 +317,7 @@ export const workSeenBy: Reads = one({
 export const workNow: Reads = one({
   description:
     "The logged time now and whose it is, as in: 1h 30m by Ada Lovelace.",
-  of: ["id"],
+  of: [],
   read: (given, at) => readWork(given, at, idAt(given, "id")),
 });
 
@@ -232,7 +325,7 @@ export const worksNow: Reads = several({
   count: (given) => textsAt(given, "body", "ids").length,
   description:
     "Each logged time and whose it is, in the order of the call, as in: 1h 30m by Ada Lovelace.",
-  of: ["body.ids"],
+  of: [],
   read: (given, at) =>
     Effect.forEach(textsAt(given, "body", "ids"), (id) =>
       readWork(given, at, id)
@@ -284,18 +377,38 @@ export const transitionsOf = (at: Site, issue: string) =>
       )
     );
 
-/** The status the transition `id` moves the issue to. */
-export const statusAfter = (at: Site, issue: string, id: string) =>
-  transitionsOf(at, issue).pipe(
-    Effect.map((offered) => offered.find((each) => each.id === id)?.to)
-  );
-
-export const newStatus: Reads = one({
-  description: "The status the transition moves the issue to.",
-  of: ["body.transition.id"],
-  read: (given, at) =>
-    statusAfter(at, issueOf(given), idAt(given, "body.transition.id")),
-});
+/**
+ * The transition a call takes and the status it leads to, both as Jira offers them now. Several can
+ * lead to one status, so neither stands for the other, nor for the id: the line has all three.
+ */
+export const transitionNames = (
+  wanted: (given: Given) => string,
+  among = transitionsCalled
+) => {
+  const taken = (given: Given, at: Site) =>
+    transitionsOf(at, issueOf(given)).pipe(
+      Effect.map((offered) => {
+        const [only, ...more] = among(offered, wanted(given));
+        return more.length === 0 ? only : undefined;
+      })
+    );
+  return {
+    status: one<Site, Fails, Needs>({
+      description:
+        "The status the transition moves the issue to (jira::transitions::list).",
+      of: [],
+      read: (given, at) =>
+        taken(given, at).pipe(Effect.map((found) => found?.to)),
+    }),
+    transition: one<Site, Fails, Needs>({
+      description:
+        "The transition's own name, such as Approve (jira::transitions::list).",
+      of: [],
+      read: (given, at) =>
+        taken(given, at).pipe(Effect.map((found) => found?.name)),
+    }),
+  };
+};
 
 const Link = Schema.Struct({
   object: Schema.optionalKey(

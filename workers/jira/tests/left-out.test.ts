@@ -56,7 +56,11 @@ test("a bulk transition that leads its issues to different statuses is stopped",
         { selectedIssueIdsOrKeys: ["PROJ-1", "PROJ-2"], transitionId: "21" },
       ],
     },
-    names: { issues: ["Fix the roof", "Paint the door"], statuses: ["Done"] },
+    names: {
+      issues: ["Fix the roof", "Paint the door"],
+      statuses: ["Done"],
+      transitions: ["Finish"],
+    },
   };
   const differs = await approved(
     "api::submit-bulk-transition",
@@ -85,6 +89,7 @@ const COMMENT = {
     author: "Bentley Cook",
     issue: "Fix the roof",
     seenBy: "the role Developers",
+    text: "Looks fine",
   },
 };
 const WORK = {

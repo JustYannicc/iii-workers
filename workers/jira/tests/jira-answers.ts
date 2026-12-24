@@ -30,7 +30,11 @@ const titled = (
   summary: string,
   below: readonly string[] = []
 ) => ({
-  fields: { subtasks: below.map((sub) => ({ id: "1", key: sub })), summary },
+  fields: {
+    project: { id: "10000", key: "WEB" },
+    subtasks: below.map((sub) => ({ id: "1", key: sub })),
+    summary,
+  },
   id: "10001",
   key,
 });
@@ -43,6 +47,7 @@ const PROJECT = {
   insight: { totalIssueCount: 42 },
   key: "WEB",
   name: "Website",
+  projectTypeKey: "software",
 };
 const SHARED = {
   editPermissions: [{ group: { name: "editors" }, id: 1, type: "group" }],
@@ -146,6 +151,7 @@ export const THERE = {
     },
     created: "2026-12-08",
     id: "100",
+    jsdPublic: true,
     updated: "2026-12-08",
     visibility: RESTRICTED,
   },

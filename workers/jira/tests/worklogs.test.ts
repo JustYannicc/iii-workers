@@ -85,7 +85,11 @@ test("[~accountid:…] in text becomes a mention, read back as Jira shows it", a
   const { approved, jira } = worker();
   ok(
     await approved(createComment, {
-      names: { issue: "Fix the roof", people: ["Bentley Cook"] },
+      names: {
+        issue: "Fix the roof",
+        people: ["Bentley Cook"],
+        seenBy: "everyone who sees the issue",
+      },
       key: "PROJ-1",
       text: "[~accountid:u-2] look",
     })

@@ -17,6 +17,7 @@ import { idOf, kept, orNone } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
 import {
   commentAuthor,
+  commentReadBy,
   commentSeenBy,
   commentText,
   fileName,
@@ -30,7 +31,13 @@ import {
 import { asks } from "../names/reads.ts";
 import { files } from "../shows/things.ts";
 import { API } from "../site.ts";
-import { halfVisible, opensUp } from "../visibility.ts";
+import {
+  halfVisible,
+  opensUp,
+  theComment,
+  toCustomer,
+  wrongReaders,
+} from "../visibility.ts";
 import { mailing, theIssue } from "./issues.ts";
 import type { JiraMarks } from "./refusing.ts";
 
@@ -57,6 +64,12 @@ const work = {
 } satisfies Readonly<Record<string, Show>>;
 
 const VISIBLE = ["visibility"];
+
+/** The issue a link's comment goes on, by Atlassian's description. */
+const inwardOf = (given: Given) =>
+  textAt(given, "body", "inwardIssue", "key") ?? "";
+const hasComment = (given: Given) =>
+  valueAt(given, "body", "comment") !== undefined;
 
 /** A comment as it is, to put back. */
 const commentNow = kept(
@@ -148,13 +161,16 @@ export const talk: JiraMarks = {
   "api::add-comment": {
     asks: asks({
       also: { ...visibility, "body.body": richText("saying") },
-      names: { issue: issueTitle() },
+      names: { issue: issueTitle(), seenBy: commentReadBy() },
       said: ["issueIdOrKey"],
-      says: (call) => `Comment on ${theIssue(call)}, mailing its watchers`,
+      says: (call) =>
+        `${toCustomer(call.given)}Comment on ${theIssue(call)}, mailing its watchers`,
     }),
     mark: "sends",
     refusedFor: (given) =>
-      lacks("body.body", "has to be the text")(given) ?? halfVisible()(given),
+      lacks("body.body", "has to be the text")(given) ??
+      halfVisible()(given) ??
+      wrongReaders(given),
     why: "Its watchers are mailed.",
     without: {
       ...NO_PROPERTIES,
@@ -180,6 +196,7 @@ export const talk: JiraMarks = {
         `Make ${whole(call.person(call.text("body")))} watch ${theIssue(call)}. Jira mails them about it from then on`,
     }),
     mark: "sends",
+    refusedFor: lacks("body", "has to say who: Jira takes nobody for you"),
     why: "Jira mails that person from then on.",
   },
   "api::add-worklog": {
@@ -300,7 +317,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Delete the logged time ${whole(call.name("work"))} from ${theIssue(call)} for good, ${mailing(call)}`,
+        `Delete the logged time ${whole(call.name("work"))} (${call.text("id")}) from ${theIssue(call)} for good, ${mailing(call)}`,
     }),
     mark: "sends",
     why: "Takes a record others see, and its watchers are mailed.",
@@ -316,10 +333,11 @@ export const talk: JiraMarks = {
       names: {
         inward: issueTitle("body.inwardIssue.key"),
         outward: issueTitle("body.outwardIssue.key"),
+        seenBy: commentReadBy(inwardOf, hasComment),
       },
       said: ["body.inwardIssue.key", "body.outwardIssue.key", "body.type.name"],
-      says: ({ most, name, text }) =>
-        `Link two Jira issues as ${whole(text("body.type.name"))}: inward ${text("body.inwardIssue.key")} ${quoted(name("inward"), most)}, outward ${text("body.outwardIssue.key")} ${quoted(name("outward"), most)}`,
+      says: ({ given, most, name, text }) =>
+        `${toCustomer(given, "THE COMMENT")}Link two Jira issues as ${whole(text("body.type.name"))}: inward ${text("body.inwardIssue.key")} ${quoted(name("inward"), most)}, outward ${text("body.outwardIssue.key")} ${quoted(name("outward"), most)}`,
     }),
     mark: "sends",
     refusedFor: (given) => {
@@ -329,7 +347,7 @@ export const talk: JiraMarks = {
         "body.type.name",
       ].find((path) => oneOf(given, path) === undefined);
       return missing === undefined
-        ? halfVisible("body.comment.visibility")(given)
+        ? (halfVisible("body.comment.visibility")(given) ?? wrongReaders(given))
         : `${missing} has to name it`;
     },
     why: "Others read both issues, and automation can start from it.",
@@ -362,10 +380,7 @@ export const talk: JiraMarks = {
         `Stop ${whole(call.person(call.text("accountId")))} watching ${theIssue(call)}. Jira no longer mails them about it`,
     }),
     mark: "sends",
-    refusedFor: (given) =>
-      oneOf(given, "accountId") === undefined
-        ? "accountId has to say who"
-        : undefined,
+    refusedFor: lacks("accountId", "has to say who"),
     why: "Somebody stops hearing of an issue they followed.",
   },
   "api::update-comment": {
@@ -378,10 +393,11 @@ export const talk: JiraMarks = {
         author: commentAuthor,
         issue: issueTitle(),
         seenBy: commentSeenBy,
+        text: commentText,
       },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Change the comment by ${whole(call.name("author"))}, read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}`,
+        `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, ${mailing(call)}, from ${quoted(call.name("text"), call.most)}`,
     }),
     before: commentNow,
     mark: "sends",
@@ -416,7 +432,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), seenBy: workSeenBy, work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Change the logged time ${whole(call.name("work"))}, read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}`,
+        `Change the logged time ${whole(call.name("work"))} (${call.text("id")}), read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}`,
     }),
     before: worklogNow,
     mark: "sends",

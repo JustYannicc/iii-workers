@@ -14,14 +14,21 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   "NotWhatWasApproved",
   {
     reason: Schema.Literals(["reads_otherwise", "unreadable"]),
+    instead: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "What does it where Atlassian does not say.",
+      })
+    ),
     what: Schema.String.annotate({
       description: "Which of the call's names, such as names.issue.",
     }),
   }
 ) {
   override get message() {
+    const instead =
+      this.instead === undefined ? "" : ` Instead: ${this.instead}.`;
     return this.reason === "unreadable"
-      ? `Nothing was changed: Atlassian did not say what ${this.what} is called, so it cannot be held to what the person approved.`
+      ? `Nothing was changed: Atlassian did not say what ${this.what} is called, so it cannot be held to what the person approved.${instead}`
       : `Nothing was changed: ${this.what} is not what it is called now. Read it again and ask with that.`;
   }
 }
@@ -31,9 +38,13 @@ export interface Name<S, F, R> {
   readonly description: string;
   /**
    * The fields that hold the ids of what it names; none when no field does (who is in a role now).
-   * The person reads the name in their place, so a test holds the line to the name.
+   * The person reads the name in their place, so a test holds the line to the name. Only the
+   * thing's own name stands for its id: what several can share (the status a transition leads to,
+   * whose a comment is) names none here, and the line shows the id too.
    */
   readonly of: readonly string[];
+  /** What does it instead, for the failure of a call whose name Atlassian does not say. */
+  readonly instead?: string | undefined;
   /** Whether it is a list of names. */
   readonly many: boolean;
   /**
@@ -56,13 +67,15 @@ export type Names<S, F, R> = Readonly<Record<string, Name<S, F, R>>>;
 export const one = <S, F, R>(name: {
   readonly description: string;
   readonly of: readonly string[];
-  readonly when?: (given: Given) => boolean;
+  readonly instead?: string | undefined;
+  readonly when?: ((given: Given) => boolean) | undefined;
   readonly read: (
     given: Given,
     at: S
   ) => Effect.Effect<string | undefined, F, R>;
 }): Name<S, F, R> => ({
   description: name.description,
+  instead: name.instead,
   many: false,
   of: name.of,
   needs: (given) => (name.when?.(given) === false ? 0 : 1),
@@ -160,7 +173,11 @@ export const heldToNames = <S, F, R>(
           now === undefined ||
           (needs !== undefined && now.length !== needs)
         ) {
-          return yield* new NotWhatWasApproved({ reason: "unreadable", what });
+          return yield* new NotWhatWasApproved(
+            name.instead === undefined
+              ? { reason: "unreadable", what }
+              : { instead: name.instead, reason: "unreadable", what }
+          );
         }
         const approved = namesGiven(given, key);
         const holds =

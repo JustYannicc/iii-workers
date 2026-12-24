@@ -18,9 +18,9 @@ It needs [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/
 iii call jira::issues::search --json '{"jql":"assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"}'
 # { "issues": [ { "key": "PROJ-12", "summary": "…", "status": "In Progress", "url": "https://<site>.atlassian.net/browse/PROJ-12", … } ], "next_page_token": null }
 
-# Asks the person first: "Move PROJ-12 "Fix the roof" to "Done", mailing its watchers, …"
-iii call jira::issues::transition --json '{"key":"PROJ-12","to":"Done","comment":"Shipped.","names":{"issue":"Fix the roof","status":"Done"}}'
-# { "key": "PROJ-12", "transition": { "id": "31", "name": "Done", "to": "Done" } }
+# Asks the person first: Move PROJ-12 "Fix the roof" to "Done" by the transition "Finish", mailing its watchers: commenting "Shipped."
+iii call jira::issues::transition --json '{"key":"PROJ-12","to":"Done","comment":"Shipped.","names":{"issue":"Fix the roof","status":"Done","transition":"Finish","seenBy":"everyone who sees the issue"}}'
+# { "before": { "status": { "name": "In Progress", … } }, "key": "PROJ-12", "transition": { "id": "31", "name": "Finish", "to": "Done" } }
 
 iii call jira::api::get-issue --json '{"issueIdOrKey":"PROJ-12","fields":["summary","status"]}'
 # Jira's own answer for the issue, as its REST API documents it
@@ -128,10 +128,13 @@ Once the person approved, the worker reads each name from Jira again. If one is 
 
 - A field a function does not take is refused by its name, never dropped. Most bodies Atlassian documents for writing are the ones it answers with, so a contract lists the fields that count.
 - A line holds 256 characters. People, projects, addresses and accounts stand whole; titles and texts may be cut, visibly, with their length. What does not fit is refused: send less at once.
+- approval-gate's card shows a text of a call up to 256 characters. A call with a longer one (a description, a comment, a JQL query) needs the gate's receipt key ([signed receipts](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts)): without it, it fails as `NeedsPersonApproval` even after the person said yes.
 - `<function>::describe` answers the line a call would show, without calling anything.
 - A change that puts a new value in place of an old one answers `{ answer, before }`; those written by hand put `before` beside their usual answer. `before` holds the fields it changed as they were, so they can be put back; for several issues, by issue. It is null only when Jira had nothing there, and a change whose old value cannot be read is not made. There is none for what is added, taken away or deleted (the call and its line name it), nor for a new place in an order (`rank-issues`, `rank-epics`, `move-version`, `swap-sprint`), which Jira does not say.
 - A changed comment or logged time keeps who may read it. `jira::comments::update` hands Jira the restriction it finds. The generated ones take it in `body.visibility`, as it is or another, and refuse a restricted one without it: Jira is said to open it to everyone otherwise.
-- A bulk transition is refused when its transition leads the issues to different statuses, a bulk delete until it names the subtasks that go along, and `bulk-edit-dashboards` for more than one dashboard at a time.
+- A move names the transition and the status it leads to, since "Approve" and "Reject" can both lead to "Closed". `jira::issues::transition` with a status several transitions lead to fails with `ChoiceNotFound`, which lists them: give the id. A bulk transition is refused when its transition is another one for some of the issues, a bulk delete until it names the subtasks that go along, and `bulk-edit-dashboards` for more than one dashboard at a time.
+- A comment says who reads it, in `names.seenBy`. In a project of the type `service_desk` (`jira::projects::list`) that is the customer too, and the line starts with THE CUSTOMER READS THIS: Atlassian makes every comment sent to Jira's own API public there. `jira-service-management::comments::create` makes an internal note. Where Jira does not say what kind of project it is, the comment does not go out. Changing an internal note says that it is one; that Jira keeps it internal then is not proven on a real site.
+- `fields` takes no field that has an input of its own (`assignee_id`, `summary`, `project`, …), so nothing shows that is not sent.
 - `notifyUsers: false` still asks: others see the change.
 
 **What always refuses**, unsent, with `NotOffered` naming another way:
@@ -355,10 +358,10 @@ Where an operator does want one, the route is an app credential through connect 
 | `ServiceRefused` | Jira answered with an error, such as 404 for an unknown issue, 403 for a permission the person lacks, or 400 for a field it refuses | Its `status`; its `reason` says "no reason given" until connect reads Jira's `errorMessages` and `errors` |
 | `UnexpectedAnswer` | Jira answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
-| `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer | Its message lists the ones there are |
+| `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer, or a status several transitions lead to | Its message lists the ones there are, transitions with their ids |
 | `AnswerTooLarge` | An attachment is larger than connect passes on | Open it in Jira |
 | `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
-| `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`. Nothing was changed | Read it again and ask anew |
+| `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew |
 | `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
 | `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
@@ -413,6 +416,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `tests/fake-jira.ts`, `tests/fake-jira-more.ts` | A stand-in for Jira's REST APIs, from Atlassian's published shapes |
 | `tests/worker.ts` | The functions on a test worker with connect standing in |
 | `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
+| `tests/which.test.ts` | Which transition is taken, whether a customer reads a comment, and that nothing shows that is not sent |
 | `tests/left-out.test.ts` | Who loses something, who gains it and what goes along: a call that would hide it is refused |
 | `tests/jira-answers.ts`, `tests/approved.test.ts`, `tests/own.test.ts` | Each of them made against a Jira that holds what it names: approved, not approved, renamed meanwhile; and those that run |
 | `tests/*.test.ts` | The handlers, the generated functions, the routes and the permissions file |
