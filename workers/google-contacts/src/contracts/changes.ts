@@ -17,7 +17,7 @@ import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName } from "./shared.ts";
 
 const REPLACED =
-  "What it replaces comes back as before, in Google's own field names: send it again under this function's to undo it. An answer that is lost loses it too, so read it first when it matters.";
+  "What it replaces comes back as before, in Google's own field names: send it again under this function's to undo it. What this function has no field for, such as the dates of a job, only the person can put back, in Google Contacts. An answer that is lost loses it too, so read it first when it matters.";
 
 const Replaced = Schema.Record(
   Schema.String,

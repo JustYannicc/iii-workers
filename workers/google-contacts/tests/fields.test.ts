@@ -93,8 +93,6 @@ const fields = <I, O, E>(
 };
 
 const account = [{ account: "work" }];
-// A contact's id says nothing to a person: they know it by its name, which the worker holds it to.
-const KNOWN_BY_ITS_NAME: readonly never[] = [];
 const png = (more: string) =>
   Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
@@ -111,7 +109,8 @@ const cases: readonly Case[] = [
       account,
       name: [{ name: "Bo" }, { name: null }],
       photo: [{ photo: png("abcd") }, { photo: "/9j/4AAQSkZJ" }],
-      resource_name: KNOWN_BY_ITS_NAME,
+      // Two contacts may be called the same.
+      resource_name: [{ resource_name: "people/c8" }],
     }
   ),
   fields(

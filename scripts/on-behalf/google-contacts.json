@@ -17,10 +17,10 @@
     {"id":"google-contacts::other-contacts::copy","to":"nobody_else","why":"saves someone Google collected from the person's mail as a contact of their own"},
     {"id":"google-contacts::people::create","to":"nobody_else","why":"saves a contact in the person's own list"},
     {"id":"google-contacts::people::create-many","to":"nobody_else","why":"saves contacts in the person's own list"},
-    {"id":"google-contacts::people::import","to":"nobody_else","why":"saves a file's contacts in the person's own list under a label, and says which it made"},
-    {"id":"google-contacts::people::update","to":"nobody_else","why":"replaces fields of the person's own contact and hands back what they held"},
-    {"id":"google-contacts::people::update-many","to":"nobody_else","why":"replaces fields of the person's own contacts and hands back what they held"},
-    {"id":"google-contacts::photos::update","to":"nobody_else","why":"sets a photo for a contact that has none; refuses one that has a photo, or of which Google does not say, naming google-contacts::photos::replace, which asks"},
+    {"id":"google-contacts::people::import","to":"nobody_else","why":"saves a file's contacts in the person's own list, all under one label"},
+    {"id":"google-contacts::people::update","to":"nobody_else","why":"replaces fields of the person's own contact and hands back all that Google had in them"},
+    {"id":"google-contacts::people::update-many","to":"nobody_else","why":"replaces fields of the person's own contacts and hands back all that Google had in them"},
+    {"id":"google-contacts::photos::update","to":"nobody_else","why":"sets the photo of a contact that has none of its own; refuses one that has, or of which Google does not say, naming google-contacts::photos::replace, which asks"},
     {"id":"google-contacts::settings::update","to":"nobody_else","why":"would change how contacts are shown, sorted and collected for the person alone; refuses every call, since Google's API does not offer it"},
     {"id":"google-contacts::trash::restore","to":"nobody_else","why":"would bring the person's own contacts back from the bin; refuses every call, since Google's API does not offer it"}
   ]
