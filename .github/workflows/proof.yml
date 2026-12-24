@@ -1,0 +1,51 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/linked-items-review"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: harness tests, commit: 81d5e98a4f1f21bece7bb021a28809ef1b115afe, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: harness clippy, commit: 81d5e98a4f1f21bece7bb021a28809ef1b115afe, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
+          - { name: harness scenarios, commit: 81d5e98a4f1f21bece7bb021a28809ef1b115afe, folder: harness, pages: "harness queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
+          - { name: later steps tests, commit: 5120b97f1051e2f2a23a4634f2de70500200ba6c, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: later steps clippy, commit: 5120b97f1051e2f2a23a4634f2de70500200ba6c, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
+          - { name: later steps scenarios, commit: 5120b97f1051e2f2a23a4634f2de70500200ba6c, folder: harness, pages: "harness queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Get the engine
+        if: matrix.engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          if [ "$ENGINE" = rc ]; then sh /tmp/install-iii.sh --rc; else III_RELEASE_TAG="iii/$ENGINE" sh /tmp/install-iii.sh; fi
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV" && iii --version
+      - name: Build the workers' pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.pages }}; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
