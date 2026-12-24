@@ -761,6 +761,36 @@ const changing = (manager: string) => ({
   changes: { customSchemas: { Staff: { manager } } },
 });
 
+test("a new name and address go in one call, and what both lose is said once", async () => {
+  const name = { familyName: "King", givenName: "Alexandra" };
+  const montgomery = {
+    account: "consulting",
+    admin_now: "no" as const,
+    name_now: "Alexandra Montgomery",
+    user: "alexandra.montgomery@example.com",
+  };
+  const [both = "", hidden = "", moved = ""] = await linesOf(
+    admin.describeUpdateUser,
+    [
+      { ...montgomery, changes: { name, primaryEmail: "a.king@example.com" } },
+      { ...montgomery, changes: { includeInGlobalAddressList: false, name } },
+      { ...montgomery, changes: { name, orgUnitPath: "/Sales/Switzerland" } },
+    ]
+  );
+  assert.equal(
+    both,
+    'Change the account of "alexandra.montgomery@example.com" ("Alexandra Montgomery"): name "Alexandra" "King", sign-in address "a.king@example.com", old one an alias; they LOSE ChromeOS and Android work profiles, some app data. As account "consulting"'
+  );
+  assert.match(
+    hidden,
+    /directory; Google says they LOSE their ChromeOS profile and what is saved in it\. As/u
+  );
+  assert.match(
+    moved,
+    /price; they may LOSE their ChromeOS profile's data\. As/u
+  );
+});
+
 test("the work account comes off an ordinary phone, with what that may erase", async () => {
   const [line = ""] = await linesOf(admin.describeWipeMobile, [
     {

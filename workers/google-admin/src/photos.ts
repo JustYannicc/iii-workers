@@ -71,7 +71,7 @@ export const describeSetPhoto = describeContract(setPhoto);
 export const deletePhoto = defineFunction({
   ...asks(
     "google-admin::users::photos::delete",
-    "Removes a user's photo, for everyone. Google says it keeps earlier photos in the user's own account; nothing here puts one back, so google-admin::users::photos::get reads it first where it matters."
+    "Removes a user's photo, for everyone. Google says it keeps earlier photos in the user's own account; google-admin::users::photos::set puts one back only from a copy, which google-admin::users::photos::get reads first."
   ),
   input: Schema.Struct({ account, ...onUser }).check(
     showsWhole(deletePhotoLine)

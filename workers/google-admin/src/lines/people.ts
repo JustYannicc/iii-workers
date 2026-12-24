@@ -136,6 +136,31 @@ export const createUserLine = lineOf(
   }
 );
 
+/**
+ * What somebody loses with another name or address, said once for both, at the end.
+ * https://knowledge.workspace.google.com/admin/users/impact-on-google-apps-when-changing-a-users-email-address
+ */
+const lossSaid = (
+  {
+    name,
+    primaryEmail,
+  }: { readonly name?: Name; readonly primaryEmail?: string },
+  isAmple: boolean
+) => {
+  if (primaryEmail !== undefined) {
+    return isAmple
+      ? "; they LOSE their ChromeOS profile and what is in it, their Android work profile, some apps' data"
+      : "; they LOSE ChromeOS and Android work profiles, some app data";
+  }
+  if (name === undefined) {
+    return "";
+  }
+  // Another page of Google's says that nothing is lost with another name.
+  return isAmple
+    ? "; Google says they LOSE their ChromeOS profile and what is saved in it"
+    : "; they may LOSE their ChromeOS profile's data";
+};
+
 export const updateUserLine = lineOf(
   (
     {
@@ -154,18 +179,16 @@ export const updateUserLine = lineOf(
   ) =>
     `Change the account of ${person(user, admin_now)}: ${said(
       {
-        // https://knowledge.workspace.google.com/admin/users/impact-on-google-apps-when-changing-a-users-email-address
-        name: (name: Name) =>
-          `${nameSaid(name)}; Google says they LOSE their ChromeOS profile and what is saved in it`,
+        name: nameSaid,
         ...fieldsSaid(isAmple),
         primaryEmail: (address: string) =>
           isAmple
-            ? `new address ${whole(address)} to sign in with, the old one stays an alias; they LOSE their ChromeOS profile and what is in it, their Android work profile, some apps' data`
-            : `sign-in address ${whole(address)}, old one an alias; LOSES ChromeOS and Android work profiles, some app data`,
+            ? `new address ${whole(address)} to sign in with, the old one stays an alias`
+            : `sign-in address ${whole(address)}, old one an alias`,
       },
       changes,
       most
-    )}`
+    )}${lossSaid(changes, isAmple)}`
 );
 
 // https://knowledge.workspace.google.com/admin/billing/add-archived-user-licenses
