@@ -14,6 +14,20 @@ export const expiryOf = (site: Site, saved: Saved) => {
     : undefined;
 };
 
+/** The end a sign-in still has: none once the session holds a credential that says a later one. */
+export const endStill = (
+  site: Site,
+  saved: Saved,
+  endsAt: string | undefined
+) => {
+  const until = expiryOf(site, saved);
+  return endsAt !== undefined &&
+    until !== undefined &&
+    Date.parse(until) > Date.parse(endsAt)
+    ? undefined
+    : endsAt;
+};
+
 export const noteExpiry = (site: Site, saved: Saved) =>
   Effect.gen(function* note() {
     const until = expiryOf(site, saved);

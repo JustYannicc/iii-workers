@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { endPassed } from "../src/account-of.ts";
 import {
   check,
   CONTRACT,
@@ -66,6 +67,7 @@ const asksStatus = {
 
 /** A token of the app's that says when it ends. */
 const ENDS_AT = "2033-05-18T03:33:20.000Z";
+const EARLIER = "2030-01-01T00:00:00.000Z";
 const ENDING = [{ alg: "none" }, { exp: Date.parse(ENDS_AT) / 1000 }, "sign"]
   .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
   .join(".");
@@ -237,16 +239,19 @@ const site = (scenario: Scenario) => {
     if (current.state !== "connected") {
       return { after, current, elapsed, first: first.accounts[0], saved };
     }
-    // Said to end when the token before this one did: the next call finds the newer one.
+    // Said to end earlier than the token held now: over only when that one says when it ends.
     const known = yield* findAccount(who.site, who.account);
     yield* saveAccount(
-      { ...Option.getOrThrow(known), ends_at: "2030-01-01T00:00:00.000Z" },
+      { ...Option.getOrThrow(known), ends_at: EARLIER },
       known
     );
     const read = yield* call(json, { ...who, method: "GET", path: member });
     const [last] = (yield* call(listAccounts, {})).accounts;
     assert.equal(last?.state, "connected");
-    assert.equal(last.ends_at, undefined);
+    assert.equal(
+      last.ends_at,
+      scenario.token === undefined ? EARLIER : undefined
+    );
     return { after, current, elapsed, first: first.accounts[0], read, saved };
   });
   return { flow, h, headers, people: () => people, requests };
@@ -349,6 +354,36 @@ test("a sign-in the login page does not hold says when it ends, right after the 
   assert.equal(current.ends_at, ENDS_AT);
   const sign = events.find((e) => e.action === `${signIn.id}#person`);
   assert.partialDeepStrictEqual(sign, { web: { login_held: false } });
+});
+
+test("a call that ends after somebody began to sign in again leaves that sign-in alone", async () => {
+  const result = await harness().run(
+    Effect.gen(function* overtaken() {
+      const before = {
+        ...who,
+        ends_at: EARLIER,
+        state: "connected",
+      } as const;
+      yield* saveAccount(before);
+      const held = Option.some({
+        cookies: [],
+        saved_at: "",
+        storage: { [app]: { access_token: ENDING } },
+      });
+      const began = { ...before, attempt: "again" };
+      yield* saveAccount(began, Option.some(before));
+      yield* endPassed(description, before, held);
+      const during = yield* findAccount(who.site, who.account);
+      yield* saveAccount(before, Option.some(began));
+      yield* endPassed(description, before, held);
+      const after = yield* findAccount(who.site, who.account);
+      return { after, began, during };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { after, began, during } = result.success;
+  assert.deepEqual(Option.getOrUndefined(during), began);
+  assert.equal(Option.getOrUndefined(after)?.ends_at, undefined);
 });
 
 test("a login page that could not be read says nothing of the sign-in", async () => {

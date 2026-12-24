@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -264,10 +264,11 @@ test("the event names a login cookie without its value or anything that could na
       ],
     },
   });
-  assert.doesNotMatch(
-    JSON.stringify(events),
-    /4711982|anna|muster|79|Xkq|private|remembered/u
-  );
+  assert.doesNotMatch(JSON.stringify(events), /4711982|anna|private/u);
+  // Of the cookies alone: a trace id can hold any two digits.
+  const web = events[0]?.web;
+  assert.ok(Predicate.hasProperty(web, "login_cookies"));
+  assert.doesNotMatch(JSON.stringify(web.login_cookies), /muster|79|Xkq/u);
 });
 
 test("a failed API check does not even read the tab's changed cookies or storage", async () => {

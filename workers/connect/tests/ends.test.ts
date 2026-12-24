@@ -305,6 +305,35 @@ test("the person is told once, in one message, and again only after it worked", 
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
+for (const [life, messages] of [
+  [0.5, 0],
+  [3, 1],
+] as const) {
+  test(`a website sign-in of ${life} days sends ${messages} messages about its end, while the page says it`, async () => {
+    const { look, run, said } = told();
+    const exit = await run(
+      Effect.gen(function* ending() {
+        yield* TestClock.setTime(START);
+        yield* services.set(music.id, music);
+        yield* connect(provider, "main", music);
+        const record = yield* findAccount(music.id, "main");
+        yield* saveAccount({
+          ...record,
+          began_at: day(0),
+          refresh_ends_at: day(life),
+          web_session_at: "secret://web",
+        });
+        yield* TestClock.setTime(START + (life - 0.25) * DAY);
+        const [shown] = yield* accountsIncludingSteps("music");
+        assert.equal(shown?.ends?.soon, true);
+        yield* look;
+        assert.equal(said.length, messages);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  });
+}
+
 test("signing in again starts the days anew, and a renewal does not", async () => {
   const { run } = told();
   const exit = await run(
