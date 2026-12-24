@@ -1,4 +1,4 @@
-import { given, ServiceRefused } from "connect/service";
+import { given } from "connect/service";
 // The handlers of smart chips: one batchUpdate request each, the dropdown ones reading back the
 // ids Google made.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/response
@@ -17,8 +17,7 @@ import {
   selectDropdown,
   updateDropdownDefinition,
 } from "./chips.ts";
-import { namesNow } from "./names-now.ts";
-import { service } from "./service.ts";
+import { theDropdownNow } from "./names-now.ts";
 import { theDocumentNow } from "./threads-now.ts";
 
 export const insertPersonLive = implement(insertPerson, (input) =>
@@ -59,10 +58,14 @@ export const insertRichLinkLive = implement(insertRichLink, (input) =>
 );
 
 const optionsOf = (
-  options: readonly { display_value: string; option_id?: string | undefined }[]
+  options: (typeof createDropdownDefinition.input.Type)["options"]
 ) =>
   options.map((option) =>
-    given({ displayValue: option.display_value, optionId: option.option_id })
+    given({
+      displayValue: option.display_value,
+      optionId: option.option_id,
+      textStyle: option.text_style ?? undefined,
+    })
   );
 
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#DropdownDefinition
@@ -121,55 +124,40 @@ export const createDropdownDefinitionLive = implement(
 
 export const updateDropdownDefinitionLive = implement(
   updateDropdownDefinition,
-  (input) => {
-    const properties = given({
-      options:
-        input.options === undefined ? undefined : optionsOf(input.options),
-      title: input.title,
-    });
-    return one(input, {
-      updateDropdownDefinitionProperties: {
-        dropdownDefinitionId: input.definition_id,
-        dropdownDefinitionProperties: properties,
-        fields: Object.keys(properties).join(","),
-        ...given({
-          selectedOptionIdReplacements: input.replacements,
-          tabId: input.tab_id,
-        }),
-      },
-    });
-  }
+  (input) =>
+    Effect.gen(function* redefine() {
+      const { before, target } = yield* theDropdownNow(input);
+      const properties = given({
+        options:
+          input.options === undefined ? undefined : optionsOf(input.options),
+        title: input.title,
+      });
+      const edited = yield* one(target, {
+        updateDropdownDefinitionProperties: {
+          dropdownDefinitionId: input.definition_id,
+          dropdownDefinitionProperties: properties,
+          fields: Object.keys(properties).join(","),
+          ...given({
+            selectedOptionIdReplacements: input.replacements,
+            tabId: input.tab_id,
+          }),
+        },
+      });
+      return { ...edited, before };
+    })
 );
 
 export const deleteDropdownDefinitionLive = implement(
   deleteDropdownDefinition,
   (input) =>
     Effect.gen(function* remove() {
-      const { required_revision_id, tabs } = yield* namesNow(input);
-      const tab =
-        input.tab_id === undefined
-          ? tabs[0]
-          : tabs.find(({ id }) => id === input.tab_id);
-      const before = tab?.dropdowns.find(
-        ({ definition_id }) => definition_id === input.definition_id
-      );
-      if (before === undefined) {
-        return yield* new ServiceRefused({
-          reason:
-            "the tab has no dropdown definition of that id, and nothing was changed",
-          service: service.service.name,
-          status: 404,
-        });
-      }
-      const edited = yield* one(
-        { ...input, required_revision_id },
-        {
-          deleteDropdownDefinition: given({
-            dropdownDefinitionId: input.definition_id,
-            tabId: input.tab_id,
-          }),
-        }
-      );
+      const { before, target } = yield* theDropdownNow(input);
+      const edited = yield* one(target, {
+        deleteDropdownDefinition: given({
+          dropdownDefinitionId: input.definition_id,
+          tabId: input.tab_id,
+        }),
+      });
       return { ...edited, before };
     })
 );

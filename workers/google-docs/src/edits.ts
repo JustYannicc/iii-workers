@@ -5,7 +5,7 @@ import { change } from "google-suite/asking";
 
 import {
   account,
-  documentId,
+  editedDocumentId,
   Edited,
   editedFields,
   Failure,
@@ -75,7 +75,7 @@ export const replaceAllText = change({
   id: "google-docs::text::replace-all",
   input: Schema.Struct({
     account,
-    document_id: documentId,
+    document_id: editedDocumentId,
     find: Schema.String.check(Schema.isMinLength(1)),
     match_case: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "false unless given." })
@@ -114,6 +114,7 @@ export const updateTextStyle = change({
     ...rangeFields,
     fields,
     style: style(
+      "TextStyle",
       '{ "bold": true, "fontSize": { "magnitude": 14, "unit": "PT" }, "link": { "url": "https://example.com" } }'
     ),
   }).check(rangeChecked, styleChecked),
@@ -130,6 +131,7 @@ export const updateParagraphStyle = change({
     ...rangeFields,
     fields,
     style: style(
+      "ParagraphStyle",
       '{ "namedStyleType": "HEADING_1" } or { "alignment": "CENTER" }'
     ),
   }).check(rangeChecked, styleChecked),
@@ -229,7 +231,7 @@ export const deleteNamedRange = change({
   id: "google-docs::named-ranges::delete",
   input: Schema.Struct({
     account,
-    document_id: documentId,
+    document_id: editedDocumentId,
     ...namedRangeTarget,
     required_revision_id: requiredRevisionId,
     suggest: neverSuggested,
@@ -260,7 +262,7 @@ export const replaceNamedRange = change({
   id: "google-docs::named-ranges::replace",
   input: Schema.Struct({
     account,
-    document_id: documentId,
+    document_id: editedDocumentId,
     ...namedRangeTarget,
     required_revision_id: requiredRevisionId,
     suggest,

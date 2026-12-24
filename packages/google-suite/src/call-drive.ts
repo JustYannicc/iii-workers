@@ -6,6 +6,14 @@ import { Effect } from "effect";
 import { call, CallFailed } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+/** Codes of a call that was stopped before google-drive ran it. */
+const BEFORE_IT_RAN: ReadonlySet<string> = new Set([
+  "FORBIDDEN",
+  "denied",
+  "held",
+  "rules_unavailable",
+]);
+
 /** What an engine's refusal of a call means, for a read and for a change. */
 const meaning = (code: string, readOnly: boolean) => {
   if (code === "function_not_found") {
@@ -22,6 +30,13 @@ const meaning = (code: string, readOnly: boolean) => {
       status: 400,
     });
   }
+  if (BEFORE_IT_RAN.has(code)) {
+    return new ServiceRefused({
+      reason: `the call of the google-drive worker was not let through (${code}), and nothing was done`,
+      service: "Google Drive",
+      status: 403,
+    });
+  }
   if (code === "TIMEOUT" && readOnly) {
     return new ServiceUnavailable({
       reason: "the google-drive worker did not answer in time",
@@ -36,7 +51,7 @@ const meaning = (code: string, readOnly: boolean) => {
 
 /**
  * Call a google-drive function. Its worker not running is ServiceUnavailable, and an input it does
- * not take ServiceRefused: nothing was done. However else the engine ends the call (no answer in
+ * not take, or a call the engine does not let through, ServiceRefused: nothing was done. However else the engine ends the call (no answer in
  * time, the worker stopping in the middle, an answer nobody can read), a change may have reached
  * Google, so that is UnexpectedAnswer and never a refusal, which would invite a second one. Google's
  * own refusals come through as google-drive answered them.

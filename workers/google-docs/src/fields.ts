@@ -4,6 +4,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 
+import { googleObject } from "./google-fields.ts";
 import { service } from "./service.ts";
 
 export const { account, Failure } = service;
@@ -55,6 +56,12 @@ export class SegmentNotFound extends Schema.TaggedError<SegmentNotFound>()(
 export const documentId = Id.annotate({
   description:
     "The document's id, as in its address docs.google.com/document/d/<id>/edit.",
+});
+
+/** The document an edit goes into. */
+export const editedDocumentId = Id.annotate({
+  description:
+    "The document's id, as in its address docs.google.com/document/d/<id>/edit. One published to the web shows the edit there by itself, unless whoever published it turned that off.",
 });
 
 export const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -259,8 +266,8 @@ export const insertAt = Schema.optionalKey(
   })
 );
 
-export const styleOf = (example: string) =>
-  Schema.Record(Schema.String, Schema.Unknown).annotate({
+export const styleOf = (type: string, example: string) =>
+  googleObject(type).annotate({
     description: `The style to set, in Google's own field names, such as ${example}.`,
   });
 

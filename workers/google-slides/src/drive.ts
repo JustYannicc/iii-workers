@@ -1,6 +1,6 @@
 import { ServiceRefused } from "connect/service";
-// Calling the google-drive worker for what Drive's API does with a presentation as a file. Its
-// worker not answering is ServiceUnavailable; a file that is not a Google Slides presentation is
+// Calling the google-drive worker for what Drive's API does with a presentation as a file. A
+// file that is not a Google Slides presentation is
 // refused before it is touched.
 import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";

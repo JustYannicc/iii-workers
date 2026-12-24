@@ -628,3 +628,141 @@ test("an edit whose comment threads Google did not save fails, saying the edit m
   );
   assert.match(result.failure.message, /ALL_FAILED_UNKNOWN_REASON/u);
 });
+
+test("every address in a comment is named, whatever stands between two of them, or the call is refused", async () => {
+  const EVE = "eve@example.org";
+  const comment = {
+    ...inDocument,
+    end_index: 6,
+    on_text: "Hello",
+    start_index: 1,
+  };
+  const reply = {
+    ...inDocument,
+    comment_id: "c1",
+    thread_author: "Ada",
+    thread_text: "Is this right?",
+  };
+  const own = {
+    ...inDocument,
+    comment_id: "c1",
+    content_now: "Yes",
+    post_id: "p2",
+  };
+  const separators = [
+    " ",
+    "/",
+    "+",
+    "|",
+    "'",
+    "…",
+    "\u200B",
+    "\u200D",
+    "\u2060",
+    "\uFEFF",
+    "\u00AD",
+    "\u202E",
+    ",",
+    ";",
+    ":",
+    "(",
+    "<",
+    '"',
+    "=",
+    "&",
+    "!",
+    "?",
+    "*",
+    "~",
+    "#",
+    "%",
+    "\\",
+    "_",
+    "-",
+    ".",
+    "\n",
+    "\u00A0",
+    "\u3000",
+    "、",
+    "é",
+    "字",
+    "@",
+  ];
+  for (const between of separators) {
+    const content = `${LONG} ${ADA}${between}${EVE}`;
+    for (const [contract, describe, input] of [
+      [
+        contracts.createComment,
+        contracts.describeCreateComment,
+        { ...comment, content },
+      ],
+      [
+        contracts.replyComment,
+        contracts.describeReplyComment,
+        { ...reply, content },
+      ],
+      [
+        contracts.updateComment,
+        contracts.describeUpdateComment,
+        { ...own, content },
+      ],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+      const { failure } = await asked(untyped(contract), input, {
+        allowed: false,
+      });
+      const refused = !(failure instanceof contracts.NeedsPersonApproval);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const { run } = withConnect(functions(), { body: {}, status: 200 });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const said = await run(call(untyped(describe), { arguments: input }));
+      const line = said._tag === "Success" ? JSON.stringify(said.success) : "";
+      assert.ok(
+        refused || (line.includes(ADA) && line.includes(EVE)),
+        `${JSON.stringify(between)}: ${line}`
+      );
+    }
+  }
+});
+
+test("what is no address does not stop a comment", async () => {
+  for (const content of ["meet @ 5", "@ada look", "mail me @", "a.b"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { failure } = await asked(
+      contracts.createComment,
+      {
+        ...inDocument,
+        content,
+        end_index: 6,
+        on_text: "Hello",
+        start_index: 1,
+      },
+      { allowed: false }
+    );
+    assert.ok(failure instanceof contracts.NeedsPersonApproval, content);
+  }
+});
+
+const link = (url: string) => ({
+  updateTextStyle: { fields: "link", textStyle: { link: { url } } },
+});
+
+test("a suggestion says every address it leads to whole, of edits it does not show too", async () => {
+  const page =
+    "https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const lines = await linesOf(contracts.describeSuggestion, [
+    { ...inDocument, requests: [link(`${page}1`)] },
+    { ...inDocument, requests: [link(`${page}2`)] },
+    {
+      ...inDocument,
+      requests: [
+        ...Array.from({ length: 20 }, () => ({ insertText: { text: LONG } })),
+        { insertRichLink: { richLinkProperties: { uri: `${page}3` } } },
+      ],
+    },
+  ]);
+  for (const [index, line] of lines.entries()) {
+    assert.ok(line.includes(`"${page}${index + 1}"`), line);
+    assert.ok(line.length <= SHOWN, line);
+  }
+});

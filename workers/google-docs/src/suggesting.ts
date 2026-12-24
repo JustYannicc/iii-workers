@@ -13,6 +13,7 @@ import {
   requiredRevisionId,
   TabNotFound,
 } from "./fields.ts";
+import { whyNotRequest } from "./google-fields.ts";
 
 /**
  * What can be suggested: the requests this worker's own content and formatting edits send. Not a
@@ -52,10 +53,10 @@ const suggested: ReadonlySet<string> = new Set(SUGGESTED);
 const SuggestedRequest = Schema.Record(Schema.String, Schema.Json).check(
   Schema.makeFilter((request) => {
     const kinds = Object.keys(request);
-    return (
-      (kinds.length === 1 && kinds.every((kind) => suggested.has(kind))) ||
-      `each request has one key, one of ${SUGGESTED.join(", ")}`
-    );
+    if (kinds.length !== 1 || !kinds.every((kind) => suggested.has(kind))) {
+      return `each request has one key, one of ${SUGGESTED.join(", ")}`;
+    }
+    return whyNotRequest(request) ?? true;
   })
 );
 
@@ -64,14 +65,49 @@ const Worded = Schema.Struct({
     Schema.Struct({ text: Schema.optionalKey(Schema.String) })
   ),
   replaceText: Schema.optionalKey(Schema.String),
-  richLinkProperties: Schema.optionalKey(
-    Schema.Struct({ uri: Schema.optionalKey(Schema.String) })
-  ),
   text: Schema.optionalKey(Schema.String),
-  uri: Schema.optionalKey(Schema.String),
 });
 const decodeWorded = Schema.decodeUnknownOption(Worded);
 const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const isList = Schema.is(Schema.Array(Schema.Json));
+const isText = Schema.is(Schema.String);
+
+/** Where Google keeps an address that a link opens or an image comes from. */
+const ADDRESSES: ReadonlySet<string> = new Set(["uri", "url"]);
+
+/** Every address in a request, at any depth. */
+const addressesIn = (asked: Schema.Json): readonly string[] => {
+  if (isList(asked)) {
+    return asked.flatMap(addressesIn);
+  }
+  return isObject(asked)
+    ? Object.entries(asked).flatMap(([key, held]) =>
+        ADDRESSES.has(key) && isText(held) ? [held] : addressesIn(held)
+      )
+    : [];
+};
+
+/** The same without them. */
+const withoutAddresses = (asked: Schema.Json): Schema.Json => {
+  if (isList(asked)) {
+    return asked.map(withoutAddresses);
+  }
+  return isObject(asked)
+    ? Object.fromEntries(
+        Object.entries(asked).flatMap(([key, held]) =>
+          ADDRESSES.has(key) ? [] : [[key, withoutAddresses(held)] as const]
+        )
+      )
+    : asked;
+};
+
+/** Two may differ only at their ends, so each is said whole, those of edits not shown too. */
+const leadingTo = (requests: readonly Schema.Json[]) => {
+  const addresses = [...new Set(addressesIn(requests))].map(whole);
+  return addresses.length === 0
+    ? ""
+    : `. With the address${addresses.length === 1 ? "" : "es"} ${addresses.join(", ")}`;
+};
 
 /** What is left of a request beside its words, such as where it goes: cut where it can be seen. */
 const besides = (asked: Schema.Json, most: number) => {
@@ -81,7 +117,7 @@ const besides = (asked: Schema.Json, most: number) => {
   const rest = Object.fromEntries(
     Object.entries(asked).filter(
       ([key, value]) =>
-        !["replaceText", "richLinkProperties", "text", "uri"].includes(key) &&
+        !["replaceText", "text", "uri"].includes(key) &&
         !(
           key === "containsText" &&
           isObject(value) &&
@@ -91,10 +127,13 @@ const besides = (asked: Schema.Json, most: number) => {
   );
   return Object.keys(rest).length === 0
     ? ""
-    : quoted(JSON.stringify(rest), most).replaceAll('\\"', "'");
+    : quoted(JSON.stringify(withoutAddresses(rest)), most).replaceAll(
+        '\\"',
+        "'"
+      );
 };
 
-/** A request as its kind, with what it looks for, writes or links to, and then its other fields. */
+/** A request as its kind, with what it looks for or writes, and then its other fields. */
 const inWords = (
   request: Readonly<Record<string, Schema.Json>>,
   most: number
@@ -109,8 +148,6 @@ const inWords = (
         said.containsText?.text,
         said.replaceText,
         said.text,
-        said.uri,
-        said.richLinkProperties?.uri,
       ].flatMap((each) => (each === undefined ? [] : [quoted(each, most)]));
       return [kind, words.join(" → "), besides(asked, most)]
         .filter((each) => each !== "")
@@ -135,7 +172,7 @@ export const suggestionLine = (input: {
           ...(shown === requests.length
             ? []
             : [`${requests.length - shown} more in the call`]),
-        ].join(", ")}`,
+        ].join(", ")}${leadingTo(requests)}`,
       input.account
     );
   // Few fit at once, so a long call is not written out to its end.
