@@ -468,3 +468,8 @@ export {
   setUpByHand,
 } from "./testing/mcp-client.ts";
 export type { McpClientWorld, StandInServer } from "./testing/mcp-client.ts";
+export { askedAtEveryStep, toolStandIn } from "./testing/tools.ts";
+export type { ToolSent, ToolWorld } from "./testing/tools.ts";
+export { toolReply } from "./testing/tool-server.ts";
+export type { ToolReply } from "./testing/tool-server.ts";
+export type { PublishedTools } from "./testing/tool-schemas.ts";

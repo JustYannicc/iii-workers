@@ -1,0 +1,285 @@
+// The kit a worker calls tools with (connect/tools), and the run that asks at every step: both must
+// fail a worker made here to break the rule that a function may be run again.
+import "iii-effect/private";
+import assert from "node:assert/strict";
+
+import { Effect, Layer, Result, Schema } from "effect";
+import type { WideEvent } from "evlog";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { callTool } from "../src/contracts.ts";
+import {
+  ServiceUnavailable,
+  serviceFailures,
+} from "../src/service-contract.ts";
+import { askedAtEveryStep, toolReply, toolStandIn } from "../src/testing.ts";
+import type { ToolReply, ToolSent } from "../src/testing.ts";
+import { toolFailures } from "../src/tool-failures.ts";
+import { byRoute, defineTools, Route } from "../src/tool-kit.ts";
+import { notes, published } from "./tool-world.ts";
+
+const tools = defineTools(notes, { search: "reads", send: "once" });
+const search = (query: string) =>
+  tools.callTool("search", { arguments: { query } });
+const send = (id: string) => tools.callTool("send", { arguments: { id } });
+
+const spec = (name: string) =>
+  defineFunction({
+    description: "A function made for the test.",
+    error: Schema.Union([...serviceFailures, ...toolFailures]),
+    id: `test-worker::${name}`,
+    input: Schema.Struct({}),
+    onBehalf: "nobody_else",
+    output: Schema.Struct({}),
+  });
+
+const answer = ({ tool }: ToolSent): ToolReply =>
+  tool === "search"
+    ? toolReply.answers({ found: ["n1"] })
+    : toolReply.answers({ id: "m1" });
+
+const worldOf =
+  (functions: Layer.Layer<never, never, IIIWorker>) =>
+  (
+    door: Layer.Layer<never, never, IIIWorker>,
+    onEvent: (event: WideEvent) => void = () => {}
+  ) => ({
+    run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+      await Effect.runPromise(
+        Effect.result(effect).pipe(
+          Effect.provide(
+            Layer.mergeAll(functions, door).pipe(
+              Layer.provideMerge(testLayer({ onEvent }))
+            )
+          )
+        )
+      ),
+  });
+
+type Called = ReturnType<typeof tools.callTool>;
+type Body = Effect.Effect<
+  unknown,
+  Effect.Error<Called>,
+  Effect.Services<Called>
+>;
+
+/** Asks a function with this handler at every step. */
+const every = async (body: () => Body, given = answer) => {
+  const contract = spec("made");
+  const functions = serve(
+    implement(contract, () => body().pipe(Effect.as({})))
+  );
+  return await askedAtEveryStep(
+    contract,
+    {},
+    { answer: given, published, tools, world: worldOf(functions) }
+  );
+};
+
+/** Runs a function with this handler once, and what the service was sent. */
+const once = async (body: () => Body, given = answer) => {
+  const contract = spec("made");
+  const stand = toolStandIn({ answer: given, published, tools });
+  const functions = serve(
+    implement(contract, () => body().pipe(Effect.as({})))
+  );
+  const events: WideEvent[] = [];
+  const world = worldOf(functions)(stand.door, (event) => {
+    events.push(event);
+  });
+  const result = await world.run(call(contract, {}));
+  return {
+    result,
+    sent: stand.sent.map(({ tool }) => tool),
+    // What the worker's own event says went wrong.
+    why: JSON.stringify(events),
+  };
+};
+
+test("a function that reads, together or not, and then sends once may be asked at any step", async () => {
+  assert.equal(
+    await every(() =>
+      Effect.all([search("a"), search("b")], { concurrency: 2 }).pipe(
+        Effect.andThen(send("d1"))
+      )
+    ),
+    3
+  );
+});
+
+test.each([
+  { after: () => search("a"), what: "a read" },
+  { after: () => send("d2"), what: "another send" },
+])("after a once tool $what is not sent", async ({ after }) => {
+  const { sent, why } = await once(() =>
+    send("d1").pipe(Effect.andThen(after()))
+  );
+  assert.match(why, /a once tool went out before it/u);
+  assert.deepEqual(sent, ["send"]);
+});
+
+test("a once tool never runs beside another call, whichever began", async () => {
+  const beside = await once(() =>
+    Effect.all([search("a"), send("d1")], { concurrency: 2 })
+  );
+  assert.match(beside.why, /another call is still under way/u);
+  assert.ok(!beside.sent.includes("send"));
+  const before = await once(() =>
+    Effect.all([send("d1"), search("a")], { concurrency: 2 })
+  );
+  assert.match(before.why, /a once tool went out before it/u);
+  assert.ok(!before.sent.includes("search"));
+});
+
+test.each([
+  { from: "a broken connection", reply: toolReply.breaks },
+  { from: "a 429", reply: toolReply.http(429) },
+  {
+    from: "a refusal nobody can classify",
+    reply: toolReply.fails("nobody can tell"),
+  },
+])(
+  "after a once tool with no clear answer nothing more is sent, whatever the worker catches: $from",
+  async ({ reply }) => {
+    const { sent, why } = await once(
+      () => send("d1").pipe(Effect.ignore, Effect.andThen(send("d1"))),
+      () => reply
+    );
+    assert.match(why, /a once tool went out before it/u);
+    assert.deepEqual(sent, ["send"]);
+  }
+);
+
+test("a once tool that says nothing was done leaves the function free to go on", async () => {
+  const { result, sent } = await once(
+    () => send("gone").pipe(Effect.ignore, Effect.andThen(send("d1"))),
+    ({ arguments: { id } }) =>
+      id === "gone" ? toolReply.asks : toolReply.answers({ id: "m1" })
+  );
+  assert.ok(Result.isSuccess(result));
+  assert.deepEqual(sent, ["send", "send"]);
+});
+
+test("the run at every step fails a worker that sends twice, which its kit cannot see in one invocation", async () => {
+  // Sent through a function of its own, each an invocation of its own: only the second run shows it.
+  const inner = spec("inner");
+  const contract = spec("outer");
+  const functions = serve(
+    implement(inner, () => send("d1").pipe(Effect.as({}))),
+    implement(contract, () =>
+      call(inner, {}).pipe(
+        Effect.catchTag("CallFailed", Effect.die),
+        Effect.andThen(search("a")),
+        Effect.as({})
+      )
+    )
+  );
+  await assert.rejects(
+    askedAtEveryStep(
+      contract,
+      {},
+      { answer, published, tools, world: worldOf(functions) }
+    ),
+    /does a once tool twice when the service asks at step 2/u
+  );
+});
+
+test("the run at every step fails a worker that asks for something else the second time", async () => {
+  let runs = 0;
+  await assert.rejects(
+    every(() => {
+      runs += 1;
+      return search(`run ${runs}`);
+    }),
+    /does not make the call of step 1 again as it was/u
+  );
+});
+
+test("the run at every step fails a function that calls no tool, or sends one the schemas refuse", async () => {
+  await assert.rejects(
+    every(() => Effect.void),
+    /calls no tool here/u
+  );
+  await assert.rejects(
+    every(() => tools.callTool("search", { arguments: { find: "a" } })),
+    /arguments \/query: is missing; search: arguments \/find: is no field/u
+  );
+  await assert.rejects(
+    every(() =>
+      tools.callTool("search", { arguments: { query: "a", view: "LONG" } })
+    ),
+    /\/view: is none of the values/u
+  );
+});
+
+const failing = async (body: () => Body) => {
+  const { result } = await once(body, () => toolReply.breaks);
+  assert.ok(Result.isFailure(result));
+  assert.ok(result.failure instanceof ServiceUnavailable);
+  return result.failure.may_have_run;
+};
+
+test("a read's failure leaves nothing open, a send's says that it may have been done", async () => {
+  assert.equal(await failing(() => search("a")), undefined);
+  assert.equal(await failing(() => send("d1")), true);
+});
+
+const silent = async (door: Layer.Layer<never, never, IIIWorker>) => {
+  const contract = spec("made");
+  const functions = serve(
+    implement(contract, () => send("d1").pipe(Effect.as({})))
+  );
+  const result = await worldOf(functions)(door).run(call(contract, {}));
+  assert.ok(Result.isFailure(result));
+  assert.ok(result.failure instanceof ServiceUnavailable);
+  return result.failure.may_have_run;
+};
+
+test("a connect without the function sent nothing; one that fell silent may have", async () => {
+  assert.equal(await silent(Layer.empty), undefined);
+  assert.equal(
+    await silent(
+      serve(implement(callTool, () => Effect.die(new Error("it stopped"))))
+    ),
+    true
+  );
+});
+
+test("a worker whose traces keep payloads sends nothing", async () => {
+  const { env } = process;
+  const before = env.III_DISABLE_TRACE_PAYLOADS;
+  onTestFinished(() => {
+    env.III_DISABLE_TRACE_PAYLOADS = before;
+  });
+  env.III_DISABLE_TRACE_PAYLOADS = "0";
+  const { sent, why } = await once(() => search("a"));
+  assert.match(why, /keeps function payloads in traces/u);
+  assert.deepEqual(sent, []);
+});
+
+test("the tools marked are the ones the description names", () => {
+  assert.throws(() => defineTools(notes, { search: "reads" }), /differ/u);
+  assert.throws(
+    () => defineTools(notes, { erase: "once", search: "reads", send: "once" }),
+    /differ/u
+  );
+});
+
+test("a function goes one way or the other, the API unless told, and a refusal stays one", async () => {
+  const asked: string[] = [];
+  const way = byRoute({
+    api: () => Effect.sync(() => asked.push("api")),
+    tools: () =>
+      Effect.sync(() => asked.push("tools")).pipe(
+        Effect.andThen(Effect.fail("refused" as const))
+      ),
+  });
+  await Effect.runPromise(way);
+  const refused = await Effect.runPromise(
+    way.pipe(Effect.provideService(Route, "tools"), Effect.result)
+  );
+  assert.ok(Result.isFailure(refused));
+  assert.deepEqual(asked, ["api", "tools"]);
+});

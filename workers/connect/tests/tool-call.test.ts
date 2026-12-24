@@ -1,0 +1,573 @@
+// connect::call-tool: who may ask, where the sign-in goes, and for each way a call can end whether
+// its failure says the truth about what was done.
+import "iii-effect/private";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+
+import { Effect, Exit, Fiber, Redacted, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { waitFor } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { callTool } from "../src/contracts.ts";
+import { whyNot } from "../src/services.ts";
+import { toolReply } from "../src/testing/tool-server.ts";
+import type { ToolReply } from "../src/testing/tool-server.ts";
+import { CALL_DEADLINE } from "../src/tool-call.ts";
+import { recordingTracer } from "./listed-world.ts";
+import {
+  BLOCKED,
+  DECLINED,
+  FIRST,
+  notes,
+  PRIVATE,
+  SECOND,
+  TOOLS_URL,
+  world,
+} from "./tool-world.ts";
+import type { WorldOptions } from "./tool-world.ts";
+
+const SECRET_WORDS = "words only the person and the service may read";
+const SENT = { id: SECRET_WORDS };
+
+const failureOf = <A, E>(exit: Exit.Exit<A, E>): E => {
+  assert.ok(Exit.isFailure(exit), String(exit));
+  const found = exit.cause.reasons.find((reason) => reason._tag === "Fail");
+  assert.ok(found?._tag === "Fail", String(exit));
+  return found.error;
+};
+
+/** What a failure says, as it goes over the bus. */
+const Said = Schema.Struct({
+  _tag: Schema.String,
+  by: Schema.optional(Schema.String),
+  code: Schema.optional(Schema.String),
+  may_have_run: Schema.optional(Schema.Boolean),
+  status: Schema.optional(Schema.Int),
+});
+const decodeSaid = Schema.decodeUnknownSync(Schema.fromJsonString(Said));
+const saidOf = (failure: Error) => {
+  const { may_have_run: maybe = false, ...is } = decodeSaid(
+    JSON.stringify(failure)
+  );
+  return { is, maybe };
+};
+
+/** One `send` against a server that answers so, and what came of it. */
+const sending = async (options: WorldOptions) => {
+  const made = world(options);
+  const exit = await Effect.runPromiseExit(
+    made.provided(made.ask("send", SENT))
+  );
+  return { ...made, exit };
+};
+
+const meta = (fields: Record<string, string | number>) => ({
+  "example.com/error": fields,
+});
+
+interface Row {
+  readonly name: string;
+  readonly reply: ToolReply;
+  readonly is: Omit<typeof Said.Type, "may_have_run">;
+  /** Whether it says that it may have been done. */
+  readonly maybe: boolean;
+  readonly withdrawn?: readonly string[];
+}
+
+const refusedBy = (by: string) => ({ _tag: "ToolRefused", by });
+const failed = (status: number, code = "other") => ({
+  _tag: "ServiceRefused",
+  code,
+  status,
+});
+const UNCLEAR = { _tag: "ServiceUnavailable" };
+
+const ROWS: readonly Row[] = [
+  {
+    is: refusedBy("question"),
+    maybe: false,
+    name: "a question, refused as connect declares no form",
+    reply: toolReply.asks,
+  },
+  {
+    is: refusedBy("question"),
+    maybe: false,
+    name: "a question asked all the same",
+    reply: toolReply.result({
+      inputRequests: { choice: { method: "elicitation/create" } },
+      requestState: "opaque",
+      resultType: "input_required",
+    }),
+  },
+  {
+    is: refusedBy("person"),
+    maybe: false,
+    name: "the person said no, by code",
+    reply: toolReply.fails("anything", meta({ reason: "PersonDeclined" })),
+  },
+  {
+    is: refusedBy("person"),
+    maybe: false,
+    name: "the person said no, by its sentence alone",
+    reply: toolReply.fails(DECLINED),
+  },
+  {
+    is: refusedBy("administrator"),
+    maybe: false,
+    name: "an administrator blocks it, by code though the sentence says otherwise",
+    reply: toolReply.fails(DECLINED, meta({ reason: "AdminBlocks" })),
+  },
+  {
+    is: refusedBy("administrator"),
+    maybe: false,
+    name: "an administrator blocks it, by its sentence alone",
+    reply: toolReply.fails(BLOCKED),
+  },
+  {
+    is: refusedBy("gone"),
+    maybe: false,
+    name: "the tool is no longer listed",
+    reply: toolReply.asks,
+    withdrawn: ["send"],
+  },
+  {
+    is: failed(400),
+    maybe: false,
+    name: "arguments refused, the tool still listed",
+    reply: toolReply.rpcError(-32_602, 400),
+  },
+  {
+    is: { ...refusedBy("limit") },
+    maybe: true,
+    name: "HTTP 429, which does not prove that nothing was done",
+    reply: toolReply.http(429, {}, { "retry-after": "60" }),
+  },
+  {
+    is: refusedBy("limit"),
+    maybe: true,
+    name: "a spent quota, by code",
+    reply: toolReply.fails("anything", meta({ reason: "QuotaSpent" })),
+  },
+  {
+    is: failed(404, "NOT_FOUND"),
+    maybe: false,
+    name: "a refusal with its status and a declared code",
+    reply: toolReply.fails(
+      SECRET_WORDS,
+      meta({ code: 404, reason: "NOT_FOUND" })
+    ),
+  },
+  {
+    is: failed(400),
+    maybe: true,
+    name: "a refusal nobody can classify",
+    reply: toolReply.fails(SECRET_WORDS),
+  },
+  {
+    is: failed(503),
+    maybe: true,
+    name: "a failure of the tool's own that is a fault",
+    reply: toolReply.fails(SECRET_WORDS, meta({ code: 503 })),
+  },
+  {
+    is: failed(403, "PERMISSION_DENIED"),
+    maybe: false,
+    name: "HTTP 403 with the API's own error",
+    reply: toolReply.http(403, { error: { status: "PERMISSION_DENIED" } }),
+  },
+  {
+    is: failed(403),
+    maybe: false,
+    name: "HTTP 403 whose body is the list of tools is no answer",
+    reply: toolReply.http(403, {
+      id: 1,
+      jsonrpc: "2.0",
+      result: { tools: [{ name: "send" }] },
+    }),
+  },
+  {
+    is: failed(302),
+    maybe: true,
+    name: "a redirect elsewhere",
+    reply: toolReply.http(302, {}, { location: "https://other.example.com/" }),
+  },
+  {
+    is: failed(307),
+    maybe: true,
+    name: "a redirect within the service",
+    reply: toolReply.http(307, {}, { location: "/mcp/v2" }),
+  },
+  {
+    is: failed(500),
+    maybe: true,
+    name: "a JSON-RPC error that says the tool broke",
+    reply: toolReply.rpcError(-32_603),
+  },
+  {
+    is: failed(400),
+    maybe: true,
+    name: "a JSON-RPC error that says the tool broke, with a refusal's status",
+    reply: toolReply.rpcError(-32_603, 400),
+  },
+  {
+    is: UNCLEAR,
+    maybe: true,
+    name: "HTTP 503",
+    reply: toolReply.http(503),
+  },
+  {
+    is: UNCLEAR,
+    maybe: true,
+    name: "a success without a readable answer",
+    reply: toolReply.http(200, ["neither", "one"]),
+  },
+  {
+    is: UNCLEAR,
+    maybe: true,
+    name: "a kind of result this protocol does not have",
+    reply: toolReply.result({ content: [], resultType: "task" }),
+  },
+  {
+    is: UNCLEAR,
+    maybe: true,
+    name: "isError that is neither true nor false",
+    reply: toolReply.result({ content: [], isError: "true" }),
+  },
+  {
+    is: UNCLEAR,
+    maybe: true,
+    name: "a refusing status beside a tool's result",
+    reply: toolReply.http(400, {
+      id: 1,
+      jsonrpc: "2.0",
+      result: { content: [] },
+    }),
+  },
+  {
+    is: UNCLEAR,
+    maybe: true,
+    name: "the connection broke after it went out",
+    reply: toolReply.breaks,
+  },
+  {
+    is: { _tag: "AnswerTooLarge" },
+    maybe: true,
+    name: "an answer larger than connect hands on",
+    reply: toolReply.answers({ id: "x".repeat(1_100_000) }),
+  },
+];
+
+test.each(ROWS)("$name", async ({ is, maybe, reply, withdrawn }) => {
+  const { exit, server } = await sending({
+    answer: () => reply,
+    withdrawn: withdrawn ?? [],
+  });
+  const failure = failureOf(exit);
+  const said = saidOf(failure);
+  assert.deepEqual(said.is, is);
+  // An answer that is too large says it by what it is.
+  assert.equal(said.maybe || failure._tag === "AnswerTooLarge", maybe);
+  assert.match(
+    failure.message,
+    maybe ? /may have (?:been done|taken effect)/u : /./u
+  );
+  if (failure._tag === "ToolRefused" && !maybe) {
+    assert.match(failure.message, /Nothing was done/u);
+  }
+  // Never sent again, and never a word of the service's or the person's.
+  assert.equal(server.seen.length, 1);
+  assert.deepEqual(server.faults, []);
+  for (const words of [
+    SECRET_WORDS,
+    DECLINED,
+    BLOCKED,
+    "server words",
+    FIRST,
+  ]) {
+    assert.ok(!JSON.stringify(failure).includes(words), words);
+    assert.ok(!failure.message.includes(words), words);
+  }
+});
+
+test("over real sockets no redirect is followed, neither away nor within the service", async () => {
+  const asked: string[] = [];
+  let location = "";
+  const server = createServer((request, response) => {
+    asked.push(`${request.url} ${request.headers.authorization}`);
+    response.writeHead(307, { location }).end();
+  });
+  server.listen(0, "127.0.0.1");
+  onTestFinished(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  const { port } = Schema.decodeUnknownSync(
+    Schema.Struct({ port: Schema.Int })
+  )(address);
+  const at = `http://127.0.0.1:${port}`;
+  const { tools } = notes.api;
+  assert.ok(tools !== undefined);
+  const service = {
+    ...notes,
+    api: { ...notes.api, tools: { ...tools, url: `${at}/mcp/v1` } },
+  };
+  const redirectedTo = async (to: string) => {
+    location = to;
+    const { exit } = await sending({ fetch: globalThis.fetch, service });
+    assert.deepEqual(saidOf(failureOf(exit)), {
+      is: { _tag: "ServiceRefused", code: "other", status: 307 },
+      maybe: true,
+    });
+  };
+  await redirectedTo("/mcp/v2");
+  await redirectedTo(`http://localhost:${port}/elsewhere`);
+  const going = `/mcp/v1 Bearer ${FIRST}`;
+  assert.deepEqual(asked, [going, going]);
+});
+
+test("a limit says when it renews, as the service's Retry-After has it", async () => {
+  const { exit } = await sending({
+    answer: () => toolReply.http(429, {}, { "retry-after": "60" }),
+  });
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "ToolRefused");
+  const wait = Date.parse(failure.renews_at ?? "") - Date.now();
+  assert.ok(wait > 0 && wait <= 60_000, String(wait));
+});
+
+test.each([
+  { from: "JSON", reply: toolReply.answers({ id: "m1" }) },
+  { from: "a stream", reply: toolReply.answers({ id: "m1" }, "closed") },
+  {
+    from: "a stream left open",
+    reply: toolReply.answers({ id: "m1" }, "open"),
+  },
+])("an answer comes back as data and content from $from", async ({ reply }) => {
+  const { exit, server } = await sending({ answer: () => reply });
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    content: [{ text: '{"id":"m1"}', type: "text" }],
+    structured: { id: "m1" },
+  });
+  assert.deepEqual(server.faults, []);
+});
+
+test("a token the service writes back is blanked", async () => {
+  const { exit } = await sending({
+    answer: () => toolReply.answers({ id: `it was ${FIRST}` }),
+  });
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(!JSON.stringify(exit.value).includes(FIRST));
+});
+
+test("a 401 renews the sign-in once and sends the very same call again", async () => {
+  const { exit, server } = await sending({
+    answer: ({ authorization }) =>
+      authorization === `Bearer ${FIRST}`
+        ? toolReply.http(401)
+        : toolReply.answers({ id: "m1" }),
+  });
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [first, second, ...more] = server.seen;
+  assert.deepEqual(more, []);
+  assert.equal(first?.raw, second?.raw);
+  assert.equal(second?.authorization, `Bearer ${SECOND}`);
+});
+
+test("a second 401 ends the sign-in for tools, and nothing was done", async () => {
+  const { ended, exit, server } = await sending({
+    answer: () => toolReply.http(401),
+  });
+  assert.equal(failureOf(exit)._tag, "SignInRequired");
+  assert.equal(server.seen.length, 2);
+  assert.deepEqual(ended, [SECOND]);
+});
+
+test("a call is not sent again as another sign-in that finished meanwhile", async () => {
+  const { exit, server } = await sending({
+    answer: () => toolReply.http(401),
+    renewed: { id: "two", token: Redacted.make(SECOND) },
+  });
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "ServiceUnavailable");
+  assert.equal(failure.may_have_run, undefined);
+  assert.equal(server.seen.length, 1);
+});
+
+test("a 401 said inside an answer is no proof, and the call is not sent again", async () => {
+  const { exit, server } = await sending({
+    answer: () => toolReply.fails("sign in", meta({ code: 401 })),
+  });
+  assert.equal(failureOf(exit)._tag, "ServiceRefused");
+  assert.equal(server.seen.length, 1);
+});
+
+test("no connection made means nothing went out", async () => {
+  const refused = Object.assign(new Error("connect ECONNREFUSED"), {
+    code: "ECONNREFUSED",
+    syscall: "connect",
+  });
+  const { exit } = await sending({
+    fetch: async () => {
+      await Promise.resolve();
+      throw new TypeError("fetch failed", { cause: refused });
+    },
+  });
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "ServiceUnavailable");
+  assert.equal(failure.may_have_run, undefined);
+});
+
+test("one deadline holds the whole call: past it nothing is sent any more", async () => {
+  const made = world({ answer: () => toolReply.silent });
+  const exit = await Effect.runPromise(
+    Effect.gen(function* late() {
+      const asked = yield* made
+        .provided(made.ask("send", SENT))
+        .pipe(Effect.exit, Effect.forkChild);
+      yield* waitFor("the call to arrive", () => made.server.seen.length === 1);
+      yield* TestClock.adjust(CALL_DEADLINE);
+      return yield* Fiber.join(asked);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "ServiceUnavailable");
+  assert.equal(failure.may_have_run, true);
+  assert.equal(made.server.seen.length, 1);
+});
+
+test("an account without a sign-in for tools is told so, and nothing is sent", async () => {
+  const { exit, server } = await sending({ signIns: "none" });
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "SignInRequired");
+  assert.match(failure.reason, /no sign-in for agents/u);
+  assert.deepEqual(server.seen, []);
+});
+
+test("only a tool the description names is sent, and a service without tools has none", async () => {
+  const made = world({ answer: () => toolReply.answers({ id: "m1" }) });
+  const refusedAs = async (tool: string) => {
+    const exit = await Effect.runPromiseExit(
+      made.provided(made.ask(tool, SENT))
+    );
+    const failure = failureOf(exit);
+    assert.equal(failure._tag, "RequestRefused");
+    assert.ok(!failure.message.includes(tool));
+  };
+  await Promise.all(["erase", "__proto__", "constructor"].map(refusedAs));
+  const { tools: _, ...api } = notes.api;
+  const none = await sending({ service: { ...notes, api } });
+  assert.equal(failureOf(none.exit)._tag, "RequestRefused");
+  assert.deepEqual([...made.server.seen, ...none.server.seen], []);
+});
+
+const answered = () => toolReply.answers({ id: "m1" });
+
+const asked = async (options: WorldOptions) => {
+  const { exit, server } = await sending({ answer: answered, ...options });
+  return {
+    sent: server.seen.length,
+    tag: Exit.isSuccess(exit) ? "answered" : failureOf(exit)._tag,
+  };
+};
+
+test("the same workers may ask as for connect::request, before any account is read", async () => {
+  const other = { _tag: "worker", name: "other" } as const;
+  assert.deepEqual(await asked({}), { sent: 1, tag: "answered" });
+  assert.deepEqual(await asked({ calling: other }), {
+    sent: 0,
+    tag: "NotOwner",
+  });
+  assert.deepEqual(
+    await asked({ calling: other, senders: { notes: ["other"] } }),
+    { sent: 1, tag: "answered" }
+  );
+  assert.deepEqual(await asked({ calling: { _tag: "nobody" } }), {
+    sent: 0,
+    tag: "NotOwner",
+  });
+  assert.deepEqual(await asked({ calling: { _tag: "unknown" } }), {
+    sent: 0,
+    tag: "ServiceUnavailable",
+  });
+});
+
+test.each([
+  { from: "an answer", reply: toolReply.answers({ id: SECRET_WORDS }) },
+  { from: "a refusal", reply: toolReply.fails(SECRET_WORDS) },
+  {
+    from: "a redirect",
+    reply: toolReply.http(
+      302,
+      {},
+      { location: `https://x.example.com/${SECRET_WORDS}` }
+    ),
+  },
+  { from: "a 401", reply: toolReply.http(401) },
+  { from: "a broken connection", reply: toolReply.breaks },
+])(
+  "no span, log or event holds the token, the account, an argument or a word of the service's: $from",
+  async ({ reply }) => {
+    const { traced, tracer } = recordingTracer();
+    const { events } = await sending({ answer: () => reply, tracer });
+    assert.ok(events.length > 0);
+    assert.ok(traced.includes("span POST (client)"), traced.join("\n"));
+    const kept = `${traced.join("\n")}\n${JSON.stringify(events)}`;
+    for (const words of [...PRIVATE, SECRET_WORDS, "server words", TOOLS_URL]) {
+      assert.ok(!kept.includes(words), `${words} in ${kept}`);
+    }
+  }
+);
+
+test("no observer sees a call, as its contract says", () => {
+  assert.equal(callTool.observable, false);
+});
+
+test("the event says the tool by its declared name alone", async () => {
+  const { events } = await sending({
+    answer: () => toolReply.answers({ id: "m1" }),
+  });
+  const own = events.find((event) => event.connect !== undefined);
+  assert.deepEqual(own?.connect, {
+    caller: "notes",
+    service: "notes",
+    tool: "send",
+  });
+});
+
+test("a description whose tools connect cannot hold to is not registered", () => {
+  const { tools } = notes.api;
+  assert.ok(tools !== undefined);
+  const refused = (changed: Partial<typeof tools>, more = {}) =>
+    whyNot({
+      ...notes,
+      api: { ...notes.api, tools: { ...tools, ...changed }, ...more },
+    })?.text ?? "";
+  assert.equal(whyNot(notes), undefined);
+  for (const url of [
+    "http://tools.example.com/mcp",
+    "https://tools.example.com/mcp?key=1",
+    TOOLS_URL.replace("//", "//someone@"),
+    "https://tools.example.com/mcp#x",
+    "not an address",
+  ]) {
+    assert.match(refused({ url }), /^api\.tools takes/u, url);
+  }
+  assert.match(refused({ names: ["send", "send"] }), /^api\.tools/u);
+  assert.match(refused({ day: { time_zone: "Nowhere/Else" } }), /^api\.tools/u);
+  assert.match(
+    refused({ day: { counts: { other: 2 }, time_zone: "UTC" } }),
+    /^api\.tools/u
+  );
+  assert.match(
+    refused({
+      errors: { at: ["/x"], codes: [], person: { codes: ["Undeclared"] } },
+    }),
+    /^api\.tools/u
+  );
+  assert.match(refused({}, { withhold: ["secret"] }), /^api\.tools/u);
+});
