@@ -40,7 +40,7 @@ for (const [what, text] of Object.entries(REPEATED)) {
 test("names and issues within the length are found, and a line says there may be more", async () => {
   const text = `cc @ada, closes #4. ${"More words. ".repeat(2000)} cc @grace, closes #5`;
   const line = await openWith(text);
-  assert.match(line, /closes #4, maybe more[.,] /iu);
+  assert.match(line, /may close #4, maybe more[.,] /iu);
   assert.match(
     line,
     /Tells @ada(?:, watchers)?, maybe others(?: its long text names)?\. /iu

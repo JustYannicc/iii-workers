@@ -2,7 +2,14 @@
 // so every one asks the person first.
 import { Schema } from "effect";
 
-import { letsRead, reminds, replacesLabels, who } from "../follows.ts";
+import {
+  keepsFirst,
+  keepsOneLabel,
+  letsRead,
+  reminds,
+  replacesLabels,
+  who,
+} from "../follows.ts";
 import {
   after,
   ending,
@@ -120,6 +127,8 @@ export const { contract: createIssue, describe: describeCreateIssue } = asking({
   }) => {
     const follows = [
       isBlank(description) && TEMPLATE,
+      keepsOneLabel(put),
+      keepsFirst(whom),
       letsRead(whom, confidential),
       reminds(due_date),
       told(who(WATCHERS, { labels: put, people: whom }), title, description),
@@ -193,6 +202,8 @@ export const { contract: editIssue, describe: describeEditIssue } = asking({
   }) => {
     const follows = [
       replacesLabels(add_labels),
+      keepsOneLabel(add_labels),
+      keepsFirst(whom),
       letsRead(whom, confidential),
       state !== "close" && reminds(due_date),
       told(

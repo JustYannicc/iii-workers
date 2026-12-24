@@ -28,39 +28,74 @@ export const who = (
   ...(labels.length === 0 ? [] : ["the labels' followers"]),
 ];
 
+/** A label's scope: `workflow::` of `workflow::done`, all of it up to the last `::`. */
+const scopeOf = (label: string) => label.slice(0, label.lastIndexOf("::") + 2);
+const scopesOf = (labels: readonly string[]) =>
+  labels.flatMap((label) => (label.includes("::") ? [scopeOf(label)] : []));
+const wholeOnce = (names: readonly string[]) =>
+  Array.from(new Set(names), whole).join(", ");
+
 /**
- * A label `workflow::done` takes the place of any other `workflow::` one; its key is all before the
- * last `::`.
+ * On a paid plan a label `workflow::done` takes the place of any other `workflow::` one; which plan it
+ * is GitLab does not tell.
  * https://docs.gitlab.com/user/project/labels/#scoped-labels
  */
 export const replacesLabels = (
   labels: readonly string[] = []
 ): Phrase | undefined => {
-  const keys = new Set(
-    labels.flatMap((label) =>
-      label.includes("::") ? [label.slice(0, label.lastIndexOf("::") + 2)] : []
-    )
-  );
-  const said = Array.from(keys, whole).join(", ");
+  const said = wholeOnce(scopesOf(labels));
   return said === ""
     ? undefined
     : {
-        brief: `TAKES OFF OTHER ${said} LABELS`,
-        full: `Takes off any other ${said} label`,
+        brief: `MAY TAKE OFF OTHER ${said} LABELS`,
+        full: `May take off other ${said} labels`,
+      };
+};
+/** The same for two of one scope in one call, of which such a plan keeps one. */
+export const keepsOneLabel = (
+  labels: readonly string[] = []
+): Phrase | undefined => {
+  const scopes = scopesOf([...new Set(labels)]);
+  const said = wholeOnce(
+    scopes.filter((scope, at) => scopes.indexOf(scope) !== at)
+  );
+  return said === ""
+    ? undefined
+    : {
+        brief: `PAID PLANS KEEP ONE ${said} LABEL`,
+        full: `A paid plan keeps only one ${said} label`,
       };
 };
 
 /**
- * GitLab mails everybody who takes part in an open issue the day before it is due.
+ * Without a paid plan GitLab takes the first of several assignees, and of several reviewers, and says
+ * nothing (app/services/issuable_base_service.rb, app/services/merge_requests/base_service.rb).
+ * https://docs.gitlab.com/user/project/issues/multiple_assignees_for_issues/
+ */
+export const keepsFirst = (
+  ...asked: readonly (readonly string[] | undefined)[]
+): Phrase | false =>
+  asked.some((people) => (people?.length ?? 0) > 1) && {
+    brief: "FREE PLAN KEEPS THE FIRST",
+    full: "GitLab Free keeps only the first of several people",
+  };
+
+/**
+ * GitLab mails everybody who takes part in an open issue the day before it is due. A line in capitals
+ * leaves it out, as it does whom else GitLab tells.
  * https://docs.gitlab.com/user/project/issues/due_dates/
  */
 const REMINDS: Phrase = {
-  brief: "MAILS PEOPLE BEFORE IT IS DUE",
+  brief: "",
   full: "GitLab mails who takes part the day before it is due",
   spare: "Mails people before it is due",
 };
 export const reminds = (due: string | null | undefined) =>
-  due !== undefined && due !== null && REMINDS;
+  // Both are YYYY-MM-DD, so they sort as days.
+  due !== undefined &&
+  due !== null &&
+  due > new Date().toISOString().slice(0, 10) &&
+  REMINDS;
 
 /**
  * Somebody assigned to a confidential issue can read it, a guest and who is no member too.

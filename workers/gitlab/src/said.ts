@@ -55,8 +55,10 @@ export const ending = (say: Say, ...follows: readonly Follows[]) => {
 };
 
 /**
- * Which issues the texts close once they are on the default branch: `Merging closes #4`. GitLab
- * reads a title as it reads a description, so both are given.
+ * Which issues the texts may close once they are on the default branch: `Merging may close #4`. GitLab
+ * reads a title as it reads a description, so both are given. From 19.8 it passes over "doesn't fix
+ * #4", which an older one closes, and a line cannot know which it is.
+ * https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically
  */
 export const closes = (what: string, ...texts: Texts): Phrase | undefined => {
   const { isMore, text } = searched(texts);
@@ -67,8 +69,8 @@ export const closes = (what: string, ...texts: Texts): Phrase | undefined => {
       : undefined;
   }
   return {
-    brief: `CLOSES ${issues}${isMore ? ", MAYBE MORE" : ""}`,
-    full: `${what} closes ${issues}${isMore ? ", maybe more" : ""}`,
+    brief: `MAY CLOSE ${issues}${isMore ? ", MAYBE MORE" : ""}`,
+    full: `${what} may close ${issues}${isMore ? ", maybe more" : ""}`,
   };
 };
 

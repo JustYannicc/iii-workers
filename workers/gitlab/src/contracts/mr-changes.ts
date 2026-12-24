@@ -6,6 +6,8 @@ import {
   ASKS_OWNERS,
   drafted,
   isDraft,
+  keepsFirst,
+  keepsOneLabel,
   replacesLabels,
   who,
 } from "../follows.ts";
@@ -200,6 +202,8 @@ export const { contract: createMr, describe: describeCreateMr } = asking({
     const follows = [
       closes("Merging", title, text),
       MAY_RUN,
+      keepsOneLabel(put),
+      keepsFirst(reviewers, whom),
       !isDraft(title) && (reviewers ?? []).length === 0 && ASKS_OWNERS,
       told(
         who(WATCHERS, {
@@ -310,6 +314,8 @@ export const { contract: editMr, describe: describeEditMr } = asking({
       closes("Merging", title, text),
       ...followsEdit(input),
       replacesLabels(add_labels),
+      keepsOneLabel(add_labels),
+      keepsFirst(reviewers, whom),
       told(
         who(FOLLOWERS, {
           changes: whom !== undefined || reviewers !== undefined,
@@ -416,7 +422,7 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
     ...which
   }) => {
     const follows = [
-      closes("It also", merge_commit_message),
+      closes("It", merge_commit_message),
       ENDS,
       pushesOn(squash),
       told(FOLLOWERS, merge_commit_message),

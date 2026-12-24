@@ -63,6 +63,17 @@ test("emoji in a text stay whole, and what they are made of is shown anywhere el
   );
 });
 
+test("a name that ends like a sentence keeps its quotes", async () => {
+  const line = await lineOf(describeMergeMr, {
+    iid: 12,
+    into: "now.",
+    project: "team/engine",
+    remove_source_branch: true,
+    title_now: "Fix",
+  });
+  assert.match(line, / into "now\." now, /u);
+});
+
 test("a name of one word keeps its quotes, so it is no word of the line", async () => {
   const files = ["a.ts", "b.ts", "everything", "nothing"].map((name) => ({
     action: "delete" as const,

@@ -127,7 +127,7 @@ const LINES = {
     await lineOf(contracts.describeCreateIssue, {
       ...as,
       assignees: ["ada"],
-      due_date: "2027-01-31",
+      due_date: "2099-01-31",
       labels: ["bug"],
       project,
       title,
