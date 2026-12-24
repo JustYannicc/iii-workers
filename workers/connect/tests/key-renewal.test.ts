@@ -80,6 +80,8 @@ const reply = (
 
 interface State {
   now: number;
+  /** So many requests for the account it still refuses, whatever their key. */
+  notYet: number;
   /** Right after the old key ended, before the answer goes. */
   onRenewed?: (() => void) | undefined;
   /** It answers nobody. */
@@ -124,6 +126,7 @@ const world = async (
   /** Every request it got. */
   const asked: string[] = [];
   const state: State = {
+    notYet: 0,
     now: NOW,
     silent: false,
     silentAfter: false,
@@ -143,6 +146,9 @@ const world = async (
       const token = (request.headers.authorization ?? "").slice(7);
       const key = keys.get(token);
       if (key === undefined) {
+        reply(response, 401, { message: "401 Unauthorized" });
+      } else if (request.url === "/me" && state.notYet > 0) {
+        state.notYet -= 1;
         reply(response, 401, { message: "401 Unauthorized" });
       } else if (request.url === "/me") {
         reply(response, 200, { id: 7, login: "ada" });
@@ -494,6 +500,56 @@ test("a new key counts as working only once the service has answered to it, at t
   assert.equal(after?.proof, "proved");
   assert.equal(after.proved_at, new Date(forge.state.now).toISOString());
   assert.equal(after.trouble, undefined);
+});
+
+test("a new key the service does not know at once is no lost one, and one it goes on refusing asks for another", async () => {
+  const forge = await world();
+  forge.state.onRenewed = () => {
+    forge.state.notYet = 1;
+  };
+  await forge.check();
+  const first = await forge.listed();
+  assert.equal(forge.held(), "k-2");
+  assert.equal(first?.status, "connected");
+  assert.equal(first.trouble, "key_replacing");
+  await forge.check();
+  const then = await forge.listed();
+  assert.equal(then?.status, "connected");
+  assert.equal(then.proof, "proved");
+  assert.equal(then.trouble, undefined);
+
+  const never = await world();
+  never.state.onRenewed = () => {
+    never.state.notYet = 9;
+  };
+  await never.check();
+  await never.check();
+  const refused = await never.listed();
+  assert.equal(refused?.status, "needs_sign_in");
+  assert.equal(refused.trouble, "key_refused");
+  // It is there, so nothing says that it was lost.
+  assert.equal(never.held(), "k-2");
+  assert.doesNotMatch(JSON.stringify(refused.reason), /lost before/u);
+  assert.deepEqual([forge.renewals, never.renewals], [["k-1"], ["k-1"]]);
+});
+
+test("while the outcome is not known the account says so, whatever a check or a request says meanwhile", async () => {
+  const used = await world({}, "ignores");
+  await used.check();
+  await used.request();
+  const works = await used.listed();
+  assert.equal(works?.trouble, "key_replacing");
+  await used.restart();
+  const settled = await used.listed();
+  assert.equal(settled?.trouble, undefined);
+
+  const silent = await world();
+  silent.state.silentAfter = true;
+  await silent.check();
+  await silent.check();
+  const checked = await silent.listed();
+  assert.equal(checked?.status, "connected");
+  assert.equal(checked.trouble, "key_replacing");
 });
 
 /** A renewal whose new key the store refuses, while the old one is dead. */

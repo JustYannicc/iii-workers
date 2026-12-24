@@ -285,12 +285,17 @@ const heldNow = (name: string) =>
     );
   }).pipe(Effect.orElseSucceed(() => Option.none<string>()));
 
-/** The key is gone, and so is the new one: the account asks for another, in words of its own. */
+/** The account has no key that works: it asks for another, in words of its own when the new one is gone. */
 const noteLost = Effect.fnUntraced(function* noteLost(
   service: Service,
-  record: AccountRecord
+  record: AccountRecord,
+  /** The new key is in the store, and the service refuses it. */
+  isHeld: boolean
 ) {
-  const why = say("credentials.key-renewal-lost", { service: nameOf(service) });
+  const why = say(
+    isHeld ? "credentials.key-refused" : "credentials.key-renewal-lost",
+    { service: nameOf(service) }
+  );
   yield* (yield* Credentials).broken(service, record, why);
   yield* updateAccount(record, (current) => {
     if (!sameKey(current, record) || current.key_renewal === undefined) {
@@ -306,7 +311,9 @@ const noteLost = Effect.fnUntraced(function* noteLost(
       : settled;
   });
   yield* Effect.logWarning(
-    "a renewed key was lost before it was saved; its account asks for another"
+    isHeld
+      ? "a renewed key is refused; its account asks for another"
+      : "a renewed key was lost before it was saved; its account asks for another"
   );
 });
 
@@ -370,7 +377,11 @@ const settle = Effect.fnUntraced(function* settle(
   if (Option.isNone(held) || Option.isNone(works) || unsaved.has(name)) {
     yield* noteUnknown(service, record);
   } else if (!works.value) {
-    yield* noteLost(service, record);
+    const isNew = held.value !== "nothing" && held.value !== note.key;
+    // A service may not know its new key yet: the first refusal decides nothing.
+    yield* isNew && justAsked
+      ? noteUnknown(service, record)
+      : noteLost(service, record, isNew);
   } else if (held.value !== note.key) {
     yield* noteRenewed(service, record);
   } else if (justAsked) {
