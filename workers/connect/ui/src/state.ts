@@ -1769,9 +1769,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
 );
 
 /**
- * What the rows' readiness is asked about, as one text: the sign-ins the lists offer and where each
- * account stands, which decides what a website can be linked to. A list read again that says the
- * same is the same text, and asks nobody anything again.
+ * What the rows' readiness is asked about, as one text: the sign-ins the lists offer, what of each
+ * service decides whether one can start, and where each account stands, which decides what a website
+ * can be linked to. A list read again that says the same is the same text, and asks nobody anything
+ * again.
  */
 const Rows = Schema.fromJsonString(
   Schema.Struct({
@@ -1782,6 +1783,14 @@ const Rows = Schema.fromJsonString(
 );
 const encodeRows = Schema.encodeSync(Rows);
 const decodeRows = Schema.decodeSync(Rows);
+
+/**
+ * What a service's readiness turns on beside iii's browser and web-sessions, as far as the lists
+ * tell it: whether it can be connected yet, and whether it signs in by a code. A service registered
+ * again can change both. They say nothing of `auth.checks_pkce`.
+ */
+const termsOf = ({ byCode, notYet }: SuiteRow): string =>
+  JSON.stringify([notYet === undefined, byCode === true]);
 
 /** The lists were not read: the rows shown are old, and confirm nothing. */
 const FAILED = "";
@@ -1800,11 +1809,11 @@ const rowsAsked = Atom.make((get): string | undefined => {
   for (const suite of signInsOf(services, accounts, clients)) {
     const site = webServiceOf(suite);
     if (site !== undefined) {
-      web.push([site, suite.id, suite.name]);
+      web.push([site, suite.id, suite.name, termsOf(suite)]);
     }
     const page = signInServiceOf(suite);
     if (page !== undefined) {
-      here.push([page, suite.id]);
+      here.push([page, suite.id, termsOf(suite)]);
     }
   }
   return encodeRows({
