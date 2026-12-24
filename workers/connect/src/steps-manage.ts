@@ -99,14 +99,14 @@ const listedOf = (
   return shown;
 };
 
-/** What a running worker says of its row: why no sign-in can start, and what a removal also does. */
-type Said = Pick<ListedRow, "removing" | "unavailable">;
+/** What a running worker says of its row: why no sign-in can start, what a removal also does, and more. */
+type Said = Pick<ListedRow, "note" | "removing" | "unavailable">;
 
 /**
  * Why a sign-in of a running worker's service cannot start now, when its worker says so: its own
  * words when plain, else connect's. A worker that serves no answer, does not answer in time or
  * fails is taken as available: only its explicit no hides the row's start. What removing an
- * account does beyond this machine is said only in plain words, else not at all. Every page that
+ * account does beyond this machine, and its note, are said only in plain words, else not at all. Every page that
  * asks at once shares the worker's answer (shared-answers.ts).
  */
 const saidByWorker = Effect.fnUntraced(function* saidByWorker(
@@ -118,7 +118,7 @@ const saidByWorker = Effect.fnUntraced(function* saidByWorker(
   if (Option.isNone(answer)) {
     return said;
   }
-  const { removing } = answer.value;
+  const { note, removing } = answer.value;
   if (!answer.value.available) {
     const { why } = answer.value;
     said.unavailable = plain(why, service)
@@ -127,6 +127,9 @@ const saidByWorker = Effect.fnUntraced(function* saidByWorker(
   }
   if (removing !== undefined && plain(removing, service)) {
     said.removing = removing;
+  }
+  if (note !== undefined && plain(note, service)) {
+    said.note = note;
   }
   return said;
 });

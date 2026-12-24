@@ -97,6 +97,11 @@ export interface NetworkModule {
   /** What removing an account does beyond this machine, said before the person agrees. */
   readonly removing?: string;
   /**
+   * What connect's row says after a browser sign-in that reached the network's session and did not
+   * finish: that it may be left there, and where the person ends it.
+   */
+  readonly sessionLeft?: string;
+  /**
    * The bridge's error codes for an account the network holds back, where a new sign-in does not
    * help.
    */
@@ -155,6 +160,7 @@ export interface Network {
   readonly refuseField: (field: AskedByBridge) => string | undefined;
   readonly browserSignIn: BrowserSignIn | undefined;
   readonly removing: string | undefined;
+  readonly sessionLeft: string | undefined;
   readonly heldBack: ReadonlySet<string>;
   readonly loginNoun: string;
   readonly relinked: string;
@@ -169,6 +175,8 @@ const wordsFor = (module: NetworkModule | undefined) => ({
   loginNoun: module?.loginNoun ?? DEFAULT_LOGIN.loginNoun,
   nameOf: module?.nameOf ?? ((login: BridgeLogin) => login.name),
   relinked: module?.relinked ?? DEFAULT_LOGIN.relinked,
+  removing: module?.removing,
+  sessionLeft: module?.sessionLeft,
 });
 
 /**
@@ -192,5 +200,4 @@ export const resolved = (
   browserSignIn: module?.browserSignIn,
   ...wordsFor(module),
   refuseField: module?.refuseField ?? refuseNone,
-  removing: module?.removing,
 });

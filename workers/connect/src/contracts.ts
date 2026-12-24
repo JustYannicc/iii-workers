@@ -5725,6 +5725,12 @@ export const stepsList = defineFunction({
         }),
         id: ServiceId,
         name: Schema.String,
+        note: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "What the person should know of it now, as its running worker says (<worker>::sign-in::available), such as a session an unfinished sign-in may have left at the service.",
+          })
+        ),
         reach: Schema.Literals(["running", "not_running", "unknown"]).annotate({
           description:
             "Whether its worker runs now and serves its steps (running: a sign-in can start), does not (not_running), or the engine could not say (unknown). Only running vouches for its accounts.",

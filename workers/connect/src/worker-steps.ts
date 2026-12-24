@@ -124,6 +124,14 @@ const removing = Schema.optionalKey(
   )
 );
 
+/** Something the person should know of the service now, on either answer of `available`. */
+const note = Schema.optionalKey(
+  Text(
+    MOST_WHY,
+    "One sentence for the person that connect's page shows on the row for as long as the worker says it, such as that a sign-in which did not finish may have left a session at the service, and where to end it. Left out when there is nothing to say."
+  )
+);
+
 /** The network or its bridge could not be reached: nothing was decided, ask again later. */
 export class StepUnavailable extends Schema.TaggedError<StepUnavailable>()(
   "StepUnavailable",
@@ -159,9 +167,10 @@ export const workerSteps = (worker: string) => ({
     internal: true,
     observable: false,
     output: Schema.Union([
-      Schema.Struct({ available: Schema.Literal(true), removing }),
+      Schema.Struct({ available: Schema.Literal(true), note, removing }),
       Schema.Struct({
         available: Schema.Literal(false),
+        note,
         removing,
         why: Text(MOST_WHY, "Why it cannot start now, for the person."),
       }),

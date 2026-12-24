@@ -4,11 +4,13 @@
 // no answer, or fails, leaves the row as it always was.
 import assert from "node:assert/strict";
 
+import { call } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import { stepsCancel, stepsStep } from "../src/contracts.ts";
 import { removalSays } from "../ui/src/steps.ts";
-import { NAME, OWN_WORDS } from "./steps-stand-in.ts";
-import { rowNow, stepsWorld } from "./steps-world.ts";
+import { NAME, OWN_WORDS, SERVICE } from "./steps-stand-in.ts";
+import { PAGE, rowNow, stepsWorld } from "./steps-world.ts";
 
 const opened = () => {
   const steps = stepsWorld();
@@ -68,6 +70,40 @@ test("what a removal does beyond the machine is passed on when plain, whether a 
   steps.worker.removing = `the bridge ends the ${OWN_WORDS} flow`;
   const unsaid = await rowNow(steps);
   assert.equal(unsaid?.removing, undefined);
+});
+
+const NOTE = `A recent ${NAME} sign-in did not finish.`;
+
+test.each(["is cancelled", "is refused by its worker"])(
+  "what the worker says of the row once a sign-in %s is on it at once, though a yes was held",
+  async (ends) => {
+    const steps = opened();
+    steps.worker.availability = "yes";
+    const before = await rowNow(steps);
+    assert.equal(before?.note, undefined);
+    if (ends === "is refused by its worker") {
+      steps.worker.refuseWith = "Not now.";
+    }
+    await steps.run(call(stepsStep, { page: PAGE, service: SERVICE }));
+    steps.worker.note = NOTE;
+    if (ends === "is cancelled") {
+      // The yes is still held: nothing asks the worker again until the sign-in is over.
+      const during = await rowNow(steps);
+      assert.equal(during?.note, undefined);
+      await steps.run(call(stepsCancel, { page: PAGE, service: SERVICE }));
+    }
+    const after = await rowNow(steps);
+    assert.equal(after?.note, NOTE);
+  }
+);
+
+test("a note in words the page may not show is left out", async () => {
+  const steps = opened();
+  steps.worker.availability = "yes";
+  steps.worker.note = `the bridge left an ${OWN_WORDS} flow`;
+  const row = await rowNow(steps);
+  assert.ok(row !== undefined);
+  assert.equal(row.note, undefined);
 });
 
 test("the Remove dialog says it after what every removal does", () => {

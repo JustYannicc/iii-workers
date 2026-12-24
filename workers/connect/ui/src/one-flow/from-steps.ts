@@ -63,6 +63,9 @@ export const stepServiceFrom = (row: StepRow): Service => {
   if (blocked !== undefined) {
     service.blocked = blocked;
   }
+  if (row.note !== undefined) {
+    service.note = row.note;
+  }
   return service;
 };
 

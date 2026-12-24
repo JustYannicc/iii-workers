@@ -12,6 +12,7 @@ import { stepsStep, UnknownService } from "./contracts.ts";
 import type { StepShown } from "./contracts.ts";
 import { stepEnds } from "./ends.ts";
 import { say } from "./said.ts";
+import { SharedAnswers } from "./shared-answers.ts";
 import { bytesOf, MOST_QR_BYTES } from "./step-shapes.ts";
 import { finished } from "./steps-done.ts";
 import {
@@ -75,6 +76,12 @@ const cancelId = (service: StepService, account: string, signInId: string) =>
     Effect.ignore
   );
 
+/** What a service's worker said of its row may have changed with a sign-in that ended: asked anew. */
+const rowAsksAnew = ({ id, worker }: StepService) =>
+  SharedAnswers.pipe(
+    Effect.flatMap(({ forgetAvailable }) => forgetAvailable(worker, id))
+  );
+
 /**
  * Tells the worker a held sign-in stopped. One whose first step has not answered yet has no id to
  * name: the step that answers later finds it no longer held and stops what it started.
@@ -82,7 +89,10 @@ const cancelId = (service: StepService, account: string, signInId: string) =>
 export const cancelAtWorker = (service: StepService, held: Held) =>
   held.signInId === undefined || held.account === undefined
     ? Effect.void
-    : cancelId(service, held.account, held.signInId);
+    : Effect.andThen(
+        cancelId(service, held.account, held.signInId),
+        rowAsksAnew(service)
+      );
 
 /** Whether iii's browser has the tab a step names open now; none when the browser did not say. */
 const tabIsOpen = (tab: string) =>
@@ -149,6 +159,7 @@ const shownFor = (
       // Whether the worker's own words were shown or connect's put in their place (they named an
       // address, how it is built, or the worker): never the words themselves.
       const words = refusalWords(answer.refused.why, service);
+      yield* rowAsksAnew(service);
       log.set({
         connect: {
           step: "refused",

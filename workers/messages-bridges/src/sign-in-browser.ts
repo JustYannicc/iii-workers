@@ -20,9 +20,11 @@ import {
 import type { CookieField, Step } from "./bridges.ts";
 import { cookieOf, stepPath } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
+import { networkOf } from "./networks/index.ts";
 import type { Network } from "./networks/network.ts";
 import { note } from "./shared.ts";
 import { forgetHandOver, keepHandOver } from "./sign-in-hand-overs.ts";
+import { sessionReached } from "./sign-in-left.ts";
 import type { SignIn } from "./sign-in-show.ts";
 import { ENDS, refusedWith } from "./sign-in-words.ts";
 
@@ -226,6 +228,26 @@ const TAB_LEFT =
 /** What it says when the bridge did not answer the cookies. */
 const UNREACHED = "the bridge could not be reached";
 
+/** Whether the tab's cookies were read, so that the network has a session for this sign-in. */
+const wasRead = ({ reason, state, status }: Status) =>
+  state === "submitted" || status !== undefined || reason === UNREACHED;
+
+/** Notes the session a hand-over reached, once, for a network that says where to end one. */
+export const notingReached = (sign: SignIn, signIn: string, status: Status) =>
+  Effect.suspend(() => {
+    const { bridge } = sign;
+    if (
+      bridge === undefined ||
+      sign.reached !== undefined ||
+      networkOf(bridge.network).sessionLeft === undefined ||
+      !wasRead(status)
+    ) {
+      return Effect.void;
+    }
+    sign.reached = signIn;
+    return sessionReached(signIn, bridge.network);
+  });
+
 /**
  * Why a hand-over that did not go on ended the sign-in, in the network's name: ran out of time,
  * stopped, the tab closed or left before the network finished, the network not reached, or what
@@ -303,6 +325,7 @@ export const letGoOfHandOver = (sign: SignIn) =>
     if ("gone" in settled.value || bridge === undefined || step === undefined) {
       return;
     }
+    yield* notingReached(sign, handOver.signIn, settled.value.status);
     const { state, next } = settled.value.status;
     if (
       state === "submitted" &&

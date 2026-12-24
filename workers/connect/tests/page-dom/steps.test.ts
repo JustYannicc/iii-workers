@@ -155,6 +155,17 @@ test("the dialog shows the QR code while it works, what to do, how long it lasts
   ]);
 });
 
+test("what its worker says of the row stands on it without any account, read again as a sign-in is cancelled", async () => {
+  const note = "A recent Chat sign-in did not finish.";
+  const page = await drawStep(ROW, { steps: [QR] });
+  assert.equal(page.text().includes(note), false);
+  await page.add();
+  page.listNext({ ...ROW, note });
+  await page.pressDialog("Cancel");
+  assert.equal(page.text().includes(note), true);
+  assert.equal(page.adds(), true);
+});
+
 test("a QR code that cannot be drawn is said in words, and its other way stays", () => {
   // Connect sends none that large, so this one is given to the step itself.
   const container = document.createElement("div");
