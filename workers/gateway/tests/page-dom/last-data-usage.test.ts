@@ -17,7 +17,7 @@ import {
   usageSeries,
 } from "../../src/history-contract.ts";
 import { statusFixture } from "../../ui/fixtures/usage.ts";
-import { engine, settle, waits } from "./returning.ts";
+import { code, engine, settle, waits } from "./returning.ts";
 
 const AMBER = "amber@example.com";
 
@@ -149,4 +149,18 @@ test("models that are refused take the history away at once, for the next visit 
   hold();
   const back = await visit();
   assert.equal(back.usage(), "");
+});
+
+test("changed settings take away also what a reading that lacked a part had shown", async () => {
+  const { answers, hold, host, visit } = engine();
+  answers(usageForecast, code("TIMEOUT"));
+  const page = await visit();
+  await settle();
+  assert.match(page.usage(), /By lab/u);
+  hold();
+  await act(async () => {
+    await host.fire("gateway::on-config-change");
+  });
+  await settle();
+  assert.equal(page.usage(), "");
 });
