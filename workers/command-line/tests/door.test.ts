@@ -191,6 +191,73 @@ test("a person cannot be stood in for, in the body either", async () => {
   assert.deepEqual(sent, []);
 });
 
+/** A service that answers one path with a redirect to another, and says where every request went. */
+const redirecting = (from: string, to: string, status = 302) =>
+  world({
+    answer: ({ path }) =>
+      path === from
+        ? { body: "", redirect: to, status }
+        : { body: '{"arrived":true}' },
+  });
+
+test("a redirect is asked for by the tool itself, at an address on the list", async () => {
+  const { run: go, sent } = redirecting(
+    "/api/v4/projects/1",
+    "/api/v4/projects/2?simple=true"
+  );
+  const result = await go(call(read, command("GET", "/api/v4/projects/1")));
+  assert.ok(result._tag === "Success");
+  assert.match(result.success.stdout, /arrived/u);
+  assert.deepEqual(result.success.stopped, []);
+  assert.deepEqual(sent.map(wentTo), [
+    "GET /api/v4/projects/1",
+    "GET /api/v4/projects/2?simple=true",
+  ]);
+  assert.ok(sent.every(({ redirects }) => redirects === "away"));
+});
+
+test.each([
+  ["an address not on the list", "/api/v4/projects/2/variables", "not_open"],
+  ["another host", "//elsewhere.example/api/v4/user", "not_passed"],
+])("a redirect to %s ends there", async (_case, to, why) => {
+  const { run: go, sent } = redirecting("/api/v4/projects/1", to);
+  const result = await go(call(read, command("GET", "/api/v4/projects/1")));
+  assert.ok(result._tag === "Success");
+  assert.doesNotMatch(result.success.stdout, /arrived/u);
+  assert.deepEqual(sent.map(wentTo), ["GET /api/v4/projects/1"]);
+  assert.deepEqual(result.success.stopped, [{ method: "GET", why }]);
+});
+
+test("redirects that go round end, and a change is not repeated by one", async () => {
+  const round = redirecting("/api/v4/user", "/api/v4/user");
+  const result = await round.run(call(read, command("GET", "/api/v4/user")));
+  assert.ok(result._tag === "Success");
+  assert.notEqual(result.success.exit_code, 0);
+  assert.ok(round.sent.length < 30);
+
+  const { run: go, sent } = redirecting(
+    "/api/v4/projects/1/star",
+    "/api/v4/projects/1"
+  );
+  const asked = changing("POST", "/api/v4/projects/1/star");
+  gate.allow(run, asked, "s_1");
+  const changed = await go(call(run, asked, fromSession));
+  assert.ok(changed._tag === "Success");
+  assert.deepEqual(sent.map(wentTo), [
+    "POST /api/v4/projects/1/star",
+    "GET /api/v4/projects/1",
+  ]);
+});
+
+test("a connect that does not say where an answer is from is refused", async () => {
+  const { run: go } = world({
+    answer: () => ({ body: '{"arrived":true}', redirect: "older" }),
+  });
+  const result = await go(call(read, command("GET", "/api/v4/user")));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof ServiceUnavailable);
+});
+
 /** Why each path was stopped, all asked side by side. */
 const stoppedAt = async (
   go: ReturnType<typeof world>["run"],

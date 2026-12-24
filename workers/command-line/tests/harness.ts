@@ -57,6 +57,8 @@ export interface World {
   readonly answer?: (sent: Sent) => {
     readonly body: string;
     readonly headers?: Record<string, string>;
+    /** Where it redirects to within the service; "older" is a connect that does not say. */
+    readonly redirect?: string;
     readonly status?: number;
   };
   readonly caller?: string;
@@ -125,14 +127,17 @@ export const world = ({
       if (failure !== undefined) {
         return Effect.fail(failure);
       }
-      const { body, headers = {}, status = 200 } = answer(one);
-      return Effect.succeed<Answered>({
+      const { body, headers = {}, redirect = null, status = 200 } = answer(one);
+      const answered: Answered = {
         account: input.account ?? "work",
         body: Buffer.from(body).toString("base64"),
         content_type: "application/json",
         headers,
         status,
-      });
+      };
+      return Effect.succeed<Answered>(
+        redirect === "older" ? answered : { ...answered, redirect }
+      );
     })
   );
   const layer = Layer.mergeAll(

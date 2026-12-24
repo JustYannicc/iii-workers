@@ -167,6 +167,7 @@ export const passOn = (
     params: at.params,
     path: TEMPLATES[at.template],
     query,
+    redirects: "away",
     service: tool.service,
   };
   if (ask.accept !== "") {
@@ -177,16 +178,35 @@ export const passOn = (
     asked.content_type = ask.content_type || "application/octet-stream";
   }
   return call(request, asked).pipe(
-    Effect.map(({ body, content_type: type, headers, status }): Passed => ({
-      reply: {
-        body: Predicate.isString(body) ? shownOf(body) : "",
-        headers:
-          type === undefined || type === null
-            ? { ...headers }
-            : { ...headers, "content-type": type },
-        status,
-      },
-    })),
+    Effect.flatMap((answer): Effect.Effect<Passed, ServiceUnavailable> => {
+      const { body, content_type: type, redirect, status } = answer;
+      if (redirect === undefined) {
+        // Connect did not say where the answer is from, so it may be from an address not on the list.
+        return Effect.fail(
+          new ServiceUnavailable({
+            reason:
+              "iii's part that keeps the accounts is older than this one. Update it.",
+            service: tool.serviceName,
+          })
+        );
+      }
+      const { location: _elsewhere, ...headers } = answer.headers ?? {};
+      const given: Mutable<Reply["headers"]> = headers;
+      if (type !== undefined && type !== null) {
+        given["content-type"] = type;
+      }
+      // Not followed: the tool asks for it itself, and that comes through here as any request does.
+      if (redirect !== null) {
+        given.location = redirect;
+      }
+      return Effect.succeed({
+        reply: {
+          body: Predicate.isString(body) ? shownOf(body) : "",
+          headers: given,
+          status,
+        },
+      });
+    }),
     // Swallowed on purpose: the tool is told in its answer, and the run lists it under stopped.
     Effect.catchTags({
       AnswerTooLarge: () => Effect.succeed(refusal("too_large")),
