@@ -86,6 +86,18 @@ test("a fallback hold and every debit stay on the applicable counters, with no p
   }
   assert.deepEqual(settled(decision, "never_dispatched").settled, []);
 });
+test("an exhausted family week refuses its own 5.6 model and still serves the other", () => {
+  const week = { opus: 2, sonnet: 3 };
+  for (const [model, own, other] of [
+    ["claude-opus-5-6", week.opus, week.sonnet],
+    ["claude-sonnet-5-6", week.sonnet, week.opus],
+  ] as const) {
+    refuse(admit([route(model, "a", [own])]));
+    const { ticket, hold } = ok(admit([route(model, "a", [other])]));
+    assert.equal(ticket.account, "a");
+    assert.equal(hold.estimates.length, 5);
+  }
+});
 test("an eligible ordinary route always wins, even with a pin to the exhausted slot", () => {
   const first = ok(admit([route(sonnet, "a", [])]));
   const state = settled(first);

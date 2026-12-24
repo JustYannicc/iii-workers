@@ -1,6 +1,10 @@
-// Exact canonical IDs from CLIProxyAPI v8.1.29's Claude catalog. A new
-// spelling keeps all family limits until its scope is established.
-const family = new Map<string, "opus" | "sonnet" | "fable" | "other">([
+// Exact canonical IDs from the Claude catalog of the CLIProxyAPI release that
+// examples/cliproxy embeds. A new spelling keeps all family limits until its
+// scope is established. The tests hold this list to that catalog.
+export const claudeFamilies: ReadonlyMap<
+  string,
+  "opus" | "sonnet" | "fable" | "other"
+> = new Map([
   ["claude-3-5-haiku-20241022", "other"],
   ["claude-3-7-sonnet-20250219", "sonnet"],
   ["claude-fable-5", "fable"],
@@ -16,16 +20,18 @@ const family = new Map<string, "opus" | "sonnet" | "fable" | "other">([
   ["claude-opus-4-8", "opus"],
   ["claude-opus-5", "opus"],
   ["claude-opus-5-5", "opus"],
+  ["claude-opus-5-6", "opus"],
   ["claude-sonnet-4-20250514", "sonnet"],
   ["claude-sonnet-4-5-20250929", "sonnet"],
   ["claude-sonnet-4-6", "sonnet"],
   ["claude-sonnet-5", "sonnet"],
   ["claude-sonnet-5-5", "sonnet"],
+  ["claude-sonnet-5-6", "sonnet"],
 ]);
 
 // Apply only to an already validated set of reported counters.
 export const claudeWindowApplies = (model: string, name: string) => {
-  const known = family.get(model);
+  const known = claudeFamilies.get(model);
   if (known && name === "seven_day_opus") {
     return known === "opus";
   }
@@ -208,7 +214,7 @@ export const positiveClaudeWindows = <W extends Counter>(
     route.provider !== "claude" ||
     route.billing !== "quota" ||
     route.quotaScope !== undefined ||
-    !family.has(route.model) ||
+    !claudeFamilies.has(route.model) ||
     route.windows.length > names.size
   ) {
     return;

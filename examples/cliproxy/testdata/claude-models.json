@@ -1,0 +1,43 @@
+{
+  "opus": [
+    "claude-opus-4-20250514",
+    "claude-opus-4-1-20250805",
+    "claude-opus-4-5-20251101",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-opus-5-6"
+  ],
+  "sonnet": [
+    "claude-3-7-sonnet-20250219",
+    "claude-sonnet-4-20250514",
+    "claude-sonnet-4-5-20250929",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5-6"
+  ],
+  "fable": ["claude-fable-5", "claude-fable-5-1", "claude-fable-5-2"],
+  "other": [
+    "claude-3-5-haiku-20241022",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5"
+  ],
+  "unknown": [
+    "opus",
+    "sonnet",
+    "claude-sonnet-4-5",
+    "CLAUDE-OPUS-5-5",
+    "claude-opus-5-5-high",
+    "claude-opus-5.6",
+    "claude-opus-5-6-high",
+    "claude-sonnet-5.5",
+    "claude-sonnet-5-6-20261221",
+    "claude-fable-5-3",
+    "claude-haiku-5-5-20261201",
+    "claude-sonnet-5-opus",
+    "placeholder"
+  ]
+}

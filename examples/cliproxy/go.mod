@@ -4,14 +4,14 @@ go 1.26.10
 
 require (
 	github.com/gin-contrib/sse v0.1.0
-	github.com/router-for-me/CLIProxyAPI/v8 v8.1.29
+	github.com/router-for-me/CLIProxyAPI/v8 v8.1.37
 	github.com/sirupsen/logrus v1.9.3
 	golang.org/x/net v0.62.0
 )
 
 require (
 	cloud.google.com/go/compute/metadata v0.3.0 // indirect
-	github.com/MoeForge/moego v0.1.0-alpha.5 // indirect
+	github.com/MoeForge/moego v0.1.0-alpha.6 // indirect
 	github.com/andybalholm/brotli v1.0.6 // indirect
 	github.com/bytedance/sonic v1.11.6 // indirect
 	github.com/bytedance/sonic/loader v0.1.1 // indirect

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
+import { Schema } from "effect";
+import { claudeFamilies } from "pool-routing/claude-windows";
 import { test } from "vitest";
 
 import { claudeWindowApplies } from "../src/routing/claude-fallback.ts";
@@ -14,41 +17,55 @@ const windows = [
   "seven_day_fable",
 ] as const;
 
-// Each bit says whether the corresponding reported window binds this ID.
-test.each([
-  ["claude-opus-4-20250514", "1110110"],
-  ["claude-opus-4-1-20250805", "1110110"],
-  ["claude-opus-4-5-20251101", "1110110"],
-  ["claude-opus-4-6", "1110110"],
-  ["claude-opus-4-7", "1110110"],
-  ["claude-opus-4-8", "1110110"],
-  ["claude-opus-5", "1110110"],
-  ["claude-opus-5-5", "1110110"],
-  ["claude-3-7-sonnet-20250219", "1101110"],
-  ["claude-sonnet-4-20250514", "1101110"],
-  ["claude-sonnet-4-5-20250929", "1101110"],
-  ["claude-sonnet-4-6", "1101110"],
-  ["claude-sonnet-5", "1101110"],
-  ["claude-sonnet-5-5", "1101110"],
-  ["claude-3-5-haiku-20241022", "1100110"],
-  ["claude-haiku-4-5-20251001", "1100110"],
-  ["claude-haiku-5-5", "1100110"],
-  ["claude-fable-5", "1100111"],
-  ["claude-fable-5-1", "1100111"],
-  ["claude-fable-5-2", "1100111"],
-  ["opus", "1111111"],
-  ["sonnet", "1111111"],
-  ["claude-sonnet-4-5", "1111111"],
-  ["CLAUDE-OPUS-5-5", "1111111"],
-  ["claude-opus-5-5-high", "1111111"],
-  ["claude-sonnet-5.5", "1111111"],
-  ["claude-fable-5-3", "1111111"],
-  ["claude-haiku-5-5-20261201", "1111111"],
-  ["claude-sonnet-5-opus", "1111111"],
-  ["placeholder", "1111111"],
-] as const)("%s keeps exactly the applicable limits", (model, mask) => {
-  const actual = windows.map((name) =>
-    Number(claudeWindowApplies(model, name))
-  );
-  assert.equal(actual.join(""), mask);
+// Each bit says whether the corresponding reported window binds the family.
+const masks = {
+  opus: "1110110",
+  sonnet: "1101110",
+  fable: "1100111",
+  other: "1100110",
+  unknown: "1111111",
+} as const;
+
+// The proxy holds its own list, and this file, to the catalog it embeds.
+const models = Schema.NonEmptyArray(Schema.String);
+const families = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      opus: models,
+      sonnet: models,
+      fable: models,
+      other: models,
+      unknown: models,
+    })
+  )
+)(
+  readFileSync(
+    new URL(
+      "../../../examples/cliproxy/testdata/claude-models.json",
+      import.meta.url
+    ),
+    "utf-8"
+  )
+);
+
+test.each(["opus", "sonnet", "fable", "other", "unknown"] as const)(
+  "every %s model keeps exactly the applicable limits",
+  (family) => {
+    for (const model of families[family]) {
+      const actual = windows.map((name) =>
+        Number(claudeWindowApplies(model, name))
+      );
+      assert.equal(actual.join(""), masks[family], model);
+    }
+  }
+);
+
+test("Gateway lists exactly the reviewed models", () => {
+  const reviewed = new Map<string, string>();
+  for (const family of ["opus", "sonnet", "fable", "other"] as const) {
+    for (const model of families[family]) {
+      reviewed.set(model, family);
+    }
+  }
+  assert.deepEqual(new Map(claudeFamilies), reviewed);
 });
