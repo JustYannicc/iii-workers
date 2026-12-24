@@ -1,5 +1,7 @@
 // The service's row as the page knows it: the accounts of all its ways in, one list, the sign-ins
 // that are open while no dialog shows them, and what the last try of each way said.
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomValue } from "iii-effect-ui/react";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
@@ -8,12 +10,13 @@ import type { Start } from "../actions.ts";
 import type { Manage } from "../manage.ts";
 import { useOneSend } from "../one-send.ts";
 import { removingIn } from "../removing.ts";
-import { removingNow } from "../state.ts";
+import { removingNow, serviceLimits } from "../state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { Said } from "./app-form.tsx";
 import type { Entrance } from "./entrance.ts";
 import type { MenuEntry } from "./flow.ts";
 import { serviceFrom } from "./from-rows.ts";
+import { withLimit } from "./limit.ts";
 import { OpenBeside } from "./open-beside.tsx";
 import { ServiceRow } from "./service-row.tsx";
 import type { Account } from "./service.ts";
@@ -108,6 +111,9 @@ export const AccountsRow = ({
     readonly way: string;
   }>();
   const [main] = entrances;
+  const limits = Option.getOrUndefined(
+    AsyncResult.value(useAtomValue(serviceLimits))
+  );
   /** What this page last asked of an account of this way, and what came of it. */
   const askingAt = ({ problem, suite }: Entrance): Asking | undefined =>
     asked?.way === suite.id ? { ...asked, busy, said: problem } : undefined;
@@ -130,7 +136,7 @@ export const AccountsRow = ({
           at.wait,
           askingAt(at),
           removingIn(at.suite, marked)
-        )
+        ).map((account) => withLimit(account, at.suite, limits, now))
       )}
       checkOf={(account) => {
         const { suite } = entranceOf(account.through?.id);

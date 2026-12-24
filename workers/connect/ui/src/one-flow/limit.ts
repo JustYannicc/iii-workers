@@ -1,0 +1,48 @@
+// The one line on an account's row while its service refused it or nearly nothing is left of a limit.
+// Everything else known of its limits is in its menu.
+import type { listLimits } from "../../../src/contracts.ts";
+import { firstStop } from "../limit-words.ts";
+import type { SuiteRow } from "../suites.ts";
+import type { Account } from "./service.ts";
+
+type Limits = typeof listLimits.output.Type;
+
+/** An account that works, with what stops it first, by its service where it has several. */
+export const withLimit = (
+  account: Account,
+  suite: SuiteRow,
+  limits: Limits | undefined,
+  now: number
+): Account => {
+  const row = suite.accounts.find((each) => each.account === account.id);
+  if (
+    limits === undefined ||
+    row === undefined ||
+    account.status.state !== "connected"
+  ) {
+    return account;
+  }
+  const [first] = limits.accounts
+    .flatMap((entry) => {
+      const service = suite.services.find(({ id }) => id === entry.service);
+      const stop =
+        entry.suite === suite.id &&
+        entry.account === account.id &&
+        service !== undefined &&
+        row.on.includes(service.name)
+          ? firstStop(entry, limits.low_percent, now)
+          : undefined;
+      return service === undefined || stop === undefined
+        ? []
+        : [{ ...stop, service: service.name }];
+    })
+    .toSorted((a, b) => a.left - b.left);
+  if (first === undefined) {
+    return account;
+  }
+  const { service, text } = first;
+  return {
+    ...account,
+    left: suite.services.length > 1 ? `${service} · ${text}` : text,
+  };
+};
