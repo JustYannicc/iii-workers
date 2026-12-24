@@ -181,6 +181,7 @@ func (u *usageWindows) claude(data []byte) bool {
 		case "limits":
 			continue
 		default:
+			u.sessionRow = u.sessionRow || sessionField(name, raw)
 			u.extraField(name, raw)
 			continue
 		}
@@ -205,7 +206,7 @@ func (u *usageWindows) claude(data []byte) bool {
 		return true
 	}
 	week := slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-seven_day" })
-	u.blocked.noSession = common == 1 && week && !u.sessionRow && explicitNull(body["five_hour"]) && !repeatsNames(data)
+	u.blocked.noSession = common == 1 && week && !u.sessionRow && explicitNull(body["five_hour"]) && !u.hidesSession(data)
 	return u.blocked.noSession
 }
 
