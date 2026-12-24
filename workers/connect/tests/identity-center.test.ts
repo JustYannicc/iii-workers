@@ -8,6 +8,7 @@ import { FetchHttpClient } from "effect/http";
 import { onTestFinished, test } from "vitest";
 
 import {
+  accountsOf,
   deleteAccount,
   findAccount,
   services,
@@ -27,7 +28,8 @@ import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { CLIENT_SECRET, KEYS, startAwsStandIn } from "./aws-stand-in.ts";
 import type { AwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
-import type { World } from "./harness.ts";
+import type { Intercept, World } from "./harness.ts";
+import { firstSaveHeld } from "./held-save.ts";
 
 /** Why connect refuses a description, as the words it says. */
 const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
@@ -70,9 +72,9 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
 };
 
 /** A stand-in AWS and a world whose Identity Center OIDC API is it. */
-const setUp = async () => {
+const setUp = async (intercept?: Intercept) => {
   const stand = await startAwsStandIn();
-  const world = makeWorld({ oidc: () => stand.url });
+  const world = makeWorld({ oidc: () => stand.url }, intercept);
   const opened = open(world);
   onTestFinished(async () => {
     await opened.close();
@@ -199,6 +201,26 @@ test("a device sign-in shows AWS's code, waits for the person, and saves the acc
   assert.ok(!JSON.stringify(record.value).includes(CLIENT_SECRET));
   assert.ok(Option.isSome(stored));
   assert.ok(Redacted.value(stored.value).includes(CLIENT_SECRET));
+});
+
+test("of two sign-ins to one portal under two names, saved at once, one makes the account and the other says it is there", async () => {
+  const held = firstSaveHeld("aws");
+  const { aws, run, world } = await setUp(held.intercept);
+  held.watch(world);
+  const exit = await run(
+    Effect.gen(function* bothAtOnce() {
+      const ends = yield* Effect.all(
+        [signIn(aws, "work"), signIn(aws, "home")],
+        { concurrency: "unbounded" }
+      );
+      return {
+        ends: new Set(ends.map(({ last }) => last?._tag)),
+        kept: (yield* accountsOf("aws")).length,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { ends: new Set(["Done", "Failed"]), kept: 1 });
 });
 
 test("a link AWS hands back with a path and a query of its own is shown without them", async () => {

@@ -27,6 +27,7 @@ import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { amazonName, deviceClientId, opaqueId } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
 import type { CodePair, Registered } from "./amazon.ts";
+import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import type { Progress } from "./attempts.ts";
 import { amazonDomain, isAmazon } from "./contracts.ts";
@@ -182,127 +183,134 @@ export const amazonSignInsLive: Layer.Layer<
       startedOn: string | undefined
     ) {
       const { customer } = registered;
-      const others = yield* accountsOf(service.id);
-      const existing = others.find((record) => record.account === account);
-      // The account under the name is no longer the one it started on.
-      if (changedSince(startedOn, existing)) {
-        return yield* refused(
-          "not_set_up",
-          say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
-            suite: suiteNameOf(service),
-          })
+      // One at a time: a second sign-in for the account sees what the first made of it.
+      const made = yield* Effect.gen(function* saving() {
+        const others = yield* accountsOf(service.id);
+        const existing = others.find((record) => record.account === account);
+        // The account under the name is no longer the one it started on.
+        if (changedSince(startedOn, existing)) {
+          return yield* refused(
+            "not_set_up",
+            say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
+              suite: suiteNameOf(service),
+            })
+          );
+        }
+        // A renewal keeps only stores the description still offers: with none left there is
+        // nothing it may keep.
+        if (renew && noStoreLeft(existing?.sites, service.auth.sites)) {
+          return yield* refused(
+            "not_set_up",
+            say("sign-in.renew-no-store", { suite: suiteNameOf(service) })
+          );
+        }
+        // A renewal keeps to what the account has on, and needs the account: it may have been
+        // removed while the code waited.
+        if (renew && renewalWidens(existing, [service.id])) {
+          return yield* refused(
+            "not_set_up",
+            say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+          );
+        }
+        // Compared with each record as it is kept: the customer id, or its opaque id where marked.
+        const conflict = personConflict(
+          others,
+          account,
+          customer.id,
+          undefined,
+          true
         );
-      }
-      // A renewal keeps only stores the description still offers: with none left there is
-      // nothing it may keep.
-      if (renew && noStoreLeft(existing?.sites, service.auth.sites)) {
-        return yield* refused(
-          "not_set_up",
-          say("sign-in.renew-no-store", { suite: suiteNameOf(service) })
-        );
-      }
-      // A renewal keeps to what the account has on, and needs the account: it may have been
-      // removed while the code waited.
-      if (renew && renewalWidens(existing, [service.id])) {
-        return yield* refused(
-          "not_set_up",
-          say("sign-in.renew-widens", { suite: suiteNameOf(service) })
-        );
-      }
-      // Compared with each record as it is kept: the customer id, or its opaque id where marked.
-      const conflict = personConflict(
-        others,
-        account,
-        customer.id,
-        undefined,
-        true
-      );
-      if (conflict?.kind === "wrong_person") {
-        // No identity and no label is said: either may be Amazon's own words.
-        return yield* refused(
-          "wrong_person",
-          say("amazon-sign-in.wrong-person", { service: nameOf(service) })
-        );
-      }
-      if (conflict?.kind === "already_connected") {
-        return yield* refused(
-          "already_connected",
-          say("amazon-sign-in.already-connected", { service: nameOf(service) })
-        );
-      }
-      const clientId = deviceClientId(registered.serial, registered.type);
-      const accountId = yield* accountIdOf(existing);
-      const { expiry: saved, written } = yield* credentials
-        .save(service.id, account, clientId, registered.tokens, true, {
-          accountId,
-          existed: existing !== undefined,
-          extras: {
-            adp_token: Redacted.value(registered.adpToken),
-            device: {
-              customer_id: customer.id,
-              serial: registered.serial,
-              type: registered.type,
+        if (conflict?.kind === "wrong_person") {
+          // No identity and no label is said: either may be Amazon's own words.
+          return yield* refused(
+            "wrong_person",
+            say("amazon-sign-in.wrong-person", { service: nameOf(service) })
+          );
+        }
+        if (conflict?.kind === "already_connected") {
+          return yield* refused(
+            "already_connected",
+            say("amazon-sign-in.already-connected", {
+              service: nameOf(service),
+            })
+          );
+        }
+        const clientId = deviceClientId(registered.serial, registered.type);
+        const accountId = yield* accountIdOf(existing);
+        const { expiry: saved, written } = yield* credentials
+          .save(service.id, account, clientId, registered.tokens, true, {
+            accountId,
+            existed: existing !== undefined,
+            extras: {
+              adp_token: Redacted.value(registered.adpToken),
+              device: {
+                customer_id: customer.id,
+                serial: registered.serial,
+                type: registered.type,
+              },
+              device_private_key: Redacted.value(registered.privateKey),
             },
-            device_private_key: Redacted.value(registered.privateKey),
+          })
+          .pipe(
+            Effect.mapError(() =>
+              refused("store", say("amazon-sign-in.not-saved"))
+            )
+          );
+        const at = yield* now;
+        const naming = namedBy(existing, named);
+        // The customer id and the device (client_id is the hex of its serial and type) stay in the
+        // grant just saved: the record, which any worker can read, keeps the opaque id, marked, and
+        // the name the person gave the account, or "Amazon account": never a name of Amazon's.
+        const fresh: AccountRecord = {
+          account,
+          account_id: accountId,
+          checked_at: at,
+          began_at: at,
+          connected_at: existing?.connected_at ?? at,
+          ...saved,
+          identity: {
+            id: opaqueId(customer.id),
+            name: amazonName({ account, ...naming }),
           },
-        })
-        .pipe(
-          Effect.mapError(() =>
-            refused("store", say("amazon-sign-in.not-saved"))
-          )
+          identity_hashed: true,
+          ...naming,
+          on: { [service.id]: boundOf(service) },
+          renewed_at: at,
+          scopes: [],
+          service: service.id,
+          ...signInBinding(service),
+          sites: service.auth.sites,
+          status: "connected",
+        };
+        // A name signed in again keeps the labels a person gave it.
+        const record =
+          existing?.labels === undefined
+            ? fresh
+            : { ...fresh, labels: existing.labels };
+        // A renewal goes in only while the account is still the one it was checked against.
+        yield* keepSignIn(
+          {
+            existing,
+            grants: credentials,
+            lostAs: "not_set_up",
+            renew,
+            service,
+            written,
+          },
+          record
         );
-      const at = yield* now;
-      const naming = namedBy(existing, named);
-      // The customer id and the device (client_id is the hex of its serial and type) stay in the
-      // grant just saved: the record, which any worker can read, keeps the opaque id, marked, and
-      // the name the person gave the account, or "Amazon account": never a name of Amazon's.
-      const fresh: AccountRecord = {
-        account,
-        account_id: accountId,
-        checked_at: at,
-        began_at: at,
-        connected_at: existing?.connected_at ?? at,
-        ...saved,
-        identity: {
-          id: opaqueId(customer.id),
-          name: amazonName({ account, ...naming }),
-        },
-        identity_hashed: true,
-        ...naming,
-        on: { [service.id]: boundOf(service) },
-        renewed_at: at,
-        scopes: [],
-        service: service.id,
-        ...signInBinding(service),
-        sites: service.auth.sites,
-        status: "connected",
-      };
-      // A name signed in again keeps the labels a person gave it.
-      const record =
-        existing?.labels === undefined
-          ? fresh
-          : { ...fresh, labels: existing.labels };
-      // A renewal goes in only while the account is still the one it was checked against.
-      yield* keepSignIn(
-        {
-          existing,
-          grants: credentials,
-          lostAs: "not_set_up",
-          renew,
-          service,
-          written,
-        },
-        record
-      );
+        return { at, first: others.length === 0, record };
+      }).pipe(oneInApp(service.id));
+      const { at: savedAt, first, record: saved } = made;
       yield* savedAfterwards(
         Effect.gen(function* afterwards() {
-          if (others.length === 0) {
+          if (first) {
             yield* setDefault(service.id, account);
           }
-          yield* announceConnected(service.name, record, at, "");
+          yield* announceConnected(service.name, saved, savedAt, "");
         })
       );
-      return record;
+      return saved;
     });
 
     /**

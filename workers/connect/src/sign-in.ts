@@ -616,6 +616,20 @@ const settledFor = Effect.fnUntraced(function* settledFor(
   }
 });
 
+/**
+ * An account a press connected, as it is now, under whichever name; none once it was removed. While
+ * the store cannot say, it is as it was.
+ */
+const asItIs = (record: AccountRecord) =>
+  accountsOf(record.service).pipe(
+    Effect.map((all) => all.find((each) => sameAccount(each, record))),
+    Effect.catchDefect((defect) =>
+      Effect.logWarning(
+        `whether an account is still there could not be read: ${failureKind(Cause.fail(defect))}`
+      ).pipe(Effect.as(record))
+    )
+  );
+
 /** Announces a press's account once more, with what it was not given, while it is still that one. */
 const sayWithout = Effect.fnUntraced(function* sayWithout(
   name: string,
@@ -641,56 +655,34 @@ const sayWithout = Effect.fnUntraced(function* sayWithout(
 const NOTED = "noted with what a later page gave";
 
 /**
- * The account another sign-in of the same person made meanwhile (madeMeanwhile), with what the
- * person chose in this one written on it: as it is then, or none when there is no such account, or
- * it is no longer that one or no longer connected.
+ * Keeps what the person chose in a sign-in on the account another one made, while `stands` says, as
+ * it is written, that this is still that account with all the sign-in was to make.
  */
-const madeByAnother = Effect.fnUntraced(function* madeByAnother(
+const keepChosen = Effect.fnUntraced(function* keepChosen(
   attempt: Attempt,
-  existing: AccountRecord | undefined,
-  { cannot, on }: Pick<Turned, "cannot" | "on">,
-  granted: readonly string[],
-  personId: string
+  theirs: AccountRecord,
+  cannot: readonly OAuthService[],
+  stands: (current: AccountRecord) => boolean
 ) {
-  const theirs = madeMeanwhile(
-    {
-      leftOut: attempt.leftOut,
-      on,
-      scopes: granted.filter((scope) =>
-        on.some(({ auth }) => askedScopes(auth).includes(scope))
-      ),
-      site: attempt.site,
-      startedOn: attempt.startedOn,
-    },
-    existing,
-    (record) =>
-      record.identity.id === personId &&
-      // What the person chose for this one alone is not dropped unsaid: to replace a key kept
-      // elsewhere, or another OAuth app.
-      !attempt.replace &&
-      record.client_id === attempt.clientId
-  );
-  if (theirs === undefined) {
-    return;
-  }
   const listed = yield* listedWith(suiteOf(attempt.service));
   yield* updateAccount(theirs, (current) => {
+    if (!sameAccount(current, theirs) || !stands(current)) {
+      return current;
+    }
     // What the person took out since this one began is their later word, whatever it asked for.
     const out = takenOut(attempt.leftOutThen, [current]);
-    return sameAccount(current, theirs)
-      ? rechosen(current, {
-          asked: attempt.services.flatMap(({ id }) =>
-            out.includes(id) ? [] : [id]
-          ),
-          leftOut: keptOut(
-            current,
-            withTakenOut(attempt.leftOut, attempt.leftOutThen, current),
-            listed
-          ),
-          notFor: cannot.map(({ id }) => id),
-          on: Object.keys(onOf(current)),
-        })
-      : current;
+    return rechosen(current, {
+      asked: attempt.services.flatMap(({ id }) =>
+        out.includes(id) ? [] : [id]
+      ),
+      leftOut: keptOut(
+        current,
+        withTakenOut(attempt.leftOut, attempt.leftOutThen, current),
+        listed
+      ),
+      notFor: cannot.map(({ id }) => id),
+      on: Object.keys(onOf(current)),
+    });
   }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logWarning(
@@ -699,11 +691,85 @@ const madeByAnother = Effect.fnUntraced(function* madeByAnother(
     )
   );
   const stored = Option.getOrUndefined(yield* storedAccount(theirs));
-  return stored !== undefined &&
-    sameAccount(stored, theirs) &&
-    stored.status === "connected"
+  return stored !== undefined && sameAccount(stored, theirs) && stands(stored)
     ? stored
     : undefined;
+});
+
+/**
+ * The account another sign-in of the same person made meanwhile (madeMeanwhile), with what the
+ * person chose in this one written on it: as it is then, or none when there is no such account, or
+ * it is no longer that one, no longer connected or no longer has all this one was to make.
+ */
+const madeByAnother = Effect.fnUntraced(function* madeByAnother(
+  attempt: Attempt,
+  existing: AccountRecord | undefined,
+  { cannot, on }: Pick<Turned, "cannot" | "on">,
+  granted: readonly string[],
+  personId: string
+) {
+  const made = (record: AccountRecord | undefined) =>
+    madeMeanwhile(
+      {
+        leftOut: attempt.leftOut,
+        on,
+        scopes: granted.filter((scope) =>
+          on.some(({ auth }) => askedScopes(auth).includes(scope))
+        ),
+        site: attempt.site,
+        startedOn: attempt.startedOn,
+      },
+      record,
+      ({ client_id: client, identity }) =>
+        identity.id === personId &&
+        // What the person chose for this one alone is not dropped unsaid: to replace a key kept
+        // elsewhere, or another OAuth app.
+        !attempt.replace &&
+        client === attempt.clientId
+    );
+  const theirs = made(existing);
+  return theirs === undefined
+    ? undefined
+    : yield* keepChosen(
+        attempt,
+        theirs,
+        cannot,
+        (current) => made(current) !== undefined
+      );
+});
+
+/**
+ * Whether the account another sign-in made is all that this one, which nobody finished, was to make:
+ * each of its services on for the person or not for them, none on that they left out, and nothing
+ * chosen for this one alone, such as another OAuth app.
+ */
+const madeAsChosen = Effect.fnUntraced(function* madeAsChosen(
+  attempt: Attempt,
+  record: AccountRecord
+) {
+  const theirs = yield* accountsOfPerson(record.service, record);
+  const on = yield* onFor(theirs);
+  const settled = new Set([
+    ...on,
+    ...theirs.flatMap(({ not_for_account: cannot = [] }) => cannot),
+  ]);
+  const chosen = [...attempt.services, ...attempt.later.flat()];
+  const leavesOn = (attempt.leftOut ?? []).some((id) => on.includes(id));
+  if (
+    attempt.replace ||
+    record.client_id !== attempt.clientId ||
+    leavesOn ||
+    chosen.some(({ id }) => !settled.has(id))
+  ) {
+    return false;
+  }
+  const kept = yield* keepChosen(
+    attempt,
+    record,
+    [],
+    ({ status }) => status === "connected"
+  );
+  return kept !== undefined;
 });
 
 /** How long a sign-in with a code waits: GitHub's codes last fifteen minutes. */
@@ -820,12 +886,24 @@ export interface SignInsShape {
   >;
   /**
    * Forget a sign-in that was started and will not be finished: its consent page never opened, or
-   * `why` it ended, told to whoever follows it.
+   * `why` it ended, told to whoever follows it. Whether it still waited: one whose callback came is
+   * being saved, and ends by itself.
    */
   readonly forget: (
     state: string,
     why?: Said
-  ) => Effect.Effect<void, never, IIIWorker>;
+  ) => Effect.Effect<boolean, never, IIIWorker>;
+  /**
+   * Another sign-in, `attempt`, connected the account this one waits for. One that was to make that
+   * account can make it no more: it is forgotten, and whoever follows it hears of the other, or that
+   * not everything is as chosen in it. False for any that goes on: one that renews an account or
+   * adds to it, and one for another account by now, as a later page of a press is.
+   */
+  readonly overtaken: (
+    state: string,
+    attempt: string,
+    record: AccountRecord
+  ) => Effect.Effect<boolean, never, IIIWorker>;
   /** The tab iii's browser opened for a sign-in: from now on only that tab finishes it. */
   readonly inTab: (
     state: string,
@@ -1788,10 +1866,27 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                 attempt.leftOutThen
               )) ?? refused);
         const first = sofar ?? Result.getOrThrow(outcome);
-        const result = yield* goOn(attempt, {
+        const went = yield* goOn(attempt, {
           ...first,
           ...without([...(sofar?.lacking ?? []), ...lacks]),
         });
+        // One removed while a later page was open is not connected: what this page made is, if it did.
+        const still =
+          sofar === undefined || went.next !== undefined
+            ? went.record
+            : yield* asItIs(went.record);
+        if (still === undefined && outcome._tag === "Failure") {
+          const why = say("sign-in.removed-meanwhile", {
+            suite: suiteNameOf(first.service),
+          });
+          yield* attempt.progress.failed(why);
+          return yield* signInFailed("expired", why);
+        }
+        const { record: made, service: at } =
+          still === undefined
+            ? Result.getOrThrow(outcome)
+            : { record: still, service: went.service };
+        const result: Finished = { ...went, record: made, service: at };
         finished.set(state, {
           attempt: attempt.progress.id,
           result,
@@ -1806,12 +1901,22 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             (sofar !== undefined || attempt.later.length > 0)
           ) {
             yield* savedAfterwards(
-              sayWithout(suiteName(service), record, withheld)
+              // Under the name it had: a rename since was announced by itself.
+              sayWithout(suiteName(service), went.record, withheld)
             );
           }
           yield* attempt.progress.done(record.account);
         }
         return result;
+      });
+
+      /** Takes a sign-in that waits away for good: a restart brings back none that is. */
+      const drop = Effect.fnUntraced(function* drop(state: string) {
+        const attempt = attempts.get(state);
+        attempts.delete(state);
+        spent.set(state, spentUntil(yield* Clock.currentTimeMillis, attempt));
+        yield* forgetSignIn(state);
+        return attempt;
       });
 
       /** Whether connect knows this sign-in: it waits, or was used up. */
@@ -1922,16 +2027,46 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           ).pipe(Effect.map((started) => started.url)),
         forget: (state, why) =>
           Effect.gen(function* forget() {
-            const attempt = attempts.get(state);
-            attempts.delete(state);
-            spent.set(
-              state,
-              spentUntil(yield* Clock.currentTimeMillis, attempt)
-            );
-            yield* forgetSignIn(state);
+            // Its answer came: it is being saved, or ended by itself.
+            if (!attempts.has(state) && spent.has(state)) {
+              return false;
+            }
+            const attempt = yield* drop(state);
             if (attempt !== undefined && why !== undefined) {
               yield* attempt.progress.failed(why);
             }
+            return true;
+          }),
+        overtaken: (state, by, record) =>
+          Effect.gen(function* overtaken() {
+            const attempt = attempts.get(state);
+            if (
+              attempt === undefined ||
+              attempt.startedOn !== undefined ||
+              attempt.account !== record.account ||
+              suiteOf(attempt.service) !== record.service
+            ) {
+              return false;
+            }
+            yield* drop(state);
+            const suite = suiteNameOf(attempt.service);
+            if (record.site !== attempt.site) {
+              yield* attempt.progress.failed(say("sign-in.other-site"));
+              return true;
+            }
+            const asChosen = yield* madeAsChosen(attempt, record).pipe(
+              // Alone, so that what was on is still on when the choice is written.
+              oneInApp(record.service),
+              Effect.catchDefect((defect) =>
+                Effect.logWarning(
+                  `what another sign-in made could not be read: ${failureKind(Cause.fail(defect))}`
+                ).pipe(Effect.as(false))
+              )
+            );
+            yield* asChosen
+              ? states.join(attempt.progress.id, by)
+              : attempt.progress.failed(say("sign-in.overtaken", { suite }));
+            return true;
           }),
         attemptOf: (state = "") =>
           attempts.get(state)?.progress.id ?? finished.get(state)?.attempt,

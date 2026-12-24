@@ -19,6 +19,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
+import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import type { Progress } from "./attempts.ts";
 import { isCenter } from "./contracts.ts";
@@ -185,100 +186,105 @@ export const deviceSignInsLive: Layer.Layer<
       // account saved before regional start URLs were read renews and conflicts as before. Only
       // the device authorization starts with the start URL in its own form (begin).
       const startUrl = `https://${site}/start`;
-      const others = yield* accountsOf(service.id);
-      const existing = others.find((record) => record.account === account);
-      // The account under the name is no longer the one it started on.
-      if (changedSince(startedOn, existing)) {
-        return yield* refused(
-          "not_set_up",
-          say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
-            suite: suiteNameOf(service),
+      // One at a time: a second sign-in for the account sees what the first made of it.
+      const made = yield* Effect.gen(function* saving() {
+        const others = yield* accountsOf(service.id);
+        const existing = others.find((record) => record.account === account);
+        // The account under the name is no longer the one it started on.
+        if (changedSince(startedOn, existing)) {
+          return yield* refused(
+            "not_set_up",
+            say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
+              suite: suiteNameOf(service),
+            })
+          );
+        }
+        // A renewal keeps to what the account has on, and needs the account: it may have been
+        // removed while the code waited.
+        if (renew && renewalWidens(existing, [service.id])) {
+          return yield* refused(
+            "not_set_up",
+            say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+          );
+        }
+        if (existing !== undefined && existing.site !== site) {
+          return yield* refused(
+            "site",
+            // Neither the site nor the person's label is said: only that it is another address.
+            say("device-sign-in.other-site")
+          );
+        }
+        const conflict = personConflict(others, account, startUrl, site);
+        if (conflict !== undefined) {
+          return yield* refused(
+            "already_connected",
+            say("device-sign-in.already-connected")
+          );
+        }
+        const accountId = yield* accountIdOf(existing);
+        const { expiry: saved, written } = yield* credentials
+          .save(service.id, account, device.client.id, tokens, true, {
+            accountId,
+            existed: existing !== undefined,
+            extras: {
+              client_expires_at: device.client.expiresAt,
+              client_secret: Redacted.value(device.client.secret),
+            },
           })
-        );
-      }
-      // A renewal keeps to what the account has on, and needs the account: it may have been
-      // removed while the code waited.
-      if (renew && renewalWidens(existing, [service.id])) {
-        return yield* refused(
-          "not_set_up",
-          say("sign-in.renew-widens", { suite: suiteNameOf(service) })
-        );
-      }
-      if (existing !== undefined && existing.site !== site) {
-        return yield* refused(
-          "site",
-          // Neither the site nor the person's label is said: only that it is another address.
-          say("device-sign-in.other-site")
-        );
-      }
-      const conflict = personConflict(others, account, startUrl, site);
-      if (conflict !== undefined) {
-        return yield* refused(
-          "already_connected",
-          say("device-sign-in.already-connected")
-        );
-      }
-      const accountId = yield* accountIdOf(existing);
-      const { expiry: saved, written } = yield* credentials
-        .save(service.id, account, device.client.id, tokens, true, {
-          accountId,
-          existed: existing !== undefined,
-          extras: {
-            client_expires_at: device.client.expiresAt,
-            client_secret: Redacted.value(device.client.secret),
+          .pipe(
+            Effect.mapError(() =>
+              refused("store", say("device-sign-in.not-saved"))
+            )
+          );
+        const at = yield* now;
+        const fresh: AccountRecord = {
+          account,
+          account_id: accountId,
+          checked_at: at,
+          client_id: device.client.id,
+          began_at: at,
+          connected_at: existing?.connected_at ?? at,
+          ...saved,
+          identity: { id: startUrl, name: site },
+          ...namedBy(existing, named),
+          on: {
+            [service.id]: boundOf(atSite(service, site, region)),
           },
-        })
-        .pipe(
-          Effect.mapError(() =>
-            refused("store", say("device-sign-in.not-saved"))
-          )
+          region,
+          renewed_at: at,
+          scopes: service.auth.scopes,
+          service: service.id,
+          site,
+          status: "connected",
+        };
+        // A name signed in again keeps the labels a person gave it.
+        const record =
+          existing?.labels === undefined
+            ? fresh
+            : { ...fresh, labels: existing.labels };
+        // Keys of roles asked for under an earlier sign-in of this name are not this one's.
+        yield* roles.forget(service.id, account);
+        // A renewal goes in only while the account is still the one it was checked against.
+        yield* keepSignIn(
+          {
+            existing,
+            grants: credentials,
+            lostAs: "not_set_up",
+            renew,
+            service,
+            written,
+          },
+          record
         );
-      const at = yield* now;
-      const fresh: AccountRecord = {
-        account,
-        account_id: accountId,
-        checked_at: at,
-        client_id: device.client.id,
-        began_at: at,
-        connected_at: existing?.connected_at ?? at,
-        ...saved,
-        identity: { id: startUrl, name: site },
-        ...namedBy(existing, named),
-        on: {
-          [service.id]: boundOf(atSite(service, site, region)),
-        },
-        region,
-        renewed_at: at,
-        scopes: service.auth.scopes,
-        service: service.id,
-        site,
-        status: "connected",
-      };
-      // A name signed in again keeps the labels a person gave it.
-      const record =
-        existing?.labels === undefined
-          ? fresh
-          : { ...fresh, labels: existing.labels };
-      // Keys of roles asked for under an earlier sign-in of this name are not this one's.
-      yield* roles.forget(service.id, account);
-      // A renewal goes in only while the account is still the one it was checked against.
-      yield* keepSignIn(
-        {
-          existing,
-          grants: credentials,
-          lostAs: "not_set_up",
-          renew,
-          service,
-          written,
-        },
-        record
-      );
+        return { at, first: others.length === 0, record };
+      }).pipe(oneInApp(service.id));
+      const { at: savedAt, first, record: saved } = made;
       // The account is connected from here on, whatever becomes of its default or the news of it.
       yield* Effect.gen(function* afterwards() {
-        if (others.length === 0) {
+        if (first) {
           yield* setDefault(service.id, account);
         }
-        yield* announceConnected(service.name, record, at, "");
+        yield* announceConnected(service.name, saved, savedAt, "");
       }).pipe(
         Effect.catchDefect(() =>
           Effect.logWarning(
@@ -286,7 +292,7 @@ export const deviceSignInsLive: Layer.Layer<
           )
         )
       );
-      return record;
+      return saved;
     });
 
     /** Ask AWS for the token until the person decides or the code runs out. */

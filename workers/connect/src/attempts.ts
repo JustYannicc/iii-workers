@@ -248,6 +248,15 @@ const make = () => {
       Effect.sync(() => {
         cameFrom(id, console);
       }),
+    /** Whoever follows `id` hears from now on how `target`'s sign-in ends, or ended. */
+    join: (id: string, target: string) =>
+      Effect.sync(() => {
+        const joined = entries.get(id);
+        const other = entries.get(target)?.entry;
+        if (joined !== undefined && other !== undefined) {
+          entries.set(id, { entry: other, service: joined.service });
+        }
+      }),
     /** Forgets a sign-in that did not start. */
     forget: (id: string) =>
       Effect.sync(() => {

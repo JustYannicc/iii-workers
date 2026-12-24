@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mcpClientStandIn } from "connect/testing";
 import type { McpClientWorld } from "connect/testing";
 import { Effect, Exit, Layer } from "effect";
+import { constVoid } from "effect/Function";
 import { implement, serve } from "iii-effect";
 import { onTestFinished } from "vitest";
 
@@ -71,11 +72,16 @@ export const mcpWorld = (
     readonly entries?: readonly unknown[];
     readonly deny?: readonly string[];
     readonly intercept?: Intercept;
+    readonly onLog?: (level: string, message: string) => void;
   } = {}
 ) => {
   const standIn = mcpClientStandIn({ deny: [...(options.deny ?? [GLOB])] });
   const made = makeWorld(
-    { caller: { worker: "connect" }, consoles: options.consoles ?? [] },
+    {
+      caller: { worker: "connect" },
+      consoles: options.consoles ?? [],
+      onLog: options.onLog ?? constVoid,
+    },
     (request, proceed) => {
       const send = standIn.intercept(request, proceed);
       return options.intercept?.(request, send) ?? send;
