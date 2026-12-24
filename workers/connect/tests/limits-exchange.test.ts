@@ -55,7 +55,8 @@ const setup = async (
   const { port } = Schema.decodeUnknownSync(
     Schema.Struct({ port: Schema.Int })
   )(server.address());
-  const world = makeWorld({}, intercept);
+  // Another worker that may send for search, and still reports no limits of it.
+  const world = makeWorld({ senders: { search: ["other"] } }, intercept);
   const { run, close } = open(world);
   onTestFinished(close);
   const register = (id: string) =>
@@ -153,7 +154,7 @@ test("a rejected response body still leaves the retry time from the headers", as
   assert.equal(requests(), 1);
 });
 
-test("only the owner gets a cache label on an ordinary response and one failed read leaves the others intact", async () => {
+test("only the owner, no other sender, gets a cache label on an ordinary response and one failed read leaves the others intact", async () => {
   const calls: unknown[] = [];
   const reading = { unit: "credits", observed_at: Date.now(), remaining: 42 };
   const { run, register, world, requests } = await setup(

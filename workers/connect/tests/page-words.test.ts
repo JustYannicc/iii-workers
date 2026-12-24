@@ -371,6 +371,10 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
     ["declared.copy-only"],
   ],
   [
+    "Said to a worker that sends a request or asks for a token; the page does neither.",
+    ["owner-only.caller-unknown"],
+  ],
+  [
     "Said to the workers that keep web sessions (connect::web::session).",
     ["web-session-custody.deleted", "web-session-custody.not-a-keeper"],
   ],
