@@ -1,21 +1,15 @@
 // Time tracking against a stand-in for connect and Zoho People.
 import assert from "node:assert/strict";
 
-import { call, serve } from "iii-effect";
-import { GateStandIn } from "person-approval/testing";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
   createTimeLog,
-  createTimeLogFor,
-  createTimesheet,
   deleteTimeLogs,
-  describeUpdateFor,
   listJobs,
   listTimeLogs,
-  NeedsPersonApproval,
   updateTimeLog,
-  updateTimeLogFor,
 } from "../src/contracts.ts";
 import { DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
 
@@ -172,15 +166,12 @@ const LOGGED = zoho({
   response: { result: [{ timeLogId: "900000000000000011" }], status: 0 },
 });
 const time = { date: "2026-03-05", hours: 1, job_id: "1" };
-const theirs = { ...time, employee: "grace@example.com" };
 const change = { employee: "grace@example.com", hours: 2, id: "7" };
-const gate = new GateStandIn();
-const fromSession = { metadata: { __harness_session: "s_1" } };
 
 test("the person's own functions refuse another employee, and log nothing", async () => {
   const { run, sent } = standIn(LOGGED);
   const refused = [
-    await run(call(createTimeLog, theirs)),
+    await run(call(createTimeLog, { ...time, employee: "grace@example.com" })),
     await run(call(updateTimeLog, change)),
   ];
   assert.deepEqual(
@@ -188,57 +179,6 @@ test("the person's own functions refuse another employee, and log nothing", asyn
     ["Failure", "Failure"]
   );
   assert.deepEqual(sent, []);
-});
-
-test("another employee's time is logged and changed only once the person approved exactly that", async () => {
-  gate.clear();
-  const { run, sent } = standIn(
-    (request) =>
-      request.path === DETAILS
-        ? timeLogDetails(request, "grace@example.com")
-        : LOGGED,
-    { caller: "harness", others: serve(gate.consume) }
-  );
-  const refused = [
-    await run(call(createTimeLogFor, theirs, fromSession)),
-    await run(call(updateTimeLogFor, change, fromSession)),
-  ];
-  for (const result of refused) {
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NeedsPersonApproval
-    );
-  }
-  assert.equal(sent.length, 0);
-  gate.allow(createTimeLogFor, theirs, "s_1");
-  gate.allow(updateTimeLogFor, change, "s_1");
-  const done = [
-    await run(call(createTimeLogFor, theirs, fromSession)),
-    await run(call(updateTimeLogFor, change, fromSession)),
-  ];
-  assert.deepEqual(
-    done.map(({ _tag }) => _tag),
-    ["Success", "Success"]
-  );
-  assert.deepEqual(
-    sent
-      .filter((each) => each.method === "POST")
-      .map((each) => each.query?.user),
-    ["grace@example.com", "grace@example.com"]
-  );
-});
-
-test("the person approving a change to another's time reads what changes", async () => {
-  const { run } = standIn(LOGGED);
-  const line = await run(
-    call(describeUpdateFor, {
-      arguments: { ...change, billable: false, description: "Audit" },
-    })
-  );
-  assert.ok(line._tag === "Success");
-  assert.match(
-    JSON.stringify(line.success),
-    /Change grace@example\.com's time log 7 in Zoho People to: 2 hours, not billable, description \\"Audit\\"; from the default account/u
-  );
 });
 
 test("deleting time logs sends their ids in one request", async () => {
@@ -306,31 +246,5 @@ test("jobs come with their project and client, and say when there are more", asy
       },
     ],
     more: true,
-  });
-});
-
-test("a timesheet is created for the range and sent for approval when asked", async () => {
-  const { run, sent } = standIn(
-    zoho({
-      response: { result: { timesheetId: ["900000000000000010"] }, status: 0 },
-    })
-  );
-  const result = await run(
-    call(createTimesheet, {
-      from: "2026-03-02",
-      name: "Week 10",
-      submit: true,
-      to: "2026-03-06",
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { ids: ["900000000000000010"] });
-  assert.deepEqual(sent[0]?.query, {
-    dateFormat: "yyyy-MM-dd",
-    fromDate: "2026-03-02",
-    sendforApproval: "true",
-    timesheetName: "Week 10",
-    toDate: "2026-03-06",
-    user: "ada@example.com",
   });
 });

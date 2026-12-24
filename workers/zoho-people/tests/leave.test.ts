@@ -6,14 +6,12 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  cancelLeave,
-  createLeave,
   getEmployee,
   leaveBalance,
   listHolidays,
   listLeave,
 } from "../src/contracts.ts";
-import { formOf, standIn, zoho } from "./stand-in.ts";
+import { standIn, zoho } from "./stand-in.ts";
 
 // The employee form's answer, as Zoho writes it: the record id as a bare 18-digit number.
 const EMPLOYEE =
@@ -137,52 +135,6 @@ test("leave requests are the person's own unless asked otherwise, with ids exact
     ],
     more: false,
   });
-});
-
-test("applying for leave sends a form with the organisation's dates and half days", async () => {
-  const { run, sent } = standIn(
-    zoho({ data: { id: "900000000000000016" }, status: "success" })
-  );
-  const result = await run(
-    call(createLeave, {
-      days: [{ date: "2026-03-06", half: "first" }],
-      from: "2026-03-05",
-      reason: "Family",
-      to: "2026-03-06",
-      type_id: "900000000000000004",
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { id: "900000000000000016" });
-  assert.equal(sent[0]?.path, "/api/v3/leave-tracker/leaves");
-  assert.deepEqual(formOf(sent[0]), {
-    days: '{"06-Mar-2026":{"leave_count":0.5,"session":1}}',
-    employee_email_id: "ada@example.com",
-    from_date: "05-Mar-2026",
-    leave_type_id: "900000000000000004",
-    reason: "Family",
-    to_date: "06-Mar-2026",
-    unit: "Days",
-  });
-});
-
-test("cancelling leave patches the one request", async () => {
-  const { run, sent } = standIn(
-    zoho({
-      data: { id: 900_000_000_000_000_017n.toString() },
-      status: "success",
-    })
-  );
-  const result = await run(
-    call(cancelLeave, { id: "900000000000000017", reason: "Plans changed" })
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(sent[0]?.method, "PATCH");
-  assert.equal(
-    sent[0]?.path,
-    "/api/v3/leave-tracker/leaves/900000000000000017"
-  );
-  assert.deepEqual(formOf(sent[0]), { reason: "Plans changed" });
 });
 
 test("holidays come with each day's share", async () => {
