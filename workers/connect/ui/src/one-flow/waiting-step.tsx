@@ -80,6 +80,7 @@ const CodeToApprove = ({
         <CopyButton label="Copy the code" value={code} />
       </div>
       <Button
+        className="max-w-full"
         nativeButton={false}
         render={
           <a
@@ -101,7 +102,7 @@ const CodeToApprove = ({
           />
         }
       >
-        {opens}
+        <span className="truncate">{opens}</span>
         <ExternalLinkIcon aria-hidden data-icon="inline-end" />
       </Button>
     </>
