@@ -7,29 +7,57 @@ import nodePath from "node:path";
 
 import { Effect } from "effect";
 
-import { gitFields, gitText } from "./git.ts";
+import { gitNames, gitText } from "./git.ts";
 
 const NONE: ReadonlySet<string> = new Set();
 
+/** Git on a Mac holds a name composed, however the disk lists it; elsewhere the two are two files. */
+const composed = (path: string) =>
+  process.platform === "darwin" ? path.normalize("NFC") : path;
+
+/** Whether the vault has a path, as its index has it. */
+const trackedIn = (dir: string) =>
+  gitNames(dir, ["ls-files", "-z"]).pipe(
+    Effect.map(({ read }) => {
+      const tracked = new Set(read);
+      return (path: string) => tracked.has(path) || tracked.has(composed(path));
+    })
+  );
+
 /**
  * Those of the paths an ignore rule keeps out of the vault, whatever its source: a .gitignore in
- * any folder, .git/info/exclude or an excludes file. A file tracked already is not one of them.
- * The paths may not exist; none may lead through a symlink.
+ * any folder, .git/info/exclude or an excludes file. A file tracked already is not one of them:
+ * that is looked up here, since `check-ignore` reads `?`, `*` and `[` in a name as a pattern when it
+ * looks for tracked files itself. The paths may not exist; none may lead through a symlink.
  */
 export const ignoredOf = (dir: string, paths: readonly string[]) =>
-  paths.length === 0
-    ? Effect.succeed(NONE)
-    : gitFields(dir, ["check-ignore", "-z", "--stdin"], {
+  Effect.gen(function* ignoredOfEffect() {
+    if (paths.length === 0) {
+      return NONE;
+    }
+    const asked = new Set(paths.flatMap((path) => [path, composed(path)]));
+    const named = yield* gitNames(
+      dir,
+      ["check-ignore", "--no-index", "-z", "--stdin"],
+      {
         accept: [1],
-        // It takes no literal pathspecs; after `./` nothing in a name is read as one.
+        // It takes no literal pathspecs; `./` keeps a name that starts with `:` a name.
         env: { GIT_LITERAL_PATHSPECS: "0" },
-        input: paths.map((path) => `./${path}\0`).join(""),
-      }).pipe(
-        Effect.map(
-          (found): ReadonlySet<string> =>
-            new Set(found.map((path) => path.slice(2)))
-        )
-      );
+        input: [...asked].map((path) => `./${path}\0`).join(""),
+      }
+    );
+    const ignored = new Set(named.read.map((path) => path.slice(2)));
+    if (ignored.size === 0) {
+      return NONE;
+    }
+    const isTracked = yield* trackedIn(dir);
+    return new Set(
+      paths.filter(
+        (path) =>
+          (ignored.has(path) || ignored.has(composed(path))) && !isTracked(path)
+      )
+    );
+  });
 
 /** The folders a path is in, the vault's own ("") first. */
 const foldersOf = (path: string) => {
@@ -118,12 +146,9 @@ export const keptOut = (dir: string, paths: readonly string[]) =>
     if (below.size === 0) {
       return ignored;
     }
-    const tracked = new Set(yield* gitFields(dir, ["ls-files", "-z"]));
+    const isTracked = yield* trackedIn(dir);
     return new Set([
       ...ignored,
-      ...[...below.keys()].filter(
-        // A Mac's folder may list a name decomposed that Git holds composed.
-        (path) => !tracked.has(path) && !tracked.has(path.normalize("NFC"))
-      ),
+      ...[...below.keys()].filter((path) => !isTracked(path)),
     ]);
   });

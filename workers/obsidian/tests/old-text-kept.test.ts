@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   chmod,
+  cp,
   mkdir,
   readFile,
   rm,
@@ -20,6 +21,7 @@ import { test, vi } from "vitest";
 import {
   append,
   appendDaily,
+  BadPath,
   create,
   edit,
   hello,
@@ -37,14 +39,18 @@ const at = (root: string, path: string) => nodePath.join(root, path);
 
 interface Way {
   readonly path: string;
+  /** Why a write that adds a note there is refused; undefined when nothing keeps the file out. */
+  readonly why?: RegExp;
   readonly put: (root: string) => Promise<void>;
 }
 const theirs = async (root: string, path = NAME) => {
   await mkdir(nodePath.dirname(at(root, path)), { recursive: true });
   await writeFile(at(root, path), THEIRS);
 };
+const RULED = /an ignore rule keeps it out/u;
 const ruled = (file: string, rule: string, path = NAME): Way => ({
   path,
+  why: RULED,
   put: async (root) => {
     await theirs(root, path);
     await writeFile(at(root, file), rule);
@@ -59,6 +65,7 @@ const WAYS = {
   "info/exclude": ruled(".git/info/exclude", `.*\n${NAME}\n`),
   "an excludes file in the vault's config": {
     path: NAME,
+    why: RULED,
     put: async (root) => {
       await theirs(root);
       await writeFile(at(root, ".rules"), `${NAME}\n`);
@@ -67,6 +74,7 @@ const WAYS = {
   },
   "the machine's own ignore file": {
     path: NAME,
+    why: RULED,
     put: async (root) => {
       await theirs(root);
       vi.stubEnv("XDG_CONFIG_HOME", await vault({ "git/ignore": `${NAME}\n` }));
@@ -74,6 +82,7 @@ const WAYS = {
   },
   "a .gitignore nobody can read": {
     path: NAME,
+    why: /the rules in "\.gitignore" cannot be read|does not keep is there/u,
     put: async (root) => {
       await theirs(root);
       await writeFile(at(root, ".gitignore"), `${NAME}\n`);
@@ -82,6 +91,7 @@ const WAYS = {
   },
   "another repository": {
     path: `Sub/${NAME}`,
+    why: /it is inside another Git repository/u,
     put: async (root) => {
       await repositoryAt(at(root, "Sub"));
       await theirs(root, `Sub/${NAME}`);
@@ -89,6 +99,7 @@ const WAYS = {
   },
   "a repository whose .git is a file": {
     path: `Sub/${NAME}`,
+    why: /it is inside another Git repository/u,
     put: async (root) => {
       await theirs(root, `Sub/${NAME}`);
       await repositoryAt(at(root, ".away"));
@@ -97,6 +108,7 @@ const WAYS = {
   },
   "a symlink in its place": {
     path: NAME,
+    why: /does not keep is there/u,
     put: async (root) => {
       await writeFile(at(root, ".target"), THEIRS);
       await symlink(".target", at(root, NAME));
@@ -104,6 +116,7 @@ const WAYS = {
   },
   "a symlinked folder": {
     path: `Sub/${NAME}`,
+    why: /it is inside a symlinked folder/u,
     put: async (root) => {
       await theirs(root, `.real/${NAME}`);
       await symlink(".real", at(root, "Sub"));
@@ -111,6 +124,7 @@ const WAYS = {
   },
   "no right to read it": {
     path: NAME,
+    why: /does not keep is there|cannot be read/u,
     put: async (root) => {
       await theirs(root);
       await chmod(at(root, NAME), 0o000);
@@ -124,12 +138,6 @@ const WAYS = {
     },
   },
 } satisfies Record<string, Way>;
-
-/** The ways that do not keep a file out: its text goes into the history before it is replaced. */
-const TAKEN_IN: ReadonlySet<string> = new Set([
-  "nothing keeps it out",
-  "added without its text (add -N)",
-]);
 
 type Write = (
   path: string,
@@ -166,39 +174,85 @@ const blob = execFileSync("git", ["hash-object", "--stdin"], {
 const holds = (root: string) =>
   gitIn(root, "rev-list", "--objects", "main").includes(blob);
 
-for (const [why, { path, put }] of Object.entries(WAYS)) {
-  test(`with ${why}, no write loses the text that is there`, async ({
-    onTestFinished,
-  }) => {
-    const root = await vault({ "Home.md": "home\n", [path]: "ours\n" });
-    onTestFinished(() => {
-      vi.unstubAllEnvs();
-    });
-    // A note was there once, so there is a revision to restore and to edit.
-    const { revision } = await ok(root, call(read, { path: "Home" }));
-    await ok(root, call(remove, { path }));
-    const { head } = await ok(
-      root,
-      call(hello, { device: "phone", name: "Phone" })
-    );
-    assert.ok(head !== null);
-    await rm(at(root, "Sub"), { force: true, recursive: true });
-    await put(root);
-    const { result } = await run(
-      root,
-      Effect.forEach(Object.entries<Write>(WRITES), ([name, write]) =>
-        Effect.result(Effect.asVoid(write(path, revision, head))).pipe(
-          Effect.map((done) => `${name}: ${done._tag}`)
+/** The writes that add a note where the vault has none, which `why` has to refuse. */
+const ADDS: ReadonlySet<string> = new Set([
+  "create",
+  "move",
+  "push",
+  "restore",
+]);
+/** Two rounds, each on a copy of its own, so none is long. */
+const ROUNDS = [
+  ["append", "create", "daily::append", "delete"],
+  ["edit", "move", "push", "restore"],
+] as const;
+
+/** One vault per path, in which a note was there once, so there is a revision to restore and edit. */
+const prepared = new Map<string, Promise<Prepared>>();
+interface Prepared {
+  readonly head: string;
+  readonly revision: string;
+  readonly root: string;
+}
+const prepare = async (path: string): Promise<Prepared> => {
+  const root = await vault({ "Home.md": "home\n", [path]: "ours\n" });
+  const { revision } = await ok(root, call(read, { path: "Home" }));
+  await ok(root, call(remove, { path }));
+  const { head } = await ok(
+    root,
+    call(hello, { device: "phone", name: "Phone" })
+  );
+  assert.ok(head !== null);
+  await rm(at(root, "Sub"), { force: true, recursive: true });
+  return { head, revision, root };
+};
+const copyOf = async (path: string): Promise<Prepared> => {
+  const made = prepared.get(path) ?? prepare(path);
+  prepared.set(path, made);
+  const { head, revision, root } = await made;
+  const copy = await vault();
+  await cp(root, copy, { recursive: true });
+  return { head, revision, root: copy };
+};
+
+for (const [name, way] of Object.entries<Way>(WAYS)) {
+  for (const round of ROUNDS) {
+    test(`with ${name}, no write loses the text that is there (${round.join(", ")})`, async ({
+      onTestFinished,
+    }) => {
+      const { path, put, why } = way;
+      const { head, revision, root } = await copyOf(path);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      await put(root);
+      const { result } = await run(
+        root,
+        Effect.all(
+          round.map((write) => {
+            const made: Write = WRITES[write];
+            return Effect.result(made(path, revision, head)).pipe(
+              Effect.map((done) => ({ done, write }))
+            );
+          })
         )
-      )
-    );
-    assert.ok(result._tag === "Success");
-    if (why === "no right to read it") {
-      await chmod(at(root, path), 0o644);
-    }
-    const now = await readFile(at(root, path), "utf-8").catch(() => null);
-    assert.ok(now === THEIRS || holds(root), result.success.join(", "));
-    // Only what the vault may take in is ever replaced.
-    assert.equal(holds(root), TAKEN_IN.has(why), result.success.join(", "));
-  });
+      );
+      assert.ok(result._tag === "Success");
+      for (const { done, write } of result.success) {
+        if (why !== undefined && ADDS.has(write)) {
+          assert.ok(
+            done._tag === "Failure" && done.failure instanceof BadPath,
+            `${write}: ${JSON.stringify(done)}`
+          );
+          assert.match(done.failure.message, why, write);
+        }
+      }
+      await chmod(at(root, path), 0o644).catch(() => null);
+      const now = await readFile(at(root, path), "utf-8").catch(() => null);
+      const said = JSON.stringify(result.success);
+      assert.ok(now === THEIRS || holds(root), said);
+      // Only what the vault may take in is ever replaced.
+      assert.equal(holds(root), why === undefined, said);
+    });
+  }
 }

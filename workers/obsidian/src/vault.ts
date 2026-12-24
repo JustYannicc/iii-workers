@@ -5,7 +5,7 @@ import { constants } from "node:fs";
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 import {
   BadPath,
@@ -171,13 +171,25 @@ const absolute = (folder: Folder, path: string) =>
 const inside = (folder: Folder, real: string) =>
   real === folder.root || real.startsWith(`${folder.root}${nodePath.sep}`);
 
-/** Fails with BadPath when the nearest existing part of `path` is a symlink out of the folder. */
+/**
+ * Fails with BadPath when the nearest existing part of `path` is a symlink out of the folder, or in
+ * a folder the worker cannot reach.
+ */
 export const staysInside = (folder: Folder, path: string, given: string) =>
   Effect.gen(function* staysInsideEffect() {
     const realOf = (candidate: string) =>
-      unlessMissing(
-        io(async () => await realpath(absolute(folder, candidate)))
-      );
+      Effect.gen(function* realOfEffect() {
+        const real = yield* Effect.result(
+          io(async () => await realpath(absolute(folder, candidate)))
+        );
+        if (Result.isFailure(real) && isDenied(real.failure)) {
+          return yield* new BadPath({
+            path: given,
+            reason: "its folder cannot be reached",
+          });
+        }
+        return yield* unlessMissing(Effect.fromResult(real));
+      });
     let candidate = path;
     let real = yield* realOf(candidate);
     while (real === undefined && nodePath.posix.dirname(candidate) !== ".") {
