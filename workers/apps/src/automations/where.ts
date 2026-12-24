@@ -62,6 +62,7 @@ const OPENED = [
   "hostname",
   "href",
   "links?",
+  "prox(?:y|ies)",
   "uris?",
   "urls?",
   "webhooks?",
