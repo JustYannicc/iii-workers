@@ -142,12 +142,12 @@ export const SECOND = {
   synthesis_ms: 250,
 };
 
-/** What python/run.py hears in a recording of two pieces. */
+/** What python/run.py hears in a short recording: one segment per word. */
 export const HEARD = {
   duration_secs: 40,
   segments: [
-    { end_secs: 25, start_secs: 0, text: "Milch kaufen." },
-    { end_secs: 40, start_secs: 25, text: "Call the garage." },
+    { end_secs: 0.5, start_secs: 0.1, text: "Milch" },
+    { end_secs: 1.1, start_secs: 0.6, text: "kaufen." },
   ],
   transcription_ms: 4000,
 };

@@ -111,7 +111,7 @@ const optionalString = Schema.optionalKey(Schema.NullOr(Schema.String));
 
 export const transcribe = defineFunction({
   description:
-    "Speech to text on a local sherpa-onnx model behind router::transcribe: a 16-bit PCM WAV in, its text and timed segments out. Long recordings are read in pieces of up to 30 seconds, cut where it is quiet.",
+    "Speech to text on a local sherpa-onnx model behind router::transcribe: a 16-bit PCM WAV in, its text and one timed segment per word out. Long recordings are read in pieces of up to 30 seconds, cut where it is quiet.",
   error: SherpaFailed,
   id: "provider::sherpa::transcribe",
   input: Schema.Struct({
