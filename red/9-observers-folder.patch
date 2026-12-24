@@ -1,0 +1,18 @@
+must fail: chat_tools::tests::allowed::an_observers_call_keeps_to_the_chats_folder
+
+diff --git a/harness/src/functions/observer_deliver.rs b/harness/src/functions/observer_deliver.rs
+index d0bc93b5f4..bd0a3b918e 100644
+--- a/harness/src/functions/observer_deliver.rs
++++ b/harness/src/functions/observer_deliver.rs
+@@ -655,10 +655,7 @@ pub(crate) async fn call_target(
+     // A chat that another harness runs keeps its folder here too.
+     let turn = match turn {
+         Some(turn) => Some(turn),
+-        None => match crate::chat_tools::as_iii_turn(deps, &binding.owner.session_id).await {
+-            Ok(turn) => turn,
+-            Err(e) => return (payload, Err(e.to_string())),
+-        },
++        None => None,
+     };
+     let grants = if turn.is_some() {
+         match crate::filesystem_grants::roots(

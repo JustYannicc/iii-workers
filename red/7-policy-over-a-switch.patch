@@ -1,0 +1,14 @@
+must fail: chat_tools::tests::allowed::a_switch_keeps_the_chats_policy
+
+diff --git a/harness/src/functions/switch.rs b/harness/src/functions/switch.rs
+index f9c659c168..6c6b744af4 100644
+--- a/harness/src/functions/switch.rs
++++ b/harness/src/functions/switch.rs
+@@ -370,7 +370,6 @@ pub async fn handle(deps: &Deps, req: SwitchRequest) -> Result<SwitchResponse, H
+     // The old harness's key ends here; none is taken until the chat has moved.
+     let cleared = async {
+         let key = crate::chat_key::end(deps, id).await?;
+-        crate::chat_tools::kept::keep_chat(deps, id).await?;
+         super::ext_turn::forget(deps, id).await.map(|()| key)
+     };
+     let _key = cleared.await.map_err(|error| {

@@ -1,0 +1,20 @@
+must fail: chat_tools::tests::released::an_allow_survives_a_lost_state_answer
+
+diff --git a/harness/src/chat_tools/store.rs b/harness/src/chat_tools/store.rs
+index 0311e66c77..22598a8e97 100644
+--- a/harness/src/chat_tools/store.rs
++++ b/harness/src/chat_tools/store.rs
+@@ -259,11 +259,8 @@ async fn landed(
+     row: &Row,
+     written: Result<Option<Value>, HarnessError>,
+ ) -> Result<Option<Value>, HarnessError> {
+-    let Err(error) = written else { return written };
+-    match get(deps, &row.session_id, &row.call_id).await {
+-        Ok(Some(now)) if now == *row => Ok(None),
+-        _ => Err(error),
+-    }
++    let _ = (deps, row);
++    written
+ }
+ 
+ /// End a call with its answer; `false` when it was withdrawn meanwhile.

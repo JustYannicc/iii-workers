@@ -1,0 +1,22 @@
+must fail: chat_tools::tests::released::an_allow_survives_a_lost_state_answer
+
+diff --git a/harness/src/chat_tools/run.rs b/harness/src/chat_tools/run.rs
+index 81b622e09b..46386eec3e 100644
+--- a/harness/src/chat_tools/run.rs
++++ b/harness/src/chat_tools/run.rs
+@@ -76,6 +76,7 @@ const GIVE_UP_AFTER_SECS: [u64; 5] = [0, 1, 5, 15, 60];
+ 
+ /// Hold a call again whose release failed, if it was `taken` all the same. The
+ /// caller has its step lock, so a second release waits for this.
++#[allow(dead_code)]
+ async fn give_back(deps: &Deps, held: &Row, taken: &Row) {
+     for wait in [0, 1, 4] {
+         tokio::time::sleep(Duration::from_secs(wait)).await;
+@@ -457,7 +458,6 @@ pub(crate) async fn resolve(
+                     Ok(false) => return Ok(()),
+                     Err(error) => {
+                         // The person is asked again, and then finds it held.
+-                        give_back(&task, &held, &call).await;
+                         return Err(error);
+                     }
+                 }

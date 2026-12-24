@@ -1,19 +1,28 @@
-name: Proof of a public commit on Windows
+name: Proof of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  windows:
-    name: mcp-client on Windows
-    runs-on: windows-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harness tools, commit: cf03d9cf007ce4f763db7f5354b127b6f3a3bc4d, folder: harness }
+          - { name: mcp-server, commit: c9f5f9870422a57d1f348516cb879ca0a20be1d6, folder: mcp-server }
+          - { name: acp-client, commit: e04d311de53d8eb515b784faf002cb948160c646, folder: acp-client }
+          - { name: claude-code, commit: e04d311de53d8eb515b784faf002cb948160c646, folder: provider-claude-code }
+          - { name: message harness, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: harness }
+          - { name: message workflow, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: workflow }
+          - { name: message session-manager, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: session-manager }
+          - { name: found servers, commit: 9d416e7f7b979fe2b4746ce1250cc4e6b46b9e7b, folder: mcp-client }
+          - { name: slack, commit: 7c1e57e4f616a6009b0c221f88fafd89c58fb0f9, folder: slack }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
     env:
-      COMMIT: 3ffd9f23bda534ff27588abe5ac78bf5b2227729
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -21,16 +30,71 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git config --global core.longpaths true && git config --global core.autocrlf false
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the page
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir mcp-client/ui build
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/native-ui "${{ matrix.folder }}"/web 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
       - name: Compile
-        working-directory: mcp-client
+        working-directory: ${{ matrix.folder }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo check --locked --tests --all-features --message-format short
-      - name: Test the search for servers
-        working-directory: mcp-client
-        run: cargo test --locked --all-features found
+          cargo check --tests --all-features --message-format short
+      - name: What the lock file needs
+        if: always()
+        run: git diff -- '*Cargo.lock'
+      - name: Install iii 0.28.0 for the engine tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          iii --version
+      - name: Write the missing golden files
+        if: matrix.folder == 'slack'
+        working-directory: ${{ matrix.folder }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --all-features --test schemas || true
+          git add -A -- tests/golden && git diff --cached -- tests/golden > /tmp/goldens.patch
+      - uses: actions/upload-artifact@v4
+        if: matrix.folder == 'slack'
+        with:
+          name: goldens-${{ strategy.job-index }}
+          path: /tmp/goldens.patch
+      - name: Test
+        working-directory: ${{ matrix.folder }}
+        run: cargo test --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: ${{ matrix.folder }}
+        run: cargo clippy --all-targets --all-features -- -D warnings
+  red:
+    name: guards removed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: proof }
+      - name: Get the commit
+        run: |
+          mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cf03d9cf007ce4f763db7f5354b127b6f3a3bc4d && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build
+      - name: Each test fails without its guard, and passes with it
+        run: |
+          cd w/harness; rustup show active-toolchain || rustup toolchain install
+          bad=0
+          for p in ../../proof/red/*.patch; do
+            t=$(head -1 "$p" | grep -oE '[a-z0-9_]{12,}' | tail -1)
+            git -C .. apply "$PWD/$p" || { echo "RED $p does not apply"; bad=1; continue; }
+            if cargo test --lib --all-features "$t" > out.txt 2>&1; then echo "RED $p: $t PASSED WITHOUT ITS GUARD"; bad=1
+            elif grep -q "$t ... FAILED" out.txt; then echo "RED $p: $t fails as it should"
+            else echo "RED $p: $t did not run"; tail -30 out.txt; bad=1; fi
+            git -C .. checkout -q -- .
+          done
+          exit $bad

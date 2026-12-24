@@ -1,0 +1,14 @@
+must fail: chat_tools::tests::allowed::a_rewritten_queue_row_changes_no_rights
+
+diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
+index f554114418..03dba54f68 100644
+--- a/harness/src/functions/ext_turn.rs
++++ b/harness/src/functions/ext_turn.rs
+@@ -1692,6 +1692,7 @@ pub(crate) async fn finalize_locked(
+             opts.model = sent.model;
+             opts.provider = sent.provider;
+             opts.thinking_level = sent.thinking_level;
++            opts.cwd = sent.cwd;
+         }
+         if let Some(named) = named {
+             named.give(&mut opts);

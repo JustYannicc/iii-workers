@@ -1,0 +1,15 @@
+must fail: chat_tools::tests::allowed::a_chat_held_to_its_folder_stays_held
+
+diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
+index f554114418..ad4f49c1ff 100644
+--- a/harness/src/functions/ext_turn.rs
++++ b/harness/src/functions/ext_turn.rs
+@@ -1190,7 +1190,7 @@ async fn launch(
+         user_entry_id,
+         ended_at: None,
+         functions: opts.functions.clone(),
+-        held: opts.held,
++        held: false,
+     };
+     if let Some(send) = previous.as_ref().and_then(ExtTurnRecord::taken) {
+         let timeout = deps.cfg().await.session_timeout_ms;

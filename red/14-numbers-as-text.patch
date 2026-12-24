@@ -1,0 +1,36 @@
+must fail: chat_tools::tests::released::a_held_call_with_a_very_small_number_is_released
+
+diff --git a/harness/src/chat_tools/run.rs b/harness/src/chat_tools/run.rs
+index 81b622e09b..d1a29dcaa2 100644
+--- a/harness/src/chat_tools/run.rs
++++ b/harness/src/chat_tools/run.rs
+@@ -300,7 +300,6 @@ async fn check(
+ async fn hold(deps: &Deps, row: &Row, by: String, arguments: Value) -> Result<(), HarnessError> {
+     let from_gate = by.starts_with("approval::");
+     let ran = row.step == Step::Running;
+-    let arguments = arguments.to_string();
+     let held = row.at(Step::Held { by, arguments, ran });
+     if !store::swap(deps, row, &held).await? && from_gate {
+         // Withdrawn while the gate wrote its card, maybe after it cleared
+@@ -439,8 +438,6 @@ pub(crate) async fn resolve(
+                 store::withdraw(deps, &row.session_id, &row.turn_id).await;
+                 return resolved(false);
+             };
+-            let arguments: Value = serde_json::from_str(&arguments)
+-                .map_err(|_| HarnessError::State("malformed arguments of a held call".into()))?;
+             let once = req.fs_scope.as_ref().map(|s| s.grants.clone());
+             let once = once.unwrap_or_default();
+             let (tell, taken) = tokio::sync::oneshot::channel();
+diff --git a/harness/src/chat_tools/store.rs b/harness/src/chat_tools/store.rs
+index 0311e66c77..2779508d43 100644
+--- a/harness/src/chat_tools/store.rs
++++ b/harness/src/chat_tools/store.rs
+@@ -59,7 +59,7 @@ pub(super) enum Step {
+     /// parsed, and the compare-and-set would miss the row.
+     Held {
+         by: String,
+-        arguments: String,
++        arguments: Value,
+         ran: bool,
+     },
+     /// The function was called. Written once per release, and only by the one

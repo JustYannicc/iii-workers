@@ -1,0 +1,28 @@
+must fail: chat_tools::tests::allowed::a_rewritten_queue_row_changes_no_rights
+
+diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
+index f554114418..8585c1665c 100644
+--- a/harness/src/functions/ext_turn.rs
++++ b/harness/src/functions/ext_turn.rs
+@@ -94,7 +94,7 @@ pub struct TurnOpts {
+     /// named keeps the last turn's. Never serialized: the worker and
+     /// `harness::status` have no use for it, and a queued message's row is
+     /// public state ([`crate::chat_tools::kept`]).
+-    #[serde(skip)]
++    #[serde(default, skip_serializing)]
+     pub functions: Option<FunctionPolicy>,
+     /// The send holds the chat to its folder ([`ExtTurnRecord::held`]).
+     #[serde(skip)]
+@@ -1692,10 +1692,9 @@ pub(crate) async fn finalize_locked(
+             opts.model = sent.model;
+             opts.provider = sent.provider;
+             opts.thinking_level = sent.thinking_level;
++            opts.functions = sent.functions;
+         }
+-        if let Some(named) = named {
+-            named.give(&mut opts);
+-        }
++        let _ = named;
+         let (next, failed) = launch(
+             deps,
+             &target,

@@ -1,0 +1,17 @@
+must fail: chat_tools::tests::allowed::a_release_checks_the_policy_again
+
+diff --git a/harness/src/chat_tools/run.rs b/harness/src/chat_tools/run.rs
+index 81b622e09b..8f94bb04a9 100644
+--- a/harness/src/chat_tools/run.rs
++++ b/harness/src/chat_tools/run.rs
+@@ -461,10 +461,6 @@ pub(crate) async fn resolve(
+                         return Err(error);
+                     }
+                 }
+-                // Again: what was allowed when it was asked may not be now.
+-                if let Some(reason) = refused(&task, &chat, &call, &arguments).await {
+-                    return settle(&task, &call, Answer::Denied { reason }).await;
+-                }
+                 check(&task, &chat, &call, arguments, Some(&by), &once, lock).await
+             });
+             let lost = |_| HarnessError::Internal("the release of a held call was lost".into());

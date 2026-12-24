@@ -1,0 +1,35 @@
+must fail: chat_tools::tests::a_key_registered_under_the_gate_calls_nothing_without_it
+
+diff --git a/harness/src/chat_tools/run.rs b/harness/src/chat_tools/run.rs
+index 81b622e09b..9ac8451834 100644
+--- a/harness/src/chat_tools/run.rs
++++ b/harness/src/chat_tools/run.rs
+@@ -229,6 +229,7 @@ async fn settle(deps: &Deps, row: &Row, answer: Answer) -> Result<(), HarnessErr
+ /// The refusal of a call whose agent relies on the approval gate
+ /// ([`crate::chat_key::RegisterResponse::gated`]) while none is bound: nobody
+ /// would ask the person.
++#[allow(dead_code)]
+ fn gate_gone(deps: &Deps, row: &Row) -> Option<Answer> {
+     (row.gated && !deps.hooks.approval_gate_bound()).then(|| Answer::Denied {
+         reason: "The approval gate, which asks the person about this chat's calls, is not \
+@@ -248,9 +249,6 @@ async fn check(
+     once: &[String],
+     lock: LockGuard,
+ ) -> Result<(), HarnessError> {
+-    if let Some(answer) = gate_gone(deps, row) {
+-        return settle(deps, row, answer).await;
+-    }
+     let (namespace, _) = namespaces(row);
+     let (outcome, holder_missing) = deps
+         .hooks
+@@ -285,10 +283,6 @@ async fn check(
+         PreCallOutcome::Continue {
+             arguments: checked, ..
+         } => {
+-            // Gone meanwhile, so maybe not asked.
+-            if let Some(answer) = gate_gone(deps, row) {
+-                return settle(deps, row, answer).await;
+-            }
+             // Stamped again: no hook widens the chat's folder.
+             let checked = stamp(deps, chat, row, checked, once, Some(&arguments)).await?;
+             drop(lock);

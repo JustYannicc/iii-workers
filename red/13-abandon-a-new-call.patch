@@ -1,0 +1,26 @@
+must fail: chat_tools::tests::released::a_new_call_whose_write_was_lost_gets_an_answer
+
+diff --git a/harness/src/chat_tools.rs b/harness/src/chat_tools.rs
+index 21848cb9fa..1fa5851bca 100644
+--- a/harness/src/chat_tools.rs
++++ b/harness/src/chat_tools.rs
+@@ -162,7 +162,6 @@ pub async fn call(deps: &Deps, req: CallRequest, caller: &Caller) -> Result<Answ
+         Ok(first) => first,
+         Err(error) => {
+             // It may be written all the same, and then nobody works on it.
+-            run::abandon(deps, row);
+             return Err(error);
+         }
+     };
+diff --git a/harness/src/chat_tools/run.rs b/harness/src/chat_tools/run.rs
+index 81b622e09b..c427333199 100644
+--- a/harness/src/chat_tools/run.rs
++++ b/harness/src/chat_tools/run.rs
+@@ -65,6 +65,7 @@ fn detach(
+ }
+ 
+ /// A call that could not be written for sure: answer it if it was.
++#[allow(dead_code)]
+ pub(super) fn abandon(deps: &Deps, row: Row) {
+     let deps = deps.clone();
+     tokio::spawn(async move { give_up(&deps, &row).await });

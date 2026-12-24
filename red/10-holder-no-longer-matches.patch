@@ -1,0 +1,15 @@
+must fail: chat_tools::tests::released::a_release_by_a_hook_that_no_longer_matches_does_not_pass_the_gate
+
+diff --git a/harness/src/chat_tools/run.rs b/harness/src/chat_tools/run.rs
+index 81b622e09b..e80f947745 100644
+--- a/harness/src/chat_tools/run.rs
++++ b/harness/src/chat_tools/run.rs
+@@ -269,7 +269,7 @@ async fn check(
+     // come, and the gate may be one of them. After the gate itself a person
+     // allowed it, and a call that ran was let through before.
+     let asked = after == Some(APPROVAL_GATE_ID) || row.step == Step::Checking { ran: true };
+-    if holder_missing && !asked {
++    if false && holder_missing && !asked {
+         let reason = format!(
+             "{}, which held this call, no longer checks it, so the hooks after it could not be \
+              asked. The call did not run: try again with a new call_id.",
