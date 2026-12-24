@@ -265,10 +265,15 @@ test("the event names a login cookie without its value or anything that could na
     },
   });
   assert.doesNotMatch(JSON.stringify(events), /4711982|anna|private/u);
-  // Of the cookies alone: a trace id can hold any two digits.
+  // Of the cookies alone, without their end: a trace id or a time can hold any two digits.
   const web = events[0]?.web;
   assert.ok(Predicate.hasProperty(web, "login_cookies"));
-  assert.doesNotMatch(JSON.stringify(web.login_cookies), /muster|79|Xkq/u);
+  const named = JSON.stringify(web.login_cookies).replaceAll(
+    /"ends":"[^"]*"/gu,
+    ""
+  );
+  assert.match(named, /"name":"user-…-…"/u);
+  assert.doesNotMatch(named, /muster|79|Xkq/u);
 });
 
 test("a failed API check does not even read the tab's changed cookies or storage", async () => {

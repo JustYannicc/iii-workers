@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { Predicate } from "effect";
 import { call, memoryState } from "iii-effect";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   checkFollowsNow as check,
@@ -15,6 +15,13 @@ import {
 import { local } from "../src/raw.ts";
 import { fromNow, hit, lesson, ok, search, standIn } from "./support.ts";
 import type { Asvz, LessonFields } from "./support.ts";
+
+// One fixed moment: these tests write next week's lesson as seven times 24 hours from now, which is
+// another time of day across a clock change, and another minute when the minute turns meanwhile.
+vi.useFakeTimers({
+  now: new Date("2026-06-10T10:00:00Z"),
+  toFake: ["Date"],
+});
 
 test("a followed lesson raises opening, place freed, moved and cancelled, each once", async () => {
   const state = memoryState();
