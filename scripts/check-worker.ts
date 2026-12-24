@@ -340,15 +340,15 @@ const raisePending = (name: string, problems: readonly string[]) => {
 };
 
 /** What each worker's source imports when it runs, parsed once per worker. */
-const parsed = new Map<string, Promise<ReadonlySet<string>>>();
-const importsOf = async (folder: string): Promise<ReadonlySet<string>> => {
+const parsed = new Map<string, ReadonlySet<string>>();
+const importsOf = (folder: string): ReadonlySet<string> => {
   const known = parsed.get(folder);
   if (known !== undefined) {
-    return await known;
+    return known;
   }
   const imports = runtimeImports(path.join(root, "workers", folder, "src"));
   parsed.set(folder, imports);
-  return await imports;
+  return imports;
 };
 
 /**
@@ -356,7 +356,7 @@ const importsOf = async (folder: string): Promise<ReadonlySet<string>> => {
  * source imports its backend contracts (`<name>/backend`). A worker that only calls the layer
  * imports `<name>/contracts`.
  */
-const backendsOf = async (name: string): Promise<string[]> => {
+const backendsOf = (name: string): string[] => {
   const dependents = readdirSync(path.join(root, "workers"), {
     withFileTypes: true,
   }).flatMap((entry) => {
@@ -369,14 +369,9 @@ const backendsOf = async (name: string): Promise<string[]> => {
       ? [{ folder: entry.name, name: text(pkg.name) }]
       : [];
   });
-  const serving = await Promise.all(
-    dependents.map(async (dependent) =>
-      servesLayer(await importsOf(dependent.folder), name)
-        ? [dependent.name]
-        : []
-    )
+  return dependents.flatMap((dependent) =>
+    servesLayer(importsOf(dependent.folder), name) ? [dependent.name] : []
   );
-  return serving.flat();
 };
 
 /**
@@ -392,8 +387,7 @@ const layersBehind = async (
     const manifest = path.join(root, "workers", layer, "iii.worker.yaml");
     return existsSync(manifest) && isLayer(readFileSync(manifest, "utf-8"));
   });
-  const imports =
-    layers.length === 0 ? new Set<string>() : await importsOf(folder);
+  const imports = layers.length === 0 ? new Set<string>() : importsOf(folder);
   const served = layers.filter((layer) => servesLayer(imports, layer));
   return await Promise.all(
     served.map(async (layer) => ({
@@ -671,7 +665,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...(await panelProblems(name, settingsPath, sources)),
     ...(layered
       ? layerProblems({
-          backends: await backendsOf(name),
+          backends: backendsOf(name),
           // Any backend's name will do: the contracts a layer names do not depend on who serves.
           contracts: await backendContractsOf(dir, "example"),
           exported: backendExport(dir),

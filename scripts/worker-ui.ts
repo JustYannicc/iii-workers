@@ -4,49 +4,53 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { build } from "esbuild";
+import { Schema } from "effect";
+import { build } from "rolldown";
+import type { RolldownLog } from "rolldown";
 
+import { packages, refuseUnresolved } from "./bundle.ts";
 import { pendingFiles, tsFiles } from "./contract-imports.ts";
 import { SLOTS } from "./stock-workers.ts";
-import { isRecord } from "./worker-shape.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
-/** The module an esbuild error could not resolve, if that is what it says. */
-const unresolved = (text: string) =>
-  /Could not resolve "(?<module>[^"]+)"/u.exec(text)?.groups?.module;
+/** Rolldown fails with an error that holds each failure in `errors`. */
+const isBuildError = Schema.is(
+  Schema.Struct({
+    errors: Schema.Array(Schema.Struct({ message: Schema.String })),
+  })
+);
 
 /** Why src/contracts.ts does not bundle for a browser: modules it cannot reach there, and other errors. */
 const browserBlockers = async (contracts: string) => {
+  // Every one is collected, so a run names them all; Rolldown leaves each as an import and goes on.
+  const missing: RolldownLog[] = [];
+  let others: string[] = [];
   try {
     await build({
-      bundle: true,
-      entryPoints: [contracts],
-      format: "esm",
-      logLevel: "silent",
+      input: contracts,
+      onLog: (_level, log) => {
+        if (log.code === "UNRESOLVED_IMPORT") {
+          missing.push(log);
+        }
+      },
+      output: { codeSplitting: false, format: "esm" },
       platform: "browser",
       write: false,
     });
-    return { modules: [], others: [] };
   } catch (error) {
-    // esbuild fails with a BuildFailure, whose `errors` each have a `text`.
-    const found: unknown[] =
-      isRecord(error) && Array.isArray(error.errors) ? error.errors : [error];
-    const texts = found.map((one) =>
-      isRecord(one) && typeof one.text === "string" ? one.text : String(one)
-    );
-    return {
-      modules: [
-        ...new Set(
-          texts.flatMap((text) => {
-            const module = unresolved(text);
-            return module === undefined ? [] : [module];
-          })
-        ),
-      ].toSorted(),
-      others: texts.filter((text) => unresolved(text) === undefined),
-    };
+    // A missing file of the repository's own is an error, not a log, with the same code.
+    // Its first line says what; the rest draws where.
+    others = isBuildError(error)
+      ? error.errors.map((one) => one.message.split("\n", 1).join(""))
+      : [String(error)];
   }
+  return {
+    modules: [
+      ...new Set(missing.map((log) => log.exporter ?? log.message)),
+    ].toSorted(),
+    others,
+  };
 };
 
 // What iii's console serves through its import map (`workerUiExternals` in @iii-dev/console-ui's
@@ -57,60 +61,61 @@ const CONSOLE_SHARED = [
   "lucide-react",
   "@iii-dev/console-ui",
 ];
-const shared = (specifier: string) =>
-  CONSOLE_SHARED.some(
-    (name) => specifier === name || specifier.startsWith(`${name}/`)
-  );
-// What the plugin below looks at: Effect's barrels and the console's shared modules. esbuild runs
-// a plugin's filter as a Go regular expression, which has no `u` flag.
-// oxlint-disable-next-line require-unicode-regexp
-const FOLLOWED = new RegExp(`^(?:effect|${CONSOLE_SHARED.join("|")})(?:/|$)`);
+const SHARED = packages(...CONSOLE_SHARED);
+const BARREL = /^effect(?:\/reactivity)?$/u;
 
 /**
  * The page bundled as the console loads it (the console's shared modules and Effect's barrels
  * left out): its text, and the files of this repository that import Effect through a barrel.
  */
-const pageBundle = async (page: string) => {
+export const pageBundle = async (page: string) => {
   const found = new Set<string>();
   let text = "";
   try {
-    const result = await build({
-      bundle: true,
-      entryPoints: [page],
-      format: "esm",
-      jsx: "automatic",
+    const { output } = await build({
+      external: SHARED,
+      input: page,
       logLevel: "silent",
+      onLog: refuseUnresolved,
+      output: {
+        codeSplitting: false,
+        // An id named in a comment is prose, as one in a sentence is.
+        comments: false,
+        format: "esm",
+      },
       platform: "browser",
       plugins: [
         {
           name: "effect-barrels",
-          setup: (bundler) => {
-            bundler.onResolve({ filter: FOLLOWED }, (args) => {
-              if (shared(args.path)) {
-                return { external: true, path: args.path };
+          resolveId: {
+            filter: { id: BARREL },
+            handler: (id, importer) => {
+              if (
+                importer !== undefined &&
+                !path
+                  .relative(root, importer)
+                  .split(path.sep)
+                  .includes("node_modules")
+              ) {
+                found.add(importer);
               }
-              if (/^effect(?:\/reactivity)?$/u.test(args.path)) {
-                if (
-                  !path
-                    .relative(root, args.importer)
-                    .split(path.sep)
-                    .includes("node_modules")
-                ) {
-                  found.add(args.importer);
-                }
-                return { external: true, path: args.path };
-              }
-              return null;
-            });
+              return { external: true, id };
+            },
           },
         },
       ],
+      transform: { jsx: "react-jsx" },
+      // Rolldown does not find what a page's own tsconfig.json extends: it looks beside the link to
+      // iii-effect-ui, not beside the file. This one has what a bundle takes from it.
+      tsconfig: path.join(root, "tsconfig.base.json"),
       write: false,
     });
-    text = result.outputFiles.map((file) => file.text).join("\n");
+    text = output
+      .map((file) => (file.type === "chunk" ? file.code : ""))
+      .join("\n");
   } catch (error) {
     // A page that does not build is ui/build.mjs's to report; anything else is this check's bug.
-    if (!(isRecord(error) && Array.isArray(error.errors))) {
+    if (!isBuildError(error)) {
       throw error;
     }
   }
@@ -123,7 +128,7 @@ const HANDLER_NAMESPACES = new Set(["iii", "iii-effect-ui"]);
 
 /**
  * Function ids in a page's bundle that belong to another worker: string literals that are an id
- * whole, as a contract's `id` or a call's first argument is, including one esbuild folded from a
+ * whole, as a contract's `id` or a call's first argument is, including one Rolldown folded from a
  * concatenation of literals and one inside an object. An id named inside a sentence (a
  * description that says what observes what) is prose, not a contract or a call. An id built
  * while the page runs (a template literal with a variable, `join("::")`) is not seen: this stops

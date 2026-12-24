@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { globSync } from "node:fs";
+import path from "node:path";
 
 import { test } from "vitest";
 
 import {
   foreignIds,
+  pageBundle,
   pageBuildProblems,
   pageScrollProblems,
 } from "./worker-ui.ts";
@@ -219,3 +222,14 @@ test("what a page draws in iii's PageMain scrolls: PageScroll directly inside it
     1
   );
 });
+
+const root = path.resolve(import.meta.dirname, "..");
+for (const page of globSync("workers/*/ui/page.tsx", { cwd: root })) {
+  const worker = page.split(path.sep)[1] ?? "";
+  test(`the page check reads ${worker}'s page`, async () => {
+    // A page that does not bundle passes the check unread, which is ui/build.mjs's to report.
+    const { barrels, text } = await pageBundle(path.join(root, page));
+    assert.match(text, new RegExp(`["'\`]${worker}::[a-z]`, "u"));
+    assert.deepEqual(barrels, []);
+  });
+}

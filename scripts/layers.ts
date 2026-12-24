@@ -8,10 +8,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Option, Predicate, Schema } from "effect";
-import { build } from "esbuild";
 import { parse } from "yaml";
 
 import { tsFiles } from "./contract-imports.ts";
+import { importsOf } from "./source-tree.ts";
 import { isRecord } from "./worker-shape.ts";
 
 /**
@@ -174,37 +174,18 @@ export const backendProblems = (
 };
 
 /**
- * The modules the `.ts` files under `dir` import when they run: import and export declarations
- * and dynamic imports, as esbuild parses them. A comment or a string naming a module is no import,
- * and neither is a whole `import type`, which is erased before the code runs: a backend imports
- * its layer's `backendContracts` as a value to serve them. (`import { type A }` stays, as
- * `verbatimModuleSyntax` keeps it.)
+ * The modules the `.ts` files under `dir` import when they run: import and export declarations,
+ * dynamic imports and `require`s, read from each file's syntax tree. A comment or a string naming
+ * a module is no import, and neither is a whole `import type`, which is erased before the code
+ * runs: a backend imports its layer's `backendContracts` as a value to serve them.
+ * (`import { type A }` stays, as `verbatimModuleSyntax` keeps it.)
  */
-export const runtimeImports = async (
-  dir: string
-): Promise<ReadonlySet<string>> => {
-  const files = tsFiles(dir);
-  if (files.length === 0) {
-    return new Set();
-  }
-  const { metafile } = await build({
-    absWorkingDir: dir,
-    bundle: true,
-    entryPoints: files,
-    external: ["*"],
-    format: "esm",
-    logLevel: "silent",
-    metafile: true,
-    outdir: "out",
-    platform: "node",
-    write: false,
-  });
-  return new Set(
-    Object.values(metafile.inputs).flatMap((input) =>
-      input.imports.map((one) => one.path)
-    )
+export const runtimeImports = (dir: string): ReadonlySet<string> =>
+  new Set(
+    tsFiles(dir)
+      .flatMap((file) => importsOf(readFileSync(file, "utf-8"), file))
+      .flatMap((one) => (one.dynamic || one.typeOnly ? [] : [one.specifier]))
   );
-};
 
 /** Whether a worker whose source imports `imports` serves `layer` as a backend. */
 export const servesLayer = (
