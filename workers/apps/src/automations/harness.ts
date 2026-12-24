@@ -73,6 +73,15 @@ export const harnessStop = defineFunction({
   output: Schema.Struct({ stopping: Schema.Boolean }),
 });
 
+export const approvalsPending = defineFunction({
+  description: "The calls that wait for the person's yes.",
+  id: "approval::list-pending",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    pending: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+  }),
+});
+
 export const harnessRetry = defineFunction({
   description: "Runs a conversation's failed last turn again.",
   id: "harness::retry",

@@ -22,6 +22,7 @@ import type { Automation, RunRow } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import {
+  approvalsPending,
   GO_ON,
   harnessRetry,
   harnessSend,
@@ -284,13 +285,36 @@ const tryAgain = (run: Run, code = "no reason given") =>
     }
   });
 
+/** How long a call may take that nobody is asked about. */
+const LONGEST_CALL = 30 * MINUTE;
+const LOST =
+  "iii stopped while this step's call was being made, and its answer was lost. It may have happened: look before you run it again.";
+
+/**
+ * A harness that stops in the middle of a call the person allowed waits for its answer for ever, with
+ * nothing left to allow. The call is not made again: the run ends and says so.
+ */
+const looksLost = (run: Run) =>
+  Effect.gen(function* lookForCard() {
+    const store = yield* Store;
+    const { pending } = yield* call(approvalsPending, {});
+    const now = yield* Clock.currentTimeMillis;
+    if (pending.some(({ session_id }) => session_id === chatOf(run))) {
+      if (run.waitsForNothing !== undefined) {
+        yield* store.keepWaiting(run, undefined);
+      }
+    } else if (run.waitsForNothing === undefined) {
+      yield* store.keepWaiting(run, now);
+    } else if (now - run.waitsForNothing > LONGEST_CALL) {
+      yield* stop(run, LOST);
+    }
+  });
+
 /** It got to a step that waits for the person: failures from here on are new ones. */
 const gotOn = (run: Run) =>
-  run.retried === undefined
-    ? Effect.void
-    : Effect.gen(function* forgetRetries() {
-        yield* (yield* Store).keepRetried(run, undefined);
-      });
+  Effect.gen(function* forgetRetries() {
+    yield* (yield* Store).keepRetried(run, undefined);
+  });
 
 /**
  * Looks after a run the harness has: one it gave up on while this worker or the router was away goes
@@ -311,7 +335,11 @@ export const lookAfter = (run: Run) =>
       // Once per turn that ended, however often it is looked at.
       yield* send(run, GO_ON, `${chat}/${found.turn_id ?? ""}`);
     } else if (found.status !== "running") {
-      yield* gotOn(run);
+      if (run.retried !== undefined) {
+        yield* gotOn(run);
+      } else if (found.status === "awaiting_functions") {
+        yield* looksLost(run);
+      }
     }
   });
 
@@ -345,7 +373,9 @@ export const rowOf = (run: Run) =>
       state: run.state,
     };
     if (run.stopping !== undefined) {
-      return { ...row, state: "stopped" as const, why: run.stopping };
+      const isOff = run.stopping === SWITCHED_OFF;
+      const how: Row = { ...row, state: isOff ? "stopped" : "failed" };
+      return { ...how, why: run.stopping };
     }
     if (run.state === "starting") {
       return row;

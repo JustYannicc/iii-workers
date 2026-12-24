@@ -421,6 +421,23 @@ test("nor through another door: whole, by a call to the model, or by starting an
   );
 });
 
+test("not even a function that reaches nobody opens an address a model gave", () => {
+  const think: Step = {
+    answer: { to: "an address" },
+    id: "draft",
+    kind: "think",
+    prompt: "{{event.id}}",
+    title: "Draft",
+  };
+  for (const name of ["url", "feedUrl", "host", "webhook", "site"]) {
+    assert.match(
+      only([think, calls("own::contacts::add", { [name]: "{{draft.to}}" })]),
+      /a model's answer/u,
+      name
+    );
+  }
+});
+
 const uses = (called: string, text: string) =>
   problemsOf(
     definition([
