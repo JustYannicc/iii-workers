@@ -49,12 +49,12 @@ const sharedWith = (
   }
   if (type === "user") {
     const user = only(share, "user", "accountId");
-    return user === undefined ? undefined : whole(call.person(user));
+    return user === undefined ? undefined : call.holder(user);
   }
   if (type === "project") {
     return only(share, "project", "id") === undefined || project === undefined
       ? undefined
-      : `everyone in the project ${whole(project)}`;
+      : `all in project ${whole(project)}`;
   }
   return hasOnly(share, ["type"]) ? EVERYONE.get(type) : undefined;
 };
@@ -92,7 +92,7 @@ const role = (value: Schema.JsonObject, name: (typeof ROLES)[number]) => {
 };
 
 /** Whom a mail about an issue goes to. */
-export const recipients: Show = (value, { person }) => {
+export const recipients: Show = (value, { holder }) => {
   if (!isRecord(value) || !hasOnly(value, [...ROLES, "groups", "users"])) {
     return;
   }
@@ -103,7 +103,7 @@ export const recipients: Show = (value, { person }) => {
   const said = every([
     ...ROLES.map((name) => role(value, name)),
     ...named("users", "accountId").map((id) =>
-      id === undefined ? undefined : whole(person(id))
+      id === undefined ? undefined : holder(id)
     ),
     ...named("groups", "name").map((name) =>
       name === undefined ? undefined : `the group ${whole(name)}`
@@ -119,12 +119,12 @@ export const PEOPLE_OF_A_ROLE = "atlassian-user-role-actor";
 export const GROUPS_OF_A_ROLE = "atlassian-group-role-actor";
 export const actors = ({
   given,
-  person,
-}: Pick<LineOf<string>, "given" | "person">) => {
+  holder,
+}: Pick<LineOf<string>, "given" | "holder">) => {
   const held = (kind: string) =>
     textsAt(given, "body", "categorisedActors", kind);
   const everyone = [
-    ...held(PEOPLE_OF_A_ROLE).map((id) => whole(person(id))),
+    ...held(PEOPLE_OF_A_ROLE).map(holder),
     ...held(GROUPS_OF_A_ROLE).map(theGroup),
   ];
   return everyone.length === 0 ? "nobody" : everyone.join(", ");

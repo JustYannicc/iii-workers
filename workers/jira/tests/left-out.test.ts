@@ -198,7 +198,7 @@ test("a share takes the fields of its type, all of them and no other", () => {
     ],
     [{ groupname: "roofers", type: "global" }, { seenBy: [] }],
     [
-      { accountId: "u-1", type: "authenticated" },
+      { accountId: "5b10ac8d82e05b22cc7d4ef5", type: "authenticated" },
       { people: ["Ada Lovelace"], seenBy: [] },
     ],
     [{ projectId: "10000", type: "projectRole" }, { project }],

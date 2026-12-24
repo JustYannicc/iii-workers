@@ -75,7 +75,7 @@ const ownInput =
   };
 
 const newAssignee = (
-  call: Pick<LineOf<string>, "given" | "person" | "text">
+  call: Pick<LineOf<string>, "given" | "holder" | "text">
 ) => {
   const value = valueAt(call.given, "assignee_id");
   if (value === undefined) {
@@ -83,7 +83,7 @@ const newAssignee = (
   }
   return value === null
     ? ", taking it from whoever has it"
-    : `, giving it to ${whole(call.person(call.text("assignee_id")))}`;
+    : `, giving it to ${call.holder(call.text("assignee_id"))}`;
 };
 
 export const createIssueMark: JiraAsks = {
@@ -182,6 +182,7 @@ export const transitionIssueMark: JiraAsks = {
   mark: "sends",
   refusedFor: (given) =>
     ownInput({ comment: "comment", status: "to" })(given) ??
+    commentWithin(given, "fields") ??
     wrongReaders(given) ??
     (isSaid(textAt(given, "to") ?? "", {
       status: textAt(given, "names", "status") ?? "",
