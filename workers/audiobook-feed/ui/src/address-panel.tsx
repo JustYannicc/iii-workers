@@ -8,7 +8,14 @@ import { useAtom, useAtomValue } from "iii-effect-ui/react";
 import { useRef } from "react";
 
 import { homeOf, useAddresses } from "./addresses.ts";
-import { given, keyOf, problem, question, without } from "./state.ts";
+import {
+  afterCopy,
+  given,
+  keyOf,
+  problem,
+  question,
+  without,
+} from "./state.ts";
 import type { Feed, Given, Question } from "./state.ts";
 
 /** What the panel says beside the address, by how its copy went. */
@@ -18,6 +25,8 @@ const COPY_WORDS: Readonly<Record<Given["copy"], string>> = {
   earlier:
     "You copied another address after this one. Copy this one again before you paste it. It is shown only this once.",
   making: "Copying the address…",
+  moved:
+    "The private address was changed, so this address is a new one. Copy it again before you paste it. It is shown only this once.",
   refused:
     "The address is ready, but your browser didn’t copy it. Copy it here, then paste it in your podcast app. It is shown only this once.",
 };
@@ -43,7 +52,13 @@ export const NewAddress = ({ feed }: { readonly feed: Feed }) => {
           readOnly
           value={shown.address}
         />
-        <CopyButton label="Copy the address again" value={shown.address} />
+        <CopyButton
+          label="Copy the address again"
+          onCopied={() => {
+            setAll((now) => afterCopy(now, keyOf(feed), true));
+          }}
+          value={shown.address}
+        />
         <Button
           aria-label={`Done with the address of ${feed.title}`}
           onClick={() => {
@@ -103,7 +118,7 @@ export const AddressQuestion = () => {
   const [asked, setAsked] = useAtom(question);
   const last = useAtomValue(problem);
   const { busy, copy, shut } = useAddresses();
-  // Whether its button was pressed: the button it was opened with may be gone after that.
+  // Whether its button was pressed: Close address goes with the address it closed.
   const isAnswered = useRef(false);
   if (asked === undefined) {
     return null;
@@ -118,7 +133,7 @@ export const AddressQuestion = () => {
   };
   return (
     <Dialog
-      finalFocus={() => (isAnswered.current ? homeOf(feed) : true)}
+      finalFocus={() => homeOf(feed, about === "close" && !isAnswered.current)}
       footer={
         <>
           <Button disabled={busy} onClick={close} variant="ghost">

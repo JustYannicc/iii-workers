@@ -7,6 +7,7 @@ import { AtomRegistry } from "effect/reactivity";
 import { call, serve, testLayer } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { configChangeId } from "iii-effect/client";
 import { onTestFinished, test } from "vitest";
 
 import { hashOf } from "../src/access.ts";
@@ -22,6 +23,7 @@ import {
   EVERY_BOOK,
   given,
   makeAddress,
+  problem,
 } from "../ui/src/state.ts";
 import type { Feed } from "../ui/src/state.ts";
 
@@ -203,6 +205,12 @@ const page = (
   const input = Schema.decodeUnknownSync(mintToken.input);
   let made = 0;
   let answers = true;
+  let lists = true;
+  let host = PRIVATE;
+  const placeOf = (feed: string) =>
+    feed === "library"
+      ? `${host}/audiobooks/feed`
+      : `${host}/audiobooks/books/${feed}/feed`;
   const tokenOf = (feed: string) => {
     const token_id = open.get(feed);
     return token_id === undefined
@@ -212,19 +220,27 @@ const page = (
   const console = fakeConsole(
     (id, payload) => {
       if (id === listBooks.id) {
+        if (!lists) {
+          throw new Error("the list was not read");
+        }
         return {
           books: [HARBOUR, CAFE].map((each) => ({
             ...each,
+            feed: placeOf(each.asin),
             ...tokenOf(each.asin),
           })),
-          library_feed: `${PRIVATE}/audiobooks/feed`,
+          library_feed: placeOf("library"),
           library_token: tokenOf("library"),
           reach: "private_network",
         };
       }
       const { asin: feed = "library", replace } = input(payload);
       if (id === revokeToken.id) {
-        return { feed, revoked: open.delete(feed) };
+        const revoked = open.delete(feed);
+        if (!answers) {
+          throw new Error("the answer was lost");
+        }
+        return { feed, revoked };
       }
       assert.equal(id, mintToken.id);
       if (open.has(feed) && replace !== true) {
@@ -236,7 +252,7 @@ const page = (
       if (!answers) {
         throw new Error("the answer was lost");
       }
-      const address = `${PRIVATE}/${feed}`;
+      const address = placeOf(feed);
       return {
         address,
         feed,
@@ -272,13 +288,21 @@ const page = (
     loseAnswers: () => {
       answers = false;
     },
+    loseLists: () => {
+      lists = false;
+    },
     make: async (feed: Feed, replace: boolean) => {
       registry.set(makeAddress, { feed, replace });
       return await Effect.runPromise(
         Effect.result(AtomRegistry.getResult(registry, makeAddress, settled))
       );
     },
+    move: async (to: string) => {
+      host = to;
+      await console.fire(configChangeId("audiobook-feed"));
+    },
     open,
+    registry,
     /** The addresses the page shows, by feed, once it has read the books again. */
     shown: async () => {
       await listed();
@@ -294,7 +318,7 @@ test("an address made for one book stays while another's is made, and each is th
   await at.listed();
   const made = await at.make(FEED, false);
   assert.ok(made._tag === "Success");
-  assert.equal(made.success, `${PRIVATE}/${ASIN}?key=t1`);
+  assert.equal(made.success, `${PRIVATE}/audiobooks/books/${ASIN}/feed?key=t1`);
   assert.deepEqual(at.asked(mintToken.id)[0]?.payload, {
     asin: ASIN,
     replace: false,
@@ -302,9 +326,9 @@ test("an address made for one book stays while another's is made, and each is th
   await at.make(OTHER, false);
   await at.make(EVERY_BOOK, false);
   assert.deepEqual(await at.shown(), {
-    [ASIN]: `${PRIVATE}/${ASIN}?key=t1`,
-    [OTHER.asin]: `${PRIVATE}/${OTHER.asin}?key=t2`,
-    library: `${PRIVATE}/library?key=t3`,
+    [ASIN]: `${PRIVATE}/audiobooks/books/${ASIN}/feed?key=t1`,
+    [OTHER.asin]: `${PRIVATE}/audiobooks/books/${OTHER.asin}/feed?key=t2`,
+    library: `${PRIVATE}/audiobooks/feed?key=t3`,
   });
   const after = await at.listed();
   assert.equal(after.books[0]?.has_token, true);
@@ -335,7 +359,7 @@ test("the feed of every book has its own address, made and closed without a book
   const at = page({ open: [ASIN] });
   const made = await at.make(EVERY_BOOK, false);
   assert.ok(made._tag === "Success");
-  assert.equal(made.success, `${PRIVATE}/library?key=t1`);
+  assert.equal(made.success, `${PRIVATE}/audiobooks/feed?key=t1`);
   assert.deepEqual(at.asked(mintToken.id)[0]?.payload, { replace: false });
   await at.close(EVERY_BOOK);
   assert.deepEqual(at.asked(revokeToken.id)[0]?.payload, {});
@@ -368,6 +392,44 @@ test("an address whose replacing was not answered goes from the page: it may be 
   assert.ok(lost._tag === "Failure");
   assert.equal(lost.failure._tag, "CallFailed");
   assert.deepEqual(Object.keys(await at.shown()), [OTHER.asin]);
+});
+
+test("an unanswered first try leaves an address shown: only a replacing can have ended it", async () => {
+  const at = page();
+  await at.listed();
+  await at.make(FEED, false);
+  at.loseLists();
+  at.open.delete(ASIN);
+  at.loseAnswers();
+  const lost = await at.make(FEED, false);
+  assert.ok(lost._tag === "Failure");
+  assert.equal(lost.failure._tag, "CallFailed");
+  assert.deepEqual([...at.registry.get(given).keys()], [ASIN]);
+});
+
+test("a changed private address moves the addresses shown, each with its own key", async () => {
+  const at = page();
+  await at.listed();
+  await at.make(FEED, false);
+  await at.make(EVERY_BOOK, false);
+  await at.move("https://localhost:9443");
+  assert.deepEqual(await at.shown(), {
+    [ASIN]: `https://localhost:9443/audiobooks/books/${ASIN}/feed?key=t1`,
+    library: "https://localhost:9443/audiobooks/feed?key=t2",
+  });
+  assert.equal(at.registry.get(given).get(ASIN)?.copy, "moved");
+});
+
+test("a close that worked without an answer takes its message back", async () => {
+  const at = page();
+  await at.listed();
+  await at.make(FEED, false);
+  at.loseAnswers();
+  await at.close(FEED);
+  at.registry.set(problem, { about: "close", feed: FEED, text: "may work" });
+  await at.console.fire(revokeToken.id);
+  await at.listed();
+  assert.equal(at.registry.get(problem), undefined);
 });
 
 test("while the console is disconnected nothing is sent, and the address shown stays", async () => {

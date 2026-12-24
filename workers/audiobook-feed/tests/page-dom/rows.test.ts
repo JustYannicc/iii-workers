@@ -11,7 +11,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
-import { listBooks, mintToken, revokeToken } from "../../src/contracts.ts";
+import {
+  listBooks,
+  mintToken,
+  removeBook,
+  revokeToken,
+} from "../../src/contracts.ts";
 import { AddressQuestion } from "../../ui/src/address-panel.tsx";
 import { BookRow } from "../../ui/src/book-row.tsx";
 import { books, said } from "../../ui/src/state.ts";
@@ -69,16 +74,18 @@ const waitFor = async (check: () => void) => {
 
 const draw = (open: readonly string[] = []) => {
   const tokens = new Map(open.map((asin) => [asin, "t0"]));
+  const out = new Set<string>();
   const input = Schema.decodeUnknownSync(mintToken.input);
   let made = 0;
-  const { iii } = fakeConsole((id, payload) => {
+  const console = fakeConsole((id, payload) => {
     if (id === listBooks.id) {
       return {
         books: [HARBOUR, ORCHARD].map((book) => {
           const token_id = tokens.get(book.asin);
+          const status = out.has(book.asin) ? "skipped" : "ready";
           return token_id === undefined
-            ? { ...book, has_token: false, status: "ready" }
-            : { ...book, has_token: true, status: "ready", token_id };
+            ? { ...book, has_token: false, status }
+            : { ...book, has_token: true, status, token_id };
         }),
         library_feed: "https://localhost:8443/audiobooks/feed",
         library_token: { has_token: false },
@@ -97,6 +104,7 @@ const draw = (open: readonly string[] = []) => {
     const with_token = addressOf(feed, token);
     return { address, feed, token, token_id: token, with_token };
   });
+  const { iii } = console;
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -119,6 +127,24 @@ const draw = (open: readonly string[] = []) => {
     );
   });
   return {
+    /** Takes a book out of the feeds somewhere else than on this page. */
+    takeOut: async (asin: string) => {
+      out.add(asin);
+      await act(async () => {
+        await console.fire(removeBook.id);
+      });
+    },
+    /** Puts it in again; the page sees it with whatever it reads next. */
+    putBack: (asin: string) => {
+      out.delete(asin);
+    },
+    /** Closes an address somewhere else than on this page. */
+    closeElsewhere: async (asin: string) => {
+      tokens.delete(asin);
+      await act(async () => {
+        await console.fire(revokeToken.id);
+      });
+    },
     press: async (name: string) => {
       await waitFor(() => {
         assert.ok(button(name), `no button ${name}`);
@@ -229,6 +255,58 @@ test("an address is closed only after the question is answered; focus goes to th
     assert.equal(at.tokens.has(HARBOUR.asin), false);
     assert.deepEqual(at.shown(), []);
     assert.ok(button(COPY));
+    assert.equal(focused(), COPY);
+  });
+});
+
+test("an earlier address copied again is the copied one, and the other says so", async () => {
+  const at = draw();
+  await at.press(COPY);
+  await at.press(`Copy an address for ${ORCHARD.title}`);
+  await at.waitFor(() => {
+    assert.match(at.text(), /The Quiet Harbour.*You copied another.*Glass/su);
+  });
+  await at.press("Copy the address again");
+  await at.waitFor(() => {
+    assert.match(at.text(), /The Glass Orchard.*You copied another/su);
+  });
+  assert.equal(
+    await navigator.clipboard.readText(),
+    addressOf(HARBOUR.asin, "t1")
+  );
+  assert.match(at.text(), /The Quiet Harbour.*Address copied.*Glass/su);
+});
+
+test("a book taken out hides its address, which is back with the book", async () => {
+  const at = draw();
+  await at.press(COPY);
+  const address = addressOf(HARBOUR.asin, "t1");
+  await at.waitFor(() => {
+    assert.deepEqual(at.shown(), [address]);
+  });
+  await at.takeOut(HARBOUR.asin);
+  await at.waitFor(() => {
+    assert.match(at.text(), /Taken out/u);
+    assert.deepEqual(at.shown(), []);
+  });
+  at.putBack(HARBOUR.asin);
+  await at.press(`Copy an address for ${ORCHARD.title}`);
+  await at.waitFor(() => {
+    assert.deepEqual(at.shown(), [address, addressOf(ORCHARD.asin, "t2")]);
+  });
+});
+
+test("Cancel gives focus back to the button pressed, or to the book's when that one is gone", async () => {
+  const at = draw([HARBOUR.asin]);
+  await at.press(CLOSE);
+  await at.press("Cancel");
+  await at.waitFor(() => {
+    assert.equal(focused(), CLOSE);
+  });
+  await at.press(CLOSE);
+  await at.closeElsewhere(HARBOUR.asin);
+  await at.press("Cancel");
+  await at.waitFor(() => {
     assert.equal(focused(), COPY);
   });
 });
