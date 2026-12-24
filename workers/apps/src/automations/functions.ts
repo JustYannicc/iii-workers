@@ -6,6 +6,7 @@ import { CurrentInvocation, EvlogLogger, implement, serve } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 
+import { settings } from "../settings.ts";
 import { change, existing, startedBy } from "./changing.ts";
 import { needsEvent } from "./check.ts";
 import {
@@ -23,6 +24,7 @@ import {
 import type { Automation } from "./contracts.ts";
 import { scheduledAt } from "./cron.ts";
 import { diagramOf } from "./diagram.ts";
+import { withoutLinks } from "./links.ts";
 import { thinkingModel } from "./model.ts";
 import { refusedNow } from "./only-reads.ts";
 import { chatOf, lastRunShown, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
@@ -205,7 +207,15 @@ const thinkLive = implement(think, ({ answer, prompt }) =>
           })
       )
     );
-    return response.value;
+    const { onlyReads } = yield* settings.get;
+    return onlyReads
+      ? Object.fromEntries(
+          Object.entries(response.value).map(([name, text]) => [
+            name,
+            withoutLinks(text),
+          ])
+        )
+      : response.value;
   })
 );
 

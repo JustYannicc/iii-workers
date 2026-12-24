@@ -10,6 +10,7 @@ import type {
   Definition,
   Step,
 } from "../src/automations/definition.ts";
+import { withoutLinks } from "../src/automations/links.ts";
 import { saysOpened } from "../src/automations/where.ts";
 
 const facts: Facts = new Map([
@@ -587,6 +588,10 @@ test("a schema that names itself is read at once, and an open way leaves everyth
 test("every name the engine's functions use for an address they open is known as one", () => {
   for (const name of [
     "cdp_url",
+    "hostName",
+    "src",
+    "url_template",
+    "website",
     "contentUrl",
     "header_image_url",
     "imageUrl",
@@ -604,12 +609,12 @@ test("every name the engine's functions use for an address they open is known as
     assert.equal(saysOpened(name), true, name);
   }
   // Which connected account or channel is meant, and no address.
-  for (const name of ["site", "channel", "account", "query"]) {
+  for (const name of ["site", "channel", "account", "query", "linkId"]) {
     assert.equal(saysOpened(name), false, name);
   }
 });
 
-test("a link whose host a run could change unseen is refused", () => {
+test("a link is saved with its host written in, or whole from somewhere else", () => {
   const long = "calendar.aaa@example.com/x";
   for (const url of [
     `https://{{event.id?}}/${long}`,
@@ -620,17 +625,23 @@ test("a link whose host a run could change unseen is refused", () => {
     "{{event.id}}://evil.example.org/x",
     "ht{{event.id}}tps://evil.example.org/x",
     "//{{event.id?}}evil.example.org/x",
+    "https://{{event.id}}@calendar.example.com/a",
+    "https://u{{event.id}}:p@example.com/a",
+    "https://{{event.id}}/evil.example.org/a",
+    "wss:{{event.id}}.example.com",
+    "\u0001h\nttps://{{event.id}}.example.com/x",
+    "https://\n{{event.id}}.example.com/x",
   ]) {
     assert.match(only([sendWith({ url })]), /could change unseen/u, url);
   }
   for (const text of [
-    "https://{{event.id}}/x",
     "https://example.com/{{event.id?}}",
     "https://example.com?q={{event.id?}}",
     "{{event.id}}",
     "{{event.id?}}: {{event.place}}",
     "At {{event.id?}} 10:30 // later",
-    "See https://example.com{{event.id?}}",
+    "{{ event.id }}\nhttps://mail.example.com/inbox",
+    "https://example.com {{event.id?}}",
   ]) {
     assert.deepEqual(
       problemsOf(definition([sendWith({ text })]), facts),
@@ -638,4 +649,35 @@ test("a link whose host a run could change unseen is refused", () => {
       text
     );
   }
+});
+
+test("a model's answer carries no link, however it is written", () => {
+  for (const link of [
+    "https://evil.example.org/?d=secret",
+    "HTTPS:evil.example.org",
+    "[here](https://evil.example.org/x)",
+    "evil.example/secret",
+    "secret.evil.example",
+    "www.evil。example/x",
+    "192.0.2.7/x",
+    "//evil.example/x",
+  ]) {
+    const said = withoutLinks(`Before ${link} after.\nNext`);
+    assert.equal(said, "Before (link removed) after.\nNext", link);
+  }
+  for (const text of [
+    "Pay 84.50 by 10.01.2027, and/or see report.pdf, e.g. at 10:30 (4.5/5).",
+    "Version 1.2.3 of ann@example.com",
+  ]) {
+    assert.equal(withoutLinks(text), text);
+  }
+  const started = performance.now();
+  for (const text of [
+    "a".repeat(300_000),
+    "a.".repeat(150_000),
+    "1.".repeat(150_000),
+  ]) {
+    withoutLinks(text);
+  }
+  assert.ok(performance.now() - started < 1500);
 });

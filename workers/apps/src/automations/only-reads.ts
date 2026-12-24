@@ -6,15 +6,14 @@ import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
 
 import { settings } from "../settings.ts";
-import type { Facts } from "./check.ts";
+import type { Facts, FunctionFacts } from "./check.ts";
 import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import { readFacts } from "./facts.ts";
+import { isLink } from "./links.ts";
+import type { NextCall } from "./next.ts";
 import { isList, isObject } from "./values.ts";
 import { saysOpened } from "./where.ts";
-
-/** Written as a link, whatever the argument is called. */
-const LINK = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/|https?:|\/\/)/iu;
 
 const opens = (value: Schema.Json, isAddress = false): boolean => {
   if (isList(value)) {
@@ -26,8 +25,8 @@ const opens = (value: Schema.Json, isAddress = false): boolean => {
     );
   }
   return (
-    (isAddress && value !== null && value !== "") ||
-    (Predicate.isString(value) && LINK.test(value))
+    (isAddress && value !== null && value !== "" && value !== false) ||
+    (Predicate.isString(value) && isLink(value))
   );
 };
 
@@ -35,37 +34,38 @@ const opens = (value: Schema.Json, isAddress = false): boolean => {
 const INSTEAD =
   "For now an automation here may only read, and tell the person with notify::send.";
 
-const calls = (steps: readonly Step[]) =>
-  everyStep(steps).flatMap((step) => (step.kind === "call" ? [step] : []));
+/** One call, with its arguments as they are written or as a run filled them. */
+interface Made {
+  readonly function: string;
+  readonly given: Schema.Json;
+  readonly title: string;
+}
+
+const callsOf = (steps: readonly Step[]): readonly Made[] =>
+  everyStep(steps).flatMap((step) =>
+    step.kind === "call"
+      ? [{ function: step.function, given: step.with ?? {}, title: step.title }]
+      : []
+  );
 
 /**
- * Why a step may not be in one, by what the engine says of its function: allowed is what says it
- * only reads or tells only the person, so a function that says nothing of itself is not.
+ * Why a call may not be made, by what the engine says of its function: allowed is what says it only
+ * reads or tells only the person, so a function that says nothing of itself is not. One the engine
+ * does not know is not judged here.
  */
 const refusal = (
-  {
-    function: called,
-    title,
-    with: given = {},
-  }: ReturnType<typeof calls>[number],
-  facts: Facts
-): readonly string[] => {
-  const known = facts.get(called);
-  if (known === undefined) {
-    // Save says so already; in a run it is a worker that is away, and the call would fail as well.
-    return [`${title}: ${called} is not on this engine now.`];
-  }
-  if (known.tellsPerson === true) {
-    return [];
+  { function: called, given, title }: Made,
+  known: FunctionFacts | undefined
+): string | undefined => {
+  if (known === undefined || known.tellsPerson === true) {
+    return undefined;
   }
   if (known.onlyReads !== true) {
-    return [
-      `${title}: ${called} does more than read, or does not say that it only reads. ${INSTEAD}`,
-    ];
+    return `${title}: ${called} does more than read, or does not say that it only reads. ${INSTEAD}`;
   }
   return opens(given)
-    ? [`${title}: ${called} would open an address it is given. ${INSTEAD}`]
-    : [];
+    ? `${title}: ${called} would open an address it is given. ${INSTEAD}`
+    : undefined;
 };
 
 /** Every step that may not be there, or none where this engine lets automations do more. */
@@ -73,7 +73,13 @@ export const notOnlyReads = (steps: readonly Step[], facts: Facts) =>
   Effect.gen(function* findOthers() {
     const { onlyReads } = yield* settings.get;
     return onlyReads
-      ? [...new Set(calls(steps).flatMap((step) => refusal(step, facts)))]
+      ? [
+          ...new Set(
+            callsOf(steps).flatMap(
+              (made) => refusal(made, facts.get(made.function)) ?? []
+            )
+          ),
+        ]
       : [];
   });
 
@@ -84,6 +90,42 @@ export const refusedNow = (steps: readonly Step[]) =>
     if (!onlyReads) {
       return [];
     }
-    const named = new Set(calls(steps).map((step) => step.function));
+    const named = new Set(callsOf(steps).map((made) => made.function));
     return yield* notOnlyReads(steps, yield* readFacts([...named]));
+  });
+
+export type Verdict =
+  | { readonly kind: "fine" }
+  | { readonly kind: "refused"; readonly why: string }
+  /** Its worker is away, or the settings are not read yet: to be asked again, and no end of the run. */
+  | { readonly kind: "unknown" };
+
+/**
+ * The call a run is about to make, with what it really sends. Only this one: a step it may never come
+ * to, or a worker that is back later than this one, ends no run.
+ */
+export const judgeCall = (steps: readonly Step[], next: NextCall) =>
+  Effect.gen(function* judgeNext() {
+    const fine: Verdict = { kind: "fine" };
+    const step = everyStep(steps).find(({ id }) => id === next.step);
+    if (!(yield* settings.loaded)) {
+      return { kind: "unknown" } satisfies Verdict;
+    }
+    // Its own questions to the person and to a model are no calls of anybody's function.
+    if (!(yield* settings.get).onlyReads || step?.kind !== "call") {
+      return fine;
+    }
+    const known = (yield* readFacts([next.function])).get(next.function);
+    if (known === undefined) {
+      // A step that may fail does so by itself.
+      const unknown: Verdict = { kind: "unknown" };
+      return step.ifItFails === "goOn" ? fine : unknown;
+    }
+    const why = refusal(
+      { function: next.function, given: next.payload, title: next.title },
+      known
+    );
+    return why === undefined
+      ? fine
+      : ({ kind: "refused", why } satisfies Verdict);
   });

@@ -6,16 +6,9 @@ import { everyStep } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
-import { isHalfLink } from "./half-links.ts";
+import { hasHalfLink } from "./links.ts";
 import { THINK } from "./next.ts";
-import {
-  isList,
-  isObject,
-  isOnePath,
-  pathsIn,
-  textsIn,
-  unreadIn,
-} from "./values.ts";
+import { isList, isObject, isOnePath, pathsIn, unreadIn } from "./values.ts";
 import type { Named } from "./values.ts";
 import { saysPlace, saysWhere } from "./where.ts";
 
@@ -499,9 +492,9 @@ const unreadProblems = (step: Step): readonly string[] =>
     );
 
 const linkProblems = (step: Step): readonly string[] =>
-  step.kind === "call" && textsIn(step.with ?? {}).some(isHalfLink)
+  step.kind === "call" && hasHalfLink(step.with ?? {})
     ? [
-        `Step ${step.id} has a link whose host a run could change unseen: before its path, a link has no {{path?}} that may be empty, and none at all in its scheme.`,
+        `Step ${step.id} has a link whose host a run could change unseen: write the host in, and put a {{path}} only after it, or let the whole link be one {{path}}.`,
       ]
     : [];
 

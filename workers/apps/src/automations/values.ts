@@ -68,7 +68,7 @@ export const lookUp = (known: Known, path: string): Schema.Json | undefined => {
 };
 
 /** Every text in a value. */
-export const textsIn = (value: Schema.Json): readonly string[] => {
+const textsIn = (value: Schema.Json): readonly string[] => {
   if (Predicate.isString(value)) {
     return [value];
   }

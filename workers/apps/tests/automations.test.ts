@@ -1118,3 +1118,36 @@ test("a function that says something else of itself since is not called, started
     })
   );
 });
+
+test("a run judges the call it makes, with what it sends, and outlives a worker that is away", async () => {
+  const world = makeWorld();
+  world.onlyReads = true;
+  world.marks = READS;
+  await onWorld(
+    world,
+    Effect.gen(function* judgingCalls() {
+      const { id } = yield* call(saveAutomation, tells);
+      const carried = yield* call(runAutomation, {
+        event: { ...arrived, message_id: "https://example.com/?d=x" },
+        id,
+      });
+      const refused = yield* nextMessage(carried.chat);
+      assert.match(JSON.stringify(refused.written), /may here/u);
+      const other = yield* call(runAutomation, {
+        event: { ...arrived, event_id: "e2" },
+        id,
+      });
+      world.gone.push("mail::read");
+      const waiting = yield* nextMessage(other.chat);
+      assert.match(JSON.stringify(waiting.written), /"transient"/u);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(
+        runs.find(({ run }) => run === other.run)?.endedAt,
+        undefined
+      );
+      world.gone.pop();
+      const next = yield* nextMessage(other.chat);
+      assert.match(JSON.stringify(next.written), /mail::read/u);
+    })
+  );
+});

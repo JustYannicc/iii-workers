@@ -27,9 +27,9 @@ pnpm call apps::get '{"app":"todoist"}'
 ```
 
 ```sh
-pnpm call apps::automations::save '{"name":"Hello","description":"Greets once.","trigger":{"kind":"byHand"},"steps":[{"kind":"call","id":"hello","title":"Count","function":"fp::size","with":{"value":"{{event.name}}"}}]}'
+pnpm call apps::automations::save '{"name":"Hello","description":"Looks at what is here.","trigger":{"kind":"byHand"},"steps":[{"kind":"call","id":"hello","title":"Look at the apps","function":"apps::list","with":{}}]}'
 # { "id": "hello-3f2a1c", "on": true, "asksFirst": [] }
-pnpm call apps::automations::run '{"id":"hello-3f2a1c","event":{"name":"Ada"}}'
+pnpm call apps::automations::run '{"id":"hello-3f2a1c"}'
 ```
 
 ## Configuration
@@ -39,7 +39,7 @@ A person changes these in iii, entry `apps`.
 | Setting | Default |  |
 | --- | --- | --- |
 | `mostRunsPerHour` | 20 | An automation that starts more often than this within an hour is paused and the person told, through `notify`; one saved with a `mostRunsPerHour` of its own goes by that |
-| `onlyReads` | `true` | An automation may only read, and tell the person: every step calls a function that is marked `readOnly` or `sends_to_person`, and none opens an address it is given. Checked when it is saved, switched on and started, and before each call of a run, by what the function says of itself then. Off, it may do whatever the engine's rules let agents do |
+| `onlyReads` | `true` | An automation may only read, and tell the person: every step calls a function that is marked `readOnly` or `sends_to_person`, and none opens an address it is given. Checked when it is saved, switched on and started, and before each call of a run, with what it really sends and by what the function says of itself then. A link a model writes in a `think` step is taken out. Off, it may do whatever the engine's rules let agents do |
 | `model` | empty | The model for `think` steps; empty takes the default model of the first provider that is set up, as iii's own workers do |
 | `keepDays` | 30 | How long finished runs stay listed |
 
@@ -71,7 +71,7 @@ An automation is data: a trigger and steps (`src/automations/definition.ts` is t
 
 A run is a conversation of iii's own agent harness (`kind: "automation"`), and this worker is its model: `llm-router` asks `provider::apps::stream` for the next message, which is worked out from the definition and the answers so far. No model is asked and no tokens are spent, `think` steps aside. So:
 
-- **It asks where an agent would.** Every call passes the harness's pre-call hooks (`agent-guard`, `approval-gate`) and leaves the receipt a spend or a send needs. A held call waits, for days if it must, wherever the person answers an agent's calls. An automation may do what any agent on the engine may, and only call the functions its steps name.
+- **It asks where an agent would.** With `onlyReads` on, as it is at first, nothing in one needs asking, since it only reads and tells the person. Beyond that, every call passes the harness's pre-call hooks (`agent-guard`, `approval-gate`) and leaves the receipt a spend or a send needs. A held call waits, for days if it must, wherever the person answers an agent's calls. An automation may do what any agent on the engine may, and only call the functions its steps name.
 - **It goes on after a restart.** The harness keeps the conversation; the next step is worked out again from it, so a step that answered is never made twice. A call whose answer was lost fails the run, saying that it may have happened; it is not made again. Once a minute the worker looks after the runs under way: one the harness gave up on while the router or this worker was away goes on, and one whose conversation is gone is over.
 - **One change, one run.** A run is saved under the event's `event_id` before anything else. An event without one starts a run on every delivery.
 - **A change reaches the next run.** A run keeps the steps it started with.
@@ -97,8 +97,8 @@ What it does not do: catch up on a schedule missed while the engine was off, or 
 | `apps::automations::save` | Stores an automation, or changes one by its `id`; answers which functions ask the person first | `NotSaved`, `NoSuchAutomation`, `ChangedMeanwhile`, `CallFailed` |
 | `apps::automations::list` | The automations, whether each is on, and why one was stopped | `CallFailed` |
 | `apps::automations::get` | One whole: definition, diagram and latest runs | `NoSuchAutomation`, `CallFailed` |
-| `apps::automations::switch` | On, off, or out of the list; nothing is deleted for good | `NoSuchAutomation`, `ChangedMeanwhile`, `CallFailed` |
-| `apps::automations::run` | Starts one now | `NoSuchAutomation`, `NotStarted`, `CallFailed` |
+| `apps::automations::switch` | On, off, or out of the list; nothing is deleted for good | `NoSuchAutomation`, `ChangedMeanwhile`, `NotAllowedHere`, `CallFailed` |
+| `apps::automations::run` | Starts one now | `NoSuchAutomation`, `NotAllowedHere`, `NotStarted`, `CallFailed` |
 | `apps::think` | A running automation's question to a model; refuses every other caller | `NoAnswer` |
 
 `apps::list` and `apps::get` read the engine's lists of workers, functions and observers, one call each whatever the number of apps. `CallFailed` means one of those lists could not be read.

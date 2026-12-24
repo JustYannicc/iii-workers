@@ -59,19 +59,24 @@ const OPENED = [
   "endpoints?",
   "feeds?",
   "hosts?",
-  "hostname",
+  "host_?names?",
   "href",
   "links?",
   "prox(?:y|ies)",
+  "redirects?",
+  "src",
   "uris?",
+  "(?:uri|url)_(?:string|template)",
   "urls?",
   "webhooks?",
+  "websites?",
 ];
 
-const endsIn = (words: readonly string[]) =>
-  new RegExp(`(?:^|_|-)(?:${words.join("|")})(?:_ids?)?$`, "u");
+const endsIn = (words: readonly string[], after = "(?:_ids?)?") =>
+  new RegExp(`(?:^|_|-)(?:${words.join("|")})${after}$`, "u");
 const PLACE = endsIn(PLACES);
-const OPENS = endsIn(OPENED);
+/** The id of a link is no link. */
+const OPENS = endsIn(OPENED, "");
 const PEOPLE_OR_PLACE = endsIn([...PEOPLE, ...PLACES]);
 
 const snake = (name: string) =>
