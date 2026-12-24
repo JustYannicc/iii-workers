@@ -41,6 +41,17 @@ const isThere = (from: Json, path: string) => {
 /** Whether an update leaves something out: a text given empty is as good as that. */
 const isLeftOut = (from: Json, path: string) =>
   valueAt(from, path) === null || valueAt(from, path) === "";
+/** Those of `all` that `some` does not have, each counted as often as it is there. */
+const without = (all: readonly string[], some: readonly string[]) => {
+  const left = [...some];
+  return all.filter((each) => {
+    const at = left.indexOf(each);
+    if (at !== -1) {
+      left.splice(at, 1);
+    }
+    return at === -1;
+  });
+};
 const missingFrom = (some: readonly string[], all: readonly string[]) =>
   all.filter((each) => !some.includes(each));
 
@@ -83,9 +94,9 @@ const choicesGone = (now: Json, next: Json): Gone => {
     ...leftOut(now, next, [["shuffle", "shuffle"]]),
   ];
   return {
-    choices: missingFrom(
-      gets.named.map(({ value }) => value),
-      had.named.map(({ value }) => value)
+    choices: without(
+      had.named.map(({ value }) => value),
+      gets.named.map(({ value }) => value)
     ),
     leads: had.named
       .filter(
@@ -274,9 +285,10 @@ const LISTS = ["choices", "leads", "links", "parts", "right_answers"] as const;
 const otherLists = (one: Gone, other: Gone) =>
   LISTS.filter((list) => {
     const [some = [], all = []] = [one[list], other[list]];
-    return (
-      missingFrom(some, all).length > 0 || missingFrom(all, some).length > 0
-    );
+    // A choice can be there twice; anything else is named once, however often it goes.
+    return list === "choices"
+      ? without(some, all).length > 0 || without(all, some).length > 0
+      : missingFrom(some, all).length > 0 || missingFrom(all, some).length > 0;
   });
 
 /** Which choices of an update are new or lead elsewhere, and whether the others change places. */

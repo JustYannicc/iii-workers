@@ -103,6 +103,9 @@ const CHOICES = {
   RADIO: "one of",
 } as const;
 
+/** How a list is said for which the call names what is new: all of it, no choice cut, or that. */
+type Listing = LongList | "whole";
+
 /** A long list by each choice that is new in it, with its place, and how many stay. */
 const longListSaid = (
   { options, type }: Choice,
@@ -123,11 +126,11 @@ const choiceSaid = (
   choice: Choice,
   most: number,
   sections: Sections,
-  list?: LongList
+  list?: Listing
 ) =>
   joined([
-    list === undefined
-      ? `${CHOICES[choice.type]} ${choice.options.length === 0 ? "nothing" : choice.options.map((option) => optionSaid(option, most, sections)).join(" / ")}`
+    list === undefined || list === "whole"
+      ? `${CHOICES[choice.type]} ${choice.options.length === 0 ? "nothing" : choice.options.map((option) => optionSaid(option, list === "whole" ? Infinity : most, sections)).join(" / ")}`
       : longListSaid(choice, list, most, sections),
     flag("shuffled", choice.shuffle),
   ]);
@@ -184,7 +187,7 @@ const questionSaid = (
   question: Question,
   most: number,
   sections: Sections,
-  list?: LongList
+  list?: Listing
 ) => {
   const said = {
     choiceQuestion:
@@ -282,7 +285,7 @@ const goneSaid = (
     parts = [],
     right_answers = [],
   }: Gone,
-  most: number
+  { isAmple, most }: Pick<Room, "isAmple" | "most">
 ): Part => {
   const each = (name: string, values: readonly string[], after = "") =>
     values.length === 0
@@ -307,7 +310,9 @@ const goneSaid = (
     ...(isAll ? ["all feedback"] : []),
     ...parts
       .filter((part) => !(isAll && FEEDBACK.has(part)))
-      .map((part) => PART_GOES[part]),
+      .map((part) =>
+        part === "choice_leads" && !isAmple ? "choice leads" : PART_GOES[part]
+      ),
   ]);
   return goes === "" ? undefined : `LOSES ${goes}`;
 };
@@ -318,7 +323,7 @@ const changesSaid = (
   mask: string,
   most: number,
   sections: Sections,
-  list?: LongList
+  list?: Listing
 ) => {
   const question = item.questionItem?.question ?? {};
   return joined([
@@ -414,13 +419,13 @@ const requestSaid = (
     const { asks_now, gone = {}, item_kind_now, item_title_now } = request;
     const there = thereCalled(item_title_now, location.index, most);
     // What goes is said first: what comes in its place the call has anyway.
-    const goes = goneSaid(gone, most);
+    const goes = goneSaid(gone, { isAmple, most });
     const changes = changesSaid(
       item,
       updateMask,
       most,
       sections,
-      isListed ? request.long_list : undefined
+      isListed ? request.long_list : request.long_list && "whole"
     );
     const told = goes === undefined ? changes : `${goes}; now ${changes}`;
     const other = otherKind(item, asks_now);

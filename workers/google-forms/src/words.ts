@@ -102,7 +102,9 @@ export const isWhole = (line: Line) =>
 
 /**
  * The line for the person. One that has no room for everyone names those it can, how many more
- * there are, and that the call will be refused: the contract refuses it, after the person was asked.
+ * there are, and that the call will be refused. A describe function whose contract checks what the
+ * call's does never gets that far: it fails, the person may be shown the call without a line, and
+ * their yes changes nothing, since the call's own contract refuses it then.
  */
 export const lineFor = (line: Line) => {
   if (isWhole(line)) {

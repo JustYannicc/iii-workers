@@ -381,7 +381,7 @@ test("a question becomes another once the person read what it may lose", async (
   } as const;
   assert.equal(
     await lineOf(describeBatchUpdateAny, { ...input, account: "work" }),
-    'Change the Google Form "Capitals" (…quiz) (not published): change no. 1 "Capital?" FROM multiple choice TO short answer: LOSES where its choices lead; now a short text (may lose its grading and answer rule; given answers may not fit). As account "work"'
+    'Change the Google Form "Capitals" (…quiz) (not published): change no. 1 "Capital?" FROM multiple choice TO short answer: LOSES choice leads; now a short text (may lose its grading and answer rule; given answers may not fit). As account "work"'
   );
   const { failure, success } = await allowed(batchUpdateAny, input);
   assert.equal(failure, undefined);
