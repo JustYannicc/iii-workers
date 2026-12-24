@@ -65,7 +65,7 @@ const keep = (store: AppliedStore, saved: AppliedRecord, next: AppliedRecord) =>
 
 const withWeights = (
   record: AppliedRecord,
-  weights: ReadonlyMap<string, HeldWeights[string]>
+  weights: ReadonlyMap<string, AppliedRecord["weights"][string]>
 ): AppliedRecord => ({ ...record, weights: Object.fromEntries(weights) });
 
 /**
