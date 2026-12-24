@@ -180,24 +180,31 @@ def pieces(samples, rate):
 
 
 def words_of(result, offset, end):
-    """The words of one piece with their times. A token that starts with a space starts a word."""
+    """The words of one piece with their times. A space starts a word, also as a token of its own,
+    as the model writes it before a number."""
     words = []
     starts = list(result.timestamps)
     lengths = list(result.durations)
+    fresh = True
     for at, token in enumerate(result.tokens):
         begins = offset + starts[at]
         stops = begins + (lengths[at] if at < len(lengths) else 0)
-        if token.strip() == "":
+        if token.strip(" \u2581") == "":
+            fresh = True
             continue
-        if words and not token.startswith((" ", "\u2581")):
+        if not fresh and not token.startswith((" ", "\u2581")):
             words[-1]["text"] += token
             words[-1]["end_secs"] = min(max(stops, words[-1]["start_secs"]), end)
         else:
+            if words:
+                # The model's times are rounded, so one word can seem to end after the next begins.
+                words[-1]["end_secs"] = max(words[-1]["start_secs"], min(words[-1]["end_secs"], begins))
             words.append({
                 "text": token.strip(" \u2581"),
                 "start_secs": min(begins, end),
                 "end_secs": min(max(stops, begins), end),
             })
+        fresh = False
     return words
 
 
