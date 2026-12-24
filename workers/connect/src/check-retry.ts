@@ -76,6 +76,34 @@ export const firstNo = (
 ): AccountRecord["first_no"] =>
   before !== undefined && Date.parse(before.at) <= at ? before : undefined;
 
+/**
+ * What a record keeps once a service refused an account or its key, and whether that counts. The two
+ * are one row of noes: its time runs from the first of either, so a request refused with a 401 and a
+ * check refused with a 403, in turn, do not start each other over. A no to the account counts once
+ * the row is old enough. One to the key ends it, so it counts only as the second of its own kind:
+ * `second` is when the next would.
+ */
+export const nextNo = (
+  before: AccountRecord["first_no"],
+  of: "account" | "credential",
+  at: string,
+  service: Pick<Service, "auth">
+) => {
+  const time = Date.parse(at);
+  const known = firstNo(before, time);
+  const row =
+    known?.of === "account" || known?.of === "credential" ? known : { at, of };
+  let first: NonNullable<AccountRecord["first_no"]> = row;
+  let since = row.at;
+  if (of === "credential" && row.of === "account") {
+    const { key_at: refused } = row;
+    since = refused !== undefined && Date.parse(refused) <= time ? refused : at;
+    first = { ...row, key_at: since };
+  }
+  const second = Date.parse(since) + secondLookMs(service);
+  return { counts: time >= second, first, second };
+};
+
 /** How soon an account shown as an error is asked about again, where asking is free. */
 export const RED_AGAIN_MS = 60 * 60_000;
 /** The same for a renewal refused in a way that names no error and is no 403: a mistake may pass. */
