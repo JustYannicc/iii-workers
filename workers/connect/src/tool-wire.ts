@@ -108,7 +108,12 @@ export const exchange = Effect.fn("connect.tools.exchange")(function* exchange(
   const { most_answer_megabytes: megabytes } = yield* settings.get;
   const most = Math.floor(megabytes * 1024 * 1024);
   const tooLarge = (bytes: number) =>
-    new AnswerTooLarge({ bytes, most, service: service.id });
+    new AnswerTooLarge({
+      bytes,
+      may_have_run: true,
+      most,
+      service: service.id,
+    });
   const received = Effect.gen(function* received() {
     const response = yield* manual(
       client.execute(requestTo(tools, ask).pipe(credential(service, token)))

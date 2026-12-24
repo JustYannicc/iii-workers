@@ -108,7 +108,9 @@ export interface ToolSeen {
 export interface ToolServerOptions {
   readonly answer: (call: ToolSeen, nth: number) => ToolReply;
   readonly published: PublishedTools;
-  /** The tools its list no longer names. */
+  /** The tools its list no longer names, though it still answers a call of one. */
+  readonly unlisted?: readonly string[];
+  /** The tools it no longer has: not listed, and a call of one is refused. */
   readonly withdrawn?: readonly string[];
 }
 
@@ -219,6 +221,7 @@ const reply = async (
 export const toolServer = ({
   answer,
   published,
+  unlisted = [],
   withdrawn = [],
 }: ToolServerOptions) => {
   const seen: ToolSeen[] = [];
@@ -250,7 +253,7 @@ export const toolServer = ({
     }
     if (method === "tools/list") {
       const tools = Object.keys(published.tools)
-        .filter((name) => !withdrawn.includes(name))
+        .filter((name) => ![...unlisted, ...withdrawn].includes(name))
         .map((name) => ({ name }));
       return jsonResponse(200, { result: { resultType: "complete", tools } });
     }

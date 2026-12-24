@@ -48,7 +48,7 @@ const isDay = ({ day, names }: ServiceTools): boolean =>
 
 /** Why `api.tools` cannot be taken, if it cannot. */
 export const whyNotTools = ({ api, auth }: Service): Said | undefined => {
-  const { tools, withhold } = api;
+  const { discovered, secret_answers: secret, tools, withhold } = api;
   if (tools === undefined) {
     return undefined;
   }
@@ -57,6 +57,9 @@ export const whyNotTools = ({ api, auth }: Service): Said | undefined => {
     new Set(tools.names).size === tools.names.length &&
     areErrors(tools.errors) &&
     isDay(tools) &&
+    // Key material and listed items' tokens are kept from callers by path, which no tool has.
+    (secret ?? []).length === 0 &&
+    discovered === undefined &&
     // A field withheld from every answer cannot be found in the text a tool answers with.
     (withhold ?? []).every((entry) => !Predicate.isString(entry))
     ? undefined
