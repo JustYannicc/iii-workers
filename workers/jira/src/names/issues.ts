@@ -11,6 +11,7 @@ import {
   CUSTOMER,
   EVERYONE,
   INTERNAL,
+  internalToo,
   readBy,
   Visibility,
 } from "../visibility.ts";
@@ -271,7 +272,7 @@ export const commentText: Reads = one({
 /** Who may read a comment or a logged time now. */
 const SEEN_BY = `Who may read it now: "${EVERYONE}"; or, when its visibility says so, the role or the group, as in: the role Developers.`;
 export const commentSeenBy: Reads = one({
-  description: `${SEEN_BY} In a project of the type service_desk (jira::projects::list): "${CUSTOMER}", or "${INTERNAL}" when jsdPublic of jira::api::get-comment is false. A type besides software, business, product_discovery and service_desk is refused.`,
+  description: `${SEEN_BY} In a project of the type service_desk (jira::projects::list): "${CUSTOMER}", or "${INTERNAL}" when jsdPublic of jira::api::get-comment is false, which one kept to a role or a group has behind it, as in: ${internalToo("the role Developers")}. A type besides software, business, product_discovery and service_desk is refused.`,
   instead: "the person, in Jira",
   of: [],
   read: (given, at) =>
@@ -283,7 +284,9 @@ export const commentSeenBy: Reads = one({
         return request === undefined ? undefined : readers;
       }
       if (jsdPublic === false) {
-        return readers === EVERYONE ? INTERNAL : readers;
+        return readers === undefined || readers === EVERYONE
+          ? readers && INTERNAL
+          : internalToo(readers);
       }
       // Nothing says whether a customer reads one that is public and kept to a role.
       return jsdPublic === true && readers === EVERYONE ? CUSTOMER : undefined;

@@ -64,8 +64,11 @@ export const sameLink = (given: Given, now: Schema.Json) => {
 export const sameLinkOrNew = (given: Given, now: Schema.Json) =>
   now === null ? given : sameLink(given, now);
 
+/** Jira leaves out a sprint's goal and dates when there are none, but always says its state. */
 export const sameSprint = (given: Given, now: Schema.Json) =>
-  isNamed(now) ? filledWith(given, now) : undefined;
+  isNamed(now) && Predicate.isString(valueAt(now, "state"))
+    ? filledWith(given, now)
+    : undefined;
 
 /** A dashboard's shares are in every call; its description may be left out. */
 export const sameDashboard = (given: Given, now: Schema.Json) =>

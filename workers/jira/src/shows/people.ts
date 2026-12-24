@@ -138,8 +138,9 @@ export const leaving = (given: Given, now: readonly string[]) => {
   const groups = new Set(
     held(GROUPS_OF_A_ROLE).map((name) => `the group ${name}`)
   );
-  return now.filter(
-    (each) =>
-      !groups.has(each) && !people.some((person) => each.endsWith(person))
+  return now.filter((each) =>
+    each.startsWith("the group ")
+      ? !groups.has(each)
+      : !people.some((person) => each.endsWith(person))
   );
 };

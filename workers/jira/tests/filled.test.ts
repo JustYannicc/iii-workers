@@ -1,5 +1,5 @@
-// What a call leaves out stays where Jira would empty it, or open it to everyone: it is read once the
-// person approved and sent back as it is, and nothing is sent when Jira does not say all of it.
+// What a call leaves out, who sees it included, is read first and goes back with the change, once the
+// person approved. Nothing is sent when Jira does not say it.
 import assert from "node:assert/strict";
 
 import type { Given } from "atlassian";
@@ -233,6 +233,7 @@ const of = (key: string) =>
 test("nothing is sent when Jira does not say all of what is there", async () => {
   const { object: _object, ...noObject } = LINK;
   const { name: _name, ...noName } = SPRINT;
+  const { state: _state, ...noState } = SPRINT;
   const tries = [
     {
       ...of("api::update-comment"),
@@ -240,6 +241,8 @@ test("nothing is sent when Jira does not say all of what is there", async () => 
     },
     { ...of("api::update-remote-issue-link"), now: noObject },
     { ...of("agile::update-sprint"), now: noName },
+    // Jira leaves out dates that are not set, but never this.
+    { ...of("agile::update-sprint"), now: noState },
   ];
   for (const { result, sent } of await tried(tries)) {
     assert.equal(result._tag, "Failure", JSON.stringify(result));
@@ -250,43 +253,67 @@ test("nothing is sent when Jira does not say all of what is there", async () => 
   }
 });
 
-test("an internal note stays one when its text changes", async () => {
-  const [made] = await make([
+test("an internal note stays one when its text changes, kept to a role or not", async () => {
+  const MARK = [{ key: "sd.public.comment", value: { internal: true } }];
+  const both = "the role Developers (internal note)";
+  const notes = [
     {
+      call: comment("everyone who sees the request but the customer"),
+      now: joined(COMMENT, { jsdPublic: false }),
+      sent: { body: text("Done"), properties: MARK },
+    },
+    {
+      call: comment(both),
+      now: joined(COMMENT, { jsdPublic: false, visibility: RESTRICTED }),
+      sent: { body: text("Done"), properties: MARK, visibility: RESTRICTED },
+    },
+  ];
+  assert.match(
+    lineOf("api::update-comment", comment(both)),
+    /which stays visible only to "the role Developers \(internal note\)",/u
+  );
+  const made = await make(
+    notes.map(({ call, now }) => ({
       allowed: true,
       contract: contractOf("api::update-comment"),
-      input: comment("everyone who sees the request but the customer"),
+      input: call,
       there: {
         ...THERE,
-        [COMMENT_AT]: joined(COMMENT, { jsdPublic: false }),
+        [COMMENT_AT]: now,
         [`${API}/project/10000`]: {
           id: "10000",
           projectTypeKey: "service_desk",
         },
       },
-    },
-  ]);
-  assert.equal(made?.result._tag, "Success", JSON.stringify(made?.result));
-  assert.deepEqual(made?.bodies, [
-    {
-      body: text("Done"),
-      properties: [{ key: "sd.public.comment", value: { internal: true } }],
-    },
-  ]);
+    }))
+  );
+  for (const [at, { sent }] of notes.entries()) {
+    const { bodies, result } = made[at] ?? assert.fail();
+    assert.equal(result._tag, "Success", JSON.stringify(result));
+    assert.deepEqual(bodies, [sent]);
+  }
 });
 
 test("a call for the person's columns that names none is refused", async () => {
-  await assert.rejects(
-    make([
-      {
-        allowed: true,
-        contract: contractOf("api::set-user-columns"),
-        input: {},
-        there: THERE,
-      },
-    ]),
-    /form\.columns has to name a column; jira::api::reset-user-columns/u
-  );
+  for (const input of [
+    {},
+    { form: { columns: [] } },
+    { form: { columns: [""] } },
+    { form: { columns: ["summary", " "] } },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    await assert.rejects(
+      make([
+        {
+          allowed: true,
+          contract: contractOf("api::set-user-columns"),
+          input,
+          there: THERE,
+        },
+      ]),
+      /form\.columns has to name (?:a column|each column); jira::api::reset-user-columns/u
+    );
+  }
 });
 
 test("a role that is replaced says who goes, by their id, and what lets one in alone", () => {
@@ -314,6 +341,19 @@ test("a role that is replaced says who goes, by their id, and what lets one in a
   assert.match(
     line,
     /: out "Ada Lovelace \(id …aaaaaa\)", in from now on "Ada Lovelace" \(id …7d4ef5\), the group "editors"/u
+  );
+  // A group can be called anything, also what ends like somebody's id.
+  assert.match(
+    lineOf("api::set-actors", {
+      ...role,
+      body: { categorisedActors: { "atlassian-user-role-actor": [ada] } },
+      names: {
+        ...names,
+        now: ["Ada Lovelace (id …7d4ef5)", "the group night (id …7d4ef5)"],
+        people: ["Ada Lovelace"],
+      },
+    }),
+    /: out "the group night \(id …7d4ef5\)", in from now on/u
   );
   const many = Array.from(
     { length: 20 },

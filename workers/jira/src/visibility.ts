@@ -1,7 +1,7 @@
 // Who may read a comment or a logged time: everyone who sees the issue, or a role or a group only.
-// Jira is said to take a change without a visibility as one for everyone, so the one there is goes
-// back with a change that names none (filled.ts), and the person reads who sees it. On a service desk's request a comment is also either
-// public, which the customer reads, or an internal note. Atlassian: `jsdPublic` "defaults to true
+// Who sees it is read first and goes back with the change (filled.ts), and the person reads who that
+// is. On a service desk's request a comment is also either public, which the customer reads, or an
+// internal note. Atlassian: `jsdPublic` "defaults to true
 // when comments are created in the Jira Cloud Platform", and only the service desk's own API makes
 // an internal one.
 import { textAt, valueAt, whole } from "atlassian";
@@ -21,6 +21,9 @@ export const Visibility = Schema.optionalKey(
 export const EVERYONE = "everyone who sees the issue";
 export const CUSTOMER = "the customer and everyone who sees the request";
 export const INTERNAL = "everyone who sees the request but the customer";
+
+/** One kept to a role or a group that is an internal note too: both stay, and the line has both. */
+export const internalToo = (readers: string) => `${readers} (internal note)`;
 
 const seenBy = (given: Given) => textAt(given, "names", "seenBy");
 
