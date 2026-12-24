@@ -1,11 +1,13 @@
 // Every capture, newest first, a page at a time, for the apps and for agents that search. With words to find, a page looks
 // through a bounded number of captures and says where to go on, so one request never reads all.
 import { Effect } from "effect";
+import type { CallFailed } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
 import type { Preview, TranscriptionStatus } from "./contracts.ts";
 import { previewOf } from "./history.ts";
 import { find, wordsOf } from "./search.ts";
+import type { TransferFailed } from "./store-objects.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { newestRefs, orUnavailable, StoreBucket } from "./store.ts";
 
@@ -86,6 +88,23 @@ const rowOf = (record: CaptureRecord, preview: Preview): Row => {
   return row;
 };
 
+/**
+ * A capture whose stored text is missing or damaged. It must not hide the older ones, and a person
+ * should see that it is there. Storage that can't be reached at all still fails the page.
+ */
+const broken = (record: CaptureRecord): Preview => ({
+  audio: record.audio,
+  createdAt: record.createdAt,
+  id: record.id,
+  source: record.source,
+  text: "The server can't read this capture right now.",
+  title: "Unreadable capture",
+  truncated: false,
+});
+
+const isBroken = (error: CallFailed | TransferFailed) =>
+  error._tag === "TransferFailed" && error.reason !== "failed";
+
 export const page = ({ before, limit, words }: Asked) =>
   Effect.gen(function* readPage() {
     const bucket = yield* StoreBucket;
@@ -100,9 +119,16 @@ export const page = ({ before, limit, words }: Asked) =>
       const found = yield* Effect.forEach(
         batch,
         (record) =>
-          words.length === 0
+          (words.length === 0
             ? previewOf(bucket, record)
-            : find(bucket, record, words),
+            : find(bucket, record, words)
+          ).pipe(
+            Effect.catchIf(isBroken, () =>
+              Effect.logWarning("A capture's stored text is unreadable.").pipe(
+                Effect.as(broken(record))
+              )
+            )
+          ),
         { concurrency: READS }
       );
       for (const [at, record] of batch.entries()) {

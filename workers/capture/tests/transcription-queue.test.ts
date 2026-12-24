@@ -9,6 +9,7 @@ import { onTestFinished, test } from "vitest";
 import { transcribe } from "../src/contracts.ts";
 import { titleOne } from "../src/enrichment.ts";
 import { admission, settings } from "../src/settings.ts";
+import { keysOf } from "../src/store-record.ts";
 import { detail, save } from "../src/store.ts";
 import { InvalidCaptureTitle } from "../src/titles.ts";
 import {
@@ -436,4 +437,46 @@ test("a provider that is away behind the router costs no attempts, before or dur
   await run(fillTranscripts);
   const heard = await run(detail(id));
   assert.equal(heard.transcript, "Train");
+});
+
+test("a transcript cleaned before its lost answer times out keeps what was heard", async () => {
+  const { run, state, storage, world } = await setup();
+  state.installed = true;
+  await run(recording(id));
+  await run(request);
+  world.transcriptWrite.timeout = "after";
+  // Clean-up runs in the seconds before the caller learns that its write timed out.
+  world.transcriptWrite.landed = () => {
+    const record = world.records.get(id);
+    assert.ok(record?.transcript);
+    const key = `${record.transcript.key}-clean`;
+    storage.objects.set(key, Buffer.from("Train"));
+    world.records.set(id, {
+      ...record,
+      heard: record.transcript,
+      transcript: { ...record.transcript, key },
+    });
+  };
+  await run(fillTranscripts);
+  const record = world.records.get(id);
+  assert.ok(record?.heard);
+  assert.deepEqual(
+    keysOf(record).filter((key) => !storage.objects.has(key)),
+    []
+  );
+});
+
+test("a long recording renews its lease, so nobody else starts it meanwhile", async () => {
+  const { run, state, world } = await setup();
+  state.installed = true;
+  await run(saveLong);
+  await run(request);
+  const leases: (number | undefined)[] = [];
+  state.beforeReply = Effect.promise(async () => {
+    leases.push(world.records.get(id)?.transcription?.nextAt);
+    await run(TestClock.adjust("4 minutes"));
+  });
+  await run(fillTranscripts);
+  assert.equal(leases.length, 2);
+  assert.equal((leases[1] ?? 0) - (leases[0] ?? 0), 4 * 60_000);
 });

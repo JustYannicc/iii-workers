@@ -13,7 +13,7 @@ import {
 import { derivedText } from "./history.ts";
 import { pieces } from "./pieces.ts";
 import { removeObject } from "./store-objects.ts";
-import { requested } from "./store-record.ts";
+import { keysOf, requested } from "./store-record.ts";
 import type { CaptureRecord, Transcription } from "./store-record.ts";
 import { enrich, listRefs } from "./store-state.ts";
 import { audioBytes, StoreBucket } from "./store.ts";
@@ -110,8 +110,8 @@ const hear = (
     const heard: string[] = [];
     let words: TimedWord[] | undefined = [];
     let offset = 0;
-    for (const [index, file] of files.entries()) {
-      if (index > 0) {
+    for (const file of files) {
+      if (offset > 0) {
         const now = yield* Clock.currentTimeMillis;
         yield* updateAttempt(id, lease, { ...running, nextAt: now + LEASE_MS });
         if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
@@ -143,19 +143,22 @@ const afterUncertainSave = (
 ) =>
   Effect.gen(function* settleSave() {
     const current = yield* voiceRecord(id);
+    // Clean-up may already have moved the transcript on, so ask for every file the record uses.
+    const used = new Set(keysOf(current));
     const { ref } = derivedText(`${id}/${lease}`, "transcript", text);
-    if (current.transcript?.key === ref.key) {
+    if (used.has(ref.key)) {
       return text;
     }
     if (current.transcription?.lease === lease) {
       return "";
     }
-    const unused = [ref.key];
+    const mine = [ref.key];
     if (words.length > 0) {
-      unused.push(
+      mine.push(
         derivedText(`${id}/${lease}`, "words", JSON.stringify(words)).ref.key
       );
     }
+    const unused = mine.filter((key) => !used.has(key));
     const bucket = yield* StoreBucket;
     yield* Effect.forEach(
       unused,

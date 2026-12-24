@@ -34,16 +34,20 @@ const quietest = (pcm: Pcm, end: number) => {
   return best;
 };
 
-/** `pcm` as WAV files of at most `maxBytes` each, in order and without gaps. */
-export const pieces = (pcm: Pcm, maxBytes: number): Buffer[] => {
+/**
+ * `pcm` as WAV files of at most `maxBytes`, in order and without gaps.
+ * @yields {Buffer} The next file, made only when it is asked for.
+ */
+export const pieces = function* pieces(
+  pcm: Pcm,
+  maxBytes: number
+): Generator<Buffer, void> {
   const longest = Math.floor((maxBytes - 44) / pcm.frame) * pcm.frame;
-  const out: Buffer[] = [];
   let start = 0;
   while (pcm.samples.length - start > longest) {
     const end = quietest(pcm, start + longest);
-    out.push(wav(pcm, start, end));
+    yield wav(pcm, start, end);
     start = end;
   }
-  out.push(wav(pcm, start, pcm.samples.length));
-  return out;
+  yield wav(pcm, start, pcm.samples.length);
 };

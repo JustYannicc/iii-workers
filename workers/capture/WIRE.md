@@ -29,7 +29,7 @@ The request target must match exactly, including any query string. Only `/v1/cap
 | `GET` | `/v1/items/{id}/checksum` | `200` with `{"id","bytes","sha256"}` of the recording, read back from storage for this answer |
 | `PUT` | `/v1/items/{id}/marks` | `200` with `{"id":"<id>"}`, the marked moments kept instead of any before |
 
-**`/v1/captures`** takes `limit` (1 to 100, 50 without it), `before` (the `next` of the page before) and `q` (words to find in title, text and transcript, up to 200 characters, percent-encoded). Any other parameter or value is `400`. It answers `{"items":[…],"next":"…"}`, where `next` is `null` on the last page. A page of a search looks through up to 400 captures, so it can hold fewer items than `limit`, or none, while `next` is set. An item has the fields of a preview and, for recordings, `seconds`, `marks` (how many) and `transcription` (the state of a transcript that isn't there yet), each left out when unknown or empty.
+**`/v1/captures`** takes `limit` (1 to 100, 50 without it), `before` (the `next` of the page before) and `q` (words to find in title, text and transcript, up to 200 characters, percent-encoded). Any other parameter or value is `400`. It answers `{"items":[…],"next":"…"}`, where `next` is `null` on the last page. A page of a search looks through up to 400 captures, so it can hold fewer items than `limit`, or none, while `next` is set. A capture whose stored text is missing or damaged is listed as "Unreadable capture", also in a search, so that it never hides the older ones. An item has the fields of a preview and, for recordings, `seconds`, `marks` (how many) and `transcription` (the state of a transcript that isn't there yet), each left out when unknown or empty.
 
 **`/v1/items/{id}`** adds, when they exist: `transcript` (cleaned up when clean-up is on), `heard` (what the recognizer heard, only when `transcript` was cleaned), `words` (`{"text","start","end"}` in seconds, one per whitespace-separated word of `transcript`, in order), `marks` (seconds from the start, ascending), `seconds` and `transcription`. Recordings kept before these were added have no `seconds`.
 
@@ -98,7 +98,7 @@ See the exact responses in `wire-fixtures.ts` and the keep-alive test in `wire.t
 | a recording's metadata | 32 KiB (32768 bytes) decoded | `400` |
 | request headers | 64 KiB | Node's `431` |
 | one request | 10 minutes | Node's `408` |
-| concurrent preparations | one upload, one preview list, one audio read and two slots shared by history and detail | `503` |
+| concurrent preparations | one upload, one preview list, one audio read, one checksum, two marks, four pages of `/v1/captures`, and two slots shared by history and detail | `503` |
 | `GET /v1/recent` and `GET /v1/previews` | 100 items | the oldest are left out |
 
 For a new recording the listener checks the declared WAV length and caption bytes before reading the body. It then hashes the WAV into a private file and sends it to storage as a stream. The worker checks the total again when saving, with console and device saves serialized in one process. It checks existing ids for a retry or conflict before applying the limit. Reads proceed even before the first settings load. See `capacity.test.ts` and `spool-wire.test.ts`.

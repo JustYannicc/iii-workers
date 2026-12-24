@@ -38,7 +38,9 @@ const MAX_TERMS = 200;
 /** An answer much shorter or longer than what was said is not a rewrite of it. */
 const MIN_RATIO = 0.3;
 const MAX_RATIO = 2.5;
+/** A short note may shrink to a word, but hardly grow: an answer to it would. */
 const SHORT = 40;
+const GROWTH = 20;
 
 /** `words` in stretches a model rewrites in one answer, cut after a sentence where there is one. */
 export const stretches = <W extends { readonly text: string }>(
@@ -66,7 +68,9 @@ export const isRewrite = (heard: string, answer: string) => {
     return false;
   }
   const ratio = answer.length / heard.length;
-  return heard.length < SHORT || (ratio >= MIN_RATIO && ratio <= MAX_RATIO);
+  return heard.length < SHORT
+    ? answer.length <= heard.length + GROWTH
+    : ratio >= MIN_RATIO && ratio <= MAX_RATIO;
 };
 
 /** The person's words from iii's `dictionary` worker, when it is there. */
@@ -131,12 +135,16 @@ export interface Cleaned {
   readonly words: readonly TimedWord[];
 }
 
-/** `heard` cleaned up, with the times of its words. Fails only when the model can't be reached. */
-export const cleanUp = (
+/**
+ * `heard` cleaned up, with the times of its words. Fails only when the model can't be reached, and
+ * is undefined when `allowed` said no before a stretch went out.
+ */
+export const cleanUp = <E, R>(
   model: string,
   instructions: string,
   heard: string,
-  heardTimes: readonly TimedWord[]
+  heardTimes: readonly TimedWord[],
+  allowed: Effect.Effect<boolean, E, R>
 ) =>
   Effect.gen(function* cleanTranscript() {
     const system = rules(instructions, yield* terms);
@@ -148,6 +156,9 @@ export const cleanUp = (
     const texts: string[] = [];
     const words: TimedWord[] = [];
     for (const part of parts) {
+      if (!(yield* allowed)) {
+        return;
+      }
       const text = yield* rewrite(
         model,
         system,
