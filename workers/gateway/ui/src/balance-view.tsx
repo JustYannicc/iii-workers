@@ -13,6 +13,7 @@ import {
 import { InlineError, LabTile, ToneChip } from "./bits.tsx";
 import { byLab } from "./enough.ts";
 import { labName, percentText } from "./format.ts";
+import { limitsRead } from "./limits.ts";
 import type { Account, BalanceExplain, BalanceVendor } from "./types.ts";
 
 type When = (at: string) => string;
@@ -79,7 +80,13 @@ const Vendor = ({
                   {proxyWeightText(account, current)}
                 </span>
                 <span className="gateway-ui-balance-why">
-                  {reasonText(account, vendor.even, now, when)}
+                  {reasonText(
+                    account,
+                    vendor.even,
+                    now,
+                    when,
+                    limitsRead(vendor.kind)
+                  )}
                 </span>
               </li>
             );

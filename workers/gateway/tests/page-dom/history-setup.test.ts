@@ -1,0 +1,97 @@
+// @vitest-environment happy-dom
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { fakeConsole } from "iii-effect-ui/testing";
+import { onTestFinished, test, vi } from "vitest";
+
+import { accountsList, poolMode } from "../../src/contracts.ts";
+import {
+  historyStatus,
+  usageForecast,
+  usageOverview,
+} from "../../src/history-contract.ts";
+import { historyReads } from "../../src/usage/history-read.ts";
+import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
+import { renderModels } from "./models.ts";
+
+const day = 86_400_000;
+const range = { from: SAMPLE_NOW - 90 * day, to: SAMPLE_NOW };
+
+/** The page over what the gateway itself answers for a source without a row, "" being none set up. */
+const open = async (source: string) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(SAMPLE_NOW);
+  const input = { source, timeZone: "UTC", pricesUrl: "" };
+  const host = fakeConsole((id) => {
+    switch (id) {
+      case poolMode.id: {
+        return { mode: "personal" };
+      }
+      case accountsList.id: {
+        return sampleList;
+      }
+      case historyStatus.id: {
+        return historyReads.status(null, input);
+      }
+      case usageOverview.id: {
+        return historyReads.overview(null, input, range);
+      }
+      case usageForecast.id: {
+        return historyReads.forecast(null, input, range);
+      }
+      default: {
+        throw new Error(`No answer for ${id}`);
+      }
+    }
+  });
+  const container = await renderModels(host);
+  await vi.waitFor(() => {
+    assert.match(container.textContent ?? "", /history/u);
+  });
+  return container;
+};
+
+const FAILED =
+  /No history imported yet|may be missing requests|couldn.t be read|history is incomplete/u;
+
+test("without a history source the page says so once and how to set one up", async () => {
+  const container = await open("");
+  const text = container.textContent ?? "";
+  assert.equal(text.match(/No usage history is set up/gu)?.length, 1);
+  assert.match(
+    container.querySelector('a[href*="README.md#usage-history"]')
+      ?.textContent ?? "",
+    /Connect CPA Manager Plus/u
+  );
+  assert.doesNotMatch(text, FAILED);
+  assert.equal(container.querySelector(".pool-kpi-tile"), null);
+  assert.ok(container.querySelector('[aria-label="Left right now"]'));
+  assert.ok(container.querySelector("#enough-heading"));
+});
+
+test("a history source that is set up but still empty keeps the usage view", async () => {
+  const container = await open("manager");
+  const text = container.textContent ?? "";
+  assert.match(text, /No history imported yet/u);
+  assert.doesNotMatch(text, /No usage history is set up/u);
+  assert.ok(container.querySelector(".pool-kpi-tile"));
+});
+
+test("the line under the dials keeps its distance from their cards", async () => {
+  const style = document.createElement("style");
+  style.textContent = await readFile(
+    path.join(import.meta.dirname, "../../ui/src/pool/overview.css"),
+    "utf-8"
+  );
+  document.head.append(style);
+  onTestFinished(() => {
+    style.remove();
+  });
+  const container = await open("manager");
+  container.dataset.iiiUi = "gateway";
+  const usage = container.querySelector("[data-summary-as-of]");
+  assert.ok(usage);
+  assert.equal(getComputedStyle(usage).paddingTop, "16px");
+});

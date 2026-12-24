@@ -13,6 +13,7 @@ import {
 } from "../../src/history-contract.ts";
 import type { UsageRange } from "../../src/history-contract.ts";
 import { resetsList, resetUse } from "../../src/resets-contract.ts";
+import type { Account } from "../src/types.ts";
 import type { ResetScene } from "./resets.ts";
 import { fixtureResets } from "./resets.ts";
 import { fixtureAccounts, labs, stamp } from "./usage-rows.ts";
@@ -29,15 +30,21 @@ interface FixtureOptions {
   readonly fail?: boolean;
   readonly delay?: number;
   readonly resets?: ResetScene;
+  /** The accounts to list instead of the ordinary ones. */
+  readonly listed?: readonly Account[];
+  /** No history source is set up. */
+  readonly historyOff?: boolean;
 }
 
 export const fixtureApi = ({
   empty = false,
   fail = false,
   delay = 0,
+  listed = fixtureAccounts,
+  historyOff = false,
 }: FixtureOptions = {}) => {
-  const scenario = empty ? "empty" : "recorded";
-  let accounts = empty ? [] : [...fixtureAccounts];
+  const scenario = empty || historyOff ? "empty" : "recorded";
+  let accounts: readonly Account[] = empty ? [] : listed;
   let failNext = fail;
 
   const respond = async <T>(answer: () => T) => {
@@ -57,7 +64,11 @@ export const fixtureApi = ({
         instance: "fixture",
         observedAt: stamp(-120_000),
       })),
-    historyStatus: async () => await respond(() => statusFixture(scenario)),
+    historyStatus: async () =>
+      await respond(() => ({
+        ...statusFixture(scenario),
+        configured: !historyOff,
+      })),
     usageOverview: async (range: UsageRange) =>
       await respond(() => {
         if (failNext) {

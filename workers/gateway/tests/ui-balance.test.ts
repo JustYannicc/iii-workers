@@ -46,6 +46,16 @@ test("each account's reason reads in plain words", () => {
   );
   assert.equal(
     reasonText(
+      account({ reason: "no-reading", share: 0.5 }),
+      true,
+      NOW,
+      when,
+      false
+    ),
+    "limits not tracked: an even share"
+  );
+  assert.equal(
+    reasonText(
       account({ reason: "off", share: 0, usable: false }),
       false,
       NOW,

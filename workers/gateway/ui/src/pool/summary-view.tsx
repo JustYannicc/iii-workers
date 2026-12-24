@@ -5,13 +5,18 @@ import { Button } from "./controls.tsx";
 import { EnoughAccounts } from "./enough-accounts-view.tsx";
 import { enoughRows } from "./enough-accounts.ts";
 import { labIdentity } from "./lab-name.ts";
-import type { PoolView, Provider, SummaryControls } from "./pool-types.ts";
+import type {
+  PoolUsageSummaryResult,
+  PoolView,
+  Provider,
+  SummaryControls,
+} from "./pool-types.ts";
 import { SummaryBreakdown } from "./summary-breakdown.tsx";
 import { SummaryChart } from "./summary-chart.tsx";
 import type { SummaryState } from "./summary-data.ts";
 import { SummaryForecasts } from "./summary-forecast.tsx";
 import { formatDayMonth } from "./summary-format.ts";
-import { Header, Incident } from "./summary-header.tsx";
+import { Header, HistorySetup, Incident } from "./summary-header.tsx";
 import { Kpis } from "./summary-kpis.tsx";
 import { Legend } from "./summary-legend.tsx";
 import { calendarDays } from "./summary-model.ts";
@@ -22,6 +27,54 @@ import { WeeklyGauges } from "./weekly-gauges.tsx";
 
 const availableSummary = (summary: SummaryState["summary"] | undefined) =>
   summary?.ok === true ? summary.value : undefined;
+
+/** The range and metric choices, and what is wrong with the recorded requests right now. */
+const UsageHead = ({
+  bounds,
+  controls,
+  noHistory,
+  now,
+  onHistory,
+  showIncidents,
+  summary,
+  updating,
+}: {
+  bounds: SummaryState["bounds"] | undefined;
+  controls: SummaryControls;
+  noHistory: boolean;
+  now: number;
+  onHistory: () => void;
+  showIncidents: boolean;
+  summary: PoolUsageSummaryResult | undefined;
+  updating: boolean;
+}) => (
+  <>
+    <Header
+      controls={controls}
+      updating={updating}
+      since={
+        summary === undefined
+          ? null
+          : sinceOption(summary.retainedFirstAt, now, summary.timezone)
+      }
+      bounds={bounds}
+      now={now}
+    />
+    {summary !== undefined && (
+      <Incident
+        summary={summary}
+        clock={now}
+        onHistory={onHistory}
+        open={showIncidents}
+      />
+    )}
+    {noHistory && (
+      <output className="pool-caption pool-status">
+        No history imported yet
+      </output>
+    )}
+  </>
+);
 
 export const SummaryOverview = function SummaryOverview({
   live,
@@ -58,7 +111,9 @@ export const SummaryOverview = function SummaryOverview({
   readError: string | null;
   showIncidents: boolean;
 }) {
-  const summary = state?.summary;
+  const notSetUp =
+    state?.status.ok === true && state.status.value.configured === false;
+  const summary = notSetUp ? undefined : state?.summary;
   const rows =
     view &&
     enoughRows(
@@ -80,33 +135,19 @@ export const SummaryOverview = function SummaryOverview({
           </Button>
         </div>
       )}
-      <Header
-        controls={controls}
-        updating={updating}
-        since={
-          summary?.ok === true
-            ? sinceOption(
-                summary.value.retainedFirstAt,
-                now,
-                summary.value.timezone
-              )
-            : null
-        }
-        bounds={state?.bounds}
-        now={now}
-      />
-      {summary?.ok === true && (
-        <Incident
-          summary={summary.value}
-          clock={now}
+      {notSetUp ? (
+        <HistorySetup />
+      ) : (
+        <UsageHead
+          bounds={state?.bounds}
+          controls={controls}
+          noHistory={noHistory}
+          now={now}
           onHistory={onHistory}
-          open={showIncidents}
+          showIncidents={showIncidents}
+          summary={availableSummary(summary)}
+          updating={updating}
         />
-      )}
-      {noHistory && (
-        <output className="pool-caption pool-status">
-          No history imported yet
-        </output>
       )}
       {live}
       {view && (
@@ -118,7 +159,7 @@ export const SummaryOverview = function SummaryOverview({
           onOpenLab={onOpenLab}
         />
       )}
-      {summary === undefined && readError === null && (
+      {summary === undefined && readError === null && !notSetUp && (
         <div aria-hidden="true" className="pool-summary-loading">
           <div className={`pool-summary-loading-kpis ${uiClasses.pulse}`} />
           <div className={`pool-summary-loading-chart ${uiClasses.pulse}`} />

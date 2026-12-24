@@ -4,6 +4,7 @@ import type {
   PoolCapacityHistory,
 } from "../../../src/history-contract.ts";
 import { whenText as formatWhen } from "../format.ts";
+import { labNotTracked, limitsRead } from "../limits.ts";
 import { runningLowVerdict } from "../verdict.ts";
 import { notEnoughUseText, refusalText, waitingFor } from "./enough-history.ts";
 import type { DisplayFormat } from "./moments.ts";
@@ -118,6 +119,14 @@ export const labVerdict = function labVerdict(input: {
     [text, lost === null ? null : `${lost}.`, history]
       .filter((part): part is string => part !== null && part !== "")
       .join(" ");
+  if (!limitsRead(lab)) {
+    return {
+      chip: "Unavailable",
+      tone: "muted",
+      title: null,
+      text: withHistory(labNotTracked),
+    };
+  }
   // Only "every serving account read 0 left" rests on the figures this page reads. Every other
   // answer is the pool's forecast, made from the pool's own readings, which this viewer's reads
   // never change. So failed reads leave the answer unknown while that one could still be it

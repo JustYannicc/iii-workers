@@ -1,7 +1,9 @@
 import { useAtomValue } from "iii-effect-ui/react";
 
-import { agoText } from "../format.ts";
-import { durationText, READING_OLD_MS, readAgeText } from "../limits.ts";
+import { providerName } from "../format.ts";
+import { durationText, LIMITS_NOT_TRACKED, READING_OLD_MS } from "../limits.ts";
+import { ageText, coolingText, exactAgeText } from "../reading-age.ts";
+import { dayText } from "../resets.ts";
 import {
   amount,
   LimitButton,
@@ -10,8 +12,8 @@ import {
   tone,
 } from "./limit-parts.tsx";
 import { liveLimits } from "./limit-state.ts";
+import { segmentsRead } from "./live-limits.ts";
 import type { LiveGroup, LiveRow } from "./live-limits.ts";
-import { formatMoment } from "./moments.ts";
 
 interface BarProps {
   readonly row: LiveRow;
@@ -58,14 +60,15 @@ const Detail = ({ row, now, reserve }: BarProps) => {
   if (!balance) {
     return "Waiting for the next reading.";
   }
+  const age = exactAgeText(segmentsRead(row), now);
   return (
     <>
       <span>
         {Number(balance.percent.toFixed(2))}% left · {measured} of{" "}
-        {segments.length} read · {agoText(balance.oldest, now)}
+        {segments.length} read{age !== null && ` · ${age}`}
       </span>
       <span>
-        Next reset {formatMoment(balance.reset)} · +
+        Next reset {dayText(new Date(balance.reset).toISOString())} · +
         {Number(balance.restored.toFixed(2))} points
       </span>
       <span>
@@ -89,15 +92,14 @@ const Detail = ({ row, now, reserve }: BarProps) => {
   );
 };
 
-const rowAge = (row: LiveRow, at: number) =>
-  row.balance && readAgeText(row.balance.oldest, at);
-
+/** The age every row with a figure shares, said once beside the lab's name. */
 const sharedAge = (rows: readonly LiveRow[], at: number) => {
-  const ages = rows.map((row) => rowAge(row, at));
-  const repeated = ages.find(
-    (age, index) => age !== null && ages.indexOf(age) !== index
+  const [first, ...others] = rows.flatMap((row) =>
+    row.balance === null ? [] : [ageText(segmentsRead(row), at)]
   );
-  return repeated ?? null;
+  return first !== undefined && others.every((age) => age === first)
+    ? first
+    : null;
 };
 
 const LimitBar = ({
@@ -108,7 +110,7 @@ const LimitBar = ({
 }: BarProps & { groupAge: string | null }) => {
   const { balance, name, segments, measured } = row;
   const delay = balance ? balance.reset - now : 0;
-  const age = rowAge(row, now);
+  const age = ageText(segmentsRead(row), now);
   const refilled = segments.includes("reset");
   const note = [
     balance && refilled && "Refilled, not read yet",
@@ -147,11 +149,27 @@ export const LiveBars = ({
   groups: readonly LiveGroup[];
   at: number;
   reserve: number;
-}) =>
-  groups.length ? (
-    <LimitSection>
-      {groups.map(({ provider, rows }) => {
+}) => {
+  if (groups.length === 0) {
+    return null;
+  }
+  const untracked = groups.flatMap(({ provider, tracked }) =>
+    tracked ? [] : [providerName(provider)]
+  );
+  return (
+    <LimitSection
+      caption={
+        untracked.length > 0
+          ? `${LIMITS_NOT_TRACKED}: ${untracked.join(", ")}`
+          : undefined
+      }
+    >
+      {groups.map(({ accounts, provider, readings, rows, tracked }) => {
+        if (!tracked) {
+          return null;
+        }
         const groupAge = sharedAge(rows, at);
+        const cooling = coolingText(readings, accounts, at);
         return (
           <ProviderLimits key={provider} provider={provider} age={groupAge}>
             {rows.length === 0 && <p className="pool-caption">No reading</p>}
@@ -164,11 +182,13 @@ export const LiveBars = ({
                 reserve={reserve}
               />
             ))}
+            {cooling !== null && <p className="pool-caption">{cooling}</p>}
           </ProviderLimits>
         );
       })}
     </LimitSection>
-  ) : null;
+  );
+};
 
 export const PersonalBars = ({ reserve }: { reserve: number }) => {
   const snapshot = useAtomValue(liveLimits);

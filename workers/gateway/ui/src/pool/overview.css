@@ -168,6 +168,10 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
+[data-iii-ui="gateway"] [data-summary-as-of] {
+  padding-top: 16px;
+}
+
 [data-iii-ui="gateway"] .pool-provenance {
   display: flex;
   flex-wrap: wrap;
