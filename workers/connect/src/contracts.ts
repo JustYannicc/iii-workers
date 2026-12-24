@@ -3187,7 +3187,7 @@ export const findVaultKeys = defineFunction({
       Schema.isMaxLength(200)
     ).annotate({
       description:
-        "Words of the item's name or of a website's host, such as todoist. Every word has to be there.",
+        "What the key is for, such as Exa or api.exa.ai: words of the item's name or of a website's host. Every word has to be there, but for words such as API, key and token.",
     }),
   }),
   // An observer would receive the names of the person's items.
@@ -3200,7 +3200,7 @@ export const findVaultKeys = defineFunction({
         }),
         services: Schema.Array(Schema.String).annotate({
           description:
-            "The services this item says it is for, by id. Empty when it names none, or when the service has an address of each account's own, which use takes as site.",
+            "The services this item says it is for, by id. Empty when it names none, or when the service has an address of each account's own, which use takes as site. An item's hostname field is only seen by use, so use may take or refuse an item this does not foresee.",
         }),
       })
     ).annotate({ description: "At most 20." }),

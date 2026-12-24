@@ -12,6 +12,7 @@ import { onTestFinished, test } from "vitest";
 
 import { findVaultKeys, useVaultKey } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
+import { Declared, judge } from "../src/declared-entries.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { answersTo, isFor } from "../src/vault-key-match.ts";
 import {
@@ -44,6 +45,11 @@ const plain: Service = {
 };
 
 interface Item {
+  /** What the item says once it is opened, when it changed since it was listed. */
+  readonly now?: {
+    readonly title?: string;
+    readonly websites?: readonly string[];
+  };
   readonly title: string;
   readonly value?: string;
   readonly websites?: readonly string[];
@@ -103,7 +109,7 @@ const world = (
       return Effect.succeed(
         item?.value === undefined
           ? { error: { code: "VALUE_MISSING", message: "vault-words" } }
-          : { ...factsOf(item), value: item.value }
+          : { ...factsOf({ ...item, ...item.now }), value: item.value }
       );
     }
   );
@@ -389,4 +395,130 @@ test("a site nobody could have is refused before the vault is asked, and one a s
     [...made.secrets.values()].filter((value) => value === KEY).length,
     1
   );
+});
+
+const found = (title: string, query: string) => answersTo(titled(title), query);
+
+test("a key is looked for as a person says it", () => {
+  assert.equal(found("Notes API key", "API key for Notes"), true);
+  assert.equal(found("Notes", "notes api key"), true);
+  assert.equal(found("Notes token", "notes key"), true);
+  assert.equal(found("Open Notes", "OpenNotes"), true);
+  assert.equal(found("OpenNotes", "open notes"), true);
+  assert.equal(found("Notes API key", "api key"), true);
+  assert.equal(found("Plain API key", "API key for Notes"), false);
+});
+
+test("a title is a service's name however it is spaced, and its id counts when another sign-in has the name", () => {
+  const web: Service = {
+    ...plain,
+    auth: { site: "https://moon.example.com", type: "web_session" },
+    id: "moon",
+    name: "Moon",
+  };
+  const api: Service = { ...plain, id: "moon-api", name: "Moon Plus calendar" };
+  assert.equal(isFor(titled("Moon API key"), api, [web, api]), true);
+  const joined: Service = { ...plain, id: "simplenotes", name: "SimpleNotes" };
+  assert.equal(isFor(titled("Simple Notes key"), joined, [joined]), true);
+});
+
+test("an item is judged as it is when its key is read, not as it was listed", async () => {
+  const before = provider.headers.length;
+  const moved = [
+    { websites: ["https://bank.example.org"] },
+    { title: "Something else" },
+  ];
+  for (const now of moved) {
+    const { run } = world([{ now, title: "Notes", value: KEY }]);
+    // oxlint-disable-next-line no-await-in-loop -- a world of its own each
+    const words = wordsOf(await run(use("Notes")));
+    assert.match(words, /vault-keys\.not-for-service/u);
+  }
+  assert.equal(provider.headers.length, before, "nothing was sent");
+});
+
+test("a key's own hostname may say what its title does not", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { run } = world([
+    { now: { websites: [API] }, title: "Work scraping", value: KEY },
+  ]);
+  const exit = await run(use("Work scraping"));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("another key of a person who is connected is refused, and says who replaces it", async () => {
+  provider.keys.set("k-old", { email: "ada@example.com", id: "u-ada" });
+  provider.keys.set("k-new", { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world([
+    { title: "Notes", value: "k-old" },
+    { title: "Notes key", value: "k-new" },
+  ]);
+  assert.ok(Exit.isSuccess(await run(use("Notes"))));
+  assert.match(
+    wordsOf(await run(use("Notes key"))),
+    /vault-keys\.another-key/u
+  );
+  assert.equal([...made.secrets.values()].includes("k-new"), false);
+});
+
+test("where nobody can say whose a key is, an account that waits for a new one is not left beside a second", async () => {
+  provider.keys.set("k-old", { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world([
+    { title: "Plain", value: "k-old" },
+    { title: "Plain key", value: "k-new" },
+  ]);
+  const first = await run(use("Plain", "plain"));
+  assert.ok(Exit.isSuccess(first), String(first));
+  made.changeAccount("plain", first.value.account, (stored) => ({
+    ...stored,
+    status: "needs_sign_in",
+  }));
+  assert.match(
+    wordsOf(await run(use("Plain key", "plain"))),
+    /vault-keys\.another-key/u
+  );
+});
+
+test("space around a key or a name is left out, and what cannot be a key is not sent", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world([
+    { title: "Notes ", value: ` ${KEY}\n` },
+    { title: "Notes key", value: `${KEY}\n${KEY}` },
+    { title: "Notes token", value: "k".repeat(5000) },
+  ]);
+  assert.ok(Exit.isSuccess(await run(use("Notes"))));
+  assert.equal([...made.secrets.values()].includes(KEY), true);
+  const before = provider.headers.length;
+  assert.match(wordsOf(await run(use("Notes key"))), /vault-keys\.not-a-key/u);
+  assert.match(
+    wordsOf(await run(use("Notes token"))),
+    /vault-keys\.not-a-key/u
+  );
+  assert.equal(provider.headers.length, before, "nothing was sent");
+});
+
+test("a service that signs in, and a suite whoever runs the server declared, are the person's to connect", async () => {
+  const suite = { id: "pair", name: "Pair" };
+  const first: Service = { ...plain, id: "pair-one", name: "Pair One", suite };
+  const second: Service = { ...plain, id: "pair-two", name: "Pair Two", suite };
+  const declared = {
+    entries: judge([{ description: first, owner: "pair-one" }], true),
+    file: "read" as const,
+    loopback: true,
+    outcomes: new Map(),
+    suiteRefused: new Map(),
+    workerRefused: new Set<string>(),
+  };
+  const { asked, run } = world([{ title: "Pair", value: KEY }], {
+    also: [provider.service, second],
+  });
+  const signsIn = await run(use("Pair", provider.service.id));
+  assert.match(wordsOf(signsIn), /vault-keys\.takes-no-key/u);
+  const closed = await run(
+    useVaultKeyLive
+      .handler({ name: "Pair", service: "pair-two" })
+      .pipe(Effect.provideService(Declared, declared))
+  );
+  assert.match(wordsOf(closed), /vault-keys\.on-the-page/u);
+  assert.deepEqual(asked, [], "the vault was not asked");
 });
