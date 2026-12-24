@@ -74,6 +74,7 @@ const MOST_PAGES = 20;
 export const listAll = <P extends { readonly next_page?: string | null }, A>(
   input: {
     readonly account?: string | undefined;
+    readonly params?: Readonly<Record<string, number>>;
     readonly path: string;
     readonly query?: Readonly<Record<string, string>>;
     /** How each page is asked for: `exactly` where a change is held to what it says. */
@@ -89,6 +90,7 @@ export const listAll = <P extends { readonly next_page?: string | null }, A>(
       const found = yield* send({
         account: input.account,
         method: "GET",
+        params: input.params,
         path: input.path,
         query: { ...input.query, page: number, per_page: 100 },
       }).pipe(service.as(page));

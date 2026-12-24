@@ -118,6 +118,103 @@ test("an updated_at that is not the ticket's own stops the change", async () => 
   assert.deepEqual([ran.failure, ran.changes], ["reads_otherwise", []]);
 });
 
+/** A problem with three tickets linked to it as incidents, one of them solved. */
+const problem = (sent: Parameters<ReturnType<typeof world>>[0]) => {
+  if (sent.method === "PUT") {
+    return ok({ ticket: rawTicket(7) });
+  }
+  if (sent.path === "/api/v2/tickets/7/incidents.json") {
+    return ok({
+      next_page: null,
+      tickets: [{ status: "open" }, { status: "solved" }, { status: "hold" }],
+    });
+  }
+  return sent.path === "/api/v2/tickets/7.json"
+    ? ok({
+        ticket: rawTicket(7, "acme", { has_incidents: true, type: "problem" }),
+      })
+    : world()(sent);
+};
+
+test("solving a problem says how many incidents are solved with it, and is held to it", async () => {
+  const { id: _id, ...on } = update;
+  const solved = { ...update, status: "solved" as const };
+  const reply = {
+    ...on,
+    body: "Fixed.",
+    public: true,
+    status: "solved" as const,
+    ticket_id: 7,
+  };
+  const ran = await Promise.all([
+    allowed(contracts.updateTicket, solved, problem),
+    allowed(contracts.updateTicket, { ...solved, incidents_now: 3 }, problem),
+    allowed(contracts.createComment, reply, problem),
+    allowed(contracts.updateTicket, { ...solved, incidents_now: 2 }, problem),
+    allowed(contracts.createComment, { ...reply, incidents_now: 2 }, problem),
+    // One that solves nothing looks for none.
+    allowed(contracts.updateTicket, update, problem),
+  ]);
+  assert.deepEqual(
+    ran.map(({ changes: sent, failure }) => [failure, sent.length]),
+    [
+      ["reads_otherwise", 0],
+      ["reads_otherwise", 0],
+      ["reads_otherwise", 0],
+      [undefined, 1],
+      [undefined, 1],
+      [undefined, 1],
+    ]
+  );
+  assert.equal(
+    ran.at(-1)?.paths.some((path) => path.includes("incidents")),
+    false
+  );
+  assert.match(
+    await lineOf(contracts.describeCreateComment, {
+      ...reply,
+      incidents_now: 2,
+    }),
+    /status solved\. SOLVES ITS 2 OPEN INCIDENTS TOO, with this text on each\. They are mailed\. As /u
+  );
+  assert.equal(
+    await lineOf(contracts.describeUpdateTicket, {
+      ...update,
+      incidents_now: 2,
+    }),
+    "This will be refused: incidents_now goes with status solved"
+  );
+});
+
+test("a macro that solves a problem says so in its preview, and applying it is held to it", async () => {
+  const macro = await macroWith(
+    { comment: { body: "Fixed.", public: true }, ticket: { status: "solved" } },
+    []
+  );
+  const has: typeof macro.has = (sent) =>
+    sent.path === "/api/v2/tickets/7.json" ||
+    sent.path === "/api/v2/tickets/7/incidents.json"
+      ? problem(sent)
+      : macro.has(sent);
+  const { run } = answering(has);
+  const preview = success(
+    await run(call(contracts.previewMacro, { id: 3, ticket_id: 7 }))
+  );
+  assert.equal(preview.incidents_now, 2);
+  const input = { ...preview, id: 3, ticket_id: 7 };
+  assert.match(
+    await lineOf(contracts.describeApplyMacro, input),
+    /SOLVES ITS 2 OPEN INCIDENTS TOO, with this text on each\. It may mail them/u
+  );
+  const { incidents_now: _two, ...without } = input;
+  const [unsaid, said] = await Promise.all([
+    allowed(contracts.applyMacro, without, has),
+    allowed(contracts.applyMacro, input, has),
+  ]);
+  assert.deepEqual([unsaid.failure, unsaid.changes], ["reads_otherwise", []]);
+  assert.equal(said.failure, undefined, said.said);
+});
+
 test("a person Zendesk does not name stops the change", async () => {
   const has = world();
   const ran = await allowed(contracts.updateTicket, update, (sent) =>
@@ -407,6 +504,48 @@ for (const [what, outcome, files, left] of [
     ['comment value for "channel:chat" only', 'other words for "channel:chat"'],
   ],
   [
+    "a follower who is only copied in",
+    {
+      actions: [{ field: "follower", value: "77" }],
+      ticket: {
+        collaborator_ids: [77],
+        email_cc_ids: [77],
+        follower_ids: [],
+        status: "solved",
+      },
+    },
+    [],
+    ["follower"],
+  ],
+  [
+    "plain text that says something else than the formatted one",
+    {
+      comment: {
+        body: "Refund 10",
+        html_body: "<p>Refund 100</p>",
+        public: true,
+      },
+    },
+    [],
+    ["other words as plain text"],
+  ],
+  [
+    "words in angle brackets, or a space, for one channel only",
+    {
+      comment: {
+        body: "Hi, not now here",
+        public: true,
+        scoped_body: [
+          ["channel:all", "Hi, not now here"],
+          ["channel:web", "Hi, not now <Ada> here"],
+          ["channel:chat", "Hi, not nowhere"],
+        ],
+      },
+    },
+    [],
+    ['other words for "channel:web"', 'other words for "channel:chat"'],
+  ],
+  [
     "a link of one channel's own",
     {
       comment: {
@@ -506,6 +645,21 @@ test("every action the worker does is known by its field, and the outcome shows 
   assert.equal(preview.comment?.text, "<p>Hi &amp; bye</p>");
   // Two groups may be called the same: its number says which.
   assert.ok(preview.changes.includes('group "Support" (361)'));
+});
+
+test("a formatted comment and its plain text are one, however the plain text marks it", async () => {
+  const made = await macroWith(
+    {
+      comment: {
+        body: "Hi **Ada**\n\n1. See [the page](https://a.example.com/x)\n2. Pay 10 & go\n* done",
+        html_body:
+          '<p>Hi <b>Ada</b></p><ol><li>See <a href="https://a.example.com/x">the page</a></li><li>Pay 10 &amp; go</li></ol><ul><li>done</li></ul>',
+        public: true,
+      },
+    },
+    []
+  );
+  assert.deepEqual(success(made.preview).left_out, []);
 });
 
 test("a macro moved to another group of the same name is not saved", async () => {

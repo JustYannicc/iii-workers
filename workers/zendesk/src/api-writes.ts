@@ -3,7 +3,7 @@
 import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields, Named } from "./api-table.ts";
 import { PLACEHOLDER } from "./on-ticket.ts";
-import { cut, fieldName, fitted, listing, whole } from "./words.ts";
+import { cut, fieldName, fittedOrBrief, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
   readonly account?: string | undefined;
@@ -76,7 +76,7 @@ const unknown = ({ method, path }: ApiWrite) => {
 };
 
 const wrongFields = (
-  { fields: takes, method, required }: Entry,
+  { fields: takes, method, required, words = {} }: Entry,
   given: Fields
 ) => {
   const names = Object.keys(takes);
@@ -95,6 +95,12 @@ const wrongFields = (
   const missing = required.find((name) => !Object.hasOwn(given, name));
   if (missing !== undefined) {
     return `it needs the field ${missing}`;
+  }
+  const unsaid = Object.entries(words).find(
+    ([flag, text]) => given[flag] === true && !Object.hasOwn(given, text)
+  );
+  if (unsaid !== undefined) {
+    return `it needs the field ${unsaid[1]} when ${unsaid[0]} is true: without it Zendesk may show an older comment instead`;
   }
   return method === "PUT" && names.length > 0 && Object.keys(given).length === 0
     ? `it changes nothing: give ${names.join(", ")}`
@@ -205,13 +211,13 @@ export const writeLine = (call: ApiWrite) => {
   if (found === undefined) {
     return unknown(call);
   }
-  const { entry } = found;
+  const { entry, params } = found;
   const called = (thing: string, most: number) =>
     calledIn(call, found, thing, most);
-  return fitted((most) => {
+  return fittedOrBrief((most, isBrief) => {
     const fields = call.fields ?? {};
     const given =
-      entry.told?.(fields, most) ??
+      entry.told?.(fields, most, params, isBrief) ??
       listing(
         // In the table's order, whatever the caller's.
         ...Object.entries(entry.fields)
@@ -224,6 +230,6 @@ export const writeLine = (call: ApiWrite) => {
     const does = entry.says.replaceAll(NOW, (_, thing: string) =>
       called(thing, most)
     );
-    return `Zendesk: ${does}${given === "" ? "" : `: ${given}`}. ${entry.effect}`;
+    return `Zendesk: ${does}${given === "" ? "" : `: ${given}`}. ${isBrief ? (entry.brief ?? entry.effect) : entry.effect}`;
   }, call.account);
 };

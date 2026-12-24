@@ -1,15 +1,24 @@
 // Every function that asks the person first, one row each: what the person reads, every request in
 // order, and a change of each field it takes. asks.test.ts and fields.test.ts go through it.
+import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import * as contracts from "../src/contracts.ts";
-import { allowed, denied, lineOf, linesOf, unasked } from "./gate.ts";
+import {
+  allowed,
+  denied,
+  lineOf,
+  linesOf,
+  linesOfAny,
+  unasked,
+} from "./gate.ts";
 import type { Describe, Has } from "./gate.ts";
 import { ok, rawTicket } from "./harness.ts";
 import { world } from "./there.ts";
 import type { World } from "./there.ts";
 
 type Ran = Awaited<ReturnType<typeof denied>>;
+const asJson = Schema.decodeUnknownSync(Schema.Json);
 
 export interface Change {
   readonly id: string;
@@ -30,6 +39,12 @@ export interface Change {
     text?: string
   ) => Promise<readonly (readonly [sample: string, line: string])[]>;
   readonly sampled: readonly string[];
+  /** The lines of other inputs than the plain call, made of it; one its contract refuses has none. */
+  readonly linesWith: (
+    others: (
+      input: typeof Schema.Json.Type
+    ) => readonly (typeof Schema.Json.Type)[]
+  ) => Promise<readonly string[]>;
 }
 
 const ANSWER = ok({
@@ -75,6 +90,8 @@ const change = <I extends object, O, E>(row: {
     expected,
     id: contract.id,
     line: async () => await lineOf(describe, input),
+    linesWith: async (others) =>
+      await linesOfAny(describe, others(asJson(start))),
     sampled: Object.keys(row.fields),
     samples: async (text) => {
       const inputs = [{}, ...samples].map((sample) => {
@@ -105,6 +122,10 @@ const on = { requester_now: "ada@example.com", subject_now: "Printer jam" };
 const ons = {
   cc_now: [{ cc_now: ["bo@example.com"] }],
   followers_now: [{ followers_now: ["bo@example.com"] }],
+  incidents_now: [
+    { incidents_now: 1, status: "solved" as const },
+    { incidents_now: 14, status: "solved" as const },
+  ],
   requester_now: [{ requester_now: "di@example.com" }],
   subject_now: [{ subject_now: "Else" }],
 };
@@ -323,6 +344,7 @@ export const changes: readonly Change[] = [
     fields: {
       account,
       ...ons,
+      incidents_now: [{ incidents_now: 1 }, { incidents_now: 14 }],
       changes: [{ changes: ['status "open"'] }],
       comment: [
         { comment: null },
@@ -393,7 +415,7 @@ export const changes: readonly Change[] = [
         target_comment: "Same jam",
         target_comment_is_public: true,
       },
-      line: 'Zendesk: Merge "Again" (8) of "agent905@example.com" with "agent77@example.com", files "jam.png, prices.pdf (internal)" into "Printer jam" (7) of "ada@example.com": comments merged private; other PUBLIC "Same jam". They see both; no undo. As account "work"',
+      line: 'Zendesk: Merge "Again" (8) of "agent905@example.com" with "agent77@example.com", files "a.png, a.pdf (internal)" into "Printer jam" (7) of "ada@example.com": closes 8 (private), CCs its people on 7 (PUBLIC "Same jam"). No undo. As account "work"',
       paths: [
         ...TICKET,
         "GET /api/v2/tickets/8/comments.json?include_inline_images=true&page%5Bsize%5D=100&sort=created_at",
@@ -428,7 +450,7 @@ export const changes: readonly Change[] = [
       now: {
         "copied in": "nobody",
         "merged copied in": "agent77@example.com",
-        "merged files": "jam.png, prices.pdf (internal)",
+        "merged files": "a.png, a.pdf (internal)",
         "merged requester": "agent905@example.com",
         "merged ticket": "Again",
         requester: "ada@example.com",

@@ -9,14 +9,22 @@ import {
   noPlaceholder,
   onTicket,
   saying,
+  solvesToo,
   ticketId,
 } from "./on-ticket.ts";
 import { service } from "./service.ts";
 import { Ticket, ZendeskId } from "./shapes.ts";
-import { fitted, listing, whole } from "./words.ts";
+import { fittedOrBrief, listing, whole } from "./words.ts";
 
 const { account } = service;
 const Said = Schema.String.check(Schema.isMinLength(1));
+
+/** What zendesk::macros::preview says of a change outside of quotes: a label, numbers, and nothing. */
+const LABELS =
+  /^(?:add tags|assignee(?: id)?|brand(?: id)?|collaborator ids|copied in|custom fields|custom status(?: id)?|due at|email cc ids|fields|follower ids|followers|form|group(?: id)?|priority|status|subject|tags|take off tags|ticket form id|type)?(?:[\s,:[\]{}()\d.-]|false|nobody|nothing|null|true)*$/u;
+/** A change in the preview's own words, so nobody's words but its stand in the line without quotes. */
+const isWorded = (change: string) =>
+  LABELS.test(change.replaceAll(/"(?:[^"\\]|\\.)*"/gu, ""));
 
 /** What a macro would do to a ticket, as a person reads it. */
 const planned = {
@@ -92,18 +100,21 @@ export const { contract: applyMacro, describe: describeApplyMacro } = asking({
   id: "zendesk::macros::apply",
   input: Schema.Struct({ ...macroOn, ...planned }),
   line: (input) =>
-    fitted(
-      (most) =>
+    fittedOrBrief(
+      (most, isBrief) =>
         `Apply macro ${whole(input.macro_name)} (${input.id}) to ${about(input.ticket_id, input, most)}${copied(input)}: ${listing(
           input.comment === null ? undefined : commentLine(input.comment, most),
           ...input.changes
-        )}. It may mail them`,
+        )}. ${solvesToo(input.incidents_now, input.comment !== null, isBrief)}It may mail them`,
       input.account
     ),
   output: Ticket,
   wrong: ({ changes, comment, left_out: left }) => {
     if (left.length > 0) {
-      return `the macro also does what cannot be done here (${left.join(", ")}): a person applies it in Zendesk`;
+      return `the macro also does what cannot be done here (${left.map(whole).join(", ")}): a person applies it in Zendesk`;
+    }
+    if (!changes.every(isWorded)) {
+      return "changes are as zendesk::macros::preview words them: take its answer as it is";
     }
     if (comment === null && changes.length === 0) {
       return "the macro changes nothing on this ticket";
