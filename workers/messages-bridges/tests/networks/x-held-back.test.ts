@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 
 import { MOST_WHY } from "connect/worker-steps";
 import { call } from "iii-effect";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
 import * as c from "../../src/contracts.ts";
+import { reportHealthOf } from "../../src/health.ts";
 import { keepAccount, recordAtStart } from "../../src/sign-in-state.ts";
 import { ENDS } from "../../src/sign-in-words.ts";
 import { LOGIN } from "../bridge.ts";
@@ -204,6 +205,34 @@ test("an account held back again after Check now said that it works is told at t
   await w.account();
   await w.account();
   assert.deepEqual(w.reports, [told, told]);
+});
+
+test("a read older than an answer to Check now is not told, though a report was on its way", async () => {
+  const w = await onX();
+  const [bridge] = w.machine.bridges;
+  assert.ok(bridge !== undefined);
+  const asked = Date.now() - 1000;
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  w.reportWait.until = promise;
+  w.says(HELD);
+  const looking = w.account();
+  await vi.waitFor(
+    () => {
+      assert.equal(w.reports.length, 1);
+    },
+    { timeout: 10_000 }
+  );
+  w.says();
+  await w.run(call(c.check, row), "connect");
+  resolve(undefined);
+  await looking;
+  const signedOut = { id: LOGIN, state: { state_event: "LOGGED_OUT" } };
+  await w.run(reportHealthOf([{ asked, bridge, logins: [signedOut] }]));
+  await w.account();
+  assert.deepEqual(w.reports, [
+    { ...row, kind: "held_by_service", ok: false },
+    { ...row, ok: true },
+  ]);
 });
 
 test("Check now tells connect each time that an account is held back, and answers that a signed-out one does not work", async () => {
