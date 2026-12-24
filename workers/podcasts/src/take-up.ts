@@ -14,13 +14,15 @@ import {
   readAddress,
 } from "./addresses.ts";
 import { feedOf } from "./answers.ts";
-import { digestOf, episodeRow, feedFields } from "./episode-row.ts";
+import { episodeRow, feedFields } from "./episode-row.ts";
 import { writeEpisodes } from "./episode-store.ts";
 import { AlreadyFollowed, FeedRefused } from "./errors.ts";
 import { feedById, feedLike, insertFeed, updateFeed } from "./feed-store.ts";
 import type { FeedRow } from "./feed-store.ts";
 import type { Address } from "./fetch-feed.ts";
-import { alikeOf, askHost, writingOf } from "./read.ts";
+import { alikeOf, alikesOf, knownMarks, markFor } from "./marks.ts";
+import type { Mark } from "./marks.ts";
+import { askHost, writingOf } from "./read.ts";
 import { settings } from "./settings.ts";
 import { together } from "./tables.ts";
 
@@ -49,50 +51,43 @@ export const privacy = (address: Address) =>
 export const alreadyFollowed = ({ id, title }: FeedRow) =>
   new AlreadyFollowed({ feed_id: id, title });
 
-/** The same show followed again after a removal is the same feed, unless another took its id. */
-export const feedIdFor = (isPrivate: boolean, identity: string) =>
-  Effect.gen(function* choosing() {
-    const id = digestOf(isPrivate, identity).slice(0, 16);
-    const taken = yield* feedById(id).pipe(
-      Effect.as(true),
-      Effect.catchTag("NoSuchFeed", () => Effect.succeed(false))
-    );
-    return taken ? randomUUID() : id;
-  });
-
 /** A feed as it starts out, before anything was read of it. */
 export const unread = (
-  id: string,
   title: string,
   address: Address,
   isPrivate: boolean,
+  mark: Mark,
   nowMs: number
-): FeedRow => ({
-  added_ms: nowMs,
-  address: isPrivate ? null : address.url,
-  alike: alikeOf(address.url),
-  author: null,
-  checked_ms: null,
-  description: "",
-  digest: null,
-  etag: null,
-  failures: 0,
-  followed: 1,
-  host: new URL(address.url).hostname,
-  id,
-  image: null,
-  language: null,
-  last_modified: null,
-  medium: "podcast",
-  next_ms: nowMs,
-  podcast_guid: null,
-  private: isPrivate ? 1 : 0,
-  problem: null,
-  problem_ms: null,
-  secret: isPrivate ? ownName(id) : null,
-  title,
-  website: null,
-});
+): FeedRow => {
+  // Its own, never made of its address.
+  const id = randomUUID();
+  return {
+    added_ms: nowMs,
+    address: isPrivate ? null : address.url,
+    alike: alikeOf(mark, address.url),
+    author: null,
+    checked_ms: null,
+    description: "",
+    digest: null,
+    etag: null,
+    failures: 0,
+    followed: 1,
+    host: new URL(address.url).hostname,
+    id,
+    image: null,
+    language: null,
+    last_modified: null,
+    medium: "podcast",
+    next_ms: nowMs,
+    podcast_guid: null,
+    private: isPrivate ? 1 : 0,
+    problem: null,
+    problem_ms: null,
+    secret: isPrivate ? ownName(id) : null,
+    title,
+    website: null,
+  };
+};
 
 /** Keeps a private feed's address, and forgets it again when the feed could not be kept. */
 export const withAddress = <A, E, R>(
@@ -131,7 +126,12 @@ export const takeUp = (
 ) =>
   Effect.gen(function* takingUp() {
     const { url } = Redacted.value(address);
-    const before = yield* feedLike(isPrivate, undefined, [alikeOf(url)]);
+    const marks = yield* knownMarks;
+    const before = yield* feedLike(
+      isPrivate,
+      undefined,
+      alikesOf(marks, [url])
+    );
     if (before?.followed === 0) {
       return yield* takeUpAgain(before.id);
     }
@@ -147,24 +147,28 @@ export const takeUp = (
       });
     }
     const { digest, feed, movedTo, validators } = answer.value;
-    const alike = [movedTo, isPrivate ? undefined : feed.self].flatMap((each) =>
-      each === undefined ? [] : [alikeOf(each)]
+    const alikes = alikesOf(
+      marks,
+      [url, movedTo, isPrivate ? undefined : feed.self].filter(
+        (each) => each !== undefined
+      )
     );
-    const same = yield* feedLike(isPrivate, feed.guid, [
-      alikeOf(url),
-      ...alike,
-    ]);
-    if (same !== undefined) {
-      return yield* alreadyFollowed(same);
-    }
     const nowMs = yield* Clock.currentTimeMillis;
     const { refresh_minutes } = yield* settings.get;
-    const id = yield* feedIdFor(isPrivate, feed.guid ?? alikeOf(url));
-    const writing = writingOf(id, isPrivate, address);
+    const mark = yield* markFor(isPrivate);
+    const start = unread(
+      feed.title,
+      Redacted.value(address),
+      isPrivate,
+      mark,
+      nowMs
+    );
+    const { id } = start;
+    const writing = writingOf(id, isPrivate, address, mark);
     const row: FeedRow = {
-      ...unread(id, feed.title, Redacted.value(address), isPrivate, nowMs),
+      ...start,
       ...feedFields(writing, feed),
-      secret: secret ?? (isPrivate ? ownName(id) : null),
+      secret: secret ?? start.secret,
       checked_ms: nowMs,
       digest,
       etag: validators.etag ?? null,
@@ -177,7 +181,21 @@ export const takeUp = (
     yield* withAddress(
       row,
       address,
-      together(Effect.andThen(insertFeed(row), writeEpisodes(episodes)))
+      together(
+        Effect.gen(function* writingFeed() {
+          // Asked where it is written, so two calls at once follow one feed.
+          const same = yield* feedLike(
+            isPrivate,
+            row.podcast_guid ?? undefined,
+            alikes
+          );
+          if (same !== undefined) {
+            return yield* alreadyFollowed(same);
+          }
+          yield* insertFeed(row);
+          return yield* writeEpisodes(episodes);
+        })
+      )
     );
     yield* note({
       episodes: episodes.length,

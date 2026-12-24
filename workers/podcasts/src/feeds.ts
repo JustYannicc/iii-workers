@@ -20,7 +20,8 @@ import {
 } from "./contracts.ts";
 import { PrivateAddress } from "./errors.ts";
 import * as store from "./feed-store.ts";
-import { alikeOf, askHost, refreshed } from "./read.ts";
+import { alikeOf, alikesOf, knownMarks, markFor } from "./marks.ts";
+import { askHost, refreshed } from "./read.ts";
 import { together } from "./tables.ts";
 import {
   alreadyFollowed,
@@ -72,8 +73,11 @@ export const moveLive = implement(move, ({ address: text, id, ...signIn }) =>
     yield* note({ feed: id });
     const row = yield* store.feedById(id);
     const address = yield* usable(text, signIn);
-    const alike = alikeOf(address.url);
-    const other = yield* store.feedLike(false, undefined, [alike]);
+    const other = yield* store.feedLike(
+      false,
+      undefined,
+      alikesOf(yield* knownMarks, [address.url])
+    );
     if (other !== undefined && other.id !== id) {
       return yield* alreadyFollowed(other);
     }
@@ -83,7 +87,7 @@ export const moveLive = implement(move, ({ address: text, id, ...signIn }) =>
     const isPrivate = row.private === 1 || privacy(address) !== "public";
     const place = {
       address: isPrivate ? null : address.url,
-      alike,
+      alike: alikeOf(yield* markFor(isPrivate), address.url),
       digest: null,
       etag: null,
       failures: 0,

@@ -1,13 +1,12 @@
 // What a feed said, as it is kept: every address left out of a private feed's rows, its ids and
 // recordings as digests, and what is new told from what is known under another id.
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import type { Known, WrittenEpisode } from "./episode-store.ts";
+import { digestOf } from "./marks.ts";
+import type { Mark } from "./marks.ts";
 import { withoutQuery } from "./read-feed.ts";
 import type { Linked, Medium, ReadEpisode, ReadFeed } from "./read-feed.ts";
-
-export const digestOf = (...parts: readonly unknown[]) =>
-  createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 const ADDRESS = /\b(?:https?|feed|pcast):\/\/[^\s<>"')\]]+/giu;
 
@@ -32,6 +31,7 @@ export interface Writing {
   readonly feedId: string;
   readonly isPrivate: boolean;
   readonly keys: readonly string[];
+  readonly mark: Mark;
 }
 
 const say = (writing: Writing, text: string) =>
@@ -52,7 +52,6 @@ export const episodeRow = (
   episode: ReadEpisode,
   { fresh, nowMs }: { readonly fresh: boolean; readonly nowMs: number }
 ): WrittenEpisode => {
-  const guid = digestOf(episode.guid);
   const said = {
     chapters:
       episode.chapters === undefined
@@ -77,13 +76,25 @@ export const episodeRow = (
     digest: digestOf(said),
     feed_id: writing.feedId,
     fresh: fresh ? 1 : 0,
-    guid,
-    id: digestOf(writing.feedId, guid).slice(0, 32),
+    guid: writing.mark(episode.guid),
+    // Its own, never made of what the feed calls it; one already kept has its id put back.
+    id: randomUUID(),
     listed: 1,
     // A host moves files and signs their addresses, so only the path says which recording it is.
-    recording: digestOf(withoutQuery(episode.media[0].url)),
+    recording: writing.mark(withoutQuery(episode.media[0].url)),
     sort_ms: episode.publishedMs ?? nowMs,
   };
+};
+
+/**
+ * A show's id across apps, as it is kept. It is often made of the feed's own address, so a private
+ * feed's is a mark, and is not answered.
+ */
+export const showId = (writing: Writing, { guid }: ReadFeed) => {
+  if (guid === undefined) {
+    return null;
+  }
+  return writing.isPrivate ? writing.mark(guid) : guid;
 };
 
 /** The feed's own fields as they are written. */
@@ -93,7 +104,7 @@ export const feedFields = (writing: Writing, feed: ReadFeed) => ({
   image: openly(writing, feed.image),
   language: feed.language ?? null,
   medium: feed.medium,
-  podcast_guid: feed.guid ?? null,
+  podcast_guid: showId(writing, feed),
   title: say(writing, feed.title),
   website: openly(writing, feed.website),
 });
@@ -111,6 +122,9 @@ const byTitleAndTime = (title: string, publishedMs: number | null) =>
  * What a feed just read changes in what is kept of it. A host that gives its episodes new ids (a
  * move to another host often does) is seen through: an unknown id is the episode whose own id
  * left the feed and whose recording, or title and time, are the same. It keeps its id here.
+ *
+ * When nothing known is left in the feed, either it only ever lists its latest, or everything in it
+ * was replaced and its archive is not news: only what is dated after all that is known is fresh.
  */
 export const compared = (
   now: readonly WrittenEpisode[],
@@ -149,9 +163,19 @@ export const compared = (
       changed.push({ ...row, id: same.id });
     }
   }
+  let newest = 0;
+  for (const { published_ms: at } of known) {
+    newest = Math.max(newest, at ?? 0);
+  }
+  const replaced = known.length > 0 && taken.size === 0;
+  const news = added.map((row) =>
+    replaced && (row.published_ms ?? 0) <= newest
+      ? { ...row, fresh: 0 as const }
+      : row
+  );
   return {
     // Oldest first, so what is reported comes in the order it came out.
-    added: added.toReversed(),
+    added: news.toReversed(),
     changed,
     gone: left.flatMap(({ id, listed: was }) =>
       was === 1 && !taken.has(id) ? [id] : []

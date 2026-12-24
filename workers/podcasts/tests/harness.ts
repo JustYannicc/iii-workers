@@ -58,6 +58,8 @@ export interface Asked {
   readonly path: string;
 }
 export interface Answer {
+  /** Runs once the host was asked, before it answers. */
+  readonly before?: () => void;
   readonly body?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly status?: number;
@@ -71,12 +73,12 @@ export const podcastHost = async () => {
     const path = request.url ?? "/";
     asked.push({ headers: request.headers, path });
     const {
+      before,
       body = "",
       headers = {},
       status = 200,
-    } = pages.get(path) ?? {
-      status: 404,
-    };
+    }: Answer = pages.get(path) ?? { status: 404 };
+    before?.();
     const { etag } = headers;
     const same =
       etag !== undefined && request.headers["if-none-match"] === etag;
@@ -136,7 +138,7 @@ const secretsOf =
 /** The worker, kept across the runs of one test: its database, its secrets and its events. */
 export const podcasts = (
   settled: Partial<typeof settings.schema.Type> = {},
-  { allowPrivate = true } = {}
+  { allowPrivate = true, secrets = true } = {}
 ) => {
   const events: WideEvent[] = [];
   const vault = new Map<string, string>();
@@ -175,7 +177,8 @@ export const podcasts = (
       testLayer({
         // Calls come from the worker's page, the only door for a private address.
         caller: { worker: "browser:console" },
-        intercept: secretsOf(vault),
+        // Without it, a call of it finds no such function.
+        intercept: secrets ? secretsOf(vault) : (_call, proceed) => proceed,
         name: "podcasts",
         onEvent: (event) => {
           events.push(event);

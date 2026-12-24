@@ -1,13 +1,14 @@
 // A paid show's address is the person's key to it. Wherever it could turn up, it must not: the
 // database, an answer, an event, a failure, a wide event. It is only in iii's secrets.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { Effect, Result } from "effect";
 import { call, eventText } from "iii-effect";
 import { fire } from "iii-effect-adapters/testing/schedule";
 import { test } from "vitest";
 
-import { privacyOf } from "../src/addresses.ts";
+import { privacyOf, sameness } from "../src/addresses.ts";
 import {
   add,
   follow,
@@ -24,6 +25,8 @@ import { day, podcastHost, podcasts, rss } from "./harness.ts";
 
 const KEY = "k3y9f8e7d6c5b4a3f2e1";
 const NEW_KEY = "another0key1of2theirs";
+/** A show's id is often made of its feed's address, so it can confirm a guess of one. */
+const SHOW = "917393e3-1b1e-5cef-ace4-edaa54e1f810";
 const PASSWORD = "correct-horse-7";
 const FILE_KEY = "f1l3k3y0a9b8c7d6e5f4";
 
@@ -39,7 +42,10 @@ const paid = (guids: readonly string[], key = KEY) =>
         <podcast:chapters url="https://cdn.example.com/c.json?token=${FILE_KEY}" type="application/json+chapters"/>`,
       guid,
     })),
-    { title: "Members Only" }
+    {
+      channel: `<podcast:guid>${SHOW}</podcast:guid>`,
+      title: "Members Only",
+    }
   );
 
 /** Everything in the database, as text. */
@@ -51,7 +57,7 @@ const written = (database: ReturnType<typeof podcasts>["database"]) =>
   );
 
 const assertNoKey = (text: string, where: string) => {
-  for (const secret of [KEY, NEW_KEY, PASSWORD, FILE_KEY]) {
+  for (const secret of [KEY, NEW_KEY, PASSWORD, FILE_KEY, SHOW]) {
     assert.equal(text.includes(secret), false, `${where} holds a key`);
   }
 };
@@ -92,7 +98,17 @@ test("a private feed's address is kept in secrets, and no key of it or its files
     host.asked[0]?.headers.authorization,
     `Basic ${Buffer.from(`listener:${PASSWORD}`).toString("base64")}`
   );
-  assert.deepEqual([...vault.keys()], [`podcasts.feed.${result.feed.id}`]);
+  assert.deepEqual([...vault.keys()].toSorted(), [
+    `podcasts.feed.${result.feed.id}`,
+    "podcasts.marks-key",
+  ]);
+  // Whoever has the database can check no guess of an address or a guid against it.
+  for (const guess of [host.at(path), "one"]) {
+    const mark = createHash("sha256")
+      .update(JSON.stringify([URL.canParse(guess) ? sameness(guess) : guess]))
+      .digest("hex");
+    assert.equal(written(database).includes(mark), false);
+  }
 
   // It is read again from the kept address; a new episode's report names ids only.
   host.pages.set(path, { body: paid(["one", "two"]) });
@@ -138,7 +154,10 @@ test("a failure of a private feed names its host and no more", async () => {
   assertNoKey(JSON.stringify(nowhere) + nowhere.message, "a failure");
   assertNoKey(eventText(events), "a wide event");
   // Nothing was followed, so nothing is kept.
-  assert.equal(vault.size, 0);
+  assert.equal(
+    [...vault.keys()].some((name) => name.includes("feed")),
+    false
+  );
 });
 
 test("an agent may not hand over an address that plainly holds a key, but may name a secret", async () => {
@@ -160,7 +179,10 @@ test("an agent may not hand over an address that plainly holds a key, but may na
   assert.equal(feed.private, true);
   // Removing the feed leaves the person's own secret alone.
   await run(call(remove, { id: feed.id, title: feed.title }));
-  assert.deepEqual([...vault.keys()], ["MY_SHOW"]);
+  assert.deepEqual([...vault.keys()].toSorted(), [
+    "MY_SHOW",
+    "podcasts.marks-key",
+  ]);
 });
 
 test("a secret that is no feed's address, or another worker's, is not sent anywhere", async () => {
@@ -266,7 +288,7 @@ test("an app's exported list is followed, private feeds among it as private", as
       ["Night Trains", false, 1],
     ]
   );
-  assert.equal(vault.size, 1);
+  assert.equal(vault.size, 2);
   assertNoKey(written(database), "the database");
 });
 
