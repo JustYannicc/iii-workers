@@ -88,12 +88,6 @@ export const createApiKey = accountAction(
   `${THE_PERSON} A key is linked to this engine once, through connect's page.`
 );
 
-export const deleteAccount = accountAction(
-  "simplelogin::account::delete",
-  "Deletes the SimpleLogin account and every alias in it.",
-  "Deleting the account"
-);
-
 const UPGRADE = "simplelogin::account::upgrade";
 
 // Paying is a spend: were it ever offered, it would run only on the person's approval of exactly
@@ -119,3 +113,24 @@ export const upgradePlan = impossible(
 
 /** What approval-gate would show the person deciding on a plan bought. */
 export const describeUpgradePlan = describeContract(upgradePlan);
+
+const DELETE_ACCOUNT = "simplelogin::account::delete";
+
+// Were it ever offered, it would run only on the person's approval of exactly that call.
+export const deleteAccount = impossible(
+  "Deletes the SimpleLogin account and every alias in it.",
+  { capability: "Deleting the account", reason: THE_PERSON },
+  (parts) =>
+    defineFunction({
+      ...parts,
+      approvalDescribe: describeId({ id: DELETE_ACCOUNT }),
+      error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),
+      id: DELETE_ACCOUNT,
+      input: Schema.Struct({ account }),
+      onBehalf: "deletes_for_good",
+      output: Done,
+    })
+);
+
+/** What approval-gate would show the person deciding on it. */
+export const describeDeleteAccount = describeContract(deleteAccount);

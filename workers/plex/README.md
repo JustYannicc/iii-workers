@@ -67,7 +67,8 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 | `plex::plays::check` | Look at the server now: record plays in the watch history, raise `plex::on-play`. Plays the history could not take are read again at the next look |
 | `plex::on-play` | The event for a followed play starting, pausing, resuming or stopping |
 | `plex::items::rate` | Rate an item 0 to 10 (half stars), or clear its rating, named by its `title`; runs only on the person's approval of exactly that call |
-| `plex::playlists::create`, `plex::playlists::rename`, `plex::playlists::delete` | Make, retitle and delete video playlists; their items go through `watching::list-items::*` |
+| `plex::playlists::create`, `plex::playlists::rename` | Make and retitle video playlists; their items go through `watching::list-items::*` |
+| `plex::playlists::delete` | Delete a playlist for good, also for anyone it is shared with, named by `name_now`; runs only on the person's approval of exactly that call |
 | `plex::collections::list`, `plex::collection-items::list` | A library's collections, and what one holds |
 | `plex::collection-items::add`, `plex::collection-items::remove` | Put an item into a collection, or take it out |
 | `plex::players::list` | The players the server can reach and control now |
@@ -119,8 +120,9 @@ Plex's own functions fail with connect's: `AccountNotFound` and `SignInRequired`
 Reads are open to agents. Every write says in whose name it acts (`onBehalf`):
 
 - **`plex::items::rate` sends:** a rating is an opinion shown to others in the person's name, so it runs only on the person's approval of exactly that call, once (package `person-approval`). It names the item by `title`, checks that title is the item's before rating (`NotThatItem` otherwise), and goes in the deployment's approval-gate `always_ask`. Its describe line is `plex::items::rate::describe`.
+- **`plex::playlists::delete` sends too:** Plex lets a playlist be shared with others, does not tell this worker whether one is, and names no way to bring it back, so deleting one may take it from them for good. It asks the same way, names the playlist by `name_now`, checks that name first (`NotThatPlaylist` otherwise), and goes in `always_ask`. Its describe line is `plex::playlists::delete::describe`.
 - **`plex::libraries::share` sends** and refuses with `NotOffered` before anything is asked of the person; it goes in `always_ask` too.
-- **The rest change only the person's own things** (`nobody_else`): lists and the watchlist, playlists, collections, progress and watched state, their own players, the DVR schedule and the watch history. What Plex shows the person's friends of their watchlist, ratings or history follows the person's own privacy setting at Plex, which these calls do not send. They are still left out of the rules above, so an agent asks before it changes them.
+- **The rest change only the person's own things** (`nobody_else`): lists and the watchlist, making and renaming playlists, collections, progress and watched state, their own players, the DVR schedule and the watch history. What Plex shows the person's friends of their watchlist, ratings or history follows the person's own privacy setting at Plex, which these calls do not send. They are still left out of the rules above, so an agent asks before it changes them.
 
 Nothing here spends money. `plex::on-play`, the webhook and the settings hook are denied.
 

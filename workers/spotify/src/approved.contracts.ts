@@ -8,6 +8,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { approvalLine, asked, cutSized, line, own } from "person-approval/line";
 
 import { Access, SET_ACCESS } from "./access.ts";
 import { OtherAccess } from "./other-access.ts";
@@ -37,18 +38,24 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   }
 }
 
-export const setPlaylistAccess = defineFunction({
-  approvalDescribe: describeId({ id: SET_ACCESS }),
-  description:
-    "Sets who can open one of the person's own playlists and who can change it: private, public or collaborative. A public one becomes collaborative, and a collaborative one public, by way of private. It runs only after the person approves exactly this call. When it fails with ServiceUnavailable or UnexpectedAnswer it may have changed all the same: look with spotify::playlists::get before asking again.",
-  error: Schema.Union([
-    Failure,
-    NeedsPersonApproval,
-    NotWhatWasApproved,
-    OtherAccess,
-  ]),
-  id: SET_ACCESS,
-  input: Schema.Struct({
+const THEN = {
+  collaborative:
+    "Let everyone who can open it add, remove and reorder its songs",
+  private: "Make private: only you and people you invite can open it",
+  public:
+    "Make PUBLIC: anyone with the link can open it, search finds it, it may show on your profile",
+} as const;
+
+/** What others lose by it. */
+const NO_LONGER = {
+  collaborative: "; others can no longer change it",
+  private: "",
+  public: "; others with only the link no longer can open it",
+} as const;
+
+/** The input of the change, held to the line the person reads. */
+export const accessChange = asked(
+  Schema.Struct({
     access: Access.annotate({
       description:
         "private: only the person and people they invite can open it. public: anyone with the link can open it, search finds it by its name, and it may show on the person's profile. collaborative: private, and everyone who can open it can add, remove and reorder its songs.",
@@ -63,14 +70,36 @@ export const setPlaylistAccess = defineFunction({
       description:
         "The playlist's name as it is now. The person reads it when approving, and nothing changes when the id names another.",
     }),
-  }).check(
-    Schema.makeFilter(({ access, access_now }) =>
-      access === access_now ? "it is that already: give another access" : true
-    )
-  ),
+  }),
+  ({ access, access_now, account: named, id, name_now }) =>
+    approvalLine(
+      line`${own(THEN[access])}${own(NO_LONGER[access_now])}. Spotify playlist ${cutSized(name_now)}`,
+      { account: named, id }
+    ),
+  ({ access, access_now }) =>
+    access === access_now
+      ? "it is that already: give another access"
+      : undefined
+);
+
+export const setPlaylistAccess = defineFunction({
+  approvalDescribe: describeId({ id: SET_ACCESS }),
+  description:
+    "Sets who can open one of the person's own playlists and who can change it: private, public or collaborative. A public one becomes collaborative, and a collaborative one public, by way of private. It runs only after the person approves exactly this call. When it fails with ServiceUnavailable or UnexpectedAnswer it may have changed all the same: look with spotify::playlists::get before asking again.",
+  error: Schema.Union([
+    Failure,
+    NeedsPersonApproval,
+    NotWhatWasApproved,
+    OtherAccess,
+  ]),
+  id: SET_ACCESS,
+  input: accessChange.input,
   onBehalf: "sends",
   output: Schema.Struct({ access: Access, id: Playlist.fields.id }),
 });
 
 /** What the person approving it reads; approval-gate calls it. It changes nothing. */
-export const describeSetPlaylistAccess = describeContract(setPlaylistAccess);
+export const describeSetPlaylistAccess = describeContract({
+  ...setPlaylistAccess,
+  input: accessChange.described,
+});

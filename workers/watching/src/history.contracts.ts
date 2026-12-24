@@ -3,8 +3,25 @@
 // read and corrected here, and raised as watching::on-watch.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import {
+  approvalLine,
+  asked,
+  cutSized,
+  line,
+  moment,
+} from "person-approval/line";
 
-import { HistoryUnavailable, NoProvider, NoSuchPlay } from "./errors.ts";
+import {
+  HistoryUnavailable,
+  NoProvider,
+  NoSuchPlay,
+  NotThatPlay,
+} from "./errors.ts";
 import {
   Fraction,
   Instant,
@@ -167,14 +184,49 @@ export const correct = defineFunction({
   output: WatchEvent,
 });
 
+const FORGET = "watching::history::forget";
+
+/** The input of the change, held to the line the person reads. */
+export const forgetting = asked(
+  Schema.Struct({
+    id: Schema.String,
+    started_at_now: Instant.annotate({
+      description:
+        "When it began, started_at of watching::history::get. The person approving reads it, and nothing changes when it is another.",
+    }),
+    title_now: Schema.String.annotate({
+      description:
+        "What was played, item.title of watching::history::get. The person approving reads it, and nothing changes when it is another.",
+    }),
+  }),
+  ({ started_at_now, title_now }) =>
+    approvalLine(
+      line`Take ${cutSized(title_now)}, begun ${moment(started_at_now)}, out of your watch history for good; reading the service's history again does not bring it back`
+    )
+);
+
+// Nothing here brings a forgotten play back, an import of the service's history included, so it
+// asks as a deletion for good, though its row stays on disk.
 export const forget = defineFunction({
+  approvalDescribe: describeId({ id: FORGET }),
   description:
-    "Takes a play out of the watch history. It stays forgotten: an import of the service's history does not bring it back.",
-  error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
-  id: "watching::history::forget",
-  input: Schema.Struct({ id: Schema.String }),
-  onBehalf: "nobody_else",
+    "Takes a play out of the watch history for good, on the person's approval of exactly this call, which names it. It stays forgotten: an import of the service's history does not bring it back, nor does this worker.",
+  error: Schema.Union([
+    NeedsPersonApproval,
+    NoSuchPlay,
+    NotThatPlay,
+    HistoryUnavailable,
+  ]),
+  id: FORGET,
+  input: forgetting.input,
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ id: Schema.String }),
+});
+
+/** What the person approving it reads; approval-gate calls it. It changes nothing. */
+export const describeForget = describeContract({
+  ...forget,
+  input: forgetting.described,
 });
 
 export const importHistory = defineFunction({

@@ -2,6 +2,8 @@
 // from one of the alias's mailboxes to the reverse alias, it reaches the contact from the alias.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
+import { approvalLine, asked, exact, line } from "person-approval/line";
 
 import {
   account,
@@ -18,6 +20,7 @@ import {
   Site,
   Suffix,
 } from "../shapes.ts";
+import { DeletionFailure } from "./deletions.ts";
 
 const ById = Schema.Struct({ account, id: NumericId });
 const note = optional(
@@ -196,14 +199,46 @@ export const setAliasEnabled = defineFunction({
   output: Schema.Struct({ enabled: Schema.Boolean, id: Schema.Int }),
 });
 
+const DELETE_ALIAS = "simplelogin::aliases::delete";
+
+// Whether SimpleLogin keeps a deleted alias for 30 days or deletes it at once is the person's own
+// setting there, which its API does not say: so it asks as a deletion for good.
+const DeleteAliasInput = Schema.Struct({
+  ...ById.fields,
+  email_now: Schema.NonEmptyString.annotate({
+    description:
+      "The alias address, as simplelogin::aliases::get gives it. The person approving reads it, and nothing is deleted when the id is another's.",
+  }),
+});
+
+const deleteAliasLine = ({
+  account: named,
+  email_now,
+  id,
+}: typeof DeleteAliasInput.Type) =>
+  approvalLine(
+    line`Delete the SimpleLogin alias ${exact(email_now)}: mail to it bounces, and nobody gets the address again. It may be gone at once`,
+    { account: named, id }
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const aliasDeletion = asked(DeleteAliasInput, deleteAliasLine);
+
 export const deleteAlias = defineFunction({
+  approvalDescribe: describeId({ id: DELETE_ALIAS }),
   description:
-    "Deletes an alias for good: SimpleLogin never gives the address out again, and mail to it bounces.",
-  error: Failure,
-  id: "simplelogin::aliases::delete",
-  onBehalf: "nobody_else",
-  input: ById,
+    "Deletes an alias, on the person's approval of exactly this call, which names its address: mail to it bounces, and SimpleLogin never gives the address out again. Unless the person set SimpleLogin to delete at once, they can restore it there for 30 days.",
+  error: DeletionFailure,
+  id: DELETE_ALIAS,
+  onBehalf: "deletes_for_good",
+  input: aliasDeletion.input,
   output: Schema.Struct({ id: Schema.Int }),
+});
+
+/** What the person approving it reads; approval-gate calls it. It changes nothing. */
+export const describeDeleteAlias = describeContract({
+  ...deleteAlias,
+  input: aliasDeletion.described,
 });
 
 export const listContacts = defineFunction({
@@ -249,12 +284,50 @@ export const setContactBlocked = defineFunction({
   output: Schema.Struct({ blocked: Schema.Boolean, id: Schema.Int }),
 });
 
+const DELETE_CONTACT = "simplelogin::contacts::delete";
+
+const DeleteContactInput = Schema.Struct({
+  ...ById.fields,
+  alias_id: NumericId.annotate({
+    description: "The alias it is a contact of.",
+  }),
+  alias_now: Schema.NonEmptyString.annotate({
+    description:
+      "That alias's address, as simplelogin::aliases::get gives it. The person approving reads it, and nothing is removed when alias_id is another's.",
+  }),
+  contact_now: Schema.NonEmptyString.annotate({
+    description:
+      "The contact's address, as contact of simplelogin::contacts::list gives it. The person approving reads it, and nothing is removed when the id is another's.",
+  }),
+});
+
+const deleteContactLine = ({
+  account: named,
+  alias_now,
+  contact_now,
+  id,
+}: typeof DeleteContactInput.Type) =>
+  approvalLine(
+    line`Remove the contact ${exact(contact_now)} from the SimpleLogin alias ${exact(alias_now)}: the address you write to them through stops working for good`,
+    { account: named, id }
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const contactDeletion = asked(DeleteContactInput, deleteContactLine);
+
 export const deleteContact = defineFunction({
+  approvalDescribe: describeId({ id: DELETE_CONTACT }),
   description:
-    "Removes a contact from its alias; their reverse alias stops working.",
-  error: Failure,
-  id: "simplelogin::contacts::delete",
-  onBehalf: "nobody_else",
-  input: ById,
+    "Removes a contact from its alias, on the person's approval of exactly this call, which names them. Their reverse alias stops working for good: adding them again makes another one.",
+  error: DeletionFailure,
+  id: DELETE_CONTACT,
+  onBehalf: "deletes_for_good",
+  input: contactDeletion.input,
   output: Schema.Struct({ id: Schema.Int }),
+});
+
+/** What the person approving it reads; approval-gate calls it. It changes nothing. */
+export const describeDeleteContact = describeContract({
+  ...deleteContact,
+  input: contactDeletion.described,
 });

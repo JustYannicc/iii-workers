@@ -8,7 +8,7 @@ from anki.collection import Collection
 from anki.notetypes_pb2 import StockNotetype
 from anki.stdmodels import _get_stock_notetype
 
-from .core import bad, not_found
+from .core import bad, cards_of, not_approved, not_found, seen
 from .store import STORE
 
 Kind = StockNotetype.Kind
@@ -25,6 +25,15 @@ STOCK = {
 def by_name(col: Collection, name: str) -> dict[str, Any]:
     found = col.models.by_name(name)
     if found is None:
+        raise not_found("note type", name)
+    return found
+
+
+def by_own_name(col: Collection, name: str) -> dict[str, Any]:
+    """The note type a change that asks names. Anki finds one in any case; the person reads the name
+    the call gives, so it has to be the type's own."""
+    found = by_name(col, name)
+    if found["name"] != name:
         raise not_found("note type", name)
     return found
 
@@ -133,15 +142,27 @@ def edit(args: dict[str, Any]) -> dict[str, Any]:
     return STORE.write("note-types::edit", run)
 
 
+def of_type(col: Collection, m: dict[str, Any]) -> list[int]:
+    return [int(each) for each in col.db.list("select id from notes where mid = ? order by id", m["id"])]
+
+
+def delete_preview(args: dict[str, Any]) -> dict[str, Any]:
+    col = STORE.need()
+    STORE.no_full_sync("note-types::delete")
+    m = by_own_name(col, args["note_type"])
+    notes = of_type(col, m)
+    return {"note_type": m["name"], "seen": seen(col, notes, notes=True), "cards": cards_of(col, notes)}
+
+
 def delete(args: dict[str, Any]) -> dict[str, Any]:
     col = STORE.need()
-    m = by_name(col, args["note_type"])
-    notes = int(col.models.use_count(m))
-    if args.get("dry_run", True):
-        return {"dry_run": True, "note_type": m["name"], "notes": notes}
+    m = by_own_name(col, args["note_type"])
+    notes = of_type(col, m)
+    if seen(col, notes, notes=True) != args.get("seen") or cards_of(col, notes) != args.get("cards_now"):
+        raise not_approved("note_type")
 
     def run(col: Collection) -> dict[str, Any]:
         col.models.remove(m["id"])
-        return {"dry_run": False, "note_type": m["name"], "notes": notes}
+        return {"note_type": m["name"], "notes": len(notes)}
 
     return STORE.write("note-types::delete", run)

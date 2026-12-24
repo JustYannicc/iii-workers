@@ -11,7 +11,13 @@
 // when they were saved, carry a line for the gate to ask with.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import { approvalLine, asked, cutSized, line } from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import { AsksFirst, SET_ACCESS } from "./access.ts";
 import { NotWhatWasApproved } from "./approved.contracts.ts";
@@ -240,6 +246,8 @@ export const removePlaylist = defineFunction({
   error: Failure,
   id: "spotify::playlists::remove",
   input: Schema.Struct({ account, id: playlistId }),
+  keeps:
+    "Spotify gives the person their own playlist back for 90 days, and one of somebody else's can be saved again.",
   onBehalf: "nobody_else",
   output: Schema.Struct({ id: SpotifyId }),
 });
@@ -309,13 +317,23 @@ export const reorderPlaylistItems = defineFunction({
 
 const REPLACE_ITEMS = { id: "spotify::playlist-items::replace" };
 
-export const replacePlaylistItems = defineFunction({
-  ...REPLACE_ITEMS,
-  approvalDescribe: describeId(REPLACE_ITEMS),
-  description:
-    "Replaces every item of a playlist with the ones given, in their order. An empty list empties it. This worker cannot undo it: for 30 days the person can restore an earlier version from its History, in Spotify's app on a phone or tablet. Ask them first.",
-  error: Schema.Union([Failure, NotWhatWasApproved]),
-  input: Schema.Struct({
+/** What becomes of a playlist whose items are replaced. */
+const swapped = (items: number | null, coming: number, named: Said) => {
+  if (items === 0) {
+    return coming === 0
+      ? line`Leave ${named} empty, as it is now`
+      : line`Put ${coming} in ${named}, which is empty now`;
+  }
+  const several =
+    items === null
+      ? line`every song and episode, however many,`
+      : line`all ${items} songs and episodes`;
+  return line`Take ${items === 1 ? line`the one song or episode` : several} out of ${named} and ${coming === 0 ? line`leave it empty` : line`put ${coming} in`}. For 30 days you can bring back what was in it from its History in Spotify's phone app`;
+};
+
+/** The input of the change, held to the line the person reads. */
+export const itemsSwap = asked(
+  Schema.Struct({
     account,
     id: playlistId,
     items_now: Schema.NullOr(NonNegativeInt).annotate({
@@ -334,19 +352,41 @@ export const replacePlaylistItems = defineFunction({
       .check(Schema.isMaxLength(100))
       .annotate({ description: "The playlist's new items: up to 100." }),
   }),
-  onBehalf: "nobody_else",
+  ({ account: named, id, items_now, name_now, uris }) =>
+    approvalLine(
+      swapped(
+        items_now,
+        uris.length,
+        line`the Spotify playlist ${cutSized(name_now)}`
+      ),
+      { account: named, id }
+    )
+);
+
+export const replacePlaylistItems = defineFunction({
+  ...REPLACE_ITEMS,
+  approvalDescribe: describeId(REPLACE_ITEMS),
+  description:
+    "Replaces every item of a playlist with the ones given, in their order, once the person approved exactly this call. An empty list empties it. This worker cannot undo it: for 30 days the person can restore an earlier version from its History, in Spotify's app on a phone or tablet.",
+  error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
+  input: itemsSwap.input,
+  onBehalf: "deletes_for_good",
   output: Snapshot,
 });
 
-/** What the person reads where the deployment asks before it; it changes nothing. */
-export const describeReplacePlaylistItems =
-  describeContract(replacePlaylistItems);
+/** What the person approving a replacement reads; it changes nothing. */
+export const describeReplacePlaylistItems = describeContract({
+  ...replacePlaylistItems,
+  input: itemsSwap.described,
+});
 
 export const removePlaylistItems = defineFunction({
   description:
     "Removes tracks or episodes from a playlist: every place each one appears. This worker cannot undo it: for 30 days the person can restore an earlier version from its History, in Spotify's app on a phone or tablet.",
   error: Failure,
   id: "spotify::playlist-items::remove",
+  keeps:
+    "For 30 days the playlist's History in Spotify's app gives the version before back.",
   input: Schema.Struct({
     account,
     id: playlistId,

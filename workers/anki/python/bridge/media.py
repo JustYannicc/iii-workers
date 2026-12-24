@@ -5,14 +5,16 @@ from __future__ import annotations
 
 import base64
 import fnmatch
+import hashlib
 import html
+import json
 import os
 import re
 from typing import Any
 
 from anki.collection import Collection
 
-from .core import bad, from_base64, not_found, page, plain
+from .core import bad, from_base64, not_approved, not_found, page, plain
 from .store import STORE
 
 
@@ -66,9 +68,8 @@ def list_media(args: dict[str, Any]) -> dict[str, Any]:
     return {"files": [{"filename": name, "bytes": size} for name, size in shown], "total": total}
 
 
-def delete(args: dict[str, Any]) -> dict[str, Any]:
-    col = STORE.need()
-    names = list(args["filenames"])
+def used_of(col: Collection, names: list[str]) -> list[str]:
+    """Which of the files a note still uses; every file must be there."""
     for name in names:
         if not os.path.isfile(safe_name(col, name)):
             raise not_found("media file", name)
@@ -77,13 +78,31 @@ def delete(args: dict[str, Any]) -> dict[str, Any]:
     patterns = {name: re.compile(r"(?<![\w.\-])" + re.escape(name) + r"(?![\w.\-])") for name in names}
     # Fields are HTML: a name with & or ' is stored escaped there.
     fields = [html.unescape(flds) for (flds,) in col.db.all("select flds from notes")]
-    used = sorted(name for name, pattern in patterns.items() if any(pattern.search(each) for each in fields))
-    if args.get("dry_run", True):
-        return {"dry_run": True, "files": names, "still_used": used}
+    return sorted(name for name, pattern in patterns.items() if any(pattern.search(each) for each in fields))
+
+
+def files_going(col: Collection, names: list[str]) -> dict[str, Any]:
+    """Which files, which of them a note still uses, and a fingerprint of what is in each."""
+    used = used_of(col, names)
+    digest = hashlib.sha256()
+    for name in sorted(names):
+        with open(safe_name(col, name), "rb") as file:
+            digest.update(json.dumps([name, name in used, hashlib.sha256(file.read()).hexdigest()]).encode() + b"\n")
+    return {"files": names, "still_used": used, "selection": digest.hexdigest()[:16]}
+
+
+def delete_preview(args: dict[str, Any]) -> dict[str, Any]:
+    return files_going(STORE.need(), list(args["filenames"]))
+
+
+def delete(args: dict[str, Any]) -> dict[str, Any]:
+    goes = files_going(STORE.need(), list(args["filenames"]))
+    if len(goes["still_used"]) != args.get("still_used_now") or goes["selection"] != args.get("selection_now"):
+        raise not_approved("files")
 
     def run(col: Collection) -> dict[str, Any]:
-        col.media.trash_files(names)
-        return {"dry_run": False, "files": names, "still_used": used}
+        col.media.trash_files(goes["files"])
+        return {"files": goes["files"], "still_used": goes["still_used"]}
 
     return STORE.write("media::delete", run)
 

@@ -5,6 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { accessOf, fieldsOf } from "./access.ts";
+import { accessChange } from "./approved.contracts.ts";
 import {
   describeSetPlaylistAccess,
   NotWhatWasApproved,
@@ -12,7 +13,6 @@ import {
 } from "./contracts.ts";
 import { accessAfter, readPlaylist, sendPlaylistChange } from "./library.ts";
 import { OtherAccess } from "./other-access.ts";
-import { fitted, quoted } from "./words.ts";
 
 export const setPlaylistAccessLive = implement(
   setPlaylistAccess,
@@ -57,36 +57,9 @@ export const setPlaylistAccessLive = implement(
  * https://developer.spotify.com/documentation/web-api/concepts/playlists and
  * https://support.spotify.com/us/article/playlist-privacy-and-access/
  */
-const THEN = {
-  collaborative:
-    "Let everyone who can open it add, remove and reorder its songs",
-  private: "Make private: only you and people you invite can open it",
-  public:
-    "Make PUBLIC: anyone with the link can open it, search finds it, it may show on your profile",
-} as const;
-
-/** What others lose by it. */
-const NO_LONGER = {
-  collaborative: "; others can no longer change it",
-  private: "",
-  public: "; others with only the link no longer can open it",
-} as const;
-
 export const describeSetPlaylistAccessLive = implementDescription(
   describeSetPlaylistAccess,
-  ({
-    access,
-    access_now,
-    account,
-    id,
-    name_now,
-  }: typeof setPlaylistAccess.input.Type) =>
-    fitted(
-      (most) =>
-        `${THEN[access]}${NO_LONGER[access_now]}. Spotify playlist ${quoted(name_now, most)}`,
-      account,
-      id
-    )
+  accessChange.line
 );
 
 export const approvedLive = [

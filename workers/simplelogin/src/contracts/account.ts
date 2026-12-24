@@ -7,6 +7,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { approvalLine, asked, exact, line } from "person-approval/line";
 
 import {
   account,
@@ -25,6 +26,7 @@ import {
   Settings,
   Trash,
 } from "../shapes.ts";
+import { DeletionFailure } from "./deletions.ts";
 
 export const getAccount = defineFunction({
   description:
@@ -92,21 +94,81 @@ export const updateMailbox = defineFunction({
   output: Mailbox,
 });
 
-export const deleteMailbox = defineFunction({
-  description:
-    "Removes a mailbox that is not the default. Its aliases move to transfer_aliases_to, or are deleted with it when that is left out.",
-  error: Failure,
-  id: "simplelogin::mailboxes::delete",
-  onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    id: NumericId,
-    transfer_aliases_to: optional(
-      NumericId,
-      "The mailbox its aliases move to."
-    ),
+const DELETE_MAILBOX = "simplelogin::mailboxes::delete";
+
+const OtherMailbox = Schema.Struct({
+  email_now: Schema.NonEmptyString.annotate({
+    description: "Its address, as simplelogin::mailboxes::list gives it.",
   }),
+  id: NumericId,
+});
+
+const DeleteMailboxInput = Schema.Struct({
+  account,
+  aliases_now: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description:
+      "How many aliases forward to it, nb_alias of simplelogin::mailboxes::list. The person approving reads it, and nothing is deleted when it is another number.",
+  }),
+  email_now: Schema.NonEmptyString.annotate({
+    description:
+      "Its address, as simplelogin::mailboxes::list gives it. The person approving reads it, and nothing is deleted when the id is another's.",
+  }),
+  id: NumericId,
+  transfer_aliases_to: optional(
+    OtherMailbox,
+    "The mailbox its aliases move to; when it is left out, those without another mailbox go with it."
+  ),
+});
+
+/**
+ * What becomes of the aliases that forward to a mailbox once it is gone. SimpleLogin keeps one that
+ * has another mailbox too, and moves the rest to its trash, or deletes them at once when the person
+ * set it so there (its API does not say which).
+ */
+const aliasesThen = (many: number, to: string | undefined) => {
+  if (many === 0) {
+    return line`No alias forwards to it`;
+  }
+  if (to !== undefined) {
+    return many === 1
+      ? line`Its one alias forwards to ${exact(to)} instead`
+      : line`Its ${many} aliases forward to ${exact(to)} instead`;
+  }
+  return many === 1
+    ? line`Its one alias goes too unless it has another mailbox, to the trash or, if you set it so, at once`
+    : line`Of its ${many} aliases, those without another mailbox go too, to the trash or, if you set it so, at once`;
+};
+
+const deleteMailboxLine = ({
+  account: named,
+  aliases_now,
+  email_now,
+  id,
+  transfer_aliases_to: to,
+}: typeof DeleteMailboxInput.Type) =>
+  approvalLine(
+    line`Delete the SimpleLogin mailbox ${exact(email_now)} for good. ${aliasesThen(aliases_now, to?.email_now)}`,
+    { account: named, id }
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const mailboxDeletion = asked(DeleteMailboxInput, deleteMailboxLine);
+
+export const deleteMailbox = defineFunction({
+  approvalDescribe: describeId({ id: DELETE_MAILBOX }),
+  description:
+    "Removes a mailbox that is not the default, for good, on the person's approval of exactly this call, which names it. Its aliases move to transfer_aliases_to. When that is left out, those that forward to another mailbox too stay, and the rest go to SimpleLogin's trash, or are deleted at once when the person set it so there.",
+  error: DeletionFailure,
+  id: DELETE_MAILBOX,
+  onBehalf: "deletes_for_good",
+  input: mailboxDeletion.input,
   output: Schema.Struct({ id: Schema.Int }),
+});
+
+/** What the person approving it reads; approval-gate calls it. It changes nothing. */
+export const describeDeleteMailbox = describeContract({
+  ...deleteMailbox,
+  input: mailboxDeletion.described,
 });
 
 export const listDomains = defineFunction({

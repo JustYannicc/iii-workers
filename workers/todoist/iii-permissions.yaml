@@ -11,8 +11,8 @@
 # ::unarchive-shared and ::delete, todoist::sections::archive-whole and ::delete, and todoist::labels::delete. Keep them in
 # approval-gate's always_ask, where no mode or grant lifts it.
 #
-# Keep todoist::reminders::delete and todoist::filters::delete there too: they reach nobody else, so
-# the worker does not refuse without an approval, but they delete for good.
+# Keep todoist::reminders::delete and todoist::filters::delete there too: they reach nobody else, but
+# delete for good, so the worker refuses them without that approval as well.
 #
 # Every other write can be taken back and runs without asking; todoist::tasks::close and ::reopen
 # and todoist::comments::create refuse where Todoist may tell somebody else.

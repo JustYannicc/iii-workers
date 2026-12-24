@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from anki.errors import NetworkError, SyncError, SyncErrorKind
 from anki.sync_pb2 import SyncAuth, SyncCollectionResponse, SyncStatusResponse
 
-from .core import Fail, iso, plain
+from .core import Fail, iso, not_approved, plain
 from .store import STORE
 
 Required = SyncCollectionResponse.ChangesRequired
@@ -234,33 +234,35 @@ def note(out: Any) -> None:
         STORE.owe_full_sync(None)
 
 
-def full_download(args: dict[str, Any]) -> dict[str, Any]:
-    """Takes the server's copy when the server asks for a full sync. The dry run changes nothing:
-    it reports what the last sync found (Anki's status check cannot see a full sync coming); the
-    real run syncs normally instead when it can, and never takes an empty server's copy."""
-    auth = login()
+def full_download_preview(_: dict[str, Any]) -> dict[str, Any]:
+    """What taking the server's copy would lose here, from what the last sync found (Anki's status
+    check cannot see a full sync coming). It changes nothing."""
+    login()
     col = STORE.need()
-    if args.get("dry_run", True):
-        if STORE.owed_direction == "upload":
-            raise Fail("NotOffered", reason=EMPTY_SERVER)
-        if STORE.owed_direction != "either":
-            raise Fail("NotOffered", reason=NOT_OWED)
-        last = STORE.last_sync()
-        return {
-            "dry_run": True,
-            "would_discard": STORE.pending(),
-            "notes": col.note_count(),
-            "last_sync": iso(last / 1000) if last else None,
-        }
+    if STORE.owed_direction == "upload":
+        raise Fail("NotOffered", reason=EMPTY_SERVER)
+    if STORE.owed_direction != "either":
+        raise Fail("NotOffered", reason=NOT_OWED)
+    last = STORE.last_sync()
+    return {"would_discard": STORE.pending(), "notes": col.note_count(), "last_sync": iso(last / 1000) if last else None}
+
+
+def full_download(args: dict[str, Any]) -> dict[str, Any]:
+    """Takes the server's copy when the server asks for a full sync, losing only what the person
+    read about; it syncs normally instead when it can, and never takes an empty server's copy."""
+    auth = login()
+    STORE.need()
+    pending = STORE.pending()
+    if pending != args.get("discards_now"):
+        raise not_approved("changes")
     out = probe(auth)
     note(out)
     if out.required == Required.FULL_UPLOAD:
         raise Fail("NotOffered", reason=EMPTY_SERVER)
     if out.required not in (Required.FULL_DOWNLOAD, Required.FULL_SYNC):
         raise Fail("NotOffered", reason=NO_FULL_SYNC)
-    pending = STORE.pending()
     full(False, auth, out.server_media_usn)
-    return {"dry_run": False, "discarded": pending, "notes": STORE.need().note_count()}
+    return {"discarded": pending, "notes": STORE.need().note_count()}
 
 
 def full_upload(args: dict[str, Any]) -> dict[str, Any]:

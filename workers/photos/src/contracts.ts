@@ -54,6 +54,8 @@ export {
   deleteAlbum,
   deleteForGood,
   describeDeleteAlbum,
+  describeDeleteForGood,
+  describeEmptyTrash,
   describeJoinSharedAlbum,
   describeLeaveSharedAlbum,
   describePartnerSharing,
@@ -198,6 +200,7 @@ export const removeFromAlbum = defineFunction({
   description: "Takes photos out of an album; they stay in the library.",
   error: Failure,
   id: "photos::albums::remove",
+  keeps: "The photos stay in the library and can be put in the album again.",
   onBehalf: "nobody_else",
   input: Members,
   output: Schema.Struct({
