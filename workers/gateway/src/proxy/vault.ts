@@ -8,29 +8,45 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import pathsNode from "node:path";
 
-import { Clock, Effect, identity, Redacted, Schema } from "effect";
+import { Cause, Clock, Effect, Exit, identity, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import type { AccountAudit, VaultOperation } from "./account-audit.ts";
+import { AccountBlocked } from "./account-blocked.ts";
 import type { DisconnectWork } from "./account-disconnect.ts";
 import { DrainTimeout, RefreshDrain } from "./account-drain.ts";
 import type { proxyClient } from "./client.ts";
 import { refreshContinuations } from "./refresh-continuation.ts";
-import { disconnectAccount, emptyMarker } from "./vault-disconnect.ts";
+import { disconnectAccount } from "./vault-disconnect.ts";
+import { recordMarks, RecordUnread } from "./vault-marks.ts";
+import type { StoreState } from "./vault-marks.ts";
 import { probeReads } from "./vault-probes.ts";
 import {
   denied,
+  emptyMarker,
   isEnvelope,
   readRecord,
-  verifySlot,
+  readUnlessKnown,
   validPolicy,
+  VaultRefused,
+  verifySlot,
 } from "./vault-records.ts";
-import type { VaultPolicy, VaultRefused } from "./vault-records.ts";
+import type { VaultPolicy } from "./vault-records.ts";
 
+// The store would not take a refresh claim, so none was sent. Unlike a drain
+// that ran out, live requests are no reason and ending them would not help.
+class ClaimNotSent extends Schema.TaggedError<ClaimNotSent>()(
+  "ClaimNotSent",
+  {}
+) {}
+const notSent = Symbol("not_sent");
 const notRotated = Symbol("not_rotated");
+const unchanged = Symbol("unchanged");
+const limited = Symbol("limited");
+const replaced = Symbol("replaced");
 const replace = defineFunction({
   description: "Replace an existing vault record only if it still matches.",
   id: "secrets::compare-and-set",
@@ -84,6 +100,8 @@ type Options = VaultOptions &
   (
     | {
         readonly consumer: "pools";
+        /** Told each time the store's state is learned, changed or not. */
+        readonly onStore?: ((state: StoreState) => void) | undefined;
         readonly run: PoolRuntime["run"];
         readonly stopping: () => boolean;
         readonly commitProof?: (
@@ -101,11 +119,12 @@ export const claimDigestKey = (key: string) =>
     .update("pool-claim-digest")
     .digest();
 
-const markerAllowed = (options: Options, account: string, raw: string) =>
+const canBeEmptied = (options: Options, account: string) =>
   options.consumer === "pools" &&
   options.serviceAccounts?.includes(account) !== true &&
-  options.inactiveAccounts?.includes(account) !== true &&
-  emptyMarker(raw);
+  options.inactiveAccounts?.includes(account) !== true;
+const markerAllowed = (options: Options, account: string, raw: string) =>
+  canBeEmptied(options, account) && emptyMarker(raw);
 const input = Schema.Struct({
   account: Schema.String,
   expected: Schema.String,
@@ -140,17 +159,94 @@ const parse = async (req: IncomingMessage, token: Buffer) => {
   }
   return body;
 };
+const claimKey = (account: string) => `claim.${account}`;
+// The secrets worker answers these only before it saves a swap, when it
+// could not read or write the value's store. Its other failures prove nothing.
+const beforeSaving = new Set([
+  "BACKEND_ERROR",
+  "BACKEND_AUTH_FAILED",
+  "SECRET_BACKEND_UNAVAILABLE",
+]);
+
+/** Sends one swap, its checks done, and tells the marks how it ended. */
+const sendReplacement = (
+  options: Options,
+  account: string,
+  record: {
+    /** What the secrets worker showed for it right before. */
+    readonly before: string | undefined;
+    readonly expected: string;
+    readonly value: string;
+  },
+  step: "claim" | "commit" | "clear" | undefined,
+  asked: bigint,
+  onUntouched: (() => void) | undefined
+) =>
+  Effect.gen(function* sendOnce() {
+    const { marks } = options;
+    const { before, expected, value } = record;
+    // A claim is retried by a machine, so it rests like a read. A person's
+    // step, and a commit whose claim is out, always go.
+    const settle = yield* (
+      marks?.begin(claimKey(account), before, step !== "claim") ??
+      Effect.undefined
+    );
+    if (marks && !settle) {
+      onUntouched?.();
+      return "denied" as const;
+    }
+    const restoreMark = marks?.drop(`pool.${account}`);
+    return yield* call(
+      replace,
+      { name: `pool.${account}`, expected, value },
+      { timeout: swapTimeout(options.ttlMs) }
+    ).pipe(
+      Effect.map(({ swapped }) =>
+        swapped ? ("applied" as const) : ("failed" as const)
+      ),
+      Effect.catch(({ code }) =>
+        Effect.gen(function* explainFailure() {
+          if (code === "SECRET_FORBIDDEN" || code === "FORBIDDEN") {
+            return "denied" as const;
+          }
+          // Refused before saving, and the record still shows what it showed:
+          // nothing was written. After a claim the provider has already
+          // renewed, so a commit stays uncertain whatever the store said.
+          if (marks && step !== "commit" && beforeSaving.has(code)) {
+            const now = yield* verifySlot(options, account);
+            if (before !== undefined && now.envelope === before) {
+              restoreMark?.();
+              // Learn why, so nothing else is started at a limit.
+              if ((yield* marks.lookSince(asked)) === "ok") {
+                yield* marks.wrote(false);
+              }
+              onUntouched?.();
+              return "denied" as const;
+            }
+          }
+          return yield* Effect.fail(denied());
+        })
+      ),
+      Effect.onExit(
+        (exit) =>
+          settle?.(Exit.isSuccess(exit) && exit.value !== "denied") ??
+          Effect.void
+      )
+    );
+  });
+
 const checkedSwap = (
   options: Options,
   account: string,
   expected: string,
   value: string,
   step?: "claim" | "commit" | "clear",
-  disconnected?: AbortSignal
+  disconnected?: AbortSignal,
+  onUntouched?: () => void
 ) =>
   Effect.gen(function* sendSwap() {
-    const admitted = yield* Effect.isSuccess(verifySlot(options, account));
-    if (!admitted) {
+    const admitted = yield* Effect.option(verifySlot(options, account));
+    if (admitted._tag === "None") {
       return "denied" as const;
     }
     // The metadata reads above are asynchronous. A replacement may have
@@ -183,23 +279,18 @@ const checkedSwap = (
     ) {
       return "abandoned" as const;
     }
-    const result = yield* call(
-      replace,
-      { name: `pool.${account}`, expected, value },
-      { timeout: swapTimeout(options.ttlMs) }
-    ).pipe(
-      Effect.map(({ swapped }) =>
-        swapped ? ("applied" as const) : ("failed" as const)
-      ),
-      Effect.catch(({ code }) =>
-        code === "SECRET_FORBIDDEN" || code === "FORBIDDEN"
-          ? Effect.succeed("denied" as const)
-          : Effect.fail(denied())
-      )
+    const result = yield* sendReplacement(
+      options,
+      account,
+      { before: admitted.value.envelope, expected, value },
+      step,
+      asked,
+      onUntouched
     );
     // A lost post-write check is uncertain. Only the intent owner may
     // resolve it, and no caller can repeat it while the slot is quarantined.
     if (result === "applied") {
+      yield* options.marks?.wrote(true) ?? Effect.void;
       const committed = yield* readRecord(options, account);
       if (Redacted.value(committed) !== value) {
         return yield* Effect.fail(denied());
@@ -219,6 +310,7 @@ const auditedSwap = (
 ) =>
   Effect.gen(function* performSwap() {
     yield* verifySlot(options, account);
+    let untouched = false;
     // Stock CAS checks the calling consumer, but cannot atomically require
     // the exact grant set or backend. Recheck inside the durable intent.
     const attempt = checkedSwap(
@@ -227,7 +319,10 @@ const auditedSwap = (
       expected,
       value,
       step,
-      disconnected
+      disconnected,
+      () => {
+        untouched = true;
+      }
     );
     const refresh = step && {
       step,
@@ -239,14 +334,25 @@ const auditedSwap = (
         .update(step === "claim" ? value : expected)
         .digest("hex"),
     };
-    yield* options.audit.perform(
-      account,
-      operation,
-      attempt,
-      refresh,
-      disconnected,
-      markerAllowed(options, account, expected)
-    );
+    yield* options.audit
+      .perform(
+        account,
+        operation,
+        attempt,
+        refresh,
+        disconnected,
+        markerAllowed(options, account, expected)
+      )
+      .pipe(
+        // The proxy keeps serving on the credential it has, as after any
+        // claim that was never written, and asks again later.
+        Effect.mapError((failure) =>
+          // Any other failure, such as a lost lease, is this writer's own.
+          untouched && step === "claim" && failure instanceof AccountBlocked
+            ? new ClaimNotSent()
+            : failure
+        )
+      );
   });
 
 const changeRecord = (
@@ -290,16 +396,24 @@ const changeRecord = (
     return "swapped";
   });
 
+// Nothing about a signed-out account is unsure, however its read ends.
+const signedOut = new WeakSet<ServerResponse>();
+
 const authorizeRead = (
   options: Options,
   probes: ReturnType<typeof probeReads>,
   request: IncomingMessage,
+  response: ServerResponse,
   { account, expected, value }: typeof input.Type
 ) =>
   Effect.gen(function* authorizeVaultRequest() {
     const ticket = request.headers["x-pool-probe"];
     if (ticket === undefined) {
-      return yield* options.audit.available(account);
+      const state = yield* options.audit.available(account);
+      if (state === "disconnected") {
+        signedOut.add(response);
+      }
+      return state;
     }
     if (
       !Schema.is(Schema.String)(ticket) ||
@@ -316,6 +430,29 @@ const authorizeRead = (
   });
 
 const retryHeader = "x-pool-final-retry";
+// The proxy names the record it holds by its mark and is spared the store's
+// answer when that is still the slot's record. Only a plain or probe read may.
+const knownHeader = "x-pool-known";
+// On a refused plain read: nothing was found against the record, only the
+// answer could not be made. The proxy may keep what it has a little longer.
+const unsureHeader = "x-pool-unsure";
+const refused = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.some(
+    (reason) =>
+      Cause.isFailReason(reason) &&
+      (reason.error instanceof VaultRefused ||
+        (reason.error instanceof RecordUnread && !reason.error.intact) ||
+        reason.error instanceof AccountBlocked)
+  );
+const knownRecord = (request: IncomingMessage) => {
+  const known = request.headers[knownHeader];
+  if (known === undefined) {
+    return Effect.undefined;
+  }
+  return Schema.is(Schema.String)(known) && /^[a-f0-9]{64}$/u.test(known)
+    ? Effect.succeed(known)
+    : Effect.fail(denied());
+};
 
 interface RefreshAttempt {
   readonly record: string;
@@ -414,6 +551,44 @@ const submitCommit = (
     return yield* rotations.submit(account, expected, { value, disconnected });
   });
 
+// Only the preconfigured service slot can resolve its separate grant.
+// Neither a request nor an admin can supply a reference.
+const answerRead = (
+  options: Options,
+  account: string,
+  service: boolean,
+  known: string | undefined,
+  asked: { readonly heldEmpty: boolean; readonly probe: boolean }
+) =>
+  Effect.gen(function* readSlot() {
+    const { kind, value } = yield* readUnlessKnown(
+      options,
+      account,
+      service,
+      known,
+      asked
+    );
+    const marker = kind === "marker" && canBeEmptied(options, account);
+    if (!(service || marker || (!asked.heldEmpty && kind === "record"))) {
+      return yield* Effect.fail(denied());
+    }
+    yield* options.check;
+    return value === undefined ? unchanged : Redacted.value(value);
+  });
+
+// While the store would not take the claim, it would fail after the drain too,
+// so the live requests that outlasted it are left alone.
+const afterDrain = (
+  { marks }: Options,
+  account: string,
+  timeout: DrainTimeout
+) =>
+  (marks?.takesNoWrites(claimKey(account)) ?? Effect.succeed(false)).pipe(
+    Effect.flatMap((unsent) =>
+      Effect.fail(unsent ? new ClaimNotSent() : timeout)
+    )
+  );
+
 const respond = (
   options: Options,
   token: Buffer,
@@ -439,7 +614,7 @@ const respond = (
     let held = false;
     if (step !== "commit" || request.headers["x-pool-probe"] !== undefined) {
       held =
-        (yield* authorizeRead(options, probes, request, {
+        (yield* authorizeRead(options, probes, request, response, {
           account,
           expected,
           value,
@@ -451,21 +626,32 @@ const respond = (
     ) {
       return yield* Effect.fail(denied());
     }
-    if (value === "key" && expected === "") {
-      // Only the preconfigured service slot can resolve its separate grant.
-      // Neither a request nor an admin can supply a reference.
-      const service = yield* readRecord(options, account, true);
-      yield* options.check;
-      return Redacted.value(service);
+    if (expected === "" && (value === "key" || value === "")) {
+      return yield* answerRead(
+        options,
+        account,
+        value === "key",
+        yield* knownRecord(request),
+        {
+          heldEmpty: held,
+          probe: request.headers["x-pool-probe"] !== undefined,
+        }
+      );
     }
-    if (value === "" && expected === "") {
-      const secret = Redacted.value(yield* readRecord(options, account));
-      const marker = markerAllowed(options, account, secret);
-      if (!(marker || (!held && (secret === "empty" || isEnvelope(secret))))) {
-        return yield* Effect.fail(denied());
+    // A store that says no would refuse half of a change. Start none: a
+    // claim's caller keeps the credential it has.
+    if (step !== "commit" && options.marks) {
+      const allowed = yield* options.marks.mayChange(
+        step === "claim" ? claimKey(account) : undefined,
+        verifySlot(options, account).pipe(
+          Effect.map(({ envelope }) => envelope)
+        )
+      );
+      if (!allowed) {
+        return yield* Effect.fail(
+          step === "claim" ? new ClaimNotSent() : denied()
+        );
       }
-      yield* options.check;
-      return secret;
     }
     const change = changeRecord(options, operation, step, disconnected, {
       account,
@@ -490,7 +676,11 @@ const respond = (
       Effect.provideService(RefreshDrain, {
         ...claim,
         stopping: options.stopping,
-      })
+      }),
+      Effect.catchIf(
+        (error) => error instanceof DrainTimeout,
+        (timeout) => afterDrain(options, account, timeout)
+      )
     );
     claims.forget(account);
     return yield* hold(value, response, (replacement) =>
@@ -557,18 +747,37 @@ const retire = (options: Options) =>
     }
   });
 
-export const serveVault = (options: Options) =>
+export const serveVault = (supplied: Options) =>
   Effect.gen(function* openVault() {
     if (
-      !Number.isSafeInteger(options.ttlMs) ||
-      options.ttlMs < 3 ||
-      !pathsNode.isAbsolute(options.socket) ||
-      !/^[a-f0-9]{64}$/u.test(options.key) ||
-      !validPolicy(options)
+      !Number.isSafeInteger(supplied.ttlMs) ||
+      supplied.ttlMs < 3 ||
+      !pathsNode.isAbsolute(supplied.socket) ||
+      !/^[a-f0-9]{64}$/u.test(supplied.key) ||
+      !validPolicy(supplied)
     ) {
       return yield* Effect.fail(denied());
     }
+    // A new writer starts without marks and reads every record itself.
+    const options: Options =
+      supplied.consumer === "pools"
+        ? {
+            ...supplied,
+            marks: recordMarks(
+              supplied.key,
+              supplied.expectedBackend,
+              supplied.accounts.length,
+              supplied.onStore
+            ),
+          }
+        : supplied;
+    // Whether this writer has ever proven every record.
+    let proven = false;
     const context = yield* Effect.context<IIIWorker>();
+    const storeWord = Effect.provide(
+      options.marks?.look ?? Effect.void,
+      context
+    );
     const probes = probeReads(options);
     const claims = refreshClaims(options);
     const rotations = refreshContinuations(options.fresh);
@@ -627,10 +836,38 @@ export const serveVault = (options: Options) =>
                   (error) => error instanceof DrainTimeout,
                   () => Effect.succeed<typeof notRotated>(notRotated)
                 ),
+                Effect.catchIf(
+                  (error) => error instanceof ClaimNotSent,
+                  () => Effect.succeed<typeof notSent>(notSent)
+                ),
+                // After one full proof, an account the store can't be asked
+                // about is out alone. Before it, or for a plain read, this is
+                // a refusal like any other.
+                Effect.catchIf(
+                  (error) =>
+                    error instanceof RecordUnread &&
+                    error.limited &&
+                    proven &&
+                    req.headers["x-pool-probe"] !== undefined,
+                  () => Effect.succeed<typeof limited>(limited)
+                ),
+                Effect.catchIf(
+                  (error) =>
+                    error instanceof RecordUnread && error.replaced && plain,
+                  () => Effect.succeed<typeof replaced>(replaced)
+                ),
                 Effect.matchCause({
-                  onFailure: () => {
+                  onFailure: (cause) => {
                     if (res.writableEnded || res.destroyed) {
                       return;
+                    }
+                    if (
+                      options.marks &&
+                      plain &&
+                      !signedOut.has(res) &&
+                      !refused(cause)
+                    ) {
+                      res.setHeader(unsureHeader, "1");
                     }
                     res.writeHead(403);
                     res.end();
@@ -650,6 +887,19 @@ export const serveVault = (options: Options) =>
                       !res.destroyed &&
                       !res.writableEnded
                     ) {
+                      if (answer === notSent) {
+                        res.removeHeader(retryHeader);
+                        res.writeHead(409, {
+                          "content-type": "application/json",
+                        });
+                        res.end(
+                          JSON.stringify({
+                            status: "not_rotated",
+                            reason: "not_sent",
+                          })
+                        );
+                        return;
+                      }
                       if (answer === notRotated) {
                         // Even without a retry ID, a 409 can tell the proxy
                         // to cut live streams. Check again at the wire.
@@ -671,6 +921,15 @@ export const serveVault = (options: Options) =>
                             reason: "drain_timeout",
                           })
                         );
+                        return;
+                      }
+                      if (answer === replaced) {
+                        res.writeHead(410).end();
+                        return;
+                      }
+                      if (answer === unchanged || answer === limited) {
+                        res.writeHead(answer === unchanged ? 204 : 429);
+                        res.end();
                         return;
                       }
                       res.end(answer);
@@ -758,8 +1017,20 @@ export const serveVault = (options: Options) =>
     return {
       disconnect,
       verify: policy.pipe(
-        Effect.andThen(probes.verify),
+        // Beside the probes: a store whose status hangs must not use up the
+        // time a check has.
+        Effect.andThen(
+          Effect.all([probes.verify, storeWord], {
+            concurrency: 2,
+            discard: true,
+          })
+        ),
         Effect.andThen(options.check),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            proven = true;
+          })
+        ),
         Effect.mapError(denied)
       ),
     };

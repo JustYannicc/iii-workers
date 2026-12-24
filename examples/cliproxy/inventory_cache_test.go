@@ -28,6 +28,10 @@ func quotaSlot(t *testing.T, provider string, usage http.HandlerFunc) (*lab, *sl
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, req)
+			// A caller that left gets no answer from a real socket either.
+			if err := req.Context().Err(); err != nil {
+				return nil, err
+			}
 			return w.Result(), nil
 		}
 	}

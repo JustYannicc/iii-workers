@@ -3,6 +3,7 @@ import type { Effect, Scope } from "effect";
 import { constUndefined } from "effect/Function";
 
 import type { UsageCheck } from "../proxy/usage-shape.ts";
+import type { StoreState } from "../proxy/vault-marks.ts";
 
 export const writerFaults = [
   "admission_unknown",
@@ -89,6 +90,8 @@ export interface WriterRecorder {
   readonly generation: (value: number) => void;
   readonly fault: (phase: WriterFault) => boolean;
   readonly record: (code: WriterCondition, usage?: UsageCheck) => void;
+  /** What the vault last learned of its records' store. */
+  readonly secretStore?: (state: StoreState) => void;
 }
 
 export type OpenSignals = (

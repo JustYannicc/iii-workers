@@ -49,7 +49,7 @@ func (a *slot) claim(ctx context.Context, raw string, c credential, view *rotati
 	cancel()
 	a.answered(ctx, view, err)
 	offer, offered := errors.AsType[retryOffer](err)
-	if !errors.Is(err, notRotated) || !(hadRequests || offered) || time.Until(c.Expires) > finalWindow {
+	if errors.Is(err, notSent) || !errors.Is(err, notRotated) || !(hadRequests || offered) || time.Until(c.Expires) > finalWindow {
 		return claim, err
 	}
 	retry, stop := a.rotations.claimContext(ctx)

@@ -105,6 +105,29 @@ class ManagedSignals(unittest.TestCase):
         self.write({**writer, "stopRequested": True})
         self.assertEqual(read(), empty)
 
+    def test_secret_store_state_is_closed_and_joins_only_its_own_snapshot(self):
+        value = sample()
+        self.write(value)
+        unknown = {"state": "unknown", "since": None}
+        self.assertEqual(self.check()[0]["secretStore"], unknown)
+        companion = self.health / "operator.json.secret-store"
+        binding = {key: value[key] for key in (
+            "version", "runSequence", "launchOrdinal", "generation", "startedAt", "sequence", "checkedAt")}
+
+        def report(now_ms=NOW, **changes):
+            companion.write_text(json.dumps({**binding, "state": "limited", "since": NOW - 5_000, **changes}))
+            companion.chmod(0o600)
+            return self.check(now_ms=now_ms)
+
+        result, code = report()
+        self.assertEqual((result["secretStore"], code), ({"state": "limited", "since": NOW - 5_000}, 0))
+        for state in ("ok", "read_only", "unreachable", "refused"):
+            self.assertEqual(report(state=state)[0]["secretStore"]["state"], state)
+        for change in ({"sequence": 18}, {"generation": 8}, {"state": "other"}, {"state": None},
+                       {"since": NOW + 1}, {"since": True}, {"since": 1}, {"account": "one"}):
+            self.assertEqual(report(**change)[0]["secretStore"], unknown)
+        self.assertEqual(report(now_ms=NOW + 30_001)[0]["secretStore"], unknown)
+
     def test_availability_joins_only_the_same_live_observation(self):
         writer = sample(freshnessDeadlineAt=NOW + 25_000)
         self.write(writer)

@@ -8,13 +8,16 @@ import type {
   disconnectJournal,
 } from "./account-disconnect.ts";
 import type { proxyClient } from "./client.ts";
-import { denied, isEnvelope, readRecord } from "./vault-records.ts";
+import {
+  denied,
+  emptyMarker,
+  isEnvelope,
+  readRecord,
+} from "./vault-records.ts";
 import type { VaultPolicy } from "./vault-records.ts";
 
-// Only the managed writer can mint an empty version. The proxy may
-// supply one as the expected version for sign-in, never as a replacement.
-export const emptyMarker = (raw: string) =>
-  /^pool-v1\.empty\.[a-f0-9]{64}$/u.test(raw);
+// A store that is slow, unreachable or over its limit must not delay a cut.
+const lookMs = 1000;
 type Peer = Pick<
   ReturnType<typeof proxyClient>,
   "supportsDisconnect" | "forget" | "signInPending"
@@ -87,7 +90,14 @@ export const disconnectAccount = (
       if (source.stopping()) {
         return yield* Effect.fail(denied());
       }
-      const current = Redacted.value(yield* readRecord(source, account));
+      // The record only tells whether an account already signed out needs a
+      // new hold. Not knowing never keeps a slot open: take the hold, and
+      // leave the clear to answer for the store.
+      const empty = yield* readRecord(source, account).pipe(
+        Effect.map((current) => emptyMarker(Redacted.value(current))),
+        Effect.timeout(lookMs),
+        Effect.orElseSucceed(() => "unknown" as const)
+      );
       if (source.stopping()) {
         return yield* Effect.fail(denied());
       }
@@ -95,7 +105,7 @@ export const disconnectAccount = (
         try: async (signal) => await source.peer.signInPending(account, signal),
         catch: denied,
       });
-      return signingIn || !emptyMarker(current);
+      return signingIn || (empty === "unknown" ? empty : !empty);
     });
     return yield* source.disconnect({
       account,

@@ -15,11 +15,12 @@ type observer struct {
 	latest             evidence
 	activeAt           int64
 	started, published uint64
-	checking           string
-	invalidated        bool
-	permits            chan struct{}
-	next               time.Time
-	cancel             context.CancelFunc
+	// The mark of the record this gate holder's vault answers agree on.
+	checking    string
+	invalidated bool
+	permits     chan struct{}
+	next        time.Time
+	cancel      context.CancelFunc
 }
 
 type evidence struct {
@@ -120,6 +121,7 @@ func (g *activity) cancelObservation() {
 // A conflicting vault answer disables scheduled use until a new active
 // observation. Even a late answer may do so. A usage timestamp can never
 // prove that the vault still authorizes the record.
+// keep is the mark of the record the vault answered with, empty for none.
 func (a *slot) stopObservationUnless(keep string) {
 	g := &a.gate
 	if g.observer == nil {
@@ -137,7 +139,7 @@ func (a *slot) stopObservationUnless(keep string) {
 		}
 		o.checking = keep
 	}
-	if keep != "" && o.latest.version == keep && !o.invalidated {
+	if keep != "" && a.vault.mark(o.latest.version) == keep && !o.invalidated {
 		return
 	}
 	g.cancelObservation()

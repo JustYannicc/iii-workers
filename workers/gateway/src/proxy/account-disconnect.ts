@@ -67,7 +67,9 @@ export interface DisconnectWork<R> {
   readonly account: string;
   readonly actor: string;
   readonly stopping: () => boolean;
-  readonly pending: Effect.Effect<boolean, unknown, R>;
+  /** Whether there is anything to clear. A store that can't say so is
+   * `unknown`: an account already signed out then stays as it is. */
+  readonly pending: Effect.Effect<boolean | "unknown", unknown, R>;
   readonly cut: () => void;
   readonly forget: Effect.Effect<void, unknown, R>;
   readonly clear: Effect.Effect<void, unknown, R>;
@@ -104,7 +106,7 @@ export const disconnectJournal = (
       }
       return { table: journal.table, count, sql: yield* SqlClient.SqlClient };
     });
-    const reserve = (pending: boolean) =>
+    const reserve = (pending: boolean | "unknown") =>
       transaction(
         Effect.gen(function* reserveSlot() {
           const { table, sql } = yield* locked;
@@ -119,7 +121,7 @@ export const disconnectJournal = (
             return open.id;
           }
           if (
-            !pending &&
+            pending !== true &&
             rows.length === 1 &&
             rows[0]?.phase === "disconnected"
           ) {

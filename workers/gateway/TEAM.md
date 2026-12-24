@@ -134,6 +134,67 @@ The first grant or credential change to reserve a slot holds it across all provi
 
 A plain vault read has five seconds in total, including admission and secret lookup. If it times out, the vault returns HTTP 403 with an empty body. Probe tickets and writes keep their own deadlines.
 
+### Requests to the secret store
+
+A store such as 1Password limits how many requests it takes. The writer therefore reads a record in full only when something can have changed. For each record it has read itself it keeps a mark: a keyed hash of the sealed record, the `fingerprint`, `created_at` and `updated_at` that `secrets::get` shows, and the time. The proxy names the record it already holds by the same hash, and the writer answers `204` when that is still the slot's record. A mark is never a credential and never opens a slot. Every read still checks the lease, the journal, the vault key, the record's storage worker and its only reader.
+
+| When | What the store is asked |
+| --- | --- |
+| Readiness, inventory, a request, a live answer of a subscription account | Nothing |
+| Every 10 minutes | One vault lookup, by the store's worker |
+| Start or replacement of the writer | Every record, twice |
+| A write, or a change that `secrets::get` shows | That record |
+| 45 minutes after a record was last read | That record, once |
+| A sign-in or a sign-out | That record |
+
+Requests in a day, reads and writes together, counted by `tests/vault-read-count.test.ts` for accounts whose credential renews every six hours. Traffic adds none. 1Password does not say how many requests it counts for one call, so keep room.
+
+| Accounts | Requests a day | An ordinary hour | The hour all accounts renew | One start |
+| --- | --- | --- | --- | --- |
+| 3 | 367 | 9 to 12 | 42 | 7 |
+| 10 | 885 | 16 to 26 | 126 | 21 |
+| 20 | 1625 | 26 to 46 | 246 | 41 |
+
+**When the store fails.** Every try that does not bring a usable record counts as a failure, whatever ended it. That record rests for 5 seconds, then twice as long each time, up to 15 minutes. A renewal the store refused rests the same way. All tries after a failure also share one budget, 960 a day once the first two for each account are used. A store whose own status says that it is not serving gets no reads: only its status is asked, up to 5 minutes apart. `tests/vault-failure-count.test.ts` holds 20 accounts under 5,000 requests a day for a store that refuses everything, hangs, comes and goes, takes no writes or tells no status.
+
+**Metered service slots are not covered.** The proxy never keeps their key, so each inventory and each request reads it. The minute check alone makes about 1,440 reads a day for each, a request adds up to three, and one that is not activated also reads its activation. At the limit such a slot is out at once, since nothing can confirm its key. To fix both, the proxy would have to serve an inventory from its last reading while the mark of the key holds.
+
+How soon a change is noticed:
+
+- A sign-out through the pool stops the account at once, live answers included, even if the store does not answer. The account stays closed across a restart and reads `disconnecting` until a repeated sign-out has cleared the record.
+- A change made through the secrets worker, or by another writer, at the next check: within 5 seconds for a live answer, or 10 if the store hangs just then.
+- An item edited or deleted in the store itself, within 60 minutes while the store is not over its limit. Deleting an item does not end the provider's own token. Sign the account out, and revoke it at the provider. A restart reads every record again.
+- A store token that was revoked, within about 10 minutes for a store whose worker reports it. From then on only the store's own `ok`, or a read it answers, opens the accounts again. Live answers end up to three minutes later, as after any refusal.
+
+What the pool does depends on the state of its store alone. `answers` in `vault-marks.ts` is this table in the code, and `tests/vault-store-table.test.ts` holds each cell.
+
+| The store | New request, readiness | Live answer on a replaced record | Renewal that is due | Sign-in | Sign-out |
+| --- | --- | --- | --- | --- | --- |
+| Fine, or not asked yet | Served from the last read. A due record is read. | Ends | Starts | Starts | Closes at once, clears the record |
+| `limited`: over its request limit | Served for 25 hours after the last read | Ends | Not sent, no live answer ends | Refused | Closes at once. Repeat it later to clear the record. |
+| `unreachable`, as its worker says | Served for 60 minutes after the last read | Ends | Not sent, no live answer ends | Refused | Closes at once. Repeat it later to clear the record. |
+| Silent: its worker says nothing and tries fail | Served for 60 minutes after the last read. Tries go on, ever more rarely. | Ends | Tried now and then. While tries fail, no live answer ends. | Refused | Closes at once. Repeat it later to clear the record. |
+| `refused`: it took the pool's access away | Not served until the store says ok or answers a read | Ends | Not sent, no live answer ends | Refused | Closes at once. Repeat it later to clear the record. |
+
+A writer that starts while the store does not answer has read nothing yet and is not ready until it does: do not restart one to get past a limit. After the store answers again, allow up to 5 minutes, and with 1Password up to an hour, which is the longest its worker waits between tries. At a limit, an account whose record changed is out alone.
+
+A renewal has two writes. If the limit is reached between them, the provider has already replaced the credential and the pool could not store it. The account is `uncertain` and stays out. [Reconcile it](#reconciling-a-held-slot), then sign it in again.
+
+The operator report shows the state as `secretStore`.
+
+Known limits:
+
+- When a trouble begins, one live answer can be ended for a renewal that then fails, because nobody knows of the trouble yet. While the store takes no writes the same can happen again 15 minutes after the last refused write.
+- At a limit that has lasted more than an hour, a status answer that is missed or says unreachable pauses the accounts until the next look, 15 seconds later. The proxy keeps their records meanwhile.
+- With a store whose worker has no status function, a busy account's renewal can wait up to 15 minutes after a failed try, or until the account is idle.
+- An account signed out moments ago can be reported as unsure instead of refused if the journal did not answer in time. Nothing is served either way.
+- Refused writes count for the whole store. If they come from one account, whose item was deleted for example, a busy account's renewal waits too, for about 75 minutes or until it is idle.
+- A renewal tried while the store hangs without a word can run into its own time limit. Its outcome is then `uncertain`, and the account waits to be reconciled.
+- A revoked store token is learned from the readiness check. If that already fails for another reason, no new request is served, but a live answer can go on for up to an hour.
+- An item edited in the store itself during a request limit is noticed only when the limit ends or after 25 hours.
+- A record that is due is read within 3.5 seconds or counts as failed. If the store steadily needs longer for each read, accounts drop out 60 minutes after their last read, for up to about an hour.
+- Metered service slots read their key each time and are out as soon as the store does not answer.
+
 On a first attempt, a writer that cannot get a usable account reading returns HTTP 503 with `inventory_unavailable` and `Retry-After: 5`. Wait five seconds before trying again. This is a polling interval. It makes no promise about when a reading will return. A renewal, an account held for a change or an inventory timeout can cause it. One exhausted account and one unreadable account cannot establish that the pool has reached its limit. A usable alternative still wins.
 
 The writer gives this answer only before a provider send, after releasing any reservation. On a WebSocket, the settled error event carries the same status and code. A provider throttle, cooldown or confirmed shortfall can still return 429 `capacity`. The five-second inventory hint never applies to a second attempt, partial output or an uncertain settlement. A labelled inventory refusal counts as a failed request with zero usage. It adds no throttle, blocked request or positive usage witness. Health distinguishes missing readings from confirmed limits. Usage still shows measured tokens.

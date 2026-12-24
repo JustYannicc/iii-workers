@@ -9,8 +9,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,6 +23,11 @@ type vault struct {
 	client *http.Client
 	key    string
 	cipher cipher.AEAD
+	// Keys the marks of records (known.go), apart from the bearer key.
+	marking []byte
+	// This gateway has confirmed a record by its mark. One that never does
+	// sends every record, so nothing is kept for it.
+	marks atomic.Bool
 	// Only refresh claims use it, under the rotation deadline.
 	patient *http.Client
 }
@@ -34,7 +41,7 @@ func newVault(s socket, key string, master []byte) (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &vault{client: s.client(), key: key, cipher: aead, patient: s.patientClient()}, nil
+	return &vault{client: s.client(), key: key, cipher: aead, marking: markingKey(key), patient: s.patientClient()}, nil
 }
 
 type credential struct {
@@ -80,6 +87,12 @@ var unanswered = errors.New("unanswered")
 
 const drainRefusal = `{"status":"not_rotated","reason":"drain_timeout"}`
 
+// The gateway sent no claim, because the store would not take it. The slot was
+// not busy, so ending its live requests would change nothing.
+var notSent = fmt.Errorf("%w: not sent", notRotated)
+
+const unsentRefusal = `{"status":"not_rotated","reason":"not_sent"}`
+
 // Only the caller knows whether a sealed replacement is an administrator
 // action or automatic rotation. Never derive that distinction from its bytes.
 type mutation string
@@ -109,7 +122,19 @@ func (v *vault) request(ctx context.Context, account, expected, value string) (s
 }
 
 func (v *vault) exchange(ctx context.Context, account, expected, value string, operation mutation, ticket string) (string, error) {
-	body, _ := json.Marshal(map[string]string{"account": account, "expected": expected, "value": value})
+	return v.ask(ctx, question{account, expected, value, operation, ticket, ""})
+}
+
+// known is the mark of the record a read already has. Only a read names one.
+type question struct {
+	account, expected, value string
+	operation                mutation
+	ticket, known            string
+}
+
+func (v *vault) ask(ctx context.Context, q question) (string, error) {
+	expected, value, operation, ticket := q.expected, q.value, q.operation, q.ticket
+	body, _ := json.Marshal(map[string]string{"account": q.account, "expected": expected, "value": value})
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/vault", bytes.NewReader(body))
 	if err != nil {
 		return "", unavailable
@@ -121,6 +146,12 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 			return "", unavailable
 		}
 		req.Header.Set("X-Pool-Probe", ticket)
+	}
+	if q.known != "" {
+		if operation != "" || expected != "" {
+			return "", unavailable
+		}
+		req.Header.Set(knownHeader, q.known)
 	}
 	if operation != "" {
 		name, step := operation.wire()
@@ -145,9 +176,22 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 			}
 			return "", notRotated
 		}
+		if err == nil && string(data) == unsentRefusal {
+			return "", notSent
+		}
 		return "", unavailable
 	}
-	if res.StatusCode != 200 {
+	switch {
+	case res.StatusCode == http.StatusNoContent && q.known != "":
+		v.marks.Store(true)
+		return "", unchanged
+	case res.StatusCode == http.StatusTooManyRequests && ticket != "":
+		return "", limited
+	case res.StatusCode == http.StatusGone && q.known != "":
+		return "", replaced
+	case res.StatusCode != 200 && res.Header.Get(unsureHeader) != "":
+		return "", unsure
+	case res.StatusCode != 200:
 		return "", unavailable
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 65537))
@@ -170,12 +214,10 @@ func (v *vault) clientFor(operation mutation) *http.Client {
 	return v.client
 }
 
+// read always asks for the record itself. A sign-in or an enrollment starts
+// from what the vault holds now.
 func (a *slot) read(ctx context.Context) (string, credential, error) {
-	return a.readRecord(ctx, "")
-}
-
-func (a *slot) readRecord(ctx context.Context, ticket string) (string, credential, error) {
-	raw, err := a.readRaw(ctx, ticket)
+	raw, err := a.readRaw(ctx, "", "")
 	if err != nil {
 		return "", credential{}, err
 	}
@@ -186,27 +228,6 @@ type pendingReplacement struct {
 	record   string
 	order    uint64
 	withdraw bool
-}
-
-// Every vault reader can be the first to confirm a disconnect. Order
-// the read before I/O so a late empty answer cannot retire a new grant.
-func (a *slot) readRaw(ctx context.Context, ticket string) (string, error) {
-	pending := a.unconfirmedReplacement.Load()
-	order := a.quota.begin()
-	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", ticket)
-	if err == nil {
-		if vacant(raw) {
-			a.quota.fence(order, true)
-		}
-		// Only the exact sealed replacement confirms a lost write reply.
-		// A refresh claim proves nothing about a previous sign-in.
-		if pending != nil && raw == pending.record {
-			a.quota.fence(pending.order, pending.withdraw)
-			a.unconfirmedReplacement.CompareAndSwap(pending, nil)
-		}
-		a.stopObservationUnless(raw)
-	}
-	return raw, err
 }
 
 func (a *slot) decodeRecord(raw string) (string, credential, error) {
@@ -258,12 +279,17 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	}
 	a.unconfirmedReplacement.Store(nil)
 	a.reading = reading{}
+	a.useless = useless{}
+	if a.meter == nil {
+		// Sealed here, for this slot: readiness has nothing left to find.
+		a.found.Store(&finding{config: a.activation(""), record: a.vault.mark(value), ready: true})
+	}
 	// A confirmed local replacement is the new reference for any polls
 	// still to come during this gate holder's work.
 	if o := a.gate.observer; o != nil {
 		a.gate.mu.Lock()
 		if a.gate.done != nil {
-			o.checking = value
+			o.checking = a.vault.mark(value)
 		}
 		a.gate.mu.Unlock()
 	}
@@ -279,9 +305,12 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if a.meter != nil {
 		return a.serviceKey(ctx)
 	}
-	raw, c, err := a.read(ctx)
+	raw, c, err := a.readHeld(ctx)
 	if err != nil {
 		a.stopObservationUnless("")
+	}
+	if errors.Is(err, unsure) || errors.Is(err, unanswered) {
+		return "", credential{}, err
 	}
 	if err == nil && vacant(raw) {
 		return raw, credential{}, unavailable
@@ -326,7 +355,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		// floor; probes report the rotation's reading until the gate opens.
 		a.failed = ""
 		a.claimAfter = time.Now().Add(min(claimBackoff, time.Until(c.Expires)/4))
-		if _, offered := errors.AsType[retryOffer](err); offered || a.liveCount() > 0 {
+		if _, offered := errors.AsType[retryOffer](err); offered || a.liveCount() > 0 && !errors.Is(err, notSent) {
 			a.limitBackoff(c.Expires)
 		}
 		a.refused = raw

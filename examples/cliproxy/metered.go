@@ -79,10 +79,11 @@ func (a *slot) serviceKey(ctx context.Context) (string, credential, error) {
 	if a.Inactive {
 		return "", credential{}, unavailable
 	}
-	raw, c, err := a.read(ctx)
+	raw, c, err := a.readHeld(ctx)
 	if err != nil {
 		return "", credential{}, unavailable
 	}
+	// The key is never kept, so every use reads it from the store.
 	key, err := a.vault.request(ctx, a.Account, "", "key")
 	if err == nil && a.meter.ValidKey(key) && raw == "empty" {
 		return raw, credential{}, unavailable

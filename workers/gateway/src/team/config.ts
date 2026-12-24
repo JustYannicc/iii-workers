@@ -341,6 +341,9 @@ const healthReports = (
         env.POOLS_OPERATOR_HEALTH === undefined
           ? undefined
           : `${env.POOLS_OPERATOR_HEALTH}.usage-shape`,
+        env.POOLS_OPERATOR_HEALTH === undefined
+          ? undefined
+          : `${env.POOLS_OPERATOR_HEALTH}.secret-store`,
       ]) {
         if (output !== undefined) {
           separate(entry("output", output));
@@ -406,6 +409,7 @@ const healthReports = (
     if (name === "POOLS_OPERATOR_HEALTH" && !suffix) {
       report(name, ".availability");
       report(name, ".usage-shape");
+      report(name, ".secret-store");
     }
     return value;
   };

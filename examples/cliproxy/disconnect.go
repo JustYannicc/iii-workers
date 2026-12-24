@@ -67,6 +67,8 @@ func (a *slot) forget(ctx context.Context) bool {
 			a.quota.forget()
 			a.pending.Store(nil)
 			a.reading = reading{}
+			a.useless = useless{}
+			a.found.Store(nil)
 			a.refused, a.failed = "", ""
 			a.claimAfter = time.Time{}
 			if o := g.observer; o != nil {

@@ -1,9 +1,13 @@
 // secrets 0.2.6. Configuring a backend changes only new records. Inspect
 // each existing record independently, without keeping hints or fingerprints.
-import { Effect, Redacted, Schema } from "effect";
+import { Clock, Effect, Exit, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 import { payloadsOffTraces } from "iii-effect/private";
+
+import { RecordUnread, stampOf } from "./vault-marks.ts";
+import type { RecordKind, RecordMarks } from "./vault-marks.ts";
 
 export class VaultRefused extends Schema.TaggedError<VaultRefused>()(
   "VaultRefused",
@@ -11,8 +15,24 @@ export class VaultRefused extends Schema.TaggedError<VaultRefused>()(
 ) {}
 export const denied = () => new VaultRefused();
 
+// Something between here and the record's metadata did not answer. That says
+// nothing about the record, so the caller may keep what it has and ask again.
+const unanswered = Effect.fail("unanswered" as const);
+
 export const isEnvelope = (text: string) =>
   text.length >= 40 && text.length <= 65_536 && /^[A-Za-z0-9_-]+$/u.test(text);
+
+// Only the managed writer can mint an empty version. The proxy may
+// supply one as the expected version for sign-in, never as a replacement.
+export const emptyMarker = (raw: string) =>
+  /^pool-v1\.empty\.[a-f0-9]{64}$/u.test(raw);
+
+export const kindOf = (raw: string): RecordKind => {
+  if (emptyMarker(raw)) {
+    return "marker";
+  }
+  return raw === "empty" || isEnvelope(raw) ? "record" : "other";
+};
 
 const record = defineFunction({
   id: "secrets::get",
@@ -25,6 +45,9 @@ const record = defineFunction({
       store: Schema.String,
       backend: Schema.optionalKey(Schema.String),
       consumers: Schema.Array(Schema.String),
+      fingerprint: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      created_at: Schema.optionalKey(Schema.String),
+      updated_at: Schema.optionalKey(Schema.String),
     })
   ),
 });
@@ -42,6 +65,8 @@ export interface VaultPolicy {
   readonly accounts: readonly string[];
   readonly serviceAccounts?: readonly string[];
   readonly inactiveAccounts?: readonly string[];
+  /** Absent for a personal Gateway: every read then asks the store. */
+  readonly marks?: RecordMarks;
 }
 
 const slot = /^[a-z][a-z0-9-]{0,47}$/u;
@@ -70,7 +95,9 @@ const matches = (name: string, policy: VaultPolicy) =>
   Effect.gen(function* checkRecord() {
     // validPolicy has already refused any other consumer.
     const consumer = policy.consumer ?? "gateway";
-    const meta = yield* call(record, { name, store: "vault" });
+    const meta = yield* call(record, { name, store: "vault" }).pipe(
+      Effect.catch(() => unanswered)
+    );
     if (
       !meta ||
       meta.name !== name ||
@@ -82,6 +109,14 @@ const matches = (name: string, policy: VaultPolicy) =>
     ) {
       return yield* Effect.fail(denied());
     }
+    // Any change made through the secrets worker shows here. A worker that
+    // leaves one out gives nothing to compare, so its records are always read.
+    return meta.fingerprint !== undefined &&
+      meta.fingerprint !== null &&
+      meta.created_at !== undefined &&
+      meta.updated_at !== undefined
+      ? stampOf(meta.fingerprint, meta.created_at, meta.updated_at)
+      : undefined;
   });
 
 export const verifySlot = (policy: VaultPolicy, account: string) =>
@@ -93,31 +128,203 @@ export const verifySlot = (policy: VaultPolicy, account: string) =>
     ) {
       return yield* Effect.fail(denied());
     }
-    const { key } = yield* call(status, {});
+    const { key } = yield* call(status, {}).pipe(
+      Effect.catch(() => unanswered)
+    );
     if (!key.ok) {
       return yield* Effect.fail(denied());
     }
-    yield* matches(`pool.${account}`, policy);
-    if (policy.serviceAccounts?.includes(account) === true) {
-      yield* matches(`pool-key.${account}`, policy);
-    }
-  }).pipe(Effect.mapError(denied), Effect.withTracerEnabled(false));
+    const envelope = yield* matches(`pool.${account}`, policy);
+    const service =
+      policy.serviceAccounts?.includes(account) === true
+        ? yield* matches(`pool-key.${account}`, policy)
+        : undefined;
+    return { envelope, service };
+  }).pipe(Effect.withTracerEnabled(false));
 
+const noSettle = Effect.undefined;
+
+const nameOf = (account: string, service: boolean) =>
+  `${service ? "pool-key" : "pool"}.${account}`;
+
+const allowed = (policy: VaultPolicy, account: string, service: boolean) =>
+  !service || policy.serviceAccounts?.includes(account) === true;
+
+// A caller waits five seconds for a plain read or a readiness check. With an
+// answer to fall back on, end the store's part earlier, so a store that hangs
+// leaves time for it. Without one the store has the whole time.
+const readMs = 3500;
+const lookMs = 1000;
+
+/** Reads the record from its store, whatever is known of it. However it ends,
+ * `settle` is told whether it brought a record a slot can hold: a refusal, a
+ * timeout, a caller that left and unusable content all count as a failure. */
 export const readRecord = (
   policy: VaultPolicy,
   account: string,
-  service = false
+  service = false,
+  begun?: (good: boolean) => Effect.Effect<void>
 ) =>
   Effect.gen(function* readGrantedRecord() {
-    if (service && policy.serviceAccounts?.includes(account) !== true) {
+    if (!allowed(policy, account, service)) {
       return yield* Effect.fail(denied());
     }
-    yield* verifySlot(policy, account);
-    const value = yield* resolveSecret(
-      `secret://${service ? "pool-key" : "pool"}.${account}`
+    const name = nameOf(account, service);
+    const { marks } = policy;
+    const at = yield* Clock.monotonicTimeNanos;
+    const wall = yield* Clock.currentTimeMillis;
+    const before = yield* verifySlot(policy, account).pipe(
+      Effect.onError(() => begun?.(false) ?? Effect.void)
     );
-    yield* verifySlot(policy, account);
-    // The adapter labels a redacted value with its reference, which here
-    // includes the private slot name. Drop the label before returning it.
-    return Redacted.make(Redacted.value(value));
+    const stamp = service ? before.service : before.envelope;
+    const settle =
+      begun ?? (yield* marks?.begin(name, stamp, true) ?? noSettle);
+    let good = false;
+    return yield* Effect.gen(function* askStore() {
+      const value = yield* resolveSecret(`secret://${name}`).pipe(
+        Effect.tapError(({ code }) =>
+          Effect.sync(() => {
+            // The secrets worker itself refused: no such record, or not ours.
+            if (code === "SECRET_NOT_FOUND" || code === "SECRET_FORBIDDEN") {
+              marks?.drop(name);
+            }
+          })
+        )
+      );
+      const after = yield* verifySlot(policy, account);
+      // The adapter labels a redacted value with its reference, which here
+      // includes the private slot name. Drop the label before returning it.
+      const granted = Redacted.make(Redacted.value(value));
+      const raw = Redacted.value(granted);
+      const kind = kindOf(raw);
+      good = service || kind !== "other";
+      if (
+        good &&
+        stamp !== undefined &&
+        stamp === (service ? after.service : after.envelope)
+      ) {
+        marks?.confirm(name, { value: raw, kind }, stamp, at, wall);
+      } else {
+        marks?.drop(name);
+      }
+      return granted;
+    }).pipe(
+      Effect.onExit((exit) =>
+        settle === undefined
+          ? Effect.void
+          : settle(Exit.isSuccess(exit) && good)
+      )
+    );
   }).pipe(Effect.mapError(denied), Effect.withTracerEnabled(false));
+
+/** What a read found. Without `value`, the caller's record is still the slot's. */
+interface Found {
+  readonly kind: RecordKind;
+  readonly value?: Redacted.Redacted;
+}
+
+const vouched = (
+  mark: { readonly digest: string; readonly kind: RecordKind } | undefined,
+  known: string | undefined
+): Found | undefined =>
+  mark !== undefined && mark.digest === known ? { kind: mark.kind } : undefined;
+
+/** Reads the slot's record unless the caller's, known by its mark, is still
+ * the one there. The mark only asks: what vouches is this writer's own read of
+ * the same record, and every check of `verifySlot` runs either way.
+ * `heldEmpty`: the slot was signed out, so only an empty marker may answer.
+ * `probe`: a readiness check asks, which needs to know of a limit. */
+export const readUnlessKnown = (
+  policy: VaultPolicy,
+  account: string,
+  service: boolean,
+  known: string | undefined,
+  asked: { readonly heldEmpty?: boolean; readonly probe?: boolean } = {}
+): Effect.Effect<
+  Found,
+  VaultRefused | RecordUnread | "unanswered",
+  IIIWorker
+> =>
+  Effect.gen(function* readOrConfirm() {
+    const { heldEmpty = false, probe = false } = asked;
+    const { marks } = policy;
+    if (!marks) {
+      const value = yield* readRecord(policy, account, service);
+      return { value, kind: kindOf(Redacted.value(value)) };
+    }
+    if (!allowed(policy, account, service)) {
+      return yield* Effect.fail(denied());
+    }
+    const name = nameOf(account, service);
+    const stampNow = verifySlot(policy, account).pipe(
+      Effect.map((stamps) => (service ? stamps.service : stamps.envelope))
+    );
+    const vouch = (stamp: string | undefined) =>
+      marks
+        .fresh(name, stamp)
+        .pipe(
+          Effect.flatMap((mark) =>
+            heldEmpty && mark !== undefined && mark.kind !== "marker"
+              ? Effect.fail(denied())
+              : Effect.succeed(vouched(mark, known))
+          )
+        );
+    const sure = yield* vouch(yield* stampNow);
+    if (sure) {
+      return sure;
+    }
+    return yield* Effect.gen(function* takeTurn() {
+      const stamp = yield* stampNow;
+      const made = yield* vouch(stamp);
+      if (made) {
+        return made;
+      }
+      const since = yield* Clock.monotonicTimeNanos;
+      const settle = yield* marks.begin(name, stamp);
+      if (settle) {
+        const reading = readRecord(policy, account, service, settle);
+        const read = yield* Effect.option(
+          marks.names(name, known)
+            ? reading.pipe(Effect.timeout(readMs))
+            : reading
+        );
+        if (read._tag === "Some") {
+          const kind = kindOf(Redacted.value(read.value));
+          if (!service && kind === "other") {
+            return yield* Effect.fail(denied());
+          }
+          return marks.digest(Redacted.value(read.value)) === known
+            ? { kind }
+            : { kind, value: read.value };
+        }
+      }
+      // The read failed or may not be made. The record may have changed while
+      // the store was asked, so compare it once more.
+      const held = vouched(yield* marks.held(name, yield* stampNow), known);
+      if (held) {
+        return held;
+      }
+      const last = yield* stampNow;
+      const replaced = last !== undefined && marks.replaced(name, known, last);
+      // Only the store's own word that it is over its limit counts for more. A
+      // live answer on a replaced record has to end, whatever that word is.
+      yield* marks.lookFor(since, replaced && !probe ? 0 : lookMs);
+      const limited = marks.limited();
+      const kept = limited
+        ? vouched(yield* marks.held(name, last), known)
+        : undefined;
+      if (kept) {
+        return kept;
+      }
+      // Still the same record, only that nobody may vouch for it now. The
+      // store may be unable to send it again, so say so. Never for a slot that
+      // was signed out.
+      const intact =
+        !heldEmpty && last !== undefined && marks.matches(name, known, last);
+      return yield* Effect.fail(
+        limited || replaced || intact
+          ? new RecordUnread({ limited, replaced, intact })
+          : denied()
+      );
+    }).pipe(marks.turn(name));
+  }).pipe(Effect.withTracerEnabled(false));
