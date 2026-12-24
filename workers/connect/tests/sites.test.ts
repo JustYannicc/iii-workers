@@ -12,6 +12,7 @@ import {
   listAccountsLive,
   requestLive,
 } from "../src/functions.ts";
+import { leaveOutServicesLive } from "../src/leave-out.ts";
 import { listServicesLive, whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite, isSite, placeOf, siteOf } from "../src/sites.ts";
@@ -75,10 +76,10 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
 };
 
 // A browser: start, consent at whichever stand-in the link went to, come back.
-const signIn = (account: string, site?: string) =>
+const signIn = (account: string, site?: string, service = desk) =>
   Effect.gen(function* signInAt() {
     const signIns = yield* SignIns;
-    const url = yield* signIns.begin(desk, account, [], site);
+    const url = yield* signIns.begin(service, account, [], site);
     const at = new URL(url).port === portOf(first) ? first : second;
     return yield* signIns.finish(at.consent(url));
   });
@@ -191,6 +192,35 @@ test("the same person at two sites is two accounts", async () => {
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
+});
+
+test("what someone takes out at one site says nothing of the person with the same id at another", async () => {
+  first.person = { email: "ada@example.com", id: "u-1" };
+  second.person = { email: "bo@example.com", id: "u-1" };
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* sameId() {
+      const suite = { id: "desks", name: "Desks" };
+      const chat = { ...desk, id: "chat", name: "Chat", suite };
+      const inSuite = { ...desk, suite };
+      yield* services.set(desk.id, inSuite);
+      yield* services.set(chat.id, chat);
+      yield* signIn("ada", portOf(first), inSuite);
+      yield* signIn("bo", portOf(second), inSuite);
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(chat, "ada", []);
+      yield* leaveOutServicesLive.handler({
+        account: "bo",
+        left_out: ["chat"],
+        service: "desk",
+      });
+      yield* signIns.finish(first.consent(late));
+      return Object.keys(onOf(yield* findAccount("desks", "ada"))).toSorted();
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, ["chat", "desk"]);
 });
 
 test("a sign-in names a site that fits, and an account keeps the one it has", async () => {

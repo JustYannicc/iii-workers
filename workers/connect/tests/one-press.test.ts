@@ -1046,6 +1046,296 @@ test("a service taken out while an earlier page is open is not asked for on a la
   );
 });
 
+/** Presses as Ada, and leaves the provider's first page open. */
+const opens = (input: Parameters<typeof signInTabLive.handler>[0]) =>
+  Effect.gen(function* opened() {
+    const review = yield* signInTabLive.handler(input);
+    assert.ok("confirm" in review);
+    const started = yield* signInTabLive.handler({
+      ...input,
+      confirm: review.confirm,
+    });
+    assert.ok("url" in started);
+    return started;
+  });
+
+const cloudLeavesOut = (...ids: string[]) =>
+  leaveOutServicesLive.handler({
+    account: "ada",
+    left_out: ids,
+    service: "google-cloud",
+  });
+
+const shownIn = (suite: string) =>
+  findAccount(suite, "ada").pipe(Effect.flatMap(publicAccount));
+
+/** What an open sign-in is refused with once its service was taken out. */
+const refusedAsChanged = Effect.fnUntraced(function* refusedAsChanged(
+  url: string
+) {
+  const refused = yield* (yield* SignIns)
+    .finish(provider.consent(url))
+    .pipe(Effect.flip);
+  assert.ok(refused._tag === "SignInFailed");
+  assert.equal(refused.said?.id, "sign-in.account-changed");
+});
+
+for (const [when, before] of [
+  ["by this connect", adaLeavesOut("projects")],
+  [
+    "by a connect from before choices had marks",
+    findAccount("google", "ada").pipe(
+      Effect.flatMap((google) =>
+        updateAccount(google, (current) => ({
+          ...current,
+          left_out: ["projects"],
+        }))
+      )
+    ),
+  ],
+] as const) {
+  test(`a service left out ${when}, turned on from the grant kept apart, and taken out again stays off`, async () => {
+    await world()(
+      Effect.gen(function* oldEntry() {
+        yield* pressAs("u-ada", "ada", ["apis"]);
+        yield* before;
+        yield* press({
+          account: "ada",
+          service: "projects",
+          services: ["projects"],
+        });
+        assert.equal((yield* shownIn("google")).left_out, undefined);
+        const signIns = yield* SignIns;
+        const late = yield* signIns.begin(
+          member("google-cloud", "apis"),
+          "ada",
+          []
+        );
+        yield* adaLeavesOut("projects");
+        yield* refusedAsChanged(late);
+        assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+      })
+    );
+  });
+}
+
+test("a service taken out counts though the account's old entry for it was never cleared", async () => {
+  await world()(
+    Effect.gen(function* neverCleared() {
+      yield* pressAs("u-ada", "ada", ["apis", "projects"]);
+      // As a connect from before left it: on in one suite, and left out in the other.
+      yield* updateAccount(yield* findAccount("google", "ada"), (current) => ({
+        ...current,
+        left_out: ["projects"],
+      }));
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      yield* adaLeavesOut("projects");
+      yield* refusedAsChanged(late);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+    })
+  );
+});
+
+test("what another person left out stays so when someone turns it on", async () => {
+  await world()(
+    Effect.gen(function* others() {
+      yield* pressAs("u-bob", "bob");
+      yield* leaveOutServicesLive.handler({
+        account: "bob",
+        left_out: ["projects"],
+        service: "google",
+      });
+      const bob = yield* findAccount("google", "bob");
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      assert.deepEqual(yield* findAccount("google", "bob"), bob);
+    })
+  );
+});
+
+test("a service taken out on the grant kept apart while its page is open is not called withheld", async () => {
+  await world()(
+    Effect.gen(function* outOnCloud() {
+      yield* pressAs("u-ada", "ada", ["projects", "apis"]);
+      const { url } = yield* opens({
+        account: "ada",
+        service: "mail",
+        services: ["projects"],
+      });
+      yield* cloudLeavesOut("projects");
+      const done = yield* (yield* SignIns).finish(provider.consent(url));
+      assert.deepEqual(done.withheld, []);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+      assert.equal((yield* shownIn("google")).withheld, undefined);
+    })
+  );
+});
+
+test("a page that is declined names only what is off, never a service that is still on", async () => {
+  const made = makeWorld();
+  await world(made)(
+    Effect.gen(function* stillOn() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      const { url } = yield* opens({
+        account: "ada",
+        service: "mail",
+        services: ["apis"],
+      });
+      // The page asks for what is on beside it too.
+      assert.deepEqual(asked(url).scopes, [
+        "apis.read",
+        "openid",
+        "projects.read",
+      ]);
+      const before = made.events.length;
+      const done = yield* (yield* SignIns).finish({
+        error: "access_denied",
+        state: new URL(url).searchParams.get("state") ?? "",
+      });
+      assert.deepEqual(done.withheld, ["apis"]);
+      assert.deepEqual((yield* shownIn("google")).withheld, ["apis"]);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["projects"]);
+      assert.deepEqual(
+        made.events.slice(before).map(({ message }) => message),
+        ["google (ada) is connected, without apis."]
+      );
+      // Taken out on the grant itself, it is the person's choice and no longer said.
+      yield* cloudLeavesOut("apis");
+      assert.equal((yield* shownIn("google")).withheld, undefined);
+    })
+  );
+});
+
+test("a later page that gives a part names the rest, until a sign-in of the grant itself gets it", async () => {
+  await world()(
+    Effect.gen(function* inPart() {
+      yield* pressAs("u-ada", "ada");
+      const { done } = yield* press(
+        {
+          account: "ada",
+          service: "mail",
+          services: ["files", "apis", "projects"],
+        },
+        () => {
+          provider.withhold = ["apis.read"];
+        }
+      );
+      provider.withhold = [];
+      assert.deepEqual(done.withheld, ["apis"]);
+      assert.deepEqual((yield* shownIn("google")).withheld, ["apis"]);
+      yield* press({ account: "ada", service: "apis", services: ["apis"] });
+      assert.equal((yield* shownIn("google")).withheld, undefined);
+    })
+  );
+});
+
+test("a service a later page gives, but the account cannot use, is not called withheld any more", async () => {
+  await world()(
+    Effect.gen(function* notForThem() {
+      provider.person = { email: `ada@${PRIVATE_MAIL}`, id: "u-ada" };
+      yield* services.set(
+        "apis",
+        member("google-cloud", "apis", { not_for: [PRIVATE_MAIL] })
+      );
+      const input = {
+        account: "ada",
+        service: "mail",
+        services: ["mail", "apis", "projects"],
+      };
+      yield* press(input, () => {
+        provider.withhold = ["apis.read", "projects.read"];
+      });
+      provider.withhold = [];
+      assert.deepEqual((yield* shownIn("google")).withheld, [
+        "apis",
+        "projects",
+      ]);
+      yield* press({ ...input, services: ["apis", "projects"] });
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["projects"]);
+      assert.equal((yield* shownIn("google")).withheld, undefined);
+    })
+  );
+});
+
+test("a service taken out while a press is still starting stays off, and stays the person's choice", async () => {
+  let takesOut: Effect.Effect<unknown> | undefined;
+  const made = makeWorld({}, ({ functionId, payload }, proceed) => {
+    // The sign-in is being kept: its page has not opened yet.
+    if (
+      takesOut === undefined ||
+      functionId !== "state::set" ||
+      !inScope("connect.sign-ins")(payload)
+    ) {
+      return proceed;
+    }
+    const meanwhile = takesOut;
+    takesOut = undefined;
+    return Effect.andThen(meanwhile, proceed);
+  });
+  await world(made)(
+    Effect.gen(function* starting() {
+      yield* pressAs("u-ada", "ada");
+      const input = { account: "ada", service: "mail", services: ["projects"] };
+      const review = yield* signInTabLive.handler(input);
+      assert.ok("confirm" in review);
+      const leaving = adaLeavesOut("projects");
+      const context = yield* Effect.context<Effect.Services<typeof leaving>>();
+      takesOut = leaving.pipe(Effect.provide(context), Effect.orDie);
+      const started = yield* signInTabLive.handler({
+        ...input,
+        confirm: review.confirm,
+        left_out: ["sleep"],
+      });
+      assert.equal(takesOut, undefined);
+      assert.ok("url" in started);
+      const done = yield* (yield* SignIns).finish(
+        provider.consent(started.url)
+      );
+      assert.deepEqual(done.withheld, []);
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      assert.deepEqual((yield* shownIn("google")).left_out, [
+        "projects",
+        "sleep",
+      ]);
+    })
+  );
+});
+
+test("of two tabs that ask for the same, the one that declines does not call missing what the other turned on", async () => {
+  const made = makeWorld();
+  await world(made)(
+    Effect.gen(function* twoTabs() {
+      provider.person = { email: "u-ada@example.com", id: "u-ada" };
+      const input = {
+        account: "ada",
+        service: "mail",
+        services: ["mail", "sleep"],
+      };
+      const one = yield* opens(input);
+      const two = yield* opens(input);
+      const signIns = yield* SignIns;
+      const first = yield* signIns.finish(provider.consent(one.url));
+      const second = yield* signIns.finish(provider.consent(two.url));
+      assert.ok(first.next !== undefined);
+      assert.ok(second.next !== undefined);
+      yield* signIns.finish(provider.consent(first.next.url));
+      const before = made.events.length;
+      const done = yield* signIns.finish({
+        error: "access_denied",
+        state: second.next.state,
+      });
+      assert.deepEqual(done.withheld, []);
+      assert.deepEqual(yield* onIn("google-health", "ada"), ["sleep"]);
+      assert.equal((yield* shownIn("google")).withheld, undefined);
+      assert.deepEqual(made.events.slice(before), []);
+    })
+  );
+});
+
 test("a grant kept apart is signed in again alone, for the account it is, with no choosing", async () => {
   await world()(
     Effect.gen(function* again() {

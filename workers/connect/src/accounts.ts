@@ -68,7 +68,7 @@ import {
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
-import { choiceAfter } from "./service-choice.ts";
+import { choiceAfter, keptChoice } from "./service-choice.ts";
 import { clearSiteIcon, storeRegistration } from "./site-icon-records.ts";
 import { atSite, identityAddress, placeOf, siteRefusal } from "./sites.ts";
 import type { Place } from "./sites.ts";
@@ -171,6 +171,13 @@ const RecordFields = {
   signed_in_at: Schema.optionalKey(Schema.String),
   labels: Schema.optionalKey(Schema.Array(Schema.String)),
   on: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  // For each service in left_out, a random id of the time the person took it out: a sign-in still
+  // open tells by it whether that was before or after it began (service-choice.ts). A service left
+  // out by a connect from before has none. An older connect ignores them, and drops them when it
+  // writes the record back: what is left out stays so.
+  left_out_marks: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String)
+  ),
   // For an Identity Center sign-in: the region Identity Center lives in, beside the site.
   region: Schema.optionalKey(Schema.String),
   // For an Amazon device sign-in: the hosts its token was connected for. A request's site must be
@@ -1211,6 +1218,7 @@ export const renewalInto = (
     identity_origin: _origin,
     last_error: _lastError,
     left_out: _leftOut,
+    left_out_marks: _marks,
     proved_at: _proved,
     reason: _reason,
     refresh_ends_at: _refreshEnds,
@@ -1238,7 +1246,7 @@ export const renewalInto = (
     ...kept,
     ...Struct.pick(record, RENEWAL_OWNS),
     // Reconnect asks nobody what to leave out: what was left out stays so.
-    ...choiceAfter(stored, { asked: renewed.asked ?? [], on: Object.keys(on) }),
+    ...keptChoice(stored, { asked: renewed.asked ?? [], on: Object.keys(on) }),
     identity: record.identity,
     on,
     scopes,
@@ -2031,6 +2039,7 @@ const shown = (
       "check_retry",
       "last_error",
       "left_out",
+      "left_out_marks",
       "origin",
       "on",
       "reason",

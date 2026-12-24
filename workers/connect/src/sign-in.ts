@@ -76,7 +76,7 @@ import {
   savedAfterwards,
   whileSaving,
 } from "./saving-sign-in.ts";
-import { cannotUse, choiceAfter, keptOut, rechosen } from "./service-choice.ts";
+import { cannotUse, keptChoice, keptOut, rechosen } from "./service-choice.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { StartedFrom } from "./sign-in-origin.ts";
@@ -158,27 +158,44 @@ interface Going {
 }
 
 /**
- * What an account leaves out, each by the suite and the person whose account says so: two accounts
- * may name one service.
+ * What an account leaves out: each by the suite and the person whose account says so, since two
+ * accounts may name one service, and by the mark of the time it was taken out (service-choice.ts).
  */
-const leftOutOn = ({ identity, left_out: ids = [], service }: AccountRecord) =>
-  ids.map((id) => `${service}/${id}/${identity.id}`);
+const leftOutOn = ({
+  identity,
+  left_out: ids = [],
+  left_out_marks: marks = {},
+  service,
+}: AccountRecord) =>
+  ids.map((id) => ({
+    id,
+    key: `${service}/${id}/${identity.id}`,
+    mark: marks[id],
+  }));
 
 /**
- * What is left out now on every account of an app (leftOutOn), whoever's it is: nobody knows who
- * signs in when a press for a new account begins.
+ * What is left out now on every account of an app, by its key and its mark, whoever's it is: nobody
+ * knows who signs in when a press for a new account begins. An older connect reads the keys alone.
  */
 const leftOutInApp = (suite: string) =>
   accountsOfApp(suite).pipe(
-    Effect.map((records) => records.flatMap(leftOutOn))
+    Effect.map((records) =>
+      records
+        .flatMap(leftOutOn)
+        .flatMap(({ key, mark }) => (mark === undefined ? [key] : [key, mark]))
+    )
   );
 
-/** What a person leaves out now, on each of their accounts of an app (leftOutOn). */
-const leftOutBy = (suite: string, person: string) =>
+/** Every account of an app that is the same person's: at another site the same id is someone else. */
+const accountsOfPerson = (
+  suite: string,
+  person: string,
+  site: string | undefined
+) =>
   accountsOfApp(suite).pipe(
     Effect.map((records) =>
-      records.flatMap((record) =>
-        record.identity.id === person ? leftOutOn(record) : []
+      records.filter(
+        (record) => record.identity.id === person && record.site === site
       )
     )
   );
@@ -189,19 +206,19 @@ const leftOutAtStart = (going: Going | undefined, suite: string) =>
 
 /**
  * The services the person took out since a press began: their later word, which no page of it undoes.
- * Both as leftOutOn says them, so one left out on one account hides nothing said since on another.
+ * One left out before too, on this account or another, hides nothing: its mark is another.
  */
 const takenOut = (
   then: readonly string[] | undefined,
-  current: readonly string[]
+  records: readonly AccountRecord[]
 ): readonly string[] =>
   then === undefined
     ? []
-    : current.flatMap((each) => {
-        // The person's id is the service's own, and may hold anything.
-        const [, id = ""] = each.split("/");
-        return then.includes(each) ? [] : [id];
-      });
+    : records.flatMap((record) =>
+        leftOutOn(record).flatMap(({ id, key, mark }) =>
+          then.includes(mark ?? key) ? [] : [id]
+        )
+      );
 
 /**
  * Whether a renewal finds its account gone, or any service it would save off, as the account is
@@ -447,43 +464,93 @@ const withTakenOut = (
 ) =>
   leftOut === undefined || existing === undefined
     ? leftOut
-    : [...leftOut, ...takenOut(then, leftOutOn(existing))];
+    : [...leftOut, ...takenOut(then, [existing])];
 
-/** What was taken out since a press began; nothing while the store cannot say. */
-const takenOutOf = (
-  { identity, service }: AccountRecord,
+/**
+ * The services on for a person, each on the account of its own suite: one turned on before it was
+ * kept apart is on no more, though the old account still lists it.
+ */
+const onFor = Effect.fnUntraced(function* onFor(
+  records: readonly AccountRecord[]
+) {
+  const suites = new Map(
+    (yield* services.list).map((member) => [member.id, suiteOf(member)])
+  );
+  return records.flatMap((record) =>
+    Object.keys(onOf(record)).filter((id) => suites.get(id) === record.service)
+  );
+});
+
+/** What a person has on and took out since a press began; nothing while the store cannot say. */
+const standingOf = (
+  { identity, service, site }: AccountRecord,
   then: readonly string[] | undefined
 ) =>
-  leftOutBy(service, identity.id).pipe(
-    Effect.map((current) => takenOut(then, current)),
+  Effect.gen(function* standing() {
+    const records = yield* accountsOfPerson(service, identity.id, site);
+    return { on: yield* onFor(records), out: takenOut(then, records) };
+  }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logWarning(
         `what a person took out during a sign-in could not be read: ${failureKind(Cause.fail(defect))}`
-      ).pipe(Effect.as<readonly string[]>([]))
+      ).pipe(
+        Effect.as<{ on: readonly string[]; out: readonly string[] }>({
+          on: [],
+          out: [],
+        })
+      )
     )
   );
 
 /**
- * Keeps on the account a press began with what became of a grant apart from its own: the page shows
- * one list for both, and one line for what the provider did not give.
+ * What a person lacks of the services a grant apart was asked for and did not give: not what another
+ * sign-in of theirs has on, nor what they took out meanwhile. Kept on the account the press began
+ * with, since the page shows one list for both, and one line for what the provider did not give.
  */
-const noteApart = (
+const noteLacking = (
   record: AccountRecord,
-  asked: readonly string[],
-  granted: boolean,
-  then?: readonly string[]
+  wanted: readonly OAuthService[],
+  then: readonly string[] | undefined
 ) =>
-  updateAccount(record, (current) => {
-    // What the person took out meanwhile was not withheld from them.
-    const out = takenOut(then, leftOutOn(current));
-    // Removed meanwhile, and its name given to another account: that one was asked for nothing.
-    return sameAccount(current, record)
-      ? rechosen(current, {
-          asked: granted ? [] : asked.filter((id) => !out.includes(id)),
-          on: [...Object.keys(onOf(current)), ...(granted ? asked : [])],
-        })
-      : current;
-  });
+  Effect.gen(function* noting() {
+    const { on, out } = yield* standingOf(record, then);
+    const lacks = wanted.filter(
+      ({ id }) => !on.includes(id) && !out.includes(id)
+    );
+    if (lacks.length > 0) {
+      yield* savedAfterwards(
+        updateAccount(record, (current) =>
+          // Removed meanwhile, and its name given to another account: that one was asked for nothing.
+          sameAccount(current, record)
+            ? rechosen(current, {
+                asked: lacks.map(({ id }) => id),
+                on: Object.keys(onOf(current)),
+              })
+            : current
+        ),
+        NOTED
+      );
+    }
+    return lacks.map(({ name }) => name);
+    // Alone among what turns a service on or takes it out: what was read is still so when written.
+  }).pipe(oneInApp(record.service));
+
+/** What a sign-in was granted is left out or withheld no more, whichever account of theirs said so. */
+const settledFor = Effect.fnUntraced(function* settledFor(
+  others: readonly AccountRecord[],
+  ids: readonly string[]
+) {
+  for (const other of others) {
+    yield* updateAccount(other, (current) =>
+      sameAccount(current, other)
+        ? rechosen(current, {
+            asked: [],
+            on: [...Object.keys(onOf(current)), ...ids],
+          })
+        : current
+    );
+  }
+});
 
 /** Announces a press's account once more, with what it was not given, while it is still that one. */
 const sayWithout = Effect.fnUntraced(function* sayWithout(
@@ -844,6 +911,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           return yield* signInFailed("busy", say("sign-in.busy"));
         }
         yield* tidySignIns(at);
+        // Read first: what is taken out while the sign-in is being started counts as later.
+        const leftOutThen = yield* leftOutAtStart(going, suiteOf(given));
         const plan = yield* signInPlan(
           given,
           account,
@@ -931,7 +1000,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           onPage: yield* BegunOnPage,
           site: chosen,
           startedOn,
-          leftOutThen: yield* leftOutAtStart(going, suiteOf(service)),
+          leftOutThen,
           verifier,
           later,
           page,
@@ -977,10 +1046,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         if (theirs !== undefined) {
           return { at: undefined, record: theirs };
         }
-        const out = takenOut(
-          attempt.leftOutThen,
-          yield* leftOutBy(suite, identity.id)
+        const theirAccounts = yield* accountsOfPerson(
+          suite,
+          identity.id,
+          attempt.site
         );
+        const out = takenOut(attempt.leftOutThen, theirAccounts);
         const lost = lostSince(attempt, existing, registered, out);
         if (lost !== undefined) {
           return yield* signInFailed("expired", lost);
@@ -1031,6 +1102,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           );
         }
 
+        const beside = theirAccounts.filter((other) => other.service !== suite);
+        const onBeside = yield* onFor(beside);
         // Only now is it known who the new account is.
         const account =
           existing === undefined && sharesApp(suite)
@@ -1085,7 +1158,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           on: Object.fromEntries(
             on.map((member) => [member.id, boundOf(member)])
           ),
-          ...choiceAfter(existing, {
+          ...keptChoice(existing, {
             asked: attempt.services.map(({ id }) => id),
             leftOut: withTakenOut(
               keptOut(existing, attempt.leftOut, listed),
@@ -1093,7 +1166,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               existing
             ),
             notFor: cannot.map(({ id }) => id),
-            on: on.map(({ id }) => id),
+            on: [...on.map(({ id }) => id), ...onBeside],
           }),
           renewed_at: connectedNow,
           scopes: granted,
@@ -1113,6 +1186,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             written,
           },
           record
+        );
+        yield* savedAfterwards(
+          settledFor(
+            beside,
+            [...on, ...cannot].map(({ id }) => id)
+          ),
+          "said so on the person's other accounts"
         );
         // The first account of a suite is its default until someone chooses another.
         if (others.length === 0) {
@@ -1377,7 +1457,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const withheld = [...before.withheld];
         const { identity } = before.record;
         for (const [index, wanted] of attempt.later.entries()) {
-          const out = yield* takenOutOf(before.record, attempt.leftOutThen);
+          const { out } = yield* standingOf(before.record, attempt.leftOutThen);
           const group = wanted.filter(({ id }) => !out.includes(id));
           const [first] = group;
           if (first === undefined) {
@@ -1437,14 +1517,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             };
             return { ...sofar, next };
           }
-          withheld.push(...group.map(({ name }) => name));
-          yield* savedAfterwards(
-            noteApart(
-              sofar.record,
-              group.map(({ id }) => id),
-              false
-            ),
-            NOTED
+          withheld.push(
+            ...(yield* noteLacking(sofar.record, group, attempt.leftOutThen))
           );
         }
         const done: Finished = { ...before, withheld };
@@ -1485,6 +1559,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           if (!isOAuth(given) || !sharesApp(suiteOf(given)) || renew === true) {
             return yield* begin;
           }
+          const leftOutThen = yield* leftOutInApp(suiteOf(given));
           const plan = yield* signInPlan(
             given,
             account,
@@ -1524,7 +1599,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             {
               clientRef: reviewed?.ref ?? existing.client_ref,
               later,
-              leftOutThen: yield* leftOutInApp(existing.service),
+              leftOutThen,
               onPage: yield* BegunOnPage,
               origin: yield* StartedFrom,
               page,
@@ -1545,7 +1620,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             yield* updateAccount(existing, (current) =>
               rechosen(current, {
                 asked: [],
-                leftOut: keptOut(current, leftOut, ids),
+                // Taken out since it began, while its page was being started, it stays so.
+                leftOut: withTakenOut(
+                  keptOut(current, leftOut, ids),
+                  leftOutThen,
+                  current
+                ),
                 on: Object.keys(onOf(current)),
               })
             );
@@ -1580,27 +1660,18 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           return yield* error;
         }
         // Later in a press nothing connected before is undone: what this one lacks stays off.
-        const out =
-          sofar === undefined
-            ? []
-            : yield* takenOutOf(sofar.record, attempt.leftOutThen);
-        const lacks =
+        const refused =
           outcome._tag === "Success"
             ? outcome.success.withheld
-            : attempt.services.flatMap(({ id, name }) =>
-                out.includes(id) ? [] : [name]
+            : attempt.services.map(({ name }) => name);
+        const lacks =
+          sofar === undefined
+            ? refused
+            : yield* noteLacking(
+                sofar.record,
+                attempt.services.filter(({ name }) => refused.includes(name)),
+                attempt.leftOutThen
               );
-        if (sofar !== undefined) {
-          yield* savedAfterwards(
-            noteApart(
-              sofar.record,
-              attempt.services.map(({ id }) => id),
-              outcome._tag === "Success",
-              attempt.leftOutThen
-            ),
-            NOTED
-          );
-        }
         const first = sofar ?? Result.getOrThrow(outcome);
         const result = yield* goOn(attempt, {
           ...first,

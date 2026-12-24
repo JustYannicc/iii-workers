@@ -1,6 +1,8 @@
 // Which services of a suite one sign-in asks for is the person's choice, made on connect's page
 // before the provider opens. What they left out is kept on the account, so it is never shown as
 // missing, and what the provider did not grant is kept beside it, so the page can say so later.
+import { randomUUID } from "node:crypto";
+
 import { Struct } from "effect";
 import type { Types } from "effect";
 
@@ -19,9 +21,12 @@ interface Ended {
   readonly leftOut?: readonly string[] | undefined;
   /** Those of the asked this account cannot use, as the provider said when it signed in. */
   readonly notFor?: readonly string[] | undefined;
+  /** Those of the left out that were on until now, on whichever account of the person's. */
+  readonly turnedOff?: readonly string[] | undefined;
 }
 
 type Choice = Pick<AccountRecord, "left_out" | "not_for_account" | "withheld">;
+type KeptChoice = Choice & Pick<AccountRecord, "left_out_marks">;
 
 /**
  * An account's choice after a sign-in. A service asked for and still off was withheld by the
@@ -57,14 +62,50 @@ export const choiceAfter = (
   return choice;
 };
 
+/**
+ * choiceAfter as it is stored: each service left out has a mark of its own, new whenever the person
+ * takes it out and kept while it only stays out. So a sign-in tells a choice made after it began
+ * from the one before it, though both name the same service. One from before marks has none.
+ */
+export const keptChoice = (
+  before: KeptChoice | undefined,
+  ended: Ended
+): KeptChoice => {
+  const choice = choiceAfter(before, ended);
+  const marks = (choice.left_out ?? []).flatMap((id) => {
+    const stays =
+      before?.left_out?.includes(id) === true &&
+      ended.turnedOff?.includes(id) !== true;
+    const mark = stays ? before.left_out_marks?.[id] : randomUUID();
+    return mark === undefined ? [] : [[id, mark] as const];
+  });
+  return marks.length === 0
+    ? choice
+    : { ...choice, left_out_marks: Object.fromEntries(marks) };
+};
+
 /** An account with its choice as it is after `ended`. */
 export const rechosen = (
   record: AccountRecord,
   ended: Ended
 ): AccountRecord => ({
-  ...Struct.omit(record, ["left_out", "not_for_account", "withheld"]),
-  ...choiceAfter(record, ended),
+  ...Struct.omit(record, [
+    "left_out",
+    "left_out_marks",
+    "not_for_account",
+    "withheld",
+  ]),
+  ...keptChoice(record, ended),
 });
+
+/** An account that no longer says the provider withheld any of these services. */
+export const notWithheld = (
+  { withheld = [], ...record }: AccountRecord,
+  ids: readonly string[]
+): AccountRecord => {
+  const still = withheld.filter((id) => !ids.includes(id));
+  return still.length === 0 ? record : { ...record, withheld: still };
+};
 
 /**
  * What the person leaves out now, with what they left out before that nobody registers at the
