@@ -4,19 +4,20 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# A stack of ten commits, each on top of the one before; L0 is main.
+# A stack of eleven commits, each on top of the one before; L0 is main.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6ccf1cdbb3f901b2248d90c65bb2937f54e2d6c5
   L4: 466eafe30396ec3e88279a99a489d4dca176f39a
-  L5: 6bca315f540c563297eb640e242e26e7c8154a66
-  L6: e33cb9cb0f965eb212364c866aed23a1e6492968
-  L7: f5a0754c7c6e8a11145e38d396193bea1e176e8d
-  L8: a9871d9ae9f8976490ddbea8c4d8c40f28efb332
-  L9: 1880da87ec8d9c9eae98aaa9ee8ff6c005d930cc
-  L10: f6e7bd2384c92a065a5201ce59f31d4666aa70dd
+  L5: fb35e9bcffbaccfbc46bbf4a608a865a9634bf89
+  L6: 6bbd8ae0029fad18186b0fd47e7ba0a4e60206bb
+  L7: dcd6ad4d052cf0b5ab1c6828497f002100910e1b
+  L8: 765017c693debc3a25688d42365799eb351cba9f
+  L9: 2ee11bcfcf8c03d213c1668c6f5f9dfc93f9ea1e
+  L10: 9c63fffbc87f8895dcdb00835364e0f3d420c154
+  L11: 018aa343285f989fe6631a33e7f2873dd4018845
 
 jobs:
   test:
@@ -26,7 +27,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: checks, layers: "1 2 3 4 5 6 7 8 9 10", kind: checks }
+          - { name: checks, layers: "1 2 3 4 5 6 7 8 9 10 11", kind: checks }
           - { name: web, layers: "2 8", kind: web }
           - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
           - { name: llm-router, layers: "1 2 3 4 5 7", kind: router, pages: llm-router, engine: true }
@@ -38,6 +39,7 @@ jobs:
           - { name: providers-b, layers: "2 7 10", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
           - { name: contracts-a, layers: "1 2 3 4 5 6 7 10", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
           - { name: contracts-b, layers: "1 2 3 4 5 7 8 10", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: clients, layers: "11", kind: clients, pages: ade }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -53,9 +55,9 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$L10"
+          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$L11"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
-          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L10"
+          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L11"
       - name: Build the pages the crates carry
         if: matrix.pages
         run: |
@@ -156,6 +158,12 @@ jobs:
               lint "$name"
               step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
             done
+          }
+          clients() {
+            lint harness-tui
+            step "harness-tui tests" crate harness-tui cargo test --locked --no-fail-fast
+            lint ade
+            step "ade example prompts" crate ade cargo test --locked --lib --bins onboarding
           }
           contracts() {
             for name in $CRATES; do
