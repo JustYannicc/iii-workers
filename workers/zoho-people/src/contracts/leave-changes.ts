@@ -53,17 +53,20 @@ const partly = (day: typeof PartDay.Type) =>
     .join(" ");
 
 /**
- * Leave beyond the balance is unpaid or taken off later credits, as the organisation set, and a team
- * sees who of it is on leave.
+ * Where leave goes, and what follows: a type of leave may be unpaid, leave beyond the balance is unpaid
+ * or taken off later credits, as the organisation set, and a team sees who of it is on leave. The
+ * README says when it goes unpaid: the line has no room.
  * https://help.zoho.com/portal/en/kb/people/administrator-guide/leave/settings/articles/setting-up-leave-policies-in-zoho-people
  * https://help.zoho.com/portal/en/kb/people/administrator-guide/leave/user-service/articles/user-service-leave
  */
-const beyond = (isBrief: boolean) =>
-  `What exceeds the balance may go unpaid${isBrief ? "" : "; colleagues can see it"}`;
+const follows = (isBrief: boolean) =>
+  isBrief
+    ? `${goesTo(isBrief)}, may go unpaid, and colleagues can see the leave`
+    : `${goesTo(isBrief)}. All or part may go unpaid; colleagues can see the leave`;
 
 export const { contract: createLeave, describe: describeCreateLeave } = asking({
   description:
-    "Applies for leave in Zoho People, for the person or, where the account may, another employee. It goes to the approver as the web app's Apply Leave does, or counts at once where the organisation set none, and colleagues can see it. Leave beyond the balance may go unpaid, and weekends and holidays in or beside it may count, as the organisation set.",
+    "Applies for leave in Zoho People, for the person or, where the account may, another employee. It goes to the approver as the web app's Apply Leave does, or may count at once where the organisation set none, and colleagues can see the leave. All of it, or what exceeds the balance, may go unpaid, and weekends and holidays in or beside it may count, as the organisation set.",
   error: AskFailure,
   id: "zoho-people::leave::create",
   input: Schema.Struct({
@@ -88,7 +91,7 @@ export const { contract: createLeave, describe: describeCreateLeave } = asking({
   line: (input) =>
     fittedOrBrief(
       (most, isBrief) =>
-        `Apply in Zoho People for leave for ${forWhom(input.employee)}: ${called(input.type_name, input.type_id)}, ${days(input)}${(input.days ?? []).map((day) => `, ${partly(day)}`).join("")}${input.unit === "hours" ? ", counted in hours" : ""}${saying("reason", input.reason, most)}. ${goesTo(isBrief)}. ${beyond(isBrief)}`,
+        `Apply in Zoho People for leave for ${forWhom(input.employee)}: ${called(input.type_name, input.type_id)}, ${days(input)}${(input.days ?? []).map((day) => `, ${partly(day)}`).join("")}${input.unit === "hours" ? ", counted in hours" : ""}${saying("reason", input.reason, most)}. ${follows(isBrief)}`,
       input.account
     ),
   output: Schema.Struct({ id: Id }),

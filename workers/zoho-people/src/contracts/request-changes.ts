@@ -19,7 +19,7 @@ import { AskFailure, asking } from "./asking.ts";
 import { called, days, goesTo, mayWait, saying, whose } from "./said.ts";
 
 const COUNTS =
-  "It goes to the person's approver, or counts at once where the organisation set none.";
+  "It goes to the person's approver, or may count at once where the organisation set none.";
 const HELD =
   "An approved one may wait for the approver to agree. Nothing is cancelled when the request reads otherwise or is somebody else's than the call says.";
 
