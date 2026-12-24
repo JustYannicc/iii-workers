@@ -1654,6 +1654,41 @@ test("what was taken out on an account stays taken out for what they keep, once 
   );
 });
 
+test("what was taken out on a grant kept apart stays taken out though that grant goes with its last service", async () => {
+  await world()(
+    Effect.gen(function* goesWhole() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      yield* leavesOutApis("ada");
+      yield* adaLeavesOut("projects");
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      yield* refusedAsChanged(late);
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      const { left_out: kept } = yield* findAccount("google", "ada");
+      assert.deepEqual(kept, ["apis", "projects"]);
+    })
+  );
+});
+
+test("taking a service out leaves a grant kept apart of the same id at another site alone", async () => {
+  await world()(
+    Effect.gen(function* elsewhere() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      yield* updateAccount(
+        yield* findAccount("google-cloud", "ada"),
+        (current) => ({ ...current, site: "elsewhere.example.com" })
+      );
+      yield* adaLeavesOut("projects");
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["projects"]);
+    })
+  );
+});
+
 test("a choice from before a sign-in began is no newer once its account is removed", async () => {
   await world()(
     Effect.gen(function* olderChoice() {

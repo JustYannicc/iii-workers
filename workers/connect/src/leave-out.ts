@@ -10,6 +10,7 @@ import {
   onOf,
   publicAccount,
   sameAccount,
+  samePerson,
   services,
   suiteOf,
   suiteOfAccounts,
@@ -18,6 +19,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { apartOf, appSuite } from "./apart.ts";
 import { oneInApp } from "./app-lock.ts";
+import { keepChoice } from "./choice-on-remove.ts";
 import { checksFinished, leaveOutServices } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
@@ -53,8 +55,7 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
     );
   }
   const beside = (yield* accountsOfApp(suite)).filter(
-    (other) =>
-      other.service !== suite && other.identity.id === record.identity.id
+    (other) => other.service !== suite && samePerson(other, record)
   );
   // The same person's sign-ins kept apart from this one. One with nothing left on goes whole: its
   // grant is for nothing else.
@@ -79,9 +80,13 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
   });
   for (const other of apart) {
     yield* staysOn(other).length === 0
-      ? removeHeld(
-          { account: other.account, service: other.service },
-          Effect.void
+      ? Effect.andThen(
+          // What was left out there outlives it, as at a removal.
+          keepChoice(other),
+          removeHeld(
+            { account: other.account, service: other.service },
+            Effect.void
+          )
         )
       : updateAccount(other, (current) => ({
           ...current,
