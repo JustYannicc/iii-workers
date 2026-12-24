@@ -9,7 +9,7 @@ import { NeedsPersonApproval } from "person-approval/contract";
 import { Clock, Day, Failure, Id, account, optional, text } from "../shapes.ts";
 import { fitted, quoted, whole } from "../words.ts";
 import { refused } from "./asking.ts";
-import { saying } from "./said.ts";
+import { mayWait, saying } from "./said.ts";
 
 /** What Zoho's API does not offer, and the route that will do it. */
 export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
@@ -173,7 +173,7 @@ export const {
   line: ({ account: as, days, id, reason }) =>
     fitted(
       (most) =>
-        `Cancel ${days.join(", ")} of the leave request ${id} in Zoho People${saying("reason", reason, most)}. The approver can see it`,
+        `Cancel ${days.join(", ")} of the leave request ${id} in Zoho People${saying("reason", reason, most)}. ${mayWait(true)}`,
       as
     ),
   output: Schema.Struct({ id: Id }),

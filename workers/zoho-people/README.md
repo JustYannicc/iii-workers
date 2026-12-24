@@ -167,9 +167,26 @@ Reads are open to agents without approval. `time-logs::create`, `time-logs::upda
 
 Every other write goes to an approver or a colleague, or changes the employer's record, so the worker holds it to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
 
-> Cancel your leave in Zoho People: "Vacation" (900000000000000017), 2026-03-05 to 2026-03-06, reason "Plans changed". The approver can see it. As account "work"
+> Cancel your leave in Zoho People: "Vacation" (900000000000000017), 2026-03-05 to 2026-03-06, reason "Plans changed". If it was approved, the approver may have to agree first. As account "work"
 
-The line names every field the call sends, with its value. A long text is cut where that shows, with its length; people, jobs, projects, leave types and accounts never are. A call that does not fit in the 256 characters the gate shows is refused, and so is a field the function does not take. An id says nothing to a person, so a call also carries what it stands for: the leave type's name, the request's days, the job's name, and `employee_name` when a request is another employee's. The worker reads those from Zoho after the approval and fails with `NotWhatWasApproved`, changing nothing, when Zoho has it otherwise or does not say.
+The line names every field the call sends, with its value, and what the caller wrote stands in quotes in it. It also says [what follows](#what-follows-from-a-call). A long text is cut where that shows, with its length; people, jobs, projects, leave types and accounts never are. A call that does not fit in the 256 characters the gate shows is refused, and so is a field the function does not take. An id says nothing to a person, so a call also carries what it stands for: the leave type's name, the request's days, the job's name, and `employee_name` when a request is another employee's. The worker reads those from Zoho after the approval and fails with `NotWhatWasApproved`, changing nothing, when Zoho has it otherwise or does not say.
+
+### What follows from a call
+
+As Zoho's own pages say it. A line without room for all of it says it shorter; what is left out then, or never fits, is marked below.
+
+| Call | What follows |
+| --- | --- |
+| Any request (`leave::create`, `remote-work::create`, `on-duty::create`, `permissions::create`, `comp-off::create`, `leave-grants::create`, `attendance::regularize`) | It goes to the approver, or [counts at once](https://help.zoho.com/portal/en/kb/people/zoho-people-4-0/employee-handbook-zoho-people-4-0/employee-attendance/articles/zoho-people-employee-attendance) where the organisation set none. A short line says "to the approver, if any" |
+| Any `::cancel` | [Cancelling something approved](https://help.zoho.com/portal/en/kb/people/administrator-guide/common-settings/articles/approvals-overview-use-cases) may wait for the approver to agree, as the organisation set; it is then not cancelled yet |
+| `leave::create` | [What exceeds the balance](https://help.zoho.com/portal/en/kb/people/administrator-guide/leave/settings/articles/setting-up-leave-policies-in-zoho-people) is unpaid, or taken off later credits. Colleagues on the team can see who is on leave (left out of a short line). Weekends and holidays in or beside the leave may count as leave, as the type is set (never in the line) |
+| `attendance::regularize` | The times are [added as an entry of their own, or replace the day's first check-in and last check-out](https://help.zoho.com/portal/en/kb/people/administrator-guide/attendance-management/settings/articles/attendance-regularization-zp), as the organisation set |
+| `attendance-entries::create`, `::update`, `::delete` | [Managers or others may be notified](https://help.zoho.com/portal/en/kb/people/administrator-guide/attendance-management/settings/articles/check-in-and-check-out-preferences), as the organisation set (left out of a short line) |
+| `attendance::check-in`, `::check-out` | Through the web page, Zoho may record a location, from the browser or its network address. The organisation may have managers alerted to a late or early one (never in the line) |
+| `time-logs::create-for` without `billable` | Billable or not [as the organisation set](https://help.zoho.com/portal/en/kb/people/administrator-guide/timesheets/settings/articles/time-logs-settings) |
+| `comp-off::create` without `expires` | It expires [as the organisation set](https://help.zoho.com/portal/en/kb/people/administrator-guide/leave/settings/articles/compensatory-off-management) |
+| `timesheets::create` | It takes [only time not submitted yet](https://help.zoho.com/portal/en/kb/people/employee-handbook-5-0/timesheet/articles/timesheet-service-for-employees) (left out of a short line) |
+| `timesheets::decide` | An approval is [that of the person's own level](https://www.zoho.com/people/api/timesheet/approve-timesheets.html): later approvers still decide, and [pay may depend on it](https://help.zoho.com/portal/en/kb/people/administrator-guide/timesheets/settings/articles/timesheets-settings) (left out of a short line). A rejected timesheet has to be sent again |
 
 `time-logs::delete` and `attendance-entries::delete` cannot be undone, and the employer reads both records: their lines say FOR GOOD. `admin-settings::update` would change the rules for everybody in the organisation, which no approval of one call bounds: it is never offered to agents, and refuses. `zoho-people::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
