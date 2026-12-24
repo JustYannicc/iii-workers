@@ -10,6 +10,7 @@ import {
   getAutomation,
   listAutomations,
   NoAnswer,
+  NoSuchAutomation,
   NotStarted,
   runAutomation,
   switchAutomation,
@@ -18,14 +19,7 @@ import {
 import type { Automation } from "./contracts.ts";
 import { diagramOf } from "./diagram.ts";
 import { thinkingModel } from "./model.ts";
-import {
-  chatOf,
-  lastRunOf,
-  rowOf,
-  rowOfEnded,
-  runOfChat,
-  stop,
-} from "./runs.ts";
+import { chatOf, lastRunShown, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
 import { describeSaveLive, saveLive } from "./save.ts";
 import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
@@ -42,7 +36,7 @@ const rowFor = (automation: Automation) =>
       removed,
       startedBy: startedBy(automation),
     };
-    const lastRun = Option.getOrUndefined(yield* lastRunOf(id));
+    const lastRun = Option.getOrUndefined(yield* lastRunShown(id));
     const ran = lastRun === undefined ? row : { ...row, lastRun };
     return stoppedBecause === undefined ? ran : { ...ran, stoppedBecause };
   });
@@ -53,7 +47,7 @@ const listLive = implement(listAutomations, ({ removed = false }) =>
       .filter((automation) => automation.removed === removed)
       .toSorted((a, b) => a.name.localeCompare(b.name));
     return {
-      automations: yield* Effect.forEach(all, rowFor, { concurrency: 10 }),
+      automations: yield* Effect.forEach(all, rowFor, { concurrency: 50 }),
     };
   })
 );
@@ -96,29 +90,27 @@ const switchLive = implement(switchAutomation, ({ id, to }) =>
       removed: to === "remove",
       revision: was.revision + 1,
     };
-    const now =
-      switched.on && !was.on
-        ? { ...switched, since: at, watchedAs: switched.revision }
-        : { ...switched, watchedAs: was.watchedAs ?? was.revision };
-    // It gets a whole hour's starts again: the ones before are what stopped it.
-    const store = yield* Store;
-    yield* store.forgetStarts(id);
-    yield* change(was, now);
-    if (!now.on) {
-      // Nothing new starts from here on, so what is listed now is all there is to stop.
-      yield* Effect.forEach(
-        yield* store.live(id),
-        (run) => stop(run, "It was switched off."),
-        { concurrency: 10, discard: true }
-      );
+    const watchedAs = was.watchedAs ?? was.revision;
+    let now: Automation = { ...switched, stoppedAt: at, watchedAs };
+    if (switched.on) {
+      now = was.on
+        ? { ...switched, watchedAs }
+        : { ...switched, since: at, watchedAs: switched.revision };
     }
+    // It gets a whole hour's starts again: the ones before are what stopped it.
+    yield* (yield* Store).forgetStarts(id);
+    yield* change(was, now);
     return { on: now.on, removed: now.removed };
   })
 );
 
 const runLive = implement(runAutomation, ({ event = null, id }) =>
   Effect.gen(function* runNow() {
-    const started = yield* startRun(yield* existing(id), event, "hand");
+    const automation = yield* existing(id);
+    if (automation.removed) {
+      return yield* new NoSuchAutomation({ id });
+    }
+    const started = yield* startRun(automation, event, "hand");
     return started.kind === "started"
       ? { chat: chatOf(started.run), run: started.run.id }
       : yield* new NotStarted({ id, reason: started.kind });

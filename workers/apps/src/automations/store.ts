@@ -51,6 +51,8 @@ export const StoredRun = Schema.Struct({
   state: Schema.Literals(["starting", "running"]),
   /** The steps as they were when it started: a change reaches the next run, not this one. */
   steps: DefinitionSchema.fields.steps,
+  /** Why it is to end: it makes no call any more, and stays here until the harness stopped it too. */
+  stopping: Schema.optionalKey(Schema.String),
 });
 export type Run = typeof StoredRun.Type;
 
@@ -101,6 +103,8 @@ export class Store extends Context.Service<
     readonly begin: (run: Run) => Kept<boolean>;
     /** The harness has it. */
     readonly taken: (run: Run) => Kept<void>;
+    /** Marks a run as to be stopped; none when it is over already. */
+    readonly markStopping: (key: Key, why: string) => Kept<Option.Option<Run>>;
     /** Keeps how often it was tried again; false when it ended or changed meanwhile. */
     readonly keepRetried: (run: Run, retried: Run["retried"]) => Kept<boolean>;
     /** Writes how a run ended; a second end changes nothing. */
@@ -200,7 +204,13 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
           .create(automations, slot(automation.id), automation)
           .pipe(Effect.map(Option.isNone)),
       end: (
-        { event: _event, retried: _retried, steps: _steps, ...ended },
+        {
+          event: _event,
+          retried: _retried,
+          steps: _steps,
+          stopping: _stopping,
+          ...ended
+        },
         at,
         why
       ) =>
@@ -209,9 +219,8 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
           const how: Ended =
             why === undefined ? done : { ...done, state: "failed", why };
           const was = yield* journal.create(over, overSlot(ended), how);
-          if (Option.isNone(was)) {
-            yield* keepLast(how);
-          }
+          // Also for an end kept before: a stop between the two writes would leave an older one shown.
+          yield* keepLast(Option.getOrElse(was, () => how));
           yield* journal.remove(liveSlot(ended));
         }),
       forget: (ended) => journal.remove(overSlot(ended)),
@@ -231,6 +240,19 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
           _was === undefined ? started : { ...started, retried: _was },
           retried === undefined ? started : { ...started, retried }
         ),
+      markStopping: (key, why) =>
+        Effect.gen(function* markStopping() {
+          for (;;) {
+            const was = yield* journal.get(live, liveSlot(key));
+            if (Option.isNone(was) || was.value.stopping !== undefined) {
+              return was;
+            }
+            const now = { ...was.value, stopping: why };
+            if (yield* journal.swap(live, liveSlot(key), was.value, now)) {
+              return Option.some(now);
+            }
+          }
+        }),
       keepToken: (token) =>
         Effect.gen(function* keepToken() {
           const was = yield* journal.create(tokens, TOKEN, token);

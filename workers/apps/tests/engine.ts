@@ -50,6 +50,8 @@ export interface World {
   readonly retried: string[];
   /** The conversations `harness::stop` was asked for. */
   readonly stopped: string[];
+  /** Whether the harness is away when it is asked to stop one. */
+  stopAway: boolean;
   /** What the person was told. */
   readonly told: string[];
   /** The model accounts that are set up. */
@@ -68,6 +70,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   observed: [],
   providers: [],
   retried: [],
+  stopAway: false,
   stopped: [],
   told: [],
   sent: [],
@@ -125,6 +128,9 @@ const standIns = (world: World) =>
     ),
     implement(harnessStop, ({ session_id }) =>
       Effect.sync(() => {
+        if (world.stopAway) {
+          throw new Error("the harness is away");
+        }
         world.stopped.push(session_id);
         return { stopping: true };
       })

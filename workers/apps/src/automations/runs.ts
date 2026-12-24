@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { Clock, Effect, Option, Predicate, Schedule } from "effect";
 import type { Schema } from "effect";
-import { call, EvlogLogger, sayingChanges } from "iii-effect";
+import { call, EvlogLogger, saidOnce, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
@@ -109,26 +109,24 @@ export const handOver = (run: Run) =>
   Effect.gen(function* handOverRun() {
     const store = yield* Store;
     // Looked at before every try: one stopped meanwhile is not begun any more.
-    const tryOnce = Effect.gen(function* tryHandingOver() {
-      if (Option.isSome(yield* store.run(run))) {
-        yield* send(run, `Run ${run.name}`, chatOf(run));
-      }
-    });
-    yield* tryOnce.pipe(
-      Effect.tapError((failed) =>
-        Effect.logWarning(
-          `The harness did not take run ${run.id} of ${run.automation} yet (${failed.code}).`
-        )
-      ),
-      Effect.retry(
-        Schedule.min([
-          Schedule.exponential("1 second"),
-          Schedule.spaced("30 seconds"),
-        ])
+    const found = yield* store.run(run);
+    if (Option.isSome(found) && found.value.stopping === undefined) {
+      yield* send(run, `Run ${run.name}`, chatOf(run));
+      yield* store.taken(run);
+    }
+  }).pipe(
+    Effect.tapError((failed) =>
+      Effect.logWarning(
+        `The harness did not take run ${run.id} of ${run.automation} yet (${failed.code}).`
       )
-    );
-    yield* store.taken(run);
-  });
+    ),
+    Effect.retry(
+      Schedule.min([
+        Schedule.exponential("1 second"),
+        Schedule.spaced("30 seconds"),
+      ])
+    )
+  );
 
 /** A run as it is saved before anything else, since the engine delivers an event once. */
 export const newRun = (automation: Automation, event: Schema.Json, by: By) =>
@@ -147,6 +145,10 @@ export const newRun = (automation: Automation, event: Schema.Json, by: By) =>
     });
     return run;
   });
+
+/** The harness's ids of what it delivers for a question card: its answer, and that its time is over. */
+const ANSWER = /^e_idem_ask~3a/iu;
+const EXPIRED = /^e_idem_ask-expiry~3a/iu;
 
 /** Every message of a run's conversation. */
 export const messagesOf = (
@@ -169,7 +171,9 @@ export const messagesOf = (
       for (const { entry_id = "", message, origin = null } of page.messages) {
         if (message !== undefined) {
           // The answer of a question card is the person's, though the harness delivers it.
-          const byHarness = origin !== null && !entry_id.includes("ask:");
+          const byHarness =
+            (origin !== null && !ANSWER.test(entry_id)) ||
+            EXPIRED.test(entry_id);
           found.push(byHarness ? { ...message, byHarness } : message);
         }
       }
@@ -185,21 +189,34 @@ export const finish = (run: Run, why?: string) =>
     yield* (yield* Store).end(run, at, why);
   });
 
+export const SWITCHED_OFF = "It was switched off.";
+
 /**
- * Stops a run at once. Its end is written first, so nothing revives it: whatever the harness still
- * asks for, the answer is that the run is over.
+ * Stops a run. From the mark on it makes no call: whatever the harness still asks for, the answer is
+ * that the run is over. It is only over once the harness ended the conversation, since a call that
+ * waits there for the person would still be made on their yes; one the harness did not take yet is
+ * stopped again by `lookAfter`. The harness is asked for one it never told us it has, too.
  */
-export const stop = (run: Run, why: string) =>
+export const stop = (key: Run, why: string) =>
   Effect.gen(function* stopRun() {
-    yield* finish(run, why);
-    if (run.state === "running") {
-      yield* call(
+    const marked = yield* (yield* Store).markStopping(key, why);
+    if (Option.isSome(marked)) {
+      const run = marked.value;
+      const stopped = yield* call(
         harnessStop,
         { quiet_deadlines: true, session_id: chatOf(run) },
         { timeout: "10 seconds" }
       ).pipe(sayingChanges("stopping a run in the harness"), Effect.option);
+      if (Option.isSome(stopped)) {
+        yield* finish(run, run.stopping ?? why);
+      }
     }
   });
+
+/** Whether a run is from before its automation was last switched off, and so is to end. */
+export const isToStop = (run: Run, { stoppedAt }: Automation): boolean =>
+  run.stopping !== undefined ||
+  (stoppedAt !== undefined && run.startedAt <= stoppedAt);
 
 const MINUTE = 60_000;
 /** With an hour between the last ones, about a day. */
@@ -288,6 +305,9 @@ export const rowOf = (run: Run) =>
       startedAt: run.startedAt,
       state: run.state,
     };
+    if (run.stopping !== undefined) {
+      return { ...row, state: "failed" as const, why: run.stopping };
+    }
     if (run.state === "starting") {
       return row;
     }
@@ -321,3 +341,17 @@ export const lastRunOf = (automation: string) =>
     }
     return last.pipe(Option.map((ended) => rowOfEnded(ended)));
   });
+
+/** The same for a list: one that cannot be read in time is left out, and the list stands. */
+export const lastRunShown = (automation: string) =>
+  lastRunOf(automation).pipe(
+    Effect.timeout("3 seconds"),
+    saidOnce(`reading the last run of ${automation}`),
+    Effect.map(Option.flatten),
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        `The last run of ${automation} cannot be read`,
+        cause
+      ).pipe(Effect.as(Option.none<Row>()))
+    )
+  );

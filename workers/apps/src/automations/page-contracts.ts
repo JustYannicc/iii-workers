@@ -53,6 +53,8 @@ export const StoredAutomation = Schema.Struct({
   savedIn: Schema.optionalKey(Schema.String),
   /** Since when it watches what it watches: what happened before is not its business. */
   since: Schema.optionalKey(Schema.Finite),
+  /** When it was last switched off or removed: a run from before that is to end. */
+  stoppedAt: Schema.optionalKey(Schema.Finite),
   /** The revision its trigger is from: a change of anything else leaves what watches in place. */
   watchedAs: Schema.optionalKey(Schema.Int),
   /** Why the worker itself switched it off. */

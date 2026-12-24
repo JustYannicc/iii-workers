@@ -1,6 +1,6 @@
 // apps::list and apps::get: the engine read once, put in words, with this worker's own
 // automations beside the engine's apps.
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { AppNotFound, get, list } from "./contracts.ts";
@@ -8,7 +8,7 @@ import { describe, summarise } from "./describe.ts";
 import { diagramsOf } from "./diagram.ts";
 import { readEngine, readInstructions } from "./engine.ts";
 import { indexOf } from "./lookup.ts";
-import { ownAutomations } from "./own-automations.ts";
+import { ownAutomation, ownAutomations } from "./own-automations.ts";
 import { summaryOf } from "./shapes.ts";
 import type { AppSummary } from "./shapes.ts";
 
@@ -46,9 +46,9 @@ export const getLive = implement(get, ({ app }) =>
   Effect.gen(function* getHandler() {
     const log = yield* EvlogLogger;
     log.set({ apps: { app } });
-    const own = (yield* ownAutomations).find((each) => each.app === app);
-    if (own !== undefined) {
-      return own;
+    const own = yield* ownAutomation(app);
+    if (Option.isSome(own)) {
+      return own.value;
     }
     const snapshot = yield* readEngine;
     const described = describe(indexOf(snapshot), app);

@@ -16,6 +16,7 @@ import {
   NoSuchAutomation,
   NotStarted,
 } from "../../src/page-contracts.ts";
+import { lastRunOf } from "./say.ts";
 import { removing, starting, switching } from "./state.ts";
 import type { SavedRow } from "./state.ts";
 
@@ -29,7 +30,7 @@ export const whyNot = (failure: Error | undefined): string => {
   }
   if (failure instanceof NotStarted) {
     return failure.reason === "tooMany"
-      ? "It started too often within an hour, so it was switched off. It may be starting itself."
+      ? "It started too often within an hour. It may be starting itself."
       : "It already ran for this.";
   }
   return "iii did not answer. Try again.";
@@ -94,7 +95,8 @@ const Remove = ({
         title={`Remove ${name}?`}
       >
         <p className="text-muted-foreground">
-          A run already under way goes on to its end.
+          A run under way is stopped, also one that waits for your answer. What
+          it already did stays done.
         </p>
         <Failed result={removed} />
       </Dialog>
@@ -115,7 +117,7 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
             className="py-4"
             description={stoppedBecause}
             icon={<CircleAlert />}
-            title="It was switched off"
+            title="Paused"
           />
         )}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -147,6 +149,9 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
             <Remove id={id} name={name} />
           </div>
         </div>
+        <p className="text-muted-foreground text-sm break-words">
+          {lastRunOf(row)}
+        </p>
         <Failed result={switched} />
         <Failed result={started} />
       </CardContent>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Option, Schema } from "effect";
 import { call, defineFunction, waitFor } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -18,7 +19,8 @@ import type { Definition } from "../src/automations/definition.ts";
 import { GO_ON } from "../src/automations/harness.ts";
 import { lookAfter, runOfChat } from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
-import { scheduledAt } from "../src/automations/triggers.ts";
+import { scheduledAt, Triggers } from "../src/automations/triggers.ts";
+import { ownAutomations } from "../src/own-automations.ts";
 import { deliver, makeWorld, nextMessage, onWorld } from "./engine.ts";
 import type { World } from "./engine.ts";
 
@@ -258,7 +260,10 @@ test("what happened before it watched is left out, also after it was off for a w
   await onWorld(
     world,
     Effect.gen(function* catchingUp() {
-      const { id } = yield* call(saveAutomation, invoices);
+      const { id } = yield* call(saveAutomation, {
+        ...invoices,
+        mostRunsPerHour: 10,
+      });
       const before = Date.now() - 5 * 60_000;
       const first = yield* watching(world);
       assert.deepEqual(yield* deliver(first, arrivedAt(before, "old")), {
@@ -269,11 +274,21 @@ test("what happened before it watched is left out, also after it was off for a w
       assert.deepEqual(yield* deliver(first, arrivedAt(justNow, "slow")), {
         started: true,
       });
+      const today = {
+        ...arrivedAt(Date.now(), "day"),
+        at: new Date().toISOString().slice(0, 10),
+      };
+      assert.deepEqual(yield* deliver(first, today), { started: true });
       const during = Date.now() + 5;
       assert.deepEqual(yield* deliver(first, arrivedAt(during, "new")), {
         started: true,
       });
-      yield* call(saveAutomation, { ...invoices, id, name: "Bills" });
+      yield* call(saveAutomation, {
+        ...invoices,
+        id,
+        mostRunsPerHour: 10,
+        name: "Bills",
+      });
       const renamed = yield* watching(world);
       assert.deepEqual(yield* deliver(renamed, arrivedAt(during, "waited")), {
         started: true,
@@ -472,6 +487,159 @@ test("switching it off stops its runs, and nothing revives them", async () => {
 
 test("removing it stops its runs, and nothing revives them", async () => {
   await stopsRuns("remove");
+});
+
+test("saved as off, it stops its runs just the same", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* savingOff() {
+      const { chat, id, seen } = yield* running(world);
+      yield* call(saveAutomation, { ...invoices, id, on: false });
+      assert.deepEqual(world.stopped, [chat]);
+      assert.deepEqual(yield* seen, ["failed", "It was switched off."]);
+      // One started by hand while it is off is the person's own, and a correction leaves it alone.
+      yield* call(runAutomation, { event: { event_id: "own" }, id });
+      yield* call(saveAutomation, { ...invoices, id, name: "Bills" });
+      assert.equal(world.stopped.length, 1);
+    })
+  );
+});
+
+test("a run the harness could not stop makes no call, and is stopped once it is back", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* stoppingAway() {
+      const { chat, id, seen } = yield* running(world);
+      world.stopAway = true;
+      yield* call(switchAutomation, { id, to: "off" });
+      assert.deepEqual(yield* seen, ["failed", "It was switched off."]);
+      const asked = yield* nextMessage(chat);
+      assert.match(JSON.stringify(asked.written), /This run is over/u);
+      assert.deepEqual(world.stopped, []);
+    })
+  );
+  const back = makeWorld(world.state);
+  await onWorld(
+    back,
+    waitFor(
+      "the run to be stopped",
+      Effect.sync(() => back.stopped.length === 1)
+    )
+  );
+  assert.deepEqual([back.sent, back.retried], [[], []]);
+});
+
+test("a run left from before it was switched off is stopped, not handed over, after a restart", async () => {
+  const world = makeWorld();
+  world.away = Number.POSITIVE_INFINITY;
+  await onWorld(
+    world,
+    Effect.gen(function* leaving() {
+      const { id } = yield* call(saveAutomation, invoices);
+      yield* call(runAutomation, { id });
+      const store = yield* Store;
+      const was = Option.getOrThrow(yield* store.automation(id));
+      const off = { ...was, on: false, stoppedAt: Date.now() };
+      assert.ok(yield* store.replace(was, off));
+    })
+  );
+  const back = makeWorld(world.state);
+  await onWorld(
+    back,
+    waitFor(
+      "the run to be stopped",
+      Effect.sync(() => back.stopped.length === 1)
+    )
+  );
+  assert.deepEqual(back.sent, []);
+});
+
+test("one that is off already is told of only once, and one removed starts nothing", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* insisting() {
+      const { id } = yield* call(saveAutomation, invoices);
+      for (const event_id of ["a", "b", "c", "d", "e", "f"]) {
+        yield* call(runAutomation, { event: { event_id }, id }).pipe(
+          Effect.ignore
+        );
+      }
+      yield* waitFor("the word", () => world.told.length > 0);
+      const { automation } = yield* call(getAutomation, { id });
+      yield* call(runAutomation, { id }).pipe(Effect.ignore);
+      const later = yield* call(getAutomation, { id });
+      assert.equal(later.automation.revision, automation.revision);
+      assert.equal(world.told.length, 1);
+      yield* call(switchAutomation, { id, to: "remove" });
+      const refused = yield* Effect.flip(call(runAutomation, { id }));
+      assert.equal(refused._tag, "NoSuchAutomation");
+    })
+  );
+});
+
+test("whoever follows an older copy watches what is kept now", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* followingLate() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const { automation: old } = yield* call(getAutomation, { id });
+      yield* call(saveAutomation, {
+        ...invoices,
+        id,
+        trigger: { event: "mail::on-received", kind: "event" },
+      });
+      const { follow } = yield* Triggers;
+      yield* follow(old);
+      assert.equal(world.observed.length, 2);
+      const event = { ...arrived, event_id: "late", place: "spam" };
+      assert.deepEqual(yield* deliver(yield* watching(world), event), {
+        started: true,
+      });
+    })
+  );
+});
+
+test("a last run that cannot be read hides only itself", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* reading() {
+      const { id } = yield* call(saveAutomation, invoices);
+      yield* call(saveAutomation, { ...invoices, name: "Second" });
+      world.state(stateSet.id, {
+        key: id,
+        scope: "apps.last",
+        value: { no: "run" },
+      });
+      const { automations } = yield* call(listAutomations, {});
+      assert.equal(automations.length, 2);
+      assert.equal((yield* ownAutomations).length, 2);
+    })
+  );
+});
+
+test("a schedule that would pause itself is refused, unless the person wants it that often", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* scheduling() {
+      const often = {
+        ...invoices,
+        steps: invoices.steps.map((step) => ({ ...step, with: { id: "1" } })),
+        trigger: { at: "*/2 * * * *", kind: "schedule", timezone: "UTC" },
+      } as const;
+      const refused = yield* Effect.flip(call(saveAutomation, often));
+      assert.match(refused.message, /more than 3 times an hour/u);
+      const saved = yield* call(saveAutomation, {
+        ...often,
+        mostRunsPerHour: 30,
+      });
+      assert.equal(saved.on, true);
+    })
+  );
 });
 
 test("a change leaves one that is off off, and why it was stopped with it", async () => {
