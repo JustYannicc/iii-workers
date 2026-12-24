@@ -29,7 +29,7 @@ export const settings = defineSettings({
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     prefix: Schema.String.annotate({
       description:
-        "The folder in the storage bucket that holds only ChatGPT's exports, such as chatgpt/, since forgetting all chat history also deletes every zip and JSON file in it.",
+        "The folder in the storage bucket that holds only ChatGPT's exports, or empty for the whole bucket, since forgetting all chat history deletes every zip and JSON file there.",
       title: "Folder in the bucket",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chatgpt/"))),
   }),
