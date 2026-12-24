@@ -119,6 +119,25 @@ export const collection = <A>(
         )
       )
     ),
+    /**
+     * As `whole`, but one that does not decode is left out where it still reads as `elsewhere`: what
+     * says of itself that it is none of those asked about.
+     */
+    wholeBut: <B>(elsewhere: Schema.Codec<B, unknown>) =>
+      state(call(stateList, { scope })).pipe(
+        Effect.map((values) =>
+          Option.all(
+            values
+              .filter((value) => !isTaken(value))
+              .map((value) => ({ record: decode(value), value }))
+              .filter(
+                ({ record, value }) =>
+                  Option.isSome(record) || !Schema.is(elsewhere)(value)
+              )
+              .map(({ record }) => record)
+          )
+        )
+      ),
     remove: (key: string) =>
       state(call(stateTake, { key, scope })).pipe(Effect.asVoid),
     /**
