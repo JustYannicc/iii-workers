@@ -1,8 +1,9 @@
 // The one program that runs in a tool's container. The container has no network: this listens
 // where the tool looks for its service, and passes each request to the worker over this program's
 // own output, a line of JSON each; the worker's answers come back the same way over its input. The
-// command comes that way too, so no process list on the host shows it. It holds no sign-in: the
-// worker's side adds none either, connect does. It uses nothing but Node, which runs it as it is.
+// command comes that way too, not in the container program's arguments; while the tool runs, the
+// host's process list shows it as any other. No sign-in is here: the worker's side adds none
+// either, connect does. It uses nothing but Node, which runs it as it is.
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import http from "node:http";
