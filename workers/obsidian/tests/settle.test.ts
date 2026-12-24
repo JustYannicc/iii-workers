@@ -280,3 +280,73 @@ test("a conflict that cleared itself is listed until its changes have landed on 
   assert.deepEqual(await waiting(root), []);
   assert.equal(await at(root, "Side.md"), "side\n");
 });
+
+test("an edit on a note whose conflict was dropped brings nothing else of the old push along", async () => {
+  const two = "a\nb\nc\nd\ne\nf\n";
+  const root = await vault({ "A.md": two, "B.md": two });
+  const base = await headOf(root);
+  const { head } = await pushed(root, base, "laptop", {
+    "A.md": two.replace("a", "laptop"),
+    "B.md": two.replace("a", "laptop"),
+  });
+  const mine = two.replace("a", "phone");
+  const { commit } = await pushed(root, base, "phone", {
+    "A.md": mine,
+    "B.md": mine,
+  });
+  // The laptop types the same in both, so nothing is left to choose, and takes one back.
+  const typed = await pushed(root, head, "laptop", {
+    "A.md": mine,
+    "B.md": mine,
+  });
+  assert.deepEqual(await waiting(root), []);
+  await pushed(root, typed.head, "laptop", { "B.md": two });
+  const edited = mine.replace("f", "f, more");
+  const { conflict } = await pushed(root, commit, "phone", { "A.md": edited });
+  assert.equal(conflict, null);
+  assert.equal(await at(root, "A.md"), edited);
+  assert.equal(await at(root, "B.md"), two);
+});
+
+test("keeping the vault's version holds for a note renamed there since the list was read", async () => {
+  const root = await vault({ "Note.md": LINES });
+  const base = await headOf(root);
+  const { head } = await pushed(root, base, "laptop", {
+    "Note.md": LINES.replace("1", "ONE"),
+  });
+  const { conflict } = await pushed(root, base, "phone", {
+    "Note.md": LINES.replace("1", "uno"),
+  });
+  await pushed(root, head, "laptop", { "Note.md": null, "Renamed.md": LINES });
+  await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: "Note.md" }],
+      conflict: conflict?.conflict ?? "",
+    })
+  );
+  assert.equal(await at(root, "Renamed.md"), LINES);
+  assert.equal(await at(root, "Note.md"), null);
+  assert.deepEqual(await waiting(root), []);
+});
+
+test("a note against a folder is left out as chosen, though the folder is gone since", async () => {
+  const root = await vault({ "Other.md": "other\n" });
+  const base = await headOf(root);
+  const { head } = await pushed(root, base, "laptop", {
+    "X.md/a.md": "inside\n",
+  });
+  await pushed(root, base, "phone", { "X.md": "a note\n" });
+  const [listed] = await waiting(root);
+  const [path] = listed?.paths ?? [];
+  assert.match(path ?? "", /^X\.md~[0-9a-f]{40}$/u);
+  await pushed(root, head, "laptop", { "X.md/a.md": null });
+  await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: path ?? "" }],
+      conflict: listed?.conflict ?? "",
+    })
+  );
+  assert.equal(await at(root, "X.md"), null);
+});

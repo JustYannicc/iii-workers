@@ -38,6 +38,7 @@ import {
   fingerprint,
   headOf,
   isAncestor,
+  landedBase,
   mergeOf,
   pathsAt,
   receiptOf,
@@ -269,7 +270,7 @@ export const pushLive = implement(
               earlier?.commit ??
               (yield* commitEdits(dir, {
                 author,
-                base: from,
+                base: yield* landedBase(dir, from),
                 edits: spelled,
                 message: `Sync from ${name}`,
                 operation,

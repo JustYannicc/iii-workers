@@ -12,6 +12,7 @@ import { absorbFolder, landTo } from "./folder.ts";
 import { git, gitText } from "./git.ts";
 import { same } from "./links.ts";
 import {
+  bareName,
   blobAt,
   commitTree,
   conflictRef,
@@ -21,6 +22,7 @@ import {
   mergeOf,
   pathsAt,
   treeOf,
+  withOnly,
 } from "./repository.ts";
 import type { Author } from "./repository.ts";
 
@@ -143,30 +145,54 @@ export const resolveConflict = (
     if (commit === "" || head === undefined) {
       return yield* new ConflictNotFound({ conflict });
     }
-    const merged = yield* mergeOf(dir, head, commit);
-    const chosen = new Map(choices.map((choice) => [choice.path, choice]));
-    const missing = merged.paths.filter((path) => !chosen.has(path));
-    if (missing.length > 0) {
-      return yield* new ChoicesIncomplete({ missing });
+    const listed = yield* mergeOf(dir, head, commit);
+    // By bare name: the ending of a displaced note's path changes whenever main does.
+    const chosen = new Map(
+      choices.map((choice) => [bareName(choice.path), choice])
+    );
+    const unanswered = (paths: readonly string[]) =>
+      paths.filter((path) => !chosen.has(bareName(path)));
+    if (unanswered(listed.paths).length > 0) {
+      return yield* new ChoicesIncomplete({
+        missing: unanswered(listed.paths),
+      });
+    }
+    // Where the vault's version stays, the change is made without that file, whatever became of the
+    // vault's since: it may be renamed, or clash with nothing any more, and must not take it then.
+    // A note of the vault against a folder is not taken out here: the folder stays beside it.
+    const files = yield* filesOf(dir, commit);
+    const refused = new Set(
+      files.filter((file) => chosen.get(file)?.keep === "vault")
+    );
+    const rest = files.filter((file) => !refused.has(file));
+    const part =
+      rest.length === 0 ? head : yield* withOnly(dir, commit, rest, author);
+    const nothing: readonly string[] = [];
+    const merged =
+      part === head
+        ? { paths: nothing, tree: yield* treeOf(dir, head) }
+        : yield* mergeOf(dir, head, part);
+    if (unanswered(merged.paths).length > 0) {
+      return yield* new ChoicesIncomplete({
+        missing: unanswered(merged.paths),
+      });
     }
     const index = nodePath.join(dir, ".git", `obsidian-index-${randomUUID()}`);
     const env = { GIT_INDEX_FILE: index };
-    const settled: string[] = [];
+    const settled = [...refused];
     const tree = yield* Effect.gen(function* buildTree() {
       yield* git(dir, ["read-tree", merged.tree], { env });
       const lines: string[] = [];
-      // A note that stopped clashing after it was shown would come along by itself: a choice to
-      // keep the vault's version of it, or another text, still holds.
-      const kept = (yield* filesOf(dir, commit)).filter(
-        (path) =>
-          !merged.paths.includes(path) &&
-          (chosen.get(path)?.keep ?? "write") !== "write"
+      // A text given for a note that stopped clashing still is what the person wants there.
+      const texts = rest.filter(
+        (file) =>
+          !merged.paths.includes(file) && chosen.get(file)?.keep === "text"
       );
-      for (const path of [...merged.paths, ...kept]) {
-        const choice = chosen.get(path);
-        const side = choice?.keep === "write" ? commit : head;
+      for (const path of [...merged.paths, ...texts]) {
+        const choice = chosen.get(bareName(path));
+        const side = choice?.keep === "vault" ? head : part;
         const ours = displaced(path, side);
-        const from = ours ?? displaced(path, head) ?? displaced(path, commit);
+        const from = ours ?? displaced(path, head) ?? displaced(path, part);
         const to =
           from === undefined
             ? path

@@ -337,8 +337,12 @@ export const mergeOf = (dir: string, head: string, commit: string) =>
   Effect.gen(function* mergeOfEffect() {
     const following = yield* merging(dir, head, commit, "true");
     return following.paths.length === 0
-      ? following
-      : yield* merging(dir, head, commit, "false");
+      ? { ...following, sure: following.paths }
+      : {
+          ...(yield* merging(dir, head, commit, "false")),
+          /** Those that clash however renames are taken. */
+          sure: following.paths,
+        };
   });
 
 /** The files `commit` changes, by the names it has for them. */
@@ -354,7 +358,7 @@ export const filesOf = (dir: string, commit: string) =>
   ]);
 
 /** A commit on `commit`'s parent with only its changes to `files`, or itself when that is all. */
-const withOnly = (
+export const withOnly = (
   dir: string,
   commit: string,
   files: readonly string[],
@@ -397,9 +401,15 @@ const withOnly = (
 /** What Git puts after the name of a note that met a folder of its name: `~` and a commit. */
 const DISPLACED = /~[0-9a-f]{40}$/u;
 
+/** A conflicting path without that: main moves on, and the same clash then has another ending. */
+export const bareName = (path: string) => path.replace(DISPLACED, "");
+
+/** As many files in doubt are tried by themselves; each takes a few of Git's commands. */
+const TRIED_AT_MOST = 20;
+
 /** The files of a write that a conflicting path is about: its note, or all in a folder of the name. */
 const about = (path: string, files: readonly string[]) => {
-  const name = path.replace(DISPLACED, "");
+  const name = bareName(path);
   return files.filter(
     (file) =>
       file === name || (DISPLACED.test(path) && file.startsWith(`${name}/`))
@@ -407,8 +417,8 @@ const about = (path: string, files: readonly string[]) => {
 };
 
 /**
- * Of a device's push that conflicts, the part that waits: only the files that clash, each by
- * itself, as a commit of their own. The device holds those and sends the others again, so nothing
+ * Of a device's push that conflicts, the part that waits: only the files that clash, as a commit of
+ * their own. The device holds those and sends the others again, so nothing
  * but them may come along when the conflict is settled, however much later. Without a file to go
  * by, all of it waits.
  */
@@ -416,23 +426,36 @@ const clashingOnly = (
   dir: string,
   head: string,
   commit: string,
-  paths: readonly string[],
+  merged: {
+    readonly paths: readonly string[];
+    readonly sure: readonly string[];
+  },
   author: Author
 ) =>
   Effect.gen(function* clashingOnlyEffect() {
     const files = yield* filesOf(dir, commit);
-    const named = paths.map((path) => about(path, files));
+    const named = merged.paths.map((path) => ({
+      about: about(path, files),
+      sure: merged.sure.includes(path),
+    }));
     const clashing = new Set<string>();
-    if (named.every((each) => each.length > 0)) {
-      for (const each of named) {
+    let tried = 0;
+    for (const { about: each, sure } of named.every(
+      (one) => one.about.length > 0
+    )
+      ? named
+      : []) {
+      let clashes = sure || tried >= TRIED_AT_MOST;
+      if (!clashes) {
         // One that lands alone, such as a change to a note renamed on the other side, only looked
         // like a clash beside another.
+        tried += 1;
         const alone = yield* withOnly(dir, commit, each, author);
-        const merged = yield* merging(dir, head, alone, "true");
-        if (merged.paths.length > 0) {
-          for (const file of each) {
-            clashing.add(file);
-          }
+        clashes = (yield* merging(dir, head, alone, "true")).paths.length > 0;
+      }
+      if (clashes) {
+        for (const file of each) {
+          clashing.add(file);
         }
       }
     }
@@ -445,6 +468,28 @@ const clashingOnly = (
 
 /** The part of a device's push that was kept waiting, by the conflict's id: kept after it is settled. */
 const waitedRef = (id: string) => `refs/waited/${id}`;
+
+/**
+ * The revision a device's edit is really on. One made on a part that waited and was then dropped,
+ * since its text had landed another way, is on what that part was made on: the part is in nobody's
+ * history, and its other files would come along with the edit.
+ */
+export const landedBase = (dir: string, base: string) =>
+  Effect.gen(function* landedBaseEffect() {
+    const waited = yield* gitText(dir, [
+      "for-each-ref",
+      "--count=1",
+      "--format=x",
+      `--points-at=${base}`,
+      "refs/waited/",
+    ]);
+    const head = yield* headOf(dir);
+    return waited === "" ||
+      head === undefined ||
+      (yield* isAncestor(dir, base, head))
+      ? base
+      : yield* gitText(dir, ["rev-parse", `${base}^`]);
+  });
 
 /**
  * What a device is told of a push that conflicted before, when it asks again: undefined when it
@@ -505,7 +550,7 @@ export const landCommit = (
     const merged = yield* mergeOf(dir, head, commit);
     if (merged.paths.length > 0) {
       const waits = resent
-        ? yield* clashingOnly(dir, head, commit, merged.paths, author)
+        ? yield* clashingOnly(dir, head, commit, merged, author)
         : { commit, paths: merged.paths };
       yield* git(dir, ["update-ref", conflictRef(conflict), waits.commit]);
       if (resent) {

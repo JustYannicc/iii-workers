@@ -1589,6 +1589,69 @@ test("a conflict that cleared itself while its answer was lost holds nothing: th
   assert.equal(await onDisk(root, "Note.md"), "title\nfrom the phone\n");
 });
 
+/** The phone changes a note that clashes and one that does not, and never hears of its push. */
+const unheard = async () => {
+  const synced = await twoSynced({ "Clash.md": "a\nb\n", "Side.md": "side\n" });
+  const { laptop, laptopSync, phone, phoneSync, root } = synced;
+  laptop.disk.set("Clash.md", utf8("a\nlaptop\n"));
+  await laptopSync.run();
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  phone.disk.set("Clash.md", utf8("a\nphone\n"));
+  phone.disk.set("Side.md", utf8("side, from the phone\n"));
+  const real = remoteOf(root);
+  let heard = false;
+  const once: Remote = {
+    ...real,
+    push: async (input) => {
+      const landing = await real.push(input);
+      if (!heard) {
+        heard = true;
+        throw new Error("the answer never arrived");
+      }
+      return landing;
+    },
+  };
+  await assert.rejects(device(root, "phone", phone.vault, once, store).run());
+  const waits = async () => {
+    const listed = await onEngine(root, call(conflicts, {}));
+    return listed.conflicts;
+  };
+  return {
+    ...synced,
+    again: device(root, "phone", phone.vault, real, store),
+    waits,
+  };
+};
+
+test("a conflict whose answer was lost is taken from the vault's record: once, and the rest lands", async () => {
+  const { again, phone, root, waits } = await unheard();
+  const report = await again.run();
+  assert.equal(report.waiting, 1);
+  const listed = await waits();
+  assert.equal(listed.length, 1);
+  assert.equal(await onDisk(root, "Side.md"), "side, from the phone\n");
+  assert.equal(phone.text("Clash.md"), "a\nphone\n");
+});
+
+test("a conflict settled before its lost answer was asked for is not asked about again", async () => {
+  const { again, phone, root, waits } = await unheard();
+  const [listed] = await waits();
+  await onEngine(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: "Clash.md" }],
+      conflict: listed?.conflict ?? "",
+    })
+  );
+  await again.run();
+  await again.run();
+  assert.deepEqual(await waits(), []);
+  assert.equal(phone.text("Clash.md"), "a\nlaptop\n");
+  assert.equal(await onDisk(root, "Clash.md"), "a\nlaptop\n");
+  assert.equal(await onDisk(root, "Side.md"), "side, from the phone\n");
+});
+
 test("a conflict on a name this device never sent holds its push once, and never repeats", async () => {
   const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
     "Note.md": "1\n2\n3\n4\n5\n6\n7\n8\n",

@@ -293,11 +293,21 @@ export const createPush = (core: Core) => {
           made.set(same(path), blob);
         }
       }
-      const ours = Object.entries(pending.sent).every(([path, blob]) =>
-        made.has(same(path))
-          ? made.get(same(path)) === blob
-          : blob === null && pending.base === null
+      const sent = new Map(
+        Object.entries(pending.sent).map(([path, blob]) => [same(path), blob])
       );
+      // Of a push that conflicted the vault keeps only the files that clash: all it has must have
+      // been sent, not the other way round. The others are in no record and go again.
+      const ours =
+        landing.conflict === null
+          ? [...sent].every(([path, blob]) =>
+              made.has(path)
+                ? made.get(path) === blob
+                : blob === null && pending.base === null
+            )
+          : [...made].every(
+              ([path, blob]) => sent.has(path) && sent.get(path) === blob
+            );
       await (ours
         ? core.save(settle(core.state(), pending, landing))
         : forget());
