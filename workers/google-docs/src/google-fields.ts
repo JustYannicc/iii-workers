@@ -141,12 +141,23 @@ const FIELDS = fieldTable(`
     WeightedFontFamily: fontFamily weight
 `);
 
+type Json = typeof Schema.Json.Type;
+const isText = Schema.is(Schema.String);
+
+/** An address that is no text would be missing from the line the person approving it reads. */
+const whyNotHeld = (type: string, field: string, held: Json) =>
+  (field === "uri" || field === "url") && !isText(held)
+    ? `${field} in Google's ${type} is an address as text`
+    : undefined;
+
 /** Why a request is not taken; undefined when it is. */
-export const whyNotRequest = (request: typeof Schema.Json.Type) =>
-  whyNotTaken(FIELDS, "Request", request);
+export const whyNotRequest = (request: Json) =>
+  whyNotTaken(FIELDS, "Request", request, whyNotHeld);
 
 /** One of Google's objects as the function's input, such as a style, its fields held to Google's. */
 export const googleObject = (type: string) =>
   Schema.Record(Schema.String, Schema.Json).check(
-    Schema.makeFilter((given) => whyNotTaken(FIELDS, type, given) ?? true)
+    Schema.makeFilter(
+      (given) => whyNotTaken(FIELDS, type, given, whyNotHeld) ?? true
+    )
   );

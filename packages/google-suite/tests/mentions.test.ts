@@ -26,6 +26,65 @@ test.each([
   "ada＠example.com",
   "ada@ex\u200Bample.com",
   "ada@münchen.example",
+  // Each of these begins as another address.
+  "ada@mail.münchen.example",
+  "ada@a.b.münchen.example",
+  "ada@example.cóm",
+  "ada@example.com\u200Bx",
+  "ada@example.com。au",
+  "ada@example.com_x",
+  "ada@example.com…",
+  "ada@\uFEFFexample.com",
+  "ada\uFEFF@example.com",
+  "ada\u200B@example.com",
+  "ada@\u2060 example.com",
+  "ada@example.com\uFEFFx",
+  "a\uFEFFda@example.com",
+  "a\u200Dda@example.com",
+  "ada@example.com-bob@example.org",
+  "ada@example.-com",
 ])("a text in which an address could be missed is refused: %s", (text) => {
   assert.equal(takes(text), false);
+});
+
+test("what a sentence puts behind an address is none of it", () => {
+  for (const end of [
+    "",
+    " ",
+    ".",
+    "...",
+    "-",
+    ",",
+    ";",
+    ")",
+    "!",
+    "?",
+    "/",
+    "'",
+    "\n",
+    "\u00A0",
+  ]) {
+    const text = `<ada@example.com${end}`;
+    assert.equal(takes(text), true, JSON.stringify(end));
+    assert.equal(naming(text), ', naming "ada@example.com"');
+  }
+});
+
+test("a sign with a space on one side names nobody", () => {
+  for (const text of ["meet @ 5", "@ada look", "mail me @", "a.b", "@", ""]) {
+    assert.equal(takes(text), true, text);
+    assert.equal(naming(text), "");
+  }
+});
+
+// Read again from each of its characters, a text this long would take minutes.
+test.each([
+  ["a", true],
+  ["a@", false],
+  ["@", false],
+  ["a-", true],
+  ["\uFEFF", true],
+])("a long text without a space is read once: %j", (part, taken) => {
+  assert.equal(takes(part.repeat(500_000)), taken);
+  assert.equal(takes(`ada@${part.repeat(500_000)}`), false);
 });

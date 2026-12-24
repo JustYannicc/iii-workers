@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { ServiceRefused } from "connect/service";
+import { Schema } from "effect";
 import { test } from "vitest";
 
 import {
@@ -203,6 +204,18 @@ test("a field Google does not document is refused by name, at any depth", async 
     assert.match(String(failure), why);
     assert.equal(sent.length, 0);
   }
+  for (const url of [["https://example.com"], { a: 1 }, 1, null]) {
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const { failure, sent } = await asked(untyped(batchUpdate), {
+      document_id: "doc1",
+      requests: [{ updateTextStyle: { textStyle: { link: { url } } } }],
+    });
+    assert.match(
+      String(failure),
+      /url in Google's Link is an address as text/u
+    );
+    assert.equal(sent.length, 0);
+  }
   const styled = await asked(untyped(updateTextStyle), {
     document_id: "doc1",
     end_index: 6,
@@ -279,4 +292,18 @@ test("each function says whom it acts for; the four that only call Drive say it 
     "google-docs::documents::publish",
     "google-docs::documents::share",
   ]);
+});
+
+test("every edit says that a published document shows it", () => {
+  const silent = allHandlers.flatMap(({ spec }) => {
+    const edits =
+      spec.onBehalf === "nobody_else" &&
+      spec.refuses === undefined &&
+      !spec.id.startsWith("google-docs::documents::");
+    const { schema } = Schema.toJsonSchemaDocument(spec.input);
+    return edits && !JSON.stringify(schema).includes("published to the web")
+      ? [spec.id]
+      : [];
+  });
+  assert.deepEqual(silent, []);
 });

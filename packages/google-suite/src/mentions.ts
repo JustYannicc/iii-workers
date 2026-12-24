@@ -3,12 +3,44 @@ import { Schema } from "effect";
 
 import { whole } from "./words.ts";
 
-/** An address as Google writes one: what can stand in a domain ends it, so two are never read as one. */
-const ADDRESS = /[^\s@＠﹫<>()[\]",;:]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gu;
-/** A sign that may be an address's, in another width too: something stands on both sides of it. */
-const SIGN = /(?<=\S)[@＠﹫](?=\S)/gu;
+/**
+ * Each sign that may be an address's, in another width too, with what stands right before it and
+ * right after it. What stands after goes on to a space or a mark no domain has, so an address is
+ * never taken for one that ends sooner. U+FEFF counts as a space in a pattern, but nobody sees it.
+ */
+const SIGNS =
+  /(?<!\uFEFF|[^\s@＠﹫<>()[\]",;:])(?<before>(?:\uFEFF|[^\s@＠﹫<>()[\]",;:])*)(?<sign>[@＠﹫])(?=(?<after>(?:\uFEFF|[^\s!-,/:-@[-^`{-~])*))/gu;
+/** A domain in plain letters. A dot or a dash that a sentence puts behind it is none of it. */
+const DOMAIN =
+  /^(?<domain>[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*(?:\.[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*)+)[.-]*$/u;
+const UNSEEN = /\p{Cf}|\p{Default_Ignorable_Code_Point}|(?!\s)\p{Cc}/u;
+const SPACE = /^(?!\uFEFF)\s?$/u;
 
-const addressesIn = (text: string) => text.match(ADDRESS) ?? [];
+/** The addresses in a text, each whole; undefined when one of them cannot be told for certain. */
+const addressesIn = (text: string): readonly string[] | undefined => {
+  const found: string[] = [];
+  let end = 0;
+  for (const { groups, index } of text.matchAll(SIGNS)) {
+    const { after = "", before = "", sign = "" } = groups ?? {};
+    const at = index + before.length;
+    // Something unseen may be a space to Google and nothing to the reader, or the other way round.
+    if (UNSEEN.test(before) || UNSEEN.test(text.charAt(at + 1))) {
+      return undefined;
+    }
+    // With a space on either side, a sign is no address's.
+    if (!SPACE.test(text.charAt(at - 1)) && !SPACE.test(text.charAt(at + 1))) {
+      const domain = DOMAIN.exec(after)?.groups?.domain;
+      // Of two addresses with only a mark between them, the second begins where the first ends.
+      const name = text.slice(Math.max(index, end), at);
+      if (sign !== "@" || name === "" || domain === undefined) {
+        return undefined;
+      }
+      found.push(`${name}@${domain}`);
+      end = at + 1 + domain.length;
+    }
+  }
+  return found;
+};
 
 /** The addresses in a text, each whole and once. */
 export const naming = (text: string) => {
@@ -16,12 +48,9 @@ export const naming = (text: string) => {
   return named.length === 0 ? "" : `, naming ${named.join(", ")}`;
 };
 
-/**
- * Refuses a text with an address the line would not name. Counted apart from how the addresses are
- * found, so one that is missed there is seen here.
- */
+/** Refuses a text with an address the line could not name, or would name otherwise than it stands. */
 export const allNamed = Schema.makeFilter(
   (text: string) =>
-    addressesIn(text).length === (text.match(SIGN) ?? []).length ||
-    "it may name somebody the person approving it would not read: write each address as name@example.com with a space on both sides, and put a space before any other @"
+    addressesIn(text) !== undefined ||
+    "it may name somebody the person approving it would not read: write each address as name@example.com in plain letters with a space on both sides, and put a space before any other @"
 );
