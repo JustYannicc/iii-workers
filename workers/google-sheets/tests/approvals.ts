@@ -1,8 +1,8 @@
 // The worker behind stand-ins for connect and approval-gate, for the functions that ask, and two
 // spreadsheets as they find them.
-import { given } from "connect/service";
+import { AnswerTooLarge, given } from "connect/service";
 import { withConnect } from "connect/testing";
-import type { Answer, Sent } from "connect/testing";
+import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { askingOf } from "google-suite/testing";
 import { serve } from "iii-effect";
@@ -42,6 +42,8 @@ export const PROTECTED = {
 export interface There {
   /** The spreadsheet a batch's answer brings along, where it is asked for its names and views. */
   readonly after?: object;
+  /** Whether that answer is larger than connect hands on. */
+  readonly isTooLarge?: boolean;
   readonly filterViews?: readonly object[];
   readonly metadata?: readonly object[];
   /** The same once a batch is done, where it is another. */
@@ -118,9 +120,29 @@ const reply = (sent: Sent, there: There) => {
       };
 };
 
+/** Of the first spreadsheet only what is asked for. */
+const askedFor = (fields: string, { filterViews, namedRanges }: There) =>
+  given({
+    namedRanges: fields.includes("namedRanges") ? namedRanges : undefined,
+    properties: fields.includes("properties(title")
+      ? { locale: "en_US", title: "Budget" }
+      : undefined,
+    sheets: fields.includes("sheets(")
+      ? about(ID, "Budget").sheets.map(({ properties }) =>
+          given({
+            filterViews:
+              properties.sheetId === 0 && fields.includes("filterViews")
+                ? filterViews
+                : undefined,
+            properties,
+          })
+        )
+      : undefined,
+  });
+
 const google = (there: There) => {
   let isDone = false;
-  return (sent: Sent): Answer => {
+  return (sent: Sent): Answer | ConnectFailure => {
     if (sent.path.endsWith("developerMetadata:search")) {
       const { metadata = [], metadataAfter = metadata } = there;
       if (there.metadataAfter === undefined && isDone && metadata.length > 0) {
@@ -132,36 +154,23 @@ const google = (there: There) => {
       };
     }
     isDone ||= sent.path.endsWith(":batchUpdate");
+    if (there.isTooLarge === true && sent.path.endsWith(":batchUpdate")) {
+      return new AnswerTooLarge({
+        bytes: 11_000_000,
+        most: 10_485_760,
+        service: "google-sheets",
+      });
+    }
     if (sent.method !== "GET") {
       return { body: reply(sent, there), status: 200 };
     }
-    const { filterViews, namedRanges, protectedRanges = [PROTECTED] } = there;
+    const { protectedRanges = [PROTECTED] } = there;
     const fields = String(sent.query?.fields);
     if (
       !fields.startsWith("spreadsheetId") &&
       !fields.startsWith("sheets(prot")
     ) {
-      // Only what is asked for.
-      return {
-        body: given({
-          namedRanges: fields.includes("namedRanges") ? namedRanges : undefined,
-          properties: fields.includes("properties(title")
-            ? { locale: "en_US", title: "Budget" }
-            : undefined,
-          sheets: fields.includes("sheets(")
-            ? about(ID, "Budget").sheets.map(({ properties }) =>
-                given({
-                  filterViews:
-                    properties.sheetId === 0 && fields.includes("filterViews")
-                      ? filterViews
-                      : undefined,
-                  properties,
-                })
-              )
-            : undefined,
-        }),
-        status: 200,
-      };
+      return { body: askedFor(fields, there), status: 200 };
     }
     if (sent.query?.fields === "sheets(protectedRanges)") {
       return { body: { sheets: [{}, { protectedRanges }] }, status: 200 };
