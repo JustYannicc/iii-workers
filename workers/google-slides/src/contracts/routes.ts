@@ -3,7 +3,10 @@
 // route is built, so a caller's code does not change that day; until then it fails with
 // NeedsAnotherRoute, naming the route planned for it.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { change, closed, refused } from "google-suite/asking";
+import { allNamed, naming } from "google-suite/mentions";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import {
@@ -51,7 +54,10 @@ const refusal = (spec: Refusal) => {
 };
 
 /** The parts of a refusing function that changes something, if it worked. */
-const refusingWrite = (spec: Refusal) => ({ ...writes, ...refusal(spec) });
+const refusingWrite = (spec: Refusal) => ({
+  ...refusal(spec),
+  refuses: `Not offered yet: ${spec.capability}.`,
+});
 /** The parts of a refusing function that only reads. */
 const refusingRead = (spec: Refusal) => ({ ...reads, ...refusal(spec) });
 
@@ -109,7 +115,7 @@ export const presentationHistory = defineFunction({
   }),
 });
 
-export const restoreVersion = defineFunction({
+export const restoreVersion = change({
   ...refusingWrite({
     capability: "restoring an earlier version",
     does: "Makes an earlier version of a presentation the current one again.",
@@ -125,12 +131,15 @@ export const restoreVersion = defineFunction({
   output: Changed,
 });
 
-export const publishPresentation = defineFunction({
+export const {
+  contract: publishPresentation,
+  describe: describePublishPresentation,
+} = refused({
   ...refusingWrite({
     capability: "publishing to the web",
     does: "Publishes a presentation to the web, with how it plays, or stops publishing it.",
     id: "google-slides::presentations::publish",
-    route: DRIVE,
+    route: `${DRIVE} (google-drive::revisions::update-any does it now, and asks the person)`,
   }),
   input: on({
     advance_seconds: optional(
@@ -146,6 +155,13 @@ export const publishPresentation = defineFunction({
     link: Schema.NullOr(Schema.String),
     published: Schema.Boolean,
   }),
+  line: (input) =>
+    fitted(
+      () =>
+        `${input.published ? "PUBLISH to the web, for anyone," : "Stop publishing"} the Google Slides with the id ${whole(input.presentation_id)}${input.advance_seconds === undefined ? "" : `, ${input.advance_seconds} seconds a slide`}${input.loop === undefined ? "" : `, ${input.loop ? "again and again" : "once"}`}${input.start_on_load === undefined ? "" : `, playing ${input.start_on_load ? "by itself" : "once started"}`}`,
+      input.account
+    ),
+  onBehalf: "sends",
 });
 
 export const listComments = defineFunction({
@@ -159,38 +175,54 @@ export const listComments = defineFunction({
   output: Schema.Struct({ comments: Schema.Array(Comment) }),
 });
 
-export const createComment = defineFunction({
-  ...refusingWrite({
-    capability: "commenting",
-    does: "Adds a comment to a presentation as a whole, or a reply to one. Drive cannot place a comment on a slide or an element; the editor does not show such anchors.",
-    id: "google-slides::comments::create",
-    route: DRIVE,
-  }),
-  input: on({
-    reply_to: optional(
-      Schema.String.annotate({ description: "A comment's id: reply to it." })
-    ),
-    text: Schema.String.check(Schema.isMinLength(1)),
-  }),
-  output: Schema.Struct({ id: Schema.String }),
-});
+export const { contract: createComment, describe: describeCreateComment } =
+  refused({
+    ...refusingWrite({
+      capability: "commenting",
+      does: "Adds a comment to a presentation as a whole, or a reply to one. Drive cannot place a comment on a slide or an element; the editor does not show such anchors.",
+      id: "google-slides::comments::create",
+      route: `${DRIVE} (google-drive::comments::create and google-drive::replies::create do it now, and ask the person)`,
+    }),
+    input: on({
+      reply_to: optional(
+        Schema.String.annotate({ description: "A comment's id: reply to it." })
+      ),
+      text: Schema.String.check(Schema.isMinLength(1), allNamed),
+    }),
+    output: Schema.Struct({ id: Schema.String }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Comment ${quoted(input.text, most)}${naming(input.text)}${input.reply_to === undefined ? "" : `, answering the comment ${whole(input.reply_to)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
+        input.account
+      ),
+    onBehalf: "sends",
+  });
 
-export const resolveComment = defineFunction({
-  ...refusingWrite({
-    capability: "resolving or reopening a comment",
-    does: "Resolves a comment, or reopens it, with an optional reply.",
-    id: "google-slides::comments::resolve",
-    route: DRIVE,
-  }),
-  input: on({
-    comment_id: Schema.String,
-    reply: optional(Schema.String),
-    resolved: Schema.Boolean,
-  }),
-  output: Schema.Struct({ id: Schema.String, resolved: Schema.Boolean }),
-});
+export const { contract: resolveComment, describe: describeResolveComment } =
+  refused({
+    ...refusingWrite({
+      capability: "resolving or reopening a comment",
+      does: "Resolves a comment, or reopens it, with an optional reply.",
+      id: "google-slides::comments::resolve",
+      route: `${DRIVE} (google-drive::replies::create does it now, and asks the person)`,
+    }),
+    input: on({
+      comment_id: Schema.String,
+      reply: optional(Schema.String.check(allNamed)),
+      resolved: Schema.Boolean,
+    }),
+    output: Schema.Struct({ id: Schema.String, resolved: Schema.Boolean }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `${input.resolved ? "Resolve" : "Reopen"} the comment ${whole(input.comment_id)}${input.reply === undefined ? "" : `, saying ${quoted(input.reply, most)}${naming(input.reply)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
+        input.account
+      ),
+    onBehalf: "sends",
+  });
 
-export const importSlides = defineFunction({
+export const importSlides = change({
   ...refusingWrite({
     capability: "importing slides from another presentation",
     does: "Copies slides from another presentation into this one, keeping their theme or taking this one's.",
@@ -213,7 +245,7 @@ export const importSlides = defineFunction({
   }),
 });
 
-export const setLayout = defineFunction({
+export const setLayout = change({
   ...refusingWrite({
     capability: "changing the layout of an existing slide",
     does: "Applies another of the deck's layouts to a slide that already exists.",
@@ -230,7 +262,7 @@ export const setLayout = defineFunction({
   output: Changed,
 });
 
-export const setTransition = defineFunction({
+export const setTransition = change({
   ...refusingWrite({
     capability: "slide transitions",
     does: "Sets how a slide, or every slide, comes in when presenting.",
@@ -258,7 +290,7 @@ export const setTransition = defineFunction({
   output: Changed,
 });
 
-export const animateObject = defineFunction({
+export const animateObject = change({
   ...refusingWrite({
     capability: "animations",
     does: "Adds an animation to an element when presenting.",
@@ -293,7 +325,7 @@ export const animateObject = defineFunction({
   output: Changed,
 });
 
-export const setTheme = defineFunction({
+export const setTheme = change({
   ...refusingWrite({
     capability: "changing the theme",
     does: "Applies one of Google's themes, or another presentation's theme, to the deck.",
@@ -317,7 +349,7 @@ export const setTheme = defineFunction({
   output: Changed,
 });
 
-export const createWordArt = defineFunction({
+export const createWordArt = change({
   ...refusingWrite({
     capability: "word art",
     does: "Puts word art on a slide.",
@@ -332,7 +364,7 @@ export const createWordArt = defineFunction({
   output: Created,
 });
 
-export const cropImage = defineFunction({
+export const cropImage = change({
   ...refusingWrite({
     capability: "cropping an image",
     does: "Crops an image on a slide by a share of each side.",
@@ -361,7 +393,7 @@ export const cropImage = defineFunction({
   output: Changed,
 });
 
-export const uploadImage = defineFunction({
+export const uploadImage = change({
   ...refusingWrite({
     capability: "inserting an image from Drive or from a file",
     does: "Puts an image from the person's Drive, or uploaded as bytes, on a slide.",
@@ -373,18 +405,24 @@ export const uploadImage = defineFunction({
     object_id: newObjectId,
     page_id: pageId,
     source: Schema.Union([
-      Schema.Struct({ drive_file_id: DriveFile }),
-      Schema.Struct({
-        base64: Schema.String,
-        content_type: Schema.Literals(["image/png", "image/jpeg", "image/gif"]),
-      }),
+      closed(Schema.Struct({ drive_file_id: DriveFile })),
+      closed(
+        Schema.Struct({
+          base64: Schema.String,
+          content_type: Schema.Literals([
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+          ]),
+        })
+      ),
     ]),
     ...placement,
   }).check(wholeSize),
   output: Created,
 });
 
-export const createVideoFromDrive = defineFunction({
+export const createVideoFromDrive = change({
   ...refusingWrite({
     capability: "inserting a video from Drive",
     does: "Puts a video from the person's Drive on a slide.",
@@ -402,7 +440,7 @@ export const createVideoFromDrive = defineFunction({
   output: Created,
 });
 
-export const createChart = defineFunction({
+export const createChart = change({
   ...refusingWrite({
     capability: "inserting a chart from Google Sheets",
     does: "Puts a chart from a Google Sheet on a slide, linked so it can be refreshed, or as a picture.",

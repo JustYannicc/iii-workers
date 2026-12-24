@@ -1,25 +1,24 @@
 // The functions that change text: in a shape or a table cell, across the deck, its paragraphs,
 // and a slide's speaker notes.
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { defineFunction } from "iii-effect/contract";
+import { change, closed } from "google-suite/asking";
 
 import {
   account,
   Cell,
   Changed,
   Failure,
+  HISTORY,
   Index,
   ObjectId,
   ObjectNotFound,
   objectId,
   Points,
-  presentationId,
+  editedPresentationId,
   textRange,
 } from "./shared.ts";
 
-export const insertText = defineFunction({
-  ...writes,
+export const insertText = change({
   description:
     "Inserts text into a shape or a table cell of a Google Slides presentation, at the start unless insertion_index says where. A newline starts a new paragraph.",
   error: Failure,
@@ -29,30 +28,27 @@ export const insertText = defineFunction({
     cell: Cell,
     insertion_index: Schema.optionalKey(Index),
     object_id: objectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     text: Schema.String.check(Schema.isMinLength(1)),
   }),
   output: Changed,
 });
 
-export const deleteText = defineFunction({
-  ...writes,
-  description:
-    "Deletes text from a shape or a table cell of a Google Slides presentation: all of it, or the range given.",
+export const deleteText = change({
+  description: `Deletes text from a shape or a table cell of a Google Slides presentation: all of it, or the range given. ${HISTORY}`,
   error: Failure,
   id: "google-slides::text::delete",
   input: Schema.Struct({
     account,
     cell: Cell,
     object_id: objectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     ...textRange,
   }),
   output: Changed,
 });
 
-export const replaceText = defineFunction({
-  ...writes,
+export const replaceText = change({
   description:
     "Replaces every occurrence of some text across a Google Slides presentation, or only on the slides given.",
   error: Failure,
@@ -63,7 +59,7 @@ export const replaceText = defineFunction({
     match_case: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "false unless given." })
     ),
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     replace_with: Schema.String,
     slide_ids: Schema.optionalKey(
       Schema.Array(ObjectId).annotate({
@@ -77,8 +73,7 @@ export const replaceText = defineFunction({
   }),
 });
 
-export const styleText = defineFunction({
-  ...writes,
+export const styleText = change({
   description:
     "Styles text in a shape or a table cell of a Google Slides presentation: all of it, or the range given. Only the style fields given change.",
   error: Failure,
@@ -87,25 +82,27 @@ export const styleText = defineFunction({
     account,
     cell: Cell,
     object_id: objectId,
-    presentation_id: presentationId,
-    style: Schema.Struct({
-      bold: Schema.optionalKey(Schema.Boolean),
-      color: Schema.optionalKey(
-        Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)).annotate({
-          description: "The text colour, as #RRGGBB.",
-        })
-      ),
-      font_family: Schema.optionalKey(
-        Schema.String.annotate({ description: "Such as Arial or Roboto." })
-      ),
-      font_size_pt: Schema.optionalKey(Points.check(Schema.isGreaterThan(0))),
-      italic: Schema.optionalKey(Schema.Boolean),
-      link_url: Schema.optionalKey(
-        Schema.String.annotate({ description: "Makes the text a link." })
-      ),
-      strikethrough: Schema.optionalKey(Schema.Boolean),
-      underline: Schema.optionalKey(Schema.Boolean),
-    })
+    presentation_id: editedPresentationId,
+    style: closed(
+      Schema.Struct({
+        bold: Schema.optionalKey(Schema.Boolean),
+        color: Schema.optionalKey(
+          Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)).annotate({
+            description: "The text colour, as #RRGGBB.",
+          })
+        ),
+        font_family: Schema.optionalKey(
+          Schema.String.annotate({ description: "Such as Arial or Roboto." })
+        ),
+        font_size_pt: Schema.optionalKey(Points.check(Schema.isGreaterThan(0))),
+        italic: Schema.optionalKey(Schema.Boolean),
+        link_url: Schema.optionalKey(
+          Schema.String.annotate({ description: "Makes the text a link." })
+        ),
+        strikethrough: Schema.optionalKey(Schema.Boolean),
+        underline: Schema.optionalKey(Schema.Boolean),
+      })
+    )
       .check(
         Schema.makeFilter((style: Readonly<Record<string, unknown>>) =>
           Object.values(style).some((value) => value !== undefined)
@@ -119,15 +116,13 @@ export const styleText = defineFunction({
   output: Changed,
 });
 
-export const updateNotes = defineFunction({
-  ...writes,
-  description:
-    "Replaces the speaker notes of a slide of a Google Slides presentation. An empty text clears them.",
+export const updateNotes = change({
+  description: `Replaces the speaker notes of a slide of a Google Slides presentation, which whoever can open it can read. An empty text clears them. ${HISTORY}`,
   error: Schema.Union([Failure, ObjectNotFound]),
   id: "google-slides::notes::update",
   input: Schema.Struct({
     account,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     slide_id: objectId,
     text: Schema.String,
   }),

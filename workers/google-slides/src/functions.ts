@@ -32,7 +32,7 @@ import {
   getThumbnailLive,
   readPresentationLive,
 } from "./reading.ts";
-import { routesLive } from "./routes.ts";
+import { describingRoutes, routesLive } from "./routes.ts";
 import {
   deleteTextLive,
   insertTextLive,
@@ -41,7 +41,7 @@ import {
   updateNotesLive,
 } from "./text.ts";
 
-export const functions = serve(
+export const handlers = [
   getPresentationLive,
   readPresentationLive,
   getPageLive,
@@ -72,5 +72,8 @@ export const functions = serve(
   createLineLive,
   createVideoLive,
   ...fileHandlers,
-  ...routesLive
-);
+  ...routesLive,
+  ...describingRoutes,
+] as const;
+
+export const functions = serve(...handlers);

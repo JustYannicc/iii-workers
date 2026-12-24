@@ -33,9 +33,13 @@ const editLink = (id: string) =>
 
 export const renamePresentationLive = implement(renamePresentation, (input) =>
   Effect.gen(function* rename() {
-    const { file } = yield* thePresentation(input);
+    const { details, file } = yield* thePresentation(input);
     const changed = yield* drive(updateFile, { ...file, name: input.title });
-    return { presentation_id: changed.id, title: changed.name };
+    return {
+      before: { title: details.name },
+      presentation_id: changed.id,
+      title: changed.name,
+    };
   })
 );
 
@@ -61,7 +65,11 @@ export const trashPresentationLive = implement(trashPresentation, (input) =>
       ...file,
       trashed: input.restore !== true,
     });
-    return { presentation_id: changed.id, trashed: changed.trashed };
+    return {
+      presentation_id: changed.id,
+      restorable_until: changed.restorable_until,
+      trashed: changed.trashed,
+    };
   })
 );
 
