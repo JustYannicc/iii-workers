@@ -6,7 +6,7 @@ import { testLayer } from "iii-effect";
 import { memoryState } from "iii-effect/state";
 import { test } from "vitest";
 
-import { prepare } from "../src/ntfy.ts";
+import { decisionOrigin, prepare } from "../src/ntfy.ts";
 import type { publish } from "../src/ntfy.ts";
 import { drain, enqueue, report } from "../src/outbox.ts";
 import { dismiss } from "../src/receipts.ts";
@@ -19,6 +19,21 @@ const approval = {
   link,
 };
 const message = { title: "Storage", body: "Storage is low", deliveryId: "one" };
+
+test("device configuration accepts the same trimmed HTTPS origin as Inbox", () => {
+  assert.equal(decisionOrigin(`  ${origin}/ `), origin);
+  assert.equal(prepare("inbox", approval, ` ${origin}/ `)?.click, link);
+  for (const bad of [
+    "",
+    "http://example.org",
+    link,
+    `${origin}//`,
+    `${origin}/?q=1`,
+  ]) {
+    assert.equal(decisionOrigin(bad), undefined);
+    assert.equal(prepare("inbox", approval, bad), undefined);
+  }
+});
 
 test("only the decision notice may open a page", () => {
   assert.deepEqual(prepare("inbox", approval, origin), {
@@ -279,5 +294,31 @@ test("only Inbox may dismiss its own notice and an old send cannot revive it", a
       assert.equal((yield* report).pending, 0);
       assert.equal(requests.length, 2);
     }).pipe(Effect.provide(world(true)))
+  );
+});
+
+test("a definite refusal retries successfully once", async () => {
+  let attempts = 0;
+  const send: typeof publish = () => {
+    attempts += 1;
+    return attempts === 1
+      ? Effect.succeed({ kind: "refused" })
+      : Effect.succeed({ kind: "accepted", receipt: "abcdefghijkl" });
+  };
+  await Effect.runPromise(
+    Effect.gen(function* retry() {
+      yield* enqueue("disk-warning", message, send).pipe(Effect.flip);
+      yield* TestClock.adjust("6 seconds");
+      yield* drain(send);
+      yield* drain(send);
+      assert.equal((yield* report).pending, 0);
+      assert.equal(
+        (yield* enqueue("disk-warning", message, send)).message,
+        "abcdefghijkl"
+      );
+      assert.equal(attempts, 2);
+    }).pipe(
+      Effect.provide(world(true).pipe(Layer.provideMerge(TestClock.layer())))
+    )
   );
 });

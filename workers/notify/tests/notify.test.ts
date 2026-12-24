@@ -5,7 +5,7 @@ import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { NoOwnChat, notesSend } from "messages/contracts";
 import { engineInfo, GateStandIn } from "person-approval/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { NowhereToTell, notify } from "../src/contracts.ts";
@@ -22,7 +22,8 @@ type OwnChat = "alone" | "none";
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
-  own: OwnChat = "alone"
+  own: OwnChat = "alone",
+  caller = "automation"
 ) => {
   sent.length = 0;
   gate.clear();
@@ -46,7 +47,7 @@ const run = async <A, E>(
     })
   ).pipe(
     Layer.provideMerge(
-      testLayer({ caller: { worker: "automation" }, name: manifest.name })
+      testLayer({ caller: { worker: caller }, name: manifest.name })
     )
   );
   return await Effect.runPromise(
@@ -93,3 +94,36 @@ test("with no own chat that holds only the person, nothing is delivered", async 
   assert.match(result.failure.reason, /holds only the person/u);
   assert.deepEqual(sent, []);
 });
+
+test.each(["connect", "google-cloud"])(
+  "%s keeps personal chat in device mode",
+  async (worker) => {
+    vi.stubEnv("NOTIFY_BACKEND", "ntfy");
+    try {
+      const ok = await run(call(notify, urgent), "alone", worker);
+      assert.equal(ok._tag, "Success");
+      assert.equal(sent.length, 1);
+      const missing = await run(call(notify, urgent), "none", worker);
+      assert.equal(missing._tag, "Failure");
+      if (missing._tag === "Failure") {
+        assert.ok(missing.failure instanceof NowhereToTell);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+);
+
+test.each(["inbox", "disk-warning", "automation"])(
+  "%s cannot turn a device refusal into a chat send",
+  async (worker) => {
+    vi.stubEnv("NOTIFY_BACKEND", "ntfy");
+    try {
+      const refused = await run(call(notify, urgent), "alone", worker);
+      assert.equal(refused._tag, "Failure");
+      assert.deepEqual(sent, []);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+);

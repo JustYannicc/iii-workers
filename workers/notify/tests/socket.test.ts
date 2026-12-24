@@ -29,6 +29,10 @@ test("the publisher distinguishes refusal before submission from a lost reply", 
       lines.push(line);
       if (lines.length === 1) {
         socket.end();
+      } else if (lines.length === 2) {
+        socket.end('{"kind":"refused"}\n');
+      } else if (lines.length === 3) {
+        socket.end('{"kind":"accepted","receipt":"bad"}\n');
       } else {
         socket.end('{"kind":"accepted","receipt":"abcdefghijkl"}\n');
       }
@@ -45,11 +49,17 @@ test("the publisher distinguishes refusal before submission from a lost reply", 
   await once(server, "listening");
   const lost = await Effect.runPromise(publish(path, notice));
   assert.equal(lost.kind, "unknown");
+  const refused = await Effect.runPromise(publish(path, notice));
+  assert.equal(refused.kind, "refused");
+  const malformed = await Effect.runPromise(publish(path, notice));
+  assert.equal(malformed.kind, "unknown");
   const remove = { withdraw: "abcdefghijkl" };
   const ack = await Effect.runPromise(publish(path, remove));
   assert.equal(ack.kind, "accepted");
   assert.deepEqual(
     lines,
-    [notice, remove].map((value) => `${JSON.stringify(value)}\n`)
+    [notice, notice, notice, remove].map(
+      (value) => `${JSON.stringify(value)}\n`
+    )
   );
 });

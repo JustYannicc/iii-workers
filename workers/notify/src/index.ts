@@ -4,6 +4,7 @@ import { Effect, Layer, Schedule } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { decisionOrigin } from "./ntfy.ts";
 import { report, statusLive, sweep } from "./outbox.ts";
 import { receiptLive, withdrawLive } from "./receipts.ts";
 import { notifyLive } from "./send.ts";
@@ -20,21 +21,26 @@ const worker = layer({
 
 const phone = () =>
   Layer.unwrap(
-    checkNamespace.pipe(
-      Effect.retry({ times: 5, schedule: Schedule.spaced("1 second") }),
-      Effect.as(
-        Layer.merge(
-          serve(
-            notifyLive,
-            statusLive,
-            statusChangedLive,
-            receiptLive,
-            withdrawLive
-          ),
-          sweep().layer
-        ).pipe(Layer.provide(statusUpdates(report)))
-      )
-    )
+    Effect.gen(function* configure() {
+      if (decisionOrigin(process.env.INBOX_DECIDE_URL ?? "") === undefined) {
+        return yield* Effect.fail(
+          "INBOX_DECIDE_URL must be an HTTPS origin for device alerts"
+        );
+      }
+      yield* checkNamespace.pipe(
+        Effect.retry({ times: 5, schedule: Schedule.spaced("1 second") })
+      );
+      return Layer.merge(
+        serve(
+          notifyLive,
+          statusLive,
+          statusChangedLive,
+          receiptLive,
+          withdrawLive
+        ),
+        sweep().layer
+      ).pipe(Layer.provide(statusUpdates(report)));
+    })
   );
 runMain(
   (process.env.NOTIFY_BACKEND === "ntfy"

@@ -32,10 +32,11 @@ export const notifyLive = implement(notify, (input) =>
       },
     });
     if (process.env.NOTIFY_BACKEND === "ntfy") {
-      return yield* enqueue(
-        (yield* CurrentInvocation)?.caller?.worker ?? "",
-        input
-      );
+      const caller = (yield* CurrentInvocation)?.caller?.worker;
+      // These producers still use personal chat. Choose once, before any dispatch.
+      if (caller !== "connect" && caller !== "google-cloud") {
+        return yield* enqueue(caller ?? "", input);
+      }
     }
     return yield* call(notesSend, { text: textOf(input) }).pipe(
       Effect.catchTag("NoOwnChat", (failure) =>
