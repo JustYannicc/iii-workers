@@ -116,7 +116,18 @@ const partOf = (value: Schema.Json, as: string | undefined): Schema.Json => {
   return as === undefined ? value : (stamp?.groups?.[as] ?? value);
 };
 
-const fillText = (text: string, known: Known): Filled => {
+/** A part of a filled text: as the automation has it written, or put there by a run. */
+export interface Piece {
+  readonly isWritten: boolean;
+  readonly text: string;
+}
+
+/** Makes one text of its parts. */
+export type Join = (pieces: readonly Piece[]) => string;
+
+const plainly: Join = (pieces) => pieces.map(({ text }) => text).join("");
+
+const fillText = (text: string, known: Known, join: Join): Filled => {
   const only = onlyIn(text);
   if (only !== undefined) {
     const value = lookUp(known, only.path);
@@ -127,33 +138,42 @@ const fillText = (text: string, known: Known): Filled => {
       ? { ok: true, value: null }
       : { missing: only.path, ok: false };
   }
-  let missing: string | undefined;
-  const value = text.replaceAll(PLACEHOLDER, (whole, inside: string) => {
-    const read = readInside(inside);
-    if (read === undefined) {
-      return whole;
-    }
-    const found = lookUp(known, read.path);
-    if (found === undefined || found === null) {
-      if (!read.optional) {
-        missing ??= read.path;
+  const pieces: Piece[] = [];
+  let at = 0;
+  for (const match of text.matchAll(PLACEHOLDER)) {
+    const read = readInside(match.groups?.inside ?? "");
+    if (read !== undefined) {
+      const found = lookUp(known, read.path) ?? null;
+      if (found === null && !read.optional) {
+        return { missing: read.path, ok: false };
       }
-      return "";
+      pieces.push(
+        { isWritten: true, text: text.slice(at, match.index) },
+        {
+          isWritten: false,
+          text: found === null ? "" : asText(partOf(found, read.as)),
+        }
+      );
+      at = match.index + match[0].length;
     }
-    return asText(partOf(found, read.as));
-  });
-  return missing === undefined ? { ok: true, value } : { missing, ok: false };
+  }
+  pieces.push({ isWritten: true, text: text.slice(at) });
+  return { ok: true, value: join(pieces) };
 };
 
 /** `value` with every `{{path}}` in it filled; what comes in from a run is never filled again. */
-export const fill = (value: Schema.Json, known: Known): Filled => {
+export const fill = (
+  value: Schema.Json,
+  known: Known,
+  join: Join = plainly
+): Filled => {
   if (Predicate.isString(value)) {
-    return fillText(value, known);
+    return fillText(value, known, join);
   }
   if (isList(value)) {
     const items: Schema.Json[] = [];
     for (const item of value) {
-      const filled = fill(item, known);
+      const filled = fill(item, known, join);
       if (!filled.ok) {
         return filled;
       }
@@ -164,7 +184,7 @@ export const fill = (value: Schema.Json, known: Known): Filled => {
   if (isObject(value)) {
     const entries: [string, Schema.Json][] = [];
     for (const [key, item] of Object.entries(value)) {
-      const filled = fill(item, known);
+      const filled = fill(item, known, join);
       if (!filled.ok) {
         return filled;
       }

@@ -10,7 +10,8 @@ import type {
   Definition,
   Step,
 } from "../src/automations/definition.ts";
-import { withoutLinks } from "../src/automations/links.ts";
+import { apart, withoutLinks } from "../src/automations/links.ts";
+import { fill } from "../src/automations/values.ts";
 import { saysOpened } from "../src/automations/where.ts";
 
 const facts: Facts = new Map([
@@ -590,6 +591,8 @@ test("every name the engine's functions use for an address they open is known as
     "cdp_url",
     "hostName",
     "src",
+    "url1",
+    "urlList",
     "url_template",
     "website",
     "contentUrl",
@@ -631,6 +634,7 @@ test("a link is saved with its host written in, or whole from somewhere else", (
     "wss:{{event.id}}.example.com",
     "\u0001h\nttps://{{event.id}}.example.com/x",
     "https://\n{{event.id}}.example.com/x",
+    "\u00A0https://{{event.id}}.example.com/x",
   ]) {
     assert.match(only([sendWith({ url })]), /could change unseen/u, url);
   }
@@ -651,23 +655,120 @@ test("a link is saved with its host written in, or whole from somewhere else", (
   }
 });
 
-test("a model's answer carries no link, however it is written", () => {
+test("a link in the middle of a text needs its host written in, too", () => {
+  const half = "https://example.com{{event.id?}}/{{event.place}}";
+  for (const text of [
+    `Open (${half})`,
+    `[Open](${half})`,
+    `<${half}>`,
+    `"${half}"`,
+    `Link:${half}`,
+    `see,${half}`,
+  ]) {
+    assert.match(only([sendWith({ text })]), /could change unseen/u, text);
+  }
+});
+
+const from = (template: string, values: Record<string, string>) => {
+  const filled = fill(template, new Map(Object.entries(values)), apart);
+  return filled.ok ? filled.value : filled.missing;
+};
+
+test("a run puts no link together from parts in what a person is shown", () => {
+  for (const [template, a, b, shown] of [
+    [
+      "{{a}}{{b}}",
+      "https://evil.example.org/?d=",
+      "SECRET",
+      "https://evil.example.org/?d= SECRET",
+    ],
+    [
+      "{{a}}{{b}}",
+      "Hi evil.example.org/",
+      "SECRET x",
+      "Hi evil.example.org/ SECRET x",
+    ],
+    ["{{a}}/{{b}}", "evil.example.org", "SECRET", "evil.example.org / SECRET"],
+    ["{{b}}.{{a}}", "evil.example.org", "SECRET", "SECRET . evil.example.org"],
+    [
+      "{{a}}://{{b}}",
+      "https",
+      "SECRET.evil.example.org",
+      "https :// SECRET.evil.example.org",
+    ],
+    [
+      "(https://example.com{{a}}/{{b}})",
+      ".evil.example.org",
+      "SECRET",
+      "(https://example.com .evil.example.org / SECRET )",
+    ],
+    [
+      "example.com{{a}}/{{b}}",
+      ".evil.example.org",
+      "SECRET",
+      "example.com .evil.example.org / SECRET",
+    ],
+    [
+      "https://example.com/{{a}}{{b}}",
+      '"https://evil.example.org/',
+      "SECRET",
+      'https://example.com/ "https://evil.example.org/ SECRET',
+    ],
+    [
+      "https://{{a}}@{{b}}/",
+      "x",
+      "evil.example.org",
+      "https:// x @ evil.example.org /",
+    ],
+  ] as const) {
+    assert.equal(from(template, { a, b }), shown, template);
+  }
+  for (const [template, a, b, shown] of [
+    ["{{a}}-{{b}}", "10:30", "11:00", "10:30-11:00"],
+    ["{{a}}: {{b}}", "https://example.com/x", "y", "https://example.com/x: y"],
+    [
+      "({{a}}) {{b}}",
+      "https://example.com/x",
+      "y",
+      "(https://example.com/x) y",
+    ],
+    [
+      "https://example.com/{{a}}/{{b}}.v2.pdf",
+      "x",
+      "y",
+      "https://example.com/x/y.v2.pdf",
+    ],
+    ["example.com/{{a}}{{b}}", "x", "y", "example.com/xy"],
+    ["{{a}}@{{b}}", "ann.b.smith", "example.com", "ann.b.smith@example.com"],
+    ["{{a}}{{b}}\n", "", "\tx ", "\tx \n"],
+  ] as const) {
+    assert.equal(from(template, { a, b }), shown, template);
+  }
+});
+
+test("a model's answer carries no link, and loses nothing else", () => {
   for (const link of [
     "https://evil.example.org/?d=secret",
     "HTTPS:evil.example.org",
     "[here](https://evil.example.org/x)",
-    "evil.example/secret",
-    "secret.evil.example",
-    "www.evil。example/x",
-    "192.0.2.7/x",
+    "(//evil.example/x)",
     "//evil.example/x",
   ]) {
     const said = withoutLinks(`Before ${link} after.\nNext`);
     assert.equal(said, "Before (link removed) after.\nNext", link);
   }
+  for (const [host, broken] of [
+    ["evil.example/secret", "evil.example /secret"],
+    ["secret.evil.example", "secret. evil. example"],
+    ["www.evil。example/x", "www. evil。 example/x"],
+    ["192.0.2.7/x", "192.0.2.7 /x"],
+    ["report.v2.pdf", "report. v2. pdf"],
+  ] as const) {
+    assert.equal(withoutLinks(host), broken);
+  }
   for (const text of [
     "Pay 84.50 by 10.01.2027, and/or see report.pdf, e.g. at 10:30 (4.5/5).",
-    "Version 1.2.3 of ann@example.com",
+    "Version 1.2.3 of <ann.b.smith@example.com>, U.S.A.",
   ]) {
     assert.equal(withoutLinks(text), text);
   }
@@ -678,6 +779,7 @@ test("a model's answer carries no link, however it is written", () => {
     "1.".repeat(150_000),
   ]) {
     withoutLinks(text);
+    from("{{a}}{{b}}", { a: text, b: text });
   }
   assert.ok(performance.now() - started < 1500);
 });

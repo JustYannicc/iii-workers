@@ -187,6 +187,9 @@ const textsOf = (step: Step): Schema.Json => {
   if (step.kind === "think") {
     return [step.prompt, step.answer];
   }
+  if (step.kind === "ask") {
+    return [step.question, ...step.options];
+  }
   return step.kind === "collect" ? step.text : null;
 };
 

@@ -121,7 +121,7 @@ const stepOf = (run: Run, chat: string) =>
       return {
         again: true,
         kind: "error",
-        text: "A step's function is not on this engine now.",
+        text: verdict.why,
       } satisfies Said;
     }
     if (verdict?.kind === "refused") {
@@ -137,7 +137,7 @@ const stepOf = (run: Run, chat: string) =>
         function: next.function,
         id: next.callId,
         kind: "call",
-        payload: next.payload,
+        payload: verdict?.payload ?? next.payload,
         title: next.title,
       } satisfies Said;
     }

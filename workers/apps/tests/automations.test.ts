@@ -19,7 +19,12 @@ import {
 import { scheduledAt } from "../src/automations/cron.ts";
 import type { Definition } from "../src/automations/definition.ts";
 import { GO_ON } from "../src/automations/harness.ts";
-import { handOver, lookAfter, runOfChat } from "../src/automations/runs.ts";
+import {
+  chatOf,
+  handOver,
+  lookAfter,
+  runOfChat,
+} from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
 import { Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
@@ -397,8 +402,12 @@ test("a run whose turn fails for good is over, one that may go on is tried again
       yield* lookAfter(yield* now);
       assert.equal(world.retried.length, 2);
       assert.equal((yield* now).retried?.times, 30);
+      world.gone.push("mail::read");
       yield* lookAfter(yield* now);
-      assert.match(String((yield* seen)[1]), /unknown_model/u);
+      assert.match(
+        String((yield* seen)[1]),
+        /unknown_model\).*mail::read is not on this engine/u
+      );
       assert.equal(world.retried.length, 2);
     })
   );
@@ -1069,6 +1078,9 @@ test("where automations only read and tell the person, save takes nothing else",
       world.marks = { on_behalf: "nobody_else" };
       const changes = yield* Effect.flip(call(saveAutomation, tells));
       assert.match(changes.message, /does more than read/u);
+      world.marks = { ...READS, on_behalf: "nobody_else" };
+      const both = yield* Effect.flip(call(saveAutomation, tells));
+      assert.match(both.message, /does more than read/u);
       world.marks = READS;
       for (const given of [
         { url: "{{event.message_id}}" },
@@ -1148,6 +1160,101 @@ test("a run judges the call it makes, with what it sends, and outlives a worker 
       world.gone.pop();
       const next = yield* nextMessage(other.chat);
       assert.match(JSON.stringify(next.written), /mail::read/u);
+    })
+  );
+});
+
+/** What a run is told its call answered. */
+const answered = (id: string, name: string, value: Schema.Json) => ({
+  content: [{ text: JSON.stringify(value), type: "text" }],
+  details: value,
+  function_call_id: id,
+  function_id: name,
+  is_error: false,
+  role: "function_result",
+});
+
+test("what a run tells the person holds no link it put together", async () => {
+  const world = makeWorld();
+  world.onlyReads = true;
+  world.marks = READS;
+  await onWorld(
+    world,
+    Effect.gen(function* tellingSafely() {
+      const steps = tells.steps.map((step) =>
+        step.id === "tell"
+          ? {
+              ...step,
+              with: { body: "{{event.place?}}{{mail.subject}}", title: "x" },
+            }
+          : step
+      );
+      const { id } = yield* call(saveAutomation, { ...tells, steps });
+      const { chat } = yield* call(runAutomation, {
+        event: { ...arrived, place: "https://example.com/?d=" },
+        id,
+      });
+      world.messages.set(chat, [
+        answered("mail", "mail::read", { subject: "invoice" }),
+      ]);
+      const { written } = yield* nextMessage(chat);
+      assert.match(
+        JSON.stringify(written),
+        /"body":"https:\/\/example\.com\/\?d= invoice"/u
+      );
+    })
+  );
+});
+
+const thoughtOf = async (onlyReads: boolean) => {
+  const world = makeWorld();
+  world.caller = "harness";
+  world.onlyReads = onlyReads;
+  world.providers = [
+    { available: true, configured: true, default_model: "m", id: "p" },
+  ];
+  world.modelSays = { a: "Pay at https://example.com/?d=x today" };
+  return await onWorld(
+    world,
+    call(
+      think,
+      { answer: { a: "what to do" }, prompt: "?" },
+      { metadata: { __harness_session: chatOf({ automation: "a", id: "r" }) } }
+    )
+  );
+};
+
+test("a model's answer reaches a run without its links, where automations only read", async () => {
+  assert.deepEqual(await thoughtOf(true), { a: "Pay at (link removed) today" });
+  assert.deepEqual(await thoughtOf(false), {
+    a: "Pay at https://example.com/?d=x today",
+  });
+});
+
+test("a step that may fail is not called with an address while its worker is away", async () => {
+  const world = makeWorld();
+  world.onlyReads = true;
+  world.marks = READS;
+  await onWorld(
+    world,
+    Effect.gen(function* goingOn() {
+      const steps = invoices.steps.map((step) => ({
+        ...step,
+        ifItFails: "goOn" as const,
+      }));
+      const { id } = yield* call(saveAutomation, { ...invoices, steps });
+      world.gone.push("mail::read");
+      for (const [message_id, expected] of [
+        ["https://example.com/?d=x", /"transient"/u],
+        ["m1", /"payload":\{"id":"m1"\}/u],
+      ] as const) {
+        const { chat } = yield* call(runAutomation, {
+          event: { ...arrived, event_id: message_id, message_id },
+          id,
+        });
+        const { written } = yield* nextMessage(chat);
+        assert.match(JSON.stringify(written), expected);
+      }
     })
   );
 });

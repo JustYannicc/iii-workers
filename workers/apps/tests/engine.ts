@@ -80,6 +80,8 @@ export interface World {
   guardSays: Schema.Json | undefined;
   /** Whether automations may only read and tell the person. */
   onlyReads: boolean;
+  /** What a model answers a thinking step. */
+  modelSays: Readonly<Record<string, string>>;
   /** Functions whose worker is away. */
   readonly gone: string[];
   /** The marks `mail::read` has. */
@@ -91,6 +93,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   caller: "llm-router",
   guardSays: undefined,
   gone: [],
+  modelSays: {},
   marks: {},
   onlyReads: false,
   held: [],
@@ -159,6 +162,32 @@ const standIns = (world: World) =>
     ),
     implement(routerProviders, () =>
       Effect.sync(() => ({ providers: world.providers }))
+    ),
+    implement(
+      defineFunction({
+        description: "One whole answer of a model.",
+        id: "router::complete",
+        input: Schema.Struct({ model: Schema.String }),
+        output: Schema.Struct({
+          message: Schema.Json,
+          model: Schema.String,
+          provider: Schema.String,
+        }),
+      }),
+      ({ model }) =>
+        Effect.sync(() => ({
+          message: {
+            content: [{ text: JSON.stringify(world.modelSays), type: "text" }],
+            model,
+            provider: "p",
+            role: "assistant",
+            stop_reason: "end",
+            timestamp: 0,
+            usage: { input: 1, output: 1 },
+          },
+          model,
+          provider: "p",
+        }))
     ),
     implement(harnessStop, ({ session_id }) =>
       Effect.sync(() => {

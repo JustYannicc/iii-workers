@@ -492,7 +492,7 @@ const unreadProblems = (step: Step): readonly string[] =>
     );
 
 const linkProblems = (step: Step): readonly string[] =>
-  step.kind === "call" && hasHalfLink(step.with ?? {})
+  step.kind !== "think" && filledIn(step).some((text) => hasHalfLink(text))
     ? [
         `Step ${step.id} has a link whose host a run could change unseen: write the host in, and put a {{path}} only after it, or let the whole link be one {{path}}.`,
       ]
