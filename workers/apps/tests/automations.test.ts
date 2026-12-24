@@ -1073,6 +1073,8 @@ test("where automations only read and tell the person, save takes nothing else",
       for (const given of [
         { url: "{{event.message_id}}" },
         { options: { feedUrl: "x" } },
+        { start_urls: ["x"] },
+        { proxy: "x" },
         { id: "https://example.com/" },
         { id: "//example.com" },
       ]) {
