@@ -1,6 +1,7 @@
 // This synthetic route terminates only loopback usage checks.
 import { registerWorker } from "iii-sdk";
 
+import { serveSlack } from "./slack.mjs";
 import { serveUsage } from "./usage.mjs";
 
 const route = "proof";
@@ -9,6 +10,7 @@ const directAddress = "192.0.2.10";
 const addressSeen = "192.0.2.9";
 const port = 19080;
 serveUsage(port);
+serveSlack(19_090);
 const since = Date.now();
 const worker = registerWorker(process.env.III_URL, {
   enableMetricsReporting: false,

@@ -61,7 +61,7 @@ def wait_ready(child, task, log, *, supervised_front=False):
 
 @contextmanager
 def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None, previous=None,
-              supervised_front=False, console=False, stop_phase=None):
+              supervised_front=False, console=False, stop_phase=None, slack=False):
     log = host / (task.name + ".log")
     action = "upgrade" if previous else "start"
     command = [sys.executable, "-IBSu", "managed/installed.py", action, "--engine", host / "engine",
@@ -70,6 +70,10 @@ def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diag
                "--pool", "proof", "--origin", "https://console.example.org", mode]
     if supervised_front:
         command.extend(["--profile", "supervised-front", *(["--console"] if console else [])])
+    if slack:
+        assert timing is None and not stop_phase
+        command[2:3] = [HERE / "slack_loopback.py"]
+        command.append("--slack")
     if stop_phase:
         assert supervised_front and timing is None
         command[2:3] = [HERE / "stop_front.py", stop_phase]
@@ -378,6 +382,7 @@ HOST_MODES = {
     "--build-with-grace": "--host",
     "--build-with-restarts": "--host-restarts",
     "--build-with-gateway": "--host-gateway",
+    "--build-with-slack": "--host-slack",
     "--build-supervised-front": "--host-supervised-front",
     "--build-supervised-front-console": "--host-supervised-front-console",
     "--build-supervised-front-weeks": "--host-supervised-front-weeks",
@@ -403,6 +408,9 @@ def exercise_host(mode, work, host, tasks):
         inside.exercise(work, host, tasks, install, node_trust, supervise, wait_ready,
                         seeded=mode == "--host-supervised-front-weeks",
                         console=mode == "--host-supervised-front-console")
+    elif mode == "--host-slack":
+        import slack_delivery
+        slack_delivery.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
     elif mode == "--host-gateway":
         import gateway
         gateway.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
@@ -420,6 +428,9 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] in HOST_MODES and os.geteuid() != 0:
         started = time.monotonic()
         host_mode = HOST_MODES[sys.argv[1]]
+        if host_mode == "--host-slack":
+            import slack_delivery
+            slack_delivery.check_clock()
         pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve()
