@@ -84,6 +84,11 @@ const answered = async () => {
   });
 };
 
+const status = () => {
+  const region = dialog().querySelector("[aria-live]");
+  assert.ok(region);
+  return region;
+};
 const lines = () =>
   [...dialog().querySelectorAll("p")].map(({ textContent }) => textContent);
 
@@ -94,9 +99,16 @@ test("the dialog opens at once with its text, and Remove waits for the line belo
   assert.match(today ?? "", /^This deletes the account/u);
   assert.deepEqual(more, []);
   assert.equal(removeButton().disabled, true);
+  // Told to a screen reader alone, in a region that was there before and stays.
+  const region = status();
+  assert.equal(region.textContent, "Checking what else goes with it.");
+  assert.equal(region.className, "sr-only");
   answer.resolve({ complete: true, says: [MAILS, SNOOZED] });
   await answered();
   assert.deepEqual(lines(), [today, `${MAILS} ${SNOOZED}`]);
+  assert.equal(status(), region);
+  assert.equal(region.textContent, `${MAILS} ${SNOOZED}`);
+  assert.equal(region.className, "");
   assert.deepEqual(asked(COSTS), [{ account: "work", service: ID }]);
   assert.deepEqual(asked(REMOVE), []);
   await pressInDialog("Remove");
@@ -107,6 +119,7 @@ test("nothing planned adds no line", async () => {
   await openDialog(() => ({ complete: true, says: [] }));
   await answered();
   assert.equal(lines().length, 1);
+  assert.equal(status().textContent, "");
 });
 
 test("what one service said stays beside what another did not", async () => {

@@ -8,6 +8,8 @@ export const servicesPhrases = {
     "a service id needs 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit",
   "services.words":
     "about, limited_to, known_limit, unticked_because and lasts.instead are plain words, 120 characters at most, with no address in them and so no dot inside a word",
+  "services.removal-costs":
+    "each kind in removal_costs has an id of its own, and one and several are plain words, 120 characters at most, with no address in them; several holds {count} once, where the number goes",
   "services.bad-name":
     "name is 1 to 48 letters, digits, spaces and .&'+()-, so connect can say it",
   "services.bad-suite-name":

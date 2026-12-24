@@ -221,30 +221,50 @@ const expire = Effect.gen(function* expireFinished() {
   }
 });
 
-/** How many of one account's rows still wait. */
-const waitingOf = (
-  entries: readonly {
-    readonly owner: Owner | undefined;
-    readonly row: { readonly status: string };
-  }[],
-  accountId: string
-) =>
-  entries.filter(
-    ({ owner, row }) =>
-      owner?.account_id === accountId && row.status === "waiting"
-  ).length;
+/**
+ * How many of an account's rows are such; undefined when one of them does not say whose it is, since
+ * it may be this account's.
+ */
+const countOf = <A>(
+  entries: readonly { readonly owner: Owner | undefined; readonly row: A }[],
+  accountId: string,
+  isSuch: (row: A) => boolean
+) => {
+  const such = entries.filter(({ row }) => isSuch(row));
+  return such.some(({ owner }) => owner === undefined)
+    ? undefined
+    : such.filter(({ owner }) => owner?.account_id === accountId).length;
+};
 
-/** What `forgetting` would stop for an account, before the person removes it. */
+const isWaiting = ({ status }: { readonly status: string }) =>
+  status === "waiting";
+
+/** Whether its conversation may still be archived: failed, or stuck and about to be found so. */
+const isNotPutBack = ({ returning_since: since, status }: Snoozed) =>
+  status === "failed" ||
+  (status === "returning" &&
+    (since === undefined || olderThan(since, scheduled.STALE_MS)));
+
+/** What `forgetting` would end for an account, before the person removes it. */
 const accountRemovalCostsLive = implement(
   accountRemovalCosts,
   ({ account_id }) =>
-    Effect.gen(function* countWaiting() {
+    Effect.gen(function* countWhatEnds() {
       yield* fromConnect;
-      // By the kinds the service's description has words for (service.ts).
-      const counts = {
-        conversations: waitingOf(yield* snoozed.rows.entries, account_id),
-        mails: waitingOf(yield* scheduled.rows.entries, account_id),
+      const sends = yield* scheduled.rows.entries;
+      const snoozes = yield* snoozed.rows.entries;
+      // By the kinds the service's description has words for (service.ts); one that cannot be
+      // counted for sure is left out, and the dialog says so.
+      const counted = {
+        conversations: countOf(snoozes, account_id, isWaiting),
+        mails: countOf(sends, account_id, isWaiting),
+        not_put_back: countOf(snoozes, account_id, isNotPutBack),
       };
+      const counts = Object.fromEntries(
+        Object.entries(counted).flatMap(([kind, count]) =>
+          count === undefined ? [] : [[kind, count]]
+        )
+      );
       (yield* EvlogLogger).set({ removal_costs: counts });
       return { counts };
     })

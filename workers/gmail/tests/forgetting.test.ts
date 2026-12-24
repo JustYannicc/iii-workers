@@ -640,11 +640,26 @@ test("connect is told what removing an account would stop, only what waits and o
   await w.run(call(cancelScheduled, { id: done }));
   await w.schedule("home", HOUR);
   await w.snooze("work", HOUR);
+  // Failed, and stuck with a time and without one: none says the conversation is back.
+  for (const change of [
+    { status: "failed" },
+    { returning_since: at(-HOUR), status: "returning" },
+    { status: "returning" },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
+    w.edit("gmail.snoozed", await w.snooze("work", HOUR), change);
+  }
+  // Being put back right now, and another account's.
+  w.edit("gmail.snoozed", await w.snooze("work", HOUR), {
+    returning_since: at(0),
+    status: "returning",
+  });
+  w.edit("gmail.snoozed", await w.snooze("home", HOUR), { status: "failed" });
   const { account_id } = w.work;
   const costs = await w.run(call(accountRemovalCosts, { account_id }));
   assert.ok(costs._tag === "Success");
   const { counts } = costs.success;
-  assert.deepEqual(counts, { conversations: 1, mails: 2 });
+  assert.deepEqual(counts, { conversations: 1, mails: 2, not_put_back: 3 });
   assert.deepEqual(
     service.service.removal_costs?.map(({ id }) => id).toSorted(),
     Object.keys(counts).toSorted(),
@@ -659,4 +674,25 @@ test("connect is told what removing an account would stop, only what waits and o
   assert.ok(denied._tag === "Failure");
   assert.ok(denied.failure instanceof NotConnect);
   await other.dispose();
+});
+
+test("a kind with a row that does not say whose it is is not counted, and the others are", async () => {
+  const w = world({ caller: "connect" });
+  const mail = await w.schedule("home", HOUR);
+  await w.schedule("work", HOUR);
+  await w.snooze("work", HOUR);
+  w.drop("gmail.scheduled", mail, "owner");
+  const costs = await w.run(
+    call(accountRemovalCosts, { account_id: w.work.account_id })
+  );
+  assert.ok(costs._tag === "Success");
+  assert.deepEqual(costs.success.counts, { conversations: 1, not_put_back: 0 });
+  // Once it is over it ends with no account, and hides nothing.
+  w.edit("gmail.scheduled", mail, { status: "sent" });
+  const after = await w.run(
+    call(accountRemovalCosts, { account_id: w.work.account_id })
+  );
+  assert.ok(after._tag === "Success");
+  assert.equal(after.success.counts.mails, 1);
+  await w.dispose();
 });

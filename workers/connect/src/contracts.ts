@@ -1260,7 +1260,8 @@ export const Service = Schema.Struct({
         id: Schema.String.check(
           Schema.isPattern(/^[a-z][a-z0-9_]*$/u)
         ).annotate({
-          description: "What the worker counts it under, such as mails.",
+          description:
+            "What the worker counts it under, such as mails; each once in a description.",
         }),
         one: Schema.String.annotate({
           description:
@@ -2899,7 +2900,7 @@ export const removeAccount = defineFunction({
 
 export const accountRemovalCosts = defineFunction({
   description:
-    "What ends with an account when the person removes it: the numbers its services' workers give, in the words of the services' descriptions (removal_costs), never what the things are. For the Remove dialog of the Connections page; it removes nothing.",
+    "What ends with an account when the person removes it: the numbers the workers of its suite's services give, on for it or not, in the words of the services' descriptions (removal_costs), never what the things are. For the Remove dialog of the Connections page; it removes nothing.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::removal-costs",
   callers: "app",
@@ -2908,7 +2909,8 @@ export const accountRemovalCosts = defineFunction({
   observable: false,
   output: Schema.Struct({
     complete: Schema.Boolean.annotate({
-      description: "Whether every worker that was asked answered in time.",
+      description:
+        "Whether all of it could be found out: every worker answered in time and counted every kind.",
     }),
     says: Schema.Array(Schema.String).annotate({
       description: "One sentence for each kind there is any of.",
