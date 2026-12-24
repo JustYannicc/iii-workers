@@ -207,12 +207,17 @@ const commit = askedWithTotals(
 - **The person reads the full line where it fits,** and the totals where it does not.
 - **Every call of the function runs only when the person was shown the whole call,** one that fits too: `requirePersonApproval` asks the gate for `shown_whole`, as for a long text (above), and refuses with `not_shown_in_full` otherwise. The function's input says so, before any call, so nothing depends on what the line said. A place that shows the whole call is Inbox's [decision page](https://github.com/JustYannicc/iii-workers/tree/main/workers/inbox#deciding-a-held-call).
 - **With a gate that cannot say that a call was shown whole, or in a worker without the [receipt key](#signed-receipts), such a function refuses every call.**
+- **Name everything in the full line, with `exactList`.** `cutList` would say "and 5 more"; beside totals it is taken for `exactList`, and where that does not fit the person reads the totals.
 - **`always` is what the person has to read in the line itself:** what happens and where, who gets it, how much money, that it is for good. Write it with `exact`. A call without room for it is refused.
 - **`named` counts what it is given,** so the total is the call's own. The parts stand in the order the worker writes them, the one that matters most first, and the names in each are sorted, each named once and cut at 60 characters. Names added to push another out of sight raise the total, and the line says that there is more to read.
 - **Leave out only what the call holds.** A name the worker looked up and the call does not carry is on no page the person can open.
 - **The contract's `input` is the one of `askedWithTotals`,** or holds it: in a struct, a list, an `Option`, a further step and so on. A schema that reads by it in code of its own (`Schema.declare(Schema.is(commit.input))`) does not show it, and a function whose line quotes this one's needs `askedWithTotals` itself.
 
 Hold both lines to the contract with `unshownFields`: once with a `plain` call that fits, and once with one that does not, where `held` names the lists.
+
+### The input goes with its line
+
+The contract takes `input` and its describe contract `described`, both of the same `asked` or `askedWithTotals`. `pnpm check:worker` names a contract where it is not so, and `implementDescription` throws for the line of one that did not make its contract's input. A worker that runs without that check is not stopped: with a plain struct for its input, nothing refuses a call that the line cannot say, and none has to be shown whole.
 
 ### Fields a function does not take
 

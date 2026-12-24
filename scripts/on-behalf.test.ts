@@ -342,6 +342,20 @@ test("a spend that never asks, or cannot fail for it, is named", () => {
     )[0] ?? "",
     notFirst
   );
+  // Nor does one for a bare id, which knows nothing of the line the person read.
+  for (const bare of [
+    '{ id: "shop::orders::place" }',
+    "{ id: placeOrder.id }",
+    "{ ...placeOrder }",
+  ]) {
+    assert.match(
+      onBehalfProblems(
+        [fn()],
+        handler(`    yield* requirePersonApproval(${bare});`)
+      )[0] ?? "",
+      notFirst
+    );
+  }
   // No handler at all.
   assert.match(
     onBehalfProblems([fn()], "")[0] ?? "",
