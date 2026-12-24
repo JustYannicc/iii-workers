@@ -119,7 +119,7 @@ const blockedText = (facts: RunningLowFacts, total: number) => {
   return `${total} of ${facts.serving} ${facts.serving === 1 ? "account" : "accounts"} ${why}`;
 };
 
-/** "3% of the weekly limit left; 4 of 5 accounts cooling down. First back Fri 08:00." */
+/** "3% of the weekly limit left; 4 of 5 accounts cooling down. First back 13.03.2026, 08:00." */
 const runningLowText = (
   facts: RunningLowFacts,
   blocked: number,

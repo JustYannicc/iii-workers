@@ -1,13 +1,13 @@
 // The words of "Where new conversations go": each account's share and why, how the lab is run, and
 // when the shares were worked out. Read only from gateway::balance::explain.
 import { agoText, leftText } from "./format.ts";
-import { durationText } from "./limits.ts";
 import type {
   BalanceAccount,
   BalanceMode,
   BalanceReason,
   BalanceVendor,
 } from "./types.ts";
+import { untilText } from "./when.ts";
 
 type When = (at: string) => string;
 
@@ -27,7 +27,7 @@ export const portionText = (share: number) => {
     : "a few of the new conversations";
 };
 
-/** "20% left, resets in 1h: most of the new conversations", "used up until Fri 23:00: none". */
+/** "20% left, resets in 1h: most of the new conversations", "used up until 13.03.2026, 23:00: none". */
 export const reasonText = (
   account: BalanceAccount,
   even: boolean,
@@ -42,7 +42,7 @@ export const reasonText = (
   const resets =
     account.resetsAt === undefined
       ? ""
-      : `, resets in ${durationText(Math.max(0, Date.parse(account.resetsAt) - now))}`;
+      : `, resets in ${untilText(account.resetsAt, now)}`;
   const words: Record<BalanceReason, () => string> = {
     cooling: () => `cooling down${until}: none`,
     even: () =>
@@ -77,7 +77,7 @@ const triggerWords = new Map([
   ["turn", "after a turn"],
 ]);
 
-/** "Worked out 5 min ago, after a turn", "Worked out at Fri 08:00, when an account reset". */
+/** "Worked out 5 min ago, after a turn", "Worked out at 13.03.2026, 08:00, when an account reset". */
 export const workedOutText = (
   vendor: BalanceVendor,
   now: number,

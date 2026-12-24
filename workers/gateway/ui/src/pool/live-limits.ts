@@ -17,6 +17,8 @@ const order = ["Session", "Weekly", ...families.values()];
 
 export interface LiveRow {
   readonly name: string;
+  /** One model's own week. It is read only when that model answers, so it can be older. */
+  readonly model: boolean;
   readonly segments: readonly (Segment | "reset" | "unknown")[];
   /** One per segment: when it was read and why it rests, if it does. */
   readonly readings: readonly Reading[];
@@ -32,7 +34,7 @@ export interface LiveRow {
 export interface LiveGroup {
   readonly provider: string;
   readonly rows: readonly LiveRow[];
-  /** Each subscription's last reading, whichever limit it was of. */
+  /** Each subscription's reading of its session and week, the older one if they differ. */
   readonly readings: readonly Reading[];
   /** The gateway reads this lab's limits; if not, it has no rows to come. */
   readonly read: boolean;
@@ -160,6 +162,7 @@ const pool = (
     valid.reduce((sum, v) => sum + value(v), 0) / measured;
   return {
     name,
+    model: name !== "Session" && name !== "Weekly",
     segments,
     readings: segments.map((part, position) => ({
       at: isRead(part) ? part.at : null,
@@ -207,8 +210,10 @@ export const personalLimits = (
       return figures === undefined ? [] : [pool(name, keys, figures, now)];
     });
     const readings = [...keys.values()].map((rest, position) => {
-      const times = rows.flatMap((row) => row.readings[position]?.at ?? []);
-      return { at: times.length === 0 ? null : Math.max(...times), rest };
+      const times = rows.flatMap((row) =>
+        row.model ? [] : (row.readings[position]?.at ?? [])
+      );
+      return { at: times.length === 0 ? null : Math.min(...times), rest };
     });
     return { provider, rows, readings, read: true };
   });

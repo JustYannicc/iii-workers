@@ -32,6 +32,10 @@ test("each account's reason reads in plain words", () => {
     "20% left, resets in 1h: most of the new conversations"
   );
   assert.equal(
+    reasonText(account({ left: 0.2, resetsAt: in_(0.01) }), false, NOW, when),
+    "20% left, resets in <1m: most of the new conversations"
+  );
+  assert.equal(
     reasonText(
       account({ reason: "used-up", share: 0, until: in_(15) }),
       false,

@@ -14,6 +14,7 @@ import {
   whenText,
 } from "../ui/src/format.ts";
 import {
+  isHeld,
   isUsedUp,
   leftShare,
   meterLevel,
@@ -113,6 +114,27 @@ test("a refused window without figures counts as nothing left, not as unread", (
   assert.equal(pooled?.of, 1);
   assert.equal(pooled?.usedUp, 1);
   assert.equal(pooled?.left, 0);
+});
+
+test("a reading holds until its reset, and never longer than its window lasts", () => {
+  const hour = 3_600_000;
+  const read = (hours: number) =>
+    new Date(SAMPLE_NOW - hours * hour).toISOString();
+  const later = new Date(SAMPLE_NOW + hour).toISOString();
+  const five = { leftPercent: 40, name: "5h", resetsAt: later };
+  assert.equal(isHeld(five, SAMPLE_NOW, read(4.99)), true);
+  assert.equal(isHeld(five, SAMPLE_NOW, read(5)), false);
+  assert.equal(isHeld(five, SAMPLE_NOW), true);
+  assert.equal(isHeld(five, SAMPLE_NOW, "no date"), true);
+  assert.equal(isHeld({ name: "5h" }, SAMPLE_NOW, read(26)), false);
+  const primary = { name: "primary", resetsAt: later, windowMinutes: 10_080 };
+  assert.equal(isHeld(primary, SAMPLE_NOW, read(26)), true);
+  assert.equal(isHeld(primary, SAMPLE_NOW, read(169)), false);
+  assert.equal(isHeld({ name: "extra" }, SAMPLE_NOW, read(900)), true);
+  assert.equal(
+    isHeld({ ...five, resetsAt: read(0.1) }, SAMPLE_NOW, read(1)),
+    false
+  );
 });
 
 test("what is left is rounded down, also where a sum is a hair off", () => {

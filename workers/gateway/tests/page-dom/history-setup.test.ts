@@ -79,6 +79,32 @@ test("a history source that is set up but still empty keeps the usage view", asy
   assert.ok(container.querySelector(".pool-kpi-tile"));
 });
 
+test("a history that could not be read still says so, and is not called missing", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(SAMPLE_NOW);
+  const container = await renderModels(
+    fakeConsole((id) => {
+      if (id === poolMode.id) {
+        return { mode: "personal" };
+      }
+      if (id === accountsList.id) {
+        return sampleList;
+      }
+      throw new Error("The history database is locked");
+    })
+  );
+  await vi.waitFor(() => {
+    assert.match(
+      container.querySelector(".pool-read-error")?.textContent ?? "",
+      /The history database is locked/u
+    );
+  });
+  assert.doesNotMatch(
+    container.textContent ?? "",
+    /No usage history is set up/u
+  );
+});
+
 test("the line under the dials keeps its distance from their cards", async () => {
   const style = document.createElement("style");
   style.textContent = await readFile(
