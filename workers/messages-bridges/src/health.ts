@@ -34,8 +34,8 @@ type Said =
 /**
  * What connect last showed of each account, by bridge, row and name, as far as this worker knows:
  * what it told, and when the bridge was asked for that, or what a sign-in it finished made connect
- * show (connected), and when. A change from that is told at once. `said` is undefined once connect
- * was answered on Check now: what it made of that is unknown, so the next look tells it afresh.
+ * show (connected), and when. A change from that is told at once. `said` is undefined where what
+ * connect shows is unknown, as after an answer to Check now: the next look tells it afresh.
  */
 const told = new Map<
   string,
@@ -164,9 +164,9 @@ export const tellOf = Effect.fnUntraced(function* tellOf(
   const current = told.get(key);
   if (current !== last) {
     // A sign-in or another read said something else while this was on its way. Which of the two
-    // connect took last is unknown: the next look tells it afresh.
+    // connect took last is unknown: the next look tells it afresh, and an older read still doesn't.
     if (current !== undefined && current.said !== said) {
-      told.delete(key);
+      told.set(key, { at: current.at, said: undefined });
     }
   } else if (Option.isSome(sent)) {
     told.set(key, { at: asked, said });
