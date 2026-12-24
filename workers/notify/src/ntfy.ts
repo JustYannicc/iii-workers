@@ -27,11 +27,17 @@ const decision = (link: string, given: string) => {
   );
 };
 
+const PRODUCERS = new Set([
+  "inbox",
+  "disk-warning",
+  "certificate-renewal",
+  "luma",
+  "gateway",
+  "connect",
+]);
 const permitted = (caller: string, input: Input) =>
   !(
-    !["inbox", "disk-warning", "certificate-renewal", "luma"].includes(
-      caller
-    ) ||
+    !PRODUCERS.has(caller) ||
     input.actions !== undefined ||
     !input.title.trim() ||
     !input.body.trim() ||

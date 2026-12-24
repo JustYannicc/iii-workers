@@ -15,7 +15,7 @@ One function to tell the person something. It arrives as a message in a chat nam
 
 ## Boundaries
 
-- Only Inbox, disk-warning, Luma and certificate-renewal may submit device notices. Connect and Google Cloud keep personal chat. Other callers cannot send in device mode. Reuse the same `deliveryId` for the same notice. Never resubmit an unknown outcome or turn a refusal into a chat send. Only Inbox may add a decision link. Do not supply actions.
+- Only Inbox, disk-warning, Luma, certificate-renewal, the gateway and Connect may submit device notices. Google Cloud, and Connect without a `deliveryId`, keep personal chat. Other callers cannot send in device mode. Reuse the same `deliveryId` for the same notice. Never resubmit an unknown outcome or turn a refusal into a chat send. Only Inbox may add a decision link. Do not supply actions.
 
 - It reaches only the person. To write to anyone else, use `messages::send`.
 - `NowhereToTell` means no chat named as the person's own holds only them when it is sent (or none is named): nothing was sent; say so; do not retry.

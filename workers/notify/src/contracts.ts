@@ -49,6 +49,9 @@ export const deliveryStatus = defineFunction({
   error: OutboxUnavailable,
   output: Schema.Struct({
     ...counts.fields,
+    device: Schema.Boolean.annotate({
+      description: "Whether notices go to the device. False: personal chat.",
+    }),
     oldest: Schema.NullOr(Schema.Int),
     retry: Schema.NullOr(Schema.Int),
   }),

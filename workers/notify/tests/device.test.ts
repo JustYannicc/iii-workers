@@ -76,6 +76,18 @@ test("only the decision notice may open a page", () => {
   );
   assert.equal(prepare("disk-warning", approval, origin), undefined);
   assert.equal(prepare("unknown", message, origin), undefined);
+  for (const producer of ["gateway", "connect"]) {
+    assert.deepEqual(prepare(producer, message, origin), {
+      title: message.title,
+      message: message.body,
+      priority: 3,
+    });
+    assert.equal(prepare(producer, approval, origin), undefined);
+    assert.equal(
+      prepare(producer, { ...message, title: approval.title }, origin),
+      undefined
+    );
+  }
   assert.equal(
     prepare(
       "inbox",

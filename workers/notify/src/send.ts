@@ -33,8 +33,12 @@ export const notifyLive = implement(notify, (input) =>
     });
     if (process.env.NOTIFY_BACKEND === "ntfy") {
       const caller = (yield* CurrentInvocation)?.caller?.worker;
-      // These producers still use personal chat. Choose once, before any dispatch.
-      if (caller !== "connect" && caller !== "google-cloud") {
+      // Google Cloud, and Connect's notices without an ID, still use personal chat. Choose once,
+      // before any dispatch.
+      const chat =
+        caller === "google-cloud" ||
+        (caller === "connect" && input.deliveryId === undefined);
+      if (!chat) {
         return yield* enqueue(caller ?? "", input);
       }
     }

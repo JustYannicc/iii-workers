@@ -4,10 +4,9 @@ import { implement, isObserved, raise } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { statusChanged } from "./contracts.ts";
-import type { deliveryStatus, OutboxUnavailable } from "./contracts.ts";
+import type { OutboxUnavailable } from "./contracts.ts";
 
 type Counts = typeof statusChanged.input.Type;
-type Status = typeof deliveryStatus.output.Type;
 
 export const statusChangedLive = implement(statusChanged, (counts) =>
   Effect.succeed(counts)
@@ -28,7 +27,7 @@ const empty: Counts = {
 
 export const statusUpdates = (
   report: Effect.Effect<
-    Status,
+    Counts,
     InstanceType<typeof OutboxUnavailable>,
     IIIWorker
   >
