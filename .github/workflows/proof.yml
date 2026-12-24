@@ -10,7 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: harness message, commit: 73451b5d7860389beb36a7ce6a7af78419b99c90, folder: harness }
+          - { name: harness tools, commit: 417128fb69cd9b9e250aae9f080ffccc63202ffd, folder: harness }
+          - { name: harness message, commit: e6ef8dd28f4db98bfd2f9ca4fbc3cc9f7a112807, folder: harness }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
