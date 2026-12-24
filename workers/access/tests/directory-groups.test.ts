@@ -32,8 +32,12 @@ const policy: Policy = {
     { group: { displayName: "Blue Team" }, team: "blue" },
     { group: "green-id", team: "green" },
   ],
-  admins: [{ displayName: "Pool Admins" }],
-  entitlements: [{ ...scope, heldBy: { displayName: "Research" } }],
+  admins: [{ displayName: "Pool Admins" }, "admins-id"],
+  toolsOnly: [{ displayName: "Tools" }],
+  // The label is spelled like the name, so that only its form tells them apart.
+  entitlements: [
+    { ...scope, group: { displayName: "research", label: "research" } },
+  ],
 };
 
 const core = "urn:ietf:params:scim:schemas:core:2.0:";
@@ -84,6 +88,12 @@ const accepts = (ref: Schema.Json) =>
     ...base,
     teams: [{ group: ref, team: "blue" }],
   }) && Schema.is(PolicySchema)({ ...base, admins: [ref] });
+
+const grantsTo = (ref: Schema.Json) =>
+  Schema.is(PolicySchema)({
+    ...base,
+    entitlements: [{ ...scope, group: ref }],
+  });
 
 const services = Effect.gen(function* services() {
   yield* createLeaseTable;
@@ -321,6 +331,14 @@ test("a refused group request changes no member, key or session", async () => {
         ["null members", "PUT", blue, { ...named, members: null }, 400],
         ["another ID", "PUT", blue, { ...named, id: green }, 400],
         ["a null ID", "PUT", blue, { ...named, id: null }, 400],
+        ["another ID in capitals", "PUT", blue, { ...named, ID: green }, 400],
+        [
+          "an external ID in other letters",
+          "PUT",
+          blue,
+          { ...named, externalid: "green-2" },
+          400,
+        ],
         ["another ID in a patch", "PATCH", blue, rename(green, "Red"), 400],
         [
           "another ID beside its own",
@@ -393,6 +411,12 @@ test("a refused group request changes no member, key or session", async () => {
         assert.equal(reply.status, status, name);
         assert.deepEqual(yield* snapshot, before, name);
       }
+      // Dropping the ID would leave a group known by its name.
+      const dropped = yield* send("POST", groups, {
+        ...group("Red", [bob]),
+        ExternalId: "red-id",
+      });
+      assert.equal(dropped.status, 400);
       for (const name of ["Blue Team", "blue team"]) {
         const second = yield* send("POST", groups, group(name, [bob]));
         assert.equal(second.status, 409);
@@ -455,51 +479,90 @@ test("a rename moves the rights at once and ends no one else's keys", async () =
 test("a name and an external ID never stand for each other", async () => {
   await run(
     Effect.gen(function* apart() {
-      const { create, refused, people } = yield* services;
-      const ann = yield* create(users, person("ann"));
-      const bob = yield* create(users, person("bob"));
-      const eve = yield* create(users, person("eve"));
-      // Named like the external ID the policy maps, and the other way round.
-      yield* create(groups, group("green-id", [ann]));
-      yield* create(groups, {
-        ...group("Elsewhere", [ann]),
-        externalId: "Blue Team",
-      });
-      // Named as the policy says, but known by an external ID.
-      yield* create(groups, {
-        ...group("Blue Team", [ann]),
-        externalId: "blue-id",
-      });
-      assert.ok(yield* refused("ann"));
-
-      yield* create(groups, {
-        ...group("Green", [bob, eve]),
-        externalId: "green-id",
-      });
-      yield* create(groups, group("Pool Admins", [bob]));
-      yield* create(groups, group("Research", [bob]));
-      // Holds the label a restriction asks for, not the group that has it.
-      yield* create(groups, {
-        ...group("Label", [eve]),
-        externalId: "research",
-      });
-      const rights = (name: string) =>
-        people.transact((tx) => {
-          const subject = `subject-${name}`;
-          const { session } = login(tx, subject, tx.state.revision);
-          const { key } = issue(tx, session, "short", false);
-          return verify(tx, key, "verify").entitlements;
-        });
+      const { create, signIn, teamOf, refused, people } = yield* services;
       const administers = (name: string) =>
         people.transact((tx) => {
           const subject = `subject-${name}`;
           const { session } = login(tx, subject, tx.state.revision, "admin");
           return verify(tx, session, "session").admin;
         });
-      assert.deepEqual(yield* rights("bob"), [scope]);
-      assert.deepEqual(yield* rights("eve"), []);
-      assert.equal(yield* administers("bob"), true);
-      assert.equal((yield* Effect.flip(administers("eve"))).status, 400);
+      const grants = (name: string) =>
+        people.transact((tx) => {
+          const subject = `subject-${name}`;
+          const { session } = login(tx, subject, tx.state.revision);
+          const { key } = issue(tx, session, "short", false);
+          return verify(tx, key, "verify").entitlements;
+        });
+      const right = yield* create(users, person("right"));
+      const wrong = yield* create(users, person("wrong"));
+      const byName = yield* create(users, person("name"));
+      const byId = yield* create(users, person("id"));
+      const both = yield* create(users, person("both"));
+
+      // One person in each: a name like the external ID in the policy, an
+      // external ID like the name in it, and that name on a group with an ID.
+      yield* create(groups, group("green-id", [byName]));
+      yield* create(groups, {
+        ...group("Elsewhere", [byId]),
+        externalId: "Blue Team",
+      });
+      yield* create(groups, {
+        ...group("Blue Team", [both]),
+        externalId: "blue-id",
+      });
+      for (const name of ["name", "id", "both"]) {
+        assert.ok(yield* refused(name), name);
+      }
+
+      yield* create(groups, {
+        ...group("Green", [right, wrong]),
+        externalId: "green-id",
+      });
+      assert.equal(yield* teamOf(yield* signIn("wrong")), "green");
+      // The same confusions for administrators, tools and grants.
+      yield* create(groups, group("Pool Admins", [right]));
+      yield* create(groups, group("admins-id", [wrong]));
+      yield* create(groups, {
+        ...group("Not admins", [wrong]),
+        externalId: "Pool Admins",
+      });
+      yield* create(groups, group("research", [right]));
+      yield* create(groups, {
+        ...group("Not research", [wrong]),
+        externalId: "research",
+      });
+      assert.equal(yield* administers("right"), true);
+      assert.equal((yield* Effect.flip(administers("wrong"))).status, 400);
+      assert.deepEqual(yield* grants("right"), [scope]);
+      assert.deepEqual(yield* grants("wrong"), []);
+
+      yield* create(groups, group("Tools", [byName]));
+      yield* create(groups, { ...group("T", [byId]), externalId: "Tools" });
+      const tools = (name: string) =>
+        people.transact(
+          (tx) => login(tx, `subject-${name}`, tx.state.revision).session
+        );
+      assert.ok(yield* tools("name"));
+      assert.equal((yield* Effect.flip(tools("id"))).status, 400);
+    }).pipe(Effect.scoped)
+  );
+});
+
+test("renaming a group of administrators, tools or grants signs its members out", async () => {
+  await run(
+    Effect.gen(function* signedOut() {
+      const { send, create, signIn, teamOf } = yield* services;
+      const ann = yield* create(users, person("ann"));
+      yield* create(groups, group("Blue Team", [ann]));
+      for (const name of ["Pool Admins", "Tools", "research"]) {
+        const id = yield* create(groups, group(name, [ann]));
+        const keys = yield* signIn("ann");
+        assert.equal(yield* teamOf(keys), "blue");
+        const reply = yield* send("PATCH", `${groups}/${id}`, rename(id, "X"));
+        assert.equal(reply.status, 200);
+        assert.equal(yield* teamOf(keys), undefined, name);
+        yield* send("DELETE", `${groups}/${id}`);
+      }
     }).pipe(Effect.scoped)
   );
 });
@@ -519,6 +582,12 @@ test("a policy says which of the two it means, and a mistake does not start", ()
   ]) {
     assert.equal(accepts(mistake), false, JSON.stringify(mistake));
   }
+  // A grant needs the label too. A typo must not turn it into an external ID.
+  assert.ok(grantsTo("research"));
+  assert.ok(grantsTo({ displayName: "R & D", label: "research" }));
+  assert.equal(grantsTo({ displayName: "R & D" }), false);
+  assert.equal(grantsTo({ displayName: "R & D", Label: "research" }), false);
+  assert.equal(grantsTo({ displayName: "R & D", label: "R & D" }), false);
 });
 
 test("a directory from before opens with the same content and every key working", async () => {

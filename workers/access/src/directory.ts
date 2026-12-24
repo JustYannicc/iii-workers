@@ -59,6 +59,13 @@ const invalid = (): never => {
 const field = (value: Schema.Json | undefined) =>
   Schema.is(text)(value) && value.trim() === value ? value : invalid();
 
+// Attribute names ignore case in SCIM. Missing one that decides which group this
+// is would give it another identity than the sender meant.
+const misspelled = (input: Schema.JsonObject, name: string) =>
+  Object.keys(input).some(
+    (key) => key !== name && key.toLowerCase() === name.toLowerCase()
+  );
+
 const members = (value: Schema.Json | undefined) => {
   if (!Schema.is(Members)(value)) {
     return invalid();
@@ -257,8 +264,13 @@ const replace = (
   // their keys, and keeping them could leave access that should have ended.
   if (
     old !== undefined &&
-    (input.members === undefined || (input.id !== undefined && input.id !== id))
+    (input.members === undefined ||
+      misspelled(input, "id") ||
+      (input.id !== undefined && input.id !== id))
   ) {
+    return invalid();
+  }
+  if (misspelled(input, "externalId")) {
     return invalid();
   }
   const group: Group = {

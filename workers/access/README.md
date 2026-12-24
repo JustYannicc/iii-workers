@@ -36,7 +36,7 @@ The policy fields are required. Empty permission lists grant nothing.
 | `adminCallbackPort` | Optional. One fixed port for the administrator callback, for an issuer that accepts only the exact addresses registered with it. See [Fix the administrator callback port](#fix-the-administrator-callback-port). Without it each administrator command uses a free port of its own. |
 | `teams` | Array of `{group,team}` mappings from [groups](#name-a-group) to team slugs |
 | `admins`, `toolsOnly` | Arrays of [groups](#name-a-group). The first grants administrative access to team members. The second allows tool reporting without a team. |
-| `entitlements` | Array of exact `{provider,organization,workspace,project,product,group,expiresAt}` grants. `group` is the external ID of the group that holds the grant. For a group without one, add `heldBy` with [its name](#name-a-group). Time is UTC epoch milliseconds. |
+| `entitlements` | Array of exact `{provider,organization,workspace,project,product,group,expiresAt}` grants. `group` is the external ID of the group that holds the grant. For a group without one, see [its other form](#name-a-group). Time is UTC epoch milliseconds. |
 | `maxConcurrent`, `staticPerMinute` | Positive integers. The relay enforces concurrency. Access counts static key validations per person per UTC minute across rotations. |
 
 ### Name a group
@@ -53,9 +53,9 @@ The policy refers to a group in one of two ways:
 A string is the group's external ID. Use it whenever your directory sends one: it never changes, so a rename has no effect. `{"displayName": …}` is the current name of a group **without** an external ID. The two never stand for each other. A group named like another group's external ID gets nothing from it, and a group that has an external ID is never found by its name. To see which kind a pushed group is, read it with `GET /scim/v2/Groups?filter=displayName eq "Green Team"` and look for `externalId`.
 
 - A name counts exactly as written, capitals and spaces included. No two groups can have the same name, even in different capitals.
-- **Renaming a group away from the name in the policy takes its rights away at once** and ends its members' sessions and keys. Renaming a group to that name grants the rights. Renaming any other group ends nothing. Whoever may create, rename or fill groups in the directory therefore decides who is on which team and who administers the pool.
+- **Renaming a group away from the name in the policy takes its rights away at once** and ends its members' sessions and keys. Renaming a group to that name grants the rights once its members have signed in again. Renaming any other group ends nothing. Whoever may create, rename or fill groups in the directory therefore decides who is on which team and who administers the pool.
 - `admins` and `toolsOnly` take the same two forms, for example `"admins": [{ "displayName": "Pool Admins" }]`.
-- In `entitlements`, `group` is also what a model restriction asks for. For a group without an external ID, keep `group` as that label and name the holder: `"group": "research", "heldBy": { "displayName": "Research" }`.
+- In `entitlements`, a model restriction asks for the group by its external ID. A group without one needs a label for that: `"group": { "displayName": "Research", "label": "research" }`. The restriction then says `research`.
 
 ## Sign-in and key lifecycle
 
@@ -134,7 +134,7 @@ The separate listener supports SCIM 2.0 core `/scim/v2/Users` and `/scim/v2/Grou
 
 A request that says nothing about members never removes any. Creating a group without `members` creates an empty one. A `PUT` on a group without `members` is refused with 400, because emptying the group would end its members' keys and keeping them could leave somebody access they should lose. Send an empty list to empty the group. A group's external ID can be neither added, changed nor dropped later. `id` in a `PUT` or a `replace` on a group must be the group's own.
 
-The group requests in [Okta's SCIM 2.0 guide](https://developer.okta.com/docs/api/openapi/okta-scim/guides/scim-20/) work as documented there, without an external ID. Its sample `PUT` for a user has no `externalId` and is refused.
+The group requests in [Okta's SCIM 2.0 guide](https://developer.okta.com/docs/api/openapi/okta-scim/guides/scim-20/) work as documented there, without an external ID, as long as a `PUT` carries the group's own `id` or none. Its sample `PUT` for a user has no `externalId` and is refused.
 
 Nested groups, profile extensions, bulk, sorting and arbitrary filters are outside this profile.
 

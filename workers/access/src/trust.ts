@@ -44,9 +44,12 @@ export const PolicySchema = Schema.Struct({
   entitlements: Schema.Array(
     Schema.Struct({
       ...EntitlementSchema.fields,
-      // Without it, `group` is also the external ID of the group that holds the
-      // grant. With it, `group` is only what a model restriction asks for.
-      heldBy: Schema.optionalKey(GroupName),
+      // A model restriction asks for an external ID. A group without one needs
+      // a label to be asked for by.
+      group: Schema.Union([
+        ScopeName,
+        Schema.Struct({ ...GroupName.fields, label: ScopeName }),
+      ]),
     })
   ),
   maxConcurrent: positive,
