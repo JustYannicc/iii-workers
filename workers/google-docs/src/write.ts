@@ -34,6 +34,7 @@ import {
   updateTextStyle,
 } from "./contracts.ts";
 import { drive } from "./drive.ts";
+import { namesNow } from "./names-now.ts";
 import { service } from "./service.ts";
 
 const Revision = Schema.Struct({
@@ -238,11 +239,26 @@ export const createNamedRangeLive = implement(createNamedRange, (input) =>
 );
 
 export const deleteNamedRangeLive = implement(deleteNamedRange, (input) =>
-  one(input, {
-    deleteNamedRange: {
-      ...given({ name: input.name, namedRangeId: input.named_range_id }),
-      ...tabsCriteria(input.tab_ids),
-    },
+  Effect.gen(function* remove() {
+    const { required_revision_id, tabs } = yield* namesNow(input);
+    const before = tabs
+      .filter(({ id }) => input.tab_ids?.includes(id) ?? true)
+      .flatMap(({ ranges }) => ranges)
+      .filter(
+        (range) =>
+          range.name === input.name ||
+          range.named_range_id === input.named_range_id
+      );
+    const edited = yield* one(
+      { ...input, required_revision_id },
+      {
+        deleteNamedRange: {
+          ...given({ name: input.name, namedRangeId: input.named_range_id }),
+          ...tabsCriteria(input.tab_ids),
+        },
+      }
+    );
+    return { ...edited, before };
   })
 );
 

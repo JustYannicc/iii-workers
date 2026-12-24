@@ -1,26 +1,10 @@
-import { given } from "connect/service";
-// The handlers of comments and suggestions. Reading them is documents.get with comments included;
-// changing them is one batchUpdate request each. The wide event gets counts, never what anyone
+// The handlers that read comments and suggestions: documents.get with comments included. The wide
+// event gets counts, never what anyone
 // wrote or who they are.
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { edit, one, rangeOf, replied } from "./batch.ts";
-import {
-  acceptSuggestion,
-  createSuggestion,
-  describeSuggestion,
-  createComment,
-  deleteComment,
-  deleteReply,
-  deleteSuggestion,
-  listComments,
-  listSuggestions,
-  rejectSuggestion,
-  replyComment,
-  updateComment,
-} from "./comments.ts";
+import { listComments, listSuggestions } from "./comments.ts";
 import { within } from "./parts.ts";
 import { fetchDocument } from "./read.ts";
 import { service } from "./service.ts";
@@ -118,14 +102,14 @@ const threadsOf = (input: {
   Effect.gen(function* threads() {
     const { raw, read } = yield* fetchDocument({ ...input, comments: true });
     const found = yield* Effect.succeed(raw).pipe(service.as(Threads));
-    return { found, revision_id: read.revision_id };
+    return { found, revision_id: read.revision_id, title: read.title };
   });
 
 export const listCommentsLive = implement(listComments, (input) =>
   Effect.gen(function* list() {
     const log = yield* EvlogLogger;
     const { getMaxChars } = yield* settings.get;
-    const { found, revision_id } = yield* threadsOf(input);
+    const { found, revision_id, title } = yield* threadsOf(input);
     const anchors = anchorsOf(found.tabs ?? []);
     const all = (found.comments ?? [])
       .map((each) => commentOf(each, anchors))
@@ -148,6 +132,7 @@ export const listCommentsLive = implement(listComments, (input) =>
       cut: part.cut,
       next: part.next,
       revision_id,
+      title,
     };
   })
 );
@@ -156,7 +141,7 @@ export const listSuggestionsLive = implement(listSuggestions, (input) =>
   Effect.gen(function* list() {
     const log = yield* EvlogLogger;
     const { getMaxChars } = yield* settings.get;
-    const { found, revision_id } = yield* threadsOf(input);
+    const { found, revision_id, title } = yield* threadsOf(input);
     const all = (found.suggestions ?? [])
       .map(suggestionOf)
       .filter(
@@ -174,173 +159,9 @@ export const listSuggestionsLive = implement(listSuggestions, (input) =>
       next: part.next,
       revision_id,
       suggestions: part.kept,
+      title,
     };
   })
 );
 
-// https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/response#InsertCommentResponse
-const CommentReply = Schema.Struct({
-  insertComment: Schema.Struct({
-    commentThread: Schema.Struct({ commentId: Schema.String }),
-  }),
-});
-const PostReply = Schema.Struct({
-  addCommentReply: Schema.Struct({
-    post: Schema.Struct({ postId: Schema.String }),
-  }),
-});
-
-export const createCommentLive = implement(createComment, (input) =>
-  Effect.gen(function* create() {
-    const { edited, replies } = yield* edit(input, [
-      {
-        insertComment: {
-          content: input.content,
-          range: rangeOf(input),
-          ...given({ assigneeEmailAddress: input.assignee_email }),
-        },
-      },
-    ]);
-    const reply = yield* replied(replies, CommentReply);
-    return {
-      ...edited,
-      comment_id: reply.insertComment.commentThread.commentId,
-    };
-  })
-);
-
-const threadOf = (input: {
-  readonly comment_id?: string | undefined;
-  readonly suggestion_id?: string | undefined;
-}) => given({ commentId: input.comment_id, suggestionId: input.suggestion_id });
-
-export const replyCommentLive = implement(replyComment, (input) =>
-  Effect.gen(function* reply() {
-    const { edited, replies } = yield* edit(input, [
-      {
-        addCommentReply: {
-          ...threadOf(input),
-          post: given({
-            assigneeEmail: input.assignee_email,
-            commentAction: input.action,
-            content: input.content,
-          }),
-        },
-      },
-    ]);
-    const made = yield* replied(replies, PostReply);
-    return { ...edited, post_id: made.addCommentReply.post.postId };
-  })
-);
-
-export const updateCommentLive = implement(updateComment, (input) =>
-  one(input, {
-    updateCommentPost: {
-      ...threadOf(input),
-      content: input.content,
-      postId: input.post_id,
-    },
-  })
-);
-
-export const deleteCommentLive = implement(deleteComment, (input) =>
-  one(input, { deleteComment: { commentId: input.comment_id } })
-);
-
-export const deleteReplyLive = implement(deleteReply, (input) =>
-  one(input, {
-    deleteCommentReply: { ...threadOf(input), postId: input.post_id },
-  })
-);
-
-export const createSuggestionLive = implement(createSuggestion, (input) =>
-  Effect.gen(function* propose() {
-    yield* requirePersonApproval(createSuggestion);
-    const { edited } = yield* edit(
-      { ...input, mode: "suggest" },
-      input.requests
-    );
-    return edited;
-  })
-);
-
-/** The most characters of one text the approval's line shows; the card beside it has the call. */
-const EXCERPT = 40;
-const Worded = Schema.Struct({
-  containsText: Schema.optionalKey(
-    Schema.Struct({ text: Schema.optionalKey(Schema.String) })
-  ),
-  replaceText: Schema.optionalKey(Schema.String),
-  richLinkProperties: Schema.optionalKey(
-    Schema.Struct({ uri: Schema.optionalKey(Schema.String) })
-  ),
-  text: Schema.optionalKey(Schema.String),
-  uri: Schema.optionalKey(Schema.String),
-});
-const decodeWorded = Schema.decodeUnknownOption(Worded);
-
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/** The start of a text in quotes, cut between characters and escaped, so it ends where it ends. */
-const quoted = (words: string) => {
-  // Longer than any excerpt, so a long text is not taken apart to its end.
-  const parts = Array.from(
-    characters.segment(words.slice(0, EXCERPT * 50)),
-    ({ segment }) => segment
-  );
-  const start = parts.slice(0, EXCERPT).join("");
-  return JSON.stringify(start.length < words.length ? `${start}…` : start);
-};
-
-/** A request as its kind, with what it looks for, writes or links to: insertText "Hello". */
-const inWords = (request: Readonly<Record<string, Schema.Json>>) =>
-  Object.entries(request)
-    .map(([kind, asked]) => {
-      const given_ = Option.getOrElse(
-        decodeWorded(asked),
-        (): typeof Worded.Type => ({})
-      );
-      const words = [
-        given_.containsText?.text,
-        given_.replaceText,
-        given_.text,
-        given_.uri,
-        given_.richLinkProperties?.uri,
-      ].flatMap((each) => (each === undefined ? [] : [quoted(each)]));
-      return [kind, words.join(" → ")].filter((each) => each !== "").join(" ");
-    })
-    .join("+");
-
-// What matters most comes first: the gate cuts a long line at its end.
-export const describeSuggestionLive = implementDescription(
-  describeSuggestion,
-  ({ account, document_id, requests }: typeof createSuggestion.input.Type) =>
-    `Suggest edits in the Google Doc ${document_id}, from ${account === undefined ? "the default account" : `account ${account}`} (Google may email its owner): ${requests.map(inWords).join(", ")}`
-);
-
-export const acceptSuggestionLive = implement(acceptSuggestion, (input) =>
-  one(input, { acceptSuggestion: { suggestionId: input.suggestion_id } })
-);
-
-export const rejectSuggestionLive = implement(rejectSuggestion, (input) =>
-  one(input, { rejectSuggestion: { suggestionId: input.suggestion_id } })
-);
-
-export const deleteSuggestionLive = implement(deleteSuggestion, (input) =>
-  one(input, { deleteSuggestion: { suggestionId: input.suggestion_id } })
-);
-
-export const commentHandlers = [
-  listCommentsLive,
-  listSuggestionsLive,
-  createCommentLive,
-  replyCommentLive,
-  updateCommentLive,
-  deleteCommentLive,
-  deleteReplyLive,
-  createSuggestionLive,
-  describeSuggestionLive,
-  acceptSuggestionLive,
-  rejectSuggestionLive,
-  deleteSuggestionLive,
-] as const;
+export const commentHandlers = [listCommentsLive, listSuggestionsLive] as const;

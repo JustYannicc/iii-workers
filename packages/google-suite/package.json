@@ -5,7 +5,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./asking": "./src/asking.ts",
+    "./words": "./src/words.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -15,7 +17,8 @@
     "connect": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "person-approval": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

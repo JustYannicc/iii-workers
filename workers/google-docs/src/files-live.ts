@@ -30,9 +30,9 @@ export const copyDocumentLive = implement(copyDocument, (input) =>
 
 export const renameDocumentLive = implement(renameDocument, (input) =>
   Effect.gen(function* rename() {
-    const { file } = yield* theDocument(input);
+    const { details, file } = yield* theDocument(input);
     yield* drive(updateFile, { ...file, name: input.title });
-    return DONE;
+    return { ...DONE, before: { title: details.name } };
   })
 );
 

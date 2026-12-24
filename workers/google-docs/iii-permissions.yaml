@@ -4,8 +4,19 @@
 # comments::list, suggestions::list, documents::export, versions::list, documents::details, and the
 # not yet offered documents::activity and spelling::check) read a person's documents and what
 # people wrote about them. Until a rule decides what an agent may read unattended, none is listed
-# here, so each call needs approval. Every other function creates or changes something in the
-# person's name and needs approval.
+# here, so each call needs approval. No write is listed either: whether an agent's call of one waits
+# for the person is then up to the deployment's gate and its mode.
+#
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since they tell someone or take something away for good:
+# comments::create, ::reply, ::update, ::delete and ::delete-reply, suggestions::create, ::accept,
+# ::reject and ::delete, and person-chips::insert. Keep them in approval-gate's always_ask, where no
+# mode or grant lifts it. documents::share, ::publish, ::move and approvals::request reach others too
+# and do not hold themselves to it yet: a deployment has to. The ::describe functions are what the
+# person reads there; they change nothing.
+#
+# Every other write is an edit a person can take back in the document's version history, or answers
+# what it removed, and gives nobody access, so it runs without asking.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -14,3 +25,20 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!google-docs::on-config-change"
+  # Runs a script with the account's rights: no line can tell the person what it will do. It refuses
+  # for now, and an agent never reaches it.
+  - "!google-docs::extensions::run"
+  - google-docs::building-blocks::insert::describe
+  - google-docs::comments::create::describe
+  - google-docs::comments::delete::describe
+  - google-docs::comments::delete-reply::describe
+  - google-docs::comments::reply::describe
+  - google-docs::comments::update::describe
+  - google-docs::documents::email::describe
+  - google-docs::extensions::run::describe
+  - google-docs::person-chips::insert::describe
+  - google-docs::reactions::add::describe
+  - google-docs::suggestions::accept::describe
+  - google-docs::suggestions::create::describe
+  - google-docs::suggestions::delete::describe
+  - google-docs::suggestions::reject::describe

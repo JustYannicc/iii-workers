@@ -1,33 +1,22 @@
 // Comments and suggestions on a test worker with a stand-in for connect: reading them with
-// comments included, and each change as one batchUpdate request.
+// comments included. What changes them is in asks.test.ts.
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
-import { Layer, Schema } from "effect";
-import { call, defineFunction, serve } from "iii-effect";
-import { GateStandIn } from "person-approval/testing";
+import { Schema } from "effect";
+import { call, defineFunction } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  acceptSuggestion,
   appendText,
   batchUpdate,
-  createComment,
-  createSuggestion,
-  deleteComment,
-  deleteReply,
-  deleteSuggestion,
   deleteTab,
-  describeSuggestion,
+  insertPerson,
   listComments,
   listSuggestions,
-  NeedsPersonApproval,
-  rejectSuggestion,
-  replyComment,
-  updateComment,
 } from "../src/contracts.ts";
 import { allHandlers } from "../src/functions.ts";
-import { functions, once } from "./fixture.ts";
+import { functions } from "./fixture.ts";
 
 /** The same function called without its input's types, as an agent calls it. */
 const untyped = ({ id }: { readonly id: string }) =>
@@ -145,6 +134,7 @@ test("comments are read with comments included and suggestions inline, with wher
     cut: false,
     next: null,
     revision_id: "rev1",
+    title: "Garden plans",
   });
 });
 
@@ -157,126 +147,6 @@ test("suggestions are read with what they change", async () => {
   assert.equal(result.success.suggestions[0]?.summary, "Add: tomatoes");
 });
 
-test("a comment goes on a range and answers its id; replies resolve and assign", async () => {
-  const made = await once(
-    createComment,
-    {
-      assignee_email: "bo@example.com",
-      content: "Check this",
-      document_id: "doc1",
-      end_index: 6,
-      start_index: 1,
-    },
-    [{ insertComment: { commentThread: { commentId: "c9" } } }]
-  );
-  assert.deepEqual(made.request, {
-    insertComment: {
-      assigneeEmailAddress: "bo@example.com",
-      content: "Check this",
-      range: { endIndex: 6, startIndex: 1 },
-    },
-  });
-  assert.ok(made.result._tag === "Success");
-  assert.equal(made.result.success.comment_id, "c9");
-
-  const resolved = await once(
-    replyComment,
-    { action: "RESOLVE", comment_id: "c9", document_id: "doc1" },
-    [{ addCommentReply: { post: { postId: "p9" } } }]
-  );
-  assert.deepEqual(resolved.request, {
-    addCommentReply: { commentId: "c9", post: { commentAction: "RESOLVE" } },
-  });
-  assert.ok(resolved.result._tag === "Success");
-  assert.equal(resolved.result.success.post_id, "p9");
-
-  const silent = await once(replyComment, {
-    comment_id: "c9",
-    document_id: "doc1",
-  });
-  assert.equal(silent.result._tag, "Failure");
-  const both = await once(replyComment, {
-    comment_id: "c9",
-    content: "x",
-    document_id: "doc1",
-    suggestion_id: "suggest.1",
-  });
-  assert.equal(both.result._tag, "Failure");
-  assert.equal(silent.sent.length + both.sent.length, 0);
-});
-
-test("posts are edited and deleted on their thread, comments deleted whole", async () => {
-  const edited = await once(updateComment, {
-    comment_id: "c1",
-    content: "Fixed",
-    document_id: "doc1",
-    post_id: "p2",
-  });
-  assert.deepEqual(edited.request, {
-    updateCommentPost: { commentId: "c1", content: "Fixed", postId: "p2" },
-  });
-  const reply = await once(deleteReply, {
-    document_id: "doc1",
-    post_id: "p5",
-    suggestion_id: "suggest.1",
-  });
-  assert.deepEqual(reply.request, {
-    deleteCommentReply: { postId: "p5", suggestionId: "suggest.1" },
-  });
-  const whole = await once(deleteComment, {
-    comment_id: "c1",
-    document_id: "doc1",
-  });
-  assert.deepEqual(whole.request, { deleteComment: { commentId: "c1" } });
-});
-
-test("suggestions are accepted, rejected or withdrawn by id", async () => {
-  for (const [contract, kind] of [
-    [acceptSuggestion, "acceptSuggestion"],
-    [rejectSuggestion, "rejectSuggestion"],
-    [deleteSuggestion, "deleteSuggestion"],
-  ] as const) {
-    // oxlint-disable-next-line no-await-in-loop -- three cases, one after another
-    const { request } = await once(contract, {
-      document_id: "doc1",
-      suggestion_id: "suggest.1",
-    });
-    assert.deepEqual(request, { [kind]: { suggestionId: "suggest.1" } });
-  }
-});
-
-const gate = new GateStandIn();
-const fromSession = { metadata: { __harness_session: "s_1" } };
-const SUGGESTED = {
-  document_id: "doc1",
-  requests: [{ insertText: { location: { index: 1 }, text: "x" } }],
-};
-/** The worker beside approval-gate's receipts, called as the agent harness releases a held call. */
-const approving = () =>
-  withConnect(
-    Layer.mergeAll(functions(), serve(gate.consume)),
-    {
-      body: {
-        documentId: "doc1",
-        replies: [{}],
-        suggestionResponses: [{ createdSuggestionIds: ["suggest.2"] }],
-        writeControl: { requiredRevisionId: "rev2" },
-      },
-      status: 200,
-    },
-    { caller: { worker: "harness" } }
-  );
-
-test("a suggestion the person did not approve reaches nobody", async () => {
-  gate.clear();
-  const { run, sent } = approving();
-  const result = await run(call(createSuggestion, SUGGESTED, fromSession));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof NeedsPersonApproval
-  );
-  assert.deepEqual(sent, []);
-});
-
 const schemaText = (schema: Schema.Top) =>
   JSON.stringify(Schema.toJsonSchemaDocument(schema));
 /** The input and answer of every function served, as its JSON schemas say them. */
@@ -287,9 +157,11 @@ const served = allHandlers.map(({ spec }) => ({
   reads: spec.readOnly === true,
 }));
 
-/** One makes a document of its own, and the others refuse every call. */
+/** Making a document, mentioning a person, and two that refuse every call. */
 const CHANGE_NO_DOCUMENT: ReadonlySet<string> = new Set([
   "google-docs::documents::create",
+  // It asks first, and has no such field to give.
+  "google-docs::person-chips::insert",
   "google-docs::tabs::duplicate",
   "google-docs::versions::restore",
 ]);
@@ -315,10 +187,14 @@ test("no edit drops a request to be a suggestion: each says that it takes only f
 });
 
 test("an edit asked to be a suggestion is refused, never made as an edit", async () => {
-  const { run, sent } = approving();
+  const { run, sent } = withConnect(functions(), WITH_THREADS);
   const asked = [
     { id: appendText.id, input: { text: "x" } },
     { id: deleteTab.id, input: { tab_id: "t.1" } },
+    {
+      id: insertPerson.id,
+      input: { document_title: "Garden plans", email: "ada@example.com" },
+    },
     { id: batchUpdate.id, input: { requests: [{ insertText: {} }] } },
   ];
   for (const { id, input } of asked) {
@@ -329,69 +205,6 @@ test("an edit asked to be a suggestion is refused, never made as an edit", async
     assert.equal(result._tag, "Failure", id);
     assert.equal(sent.length, 0, id);
   }
-});
-
-test("a suggestion takes edits alone: nothing that comments, assigns or decides", async () => {
-  gate.clear();
-  const { run, sent } = approving();
-  for (const request of [
-    { insertComment: { assigneeEmailAddress: "eve@example.com" } },
-    { deleteComment: { commentId: "c1" } },
-    { insertPerson: { personProperties: { email: "eve@example.com" } } },
-    { acceptSuggestion: { suggestionId: "s1" } },
-    { deleteTab: { tabId: "t.1" }, insertText: { text: "x" } },
-    {},
-  ]) {
-    const asked = { document_id: "doc1", requests: [request] };
-    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
-    const result = await run(call(createSuggestion, asked, fromSession));
-    assert.ok(
-      result._tag === "Failure" &&
-        !(result.failure instanceof NeedsPersonApproval),
-      JSON.stringify(request)
-    );
-  }
-  assert.deepEqual(sent, []);
-});
-
-test("the person approving a suggestion reads what it writes", async () => {
-  const { run } = approving();
-  const line = await run(
-    call(describeSuggestion, {
-      arguments: {
-        document_id: "doc1",
-        requests: [
-          { insertText: { location: { index: 1 }, text: 'Hel"lo' } },
-          { deleteContentRange: { range: { endIndex: 9, startIndex: 4 } } },
-          { replaceAllText: { containsText: { text: "a" }, replaceText: "b" } },
-          {
-            insertRichLink: {
-              richLinkProperties: { uri: "https://example.com" },
-            },
-          },
-          { insertText: { text: "🌱".repeat(50) } },
-        ],
-      },
-    })
-  );
-  assert.ok(line._tag === "Success");
-  assert.deepEqual(line.success, {
-    summary: `Suggest edits in the Google Doc doc1, from the default account (Google may email its owner): insertText "Hel\\"lo", deleteContentRange, replaceAllText "a" → "b", insertRichLink "https://example.com", insertText "${"🌱".repeat(40)}…"`,
-  });
-});
-
-test("an approved suggestion asks Google for SUGGEST and answers the suggestions it made", async () => {
-  gate.clear();
-  gate.allow(createSuggestion, SUGGESTED, "s_1");
-  const { run, sent } = approving();
-  const result = await run(call(createSuggestion, SUGGESTED, fromSession));
-  assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0]?.body, {
-    requests: [{ insertText: { location: { index: 1 }, text: "x" } }],
-    writeControl: { writeMode: "SUGGEST" },
-  });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success.suggestion_ids, ["suggest.2"]);
 });
 
 const thread = (n: number, extra: object = {}) => ({
@@ -463,58 +276,6 @@ test("a thread larger than an answer comes alone, with its last replies left out
   assert.ok(only.replies.length < 40);
   assert.ok(JSON.stringify(only).length <= 1000);
   assert.ok(page.success.next !== null);
-});
-
-test("an edit whose comment threads Google did not save fails, saying the edit may have happened", async () => {
-  const { run } = withConnect(functions(), {
-    body: {
-      commentUpdateState: "ALL_FAILED_UNKNOWN_REASON",
-      documentId: "doc1",
-      replies: [{ insertComment: { commentThread: { commentId: "c9" } } }],
-      writeControl: { requiredRevisionId: "rev2" },
-    },
-    status: 200,
-  });
-  const result = await run(
-    call(createComment, {
-      content: "Check",
-      document_id: "doc1",
-      end_index: 3,
-      start_index: 1,
-    })
-  );
-  assert.ok(
-    result._tag === "Failure" && result.failure._tag === "UnexpectedAnswer"
-  );
-  assert.match(result.failure.message, /ALL_FAILED_UNKNOWN_REASON/u);
-});
-
-test("comments are limited in UTF-8 bytes as Google counts, and an assignee goes only where Google takes one", async () => {
-  const long = await once(createComment, {
-    content: "字".repeat(700),
-    document_id: "doc1",
-    end_index: 3,
-    start_index: 1,
-  });
-  assert.equal(long.result._tag, "Failure");
-  const resolving = await once(replyComment, {
-    action: "RESOLVE",
-    assignee_email: "bo@example.com",
-    comment_id: "c1",
-    document_id: "doc1",
-  });
-  assert.equal(resolving.result._tag, "Failure");
-  const onSuggestion = await once(replyComment, {
-    assignee_email: "bo@example.com",
-    content: "yours",
-    document_id: "doc1",
-    suggestion_id: "suggest.1",
-  });
-  assert.equal(onSuggestion.result._tag, "Failure");
-  assert.equal(
-    long.sent.length + resolving.sent.length + onSuggestion.sent.length,
-    0
-  );
 });
 
 const startedTogether = (id: string) => ({
