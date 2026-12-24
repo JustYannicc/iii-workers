@@ -76,11 +76,14 @@ const clipped = (words: string) =>
 /** What refuses a call that no approval helps, in the worker's own words. */
 type Wrong<I, W extends string> = (input: I) => (W & Reason<W>) | undefined;
 
+/** Said to the person of a call that no line can show, unless the function says what to do. */
+const TOO_MUCH = "it is too much to show you whole";
+
 const askedFor = <I extends object, const W extends string>(
   struct: Schema.Codec<I, unknown>,
   lineOf: (input: I) => ElseTotals | Said,
   wrong: Wrong<I, W> | undefined,
-  canLeave: boolean
+  { canLeave, tooMuch = TOO_MUCH }: { canLeave: boolean; tooMuch?: string }
 ) => {
   const { codec, sent, untaken } = taking(struct);
   const textOf = (input: I) => {
@@ -96,7 +99,7 @@ const askedFor = <I extends object, const W extends string>(
   const read = lineBy(by, (input: I): string => {
     const why = refusedFor.get(input) ?? wrong?.(input);
     return why === undefined
-      ? (textOf(input) ?? `${REFUSED}it is too much to show you whole`)
+      ? (textOf(input) ?? clipped(`${REFUSED}${tooMuch}`))
       : clipped(`${REFUSED}${why}`);
   });
   const describes = SchemaGetter.transformEffect((call: Json) =>
@@ -139,7 +142,7 @@ const askedFor = <I extends object, const W extends string>(
         (input: I) =>
           wrong?.(input) ??
           (textOf(input) !== undefined ||
-            `the person could not read all of what it does in the ${SHOWN} characters they are shown: do less in one call, or let them do it themselves`),
+            `the person could not read all of what it does in the ${SHOWN} characters they are shown: ${tooMuch === TOO_MUCH ? "do less in one call, or let them do it themselves" : tooMuch}`),
         {
           ...madeAs({ as: "input", by }),
           [CAN_LEAVE_OUT]: canLeave,
@@ -172,19 +175,28 @@ export const asked = <I extends object, const W extends string = never>(
   struct: Schema.Codec<I, unknown>,
   lineOf: LineOf<I>,
   wrong?: Wrong<I, W>
-) => askedFor(struct, lineOf, wrong, false);
+) => askedFor(struct, lineOf, wrong, { canLeave: false });
 
 /**
  * The same for a function whose calls can name more than fits: `lineOf` answers with `elseTotals`, and
  * where its full line has no room, the person reads the totals. Since such a line can leave names out,
  * every call of the function runs only on an allow by someone who was shown the whole call, one that
  * fits too. The input tells `requirePersonApproval` so.
+ *
+ * `tooMuch` says, in words of the worker's own, what to do about a call that has no room even so:
+ * `"name fewer people"`.
  */
 export const askedWithTotals = <
   I extends object,
   const W extends string = never,
+  const T extends string = never,
 >(
   struct: Schema.Codec<I, unknown>,
   lineOf: (input: I) => ElseTotals | Said,
-  wrong?: Wrong<I, W>
-) => askedFor(struct, lineOf, wrong, true);
+  wrong?: Wrong<I, W>,
+  tooMuch?: T & Reason<T>
+) =>
+  askedFor(struct, lineOf, wrong, {
+    canLeave: true,
+    ...(tooMuch !== undefined && { tooMuch }),
+  });
