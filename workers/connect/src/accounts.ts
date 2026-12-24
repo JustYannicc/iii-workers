@@ -1823,9 +1823,14 @@ const reasonsShown = (record: AccountRecord, status: Account["status"]) => {
       "check_ended" | "last_error" | "reason" | "check_pending" | "trouble"
     >
   > = {};
-  const trouble = troubleOf(
-    status === "connected" ? record.last_error : record.reason
-  );
+  const isReplacing =
+    status === "connected" &&
+    record.key_renewal !== undefined &&
+    record.key_renewal.settled !== true;
+  // Whatever a check or a request says meanwhile.
+  const trouble = isReplacing
+    ? "key_replacing"
+    : troubleOf(status === "connected" ? record.last_error : record.reason);
   if (trouble !== undefined) {
     reasons.trouble = trouble;
   }
