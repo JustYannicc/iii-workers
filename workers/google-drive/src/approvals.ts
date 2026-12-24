@@ -139,12 +139,10 @@ export const startApprovalLive = implement(startApproval, (input) =>
     return yield* one(input, {
       body: given({
         dueTime: input.due_at,
-        fileContentChangeBehavior:
-          input.on_change === undefined
-            ? undefined
-            : { keep: "NO_APPROVAL_ACTION", reset: "RESET_APPROVAL" }[
-                input.on_change
-              ],
+        fileContentChangeBehavior: {
+          keep: "NO_APPROVAL_ACTION",
+          reset: "RESET_APPROVAL",
+        }[input.on_change],
         lockFile: input.lock_file,
         message: input.message,
         reviewerEmails: input.reviewers,
