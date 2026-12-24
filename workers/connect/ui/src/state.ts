@@ -100,6 +100,7 @@ import {
   GENERIC,
   inWords,
   NOT_CONNECTED,
+  NOT_FINISHED,
   hereNoteWords,
   notHereWords,
   SaidHere,
@@ -1452,7 +1453,9 @@ const signInHerePanel = (
       return Option.none<HereOpened>();
     }
     if (answer.success === undefined) {
-      notStarted(registry, entry);
+      // They said no to where it goes. Without a word of it, the dialog would take how the account
+      // stood before for what came of this.
+      notStarted(registry, entry, NOT_FINISHED);
       return Option.none<HereOpened>();
     }
     if (answer.success.outcome === "elsewhere") {
@@ -1760,7 +1763,9 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           },
           onSuccess: (started) => {
             if (started === undefined) {
-              notStarted(registry, entry);
+              // They said no to where it goes. Without a word of it, the dialog would take how the account
+              // stood before for what came of this.
+              notStarted(registry, entry, NOT_FINISHED);
               return;
             }
             clicked.onClientUsed?.();

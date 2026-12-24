@@ -33,6 +33,9 @@ export class SaidHere extends Data.TaggedError("SaidHere")<{
   readonly serviceNotReady?: true;
 }> {}
 
+/** A sign-in that ended with nothing said against it: the person closed it, or said no to it. */
+export const NOT_FINISHED = "The sign-in was not finished.";
+
 /** What any failure the page has no sentence of its own for is said as. */
 export const GENERIC =
   "It didn't go through, and the reason can't be shown here. Try again.";

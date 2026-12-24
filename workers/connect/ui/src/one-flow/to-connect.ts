@@ -2,6 +2,7 @@
 // or for one that signs in again. And where that stands, read from what the page knows of it.
 import { chosenInput } from "../choices.ts";
 import { waitsOnKey, withPasteAgain } from "../declared.ts";
+import { NOT_FINISHED } from "../failure-words.ts";
 import { NOTHING_TO_RENEW, renews } from "../look.ts";
 import { siteGiven, whyNotSite } from "../site.ts";
 import { anotherAction } from "../suites.ts";
@@ -26,9 +27,6 @@ import { freeApps, websiteHomes } from "./website.ts";
 /** What the dialog says once the account it is for is gone. */
 const GONE =
   "This account isn't here any more. It may have been removed in another window.";
-
-/** What a sign-in that ended without its account says. */
-export const NOT_FINISHED = "The sign-in was not finished.";
 
 /** Why what the person gave cannot be used, before anything is sent. */
 export const whyNotGiven = (
@@ -259,7 +257,10 @@ export const endedAs = (name: string, mine: Account | undefined): Happened => {
         return { allow, said, type: "kept" };
       }
       return {
-        said: mine.status.said ?? `${name} did not accept it.`,
+        said:
+          mine.status.refused ??
+          mine.status.said ??
+          `${name} did not accept it.`,
         type: "stopped",
       };
     }

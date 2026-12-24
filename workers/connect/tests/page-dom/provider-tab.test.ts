@@ -37,7 +37,12 @@ const MOVE = {
 };
 
 /** The dialog for a first Google account, with two apps to choose from. */
-const opened = async (url = consent.href, moves = [MOVE].slice(1)) => {
+const opened = async (
+  url = consent.href,
+  moves = [MOVE].slice(1),
+  /** Until this settles, connect has not said where a sign-in goes. */
+  looked?: Promise<undefined>
+) => {
   sessionStorage.clear();
   const other = answers([]);
   const [app] = sample.clients;
@@ -56,7 +61,7 @@ const opened = async (url = consent.href, moves = [MOVE].slice(1)) => {
     name: "Office",
   };
   const client = fakeConsole(
-    withReadiness((id, payload) => {
+    withReadiness(async (id, payload) => {
       switch (id) {
         case "connect::services::list": {
           return {
@@ -84,6 +89,7 @@ const opened = async (url = consent.href, moves = [MOVE].slice(1)) => {
         case signInTab.id: {
           const input = Schema.decodeUnknownSync(signInTab.input)(payload);
           const ref = input.client_ref ?? "legacy";
+          await looked;
           return input.confirm === undefined
             ? {
                 account: "main",
@@ -112,9 +118,14 @@ const opened = async (url = consent.href, moves = [MOVE].slice(1)) => {
   const page = await mountConnections(client);
   searchList(page.container).find("Google");
   await page.press("Add account for Google");
-  await vi.waitFor(() => {
-    assert.match(dialog().textContent, /You sign in at accounts\.google\.com/u);
-  });
+  if (looked === undefined) {
+    await vi.waitFor(() => {
+      assert.match(
+        dialog().textContent,
+        /You sign in at accounts\.google\.com/u
+      );
+    });
+  }
   return {
     ...page,
     /** What connect was asked to start, the questions of where it would go aside. */
@@ -166,6 +177,29 @@ test("the dialog says where it goes before anything opens, and Cancel starts not
   assert.deepEqual(started(), []);
   assert.deepEqual(prompts, []);
   assert.doesNotMatch(container.textContent, /in the tab that opened/u);
+});
+
+test("a sign-in the person says no to, asked after the press, is said to be unfinished", async () => {
+  const looked = Promise.withResolvers<undefined>();
+  const { prompts, started, tabs } = await opened(
+    consent.href,
+    [MOVE],
+    looked.promise
+  );
+  await send();
+  await act(async () => {
+    looked.resolve(undefined);
+    await looked.promise;
+  });
+  await vi.waitFor(() => {
+    assert.match(dialog().textContent, /The sign-in was not finished\./u);
+  });
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(started(), []);
+  assert.deepEqual(
+    tabs.flatMap(({ sent }) => sent),
+    []
+  );
 });
 
 test("one press opens just the provider's page, in one detached tab, through the app picked", async () => {

@@ -48,6 +48,8 @@ export interface Status {
   readonly stopped?: true;
   /** Its key or sign-in was taken: what is wrong is something else, which `said` says. */
   readonly saved?: true;
+  /** What its service says against it, where `said` names something else to do first. */
+  readonly refused?: string;
   /** What is wrong, or why nothing is known, in one sentence. */
   readonly said?: string;
   /** When a request with the account last succeeded, in milliseconds. */

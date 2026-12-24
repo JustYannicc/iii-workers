@@ -1,6 +1,7 @@
 // An MCP server's accounts as the data the one flow draws: those connect adds, and those set up on
 // the console's own MCP page, which connect only signs in and out. The rules go by what a row says,
 // never by which server it is.
+import { NOT_FINISHED } from "../failure-words.ts";
 import {
   CANT_CHECK,
   connectable,
@@ -20,7 +21,7 @@ import type { Happened, MenuEntry } from "./flow.ts";
 import { canAsk, missedNow, provenStatus } from "./mcp-proof.ts";
 import type { Account, Service } from "./service.ts";
 import type { Fix, Status } from "./status.ts";
-import { endedAs, NOT_FINISHED } from "./to-connect.ts";
+import { endedAs } from "./to-connect.ts";
 
 const RETRY: Fix = { does: "retry" };
 const REMOVE: Fix = { does: "remove" };
