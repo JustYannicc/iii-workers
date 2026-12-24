@@ -43,6 +43,10 @@ if (args.includes("graphql")) {
   send({ data: { repository: { pullRequests: {
     nodes, pageInfo: { hasNextPage: false, endCursor: null }
   } } } });
+} else if (call.includes("/issues?labels=")) {
+  for (const number of Object.keys(heads)) {
+    send({ number: Number(number), state: "open", updatedAt: at });
+  }
 } else if (/\/pulls\/\d+ --jq \.stack/.test(call)) {
   console.log(call.includes("/pulls/17 ") ? "54" : "");
 } else if (call.includes("/unstack")) {
@@ -65,6 +69,10 @@ if (args.includes("graphql")) {
 } else if (call.includes("/comments?")) {
   const n = Number(call.match(/issues\/(\d+)/)[1]);
   send(comment(n));
+  if (n === 20) {
+    const { execFileSync } = require("node:child_process");
+    execFileSync("git", ["-C", "../origin", "update-ref", "refs/heads/main", process.env.WORKFLOW]);
+  }
   if (again && n === 3) {
     send({ ...comment(n), id: 30, body: "Not landed at " + heads[n] + ": cancelled." });
   }
@@ -159,7 +167,7 @@ const setup = () => {
     remote("update-ref", "refs/pull/11/head", head);
     remote("update-ref", "refs/pull/12/head", normal);
     remote("update-ref", "refs/pull/19/head", head);
-    for (const number of [13, 14, 15, 17, 18]) {
+    for (const number of [13, 14, 15, 17, 18, 20]) {
       remote("update-ref", `refs/pull/${number}/head`, normal);
     }
     git(checkout, "init", "-q", "-b", "main");
@@ -190,7 +198,8 @@ const setup = () => {
     const run = (
       queued: Record<number, string>,
       stacks: Record<number, number> = {},
-      previous = ""
+      previous = "",
+      started = ""
     ) => {
       for (const file of ["calls", "summary", "output"]) {
         writeFileSync(path.join(checkout, file), "");
@@ -206,12 +215,14 @@ const setup = () => {
             GITHUB_OUTPUT: path.join(checkout, "output"),
             GITHUB_REPOSITORY: "owner/repo",
             GITHUB_RUN_ID: "42",
+            GITHUB_SHA: started,
             GITHUB_STEP_SUMMARY: path.join(checkout, "summary"),
             HEADS: JSON.stringify(queued),
             MOVED: stale,
             NOW: new Date().toISOString(),
             PREVIOUS: previous,
             STACKS: JSON.stringify(stacks),
+            WORKFLOW: workflow,
           },
         }
       );
@@ -228,8 +239,18 @@ const setup = () => {
         tree,
       };
     };
+    // Pull request 20's queue entry is read, and somebody merges a workflow by hand meanwhile.
+    const overtakenRun = () => {
+      const main = remote("rev-parse", "main");
+      try {
+        return run({ 20: normal }, {}, "", main);
+      } finally {
+        remote("update-ref", "refs/heads/main", main);
+      }
+    };
     return {
       cleanup,
+      overtakenRun,
       head,
       heads,
       landLower,
@@ -261,6 +282,7 @@ let leftovers: PickResult;
 let upper: string;
 let batch: PickResult;
 let split: PickResult;
+let overtaken: PickResult;
 
 // Five picks together can exceed Vitest's hook timeout. Keep their order on
 // one origin: the rate-limited pick must leave the ordinary pick's tree intact.
@@ -307,6 +329,10 @@ beforeAll(() => {
   split = fixture.run(both, {}, SPLIT_TRAIN);
 });
 
+beforeAll(() => {
+  overtaken = fixture.overtakenRun();
+});
+
 /** The prefixes a pick has CI run on. */
 const prefixesOf = (run: PickResult): readonly string[] =>
   [...run.output.matchAll(/"prefix":(?<prefix>\d)/gu)].map(
@@ -337,6 +363,16 @@ test("a pull request in a GitHub stack is taken out of it before CI", () => {
   assert.ok(
     alreadyGone.output.includes(`"head":"${fixture.normal}","number":18`)
   );
+});
+
+test("a workflow merged while pick reads the queue leaves the train to a run that has it", () => {
+  assert.match(
+    overtaken.log,
+    /Main's workflows changed since this run started/u
+  );
+  assert.equal(overtaken.output, "");
+  assert.equal(overtaken.tree, "");
+  assert.match(overtaken.calls, /land\.yml\/dispatches/u);
 });
 
 test("a stack GitHub will not dissolve costs no proof", () => {

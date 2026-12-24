@@ -926,25 +926,46 @@ const again = (): void => {
   }
 };
 
-/**
- * Whether main's workflows are the ones this run started from. The proof runs this run's own
- * ci.yml, while pick reads main as it is now: when a change to .github/ landed in between, the
- * next run, which starts from the new main, proves instead.
- */
-const workflowsCurrent = (): boolean => {
-  const started = process.env.GITHUB_SHA ?? "";
-  if (!SHA.test(started)) {
-    return true;
-  }
+const fetchMain = (): string => {
   git([
     "fetch",
     "--quiet",
     "origin",
     "+refs/heads/main:refs/remotes/origin/main",
   ]);
+  return git(["rev-parse", "origin/main"]);
+};
+
+/** The commit whose workflows this run has; none outside GitHub Actions. */
+const startedFrom = (): string | undefined => {
+  const started = process.env.GITHUB_SHA ?? "";
+  return SHA.test(started) ? started : undefined;
+};
+
+/**
+ * Whether a commit of main has the workflows this run started from. The proof runs this run's own
+ * ci.yml, while pick reads main as it is now: when a change to .github/ landed in between, the
+ * next run, which starts from the new main, proves instead.
+ */
+const hasOwnWorkflows = (commit: string): boolean => {
+  const started = startedFrom();
   return (
-    git(["diff", "--name-only", started, "origin/main", "--", ".github"]) === ""
+    started === undefined ||
+    git(["diff", "--name-only", started, commit, "--", ".github"]) === ""
   );
+};
+
+const workflowsCurrent = (): boolean =>
+  startedFrom() === undefined || hasOwnWorkflows(fetchMain());
+
+/**
+ * Main as it is after the queue was read, so the train starts from its newest tip; none when its
+ * workflows are no longer this run's. A workflow merged meanwhile comes with scripts of its own,
+ * which this run's older one would run without what they need, and leave a check out in silence.
+ */
+const trainBase = (): string | undefined => {
+  const base = fetchMain();
+  return hasOwnWorkflows(base) ? base : undefined;
 };
 
 /**
@@ -1168,15 +1189,26 @@ const SIZED_BY: Readonly<Record<Exclude<PreviousTrain, "default">, string>> = {
     "This train takes one pull request: whether the last train's could be read is not known",
 };
 
+const sayTrainSize = (previous: PreviousTrain): void => {
+  if (previous !== "default") {
+    console.log(SIZED_BY[previous]);
+  }
+};
+
+/** Main's workflows are no longer this run's: a new run, which has them, takes the queue. */
+const leaveToNextRun = (): void => {
+  console.log(
+    "Main's workflows changed since this run started; the next run proves with them."
+  );
+  measurePhase("pick", "dispatch-next", again);
+};
+
 const pick = async (): Promise<void> => {
   if (measurePhase("pick", "preflight", skipWorkflowRun)) {
     return;
   }
   if (!measurePhase("pick", "workflow-check", workflowsCurrent)) {
-    console.log(
-      "Main's workflows changed since this run started; the next run proves with them."
-    );
-    measurePhase("pick", "dispatch-next", again);
+    leaveToNextRun();
     return;
   }
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
@@ -1310,21 +1342,14 @@ const pick = async (): Promise<void> => {
     return;
   }
   measurePhase("pick", "cleanup-branches", clearQueueBranches);
-  // Main as it is after the queue was read, so the train starts from its newest tip.
-  const base = measurePhase("pick", "fetch-main", () => {
-    git([
-      "fetch",
-      "--quiet",
-      "origin",
-      "+refs/heads/main:refs/remotes/origin/main",
-    ]);
-    return git(["rev-parse", "origin/main"]);
-  });
+  const base = measurePhase("pick", "fetch-main", trainBase);
+  if (base === undefined) {
+    leaveToNextRun();
+    return;
+  }
   const size = nextTrainSize(process.env.LAND_TRAIN_SIZE, earlier.previous);
   const split = earlier.previous === "split";
-  if (earlier.previous !== "default") {
-    console.log(SIZED_BY[earlier.previous]);
-  }
+  sayTrainSize(earlier.previous);
   const stacks = new Map(
     pulls.flatMap((pull): [number, number][] =>
       pull.stack === undefined ? [] : [[pull.number, pull.stack]]
