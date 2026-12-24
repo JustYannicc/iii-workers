@@ -72,8 +72,7 @@ const standIn = () => {
         }
         return await Promise.resolve(
           [...items.values()].flatMap((item) =>
-            item.vaultId === vaultId &&
-            (filters.length > 0 || !archived.has(item.id))
+            item.vaultId === vaultId
               ? [
                   {
                     ...item,

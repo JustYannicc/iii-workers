@@ -1,5 +1,5 @@
 // The keys a person put in the vault as 1Password's SDK gives them.
-import { ItemCategory } from "@1password/sdk";
+import { ItemCategory, ItemState } from "@1password/sdk";
 import type { Client, Item, ItemOverview } from "@1password/sdk";
 
 import { StoreFailed } from "./failures.ts";
@@ -24,22 +24,30 @@ const overviewOf = (
 /** The keys a signed-in client reaches. */
 export const keysOver = (client: {
   readonly items: Pick<Client["items"], "get" | "list">;
-}): Required<Pick<Port, "keys" | "openKey">> => ({
-  keys: async (vaultId) => {
+}): Required<Pick<Port, "keys" | "openKey">> => {
+  const active = async (vaultId: string) => {
     const listed = await client.items.list(vaultId);
-    return listed.filter(({ category }) => KINDS.has(category)).map(overviewOf);
-  },
-  openKey: async (vaultId, itemId) => {
-    // An item opened by its id does not say that it is archived; the listing leaves those out.
-    const active = await client.items.list(vaultId);
-    if (!active.some(({ id }) => id === itemId)) {
-      throw new StoreFailed({ kind: "not_found" });
-    }
-    const item = await client.items.get(vaultId, itemId);
-    const kind = KINDS.get(item.category);
-    if (kind === undefined) {
-      throw new StoreFailed({ kind: "not_found" });
-    }
-    return openedKey(kind, overviewOf(item), item.fields);
-  },
-});
+    return listed.filter(
+      ({ category, state }) => KINDS.has(category) && state === ItemState.Active
+    );
+  };
+  return {
+    keys: async (vaultId) => {
+      const listed = await active(vaultId);
+      return listed.map(overviewOf);
+    },
+    openKey: async (vaultId, itemId) => {
+      // An item opened by its id does not say that it is archived; the listing does.
+      const listed = await active(vaultId);
+      if (!listed.some(({ id }) => id === itemId)) {
+        throw new StoreFailed({ kind: "not_found" });
+      }
+      const item = await client.items.get(vaultId, itemId);
+      const kind = KINDS.get(item.category);
+      if (kind === undefined) {
+        throw new StoreFailed({ kind: "not_found" });
+      }
+      return openedKey(kind, overviewOf(item), item.fields);
+    },
+  };
+};

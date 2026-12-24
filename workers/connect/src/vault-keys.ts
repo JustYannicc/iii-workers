@@ -15,6 +15,7 @@ import {
   services,
   suiteOf,
 } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { canConnect } from "./connection-status.ts";
 import { findVaultKeys, MOST_KEY_LENGTH, useVaultKey } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
@@ -25,6 +26,7 @@ import { endOf, pasteNew } from "./keys.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import { ownPlace } from "./place.ts";
 import { nameOf, say } from "./said.ts";
+import { ownerOf } from "./service-owners.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { keyName, TokenStore } from "./token-store.ts";
@@ -74,13 +76,25 @@ const keysInVault = call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
   )
 );
 
+const sameOwner = (one: Option.Option<string>, other: Option.Option<string>) =>
+  Option.isSome(one) && Option.contains(other, one.value);
+
 /** Why a key of the vault may not connect a service, or none when it may. */
 const whyNotTaken = Effect.fnUntraced(function* whyNotTaken(service: Service) {
   const suite = suiteOf(service);
   const takesKey = canConnect(service) && connectsByKey(service);
   // A key only its own worker reads is given by the person alone (auth.read_by: owner).
-  if (!takesKey || !(yield* mayUseKeyOf(yield* membersOf(suite)))) {
+  const members = yield* membersOf(suite);
+  if (!takesKey || !(yield* mayUseKeyOf(members))) {
     return "vault-keys.takes-no-key" as const;
+  }
+  // Any worker may put a service into a suite, and take its name with it: which of them gets a key
+  // is what the person sees on the page.
+  const owner = yield* ownerOf(service.id);
+  for (const member of members) {
+    if (!sameOwner(owner, yield* ownerOf(member.id))) {
+      return "vault-keys.shared-suite" as const;
+    }
   }
   // A declared suite's keys begin on connect's page alone, whichever of its services is named.
   return (yield* closedSuite(suite)) === undefined
@@ -113,6 +127,16 @@ export const findVaultKeysLive = implement(findVaultKeys, ({ query }) =>
   })
 );
 
+/** Whether an account has the user and fields the caller gave: with others it is another account. */
+const saysTheSame = (
+  record: AccountRecord,
+  { fields = {}, user }: typeof useVaultKey.input.Type
+) =>
+  (user === undefined || record.user === user) &&
+  Object.entries(fields).every(
+    ([name, value]) => record.fields?.[name] === value.trim()
+  );
+
 /**
  * The account that already works with this very key, so asking again (a lost answer, another chat)
  * uses it rather than making a second one. A key that cannot be read is no match.
@@ -120,7 +144,8 @@ export const findVaultKeysLive = implement(findVaultKeys, ({ query }) =>
 const alreadyWith = Effect.fnUntraced(function* alreadyWith(
   service: Service,
   site: string | undefined,
-  key: Redacted.Redacted
+  key: Redacted.Redacted,
+  input: typeof useVaultKey.input.Type
 ) {
   const store = yield* TokenStore;
   let same: string | undefined;
@@ -132,7 +157,8 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
       record.status === "connected" &&
       record.site === site &&
       // One linked at an address the service has left is used by nothing until it is linked again.
-      onOf(record)[service.id] === boundOf(atSite(service, site))
+      onOf(record)[service.id] === boundOf(atSite(service, site)) &&
+      saysTheSame(record, input)
     ) {
       const kept = yield* store.read(name).pipe(
         Effect.tapError(() =>
@@ -170,18 +196,22 @@ const anotherKey = (service: Service) =>
   );
 
 /**
- * Whether an account of a service that cannot say whose a key is waits for a new one. This key may
- * be meant for it, which only the person can tell: a second account would leave it the default.
+ * Whether an account of a service that cannot say whose a key is waits for a new one, or was linked
+ * at an address the service has left. This key may be meant for it, which only the person can tell:
+ * a second account would leave it the default.
  */
 const waitsForKey = (service: Service, site: string | undefined) =>
   service.identity === undefined
     ? Effect.map(accountsOf(suiteOf(service)), (records) =>
-        records.some(
-          (record) =>
-            record.status !== "connected" &&
+        records.some((record) => {
+          const bound = onOf(record)[service.id];
+          return (
+            bound !== undefined &&
             record.site === site &&
-            service.id in onOf(record)
-        )
+            (record.status !== "connected" ||
+              bound !== boundOf(atSite(service, site)))
+          );
+        })
       )
     : Effect.succeed(false);
 
@@ -272,7 +302,12 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
     }
     const connected = yield* changingLinks(
       Effect.gen(function* connectOnce() {
-        const same = yield* alreadyWith(service, site, Redacted.make(key));
+        const same = yield* alreadyWith(
+          service,
+          site,
+          Redacted.make(key),
+          input
+        );
         if (same !== undefined) {
           log.set({ connect: { vault_key_again: true } });
           return same;

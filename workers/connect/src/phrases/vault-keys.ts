@@ -19,11 +19,13 @@ export const vaultKeysPhrases = {
   "vault-keys.not-for-service":
     "This item does not plainly say it is for {{service}}, so its key is not sent there. The person can add {{service}}'s website to the item, name the item what {{service}} is called, or paste the key on the Connections page.",
   "vault-keys.not-for-site":
-    "This item does not name this very address of {{service}} among its websites, so its key is not sent there. The person can add the account's own address to the item, not {{service}}'s public website, or paste the key on the Connections page.",
+    "This item does not name every address of {{service}} this key would go to among its websites, so its key is not sent there. The person can add the account's own address to the item, not {{service}}'s public website, or paste the key on the Connections page.",
   "vault-keys.another-key":
-    "{{service}} is already connected with another key, and only the person replaces a key: on that account, on the Connections page.",
+    "{{service}} already has an account here that this key may belong to, and only the person gives an account another key: on its row on the Connections page.",
   "vault-keys.takes-no-key":
     "{{service}} is not connected with a key kept in a vault. The person connects it on the Connections page.",
+  "vault-keys.shared-suite":
+    "More than one part of this server signs in as {{service}}, so its key is only taken from the person. They paste it on the Connections page.",
   "vault-keys.on-the-page":
     "{{service}} is set up by whoever runs this server, so its key is only taken from the person. They paste it on the Connections page.",
 } as const satisfies Phrases<"vault-keys">;
