@@ -16,7 +16,7 @@ import { Effect, Predicate, Schema } from "effect";
 
 import { fieldsNow, issuesNow } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
-import { unsaidValues, valuesDropped } from "../names/dropped.ts";
+import { oneByOne, unsaidValues, valuesDropped } from "../names/dropped.ts";
 import {
   fieldNames,
   issueTitle,
@@ -359,6 +359,7 @@ export const issues: JiraMarks = {
         `Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), call.text("body.transition.id"))}, mailing its watchers${takingAway(call)}`,
     }),
     before: fieldsNow("status"),
+    inSteps: oneByOne,
     mark: "sends",
     refusedFor: (given) =>
       textAt(given, "body", "transition", "id") === undefined
@@ -387,6 +388,7 @@ export const issues: JiraMarks = {
       },
     }),
     before: fieldsNow(),
+    inSteps: oneByOne,
     mark: "sends",
     refusedFor: (given) =>
       changesNothing(changed)(given) ?? aComment(given) ?? unsaidValues(given),

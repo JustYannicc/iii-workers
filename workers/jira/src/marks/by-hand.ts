@@ -14,7 +14,7 @@ import {
 import type { Asks, Given, LineOf } from "atlassian";
 
 import { changesNothing } from "../lacks.ts";
-import { unsaidValues, valuesDropped } from "../names/dropped.ts";
+import { oneByOne, unsaidValues, valuesDropped } from "../names/dropped.ts";
 import {
   commentAuthor,
   commentReadBy,
@@ -135,6 +135,7 @@ export const updateIssueMark: JiraAsks = {
       return `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}${takingAway(call)}`;
     },
   }),
+  inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
     changesNothing(VALUES)(given) !== undefined &&
@@ -184,6 +185,7 @@ export const transitionIssueMark: JiraAsks = {
       return `${toCustomer(call.given, "THE COMMENT")}Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), isId(to) ? to : "")}, mailing its watchers${takingAway(call)}`;
     },
   }),
+  inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
     ownInput({ comment: "comment", status: "to" })(given) ??

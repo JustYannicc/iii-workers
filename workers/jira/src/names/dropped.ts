@@ -1,7 +1,7 @@
-// What a call takes away by a new list. Jira puts the list a call gives for a field in the place of
-// the one there is, so a label, a component or a person left out of it is gone from the issue, and
-// the person has to read that. `update` with `add` and `remove` names the single values instead.
-import { several, shownId, textsAt, valueAt } from "atlassian";
+// What a call takes away by a new list, or by emptying a field. Jira puts the list a call gives for
+// a field in the place of the one there is, so a label, a component or a person left out of it is
+// gone from the issue, and the person has to read that. `update` with `add` and `remove` names the single values instead.
+import { several, shownId, textAt, textsAt, valueAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Predicate, Schema } from "effect";
 
@@ -29,41 +29,71 @@ const SINGLE = new Set([
   "timetracking",
 ]);
 
-/** A field whose list a call replaces, and what it holds from then on. */
+const CUSTOM = /^customfield_(?<id>\d+)$/u;
+const NUMBER = /^\d+$/u;
+
+/** A field a call gives a new value, and what it holds from then on. */
 interface Replaced {
   readonly field: string;
   readonly next: readonly Schema.Json[];
+  /**
+   * One value in place of what is there. That is an ordinary change, unless the field holds more
+   * than the value tells: a number can be a sprint, a choice can have a second step.
+   */
+  readonly isOne?: boolean;
 }
 
 const listOf = (value: Value): readonly Schema.Json[] =>
   isList(value) ? value : [];
+/** Whether more than one value can go for `value`; only Jira knows what kind the field is. */
+const canHideMore = (field: string, value: Value) =>
+  CUSTOM.test(field) &&
+  (Predicate.isNumber(value) ||
+    (Predicate.isString(value) && NUMBER.test(value)) ||
+    Predicate.isString(valueAt(value, "value")));
 
-/** Those of `fields` given a list, or emptied and maybe holding one now. */
+/** What giving `field` the value `value` replaces; nothing for an ordinary change. */
+const replacedBy = (field: string, value: Value): readonly Replaced[] => {
+  if (isList(value) || (value === null && !SINGLE.has(field))) {
+    return [{ field, next: listOf(value) }];
+  }
+  return value !== undefined && canHideMore(field, value)
+    ? [{ field, isOne: true, next: [value] }]
+    : [];
+};
 const inFields = (fields: Value): readonly Replaced[] =>
   Object.entries(isRecord(fields) ? fields : {}).flatMap(([field, value]) =>
-    isList(value) || (value === null && !SINGLE.has(field))
-      ? [{ field, next: listOf(value) }]
-      : []
+    replacedBy(field, value)
   );
 /** The same by `update`: a `set` replaces; `add` and `remove` say themselves what they do. */
 const inUpdate = (update: Value): readonly Replaced[] =>
   Object.entries(isRecord(update) ? update : {}).flatMap(([field, changes]) => {
-    const each = listOf(changes);
-    const isSet = each.some((change) => {
-      const next = valueAt(change, "set");
-      return isList(next) || (next === null && !SINGLE.has(field));
-    });
-    const next = each.flatMap((change) => {
-      const added = valueAt(change, "add");
-      return [
-        ...listOf(valueAt(change, "set")),
-        ...(added === undefined ? [] : [added]),
-      ];
-    });
-    return isSet ? [{ field, next }] : [];
+    const [first, ...more] = listOf(changes);
+    const added = more.flatMap((change) => valueAt(change, "add") ?? []);
+    return replacedBy(field, valueAt(first, "set")).map((each) => ({
+      ...each,
+      next: [...each.next, ...added],
+    }));
   });
 
-/** Every list a call replaces on its issue, by the inputs of both kinds of function. */
+/**
+ * Why a call whose changes of one field cannot be told is refused: Jira does not say in which order
+ * it makes them, and a `set` after an `add` takes away what was added.
+ */
+const setLater = (given: Given) => {
+  const update = valueAt(given, "body", "update");
+  const wrong = Object.entries(isRecord(update) ? update : {}).find(
+    ([, changes]) =>
+      listOf(changes).some(
+        (change, at) => at > 0 && valueAt(change, "set") !== undefined
+      )
+  );
+  return wrong === undefined
+    ? undefined
+    : `body.update.${wrong[0]} can have one set, ahead of every add and remove: a later one takes away what stands before it`;
+};
+
+/** Every value a call replaces on its issue, by the inputs of both kinds of function. */
 const replacedIn = (given: Given): readonly Replaced[] => [
   ...inFields({
     ...(valueAt(given, "labels") !== undefined && {
@@ -85,8 +115,38 @@ const wordsOf = (value: Schema.Json): readonly string[] =>
         return Predicate.isString(held) ? [held] : [];
       });
 
-/** What the line calls one value: a person by their name and the end of their id. */
+/** A text of more than this is said by its length: no line holds it. */
+const SHORT = 40;
+/** The words of a formatted text, without what formats them. */
+const wordsIn = (value: Schema.Json): string => {
+  if (isList(value)) {
+    return value.map(wordsIn).join("");
+  }
+  return isRecord(value)
+    ? `${textAt(value, "text") ?? ""}${wordsIn(value.content ?? [])}`
+    : "";
+};
+const STATES = new Set(["active", "closed", "future"]);
+/** A sprint, by what Jira answers of one: a number, a name and how far it is. */
+const sprintIn = (value: Schema.Json) => {
+  const id = valueAt(value, "id");
+  const name = valueAt(value, "name");
+  const state = valueAt(value, "state");
+  return Predicate.isNumber(id) &&
+    Predicate.isString(name) &&
+    Predicate.isString(state) &&
+    STATES.has(state)
+    ? { id: String(id), name, state }
+    : undefined;
+};
+const childOf = (value: Schema.Json) => textAt(value, "child", "value");
+
+/** What the line calls one value: a person or a sprint by the name and the id. */
 const called = (value: Schema.Json) => {
+  const sprint = sprintIn(value);
+  if (sprint !== undefined) {
+    return `${sprint.name} (id ${sprint.id})`;
+  }
   const person = valueAt(value, "accountId");
   const name = valueAt(value, "displayName");
   if (Predicate.isString(person)) {
@@ -94,10 +154,38 @@ const called = (value: Schema.Json) => {
       ? `${name} (id ${shownId(person)})`
       : undefined;
   }
-  return wordsOf(value)[0];
+  if (valueAt(value, "type") === "doc") {
+    return `a formatted text of ${wordsIn(value).length} characters`;
+  }
+  if (Predicate.isString(value) && value.length > SHORT) {
+    return `a text of ${value.length} characters`;
+  }
+  const child = childOf(value);
+  return child === undefined
+    ? wordsOf(value)[0]
+    : `${textAt(value, "value") ?? ""} > ${child}`;
 };
 
-const CUSTOM = /^customfield_(?<id>\d+)$/u;
+/** What a field holds, one by one. A closed sprint stays whatever a call gives: Jira edits only the one an issue is in. */
+const heldIn = (held: Schema.Json): readonly Schema.Json[] =>
+  (isList(held) ? held : [held]).filter(
+    (value) =>
+      value !== null && value !== "" && sprintIn(value)?.state !== "closed"
+  );
+/** Those of what a field holds that it no longer does. */
+const gone = (held: Schema.Json, { isOne = false, next }: Replaced) => {
+  const kept = new Set(next.flatMap(wordsOf));
+  if (isOne && !isList(held)) {
+    // One value in place of one other; a second step the new one does not say goes with the first.
+    return heldIn(held).filter((value) => childOf(value) !== undefined);
+  }
+  return heldIn(held).filter((value) => {
+    const sprint = sprintIn(value);
+    const words = sprint === undefined ? wordsOf(value) : [sprint.id];
+    return !words.some((word) => kept.has(word));
+  });
+};
+
 const customNames = (at: Site, fields: readonly string[]) =>
   fields.some((field) => CUSTOM.test(field))
     ? at
@@ -106,7 +194,7 @@ const customNames = (at: Site, fields: readonly string[]) =>
     : Effect.succeed([]);
 
 const NONE = "an empty list when nothing goes";
-const NOT_SAID = (what: string) => `names.dropped has to say ${what}: ${NONE}`;
+const NOT_SAID = (what: string) => `names.dropped has to say ${what} ${NONE}`;
 
 const dropped = (
   description: string,
@@ -119,7 +207,7 @@ const dropped = (
 
 /** The values an issue has now in a field whose list the call replaces, and no longer has then. */
 export const valuesDropped = dropped(
-  `Each value the issue has now, in a field the call gives a new list or empties, that the new one leaves out: the field, then the value, as in: labels: roof, or for a custom field: Colour (id 10023): Red, or for a person: Reviewers (id 10040): Ada Lovelace (id …7d4ef5), with the last six characters of the account id (jira::api::get-issue). ${NONE}; left out when the call replaces no list. jira::api::edit-issue and jira::api::do-transition need none for body.update with add and remove, which change single values.`,
+  `Each value the issue has now, in a field the call gives a new list or empties, that is gone then: the field, then the value, as in: labels: roof, or for a custom field: Colour (id 10023): Red, or for a person: Reviewers (id 10040): Ada Lovelace (id …7d4ef5), with the last six characters of the account id (jira::api::get-issue). A second step stands behind the first, as in: Region (id 10060): Germany > Bavaria; a sprint has its id, as in: Sprint (id 10020): Sprint 5 (id 5), and a closed one stays and is not named. A text of more than ${SHORT} characters is said by its length, as in: Note (id 10050): a text of 840 characters, or: a formatted text of 840 characters, counting every text of the document together. A custom field given a number or one { value } needs it too: name the sprint an issue leaves, or the choice whose second step goes; one value in place of another is no loss. ${NONE}; left out when the call replaces nothing. jira::api::edit-issue and jira::api::do-transition need none for body.update with add and remove, which change single values.`,
   (given) => replacedIn(given).length > 0,
   (given, at) =>
     Effect.gen(function* readsDropped() {
@@ -139,39 +227,69 @@ export const valuesDropped = dropped(
           )
         );
       return all(
-        replaced.flatMap(({ field, next }) => {
+        replaced.flatMap((each) => {
+          const { field } = each;
           const { [field]: held } = now;
           if (held === undefined) {
             // Jira says nothing of it: what would go is not known.
             return [undefined];
           }
           const { id } = CUSTOM.exec(field)?.groups ?? {};
-          const name = known(names.find((each) => each.id === field)?.name);
+          const name = known(names.find((one) => one.id === field)?.name);
           const custom =
             name === undefined || id === undefined
               ? undefined
               : `${name} (id ${id})`;
           const label = id === undefined ? field : custom;
-          const kept = new Set(next.flatMap(wordsOf));
-          return listOf(held)
-            .filter((value) => !wordsOf(value).some((word) => kept.has(word)))
-            .map((value) => {
-              const said = called(value);
-              return label === undefined || said === undefined
-                ? undefined
-                : `${label}: ${said}`;
-            });
+          return gone(held, each).map((value) => {
+            const said = called(value);
+            return label === undefined || said === undefined
+              ? undefined
+              : `${label}: ${said}`;
+          });
         })
       );
     })
 );
-/** Refuses, before anyone is asked, a call that replaces a list and does not say what goes. */
-export const unsaidValues = (given: Given) => {
-  const [first] = replacedIn(given);
-  return first === undefined || valueAt(given, "names", "dropped") !== undefined
-    ? undefined
-    : `${NOT_SAID(`which values of ${first.field} go, since the new list replaces what the issue has`)}. jira::api::edit-issue adds or removes single ones by body.update`;
+/** How an entry of names.dropped begins for `field`: `labels: `, `Colour (id 10023): `. */
+const beginsWith = (said: string, field: string) => {
+  const { id } = CUSTOM.exec(field)?.groups ?? {};
+  return id === undefined
+    ? said.startsWith(`${field}: `)
+    : said.includes(` (id ${id}): `);
 };
+const example = (field: string) =>
+  CUSTOM.test(field)
+    ? `Colour (${field.replace("customfield_", "id ")}): Red`
+    : `${field}: wet`;
+const SINGLE_ONES =
+  "jira::api::edit-issue adds or removes single ones by body.update";
+
+/** Refuses a call that replaces a value and does not say what goes, or not in a way Jira could be asked. */
+export const unsaidValues = (given: Given) => {
+  const later = setLater(given);
+  const replaced = replacedIn(given);
+  const [first] = replaced;
+  if (later !== undefined || first === undefined) {
+    return later;
+  }
+  const { field, isOne = false } = first;
+  if (valueAt(given, "names", "dropped") === undefined) {
+    return isOne
+      ? `names.dropped has to say what else goes of ${field}, the sprint an issue leaves or a choice's second step, as in: Sprint (${field.replace("customfield_", "id ")}): Sprint 5 (id 5), or ${NONE}. jira::agile::move-issues-to-sprint-and-rank moves issues to a sprint by its name`
+      : `${NOT_SAID(`which values of ${field} go, since the new list replaces what the issue has, as in: ${example(field)}, or`)}. ${SINGLE_ONES}`;
+  }
+  return textsAt(given, "names", "dropped").every((said) =>
+    replaced.some((each) => beginsWith(said, each.field))
+  )
+    ? undefined
+    : `each of names.dropped has to begin with a field the call replaces, as in: ${example(field)}`;
+};
+/** What does it where all that goes is too much for one line. */
+export const oneByOne = (given: Given) =>
+  textsAt(given, "names", "dropped").length === 0
+    ? undefined
+    : "take single values away by remove in body.update of jira::api::edit-issue";
 
 const Column = Schema.Struct({ label: text, value: text });
 /** The columns a filter shows now and no longer shows then; one that had none of its own loses none. */
@@ -206,5 +324,5 @@ export const columnsDropped = dropped(
 );
 export const unsaidColumns = (given: Given) =>
   valueAt(given, "names", "dropped") === undefined
-    ? NOT_SAID("which columns go, since the new list replaces them all")
+    ? NOT_SAID("which columns go, since the new list replaces them all:")
     : undefined;

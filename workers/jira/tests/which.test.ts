@@ -507,7 +507,7 @@ test("a thing two can share the name of has its id in the line, also where the n
     lineOf("api::edit-issue", {
       body: { fields: { customfield_10023: 1, customfield_10024: 2 } },
       issueIdOrKey: "PROJ-1",
-      names: { ...issue, fields: ["Points", "Points"] },
+      names: { dropped: [], ...issue, fields: ["Points", "Points"] },
     }),
     /"Points" \(id 10023\) 1, "Points" \(id 10024\) 2/u
   );

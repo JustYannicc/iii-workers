@@ -189,12 +189,14 @@ test("what a new list takes away stands in the line, and is all of it", async ()
 
 test("a list that is not all of what goes stops the change once approved", async () => {
   const tries = CASES.flatMap((one) =>
-    [[], [...one.dropped.slice(1), "labels: other"]].map((dropped) => ({
-      allowed: true,
-      contract: one.contract,
-      input: saying(one, dropped),
-      there,
-    }))
+    [[], [...one.dropped.slice(1), `${one.dropped[0] ?? ""} and more`]].map(
+      (dropped) => ({
+        allowed: true,
+        contract: one.contract,
+        input: saying(one, dropped),
+        there,
+      })
+    )
   );
   for (const { result, sent } of await make(tries)) {
     assert.ok(
@@ -291,4 +293,249 @@ test("a filter that had no columns of its own loses none", async () => {
     },
   ]);
   assert.equal(made?.result._tag, "Success", JSON.stringify(made?.result));
+});
+
+const LONG = "Slates first. ".repeat(60);
+const sprint = (id: number, state: string) => ({
+  boardId: 1,
+  id,
+  name: `Sprint ${id}`,
+  state,
+});
+const NOTE = {
+  content: [
+    {
+      content: [
+        { text: "Mind the ", type: "text" },
+        { marks: [{ type: "strong" }], text: "gutter", type: "text" },
+      ],
+      type: "paragraph",
+    },
+  ],
+  type: "doc",
+  version: 1,
+};
+/** A custom field of each kind: what it holds, how it is called, and what goes when it is emptied. */
+interface Kind {
+  readonly name: string;
+  readonly held: Schema.Json;
+  readonly emptied: readonly string[];
+  /** Another value, and the same one again, each with what goes by it beyond the value itself. */
+  readonly given: readonly (readonly [Schema.Json, readonly string[]])[];
+}
+const F = "Field (id 10060)";
+const KINDS: readonly Kind[] = [
+  {
+    emptied: [`${F}: Red`],
+    given: [
+      [{ value: "Green" }, []],
+      [{ value: "Red" }, []],
+    ],
+    held: { id: "501", value: "Red" },
+    name: "one choice",
+  },
+  {
+    emptied: [`${F}: Red`, `${F}: Green`],
+    given: [
+      [[{ value: "Green" }, { value: "Blue" }], [`${F}: Red`]],
+      [[{ value: "Red" }, { value: "Green" }], []],
+    ],
+    held: [{ value: "Red" }, { value: "Green" }],
+    name: "several choices",
+  },
+  {
+    emptied: [`${F}: Germany > Bavaria`],
+    given: [
+      [{ value: "France" }, [`${F}: Germany > Bavaria`]],
+      [{ value: "Germany" }, [`${F}: Germany > Bavaria`]],
+    ],
+    held: { child: { id: "9", value: "Bavaria" }, id: "8", value: "Germany" },
+    name: "a choice in two steps",
+  },
+  {
+    emptied: [`${F}: by the chimney`],
+    given: [
+      ["by the door", []],
+      ["by the chimney", []],
+    ],
+    held: "by the chimney",
+    name: "a short text",
+  },
+  {
+    emptied: [`${F}: a text of ${LONG.length} characters`],
+    given: [["by the door", []]],
+    held: LONG,
+    name: "a long text",
+  },
+  {
+    emptied: [`${F}: a formatted text of 15 characters`],
+    given: [["by the door", []]],
+    held: NOTE,
+    name: "a formatted text",
+  },
+  {
+    emptied: [`${F}: 5`],
+    given: [
+      [8, []],
+      [5, []],
+    ],
+    held: 5,
+    name: "a number",
+  },
+  {
+    // Atlassian: "only the active/future sprint can edited", so a closed one stays.
+    emptied: [`${F}: Sprint 5 (id 5)`],
+    given: [
+      [12, [`${F}: Sprint 5 (id 5)`]],
+      ["12", [`${F}: Sprint 5 (id 5)`]],
+      [5, []],
+    ],
+    held: [sprint(4, "closed"), sprint(5, "active")],
+    name: "a sprint",
+  },
+  { emptied: [], given: [[5, []]], held: null, name: "nothing" },
+];
+const FIELD_ID = "customfield_10060";
+const fieldThere = (held: Schema.Json) => ({
+  ...holding({ [FIELD_ID]: held }),
+  [`${API}/field`]: [{ id: FIELD_ID, name: "Field" }],
+});
+/** A value given to the field, in each of the two ways a call can. */
+const givenAs = (value: Schema.Json, dropped: readonly string[]) =>
+  [
+    { fields: { [FIELD_ID]: value } },
+    { update: { [FIELD_ID]: [{ set: value }] } },
+  ].map((body) => ({
+    ...by,
+    body,
+    names: { ...issue, dropped, fields: ["Field"] },
+  }));
+
+test("a field of any kind that is emptied or replaced says what goes, and nothing more or less", async () => {
+  const { contract, lineOf } = generated("api::edit-issue");
+  const tries = KINDS.flatMap(({ emptied, given, held, name }) =>
+    ([[null, emptied], ...given] as const).flatMap(([value, goes]) =>
+      [
+        { dropped: goes, isTrue: true },
+        // The other way round: nothing where something goes, and something where nothing does.
+        { dropped: goes.length > 0 ? [] : [`${F}: other`], isTrue: false },
+      ].flatMap(({ dropped, isTrue }) =>
+        givenAs(value, dropped).map((input) => ({
+          dropped,
+          held,
+          input,
+          isTrue,
+          name: `${name}, given ${JSON.stringify(value)}, saying ${JSON.stringify(dropped)}`,
+        }))
+      )
+    )
+  );
+  // A text alone needs none, and refuses what is said of it.
+  const asked = tries.filter(
+    ({ input }) => !lineOf(input).startsWith("This will be refused")
+  );
+  assert.ok(asked.length > KINDS.length * 5);
+  const made = await make(
+    asked.map(({ held, input }) => ({
+      allowed: true,
+      contract,
+      input,
+      there: fieldThere(held),
+    }))
+  );
+  for (const [at, { dropped, input, isTrue, name }] of asked.entries()) {
+    const { result } = made[at] ?? assert.fail(name);
+    const line = lineOf(input);
+    for (const each of dropped) {
+      assert.ok(line.includes(JSON.stringify(each)), `${name}: ${line}`);
+    }
+    if (isTrue) {
+      assert.equal(
+        result._tag,
+        "Success",
+        `${name}: ${JSON.stringify(result)}`
+      );
+    } else {
+      assert.ok(
+        result._tag === "Failure" &&
+          result.failure instanceof NotWhatWasApproved &&
+          result.failure.what === "names.dropped",
+        `${name}: ${JSON.stringify(result)}`
+      );
+    }
+  }
+  assert.deepEqual(
+    tries.filter((each) => each.isTrue && !asked.includes(each)),
+    []
+  );
+});
+
+const refusedLine = (given: Schema.JsonObject) =>
+  generated("api::edit-issue").lineOf(joined({ ...by, names: issue }, given));
+
+test("a set after another change of its field is refused, one ahead of them is not", () => {
+  for (const labels of [
+    [{ add: "wet" }, { set: ["roof"] }],
+    [{ remove: "wet" }, { set: ["roof"] }],
+    [{ set: ["roof", "wet"] }, { set: ["roof"] }],
+  ]) {
+    assert.match(
+      refusedLine({
+        body: { update: { labels } },
+        names: { ...issue, dropped: [] },
+      }),
+      /refused: body\.update\.labels can have one set, ahead of every add and remove/u
+    );
+  }
+  assert.match(
+    refusedLine({
+      body: { update: { labels: [{ set: ["roof"] }, { remove: "wet" }] } },
+      names: { ...issue, dropped: ["labels: wet"] },
+    }),
+    /^Change PROJ-1 .*TAKING AWAY "labels: wet": labels set "roof", remove "wet"/u
+  );
+});
+
+test("a refusal says how to name what goes, and what does it where it is too much", () => {
+  assert.match(
+    refusedLine({ body: { fields: { labels: ["roof"] } } }),
+    /as in: labels: wet, or an empty list when nothing goes\. jira::api::edit-issue adds or removes single ones/u
+  );
+  // A number can be a sprint, and a choice can have a second step: only Jira knows.
+  for (const value of [12, { value: "Germany" }]) {
+    assert.match(
+      refusedLine({
+        body: { fields: { [FIELD_ID]: value } },
+        names: { ...issue, fields: ["Field"] },
+      }),
+      /what else goes of customfield_10060.*as in: Sprint \(id 10060\): Sprint 5 \(id 5\).*move-issues-to-sprint-and-rank/u
+    );
+  }
+  for (const [field, said] of [
+    ["labels", "wet"],
+    ["labels", "components: wet"],
+    [FIELD_ID, "Field: Red"],
+    [FIELD_ID, "Field (id 10061): Red"],
+  ] as const) {
+    assert.match(
+      refusedLine({
+        body: { fields: { [field]: [] } },
+        names: {
+          ...issue,
+          dropped: [said],
+          ...(field === FIELD_ID && { fields: ["Field"] }),
+        },
+      }),
+      /each of names\.dropped has to begin with a field the call replaces, as in/u,
+      said
+    );
+  }
+  const many = Array.from({ length: 30 }, (_none, at) => `labels: wet-${at}`);
+  assert.match(
+    refusedLine({
+      body: { fields: { labels: [] } },
+      names: { ...issue, dropped: many },
+    }),
+    /do less at once, or take single values away by remove in body\.update of jira::api::edit-issue$/u
+  );
 });
