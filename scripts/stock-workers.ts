@@ -100,9 +100,15 @@ export const STOCK_NAMESPACES: ReadonlySet<string> = new Set([
  * A stock layer's own function that one worker of this repository serves as that layer's backend,
  * by id: the one worker that may register it. Stock workers ask for it by this id and nothing
  * serves it otherwise (`auth::get_token`, which email, tailscale and the model providers ask for
- * a sign-in). Each id is a door to a credential: the worker that serves it decides who gets one.
+ * a sign-in: a door to a credential, whose worker decides who gets one).
  */
-export const SLOTS = new Map<string, string>([["auth::get_token", "connect"]]);
+export const SLOTS = new Map<string, string>([
+  ["auth::get_token", "connect"],
+  // apps runs saved automations in the agent harness as the model of their conversations: a
+  // provider behind llm-router that asks no model, so its calls meet the rules an agent's meet.
+  ["provider::apps::on_router_ready", "apps"],
+  ["provider::apps::stream", "apps"],
+]);
 
 // llm-router calls a model provider under the id it declared, `provider::<id>::…`, by the router's
 // own names (`stream`, `refresh_models`, `speak`, `on_router_ready`, …), snake_case among them.

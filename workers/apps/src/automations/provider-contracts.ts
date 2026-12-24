@@ -27,7 +27,7 @@ export const onRouterReady = defineFunction({
   description:
     "Declares this worker to llm-router again, each time the router starts.",
   id: `provider::${PROVIDER}::on_router_ready`,
-  input: Schema.Unknown,
+  input: Schema.Struct({}),
   internal: true,
   onBehalf: "nobody_else",
   output: Schema.Struct({ ok: Schema.Boolean }),

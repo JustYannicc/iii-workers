@@ -10,7 +10,7 @@ An app is a worker on the engine; an automation is an app described as data: wha
 
 To build one: find the event and the functions (`directory::search_functions`, or `engine::functions::list`; events are the functions marked private), read their fields with `engine::functions::info`, save, then tell the person in a sentence what it will do and which steps will ask them (`asksFirst` in the answer). An event says that something changed, not what is in it: the first step is usually the function its description names for reading the item. Never guess an id or a field; `NotSaved` lists every problem at once, so correct them all and save again. The input's schema carries a whole example.
 
-`{{mail.subject}}` is a field of what the step `mail` answered, `{{event.…}}` a field of what started the run. A text that is only `{{path}}` keeps the value's type; `{{path?}}` may be missing. Titles are what the person reads in the diagram: plain words.
+`{{mail.subject}}` is a field of what the step `mail` answered, `{{event.…}}` a field of what started the run. A text that is only `{{path}}` keeps the value's type; `{{path?}}` may be missing; `{{path|time}}` and `{{path|date}}` take 09:30 or 2026-01-31 out of a timestamp. A scheduled run's event is `{ date, clock, time, dayStarts, dayEnds }`, that day in its time zone, so a calendar can be asked from `{{event.dayStarts}}` to `{{event.dayEnds}}`. Titles are what the person reads in the diagram: plain words.
 
 ## When to Use
 
@@ -22,7 +22,8 @@ To build one: find the event and the functions (`directory::search_functions`, o
 ## Boundaries
 
 - Do not add an `ask` step before a call that already asks: the person would be asked twice. Use `ask` for a choice only they can make.
-- Prefer `if` and plain calls over `think`: a `think` step costs tokens on every run and needs the model set in the settings of Apps.
+- Prefer `if`, `collect` and plain calls over `think`: a `think` step costs tokens on every run.
+- For one message about a list, use `collect` and send its `text`; `each` would send one per item.
 - A run sees an answer whole or not at all: ask functions for few items and few fields, since more than about 250 KB fails the step.
 - Work that needs an agent to decide what to do next is not an automation: use a scheduled chat or iii's `workflow`.
 - A run keeps the steps it started with; a change reaches the next run.
@@ -38,3 +39,16 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - `apps::automations::switch` — switch one on or off, or take it out of the list; nothing is deleted for good.
 - `apps::automations::run` — start one now, with an `event` of your own to try it. Fails with `NotStarted` when it ran for that `event_id` before, or too often within an hour.
 - `apps::think` — a running automation's question to a model; refuses every other caller.
+- `apps::on-changed` — the event that an app came, went or changed: observe it, never call it.
+
+## Observing events
+
+`apps::on-changed` is called when an app came, went, or changed what it offers or reacts to, with `apps`, how many there are now. Observe it, then call `apps::list` again.
+
+```ts
+worker.registerFunction("inventory::on-changed", async () => {
+  await refresh();
+  return null;
+});
+worker.observe({ function_id: "apps::on-changed" }, "inventory::on-changed");
+```
