@@ -2,9 +2,10 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import { describeId } from "person-approval/contract";
+import { asked } from "person-approval/line";
 
-import { ASKS, onCalendar, SendFailure, showsWhole } from "./asks.ts";
+import { ASKS, describedBy, onCalendar, SendFailure } from "./asks.ts";
 import { AclRule, Color, Role, RuleId, Setting } from "./calendar-shapes.ts";
 import { account, calendarId, Failure } from "./common.ts";
 import { deleteRuleLine, shareLine, updateRuleLine } from "./sharing-lines.ts";
@@ -58,14 +59,14 @@ const ShareInput = Schema.Struct({
     })
   ),
 });
+const share = asked(ShareInput, shareLine);
 export const shareCalendar = defineFunction({
   ...writes,
   ...SHARE,
   approvalDescribe: describeId(SHARE),
   description: `Shares a calendar: gives a person, a group, a whole domain or everyone (default, which makes it public) a role on it. Needs owner access. ${ASKS}`,
   error: SendFailure,
-  input: ShareInput.check(
-    showsWhole(shareLine),
+  input: share.input.check(
     Schema.makeFilter(({ scope_type, scope_value }) =>
       (scope_type === "default") === (scope_value === undefined)
         ? true
@@ -87,43 +88,36 @@ const UpdateInput = Schema.Struct({
   }),
   rule_id: RuleId,
 });
+const update = asked(UpdateInput, updateRuleLine);
 export const updateRule = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
   description: `Changes the role a sharing rule gives. ${ASKS}`,
   error: SendFailure,
-  input: UpdateInput.check(showsWhole(updateRuleLine)),
+  input: update.input,
   onBehalf: "sends",
   output: AclRule,
 });
 
 const DELETE = { id: "google-calendar::acl::delete" };
 const DeleteInput = Schema.Struct({ ...onCalendar, rule_id: RuleId });
+const remove = asked(DeleteInput, deleteRuleLine);
 export const deleteRule = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
   description: `Stops sharing a calendar with the person, group or domain a rule is for. ${ASKS}`,
   error: SendFailure,
-  input: DeleteInput.check(showsWhole(deleteRuleLine)),
+  input: remove.input,
   onBehalf: "sends",
   output: Schema.Struct({ rule_id: Schema.String }),
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeShare = describeContract({
-  ...shareCalendar,
-  input: ShareInput,
-});
-export const describeUpdateRule = describeContract({
-  ...updateRule,
-  input: UpdateInput,
-});
-export const describeDeleteRule = describeContract({
-  ...deleteRule,
-  input: DeleteInput,
-});
+export const describeShare = describedBy(shareCalendar, share);
+export const describeUpdateRule = describedBy(updateRule, update);
+export const describeDeleteRule = describedBy(deleteRule, remove);
 
 export const getColors = defineFunction({
   ...reads,

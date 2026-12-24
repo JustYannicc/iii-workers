@@ -516,17 +516,17 @@ test("an approved call with a field it does not take is refused, and its line sa
     there()
   );
   assert.deepEqual(line.result._tag === "Success" && line.result.success, {
-    summary:
-      "This names fields the function does not take (a field of another name, comment): it will be refused",
+    summary: 'This will be refused: it takes no field "bo@example.com"',
   });
   const { changes, failure } = await allowed(
     untyped(deleteAnyEvent),
     input,
     there()
   );
-  assert.ok(failure instanceof FieldNotTaken, JSON.stringify(failure));
+  assert.match(String(failure), /it takes no field …, comment/u);
   assert.deepEqual(changes, []);
-  assert.doesNotMatch(failure.message, /example|Sorry/u);
+  // A failure is kept in traces, so it repeats no name that could be a person's words.
+  assert.doesNotMatch(String(failure), /example|Sorry/u);
 });
 
 test("every guest field a change does not take names the function that does", async () => {

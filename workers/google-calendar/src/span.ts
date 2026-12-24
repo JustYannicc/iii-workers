@@ -58,12 +58,11 @@ export type Zone = string | null | undefined;
 export const isNamed = (zone: Zone): zone is string =>
   zone !== undefined && zone !== null;
 
-const called = (zone: string | null) => {
-  if (zone === null) {
-    return own("no time zone");
-  }
-  return zone === "UTC" ? own("UTC") : bare(zone);
-};
+export const zoneCalled = (zone: string) =>
+  zone === "UTC" ? own("UTC") : bare(zone);
+
+const called = (zone: string | null) =>
+  zone === null ? own("no time zone") : zoneCalled(zone);
 
 /** The zones a call gives, which the event then has, whatever its times say. */
 export const inZone = (time_zone: Zone, end_time_zone?: Zone) => {

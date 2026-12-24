@@ -4,12 +4,17 @@
 // failure ends up in traces, and the caller has them.
 import { Id } from "connect/service";
 import { Effect, Schema } from "effect";
-import { NeedsPersonApproval } from "person-approval/contract";
+import type { FunctionSpec } from "iii-effect/contract";
+import {
+  describeContract,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import {
   account,
   BadTimes,
   calendarId,
+  Failure,
   NotThatEvent,
   Version,
   WriteFailure,
@@ -18,8 +23,6 @@ import type { RightsNow } from "./event-parts.ts";
 import { isReal } from "./shapes.ts";
 import { isLocal, isNamed } from "./span.ts";
 import type { Span } from "./span.ts";
-import { isWhole } from "./words.ts";
-import type { Line } from "./words.ts";
 
 const WHY = {
   anothers_primary:
@@ -157,7 +160,7 @@ export const RunFailure = Schema.Union([WriteFailure, AsksFirst]);
 
 /** What a function that asks the person can fail with. */
 export const SendFailure = Schema.Union([
-  WriteFailure,
+  Failure,
   NeedsPersonApproval,
   NotWhatWasApproved,
 ]);
@@ -295,10 +298,15 @@ export const namesItsZone = Schema.makeFilter(
   }
 );
 
-/** Refuses a call whose line would not show whole whom or what it must. */
-export const showsWhole = <I>(line: (input: I) => Line) =>
-  Schema.makeFilter((input: I) =>
-    isWhole(line(input))
-      ? true
-      : "the person could not read whole, in the 256 characters they are shown, everyone and everything this names: name fewer people or change less at once, or say it shorter"
-  );
+/** The function that says a contract's line, with that line: both from the same `asked`. */
+export const describedBy = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  {
+    described,
+    line,
+  }: {
+    readonly described: Schema.Codec<I, unknown>;
+    readonly line: (input: I) => string;
+  }
+) =>
+  Object.assign(describeContract({ ...contract, input: described }), { line });

@@ -1,11 +1,18 @@
 // The lines about Google Calendar's own kinds of event: out of office, focus time that declines
 // invitations, and where the person works. Each is on the account's own calendar.
+import {
+  approvalLine,
+  exact,
+  line,
+  nothing,
+  own,
+  shorter,
+} from "person-approval/line";
+
 import { seenByAll } from "./event-lines.ts";
-import { hasSpare } from "./event-parts.ts";
+import { sized } from "./event-parts.ts";
 import { spanOf } from "./span.ts";
 import type { Span } from "./span.ts";
-import { plainly, quoted, whole } from "./words.ts";
-import type { Line, Room } from "./words.ts";
 
 interface Marked extends Span {
   readonly public_calendar: boolean;
@@ -19,40 +26,38 @@ interface Declining extends Marked {
 }
 
 /** Which invitations Google declines, and that their organizers are told. */
-const declined = (input: Declining, { isAmple, most }: Room) => {
-  const { auto_decline = "none", decline_message } = input;
+const declined = ({ auto_decline = "none", decline_message }: Declining) => {
   if (auto_decline === "none") {
     return decline_message === undefined
-      ? ""
-      : `. Declines nothing, but keeps the note ${quoted(decline_message, most)}`;
+      ? nothing
+      : line`. Declines nothing, but keeps the note ${sized(decline_message)}`;
   }
   const which =
     auto_decline === "all"
-      ? `all${isAmple ? " invitations" : ""} then, accepted ones too`
-      : "new invitations then";
+      ? line`all${shorter(own(" invitations"), nothing)} then, accepted ones too`
+      : own("new invitations then");
   const note =
     decline_message === undefined
-      ? ""
-      : `, noting ${quoted(decline_message, most)}`;
-  return `. DECLINES ${which}${note}; organizers ${isAmple ? "are " : ""}told`;
+      ? nothing
+      : line`, noting ${sized(decline_message)}`;
+  return line`. DECLINES ${which}${note}; organizers ${shorter(own("are "), nothing)}told`;
 };
 
 /**
  * Gmail tells whoever writes to the person and sees their calendar, when it lasts all day or past
  * their working hours (https://support.google.com/calendar/answer/7638168).
  */
-const inGmail = (room: Room) => {
-  const said = room.isAmple
-    ? ", and Gmail may tell whoever writes"
-    : ", maybe Gmail too";
-  return hasSpare(room) ? said : "";
-};
+const IN_GMAIL = shorter(
+  own(", and Gmail may tell whoever writes"),
+  own(", maybe Gmail too"),
+  nothing
+);
 
-export const outOfOfficeLine = (input: Declining): Line => ({
-  account: input.account,
-  says: (room) =>
-    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${plainly(spanOf(input))}, on ${room.isAmple ? "the person's primary" : "their"} calendar, to all who see it${inGmail(room)}${plainly(seenByAll(input.public_calendar))}${declined(input, room)}`,
-});
+export const outOfOfficeLine = (input: Declining) =>
+  approvalLine(
+    line`Say ${sized(input.summary ?? "Out of office")}, ${spanOf(input)}, on ${shorter(own("the person's primary"), own("their"))} calendar, to all who see it${IN_GMAIL}${seenByAll(input.public_calendar)}${declined(input)}`,
+    { account: input.account }
+  );
 
 const CHAT = {
   available: ", Chat status available",
@@ -61,11 +66,11 @@ const CHAT = {
 
 export const decliningFocusLine = (
   input: Declining & { readonly chat_status?: keyof typeof CHAT }
-): Line => ({
-  account: input.account,
-  says: (room) =>
-    `Block ${quoted(input.summary ?? "Focus time", room.most)}, ${plainly(spanOf(input))}, on the person's primary calendar${input.chat_status === undefined ? "" : CHAT[input.chat_status]}${plainly(seenByAll(input.public_calendar))}${declined(input, room)}`,
-});
+) =>
+  approvalLine(
+    line`Block ${sized(input.summary ?? "Focus time")}, ${spanOf(input)}, on the person's primary calendar${input.chat_status === undefined ? nothing : own(CHAT[input.chat_status])}${seenByAll(input.public_calendar)}${declined(input)}`,
+    { account: input.account }
+  );
 
 const WHERE = {
   elsewhere: "somewhere else",
@@ -80,15 +85,15 @@ export const workingLocationLine = (
     readonly label?: string;
     readonly where: keyof typeof WHERE;
   }
-): Line => ({
-  account: input.account,
-  says: ({ most }) => {
-    const building =
-      input.building_id === undefined
-        ? ""
-        : `, building ${whole(input.building_id)}`;
-    const label =
-      input.label === undefined ? "" : `, ${quoted(input.label, most)}`;
-    return `Show that the person works from ${WHERE[input.where]}${label}${building}, ${plainly(spanOf(input))}, to all who see their calendar, even only its busy times${plainly(seenByAll(input.public_calendar))}`;
-  },
-});
+) => {
+  const building =
+    input.building_id === undefined
+      ? nothing
+      : line`, building ${exact(input.building_id)}`;
+  const label =
+    input.label === undefined ? nothing : line`, ${sized(input.label)}`;
+  return approvalLine(
+    line`Show that the person works from ${own(WHERE[input.where])}${label}${building}, ${spanOf(input)}, to all who see their calendar, even only its busy times${seenByAll(input.public_calendar)}`,
+    { account: input.account }
+  );
+};

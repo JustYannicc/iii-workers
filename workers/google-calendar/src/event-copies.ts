@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { heldTo, leftTo } from "./asks.ts";
 import { BadTimes, SENT_TO } from "./common.ts";
@@ -14,7 +14,6 @@ import {
   describeDuplicateAny,
   duplicateAnyEvent,
 } from "./event-asks-contracts.ts";
-import { duplicateLine } from "./event-lines.ts";
 import {
   areRightsAsRead,
   isAsRead,
@@ -32,7 +31,7 @@ import {
   notPublic,
   onlyTheirs,
 } from "./sharing.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 import { meetRequest, timesOf } from "./times.ts";
 
 interface Copy extends Which {
@@ -153,7 +152,6 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
 export const duplicateAnyEventLive = implement(duplicateAnyEvent, (input) =>
   Effect.gen(function* copying() {
     yield* requirePersonApproval(duplicateAnyEvent);
-    yield* takesAll(duplicateAnyEvent, input);
     const { account, destination, destination_name } = input;
     yield* isCalled(account, input.calendar_id, input.calendar_name);
     if (destination_name !== undefined) {
@@ -173,7 +171,7 @@ export const duplicateAnyEventLive = implement(duplicateAnyEvent, (input) =>
   })
 );
 
-export const describeDuplicateAnyLive = describing(
+export const describeDuplicateAnyLive = implementDescription(
   describeDuplicateAny,
-  duplicateLine
+  describeDuplicateAny.line
 );

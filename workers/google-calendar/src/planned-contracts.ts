@@ -6,12 +6,10 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
-import {
-  describeContract,
-  describeId,
-  NeedsPersonApproval,
-} from "person-approval/contract";
+import { describeId, NeedsPersonApproval } from "person-approval/contract";
+import { asked } from "person-approval/line";
 
+import { describedBy } from "./asks.ts";
 import { ListEntry, Setting, WorkingHours } from "./calendar-shapes.ts";
 import {
   account,
@@ -24,6 +22,14 @@ import {
   notOffered,
   notOfferedSend,
 } from "./common.ts";
+import {
+  bookingLine,
+  changeOwnerLine,
+  emailGuestsLine,
+  proposeLine,
+  restoreLine,
+  subscribeLine,
+} from "./planned-lines.ts";
 import { Email, Event, EventTime, isReal, TimeZone } from "./shapes.ts";
 
 const eventId = Id.annotate({ description: "The event's id." });
@@ -35,18 +41,34 @@ export const Day = Schema.String.check(
   isReal
 );
 
+const restore = asked(
+  Schema.Struct({ account, calendar_id: calendarId, id: eventId }),
+  restoreLine
+);
 export const restoreEvent = defineFunction({
   ...writes,
   ...notOfferedSend("Takes a deleted event back out of Google Calendar's bin."),
   approvalDescribe: describeId({ id: "google-calendar::events::restore" }),
   id: "google-calendar::events::restore",
-  input: Schema.Struct({ account, calendar_id: calendarId, id: eventId }),
+  input: restore.input,
   onBehalf: "sends",
   output: Event,
   refuses:
     "Google's API documents no way to take an event out of the bin that is proven here.",
 });
 
+const propose = asked(
+  Schema.Struct({
+    account,
+    calendar_id: calendarId,
+    comment: Schema.optionalKey(Schema.String),
+    end: EventTime,
+    id: eventId,
+    start: EventTime,
+    time_zone: Schema.optionalKey(TimeZone),
+  }),
+  proposeLine
+);
 export const proposeTime = defineFunction({
   ...writes,
   ...notOffered(
@@ -62,21 +84,22 @@ export const proposeTime = defineFunction({
   ]),
   approvalDescribe: describeId({ id: "google-calendar::events::propose-time" }),
   id: "google-calendar::events::propose-time",
-  input: Schema.Struct({
-    account,
-    calendar_id: calendarId,
-    comment: Schema.optionalKey(Schema.String),
-    end: EventTime,
-    id: eventId,
-    start: EventTime,
-    time_zone: Schema.optionalKey(TimeZone),
-  }),
+  input: propose.input,
   onBehalf: "sends",
   output: Event,
   refuses:
     "Google's API lets a guest answer an invitation but not propose another time.",
 });
 
+const giveOver = asked(
+  Schema.Struct({
+    account,
+    calendar_id: calendarId,
+    id: eventId,
+    new_owner: Email.annotate({ description: "The new organizer's address." }),
+  }),
+  changeOwnerLine
+);
 export const changeOwner = defineFunction({
   ...writes,
   ...notOfferedSend(
@@ -84,25 +107,14 @@ export const changeOwner = defineFunction({
   ),
   approvalDescribe: describeId({ id: "google-calendar::events::change-owner" }),
   id: "google-calendar::events::change-owner",
-  input: Schema.Struct({
-    account,
-    calendar_id: calendarId,
-    id: eventId,
-    new_owner: Email.annotate({ description: "The new organizer's address." }),
-  }),
+  input: giveOver.input,
   onBehalf: "sends",
   output: Event,
   refuses: "Google's API sends nobody the offer to take over an event.",
 });
 
-export const emailGuests = defineFunction({
-  ...writes,
-  ...notOfferedSend(
-    "Emails an event's guests, as Google Calendar's Email guests does."
-  ),
-  approvalDescribe: describeId({ id: "google-calendar::events::email-guests" }),
-  id: "google-calendar::events::email-guests",
-  input: Schema.Struct({
+const email = asked(
+  Schema.Struct({
     account,
     body: Schema.String.check(Schema.isMinLength(1)),
     calendar_id: calendarId,
@@ -116,21 +128,23 @@ export const emailGuests = defineFunction({
       Schema.String.annotate({ description: "The event's title unless given." })
     ),
   }),
+  emailGuestsLine
+);
+export const emailGuests = defineFunction({
+  ...writes,
+  ...notOfferedSend(
+    "Emails an event's guests, as Google Calendar's Email guests does."
+  ),
+  approvalDescribe: describeId({ id: "google-calendar::events::email-guests" }),
+  id: "google-calendar::events::email-guests",
+  input: email.input,
   onBehalf: "sends",
   output: Schema.Struct({ sent_to: Schema.Array(Email) }),
   refuses: "Google's Calendar API sends guests no message of the caller's own.",
 });
 
-export const createAppointmentSchedule = defineFunction({
-  ...writes,
-  ...notOfferedSend(
-    "Makes a booking page (appointment schedule): people pick a free slot of the given length in the hours given, and their booking lands as an event."
-  ),
-  approvalDescribe: describeId({
-    id: "google-calendar::appointment-schedules::create",
-  }),
-  id: "google-calendar::appointment-schedules::create",
-  input: Schema.Struct({
+const booking = asked(
+  Schema.Struct({
     account,
     availability: WorkingHours.fields.times
       .check(Schema.isMinLength(1))
@@ -160,6 +174,18 @@ export const createAppointmentSchedule = defineFunction({
       })
     ),
   }),
+  bookingLine
+);
+export const createAppointmentSchedule = defineFunction({
+  ...writes,
+  ...notOfferedSend(
+    "Makes a booking page (appointment schedule): people pick a free slot of the given length in the hours given, and their booking lands as an event."
+  ),
+  approvalDescribe: describeId({
+    id: "google-calendar::appointment-schedules::create",
+  }),
+  id: "google-calendar::appointment-schedules::create",
+  input: booking.input,
   onBehalf: "sends",
   output: Schema.Struct({
     booking_url: Schema.String,
@@ -186,16 +212,8 @@ export const updateSetting = defineFunction({
   refuses: "Google's API reads the account's settings but cannot change them.",
 });
 
-export const subscribeUrl = defineFunction({
-  ...writes,
-  ...notOfferedSend(
-    "Subscribes the account to a calendar by its iCal address, which Google then keeps up to date (Other calendars, From URL). A copy at one moment works now: google-calendar::events::import-ics."
-  ),
-  approvalDescribe: describeId({
-    id: "google-calendar::calendar-list::subscribe-url",
-  }),
-  id: "google-calendar::calendar-list::subscribe-url",
-  input: Schema.Struct({
+const subscribe = asked(
+  Schema.Struct({
     account,
     color: Schema.optionalKey(
       Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u))
@@ -207,6 +225,18 @@ export const subscribeUrl = defineFunction({
       description: "The calendar's iCal address, https:// or webcal://.",
     }),
   }),
+  subscribeLine
+);
+export const subscribeUrl = defineFunction({
+  ...writes,
+  ...notOfferedSend(
+    "Subscribes the account to a calendar by its iCal address, which Google then keeps up to date (Other calendars, From URL). A copy at one moment works now: google-calendar::events::import-ics."
+  ),
+  approvalDescribe: describeId({
+    id: "google-calendar::calendar-list::subscribe-url",
+  }),
+  id: "google-calendar::calendar-list::subscribe-url",
+  input: subscribe.input,
   onBehalf: "sends",
   output: ListEntry,
   refuses: "Google's API adds no calendar by its iCal address.",
@@ -238,11 +268,12 @@ export const createTask = defineFunction({
 });
 
 /** What the person approving each will read. They change nothing. */
-export const describeRestoreEvent = describeContract(restoreEvent);
-export const describeProposeTime = describeContract(proposeTime);
-export const describeChangeOwner = describeContract(changeOwner);
-export const describeEmailGuests = describeContract(emailGuests);
-export const describeCreateAppointmentSchedule = describeContract(
-  createAppointmentSchedule
+export const describeRestoreEvent = describedBy(restoreEvent, restore);
+export const describeProposeTime = describedBy(proposeTime, propose);
+export const describeChangeOwner = describedBy(changeOwner, giveOver);
+export const describeEmailGuests = describedBy(emailGuests, email);
+export const describeCreateAppointmentSchedule = describedBy(
+  createAppointmentSchedule,
+  booking
 );
-export const describeSubscribeUrl = describeContract(subscribeUrl);
+export const describeSubscribeUrl = describedBy(subscribeUrl, subscribe);

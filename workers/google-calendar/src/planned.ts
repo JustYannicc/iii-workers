@@ -8,7 +8,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { refusing } from "person-approval";
+import { implementDescription, refusing } from "person-approval";
 
 import { NeedsAnotherRoute } from "./common.ts";
 import {
@@ -28,20 +28,11 @@ import {
   updateSetting,
 } from "./planned-contracts.ts";
 import {
-  bookingLine,
-  changeOwnerLine,
-  emailGuestsLine,
-  proposeLine,
-  restoreLine,
-  subscribeLine,
-} from "./planned-lines.ts";
-import {
   listRooms,
   listTasks,
   printCalendar,
   secretAddress,
 } from "./planned-read-contracts.ts";
-import { describing } from "./takes.ts";
 import {
   NO_ADDRESS,
   stopChannel,
@@ -264,23 +255,29 @@ const stopChannelLive = implement(
       })
   )
 );
-const describeRestoreEventLive = describing(describeRestoreEvent, restoreLine);
-const describeProposeTimeLive = describing(describeProposeTime, proposeLine);
-const describeChangeOwnerLive = describing(
+const describeRestoreEventLive = implementDescription(
+  describeRestoreEvent,
+  describeRestoreEvent.line
+);
+const describeProposeTimeLive = implementDescription(
+  describeProposeTime,
+  describeProposeTime.line
+);
+const describeChangeOwnerLive = implementDescription(
   describeChangeOwner,
-  changeOwnerLine
+  describeChangeOwner.line
 );
-const describeEmailGuestsLive = describing(
+const describeEmailGuestsLive = implementDescription(
   describeEmailGuests,
-  emailGuestsLine
+  describeEmailGuests.line
 );
-const describeCreateAppointmentScheduleLive = describing(
+const describeCreateAppointmentScheduleLive = implementDescription(
   describeCreateAppointmentSchedule,
-  bookingLine
+  describeCreateAppointmentSchedule.line
 );
-const describeSubscribeUrlLive = describing(
+const describeSubscribeUrlLive = implementDescription(
   describeSubscribeUrl,
-  subscribeLine
+  describeSubscribeUrl.line
 );
 
 export const plannedLive = [

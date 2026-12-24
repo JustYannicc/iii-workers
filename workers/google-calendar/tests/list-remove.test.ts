@@ -72,14 +72,14 @@ test("a name is never cut: one with no room refuses the call", async () => {
   const crowded = { ...input, name_now: "Road trip ".repeat(25) };
   assert.match(
     await lineOf(describeRemoveListEntry, crowded),
-    /this will be refused/u
+    /^This will be refused: it is too much to show you whole$/u
   );
   const { changes, failure } = await runs(
     removeListEntry,
     crowded,
     listing(LISTED)
   );
-  assert.match(String(failure), /could not read whole/u);
+  assert.match(String(failure), /could not read all of what it does/u);
   assert.deepEqual(changes, []);
 });
 

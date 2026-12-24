@@ -5,24 +5,24 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { askedWithTotals } from "person-approval/line";
+import { asked, askedWithTotals } from "person-approval/line";
 
 import {
   ASKS,
   changesSomething,
   Count,
+  describedBy,
   EventSendFailure,
   guestRightsNow,
+  nameNow,
+  namesItsZone,
   onCalendar,
   onEvent,
   onWholeEvent,
-  nameNow,
-  namesItsZone,
   publicCalendar,
   publicDestination,
   saysGuestRights,
   SendFailure,
-  showsWhole,
 } from "./asks.ts";
 import { BadTimes, NotInvited, SendUpdates } from "./common.ts";
 import { createLine, updateLine } from "./event-change-lines.ts";
@@ -196,13 +196,14 @@ const DeleteInput = Schema.Struct({
       "What it tells others about the person: its event_type when that is outOfOffice or workingLocation, else null. The person reads it when approving, and nothing changes when it is otherwise.",
   }),
 });
+const remove = asked(DeleteInput, deleteLine);
 export const deleteAnyEvent = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
   description: `Deletes an event where google-calendar::events::delete refuses: with guests, who see it cancelled; an invitation, whose organizer is told the account declines; a repeating one with dates changed one by one; an out of office or a working location, which others see; one Google made from a mail or a contact; or one in somebody else's primary calendar. Google Calendar's bin keeps an event of the calendar's own for 30 days, and guests of one it brings back have to answer again; an invitation may not be in it. ${ASKS}`,
   error: EventSendFailure,
-  input: DeleteInput.check(showsWhole(deleteLine)),
+  input: remove.input,
   onBehalf: "sends",
   output: Schema.Struct({ deleted: Schema.String }),
 });
@@ -221,13 +222,14 @@ const MoveInput = Schema.Struct({
   public_destination: publicDestination,
   send_updates: SendUpdates,
 });
+const move = asked(MoveInput, moveLine);
 export const moveAnyEvent = defineFunction({
   ...writes,
   ...MOVE,
   approvalDescribe: describeId(MOVE),
   description: `Moves an event to another calendar of the account where google-calendar::events::move refuses: with guests, a repeating one with dates changed one by one, or from or to a calendar somebody else has access to. Whoever sees only the first calendar loses sight of it. The second becomes its organizer, whose Google Meet rules then hold for its link. Google moves no event with more than 200 guests. A label belongs to its calendar, and Google does not say whether the event keeps it. ${ASKS}`,
   error: EventSendFailure,
-  input: MoveInput.check(showsWhole(moveLine)),
+  input: move.input,
   onBehalf: "sends",
   output: Event,
 });
@@ -261,14 +263,14 @@ const DuplicateInput = Schema.Struct({
   ),
   time_zone: Schema.optionalKey(TimeZone),
 });
+const duplicate = asked(DuplicateInput, duplicateLine);
 export const duplicateAnyEvent = defineFunction({
   ...writes,
   ...DUPLICATE,
   approvalDescribe: describeId(DUPLICATE),
   description: `Copies an event where google-calendar::events::duplicate refuses: with its guests, whom Google invites to the copy; one whose details everyone who sees the calendar reads; or into somebody else's primary calendar, one everyone on the internet can see, or another somebody else has access to. Dates of a repeating event changed one by one are copied as they were. ${ASKS}`,
   error: EventSendFailure,
-  input: DuplicateInput.check(
-    showsWhole(duplicateLine),
+  input: duplicate.input.check(
     Schema.makeFilter(({ repeats_now, start, time_zone }) =>
       repeats_now && start?.includes("T") === true && time_zone === undefined
         ? "give time_zone with the new times of an event that repeats"
@@ -298,13 +300,14 @@ const RespondInput = Schema.Struct({
   response: Schema.Literals(["accepted", "declined", "tentative"]),
   send_updates: SendUpdates,
 });
+const answer = asked(RespondInput, respondLine);
 export const respond = defineFunction({
   ...writes,
   ...RESPOND,
   approvalDescribe: describeId(RESPOND),
   description: `Answers an invitation in a Google Calendar as the guest whose calendar it is (the account's own unless calendar_id names another): accepted, declined or tentative, with an optional note every guest can read. The organizer is told. The other guests and their answers stay as they are. An occurrence's id answers that occurrence; its recurring_event_id answers the whole series. ${ASKS}`,
   error: Schema.Union([EventSendFailure, NotInvited]),
-  input: RespondInput.check(showsWhole(respondLine)),
+  input: answer.input,
   onBehalf: "sends",
   output: Event,
 });
@@ -316,13 +319,14 @@ const QuickAddInput = Schema.Struct({
   send_updates: SendUpdates,
   text: Schema.String.check(Schema.isMinLength(1)),
 });
+const quick = asked(QuickAddInput, quickAddLine);
 export const quickAdd = defineFunction({
   ...writes,
   ...QUICK_ADD,
   approvalDescribe: describeId(QUICK_ADD),
   description: `Creates an event from a sentence, as Google Calendar's quick add reads it, such as "Lunch with Ada tomorrow 12:30". Google may read guests in it and invite them, which nobody can tell beforehand. ${ASKS} google-calendar::events::create makes an event without guests without asking.`,
   error: SendFailure,
-  input: QuickAddInput.check(showsWhole(quickAddLine)),
+  input: quick.input,
   onBehalf: "sends",
   output: Event,
 });
@@ -336,23 +340,8 @@ export const describeUpdateAny = Object.assign(
   describeContract({ ...updateAnyEvent, input: update.described }),
   { line: update.line }
 );
-export const describeDeleteAny = describeContract({
-  ...deleteAnyEvent,
-  input: DeleteInput,
-});
-export const describeMoveAny = describeContract({
-  ...moveAnyEvent,
-  input: MoveInput,
-});
-export const describeDuplicateAny = describeContract({
-  ...duplicateAnyEvent,
-  input: DuplicateInput,
-});
-export const describeRespond = describeContract({
-  ...respond,
-  input: RespondInput,
-});
-export const describeQuickAdd = describeContract({
-  ...quickAdd,
-  input: QuickAddInput,
-});
+export const describeDeleteAny = describedBy(deleteAnyEvent, remove);
+export const describeMoveAny = describedBy(moveAnyEvent, move);
+export const describeDuplicateAny = describedBy(duplicateAnyEvent, duplicate);
+export const describeRespond = describedBy(respond, answer);
+export const describeQuickAdd = describedBy(quickAdd, quick);

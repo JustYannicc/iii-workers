@@ -3,10 +3,9 @@ import { given } from "connect/service";
 // and what Google emails about it.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { heldTo } from "./asks.ts";
-import { removeFromListLine } from "./calendar-lines.ts";
 import { OnOwnersList } from "./common.ts";
 import { CalendarEntry, entryOf } from "./google-resources.ts";
 import { PRIMARY, V3 } from "./google.ts";
@@ -20,7 +19,7 @@ import {
 } from "./list-contracts.ts";
 import { service } from "./service.ts";
 import { readCalendar } from "./sharing.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 import { when } from "./when.ts";
 import { isMade } from "./whose.ts";
 
@@ -185,7 +184,6 @@ const isOwn = Effect.fnUntraced(function* isOwn(
 export const removeListEntryLive = implement(removeListEntry, (input) =>
   Effect.gen(function* removing() {
     yield* requirePersonApproval(removeListEntry);
-    yield* takesAll(removeListEntry, input);
     yield* logged("list-remove");
     const { account, calendar_id, name_now } = input;
     const now = yield* readEntry(account, calendar_id);
@@ -198,7 +196,7 @@ export const removeListEntryLive = implement(removeListEntry, (input) =>
   })
 );
 
-export const describeRemoveListEntryLive = describing(
+export const describeRemoveListEntryLive = implementDescription(
   describeRemoveListEntry,
-  removeFromListLine
+  describeRemoveListEntry.line
 );

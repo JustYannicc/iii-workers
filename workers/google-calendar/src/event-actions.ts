@@ -2,7 +2,7 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { heldTo, leftTo } from "./asks.ts";
 import { NotInvited, SENT_TO } from "./common.ts";
@@ -17,12 +17,6 @@ import {
   quickAdd,
   respond,
 } from "./event-asks-contracts.ts";
-import {
-  deleteLine,
-  moveLine,
-  quickAddLine,
-  respondLine,
-} from "./event-lines.ts";
 import {
   isAsRead,
   isTheirOwnWhole,
@@ -48,7 +42,7 @@ import {
   notAnothersPrimary,
   onlyTheirs,
 } from "./sharing.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 
 const noted = (event_id: string) =>
   Effect.gen(function* note() {
@@ -98,7 +92,6 @@ export const deleteEventLive = implement(deleteEvent, (input) =>
 export const deleteAnyEventLive = implement(deleteAnyEvent, (input) =>
   Effect.gen(function* deleting() {
     yield* requirePersonApproval(deleteAnyEvent);
-    yield* takesAll(deleteAnyEvent, input);
     yield* noted(input.id);
     yield* isCalled(input.account, input.calendar_id, input.calendar_name);
     const event = yield* readToChange(input);
@@ -153,7 +146,6 @@ export const moveEventLive = implement(moveEvent, (input) =>
 export const moveAnyEventLive = implement(moveAnyEvent, (input) =>
   Effect.gen(function* moving() {
     yield* requirePersonApproval(moveAnyEvent);
-    yield* takesAll(moveAnyEvent, input);
     yield* noted(input.id);
     const { account, destination } = input;
     yield* isCalled(account, input.calendar_id, input.calendar_name);
@@ -178,7 +170,6 @@ export const moveAnyEventLive = implement(moveAnyEvent, (input) =>
 export const respondLive = implement(respond, (input) =>
   Effect.gen(function* answer() {
     yield* requirePersonApproval(respond);
-    yield* takesAll(respond, input);
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     log.set({ responded: { event_id: input.id, response: input.response } });
@@ -220,7 +211,6 @@ export const respondLive = implement(respond, (input) =>
 export const quickAddLive = implement(quickAdd, (input) =>
   Effect.gen(function* add() {
     yield* requirePersonApproval(quickAdd);
-    yield* takesAll(quickAdd, input);
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     yield* isCalled(input.account, calendarId, input.calendar_name);
@@ -241,7 +231,19 @@ export const quickAddLive = implement(quickAdd, (input) =>
   })
 );
 
-export const describeDeleteAnyLive = describing(describeDeleteAny, deleteLine);
-export const describeMoveAnyLive = describing(describeMoveAny, moveLine);
-export const describeRespondLive = describing(describeRespond, respondLine);
-export const describeQuickAddLive = describing(describeQuickAdd, quickAddLine);
+export const describeDeleteAnyLive = implementDescription(
+  describeDeleteAny,
+  describeDeleteAny.line
+);
+export const describeMoveAnyLive = implementDescription(
+  describeMoveAny,
+  describeMoveAny.line
+);
+export const describeRespondLive = implementDescription(
+  describeRespond,
+  describeRespond.line
+);
+export const describeQuickAddLive = implementDescription(
+  describeQuickAdd,
+  describeQuickAdd.line
+);

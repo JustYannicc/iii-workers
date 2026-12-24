@@ -3,7 +3,6 @@
 // where room is short is marked so (`mayGo`); all else stands in every form of the line.
 import {
   exact,
-  joined,
   line,
   mayGo,
   named,
@@ -29,19 +28,14 @@ import {
   rightsSaid,
   sized,
   spreads,
+  textSaid,
+  together,
 } from "./event-parts.ts";
 import type { File, Look, Remind, Rights, RightsNow } from "./event-parts.ts";
 import { asOptional, group, isElsewhereOf, orCounted } from "./people-lines.ts";
 import { spanOf, timesSaid } from "./span.ts";
 import type { Span, Zone } from "./span.ts";
 import { calendarCalled } from "./whose.ts";
-
-const isSaid = (part: Said | undefined): part is Said => part !== undefined;
-/** The parts there are, or undefined for none. */
-const together = (parts: readonly (Said | undefined)[]) => {
-  const said = parts.filter(isSaid);
-  return said.length === 0 ? undefined : joined(said);
-};
 
 const SEEN = {
   default: ["details as the calendar shows them", "details as the calendar"],
@@ -81,15 +75,9 @@ const orMentioned = (
   said !== undefined && given !== undefined && given.length > 0
     ? mayGo(1, said, name)
     : said;
-/** A long text by its beginning and length; an empty one takes away what was there. */
-const textSaid = (what: Said, text: string | undefined) =>
-  text === undefined
-    ? undefined
-    : orMentioned(
-        what,
-        text,
-        text === "" ? line`NO ${what}` : line`${what} ${sized(text)}`
-      );
+/** The same of a text. */
+const textOrMention = (what: Said, text: string | undefined) =>
+  orMentioned(what, text, textSaid(what, text));
 
 /** What a call gives an event, new or there, that the whole call holds too. */
 const givenSaid = (input: {
@@ -109,8 +97,8 @@ const givenSaid = (input: {
     repeatSaid(input.recurrence)
   ),
   texts: [
-    textSaid(own("place"), input.location),
-    textSaid(own("description"), input.description),
+    textOrMention(own("place"), input.location),
+    textOrMention(own("description"), input.description),
   ],
 });
 

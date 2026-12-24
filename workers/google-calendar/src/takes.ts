@@ -1,13 +1,10 @@
 // A field a function does not take is refused by its name. Decoding a call drops such a field, and
 // the call would then report a success without what it asked for.
 import { Effect, Option, Schema } from "effect";
-import { CurrentInvocation, implement } from "iii-effect";
+import { CurrentInvocation } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import type { describeContract } from "person-approval/contract";
 
 import { FieldNotTaken } from "./common.ts";
-import { lineFor } from "./words.ts";
-import type { Line } from "./words.ts";
 
 /** What the engine itself puts beside what a caller sent. */
 const ENGINES_OWN = "_caller_worker_id";
@@ -67,30 +64,3 @@ export const takesAll = Effect.fnUntraced(function* takesAll<I, O, E>(
     return yield* new FieldNotTaken({ fields, function_id: spec.id });
   }
 });
-
-/** The held call's arguments as they were sent, which the gate passes on beside what it adds. */
-const argumentsOf = Schema.decodeUnknownOption(
-  Schema.Struct({ arguments: Schema.Json })
-);
-
-/** Serves the line a person approving a call reads, or that the call will be refused. */
-export const describing = <I>(
-  contract: ReturnType<typeof describeContract<I, unknown, unknown>>,
-  line: (input: I) => Line
-) =>
-  implement(contract, ({ arguments: input }) =>
-    Effect.gen(function* describe() {
-      const invocation = yield* CurrentInvocation;
-      const sent = Option.map(
-        argumentsOf(invocation?.payload),
-        (held) => held.arguments
-      );
-      const fields = droppedFrom(sent, jsonOf(input));
-      return {
-        summary:
-          fields.length === 0
-            ? lineFor(line(input))
-            : `This names ${fields.length === 1 ? "a field" : "fields"} the function does not take (${fields.slice(0, 3).join(", ")}): it will be refused`,
-      };
-    })
-  );
