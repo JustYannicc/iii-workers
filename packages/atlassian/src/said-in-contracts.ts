@@ -16,13 +16,19 @@ export const refusedLine = (worker: string) =>
     readOnly: true,
   });
 
-/** What a contract says of the fields it leaves out on purpose. */
+/** What a contract says of what a call leaves out, and of the fields it does not take on purpose. */
 export const leftOut = (mark: {
+  readonly filled?: unknown;
   readonly without?: Readonly<Record<string, string>>;
 }) =>
-  Object.entries(mark.without ?? {})
-    .map(([field, why]) => ` Does not take ${field}: ${why}.`)
-    .join("");
+  [
+    ...(mark.filled === undefined
+      ? []
+      : [" Here what the call leaves out is read first and stays as it is."]),
+    ...Object.entries(mark.without ?? {}).map(
+      ([field, why]) => ` Does not take ${field}: ${why}.`
+    ),
+  ].join("");
 
 /** An answer beside what the call replaced. */
 export const withBefore = (

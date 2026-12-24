@@ -13,7 +13,11 @@ import { quoted } from "./words.ts";
 export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
   "NotWhatWasApproved",
   {
-    reason: Schema.Literals(["reads_otherwise", "unreadable"]),
+    reason: Schema.Literals([
+      "reads_otherwise",
+      "rest_unreadable",
+      "unreadable",
+    ]),
     instead: Schema.optionalKey(
       Schema.String.annotate({
         description: "What does it where Atlassian does not say.",
@@ -27,6 +31,9 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   override get message() {
     const instead =
       this.instead === undefined ? "" : ` Instead: ${this.instead}.`;
+    if (this.reason === "rest_unreadable") {
+      return `Nothing was changed: Atlassian did not say all that is there, and the change would have emptied what it leaves out.${instead}`;
+    }
     return this.reason === "unreadable"
       ? `Nothing was changed: Atlassian did not say what ${this.what} is called, so it cannot be held to what the person approved.${instead}`
       : `Nothing was changed: ${this.what} is not what it is called now. Read it again and ask with that.`;
