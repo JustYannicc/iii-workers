@@ -134,7 +134,7 @@ The separate listener supports SCIM 2.0 core `/scim/v2/Users` and `/scim/v2/Grou
 
 A request that says nothing about members never removes any. Creating a group without `members` creates an empty one. A `PUT` on a group without `members` is refused with 400, because emptying the group would end its members' keys and keeping them could leave somebody access they should lose. Send an empty list to empty the group. A group's external ID can be neither added, changed nor dropped later. `id` in a `PUT` or a `replace` on a group must be the group's own.
 
-The group requests in [Okta's SCIM 2.0 guide](https://developer.okta.com/docs/api/openapi/okta-scim/guides/scim-20/) work as documented there, without an external ID, as long as a `PUT` carries the group's own `id` or none. Its sample `PUT` for a user has no `externalId` and is refused.
+The group requests in [Okta's SCIM 2.0 guide](https://developer.okta.com/docs/api/openapi/okta-scim/guides/scim-20/) work as documented there, without an external ID, as long as a `PUT` carries the group's own `id` or none. Its sample `PUT` for a user, and its second sample for creating one, have no `externalId` and are refused.
 
 Nested groups, profile extensions, bulk, sorting and arbitrary filters are outside this profile.
 
