@@ -29,6 +29,29 @@ const withField = (
 };
 
 const jsonOf = Schema.decodeUnknownSync(JsonObject);
+const isList = Schema.is(Schema.Array(Schema.Json));
+
+const GRADING = "questionItem.question.grading".split(".");
+
+/** As Google's answers are: whatever is zero, false or empty is not in them. */
+export const withoutZeros = (value: Json): Json => {
+  if (isList(value)) {
+    return value.map(withoutZeros);
+  }
+  return isObject(value)
+    ? Object.fromEntries(
+        Object.entries(value)
+          .filter(
+            ([, each]) =>
+              each !== 0 &&
+              each !== false &&
+              each !== "" &&
+              !(isList(each) && each.length === 0)
+          )
+          .map(([field, each]) => [field, withoutZeros(each)])
+      )
+    : value;
+};
 
 /** The item once Google applied what was sent for the fields of the mask. */
 export const updated = (
@@ -37,6 +60,11 @@ export const updated = (
   mask: string
 ) => {
   let next: Json = jsonOf(item);
+  // Google does not say what becomes of the grading when a question asks for something else, so
+  // here it is lost, as it may be there.
+  if (mask.split(",").some(isAsked)) {
+    next = withField(next, null, GRADING);
+  }
   for (const field of mask.split(",")) {
     next = withField(next, jsonOf(sent), field.split("."));
   }

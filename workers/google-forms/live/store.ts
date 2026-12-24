@@ -2,6 +2,12 @@
 // never published, and a legacy form, in the shapes Google documents. Made-up people only.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
 
+import { Schema } from "effect";
+
+import { withoutZeros } from "./masks.ts";
+
+const jsonOf = Schema.decodeUnknownSync(Schema.Json);
+
 export interface PublishSettings {
   publishState?: { isPublished: boolean; isAcceptingResponses: boolean };
 }
@@ -22,7 +28,7 @@ export interface Form {
   publishSettings?: PublishSettings;
   responderUri: string;
   revisionId: string;
-  settings?: Record<string, unknown>;
+  settings: Record<string, unknown>;
   responses: Record<string, unknown>[];
   watches: Watch[];
 }
@@ -79,7 +85,11 @@ const RESPONSES = [
 ];
 
 /** A form as Google answers forms.get: without the fake's own responses and watches. */
-export const formJson = ({ responses: _r, watches: _w, ...form }: Form) => form;
+export const formJson = ({ responses: _r, watches: _w, ...form }: Form) => ({
+  ...form,
+  items: withoutZeros(jsonOf(form.items)),
+  settings: withoutZeros(jsonOf(form.settings)),
+});
 
 export const blankForm = (
   id: string,
@@ -93,6 +103,7 @@ export const blankForm = (
   responderUri: `https://docs.google.com/forms/d/e/${id}-r/viewform`,
   responses: [],
   revisionId: "00000001",
+  settings: { emailCollectionType: "DO_NOT_COLLECT" },
   watches: [],
   ...extra,
 });

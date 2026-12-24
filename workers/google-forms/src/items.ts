@@ -86,7 +86,9 @@ export const setSettingsLive = implement(setSettings, (input) =>
     return {
       before: given({
         email_collection:
-          email_collection === undefined ? undefined : now.email_collection,
+          email_collection === undefined
+            ? undefined
+            : (now.email_collection ?? undefined),
         is_quiz: is_quiz === undefined ? undefined : now.is_quiz,
       }),
       ...changed(input.id, answer),

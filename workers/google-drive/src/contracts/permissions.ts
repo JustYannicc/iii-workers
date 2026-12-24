@@ -66,7 +66,7 @@ export const listPermissions = defineFunction({
         ...Permission.fields,
         view: Schema.NullOr(Schema.String).annotate({
           description:
-            "published: it is for the published view alone, as a form's responders are. null for the file itself.",
+            "published: it is for the published view alone, as a form's responders are. metadata: for a folder with limited access, of which they see only that it is there. null for the file itself.",
         }),
       })
     ),

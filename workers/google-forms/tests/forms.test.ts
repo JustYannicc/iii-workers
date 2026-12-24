@@ -79,10 +79,23 @@ test("a form is read with its publish state and its items by kind", async () => 
     id: "f1",
     is_quiz: false,
     items: [
-      { id: "a1", kind: "question", question_ids: ["q1"], title: "Your name" },
-      { id: "a2", kind: "page_break", question_ids: [], title: "Details" },
-      { id: "a3", kind: "text", question_ids: [], title: null },
       {
+        asks: "textQuestion",
+        id: "a1",
+        kind: "question",
+        question_ids: ["q1"],
+        title: "Your name",
+      },
+      {
+        asks: null,
+        id: "a2",
+        kind: "page_break",
+        question_ids: [],
+        title: "Details",
+      },
+      { asks: null, id: "a3", kind: "text", question_ids: [], title: null },
+      {
+        asks: null,
         id: "a4",
         kind: "question_group",
         question_ids: ["g1", "g2"],
@@ -147,6 +160,33 @@ test("publishing sends both fields under the publishState mask, and the state co
     there
   );
   assert.equal(closed.success?.accepting_responses, false);
+});
+
+test("an answer that does not say what became of the form is not taken for a success", async () => {
+  const { failure } = await allowed(
+    setPublishSettings,
+    { ...published, account: "work", id: "f1", title_now: "Party" },
+    {
+      ...there,
+      answer: () => ({
+        body: { formId: "f1", info: { title: "Party" }, publishSettings: {} },
+        status: 200,
+      }),
+    }
+  );
+  assert.equal(failure, undefined);
+  const silent = await allowed(
+    setPublishSettings,
+    { ...published, account: "work", id: "f1", title_now: "Party" },
+    {
+      ...there,
+      answer: () => ({
+        body: { formId: "f1", info: { title: "Party" } },
+        status: 200,
+      }),
+    }
+  );
+  assert.equal(silent.failure?._tag, "UnexpectedAnswer");
 });
 
 test("unpublishing never asks Google to accept answers, which it would refuse", async () => {
@@ -256,12 +296,9 @@ test("a batch of Google's requests is passed on at the revision read, and says w
     },
     {
       updateItem: {
-        item: {
-          questionItem: { question: { textQuestion: { paragraph: true } } },
-          title: "How many?",
-        },
+        item: { title: "How many?" },
         location: { index: 1 },
-        updateMask: "title,questionItem.question.textQuestion",
+        updateMask: "title",
       },
     },
     { updateFormInfo: { info: { title: "Party" }, updateMask: "title" } },
@@ -282,15 +319,11 @@ test("a batch of Google's requests is passed on at the revision read, and says w
     null,
     { index: 3, item_id: "3c4d5e6f" },
     {
-      // It asked for a choice before, which goes with a text in its place: both come back.
-      fields: {
-        "questionItem.question.choiceQuestion": {},
-        "questionItem.question.textQuestion": null,
-        title: "How many people?",
-      },
+      item: { title: "How many people?" },
       item_id: "3c4d5e6f",
+      updateMask: "title",
     },
-    { fields: { title: "Draft survey" } },
+    { info: { title: "Draft survey" }, updateMask: "title" },
   ]);
   assert.deepEqual(
     result.success.form?.items.map((each) => each.title),

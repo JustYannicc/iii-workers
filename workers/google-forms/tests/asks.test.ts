@@ -191,9 +191,14 @@ const party = {
   published_now: true,
   title_now: "Summer party",
 };
+const ABOUT_YOU = {
+  item_id: "2b3c4d5e",
+  item_kind_now: "page_break",
+  item_title_now: "About you",
+} as const;
 const change = {
   ...party,
-  requests: [{ item_title_now: "About you", ...move }],
+  requests: [{ ...ABOUT_YOU, ...move }],
 };
 const deleting = {
   ...party,
@@ -279,10 +284,44 @@ const a4 = { account: "a4", id: "a4-party" };
 const changing = { ...change, ...a4 };
 held(batchUpdateAny, changing, { title_now: "x" }, "other_title");
 held(batchUpdateAny, changing, { published_now: false }, "published_or_not");
+for (const other of [
+  { item_title_now: null },
+  { item_id: "3c4d5e6f" },
+  { item_kind_now: "text" as const },
+]) {
+  held(
+    batchUpdateAny,
+    changing,
+    { requests: [{ ...ABOUT_YOU, ...other, ...move }] },
+    "other_item"
+  );
+}
+const branching = (title: string | null, id = "2b3c4d5e") => ({
+  requests: [
+    {
+      createItem: {
+        item: {
+          questionItem: {
+            question: {
+              choiceQuestion: {
+                options: [{ goToSectionId: id, value: "Yes" }],
+                type: "RADIO" as const,
+              },
+            },
+          },
+        },
+        location: { index: 0 },
+      },
+    },
+  ],
+  sections_now: [{ id, title }],
+});
+held(batchUpdateAny, changing, branching("Elsewhere"), "other_item");
+held(batchUpdateAny, changing, branching("About you", "gone"), "other_item");
 held(
   batchUpdateAny,
   changing,
-  { requests: [{ item_title_now: null, ...move }] },
+  branching("How many people?", "3c4d5e6f"),
   "other_item"
 );
 const dropping = { ...deleting, ...a4 };

@@ -34,7 +34,7 @@ test("the title and description change with a mask of what was given; settings l
   assert.ok(info._tag === "Success" && settings._tag === "Success");
   assert.deepEqual(info.success.before, { description: "" });
   assert.deepEqual(settings.success.before, {
-    email_collection: null,
+    email_collection: "none",
     is_quiz: false,
   });
   assert.deepEqual(batches(sent), [

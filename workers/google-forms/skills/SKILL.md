@@ -23,8 +23,8 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 
 ## Boundaries
 
-- What people who answer a form see waits for the person's approval, and so does what is lost for good. A form is made as a draft; on a draft, changes run and answer `before`, which undoes them. On a published form they fail with `AsksFirst`, whose `function_id` does it once the person approved exactly that call.
-- A function that asks takes what the form says now (`title_now`, `published_now`, `item_title_now`): read the form first. When it says otherwise by then, it fails with `NotWhatWasApproved`. The person reads every field in one line, so change little per call.
+- What people who answer a form see waits for the person's approval, and so does what is lost for good. A form is made as a draft; on a draft, changes run and answer `before`: give it back to the same function to undo them, a batch from last to first. Old words come back without formatting or links. On a published form they fail with `AsksFirst`, whose `function_id` does it once the person approved exactly that call.
+- A function that asks takes what the form says now (`title_now`, `published_now`; beside each request that names an item `item_id`, `item_kind_now`, `item_title_now` and, for `updateItem`, `asks_now`; `sections_now` for the sections choices lead to): read the form first. When it says otherwise by then, it fails with `NotWhatWasApproved`. The person reads every field in one line, so change little per call.
 - Google takes only a title and a Drive name when a form is made; everything else comes with `google-forms::forms::batch-update`, whose requests are Google's own JSON. A batch is applied whole or not at all.
 - A legacy form, made before Google added publishing, shows `publish_state` null and is refused by `google-forms::forms::set-publish-settings`; a person changes it in the form's editor.
 - Answers name their question by question id: match it to an item's `question_ids` from `google-forms::forms::get`, never to the item's own id. Uploaded files are Drive ids: read them with `google-drive`.
@@ -38,7 +38,7 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 - `google-forms::forms::get` — a form's title, description, publish state, responder link, and its questions and sections by title.
 - `google-forms::forms::create` — a new form with a title, as a draft.
 - `google-forms::forms::batch-update` — change a draft with Google's batchUpdate requests.
-- `google-forms::forms::batch-update-any` — asks: change a published form, add an image, or turn a quiz off.
+- `google-forms::forms::batch-update-any` — asks: change a published form, add an image, turn a quiz off, change what kind of thing a question asks for, or move a section that choices lead to.
 - `google-forms::forms::set-publish-settings` — asks: publish or unpublish a form, and open or close it for answers.
 - `google-forms::forms::copy`, `google-forms::forms::rename`, `google-forms::forms::trash` — the form as a file in Drive, through the `google-drive` worker; the copy is a draft, and the bin takes the account's own drafts.
 - `google-forms::forms::trash-any` — asks: a published form, or one that is not the account's own, into the bin or out.

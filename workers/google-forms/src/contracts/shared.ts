@@ -4,6 +4,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 
 import { service } from "../service.ts";
+import { ASKED, ITEM_KINDS } from "./requests.ts";
 
 /** What any Google Forms function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
@@ -32,8 +33,12 @@ export const KINDS = [
 ] as const;
 
 export const Item = Schema.Struct({
+  asks: Schema.NullOr(Schema.Literals(ASKED)).annotate({
+    description:
+      "What a question asks for, in Google's name for it, such as choiceQuestion; null for what is no question, or one Google has no name for here.",
+  }),
   id: Schema.NullOr(Schema.String),
-  kind: Schema.Literals([...KINDS.map(([, kind]) => kind), "other"]),
+  kind: Schema.Literals(ITEM_KINDS),
   question_ids: Schema.Array(Schema.String).annotate({
     description:
       "The ids answers name this item's questions by (question_id in google-forms::responses::*): one for a question, one per row for a grid, none for anything else.",
@@ -73,23 +78,6 @@ export const Form = Schema.Struct({
   title: Schema.String,
 });
 export type Form = typeof Form.Type;
-
-/** What one request replaced. */
-export const Before = Schema.NullOr(
-  Schema.Struct({
-    fields: Schema.optionalKey(
-      Schema.Record(Schema.String, Schema.Json).annotate({
-        description:
-          "Each field updateMask named, with its value before, as Google has it; null when it had none, or is false, which Google does not tell apart.",
-      })
-    ),
-    index: Schema.optionalKey(
-      Schema.Int.annotate({ description: "Where a moved item was." })
-    ),
-    item_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  })
-);
-export type Before = typeof Before.Type;
 
 /** What a change answers: the form, and its revision after the change. */
 export const Changed = Schema.Struct({
