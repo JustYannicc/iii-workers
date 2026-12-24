@@ -244,9 +244,7 @@ const answerRunner = (switchedOn: ReadonlyMap<string, number>) =>
 /** Serves the socket at `given` for the repositories in `list`. None named: no socket. */
 export const listenForRunners = Effect.fnUntraced(function* listenForRunners(
   given: string | undefined,
-  list: string | undefined,
-  /** Where the login is handed out (CONNECT_GITHUB_SOCKET): never in the same folder. */
-  loginAt?: string
+  list: string | undefined
 ) {
   if ((given ?? "").trim() === "") {
     return;
@@ -279,7 +277,6 @@ export const listenForRunners = Effect.fnUntraced(function* listenForRunners(
   }
   yield* openDoor({
     answer: answerRunner(switchedOn),
-    apartFrom: (loginAt ?? "").trim() || undefined,
     event: "connect.github-runner-socket",
     given,
     setting: "CONNECT_GITHUB_RUNNER_SOCKET",

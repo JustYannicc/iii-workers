@@ -1,6 +1,6 @@
-// The GitHub login a person made with gh, for the doors on this machine that need it
-// (github-socket.ts, github-runner-socket.ts): the account the declared copy is for, on that copy's
-// terms. It may do everything the person can.
+// The GitHub login a person made with gh, for connect's own requests to GitHub
+// (github-runner-socket.ts): the account the declared copy is for, on that copy's terms. It may do
+// everything the person can.
 import { Effect, Option, Schema } from "effect";
 import type { Redacted } from "effect";
 

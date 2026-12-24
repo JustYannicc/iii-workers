@@ -82,7 +82,6 @@ import {
 import { gitHubCliLayer } from "./github-cli.ts";
 import { listenForRunners } from "./github-runner-socket.ts";
 import { gitHubSignInsLive } from "./github-sign-in.ts";
-import { listenForLogin } from "./github-socket.ts";
 import { gitHubTokensLive } from "./github-tokens.ts";
 import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
@@ -562,16 +561,10 @@ runMain(
     pinsChecked,
     // On a fiber of its own: it goes on for as long as connect runs, and holds nothing else up.
     Layer.effectDiscard(
-      Effect.all([
-        listenForLogin(process.env.CONNECT_GITHUB_SOCKET).pipe(
-          Effect.forkScoped
-        ),
-        listenForRunners(
-          process.env.CONNECT_GITHUB_RUNNER_SOCKET,
-          process.env.CONNECT_GITHUB_RUNNER_REPOSITORIES,
-          process.env.CONNECT_GITHUB_SOCKET
-        ).pipe(Effect.forkScoped),
-      ])
+      listenForRunners(
+        process.env.CONNECT_GITHUB_RUNNER_SOCKET,
+        process.env.CONNECT_GITHUB_RUNNER_REPOSITORIES
+      ).pipe(Effect.forkScoped)
     ),
     consolesChecked,
     iconSchedule.layer
