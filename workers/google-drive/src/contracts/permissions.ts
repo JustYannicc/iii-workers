@@ -297,9 +297,13 @@ export const {
     fitted(() => {
       const now = `${may(input.role_now)} now${until(input.expires_now ?? undefined)}`;
       const ends = `${until(input.expires_at)}${input.remove_expiration === true ? ", with no end" : ""}`;
+      const stays =
+        ends === "" && input.expires_now !== null
+          ? `, still until ${input.expires_now}`
+          : ends;
       return input.role === "owner"
         ? `${handedOver(input, holder(input.whom), `, who may ${now}`)}${ends}`
-        : `Change what ${holder(input.whom)} may do with ${fileOf(input)}${withAll(input.mime_type)}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${ends}`;
+        : `Change what ${holder(input.whom)} may do with ${fileOf(input)}${withAll(input.mime_type)}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}`;
     }, input.account),
   output: Permission,
 });

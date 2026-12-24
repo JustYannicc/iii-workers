@@ -70,6 +70,34 @@ test("what a sentence puts behind an address is none of it", () => {
   }
 });
 
+test("a curly quote or a long dash ends an address, and is none of the next one", () => {
+  for (const mark of "’‘“”„‚«»–—") {
+    for (const text of [
+      `ada@example.com${mark}`,
+      `ada@example.com${mark}s plan`,
+      `${mark}ada@example.com${mark}`,
+      `${mark}${mark}ada@example.com. `,
+    ]) {
+      assert.equal(takes(text), true, text);
+      assert.equal(naming(text), ', naming "ada@example.com"', text);
+    }
+    const both = `ada@example.com${mark}bob@example.org`;
+    assert.equal(
+      naming(both),
+      ', naming "ada@example.com", "bob@example.org"',
+      both
+    );
+    // Inside a name it stays: a shorter one would be somebody else's.
+    assert.equal(
+      naming(`o${mark}ada@example.com`),
+      `, naming "o${mark}ada@example.com"`
+    );
+    for (const text of [`${mark}@example.com`, `ada@${mark}example.com`]) {
+      assert.equal(takes(text), false, text);
+    }
+  }
+});
+
 test("a sign with a space on one side names nobody", () => {
   for (const text of ["meet @ 5", "@ada look", "mail me @", "a.b", "@", ""]) {
     assert.equal(takes(text), true, text);

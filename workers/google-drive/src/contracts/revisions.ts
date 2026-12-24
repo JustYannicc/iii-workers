@@ -85,6 +85,15 @@ const onVersion = {
 const version = (input: { readonly modified_at: string }) =>
   `the version of ${input.modified_at}`;
 
+/**
+ * What Google publishes only with every later edit.
+ * https://developers.google.com/workspace/drive/api/guides/manage-revisions
+ */
+const ALWAYS_LATEST: ReadonlySet<string> = new Set([
+  "application/vnd.google-apps.drawing",
+  "application/vnd.google-apps.presentation",
+]);
+
 /** Who reads a published version; without a word about it, Google does not say. */
 const readers = (outside: boolean | undefined) =>
   outside === false
@@ -96,7 +105,7 @@ export const {
   describe: describeUpdateAnyRevision,
 } = asking({
   description:
-    "Publishes a version of a Google Doc, Sheet or Slides to the web, or stops publishing it; or no longer keeps a version of a file with bytes, which Drive may then delete for good. Publishing says with publish_auto whether later edits are published too (Slides always are).",
+    "Publishes a version of a Google Doc, Sheet or Slides to the web, or stops publishing it; or no longer keeps a version of a file with bytes, which Drive may then delete for good. Publishing says with publish_auto whether later edits are published too; Google always does that for Slides and Drawings, so there it has to be true.",
   error: Failure,
   id: "google-drive::revisions::update-any",
   input: Schema.Struct({
@@ -124,6 +133,9 @@ export const {
       }
       if (input.published === true && input.publish_auto === undefined) {
         return "say with publish_auto whether later versions are published too";
+      }
+      if (input.publish_auto === false && ALWAYS_LATEST.has(input.mime_type)) {
+        return "Google publishes later edits of Slides and Drawings too: publish_auto has to be true";
       }
       return input.published === true ||
         (input.publish_auto === undefined &&

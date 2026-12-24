@@ -87,8 +87,9 @@ const drive = (...changed: readonly (readonly [string, Said])[]) => {
       if (sent.answer === "base64") {
         return { body: NEW, content_type: "application/pdf", status: 200 };
       }
+      const id = sent.path.split("/").at(-1) ?? "";
       return sent.method === "GET"
-        ? { body: files.get(sent.path.split("/").at(-1) ?? ""), status: 200 }
+        ? { body: { id, ...files.get(id) }, status: 200 }
         : { body: MADE, status: 200 };
     },
     { caller: { worker: "harness" }, service: service.service }

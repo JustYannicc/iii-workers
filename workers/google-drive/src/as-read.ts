@@ -9,6 +9,7 @@ type Account = string | undefined;
 
 const Seen = Schema.Struct({
   driveId: Schema.optionalKey(Schema.String),
+  id: Schema.String,
   mimeType: Schema.String,
   name: Schema.String,
   ownedByMe: Schema.optionalKey(Schema.Boolean),
@@ -35,7 +36,7 @@ export const seenAt = Effect.fnUntraced(function* seenAt(
     method: "GET",
     ...fileAt(id),
     query: {
-      fields: "driveId,mimeType,name,ownedByMe,parents,shared,size",
+      fields: "driveId,id,mimeType,name,ownedByMe,parents,shared,size",
       supportsAllDrives: true,
     },
   });
@@ -43,6 +44,16 @@ export const seenAt = Effect.fnUntraced(function* seenAt(
     ? { ...seen, name: yield* driveName(account, id) }
     : seen;
 });
+
+/** Folders by their own ids, as a file names its own: root is only another name for My Drive's. */
+export const folderIds = (account: Account, ids: readonly string[]) =>
+  Effect.all(
+    ids.map((id) =>
+      id === "root"
+        ? seenAt(account, id).pipe(Effect.map((folder) => folder.id))
+        : Effect.succeed(id)
+    )
+  );
 
 /** A file as a call that asks names it. */
 interface Named {

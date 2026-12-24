@@ -7,7 +7,7 @@
     {"id":"google-drive::files::copy","to":"nobody_else","why":"refuses a shared folder, a Google Sheet, a Google Form and a shortcut, so the copy is the person's alone; google-drive::files::copy-any asks"},
     {"id":"google-drive::files::create","to":"nobody_else","why":"makes a file of the account's own and refuses a shared folder; google-drive::files::create-any asks"},
     {"id":"google-drive::files::create-app","to":"nobody_else","why":"refuses every call for now; would make a file of the account's own"},
-    {"id":"google-drive::files::update","to":"nobody_else","why":"answers in before how what it changed was; refuses what changes others' rights to a file, a move out of or into a shared folder, and the bin where the account may not take the file out again; google-drive::files::update-any asks"},
+    {"id":"google-drive::files::update","to":"nobody_else","why":"answers in before how what it changed was; refuses what changes others' rights to a file, a limit on its editors' downloads or an owner's lock it could not set back, a move out of or into a shared folder, and the bin where the account may not take the file out again; google-drive::files::update-any asks"},
     {"id":"google-drive::files::upload","to":"nobody_else","why":"makes a new file only, refuses a shared folder and a Google Sheet that may fetch an address; google-drive::files::replace and ::copy-any ask"},
     {"id":"google-drive::revisions::update","to":"nobody_else","why":"only keeps a version, so nothing is lost; google-drive::revisions::update-any lets it go again or publishes one, and asks"},
     {"id":"google-drive::settings::update","to":"nobody_else","why":"refuses every call for now; would change only the account's own Drive settings"}
