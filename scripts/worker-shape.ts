@@ -494,10 +494,28 @@ export const permissionProblems = (
       `iii-permissions.yaml does not deny ${reloadHook}, which iii requires of every worker with settings. Fix: add \`- "!${reloadHook}"\` as the first rule`
     );
   }
+  // An event needs no deny: it is private, so only its worker calls it. One it has does not fail,
+  // but the console gives every chat a deployment's denies as its own, and a chat may not observe
+  // what it may not call. So a watch's `on-event`, beside its `watch`, which a chat has to observe,
+  // must have none, and being private is all that guards it.
+  const isWatchEvent = (id: string) =>
+    id.endsWith("::on-event") &&
+    ids.includes(id.replace(/on-event$/u, "watch"));
   for (const fn of registered) {
-    if (fn.private && !denied(fn.id)) {
+    if (isWatchEvent(fn.id)) {
+      if (!fn.private) {
+        problems.push(
+          `${fn.id} is a watch's event and not private: anyone could call it and fake a change. Fix: \`private: true\` on its contract`
+        );
+      }
+      if (denied(fn.id)) {
+        problems.push(
+          `iii-permissions.yaml denies ${fn.id}, so no chat could observe its watch. Fix: remove the rule; being private keeps it from being called`
+        );
+      }
+    } else if (fn.hidden && fn.id.endsWith("::poll") && !denied(fn.id)) {
       problems.push(
-        `iii-permissions.yaml does not deny the event function ${fn.id}. Fix: add \`- "!${fn.id}"\``
+        `iii-permissions.yaml does not deny ${fn.id}, which only the worker's own clock calls. Fix: add \`- "!${fn.id}"\``
       );
     }
   }

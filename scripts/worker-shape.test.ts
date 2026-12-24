@@ -454,10 +454,11 @@ test("a model provider behind llm-router serves provider::<id>:: under the route
   );
 });
 
-test("permissions name only the worker's functions and deny its hook and events", () => {
+test("permissions name only the worker's functions and deny its hook and polls", () => {
   const registered = [
     fn("notes::list"),
     fn("notes::on-written", { private: true }),
+    fn("notes::on-written::poll", { hidden: true }),
     fn("notes::on-config-change", { hidden: true }),
   ];
   assert.deepEqual(
@@ -469,9 +470,52 @@ test("permissions name only the worker's functions and deny its hook and events"
     [
       "iii-permissions.yaml names notes::gone, which the worker does not register",
       "iii-permissions.yaml does not deny notes::on-config-change, which iii requires of every worker with settings",
-      "iii-permissions.yaml does not deny the event function notes::on-written",
+      "iii-permissions.yaml does not deny notes::on-written::poll, which only the worker's own clock calls",
     ]
   );
+});
+
+test("an event is neither asked for a deny nor failed for one", () => {
+  const registered = [
+    fn("notes::list"),
+    fn("notes::on-written", { private: true }),
+  ];
+  for (const rule of ["notes::list", '"!notes::on-written"']) {
+    assert.deepEqual(
+      permissionProblems(
+        `version: 1\nrules:\n  - ${rule}\n`,
+        registered,
+        undefined
+      ),
+      []
+    );
+  }
+});
+
+const watchPolicy = (rule: string, isPrivate = true) =>
+  permissionProblems(
+    `version: 1\nrules:\n  - ${rule}\n`,
+    [
+      fn("notes::note::on-event", { private: isPrivate }),
+      fn("notes::note::watch"),
+      fn("notes::on-event", { private: true }),
+    ],
+    undefined
+  );
+
+test("a watch's event is private and has no deny, which would keep a chat from observing it", () => {
+  const denied =
+    "iii-permissions.yaml denies notes::note::on-event, so no chat could observe its watch";
+  const open =
+    "notes::note::on-event is a watch's event and not private: anyone could call it and fake a change";
+  assert.deepEqual(watchPolicy("notes::note::watch"), []);
+  assert.deepEqual(watchPolicy('"!notes::on-event"'), []);
+  assert.deepEqual(watchPolicy('"!notes::*on-event"'), [denied]);
+  assert.deepEqual(watchPolicy("notes::note::watch", false), [open]);
+  assert.deepEqual(watchPolicy('"!notes::note::on-event"', false), [
+    open,
+    denied,
+  ]);
 });
 
 test("a structured deny can have a rule id but cannot depend on arguments", () => {
@@ -505,7 +549,6 @@ test("permissions reject structured rules this checker cannot safely interpret",
       "iii-permissions.yaml rule 2 is not an id, '!id', or an unconditional { function, action } with action allow or deny",
       "iii-permissions.yaml rule 3 is not an id, '!id', or an unconditional { function, action } with action allow or deny",
       "iii-permissions.yaml does not deny notes::on-config-change, which iii requires of every worker with settings",
-      "iii-permissions.yaml does not deny the event function notes::on-written",
     ]
   );
 });
@@ -535,7 +578,6 @@ test("permissions read globs anywhere, iii's object rules, and the first match",
     ),
     [
       "iii-permissions.yaml does not deny notes::on-config-change, which iii requires of every worker with settings",
-      "iii-permissions.yaml does not deny the event function notes::on-written",
     ]
   );
 });
