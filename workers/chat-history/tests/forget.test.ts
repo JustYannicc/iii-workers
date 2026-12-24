@@ -69,7 +69,8 @@ test("forget removes one conversation from the index and leaves none of its word
       // Read while the index is open: closing it would checkpoint the log and hide a leak.
       const seenBefore = onDisk(folder);
       const done = yield* call(forget, { conversationId: "conv-sourdough" });
-      assert.deepEqual(done, { forgotten: 1 });
+      // The stand-in stores one export, which still holds it: the answer says so.
+      assert.deepEqual(done, { exports: 1, forgotten: 1 });
       return {
         after: { bytes: onDisk(folder), rows: everyRow(folder) },
         before: seenBefore,
@@ -103,6 +104,17 @@ test("forget removes one conversation from the index and leaves none of its word
     }
   );
   assert.equal(missing._tag, "NotFound");
+});
+
+test("forget says that it cannot tell of stored exports when the source is not running", async () => {
+  const folder = dataDir();
+  offer(chats());
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  const done = await value(call(forget, { conversationId: "conv-taxes" }), {
+    folder,
+    withoutSource: true,
+  });
+  assert.deepEqual(done, { exports: null, forgotten: 1 });
 });
 
 test("forget-all empties the index, its import records and the source's exports, off the disk", async () => {

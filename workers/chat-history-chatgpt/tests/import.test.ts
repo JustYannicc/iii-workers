@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -100,7 +99,6 @@ const storageStandIn = [
       objects: [...objects.entries()]
         .filter(([key]) => key.startsWith(prefix))
         .map(([key, { bytes, modified }]) => ({
-          etag: createHash("sha256").update(bytes).digest("hex"),
           key,
           last_modified: modified,
           size: bytes.length,
@@ -121,6 +119,8 @@ const storageStandIn = [
 
 let handed: Incoming[] = [];
 let begun = 0;
+/** What chat-history did not take of an export. */
+let worse = { kept: 0, notRemoved: 0 };
 /** Whether chat-history has a newer export in by the time the import opens. */
 let isOutrun = false;
 let uploadedAt: number | null | undefined;
@@ -159,7 +159,9 @@ const ingestStandIn = [
           added: handed.length,
           changed: 0,
           removed: 0,
+          repeated: 0,
           unchanged: 0,
+          ...worse,
         },
         file: "export.zip",
         meaning: "off" as const,
@@ -232,9 +234,9 @@ test("imports the newest export in the bucket, in batches, into chat-history", a
   for (const text of ["Sourdough", "acetone", "sofa", ...HIDDEN]) {
     assert.equal(written.includes(text), false, text);
   }
-  // The imported export is deleted from the bucket; the others stay.
+  // The export just read stays; the one before it goes, and what is elsewhere is not looked at.
   assert.deepEqual([...objects.keys()].toSorted(), [
-    "chatgpt/older.zip",
+    "chatgpt/newer.zip",
     "elsewhere/other.zip",
   ]);
 });
@@ -281,7 +283,7 @@ test("an export with no date storage can say is refused once one was imported, a
   assert.equal(uploadedAt, null);
 });
 
-test("an export's pictures and files are counted before it is deleted, ChatGPT's own files are not", async () => {
+test("an export's pictures and files are counted, ChatGPT's own files are not", async () => {
   objects.clear();
   const file = path.join(dataDir(), "files.zip");
   zip(file, {
@@ -290,6 +292,7 @@ test("an export's pictures and files are counted before it is deleted, ChatGPT's
     "dalle-generations/file-A1.webp": "a picture",
     "file-B2-notes.json": "a file the person sent",
     "file-C3-photo.png": "a photo",
+    "index.html": "<html></html>",
     "message_feedback.json": "[]",
     "user.json": "{}",
   });
@@ -297,7 +300,7 @@ test("an export's pictures and files are counted before it is deleted, ChatGPT's
   const { result } = await run(call(importExport, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success.notKept, { ...LEFT, files: 3 });
-  assert.ok(!objects.has("chatgpt/files.zip"));
+  assert.ok(objects.has("chatgpt/files.zip"));
 });
 
 test("forget-exports deletes every export the bucket holds under the prefix, and nothing else", async () => {
@@ -374,19 +377,59 @@ test("an export with a conversation it could not read whole stays, and hands tha
   const event = events.find(
     ({ action }) => action === "chat-history-chatgpt::import"
   );
-  assert.equal(JSON.stringify(event?.import).includes('"deleted":false'), true);
+  assert.equal(JSON.stringify(event?.import).includes('"deleted":0'), true);
 });
 
-test("an export uploaded again under its name while it is read is not deleted", async () => {
+/** The bucket after an import of `now.zip`, beside exports from before it. */
+const leftAfter = async (now: Buffer) => {
   objects.clear();
-  put("chatgpt/export.zip", exportZip());
-  const again = exportZip(conversations().slice(0, 1));
+  put("chatgpt/before.zip", exportZip(), "2026-10-01T00:00:00Z");
+  put("chatgpt/undated.zip", exportZip(), "unknown");
+  put("chatgpt/ahead.zip", exportZip(), "2999-01-01T00:00:00Z");
+  put("chatgpt/now.zip", now, "2026-12-01T00:00:00Z");
+  const { events, result } = await run(call(importExport, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // The newest whose date can be true was read, not the one dated years ahead.
+  assert.equal(JSON.stringify(events).includes('"file":"now.zip"'), true);
+  return [...objects.keys()].toSorted();
+};
+const ALL = [
+  "chatgpt/ahead.zip",
+  "chatgpt/before.zip",
+  "chatgpt/now.zip",
+  "chatgpt/undated.zip",
+];
+
+test("an export goes only once a newer one was read whole; one whose date says nothing stays", async () => {
+  assert.deepEqual(
+    await leftAfter(exportZip()),
+    ALL.filter((key) => key !== "chatgpt/before.zip")
+  );
+});
+
+test("nothing goes for an export not read whole, or one worse than what the index has", async () => {
+  const [one] = conversations();
+  assert.deepEqual(
+    await leftAfter(exportZip([one, { not: "a conversation" }])),
+    ALL
+  );
+  worse = { kept: 1, notRemoved: 0 };
+  assert.deepEqual(await leftAfter(exportZip()), ALL);
+  worse = { kept: 0, notRemoved: 9 };
+  assert.deepEqual(await leftAfter(exportZip()), ALL);
+  worse = { kept: 0, notRemoved: 0 };
+});
+
+test("the older exports stay when the one just read is gone from the bucket", async () => {
+  objects.clear();
+  put("chatgpt/before.zip", exportZip(), "2026-10-01T00:00:00Z");
+  put("chatgpt/now.zip", exportZip());
   meanwhile = () => {
-    put("chatgpt/export.zip", again, "2026-12-01T00:00:01Z");
+    objects.delete("chatgpt/now.zip");
   };
   const { result } = await run(call(importExport, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(objects.get("chatgpt/export.zip")?.bytes, again);
+  assert.deepEqual([...objects.keys()], ["chatgpt/before.zip"]);
 });
 
 test("an export a newer one has outrun is OlderExport, for an upload too, and stays", async () => {
@@ -460,7 +503,7 @@ test("a later file failing closes the import with what came in, removing nothing
   assert.deepEqual(finished, {
     keepMissing: true,
     notKept: { ...NOTHING, otherVersions: 1 },
-    skipped: 0,
+    skipped: 1,
   });
   assert.ok(objects.has("chatgpt/split.zip"));
   begun = 0;

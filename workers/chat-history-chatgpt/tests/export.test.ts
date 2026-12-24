@@ -124,7 +124,12 @@ const talk = (turns: readonly Turn[], current?: string) => {
 const said = (...parts: unknown[]) => ({ content_type: "text", parts });
 const question = { content: said("Why?"), id: "q", role: "user" };
 
-const readOne = (raw: ReturnType<typeof talk>) => {
+/** A conversation of an export, whatever its nodes are. */
+type Raw = Omit<ReturnType<typeof talk>, "mapping"> & {
+  readonly mapping: Readonly<Record<string, { readonly id: string }>>;
+};
+
+const readOne = (raw: Raw) => {
   const result = parseConversations([raw]);
   assert.ok(result !== null);
   const [conversation] = result.conversations;
@@ -219,8 +224,73 @@ test("a recording without a transcript, reasoning and browsing are known, and le
   assert.equal(read.skipped, 0);
 });
 
+/** A question and its answer, each node of the tree told otherwise. */
+const retold = (
+  change: (node: { readonly id: string }) => { readonly id: string }
+): Raw => {
+  const plain = talk([question, { content: said("Because."), id: "a" }]);
+  return {
+    ...plain,
+    mapping: Object.fromEntries(
+      Object.values(plain.mapping).map((node) => [node.id, change(node)])
+    ),
+  };
+};
+
+test("what a person writes to a tool is theirs, and a text part in an object is a text", () => {
+  const read = readOne(
+    talk([
+      { ...question, recipient: "web" },
+      {
+        content: said({ content_type: "text", text: "Because." }),
+        id: "a",
+      },
+    ])
+  );
+  assert.deepEqual(read.texts, ["Why?", "Because."]);
+  assert.equal(read.incomplete, false);
+  assert.equal(read.toolTexts, 0);
+});
+
+test("a new conversation nobody wrote in is whole", () => {
+  assert.equal(readOne(talk([])).incomplete, false);
+});
+
+test("reads group chats: their name, messages and times, and counts what it does not know of them", async () => {
+  const chat = {
+    created_at: "2026-11-01T10:00:00Z",
+    id: "group-1",
+    messages: [
+      { created_at: "2026-11-01T10:00:01Z", role: "user", text: "Where to?" },
+      { created_at: "2026-11-01T10:00:05Z", role: "assistant", text: "Bern." },
+      { attachments: [{ id: "file-1" }], role: "user", text: "" },
+    ],
+    name: "Weekend",
+  };
+  const odd = { ...chat, id: "group-2", messages: [{ role: "robot" }] };
+  const file = path.join(dataDir(), "export.zip");
+  zip(file, {
+    "conversations.json": JSON.stringify(conversations()),
+    "group_chats.json": JSON.stringify({ chats: [chat, odd, { nope: true }] }),
+  });
+  const read = await readAll(file, "export.zip");
+  const [weekend, second] = read.conversations.slice(-2);
+  assert.equal(weekend?.title, "Weekend");
+  assert.deepEqual(
+    weekend.messages.map(({ role, text }) => [role, text]),
+    [
+      ["user", "Where to?"],
+      ["assistant", "Bern."],
+    ]
+  );
+  assert.equal(weekend.updatedAt, Date.parse("2026-11-01T10:00:05Z"));
+  assert.equal(weekend.incomplete, undefined);
+  assert.equal(second?.incomplete, true);
+  assert.equal(read.skipped, 2);
+});
+
 /** What this reader does not know, or cannot follow: each must keep the export. */
-const UNREADABLE: readonly (readonly [string, ReturnType<typeof talk>])[] = [
+const UNREADABLE: readonly (readonly [string, Raw])[] = [
   [
     "a content of a type it does not know",
     talk([question, { content: { content_type: "poem", text: "x" }, id: "a" }]),
@@ -248,6 +318,19 @@ const UNREADABLE: readonly (readonly [string, ReturnType<typeof talk>])[] = [
       { content: said("Two"), id: "b" },
     ]),
   ],
+  [
+    "a node that says nothing of its message",
+    retold((node) => (node.id === "a" ? { id: "a", parent: "q" } : node)),
+  ],
+  [
+    "more than one first node",
+    retold((node) => (node.id === "a" ? { ...node, parent: null } : node)),
+  ],
+  [
+    "nodes that all say they have no message",
+    retold((node) => ({ ...node, message: null })),
+  ],
+  ["no nodes at all", { ...talk([question]), mapping: {} }],
   ["a last message that is missing", talk([question], "gone")],
 ];
 for (const [what, raw] of UNREADABLE) {
@@ -303,7 +386,8 @@ test("reads a bare conversations file, and tells a part of a split export from a
   );
   assert.equal(bare.conversations.length, 3);
   assert.equal(isPart("chatgpt/conversations-001.json"), true);
-  assert.equal(isPart("chatgpt/conversations.json"), false);
+  // The group chats are in a file of their own, so no single file is a whole export.
+  assert.equal(isPart("chatgpt/conversations.json"), true);
   assert.equal(isPart("chatgpt/export.zip"), false);
 });
 

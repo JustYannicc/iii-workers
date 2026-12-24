@@ -39,7 +39,7 @@ const partText = (part: unknown): string | undefined => {
   if (!isObject(part) || type === null) {
     return undefined;
   }
-  if (type === "audio_transcription") {
+  if (type === "text" || type === "audio_transcription") {
     return text(part.text) ?? undefined;
   }
   if (type === "image_asset_pointer") {

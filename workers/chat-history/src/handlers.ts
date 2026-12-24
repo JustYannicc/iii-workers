@@ -135,7 +135,7 @@ export const importLive = implement(importConversations, (input) =>
     const source = input.source ?? DEFAULT_SOURCE;
     log.set({ import: { source } });
     const { store } = yield* Index;
-    const notBefore = store.lastUpload(source);
+    const notBefore = store.lastUpload(source, Date.now());
     const { source: _source, ...asked } = input;
     const result = yield* call(
       contractsOf(source).import,

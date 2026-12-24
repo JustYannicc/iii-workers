@@ -46,6 +46,13 @@ export const settings = defineSettings({
         title: "Messages per read",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(40))),
+    removeAtMostPercent: between(0, 100)
+      .annotate({
+        title: "Largest deletion per import (%)",
+        description:
+          "The largest share of an assistant's conversations one import may delete because the export no longer has them, where an import that would delete more deletes none and 0 never deletes any.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     searchLimit: between(1, 50)
       .annotate({
         description:

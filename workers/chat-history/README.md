@@ -25,7 +25,7 @@ iii call chat-history::search query="sourdough starter smells like acetone"
 iii call chat-history::read conversationId=… fromMessage=…
 ```
 
-Each new export replaces what changed, adds what is new, and removes what you deleted in ChatGPT. An export uploaded before the one last imported, or before one being imported, is refused with `OlderExport`: it would put old text over newer. To bring it in anyway, upload it again.
+Each new export replaces what changed, adds what is new, and removes what you deleted in ChatGPT, up to a tenth of the index at once (`removeAtMostPercent`). An export uploaded before the one last imported, or before one being imported, is refused with `OlderExport`: it would put old text over newer. To bring it in anyway, upload it again.
 
 ## Configuration
 
@@ -38,6 +38,7 @@ Entry `default-chat-history` in the default Compose namespace (`chat-history` wh
 | `embeddingModel` | empty | The embedding model; empty for the provider's default. Changing it, or the provider, re-embeds everything. |
 | `embedBatch` | `32` | Passages per `router::embed` call. |
 | `passageCharacters` | `1500` | Length of an embedded passage. Applies to conversations that are new or changed when next imported; an unchanged one keeps its passages. |
+| `removeAtMostPercent` | `10` | How much of what the index holds of a source one import may remove, in percent; one conversation always may go, unless this is 0. When it would be more, none goes, and `chat-history::status` says how many (`notRemoved`). To let them go, raise it and import the export again. |
 | `searchLimit` | `10` | Conversations a search returns unless asked. |
 | `readLimit` | `40` | Messages a read returns unless asked. |
 | `snippetWords` | `24` | Words in a search snippet. A hit found only by meaning shows the first 300 characters of its passage instead. |
@@ -53,7 +54,7 @@ Where the index lives is the host's business, read once at start: `CHAT_HISTORY_
 | `chat-history::list` | Conversations, most recently active first | `InvalidDate` |
 | `chat-history::status` | Per source: running or not, how it is connected, the exports it holds; what the index holds and how fresh, and what the last import left out |  |
 | `chat-history::import` | Has a source bring in its conversations, from an export uploaded no earlier than the one last imported | `NoSource`, `ImportFailed`, `OlderExport` |
-| `chat-history::forget` | Removes one conversation from this index, off the disk; the assistant keeps it | `NotFound` |
+| `chat-history::forget` | Removes one conversation from this index, off the disk; the assistant and the stored exports keep it | `NotFound` |
 | `chat-history::forget-all` | Empties this index of a source (or every source), stops imports of it still running, and has the sources delete their stored exports; names any it could not reach |  |
 | `chat-history::continue` | Sends the person's next message in a conversation, in the assistant | `NeedsAnotherRoute` |
 | `chat-history::rename` | Renames a conversation, in the assistant | `NeedsAnotherRoute` |
@@ -101,21 +102,21 @@ A function in the middle column fails with `NeedsAnotherRoute`, naming that rout
 
 Removing a conversation from this index and deleting it in the assistant are two different things, and never mixed:
 
-- `chat-history::forget` removes one conversation from this index: its messages, its words in the full-text index and its passages for search by meaning. The assistant keeps it, and the next import of an export that still holds it brings it back.
+- `chat-history::forget` removes one conversation from this index: its messages, its words in the full-text index and its passages for search by meaning. The assistant keeps it, and so do the exports the source stores: the answer says how many there are (`exports`), and importing one that holds it brings it back. To be rid of those too, call `chat-history-<source>::forget-exports`, which deletes them all, the newest included.
 - `chat-history::forget-all` empties the index of one source or of all of them, with their import records, stops any import of them still running, and has each source delete the exports it holds (ChatGPT's source: every export under its prefix in the storage bucket). A source it cannot reach is named in `notReached`, its exports still there.
 - Deleting in the assistant would be `chat-history::delete` and `delete-all`, which refuse for now.
 
-What is forgotten is gone from the disk, not only from the tables: SQLite's `secure_delete` overwrites freed pages, the full-text indexes use FTS5's `secure-delete` so a deleted row's words leave the index at once, and the write-ahead log is checkpointed and truncated after every forget. A test reads every table and the raw files after a forget and finds none of the conversation's words. ChatGPT's source also deletes the export file once every conversation in it could be read (its setting `deleteAfterImport`, on by default). What the index does not keep goes with it: pictures and files, other versions of edited questions and answers, reasoning, and what went to and from tools. `chat-history::import` answers how much of the first two there was, and how much the assistant sent to a tool (`notKept`), and `chat-history::status` keeps it for the last import, an upload's too.
+What is forgotten is gone from the index's files on disk, not only from its tables: SQLite's `secure_delete` overwrites freed pages, the full-text indexes use FTS5's `secure-delete` so a deleted row's words leave the index at once, and the write-ahead log is checkpointed and truncated after every forget. A test reads every table and the raw files after a forget and finds none of the conversation's words. ChatGPT's source keeps the newest export and deletes one once a newer whole one was imported (its setting `deleteAfterImport`, on by default). What the index does not keep is in that export only: pictures and files, other versions of edited questions and answers, reasoning, and what went to and from tools. `chat-history::import` answers how much of it there was (`notKept`), and `chat-history::status` keeps that for the last import, an upload's too.
 
 ## Sources
 
 A source is a worker named `chat-history-<source>` that serves the contracts `sourceContracts("<source>")` from `chat-history/contracts` gives it:
 
 - `chat-history-<source>::describe`: how it reaches the assistant (`export` or `live`), and the exports it holds. The layer finds sources by this id in the engine's function list, as `judge` finds its providers.
-- `chat-history-<source>::import`: reads the assistant's conversations and hands them to the index through `chat-history::ingest::begin`, `ingest::add` in batches, and `ingest::finish`. It tells `ingest::begin` when the export was uploaded (`uploadedAt`), and fails with `OlderExport`, before reading anything, when that is before the `notBefore` it was given, or when `ingest::begin` says so. A conversation of which it could not read a part it hands over as `incomplete` and counts in `skipped`; it keeps the export then.
+- `chat-history-<source>::import`: reads the assistant's conversations and hands them to the index through `chat-history::ingest::begin`, `ingest::add` in batches, and `ingest::finish`. It tells `ingest::begin` when the export was uploaded (`uploadedAt`), and fails with `OlderExport`, before reading anything, when that is before the `notBefore` it was given, or when `ingest::begin` says so. A conversation of which it could not read a part it hands over as `incomplete` and counts in `skipped`. It says how many messages of other versions a conversation has (`otherVersions`), so that a copy that got shorter can be told from one that was read badly. It keeps the export it has just read, and deletes an older one only when this one was read whole and `ingest::finish` answers `kept` and `notRemoved` as 0.
 - `chat-history-<source>::forget-exports`: deletes the exports it holds.
 
-The index replaces a changed conversation whole, keeps an unchanged one, and on `finish` removes those a whole import no longer has (the source says when it is not whole). A copy that is `incomplete` goes in only where there is none, and an import with anything `skipped` removes nothing. One import per source is open at a time: a new one replaces one still open, whose next call answers `ImportGone`. `ingest::begin` refuses an export uploaded before the one last imported or before the one still open (`OlderExport`), so an older export never undoes a newer one, whichever is read first. A source that reads the assistant itself gives the time it began to read. `chat-history::import` waits up to 30 minutes for the source.
+The index replaces a changed conversation whole, keeps an unchanged one, and on `finish` removes those a whole import no longer has (the source says when it is not whole). A worse copy never replaces the stored one (`kept`): one that is `incomplete`, or that has fewer messages than its `otherVersions` account for. An import with anything `skipped` removes nothing, and none removes more than `removeAtMostPercent` allows. An upload time still to come is a wrong clock: it never keeps a later export out. One import per source is open at a time: a new one replaces one still open, whose next call answers `ImportGone`. `ingest::begin` refuses an export uploaded before the one last imported or before the one still open (`OlderExport`), so an older export never undoes a newer one, whichever is read first. A source that reads the assistant itself gives the time it began to read. `chat-history::import` waits up to 30 minutes for the source.
 
 ## Why its own SQLite file
 
@@ -128,7 +129,7 @@ Your conversations are as private as anything you have.
 - The worker turns trace payloads off (`III_DISABLE_TRACE_PAYLOADS=1`), so no input or output of its functions reaches the engine's traces; so does ChatGPT's source. Both set it whatever their environment says: a host that sets it to `0` does not turn capture back on. Checked on an iii 0.27.1 engine: a conversation pushed through `chat-history::ingest::begin`, `add` and `finish` by a caller with payloads off, then read back, left none of its words in any trace or log the engine kept. The engine's own span for each call, and the worker's `execute` span, carry no payload.
 - Its wide events carry ids, counts, modes and file names: never a title, a message or a query. So does the event it raises.
 - Failures say what went wrong without quoting an export.
-- Forgetting removes a conversation from the disk, not only from the tables (see [Forgetting](#forgetting)).
+- Forgetting removes a conversation from the index's files, not only from its tables; the stored exports keep it until they are deleted (see [Forgetting](#forgetting)).
 - With `meaning` on, the passages go to `router::embed`, and so does every query searched by meaning (the default mode, `both`, is one). `llm-router` records the input of its calls in the engine's traces, so your conversations would be in them. That is why it is off by default. Turn it on with a provider you trust, and on an engine whose traces you keep to yourself.
 
 ## Permissions
