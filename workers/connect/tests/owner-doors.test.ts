@@ -7,7 +7,7 @@
 // engine lists beside it (CONNECT_SENDERS) and by connect itself, and checked for any caller.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import type { Invocation } from "iii-effect";
 import { onTestFinished, test } from "vitest";
@@ -375,7 +375,7 @@ test("the request goes by the connection the engine stamped, whatever name the c
       through("c2", "home"),
       through("c3", "gateway"),
       through("c3", "home"),
-    ]).pipe(Effect.provide(callingWorkerLayer), Effect.provide(connected))
+    ]).pipe(Effect.provide(Layer.mergeAll(callingWorkerLayer, connected)))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, [
