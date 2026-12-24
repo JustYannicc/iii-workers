@@ -160,9 +160,9 @@ test("the person deciding reads what goes, by its address, and what goes with it
   assert.deepEqual(
     lines.map((line) => success(line).summary),
     [
-      'Delete the SimpleLogin alias "shop@example.net": mail to it bounces, and nobody gets the address again. It may be gone at once. As default account (7)',
+      'Delete the SimpleLogin alias "shop@example.net", maybe at once, on your own domain always. Mail to it bounces, nobody else ever gets it. As default account (7)',
       'Remove the contact "someone20@example.org" from the SimpleLogin alias "shop@example.net": the address you write to them through stops working for good. As default account (520)',
-      'Delete the SimpleLogin mailbox "other@example.com" for good. Its one alias goes too unless it has another mailbox, to the trash or, if you set it so, at once. As default account (2)',
+      'Delete the SimpleLogin mailbox "other@example.com" for good. Its one alias goes too unless it has another mailbox, maybe at once, on your own domain always. As default account (2)',
       'Delete the SimpleLogin mailbox "other@example.com" for good. Its 12 aliases forward to "me@example.com" instead. As default account (2)',
       "Delete SimpleLogin account work and every alias in it for good",
     ]
