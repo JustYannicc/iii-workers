@@ -5,7 +5,7 @@
 import { Clock, Effect, Option, Redacted } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { addressOf, askHost, kept } from "./ask-host.ts";
+import { addressOf, askFirst, askHost, kept } from "./ask-host.ts";
 import { compared, feedFields, listedNow, showId } from "./episode-row.ts";
 import type { Changes, Writing } from "./episode-row.ts";
 import {
@@ -18,8 +18,10 @@ import {
 import { FeedRefused, NoSuchFeed } from "./errors.ts";
 import { feedAt, feedById, feedClaimed, updateFeed } from "./feed-store.ts";
 import type { Claim, FeedRow } from "./feed-store.ts";
+import type { Address } from "./fetch-feed.ts";
 import { alikesOf, knownMarks, markFor } from "./marks.ts";
 import type { Mark } from "./marks.ts";
+import { readFrom } from "./move.ts";
 import { announcedMove, keepWhileThere, mayMove, placeOf } from "./place.ts";
 import type { Announced } from "./place.ts";
 import type { ReadFeed } from "./read-feed.ts";
@@ -83,17 +85,38 @@ const doubled = (row: FeedRow, addresses: readonly string[], claim: Claim) =>
     return alike === undefined ? undefined : ("same_show" as const);
   });
 
+/**
+ * Asks a kept feed's host. One called free in an imported list was never asked before, so where its
+ * host leads is judged now, and it is private from now on when that is an address with a key.
+ */
+const askKept = (row: FeedRow, address: Redacted.Redacted<Address>) =>
+  Effect.gen(function* askingKept() {
+    if (row.private === 1 || row.checked_ms !== null || row.apart === 1) {
+      const answer = yield* askHost(address, row.private === 1, {
+        etag: row.etag ?? undefined,
+        lastModified: row.last_modified ?? undefined,
+      });
+      return { answer, row };
+    }
+    const { answer, isPrivate } = yield* askFirst(address, false);
+    const { alike } = yield* feedById(row.id);
+    // Moved meanwhile, it is left to its next read, as below.
+    if (!isPrivate || alike !== row.alike) {
+      return { answer, row };
+    }
+    const through = Option.isSome(answer) ? answer.value.asked : [];
+    const from = Redacted.value(address);
+    return { answer, row: yield* readFrom(row, from, true, { through }) };
+  });
+
 /** Reads one feed and keeps what changed. Its failure is recorded by `refreshed`. */
-const readKept = (row: FeedRow) =>
+const readKept = (asKept: FeedRow) =>
   Effect.gen(function* reading() {
     const { new_within_days, refresh_minutes } = yield* settings.get;
-    const address = yield* addressOf(row);
+    const address = yield* addressOf(asKept);
     const from = Redacted.value(address);
+    const { answer, row } = yield* askKept(asKept, address);
     const isPrivate = row.private === 1;
-    const answer = yield* askHost(address, isPrivate, {
-      etag: row.etag ?? undefined,
-      lastModified: row.last_modified ?? undefined,
-    });
     const nowMs = yield* Clock.currentTimeMillis;
     const well = {
       checked_ms: nowMs,

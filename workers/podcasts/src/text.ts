@@ -5,8 +5,13 @@ import { parse } from "tldts";
 import { siteOf } from "./addresses.ts";
 import { withoutKeys } from "./keys.ts";
 
+/**
+ * Where an address is over, in a character class. Scripts written without spaces go on right after
+ * it, and hardly an address has them unencoded.
+ */
+const OVER = String.raw`\s<>"\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF00-\uFFEF`;
 /** What an address goes on with; a bracket only when it is closed again, as in Episode(1).mp3. */
-const REST = String.raw`(?:[^\s<>"()[\]]|\([^\s<>"()[\]]*\)|\[[^\s<>"()[\]]*\])`;
+const REST = String.raw`(?:[^${OVER}()[\]]|\([^${OVER}()[\]]*\)|\[[^${OVER}()[\]]*\])`;
 /** An address of any scheme, as notes and podcast apps write them. */
 const ADDRESS = new RegExp(
   String.raw`\b[a-z][a-z0-9+.-]{1,20}:\/\/${REST}+`,
@@ -18,7 +23,7 @@ const BARE = new RegExp(
   "giu"
 );
 /** What is left of an address cut short by a stray bracket: ?token=1. */
-const FIELD = /[?&][\w.-]{1,40}=[^\s<>"&]+/gu;
+const FIELD = new RegExp(String.raw`[?&][\w.-]{1,40}=[^${OVER}&]+`, "gu");
 /** What ends a sentence around an address, rather than the address. */
 const ENDS = ".,;:!?'";
 

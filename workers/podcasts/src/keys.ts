@@ -52,6 +52,12 @@ const piecesOf = ({ named, text }: Part) =>
 const isOpaque = ({ named, text }: Part) =>
   text.length >= (named ? 4 : 5) && !isWord(plainly(text));
 
+/** A part without its ending, and what stands around a colon. */
+const endless = ({ named, text }: Part) =>
+  plainly(text)
+    .split(/[.:~]/u)
+    .map((piece): Part => ({ named, text: piece }));
+
 const isLong = ({ text }: Part) => plainly(text).length >= LONG_WORD;
 
 /** The parts of one address that could be its key: those that are no word, and those that may be. */
@@ -69,7 +75,9 @@ const keysIn = (address: Address) => {
     ...(said
       ? []
       : [
-          ...[...parts, ...pieces].filter(isLong),
+          ...parts.filter(isLong),
+          // hgfdsaqwertz.xml, and not the words of /international-news.
+          ...parts.flatMap(endless).filter(isLong),
           ...parts
             .filter((part) => part.named && isOpaque(part))
             .flatMap(piecesOf),
