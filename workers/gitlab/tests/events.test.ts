@@ -9,6 +9,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import {
+  allowShownWhole,
   branch,
   commit,
   fromSession,
@@ -33,12 +34,15 @@ interface Logged {
 const logged = <I, O, E>(
   contract: FunctionSpec<I, O, E>,
   input: I,
-  body: Parameters<typeof ok>[0]
+  body: Parameters<typeof ok>[0],
+  allow: (spec: typeof contract, given: I) => void = (spec, given) => {
+    gate.allow(spec, given, SESSION);
+  }
 ): Logged => ({
   events: async () => {
     const events: WideEvent[] = [];
     gate.clear();
-    gate.allow(contract, input, SESSION);
+    allow(contract, input);
     const { run } = gitlab(ok(body), {
       onEvent: (event) => {
         events.push(event);
@@ -91,7 +95,8 @@ const CALLS = [
       branch: WORD,
       message: WORD,
     },
-    commit
+    commit,
+    allowShownWhole
   ),
   logged(
     contracts.createUpload,

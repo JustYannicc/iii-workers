@@ -27,7 +27,7 @@ const RUNS = /(?<=[./-]{255})[./-]+|(?<=\s{8})\s+/gu;
  * What is searched of the texts: their start, up to a blank, since half a name would be another's.
  * `isMore` when there is more, which a line then says.
  */
-const searched = (texts: Texts) => {
+export const searched = (texts: Texts) => {
   const all = texts.filter((text) => text !== undefined).join("\n");
   const isMore = all.length > SEARCHED;
   const start = all.slice(0, SEARCHED);
@@ -55,6 +55,15 @@ export const ending = (say: Say, ...follows: readonly Follows[]) => {
 };
 
 /**
+ * An issue as a text names it: in quotes where an address holds what could pass for the line's words, or
+ * has another host's name before its own.
+ */
+const issueSaid = (issue: string) =>
+  /^[\w./:@+#[\]-]+$/u.test(issue) && !/:\/\/[^/]*@/u.test(issue)
+    ? issue
+    : whole(issue);
+
+/**
  * Which issues the texts may close once they are on the default branch: `Merging may close #4`. GitLab
  * reads a title as it reads a description, so both are given. From 19.8 it passes over "doesn't fix
  * #4", which an older one closes, and a line cannot know which it is.
@@ -62,7 +71,7 @@ export const ending = (say: Say, ...follows: readonly Follows[]) => {
  */
 export const closes = (what: string, ...texts: Texts): Phrase | undefined => {
   const { isMore, text } = searched(texts);
-  const issues = closesIn(text).join(", ");
+  const issues = closesIn(text).map(issueSaid).join(", ");
   if (issues === "") {
     return isMore
       ? { brief: "MAY CLOSE ISSUES", full: `${what} may close issues` }
@@ -161,20 +170,22 @@ export const HALFWAY: Phrase = {
 /**
  * What a push does beside starting a pipeline: GitLab looks again at every merge request from that
  * branch and into it, and merges one that was set to wait and now can be, or no longer lets it wait
- * where the project only fast-forwards. Whoever takes part in one from it is told.
+ * where the project only fast-forwards. Whoever takes part in one from it is told. None of it is in the
+ * call, so every length says all of it.
  * https://docs.gitlab.com/user/project/merge_requests/auto_merge/#pipeline-success-for-auto-merge
  */
-export const PUSHES: Phrase = {
-  brief: "MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI",
+export const PUSHES = {
+  brief: "MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI, STOP CI, TELL MRS",
   full: "A set merge into it may go or stop, one from it stops, approvals may go. May deploy, use paid CI, stop older pipelines. Tells who is in its MRs",
-  spare: "May merge, cancel a set merge, undo approvals, deploy, use paid CI",
-};
+  spare:
+    "May merge, cancel set merges, undo approvals, deploy, use paid CI, stop old CI, tell its MRs",
+} as const satisfies Phrase;
 /** The same for a branch that is new: nothing was agreed about it, and nobody is told. */
-export const PUSHES_NEW: Phrase = {
+export const PUSHES_NEW = {
   brief: "MAY MERGE, DEPLOY, PAID CI",
   full: "A set merge into it may go. May deploy, use paid CI",
   spare: "May merge, deploy, use paid CI",
-};
+} as const satisfies Phrase;
 /** The same for a merge, which pushes to its target. */
 export const PUSHES_ON: Phrase = {
   brief: "MAY MERGE OTHERS, DEPLOY, PAID CI",
@@ -215,10 +226,14 @@ const textOf = (base64: string): string | undefined => {
   return start;
 };
 
-/** A file as the person reads it: how large, and how it begins when it is a text. */
+/** How large a file is, and how it begins when it is a text. */
+export const readFile = (base64: string) => ({
+  size: Math.floor((base64.replaceAll("=", "").length * 3) / 4),
+  text: textOf(base64),
+});
+/** A file as the person reads it. */
 export const fileOf = (base64: string, most: number) => {
-  const size = Math.floor((base64.replaceAll("=", "").length * 3) / 4);
-  const text = textOf(base64);
+  const { size, text } = readFile(base64);
   return `${size} bytes${text === undefined ? "" : `, ${quoted(text, most)}`}`;
 };
 

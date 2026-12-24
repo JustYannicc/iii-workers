@@ -496,6 +496,7 @@ export const changes: readonly Change[] = [
       message: "Fix, closes #4",
       start_branch: "main",
     },
+    needsWhole: true,
   }),
   change({
     answers: branch,

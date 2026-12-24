@@ -153,8 +153,9 @@ const DRAFTS = /^\s*(?:\[draft\]|\(draft\)|draft:)|(?:fixup!|squash!)\s/iu;
  * A commit whose message begins like a draft's title makes the merge requests from its branch drafts.
  * https://docs.gitlab.com/user/project/merge_requests/drafts/#mark-merge-requests-as-drafts
  */
-export const makesDrafts = (message: string): Phrase | false =>
-  DRAFTS.test(message.split("\n")[0] ?? "") && {
-    brief: "MAKES ITS MRS DRAFTS",
-    full: "Makes its MRs drafts",
-  };
+export const makesDrafts = (message: string) =>
+  DRAFTS.test(message.split("\n")[0] ?? "");
+export const MAKES_DRAFTS = {
+  brief: "MAKES ITS MRS DRAFTS",
+  full: "Makes its MRs drafts",
+} as const satisfies Phrase;

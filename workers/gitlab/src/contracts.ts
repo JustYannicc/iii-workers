@@ -18,6 +18,7 @@ export {
   retryPipeline,
   runPipeline,
 } from "./contracts/ci-changes.ts";
+export { commitFiles, describeCommitFiles } from "./contracts/commit.ts";
 export {
   closeIssue,
   commentIssue,
@@ -43,11 +44,9 @@ export {
   replyMr,
 } from "./contracts/mr-changes.ts";
 export {
-  commitFiles,
   createBranch,
   createUpload,
   deleteBranch,
-  describeCommitFiles,
   describeCreateBranch,
   describeCreateUpload,
   describeDeleteBranch,

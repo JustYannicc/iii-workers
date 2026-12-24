@@ -1,5 +1,6 @@
 // The line of a commit: every file whole, the folder they share said once where room is short, and
-// nothing left out but how the files begin, which it then says.
+// nothing left out but how the files begin and the message, where it then says that there is more. The
+// line of one that names more than fits is in commit-totals.test.ts.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -7,9 +8,9 @@ import { test } from "vitest";
 import { describeCommitFiles } from "../src/contracts.ts";
 import { lineOf } from "./change.ts";
 
-/** A project of 80 characters and a branch of 50. */
+/** A project of 80 characters and a branch of 30. */
 const LONG = {
-  branch: "feature/PLAT-1234-make-the-engine-start-much-faste",
+  branch: "feature/PLAT-1234-start-faster",
   project:
     "a-company-in-europe/platform-and-tooling/team-engine/service/engine-start-worker",
 };
@@ -70,15 +71,15 @@ test("three files of one long folder fit, and the folder is whole", async () => 
   assert.match(line, /, vars\.tf: ".+", outputs\.tf: "/u);
 });
 
-test("files of two folders are said in two groups, and what goes into them is left out last", async () => {
+test("files of two folders are said in two groups, and what goes into them goes first, then the message", async () => {
   const line = await commitOf([
-    update("cloud/eu-production/eu-central-1/network/index.ts"),
-    update("cloud/eu-staging/eu-central-1/network/index.ts"),
-    update("cloud/eu-staging/eu-central-1/network/routes.ts"),
+    update("cloud/eu-production/eu-central-1/index.ts"),
+    update("cloud/eu-staging/eu-central-1/index.ts"),
+    update("cloud/eu-staging/eu-central-1/routes.ts"),
   ]);
   assert.equal(
     line,
-    'Commit "Make …" to team/engine@"main": in cloud/eu-production/eu-central-1/network: update index.ts; in cloud/eu-staging/eu-central-1/network: update index.ts, routes.ts. MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI, TEXT OF FILES NOT SHOWN. As the default'
+    'Commit to team/engine@"main": in cloud/eu-production/eu-central-1: update index.ts; in cloud/eu-staging/eu-central-1: update index.ts, routes.ts. MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI, STOP CI, TELL MRS. As default. More: open the whole call'
   );
 });
 
@@ -90,9 +91,12 @@ test("files at the top are said to be there beside those of a folder", async () 
     update("package.json"),
     { action: "delete", file_path: "src/engine/start/faster/old.ts" },
   ]);
-  assert.match(line, /: at the top: update README\.md: /u);
-  assert.match(line, /; in src\/engine\/start\/faster: update index\.ts: /u);
-  assert.match(line, /, delete old\.ts\. /u);
+  assert.match(line, /: at the top: update "README\.md", package\.json; /u);
+  assert.match(
+    line,
+    /; in src\/engine\/start\/faster: update index\.ts, run\.ts, /u
+  );
+  assert.match(line, /, delete old\.ts\. .*\. More: open the whole call$/u);
 });
 
 test("a file moved from one folder into another names both", async () => {
@@ -107,16 +111,14 @@ test("a file moved from one folder into another names both", async () => {
   );
 });
 
-test("with long names a commit of one short path fits, and one of 60 characters is refused", async () => {
-  const [short, long] = await Promise.all([
-    commitOf([update("src/engine/run-start.ts")], LONG),
-    commitOf(
+test("with long names even one file goes by its number", async () => {
+  assert.equal(
+    await commitOf(
       [update("workers/engine/src/contracts/of-the/platform/run-start-now.ts")],
       LONG
     ),
-  ]);
-  assert.match(short, /: update src\/engine\/run-start\.ts: "/u);
-  assert.match(long, REFUSED);
+    `1 file changed. Commit to ${LONG.project}@"${LONG.branch}". MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI, STOP CI, TELL MRS. More: open the whole call. As default account`
+  );
 });
 
 test("a commit with room names every file by its whole path", async () => {
@@ -125,7 +127,7 @@ test("a commit with room names every file by its whole path", async () => {
       update("src/engine/a.ts"),
       { action: "delete", file_path: "src/engine/b.ts" },
     ]),
-    'Commit "Make the network wider" to "main" of team/engine in src/engine: update a.ts as "export const wide = true;", delete b.ts. May merge, cancel a set merge, undo approvals, deploy, use paid CI. As the default'
+    'Commit "Make the network wider" to "main" of team/engine in src/engine: update a.ts as "export const wide = true;", delete b.ts. May merge, cancel set merges, undo approvals, deploy, use paid CI, stop old CI, tell its MRs. As default'
   );
   assert.match(
     await commitOf([{ action: "delete", file_path: "src/engine/b.ts" }]),
