@@ -64,6 +64,14 @@ The worker follows GitLab's `rel="next"` link first, then a nonempty `X-Next-Pag
 
 Merge request and commit diffs keep the Git file modes before and after the change (`a_mode` and `b_mode`) when GitLab supplies them. An empty `diff` can mean only the mode changed or a file was renamed. If the diff is empty and either `too_large` or `collapsed` is true, GitLab withheld the file's diff. This also applies to added, deleted and renamed files.
 
+`gitlab::mr::diff` answers with `sha`, the head commit its changes belong to, and `version`, GitLab's id of that version of the diff. GitLab does not send them with the changes, so the worker looks at the newest version before and after reading, two small requests more. Both are missing when somebody pushed in between or a look failed: read the changes again. When two pages differ in either, start again at page 1.
+
+A comment on a line belongs to one version of the diff. Give `gitlab::mr::comment` the `sha` and `version` of the diff the line was read in, and the comment is pinned to that version, also after a push. If GitLab no longer has that version, or answers 400 because it does not take the comment there, nothing is posted and `LineNotPlaced` says so with the head there is now. One head has several versions when the target branch changes. Then `sha` alone is enough for an added line, which has the same number in all of them; a removed or unchanged line is refused until `version` says which. Without both, the comment is pinned to the newest version, which after a push can be another line than the one that was read, and the line the person approves says so.
+
+The answer says where the comment is. When there is a newer diff than the one that was read, GitLab looks for the line there. If it finds it, it moves the comment along: `placed` is true, `note.position` has the line's number now, and `sha` is the newest head instead of the one that was given. If not, it leaves the comment on the line in the older diff, and shows it as outdated: `placed` and `outdated` are both true. `placed` is false when the comment is on another line or file of the same diff, or on no line. It is posted all the same.
+
+When GitLab fails while it takes a comment (500 and above), or no answer comes, the comment can be there or not. The worker looks at the 20 newest comments once, and the `reason` of `ServiceRefused` or `ServiceUnavailable` names one with the same text from the last five minutes, by whom and on which line, or says that there is none. It leaves open whether it is this comment: somebody else, or this account before, can have written the same, and after a push GitLab can have moved this one to another line or a renamed file. It never sends the comment again.
+
 `gitlab::pipeline::view` and `gitlab::commit::view` read up to ten pages of jobs or changed files. They request 100 items at a time and use the same paging rules, including when GitLab applies a smaller size. If a page may still remain after ten requests, `more_jobs` or `more_diffs` is true.
 
 | Function | Does |
@@ -78,11 +86,11 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 | `gitlab::branch::create`, `gitlab::branch::delete` | Make one; delete one for good, answering the commit it ended at. Both ask |
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
 | `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (always text, ending in `+` if capped) |
-| `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags; its comments and review threads |
+| `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags and the diff they belong to (`sha`, `version`); its comments and review threads |
 | `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
 | `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes. All ask |
 | `gitlab::mr::approve` | Approve, or take the approval back. Asks |
-| `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff (`line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both ask |
+| `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both ask |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All ask |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
@@ -161,6 +169,8 @@ Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`
 | `STOPS IT AND THOSE IT STARTED`, `A DEPLOY HALFWAY` | A pipeline that is deleted while it runs: it and the pipelines it started are cancelled |
 | `ITS THREAD FREES THE MERGE` | An open thread the comment began no longer holds up the merge |
 | `ALL WHO SEE ITS PAGES LOAD ITS IMAGE` | A badge is on the project's page, a group's on every project in it |
+| `DIFF @1a2b3c4` | The diff the comment's line is counted in, by the first seven characters of its head commit |
+| `LATEST DIFF` | The comment's line is counted in the newest diff when it is sent, later pushes too: neither `sha` nor `version` was given |
 | `AND LATER PUSHES`, `+LATER PUSHES` | Commits pushed after the approval are merged or approved too: no `sha` was given |
 | `after CI` | Once the pipeline passes |
 | `ADDS PROJECT'S TEMPLATE`, `MAY TELL PEOPLE`, `RUN COMMANDS` | The issue has no description, so GitLab takes the project's default template, if there is one |
@@ -310,8 +320,9 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | --- | --- | --- |
 | `AccountNotFound` | No GitLab account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | GitLab no longer takes the token: it expired or was revoked | A person opens its `sign_in_url` |
-| `ServiceUnavailable` | GitLab or connect could not be reached | Try again later |
+| `ServiceUnavailable` | GitLab or connect could not be reached, or did not answer in time | Try again later; for a change, look first whether it is there, since GitLab may have done it |
 | `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found` | Read its `reason` |
+| `LineNotPlaced` | A comment on a line has no place in the diff that was read, GitLab no longer has that diff, or `sha` alone does not say which it was; nothing was posted | Read `gitlab::mr::diff` again and comment with the `sha` and `version` it gives |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask them; `reason` says what is missing |
@@ -342,6 +353,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/paths.ts`, `src/credentials.ts`, `src/tokens.ts` | The one form of a path; which reads would reach or carry a credential; tokens inside a text |
 | `src/texts.ts`, `src/words.ts`, `src/said.ts`, `src/describing.ts` | What GitLab reads out of a text, and the lines |
 | `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
+| `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read or commented; where a comment ended up |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
 | `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |

@@ -106,6 +106,7 @@ export {
   listIssues,
   viewIssue,
 } from "./contracts/issues.ts";
+export { LineNotPlaced } from "./contracts/line-not-placed.ts";
 export {
   Discussion,
   MergeRequest,

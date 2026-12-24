@@ -9,6 +9,7 @@ import {
   branch,
   commit,
   discussion,
+  headOf,
   issue,
   job,
   mergeRequest,
@@ -19,6 +20,7 @@ import {
   uploaded,
   user,
   variable,
+  versionOf,
 } from "./fixtures.ts";
 
 const P = "/api/v4/projects/team%2Fengine";
@@ -333,7 +335,7 @@ export const changes: readonly Change[] = [
           },
         },
       ],
-      line: 'Comment "Why this?" on GitLab MR !12 "Fix the thing" of team/engine, at "src/a.ts", line 20, line 18 before, then called "src/old.ts". Tells followers. As account "work"',
+      line: 'Comment "Why this?" on GitLab MR !12 "Fix the thing" of team/engine, at "src/a.ts", line 20, line 18 before, then called "src/old.ts", in its newest diff, later pushes too. Tells followers. As account "work"',
       paths: [
         `GET ${P}/merge_requests/12`,
         `POST ${P}/merge_requests/12/discussions`,
@@ -347,6 +349,47 @@ export const changes: readonly Change[] = [
       old_line: 18,
       old_path: "src/old.ts",
       path: "src/a.ts",
+    },
+    other: elsewhere,
+  }),
+  // The same on the diff that was read, which is no longer the newest.
+  change({
+    answers: discussion,
+    contract: contracts.commentMr,
+    describe: contracts.describeCommentMr,
+    expected: {
+      bodies: [
+        {
+          body: "Why this?",
+          position: {
+            base_sha: "base2",
+            head_sha: headOf(2),
+            new_line: 18,
+            new_path: "src/a.ts",
+            old_path: "src/a.ts",
+            position_type: "text",
+            start_sha: "start2",
+          },
+        },
+      ],
+      line: 'Comment "Why this?" on GitLab MR !12 "Fix the thing" of team/engine, at "src/a.ts", line 18, in its diff at 22222222…, diff version 2. Tells followers. As account "work"',
+      paths: [
+        `GET ${P}/merge_requests/12`,
+        `GET ${P}/merge_requests/12/versions?page=1&per_page=100`,
+        `POST ${P}/merge_requests/12/discussions`,
+      ],
+    },
+    has: (sent) =>
+      sent.path.endsWith("/versions")
+        ? ok([versionOf(3), versionOf(2), versionOf(1)])
+        : there(sent),
+    input: {
+      ...onMr,
+      body: "Why this?",
+      line: 18,
+      path: "src/a.ts",
+      sha: headOf(2),
+      version: 2,
     },
     other: elsewhere,
   }),

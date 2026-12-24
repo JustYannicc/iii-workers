@@ -1,6 +1,6 @@
 // Merge requests opened, changed, merged and reviewed: once the person approved exactly this call,
 // and the merge request is the one they read about.
-import { given, UnexpectedAnswer } from "connect/service";
+import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
@@ -11,12 +11,16 @@ import {
   createMr,
   Discussion,
   editMr,
+  LineNotPlaced,
   mergeMr,
   MergeRequest,
   Project,
   replyMr,
 } from "./contracts.ts";
+import { pinnedTo } from "./heads.ts";
+import type { Pinned } from "./heads.ts";
 import { heldTo, idsOf, isMr, isThread, squashesAs } from "./held.ts";
+import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
 import {
   below,
   get,
@@ -197,37 +201,62 @@ export const approveMrLive = implement(approveMr, ({ revoke, sha, ...mr }) =>
 
 export const commentMrLive = implement(
   commentMr,
-  ({ body, line, old_line, old_path, path, ...mr }) =>
+  ({ body, line, old_line, old_path, path, sha, version, ...mr }) =>
     Effect.gen(function* comment() {
       yield* requirePersonApproval(commentMr);
       const { account, iid, project } = mr;
-      yield* note({ iid, on_line: path !== undefined, project });
+      yield* note({
+        iid,
+        on_line: path !== undefined,
+        project,
+        seen: sha,
+        version,
+      });
       const { diff_refs } = yield* isMr(mr);
-      const at = mrAt(project, iid);
-      if (path !== undefined && (diff_refs ?? null) === null) {
-        return yield* new UnexpectedAnswer({
-          reason: "the merge request has no diff to comment on a line of",
-          service: "GitLab",
-        });
+      const read = given({ sha, version });
+      const isRead = Object.keys(read).length > 0;
+      let pinned: Pinned | undefined;
+      if (path !== undefined && isRead) {
+        const isAdded = old_line === undefined;
+        pinned = yield* pinnedTo(mr, { isAdded, sha, version });
+      } else if (path !== undefined) {
+        if (diff_refs === undefined || diff_refs === null) {
+          return yield* new UnexpectedAnswer({
+            reason: "the merge request has no diff to comment on a line of",
+            service: "GitLab",
+          });
+        }
+        const newest = diff_refs.head_sha;
+        pinned = { isNewest: true, newest, refs: diff_refs };
       }
       // A comment on a line names the versions of the diff it was written against.
       const position =
-        path === undefined
+        path === undefined || pinned === undefined
           ? undefined
-          : given({
-              ...diff_refs,
-              new_line: line,
+          : {
+              ...pinned.refs,
+              ...given({ new_line: line, old_line }),
               new_path: path,
-              old_line,
               old_path: old_path ?? path,
               position_type: "text",
-            });
+            };
       const discussion = yield* write(
         account,
         "POST",
-        below(at, "/discussions"),
-        Discussion,
+        below(mrAt(project, iid), "/discussions"),
+        NewThread,
         { body, position }
+      ).pipe(
+        sayingWhatIsThere(mr, body, path),
+        Effect.mapError((failure) =>
+          isRead && failure instanceof ServiceRefused && failure.status === 400
+            ? new LineNotPlaced({
+                ...read,
+                head_sha: pinned?.newest ?? null,
+                reason: `GitLab did not take it, most likely because that diff does not have the line${line === undefined || old_line === undefined ? ", or because the line is unchanged and needs both line and old_line" : ""}${old_path === undefined ? ", or because the file was renamed and old_path is missing" : ""}, or else because of the comment itself.`,
+              })
+            : failure
+        )
       );
       const [first] = discussion.notes;
       if (first === undefined) {
@@ -236,7 +265,10 @@ export const commentMrLive = implement(
           service: "GitLab",
         });
       }
-      return { discussion_id: discussion.id, note: first };
+      const posted = { discussion_id: discussion.id, note: first };
+      return position === undefined || pinned === undefined
+        ? posted
+        : { ...posted, ...placeOf(first, position, pinned.isNewest) };
     })
 );
 

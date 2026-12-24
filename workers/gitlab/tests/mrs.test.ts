@@ -5,12 +5,22 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  diffMr,
   listIssues,
   listMrCommits,
   listMrs,
   viewMr,
 } from "../src/contracts.ts";
-import { gitlab, issue, mergeRequest, ok, pipeline, user } from "./fixtures.ts";
+import {
+  gitlab,
+  headOf,
+  issue,
+  mergeRequest,
+  ok,
+  pipeline,
+  user,
+  versionOf,
+} from "./fixtures.ts";
 
 test("listing merge requests across GitLab means the account's assigned ones, open", async () => {
   const { run, sent } = gitlab(ok([mergeRequest]));
@@ -115,4 +125,36 @@ test("a merge request's commits come a page at a time, with the page after", asy
     "/api/v4/projects/team%2Fengine/merge_requests/12/commits"
   );
   assert.deepEqual(sent[0]?.query, { per_page: "5" });
+});
+
+test("a diff comes with the head it belongs to, and with none when somebody pushed meanwhile", async () => {
+  const file = {
+    deleted_file: false,
+    diff: "@@ -1 +1 @@\n-a\n+b",
+    new_file: false,
+    new_path: "a",
+    old_path: "a",
+    renamed_file: false,
+  };
+  const reading = async (versions: readonly number[]) => {
+    const left = [...versions];
+    const { run } = gitlab((request) => {
+      if (!request.path.endsWith("/versions")) {
+        return ok([file]);
+      }
+      const id = left.shift();
+      return id === undefined ? { body: {}, status: 500 } : ok([versionOf(id)]);
+    });
+    const result = await run(call(diffMr, { iid: 12, project: "42" }));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success.diffs, [file]);
+    const { sha, version } = result.success;
+    return { sha, version };
+  };
+  const none = { sha: undefined, version: undefined };
+  assert.deepEqual(await reading([2, 2]), { sha: headOf(2), version: 2 });
+  assert.deepEqual(await reading([2, 3]), none);
+  // A look that fails costs the head, never the diff.
+  assert.deepEqual(await reading([2]), none);
+  assert.deepEqual(await reading([]), none);
 });

@@ -1,4 +1,9 @@
-import { AnswerTooLarge, UnexpectedAnswer } from "connect/service";
+import {
+  AnswerTooLarge,
+  given,
+  ServiceRefused,
+  UnexpectedAnswer,
+} from "connect/service";
 import type { ServiceCall } from "connect/service";
 // What every handler shares: where a project or group lives in the API, a page of a list, one
 // GET decoded, and telling text from bytes.
@@ -29,6 +34,12 @@ export const projectAt = (project: string): At => ({
 });
 export const mrAt = (project: string, iid: number): At =>
   below(projectAt(project), "/merge_requests/{iid}", { iid });
+/** A merge request, as every function about one names it. */
+export interface Which {
+  readonly account?: string | undefined;
+  readonly iid: number;
+  readonly project: string;
+}
 export const groupAt = (group: string): At => ({
   params: { group },
   path: `${API}/groups/{group}`,
@@ -162,6 +173,15 @@ export const write = <A>(
       ...where,
     })
     .pipe(service.as(schema));
+
+/** The same refusal with its reason in words; its status, code and waiting time stay. */
+export const reworded = (refused: ServiceRefused, reason: string) =>
+  new ServiceRefused({
+    ...given({ code: refused.code, retry_after: refused.retry_after }),
+    reason,
+    service: refused.service,
+    status: refused.status,
+  });
 
 /** Labels as GitLab takes them: one comma-separated string. */
 export const joined = (labels: readonly string[] | undefined) =>

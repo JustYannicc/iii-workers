@@ -31,6 +31,7 @@ import {
 } from "../words.ts";
 import type { Phrase, Say } from "../words.ts";
 import { asking, AskFailure, changesNothing, noCommandIn } from "./asking.ts";
+import { LineNotPlaced } from "./line-not-placed.ts";
 import { Discussion, MergeRequest } from "./mrs.ts";
 import {
   account,
@@ -40,6 +41,7 @@ import {
   NamedProject,
   nameNow,
   Note,
+  NumericId,
   optional,
   PlainRef,
   Sha,
@@ -435,10 +437,31 @@ export const { contract: approveMr, describe: describeApproveMr } = asking({
       : undefined,
 });
 
+/** The diff a comment's line is counted in: the one that was read, or whatever is newest by then. */
+const inDiff = (
+  say: Say,
+  sha: string | undefined,
+  version: number | undefined
+) =>
+  sha === undefined && version === undefined
+    ? say({
+        brief: "LATEST DIFF",
+        full: "in its newest diff, later pushes too",
+        spare: "in its newest diff, later pushes",
+      })
+    : listing(
+        sha !== undefined &&
+          say({
+            brief: `DIFF @${sha.slice(0, 7)}`,
+            full: `in its diff at ${sha.slice(0, 8)}…`,
+          }),
+        version !== undefined && `diff version ${version}`
+      );
+
 export const { contract: commentMr, describe: describeCommentMr } = asking({
   description:
-    "Comments on a GitLab merge request as the account. With path and a line, the comment sits on that line of the diff and starts a thread: line for an added line, old_line for a removed one, both for an unchanged one.",
-  error: AskFailure,
+    "Comments on a GitLab merge request as the account. With path and a line, the comment sits on that line of the diff and starts a thread: line for an added line, old_line for a removed one, both for an unchanged one. Give sha and version, as gitlab::mr::diff answered them with the line, or after a push the comment can land on another line.",
+  error: Schema.Union([AskFailure, LineNotPlaced]),
   id: "gitlab::mr::comment",
   input: Schema.Struct({
     ...mr,
@@ -452,8 +475,26 @@ export const { contract: commentMr, describe: describeCommentMr } = asking({
       "For a renamed file: its path before; path unless given."
     ),
     path: optional(FilePath, "The file the comment is on, as it is now."),
+    sha: optional(
+      Sha,
+      "For a comment on a line: the head commit of the diff the line was read in, whole, from gitlab::mr::diff. The comment is pinned to that diff, or refused with LineNotPlaced. Without it, and without version, it is pinned to the newest diff, whatever was read."
+    ),
+    version: optional(
+      NumericId,
+      "For a comment on a line: the version of the diff the line was read in, from gitlab::mr::diff. Needed for a removed or unchanged line when that head has several, as after a change of the target branch."
+    ),
   }),
-  line: ({ account: as, body, line, old_line, old_path, path, ...which }) => {
+  line: ({
+    account: as,
+    body,
+    line,
+    old_line,
+    old_path,
+    path,
+    sha,
+    version,
+    ...which
+  }) => {
     const follows = [told(FOLLOWERS, body)];
     return fitted(
       (most, say) =>
@@ -461,17 +502,34 @@ export const { contract: commentMr, describe: describeCommentMr } = asking({
           path !== undefined && `at ${whole(path)}`,
           line !== undefined && `line ${line}`,
           old_line !== undefined && `line ${old_line} before`,
-          old_path !== undefined && `then called ${whole(old_path)}`
+          old_path !== undefined && `then called ${whole(old_path)}`,
+          path !== undefined && inDiff(say, sha, version)
         )}${ending(say, ...follows)}`,
       as
     );
   },
-  output: Schema.Struct({ discussion_id: Schema.String, note: Note }),
-  wrong: ({ body, line, old_line, old_path, path }) =>
+  output: Schema.Struct({
+    discussion_id: Schema.String,
+    note: Note,
+    outdated: optional(
+      Schema.Boolean,
+      "true: the comment is on its line in the diff that was read, and GitLab left it there though a newer diff exists, as it does when that no longer has the line."
+    ),
+    placed: optional(
+      Schema.Boolean,
+      "For a comment on a line: whether GitLab has it on that line. True also when it moved it along to the newest diff, where the line can have another number: note.position. When false it is posted all the same, elsewhere or on no line: tell the person, and do not send it again."
+    ),
+    sha: optional(
+      Schema.String,
+      "For a comment on a line: the head commit of the diff note.position counts in. Another one than was given when GitLab moved the comment to the newest diff."
+    ),
+  }),
+  wrong: ({ body, line, old_line, old_path, path, sha, version }) =>
     (path === undefined) === (line === undefined && old_line === undefined) &&
-    (old_path === undefined || path !== undefined)
+    (path !== undefined ||
+      (old_path === undefined && sha === undefined && version === undefined))
       ? quickActionIn(body)
-      : "give path with line, old_line or both, or none of them",
+      : "give path with line, old_line or both, or none of them; old_path, sha and version only with path",
 });
 
 /** What a reply does to its thread: answers it, resolves or reopens it, or both. */

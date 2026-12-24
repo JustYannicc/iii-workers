@@ -129,13 +129,21 @@ export const viewMr = defineFunction({
 
 export const diffMr = defineFunction({
   description:
-    "Reads a GitLab merge request's changes, one unified diff per file, a page of files at a time.",
+    "Reads a GitLab merge request's changes, one unified diff per file, a page of files at a time, with sha, the head commit they belong to, and version, which of GitLab's versions of the diff this is. Pass sha to gitlab::mr::approve and ::merge, and both to ::comment.",
   error: Failure,
   id: "gitlab::mr::diff",
   input: Schema.Struct({ ...mr, ...paging }),
   output: Schema.Struct({
     diffs: Schema.Array(Diff),
     next_page: Schema.optionalKey(NextPage),
+    sha: optional(
+      Schema.String,
+      "The head commit these changes belong to. Missing when somebody pushed while they were read, or GitLab did not say: read them again. Pages with different ones are not one diff: start again at page 1."
+    ),
+    version: optional(
+      Schema.Int,
+      "Which version of the diff this is; there whenever sha is. One head has several when the target branch changes: pages with different ones are not one diff either."
+    ),
   }),
   readOnly: true,
 });
