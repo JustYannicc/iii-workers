@@ -38,16 +38,27 @@ interface Put {
   readonly board_name: string;
   readonly content: string;
   readonly frame_id?: string | undefined;
+  readonly frame_title?: string | undefined;
   readonly x?: number | undefined;
   readonly y?: number | undefined;
 }
 
-const placeOf = ({ frame_id, x, y }: Put) => {
+const frameOf = ({ frame_id, frame_title }: Put) => {
+  if (frame_id === undefined) {
+    return nothing;
+  }
+  return frame_title === undefined
+    ? line` in the frame ${exact(frame_id)}, which has no title`
+    : line` in the frame ${cut(frame_title)} (${exact(frame_id)})`;
+};
+
+const placeOf = (input: Put) => {
+  const { x, y } = input;
   const at =
     x === undefined && y === undefined
       ? nothing
       : line` at ${x ?? 0}, ${y ?? 0}`;
-  return line`${at}${frame_id === undefined ? nothing : line` in frame ${exact(frame_id)}`}`;
+  return line`${at}${frameOf(input)}`;
 };
 
 const putLine = (what: Said, input: Put) =>

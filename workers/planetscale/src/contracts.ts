@@ -172,7 +172,7 @@ export const branchDeletion = asked(
 export const deleteBranch = defineFunction({
   approvalDescribe: describeId({ id: "planetscale::branches::delete" }),
   description:
-    "Deletes one branch of a PlanetScale database with its data, for good and for everyone who uses it. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the branch is production and the call says it is not, or the other way round (NotAsApproved). Needs an account whose sign-in granted deleting branches.",
+    "Deletes one branch of a PlanetScale database with its data and access to its backups, for good and for everyone who uses it. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the branch is production and the call says it is not, or the other way round (NotAsApproved). Needs an account whose sign-in granted deleting branches.",
   error: Schema.Union([...Failure.members, NeedsPersonApproval, NotAsApproved]),
   id: "planetscale::branches::delete",
   // Others work on the database too.

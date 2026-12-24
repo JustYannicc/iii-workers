@@ -36,17 +36,32 @@ const functions = serve(
 const BOARD = "uXjVOD6Lu8c=";
 const PATH = "/v2/boards/uXjVOD6Lu8c%3D";
 
-const answer = ({ method }: Sent) => ({
-  body:
-    method === "GET"
-      ? { description: "", id: BOARD, name: "Retro", type: "board" }
-      : {
-          data: { content: "<p>a &lt;b&gt;</p>" },
-          id: "200",
-          type: "sticky_note",
-        },
-  status: 200,
-});
+/** The frames on the board, by id: one has a title. */
+const FRAMES = new Map([
+  ["100", { title: "Ideas" }],
+  ["101", {}],
+]);
+
+const answer = (sent: Sent) => {
+  const frame = /\/items\/(?<id>\d+)$/u.exec(wentTo(sent))?.groups?.id;
+  if (frame !== undefined) {
+    return {
+      body: { data: FRAMES.get(frame), id: frame, type: "frame" },
+      status: 200,
+    };
+  }
+  return {
+    body:
+      sent.method === "GET"
+        ? { description: "", id: BOARD, name: "Retro", type: "board" }
+        : {
+            data: { content: "<p>a &lt;b&gt;</p>" },
+            id: "200",
+            type: "sticky_note",
+          },
+    status: 200,
+  };
+};
 
 /** A call an agent makes, which the person approved unless said otherwise. */
 const asked = async <I, O, E>(
@@ -114,17 +129,21 @@ const note = {
   color: "light_yellow" as const,
   content: "a <b>",
   frame_id: "100",
+  frame_title: "Ideas",
   x: 5,
 };
 const { color: _color, ...text } = note;
+const { frame_title: _title, ...bare } = text;
+const untitled = (frame_id: string) => ({ ...bare, frame_id });
 
 test("an approved note is written as plain text, coloured, and placed in its frame", async () => {
   const { result, sent } = await asked(createStickyNote, note);
   assert.deepEqual(sent.map(wentTo), [
     `GET ${PATH}`,
+    `GET ${PATH}/items/100`,
     `POST ${PATH}/sticky_notes`,
   ]);
-  assert.deepEqual(sent[1]?.body, {
+  assert.deepEqual(sent[2]?.body, {
     data: { content: "<p>a &lt;b&gt;</p>" },
     parent: { id: "100" },
     position: { x: 5, y: 0 },
@@ -135,11 +154,12 @@ test("an approved note is written as plain text, coloured, and placed in its fra
   const written = await asked(createText, text);
   assert.deepEqual(written.sent.map(wentTo), [
     `GET ${PATH}`,
+    `GET ${PATH}/items/100`,
     `POST ${PATH}/texts`,
   ]);
 });
 
-test("without the approval nothing is sent, and a board called otherwise is left alone", async () => {
+test("without the approval nothing is sent, and a board or a frame called otherwise is left alone", async () => {
   const refused = await Promise.all([
     asked(createStickyNote, note, false),
     asked(createText, text, false),
@@ -152,6 +172,9 @@ test("without the approval nothing is sent, and a board called otherwise is left
   const elsewhere = await Promise.all([
     asked(createStickyNote, { ...note, board_name: "Plans" }),
     asked(createText, { ...text, board_name: "Plans" }),
+    asked(createText, { ...text, frame_title: "Done" }),
+    asked(createText, { ...text, frame_id: "101" }),
+    asked(createText, untitled("100")),
   ]);
   for (const { result, sent } of elsewhere) {
     assert.ok(
@@ -164,13 +187,14 @@ test("without the approval nothing is sent, and a board called otherwise is left
 test("the line has the words, the board and every field", async () => {
   assert.equal(
     await lineOf(describeStickyNote, note),
-    'Put a light_yellow sticky note saying "a <b>" on the Miro board "Retro" at 5, 0 in frame "100". Everyone on the board sees it. As account "work" ("uXjVOD6Lu8c=")'
+    'Put a light_yellow sticky note saying "a <b>" on the Miro board "Retro" at 5, 0 in the frame "Ideas" ("100"). Everyone on the board sees it. As account "work" ("uXjVOD6Lu8c=")'
   );
   const others = [
     { account: "home" },
     { board_name: "Plans" },
     { content: "b" },
     { frame_id: "101" },
+    { frame_title: "Done" },
     { x: 6 },
     { y: 7 },
   ];
@@ -188,6 +212,17 @@ test("the line has the words, the board and every field", async () => {
     plain: text,
     samples: others,
   });
+  assert.match(
+    await lineOf(describeText, untitled("101")),
+    / in the frame "101", which has no title\. /u
+  );
+  const { frame_id: _frame, ...lost } = text;
+  assert.match(
+    await lineOf(describeText, lost),
+    /^This will be refused: .*without the frame_id/u
+  );
+  const written = await asked(createText, untitled("101"));
+  assert.ok(written.result._tag === "Success");
   assert.match(
     await lineOf(describeText, { ...text, content: "word ".repeat(200) }),
     /…" \(1,000 characters\) on the Miro board "Retro"/u

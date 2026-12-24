@@ -171,7 +171,7 @@ test("the lines name the branch, its database and every field", async () => {
   );
   assert.equal(
     await lineOf(describeDeleteBranch, { ...deleting, production: true }),
-    'Delete the PRODUCTION branch "fix-index" of the PlanetScale database "app-db" of "acme" for good, with its data, for everyone who uses it. As account "work"'
+    'Delete the PRODUCTION branch "fix-index" of the PlanetScale database "app-db" of "acme" for good, with its data and access to its backups, for everyone who uses it. As account "work"'
   );
   const others = [
     { account: "home" },

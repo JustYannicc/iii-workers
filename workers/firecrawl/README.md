@@ -21,7 +21,8 @@ iii call firecrawl::search query="iii engine workers" limit=5
 # { "web": [{ "url": "…", "title": "…", "description": "…", "markdown": null }, …], "news": [], "credits_used": … }
 
 iii call firecrawl::crawl url=https://iii.dev/docs limit=20
-# { "crawl_id": "…", "limit": 20 }
+# NeedsPersonApproval, reason not_through_harness: a crawl spends credits, so it runs only when an agent
+# asks and the person approves it in iii's console. It then answers { "crawl_id": "…", "limit": 20 }.
 
 iii call firecrawl::crawl::items crawl_id=<crawl_id>
 # { "status": "scraping", "completed": 7, "total": 9, "items": [ … ], "next_after": 7, "credits_used": …, "expires_at": "…" }
@@ -76,7 +77,7 @@ Every function takes `account`, the name of a connected Firecrawl account, and u
 | `firecrawl::search` | Web results, and news with `news: true`; each page's Markdown with `read: true` | Nothing; costs credits, one per result read |
 | `firecrawl::extract-json` | One page's data as JSON, following a `prompt`, a JSON `schema`, or both | Nothing; costs credits |
 | `firecrawl::map` | A site's addresses, with titles where known | Nothing; costs a credit |
-| `firecrawl::crawl` | Starts a crawl and returns its `id` | Starts a job that spends a credit per page; asks the person |
+| `firecrawl::crawl` | Starts a crawl and returns its `crawl_id`; `pdf_pages` caps how many pages are read of each PDF | Starts a job that spends a credit per page, and one more for each page of a PDF; asks the person |
 | `firecrawl::crawl::items` | The crawl's state and its pages so far, a few at a time (`after`, `next_after`) | Nothing |
 | `firecrawl::crawl::cancel` | Stops a crawl | Stops a job |
 | `firecrawl::credits` | Credits left in this billing period | Nothing |
@@ -86,7 +87,6 @@ pnpm --filter connect dev
 pnpm --filter firecrawl dev
 pnpm call firecrawl::search '{"query":"iii engine workers","limit":5}'
 pnpm call firecrawl::extract-json '{"url":"https://iii.dev","prompt":"The product name and its one-line pitch"}'
-pnpm call firecrawl::crawl '{"url":"https://iii.dev/docs","limit":20}'
 pnpm call firecrawl::crawl::items '{"crawl_id":"…"}'
 ```
 
@@ -103,11 +103,12 @@ A search or an extract gives Firecrawl 25 seconds, so that Firecrawl stops befor
 | `ServiceUnavailable` | Firecrawl or connect could not be reached | Try again later |
 | `ServiceRefused` | Firecrawl answered with an error, such as `402` for no credits left | Read its `reason` |
 | `UnexpectedAnswer` | Firecrawl answered with something this worker cannot read | For a crawl, look with `firecrawl::crawl::items` before starting it again |
+| `NeedsPersonApproval` | A crawl without the person's approval of exactly this call, one by hand with `iii call` included (`not_through_harness`); nothing was sent or spent | Ask in a way the person can approve |
 | `TooManyPages` | A crawl, a reading search or a map asked for more than its setting (`crawl_pages_most`, `search_read_most`, `map_links_most`); nothing was spent | Ask for fewer, or raise the setting it names |
 
 ## Permissions
 
-Search, extract, map, reading a crawl and credits change nothing at Firecrawl, so agents may call them without approval; what they can spend is bounded by `search_read_most` and by one page per extract. Starting and cancelling a crawl need approval: a crawl can spend up to `crawl_pages_most` credits.
+Search, extract, map, reading a crawl and credits change nothing at Firecrawl, so agents may call them without approval; what they can spend is bounded by `search_read_most` and by one page per extract. Starting a crawl needs approval: it can spend a credit for each of up to `crawl_pages_most` pages, and one more for each page of a PDF. Cancelling one runs without: it spends nothing, and pages already read stay readable.
 
 ## Files
 
@@ -118,4 +119,5 @@ Search, extract, map, reading a crawl and credits change nothing at Firecrawl, s
 | `src/contracts.ts` | The functions' contracts |
 | `src/answers.ts` | What Firecrawl answers, as far as this worker reads it |
 | `src/web.ts`, `src/crawls.ts` | The handlers |
+| `src/lines.ts` | The line a person approves for a crawl |
 | `tests/` | The handlers against a stand-in for connect |
