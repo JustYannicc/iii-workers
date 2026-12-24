@@ -19,7 +19,7 @@ import {
   createPermission,
   createRemoteWork,
 } from "./contracts/request-changes.ts";
-import { clockOfMinutes, formatDate, minutesOf } from "./dates.ts";
+import { formatDate, inMinutes, minutesOf } from "./dates.ts";
 import { myRecord } from "./employees.ts";
 import {
   isCompOff,
@@ -213,14 +213,6 @@ const DURATION = {
   quarter: "QUARTER_DAY",
   whole: "FULL_DAY",
 } as const;
-const asClock = (hours: number) => {
-  const minutes = Math.round(hours * 60);
-  return (
-    clockOfMinutes(minutes) ??
-    `${String(Math.floor(minutes / 60))}:${String(minutes % 60).padStart(2, "0")}`
-  );
-};
-
 export const createCompOffLive = implement(createCompOff, (input) =>
   Effect.gen(function* askCompOff() {
     yield* requirePersonApproval(createCompOff);
@@ -232,7 +224,7 @@ export const createCompOffLive = implement(createCompOff, (input) =>
         duration:
           input.hours === undefined
             ? DURATION[input.part ?? "whole"]
-            : asClock(input.hours),
+            : inMinutes(input.hours).padStart(5, "0"),
         employee_zoho_id: erecno,
         expiry_date:
           input.expires === undefined

@@ -585,7 +585,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateCompOff,
     expected: {
       answer: { id: ID },
-      line: 'Ask in Zoho People for compensatory off: 4 hours worked on 2026-03-01 from 09:00 until 13:00, to expire 2026-06-30, reason "Release". Your approver gets it. As account "work"',
+      line: 'Ask in Zoho People for compensatory off: 4:00 hours worked on 2026-03-01 from 09:00 until 13:00, to expire 2026-06-30, reason "Release". Your approver gets it. As account "work"',
       paths: [MY_RECORD, "POST /api/v3/leave-tracker/compensatory"],
       sent: {
         duration: "04:00",
