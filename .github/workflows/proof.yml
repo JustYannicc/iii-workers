@@ -1,59 +1,67 @@
-name: Claude Code fixes on main
-on: { push: { branches: ["proof/claude-on-main"] } }
+name: Claude Code, a turn left behind
+on: { push: { branches: ["proof/claude-left-turn"] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash, working-directory: provider-claude-code } }
 jobs:
-  lint-input:
+  lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: 9ef4115c5de2bffca552fce0f7746553df53fb5b }
+        with: { repository: JustYannicc/workers, ref: 7236df41dda4d6f0a37f168fd2075518cbddf2ad }
       - run: |
           rustup component add clippy rustfmt
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-  tests-input:
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: 9ef4115c5de2bffca552fce0f7746553df53fb5b }
+        with: { repository: JustYannicc/workers, ref: 7236df41dda4d6f0a37f168fd2075518cbddf2ad }
       - run: |
           set -o pipefail; cargo test --no-fail-fast 2>&1 | tail -60
-  lint-early:
+  both:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: e814c3171bd76d8674318cac003cb0e7b9116ccf }
-      - run: |
-          rustup component add clippy rustfmt
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-  tests-early:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: e814c3171bd76d8674318cac003cb0e7b9116ccf }
+        with: { repository: JustYannicc/workers, ref: cfc445335abe49a4ea3af6e2e8c50b52550efa02 }
       - run: |
           set -o pipefail; cargo test --no-fail-fast 2>&1 | tail -60
-  lint-both:
+  without-clear:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: 431b2495fcc5e386c8cf51581f909448dd08ffca }
+        with: { repository: JustYannicc/workers, ref: 7236df41dda4d6f0a37f168fd2075518cbddf2ad }
       - run: |
-          rustup component add clippy rustfmt
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-  tests-both:
+          python3 - <<'E'
+          p='src/cli/turns.rs'; s=open(p).read(); a='''                turn.left = false;
+          '''; assert s.count(a)==1; open(p,'w').write(s.replace(a,''''''))
+          E
+          cargo test a_turn_left_behind_runs_again > out.txt 2>&1 && { echo passes without it; exit 1; }
+          grep -E 'panicked|test result: FAILED' out.txt | head -4; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
+  without-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: 431b2495fcc5e386c8cf51581f909448dd08ffca }
+        with: { repository: JustYannicc/workers, ref: 7236df41dda4d6f0a37f168fd2075518cbddf2ad }
       - run: |
-          set -o pipefail; cargo test --no-fail-fast 2>&1 | tail -60
+          python3 - <<'E'
+          p='src/cli/turns.rs'; s=open(p).read(); a='''failed && ends(t) && expected'''; assert s.count(a)==1; b='''                if !ends(turn) {
+                              return Commit::Gone;
+                          }
+          '''; assert s.count(b)==1; s=s.replace(b,''); open(p,'w').write(s.replace(a,'''failed && expected'''))
+          E
+          cargo test a_turn_left_behind_runs_again > out.txt 2>&1 && { echo passes without it; exit 1; }
+          grep -E 'panicked|test result: FAILED' out.txt | head -4; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
+  often:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: JustYannicc/workers, ref: 7236df41dda4d6f0a37f168fd2075518cbddf2ad }
+      - run: |
+          cargo test --no-run && for i in $(seq 25); do for t in a_turn_left_behind_runs_again a_message_sent_as_the_worker_starts; do cargo test -q $t 2>&1 | grep 'test result' | head -1; done; done | sort | cut -c1-40 | uniq -c | tee n.txt; ! grep -q FAILED n.txt
