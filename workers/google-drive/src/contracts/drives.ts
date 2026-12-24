@@ -152,7 +152,7 @@ const RULES = [
   [
     "copy_requires_writer",
     "commenters and viewers may not download, print or copy",
-    "everyone who has its files may download, print and copy them",
+    "everyone who has its files may download, print and copy them, but for files with a limit of their own",
   ],
   [
     "domain_users_only",

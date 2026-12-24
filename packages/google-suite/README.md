@@ -30,7 +30,7 @@ Calls a function of the `google-drive` worker, which makes, copies and moves the
 A worker's writes are made with these instead of `defineFunction`, so that each says whom it acts for ([`person-approval`](../person-approval/README.md)) and refuses a field it does not take by name. A struct alone drops such a field, and the call would then do something else than its caller, or the person approving it, was told.
 
 - `change({ id, description, error, input, output })` is `"nobody_else"`: the person's own, or what can be taken back. With `refuses`, one that would be once its route is built. One that sounds like a deletion says in `keeps` why nothing is lost for good: `IN_HISTORY` for an edit the file's version history has, `IN_TRASH` for a file in Drive's trash.
-- `asking({ …, line })` is `"sends"` and answers `{ contract, describe }`. Its handler starts with `requirePersonApproval(contract)`; serve `describe` with `implementDescription(describe, describe.line)`. `line` has to say every field: a call whose line is longer than the 256 characters a person is shown is refused, and the line they get says that it will be.
+- `asking({ …, line })` is `"sends"` and answers `{ contract, describe }`. Its handler starts with `requirePersonApproval(contract)`; serve `describe` with `implementDescription(describe, describe.line)`. `line` has to say every field: a call whose line is longer than the 256 characters a person is shown is refused, and the line they get says that it will be. `instead` can add what to do then.
 - `refused({ …, line, onBehalf, refuses })` cannot act yet, and would be `"sends"` or `"administers"`.
 - `heldTo(what, holds)` fails with `NotWhatWasApproved` when something reads otherwise than the call the person approved says.
 

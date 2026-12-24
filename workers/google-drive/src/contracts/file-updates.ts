@@ -1,9 +1,17 @@
 // Changing a file but not its content: what runs, and what asks since others are concerned.
 import { Schema } from "effect";
 import { asking, change, closed } from "google-suite/asking";
-import { fitted, isShown, quoted, whole } from "google-suite/words";
+import { fitted, quoted, whole } from "google-suite/words";
 
-import { FileName, fileOf, isFolder, NamedFolder, onFile } from "./asks.ts";
+import {
+  clearest,
+  FileName,
+  fileOf,
+  isFolder,
+  NamedFolder,
+  onFile,
+  withAll,
+} from "./asks.ts";
 import { account, Email, Failure, FileId, Id } from "./common.ts";
 import { FileDetails } from "./files.ts";
 
@@ -111,10 +119,11 @@ interface Moved {
 
 const CLEAREST = {
   all: "with everything in it",
-  ends: "The old drive's rules end: whoever it was shared with gets it back. People with the new folder get it, with the old one may lose it",
+  into: "People with the new folder get it, others may lose it",
+  out: "The old drive's rules end: whoever it was shared with may get it back. People with the new folder get it, others may lose it",
   owns: "whose ORGANISATION OWNS IT then",
-  people: "People with the new folder get it, with the old one may lose it",
   within: "in shared drive",
+  yours: "YOU OWN IT then",
 };
 /** Ways to say a move, the clearest first: the next one when the names leave no room for it. */
 const MOVE_WORDS = [
@@ -122,41 +131,57 @@ const MOVE_WORDS = [
   { ...CLEAREST, within: "in" },
   {
     all: "and all in it",
-    ends: "Old rules end: whoever it was shared with gets it back, the new folder's people too; others may lose it",
-    owns: "which OWNS IT then",
-    people: "The new folder's people get it, the old one's may lose it",
+    into: "The new folder's people get it, others may lose it",
+    out: "Old rules end: the new folder's people and who had it may get it, others lose it",
+    owns: "which OWNS IT",
     within: "in",
+    yours: "YOU OWN IT",
   },
 ];
+/** Within My Drive or one shared drive, whoever has the file itself keeps it. */
+const STAYS = "People with the new folder get it, with the old one may lose it";
+
+/** Whose the file is once it is moved, where that changes, and who has it then. */
+const thenOf = (move: Moved, words: typeof CLEAREST) => {
+  const { from_drive, owner_now, to_drive } = move;
+  if (to_drive === undefined) {
+    return from_drive === undefined
+      ? `. ${STAYS}`
+      : `: ${words.yours}. ${words.out}`;
+  }
+  const drive =
+    to_drive === null
+      ? "in a shared drive whose name this account can't see"
+      : `${words.within} ${whole(to_drive)}`;
+  const from = owner_now === undefined ? "" : `, no longer ${whole(owner_now)}`;
+  return ` ${drive}, ${words.owns}${from}. ${from_drive === undefined ? words.into : words.out}`;
+};
 
 /**
  * What a move does: whose the file is then, where that changes, and whom that lets back in. A shared
- * drive's files are its organisation's, and its rules hold only as long as they are in it.
+ * drive's files are its organisation's, and its rules hold only as long as they are in it. Another
+ * drive's rules hold then, which may keep out whom a file was shared with.
  * https://developers.google.com/workspace/drive/api/guides/transfer-file
  * https://support.google.com/a/users/answer/12380484
  */
 const moveLine = (move: Moved, to: string) => {
   const { from_drive, from_folder, owner_now, to_drive } = move;
-  const leaves = from_drive !== undefined;
-  const lines = MOVE_WORDS.map(({ all, ends, owns, people, within }) => {
-    const what = `${fileOf(move)}${isFolder(move.mime_type) ? ` ${all}` : ""}`;
-    const from = `${whole(from_folder ?? "a folder Drive does not show")}${leaves ? ` ${within} ${whole(from_drive)}` : ""}`;
+  const lines = MOVE_WORDS.map((words) => {
+    const all = isFolder(move.mime_type) ? ` ${words.all}` : "";
+    const theirs =
+      owner_now === undefined || to_drive !== undefined
+        ? ""
+        : `, owned by ${whole(owner_now)},`;
     const drive =
-      to_drive === null
-        ? "in a shared drive whose name this account can't see"
-        : `${within} ${whole(to_drive ?? "")}`;
-    const alone = leaves ? ": YOU OWN IT then" : "";
-    const then =
-      to_drive === undefined
-        ? alone
-        : ` ${drive}, ${owns}${owner_now === undefined ? "" : `, no longer ${whole(owner_now)}`}`;
+      from_drive === undefined ? "" : ` ${words.within} ${whole(from_drive)}`;
+    const from = `${whole(from_folder ?? "a folder Drive does not show")}${drive}`;
     return fitted(
       () =>
-        `Move ${what} from ${from} to ${whole(to)}${then}. ${leaves ? ends : people}`,
+        `Move ${fileOf(move)}${all}${theirs} from ${from} to ${whole(to)}${thenOf(move, words)}`,
       move.account
     );
   });
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
+  return clearest(lines);
 };
 
 const flagged = (
@@ -201,13 +226,13 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
       from_drive: Schema.optionalKey(
         FileName.annotate({
           description:
-            "With to_folder, when it moves the file out of a shared drive (drive_id in google-drive::files::get): the name of that drive, which loses it. Out of every shared drive it goes only to a folder of the account's own. Not for a move within one. Said otherwise than Drive has it, the call is refused.",
+            "With to_folder, when it moves the file out of a shared drive (drive_id in google-drive::files::get): the name of that drive, which loses it. Into My Drive it goes only to a folder of the account's own. Not for a move within one shared drive. Said otherwise than Drive has it, the call is refused.",
         })
       ),
       owner_now: Schema.optionalKey(
         Email.annotate({
           description:
-            "With to_drive, for a file in no shared drive that is somebody else's (owned_by_me false): who owns it now, as google-drive::permissions::list gives them, and then no longer does. Said otherwise than Drive has it, the call is refused.",
+            "With to_folder, for a file in no shared drive that is somebody else's (owned_by_me false): who owns it now, as google-drive::permissions::list gives them. With to_drive they own it no longer. Said otherwise than Drive has it, the call is refused.",
         })
       ),
       to_drive: Schema.optionalKey(
@@ -233,9 +258,9 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
         }
         if (
           input.owner_now !== undefined &&
-          (input.to_drive === undefined || input.from_drive !== undefined)
+          (!moves || input.from_drive !== undefined)
         ) {
-          return "owner_now goes with to_drive, for a file in no shared drive yet";
+          return "owner_now goes with to_folder, for a file in no shared drive yet";
         }
         if (
           input.to_drive !== undefined &&
@@ -261,10 +286,13 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           : "give to_folder, trashed, locked, editors_can_share or viewers_can_copy";
       })
     ),
+    instead: ({ to_folder }) =>
+      to_folder === undefined ? undefined : "do this move in Google Drive",
     line: (input) => {
       if (input.to_folder !== undefined) {
         return moveLine(input, input.to_folder.name);
       }
+      const bins = `put it in the bin${withAll(input.mime_type)}, gone for good after 30 days for everyone who has it`;
       return fitted((most) => {
         const does = [
           ...flagged(
@@ -280,13 +308,13 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           ...flagged(
             input.viewers_can_copy,
             "let everyone who has it download, print and copy it",
-            "stop its viewers downloading, printing and copying it"
+            "stop its commenters and viewers downloading, printing and copying it"
           ),
           ...flagged(
             input.trashed,
             input.restorable === true
-              ? "put it in the bin, gone for good after 30 days for everyone who has it; this account can take it out until then"
-              : "put it in the bin, gone for good after 30 days for everyone who has it; this account can NOT take it out",
+              ? `${bins}; this account can take it out until then`
+              : `${bins}; this account can NOT take it out`,
             ""
           ),
         ];

@@ -6,6 +6,7 @@ import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import {
+  clearest,
   fileOf,
   is_drive,
   isFolder,
@@ -104,7 +105,7 @@ const MAY: ReadonlyMap<string, string> = new Map([
   ["organizer", "do everything, sharing included (manager)"],
   ["owner", "do everything, as its owner"],
   ["reader", "read"],
-  ["writer", "edit (and share, unless that is off)"],
+  ["writer", "edit (and share unless forbidden)"],
 ]);
 const may = (role: string) => MAY.get(role) ?? whole(role);
 
@@ -129,6 +130,13 @@ const givesAway = (input: {
     : undefined;
 };
 
+/** Of what a permission is on, what it does not reach: Google leaves what was given on a file itself. */
+const EXCEPT = "except what they were given there directly";
+const isWithin = (on: {
+  readonly is_drive?: true;
+  readonly mime_type: string;
+}) => on.is_drive === true || isFolder(on.mime_type);
+
 /** What changes hands: of a folder only itself, since each file in it keeps its owner. */
 const handedOver = (
   input: {
@@ -139,7 +147,7 @@ const handedOver = (
   whom: string,
   now = ""
 ) =>
-  `GIVE AWAY ${fileOf(input)} of ${whole(input.owner_now ?? "")} to ${whom}${now}, who then owns it${isFolder(input.mime_type) ? ", not the files in it, but can edit them" : ""}: only they can give it back, or take it from the old owner`;
+  `GIVE AWAY ${fileOf(input)} of ${whole(input.owner_now ?? "")} to ${whom}${now}, who then owns it${isFolder(input.mime_type) ? ", not the files in it, but can edit them" : ""}: only they can give it back`;
 
 const until = (time: string | undefined) =>
   time === undefined ? "" : `, until ${time}`;
@@ -246,7 +254,7 @@ export const {
         input.notify === false
           ? ". They are not emailed"
           : `. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
-      return `Let ${whom} ${may(input.role)}${until(input.expires_at)}${found}: ${sharedAs(input)}${input.email === undefined ? "" : told}`;
+      return `Let ${whom} ${may(input.role)}${until(input.expires_at)}${found}: ${sharedAs(input)}${input.is_drive === true ? "" : withAll(input.mime_type)}${input.email === undefined ? "" : told}`;
     }, input.account),
   output: Permission,
 });
@@ -308,34 +316,65 @@ export const {
       return givesAway(input) ?? true;
     })
   ),
-  line: (input) =>
-    fitted(() => {
-      const now = `${may(input.role_now)} now${until(input.expires_now ?? undefined)}`;
-      const ends = `${until(input.expires_at)}${input.remove_expiration === true ? ", with no end" : ""}`;
-      const stays =
-        ends === "" && input.expires_now !== null
-          ? `, still until ${input.expires_now}`
-          : ends;
-      return input.role === "owner"
-        ? `${handedOver(input, holder(input.whom), `, who may ${now}`)}${ends}`
-        : `Change what ${holder(input.whom)} may do with ${sharedAs(input)}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}`;
-    }, input.account),
+  line: (input) => {
+    const now = `${may(input.role_now)} now${until(input.expires_now ?? undefined)}`;
+    const ends = `${until(input.expires_at)}${input.remove_expiration === true ? ", with no end" : ""}`;
+    if (input.role === "owner") {
+      return fitted(
+        () =>
+          `${handedOver(input, holder(input.whom), `, who may ${now}`)}${ends}`,
+        input.account
+      );
+    }
+    const stays =
+      ends === "" && input.expires_now !== null
+        ? `, still until ${input.expires_now}`
+        : ends;
+    const within = isWithin(input)
+      ? [` and what is in it, ${EXCEPT}`, " and all in it not given directly"]
+      : [""];
+    return clearest(
+      within.map((all) =>
+        fitted(
+          () =>
+            `Change what ${holder(input.whom)} may do with ${sharedAs(input)}${all}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}`,
+          input.account
+        )
+      )
+    );
+  },
   output: Permission,
 });
+
+/**
+ * What goes along when sharing stops. Out of a shared drive somebody loses what they were given in it
+ * too, but not out of a folder.
+ * https://support.google.com/a/answer/7662202
+ * https://developers.google.com/workspace/drive/api/guides/manage-sharing
+ */
+const leaving = (on: {
+  readonly is_drive?: true;
+  readonly mime_type: string;
+}) => {
+  if (on.is_drive === true) {
+    return " and also loses what was shared with them in it";
+  }
+  return isFolder(on.mime_type) ? `. What is in it goes too, ${EXCEPT}` : "";
+};
 
 export const {
   contract: deletePermission,
   describe: describeDeletePermission,
 } = asking({
   description:
-    "Stops sharing a file or shared drive with one person, group, domain or link. Whoever leaves a shared drive also loses what was shared with them in it.",
+    "Stops sharing a file or shared drive with one person, group, domain or link. Whoever leaves a shared drive also loses what was shared with them in it; whoever a folder is no longer shared with keeps what they were given in it directly.",
   error: Failure,
   id: "google-drive::permissions::delete",
   input: Schema.Struct(onPermission),
   line: (input) =>
     fitted(
       () =>
-        `Stop sharing ${sharedAs(input)} with ${holder(input.whom)}, who may ${may(input.role_now)} now${input.is_drive === true ? " and also loses what was shared with them in it" : ""}`,
+        `Stop sharing ${sharedAs(input)} with ${holder(input.whom)}, who may ${may(input.role_now)} now${leaving(input)}`,
       input.account
     ),
   output: Deleted,

@@ -360,13 +360,13 @@ export const updateAnyFileLive = implement(updateAnyFile, (input) =>
       "whose it is then: the shared drive it leaves or goes to",
       input.from_drive === leaves && input.to_drive === gets
     );
-    if (was.driveId === undefined && to.driveId !== undefined) {
-      yield* heldTo(
-        "whether it is somebody else's now",
-        (was.ownedByMe !== true) === (input.owner_now !== undefined)
-      );
-      yield* theOwnerNow(input);
-    }
+    // A shared drive's file has no owner to name.
+    yield* heldTo(
+      "whether it is somebody else's now",
+      (was.driveId === undefined && was.ownedByMe !== true) ===
+        (input.owner_now !== undefined)
+    );
+    yield* theOwnerNow(input);
     if (
       was.driveId !== undefined &&
       to.driveId === undefined &&
