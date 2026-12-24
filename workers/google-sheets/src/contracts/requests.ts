@@ -1,7 +1,7 @@
-// Which of Google's batchUpdate requests google-sheets::spreadsheets::batch-update takes: formats and
-// structure, which a person can take back in the version history, and no formula that may reach
-// outside the spreadsheet. Lists of what may go, never of what may not: Google adds kinds and fields,
-// and one nobody looked at must not run.
+// Which of Google's batchUpdate requests google-sheets::spreadsheets::batch-update takes: those that
+// change what is inside a spreadsheet, its title and settings included, which gives nobody access to
+// it, and no formula that may reach outside. Lists of what may go, never of what may not: Google adds
+// kinds and fields, and one nobody looked at must not run.
 // https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request
 import { Schema } from "effect";
 import { whyNotTaken } from "google-suite/fields";
@@ -122,16 +122,23 @@ export const tabTaken = (request: Readonly<Record<string, Json>>) => {
 const REACHES =
   "a formula in it uses a function that may reach outside the spreadsheet, or one that is not Google's by its English name: google-sheets::values::update-any-formula types one into a cell once the person approved it";
 
-/** The fields Google reads a formula from, with or without its sign. */
+/** The fields Google reads a formula from, with its sign or, for all it says, without. */
 const FORMULAS: ReadonlySet<string> = new Set([
   "ExtendedValue.formulaValue",
+  "InterpolationPoint.value",
   "PivotValue.formula",
 ]);
-/** The fields Google reads as if typed into a cell: a rule's value, and a color scale's. */
-const TYPED: ReadonlySet<string> = new Set([
-  "ConditionValue.userEnteredValue",
-  "InterpolationPoint.value",
-]);
+/** The field Google reads as if typed into a cell: a rule's value. */
+const TYPED: ReadonlySet<string> = new Set(["ConditionValue.userEnteredValue"]);
+
+/**
+ * A field named in a mask is emptied when the request gives no value for it, so one that is not taken
+ * is not named there either. Google takes it as data_source_table too.
+ */
+const isElsewhere = (name: string) =>
+  /^(?:chipruns|datasource|importfunctions)/u.test(
+    name.replaceAll("_", "").toLowerCase()
+  );
 
 /**
  * Refuses a formula that may reach outside the spreadsheet, wherever Google reads one, and one that
@@ -140,11 +147,16 @@ const TYPED: ReadonlySet<string> = new Set([
 const whyNotHeld = (type: string, field: string, held: Json) => {
   const at = `${type}.${field}`;
   const isFormula = FORMULAS.has(at);
-  if (!isFormula && !TYPED.has(at) && field !== "uri") {
+  if (!isFormula && !TYPED.has(at) && field !== "uri" && field !== "fields") {
     return;
   }
   if (!isText(held)) {
     return `${field} in Google's ${type} is written as text`;
+  }
+  if (field === "fields") {
+    return held.split(/\W+/u).some(isElsewhere)
+      ? "its fields name a connected database, smart chips or the setting that lets formulas reach outside: a person changes those in Google Sheets"
+      : undefined;
   }
   const typed = isFormula && !held.startsWith("=") ? `=${held}` : held;
   return field === "uri" || staysInside(typed) ? undefined : REACHES;

@@ -43,6 +43,7 @@ test("Google's requests are sent as given, and the replies come back in order", 
   ]);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    before: {},
     replies: [{}, { addSheet: { properties: { sheetId: 9, title: "Q1" } } }],
     spreadsheet_id: ID,
   });

@@ -33,7 +33,7 @@ const ProtectedRange = Schema.Struct({
   warningOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type ProtectedRange = typeof ProtectedRange.Type;
-const Protected = Schema.Struct({
+export const Protected = Schema.Struct({
   sheets: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -43,6 +43,10 @@ const Protected = Schema.Struct({
   ),
 });
 
+export const PROTECTED_FIELDS = "sheets(protectedRanges)";
+export const rangesOf = ({ sheets = [] }: typeof Protected.Type) =>
+  sheets.flatMap((sheet) => sheet.protectedRanges ?? []);
+
 export const protectedRanges = (account: string | undefined, id: string) =>
   service
     .send({
@@ -50,11 +54,6 @@ export const protectedRanges = (account: string | undefined, id: string) =>
       method: "GET",
       params: { spreadsheetId: id },
       path: SPREADSHEET,
-      query: { fields: "sheets(protectedRanges)", includeGridData: false },
+      query: { fields: PROTECTED_FIELDS, includeGridData: false },
     })
-    .pipe(
-      service.as(Protected),
-      Effect.map(({ sheets = [] }) =>
-        sheets.flatMap((sheet) => sheet.protectedRanges ?? [])
-      )
-    );
+    .pipe(service.as(Protected), Effect.map(rangesOf));

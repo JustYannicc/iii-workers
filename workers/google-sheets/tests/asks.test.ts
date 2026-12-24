@@ -114,6 +114,7 @@ const cases = [
   }),
   one(contracts.changeProtection, contracts.describeChangeProtection, {
     body: {
+      includeSpreadsheetInResponse: true,
       requests: [
         {
           updateProtectedRange: {
@@ -147,7 +148,7 @@ const cases = [
     ],
     input: { ...protection, after },
     keeps,
-    line: `Change who may edit A1:B5 of the tab "Costs" in the Google Sheet "Budget": "${BO}" from now on; "${ADA}", the group "team@example.com" still. As default account`,
+    line: `Change who may edit A1:B5 of the tab "Costs" in the Google Sheet "Budget": "${BO}" from now on; "${ADA}", the group "team@example.com" still; the file's owner always may. As default account`,
     nested: {
       description: [
         { after: { ...after, description: null } },
@@ -209,6 +210,7 @@ test("a protection is made, and taken off, with one request each", async () => {
     tab_title: "Costs",
   });
   assert.deepEqual(made.changes[0]?.body, {
+    includeSpreadsheetInResponse: true,
     requests: [
       {
         addProtectedRange: {
@@ -222,11 +224,35 @@ test("a protection is made, and taken off, with one request each", async () => {
     ],
   });
   assert.ok(made.result._tag === "Success");
-  assert.deepEqual(made.result.success, { protected_range_id: 5 });
+  assert.deepEqual(made.result.success, {
+    // As Google has it by then, its owner named or not.
+    now: {
+      description: "Totals",
+      domain_can_edit: false,
+      groups: [],
+      users: ["owner@example.com", ADA],
+      warning_only: false,
+    },
+    protected_range_id: 5,
+  });
   const gone = await asked(contracts.changeProtection, protection);
   assert.deepEqual(gone.changes[0]?.body, {
+    includeSpreadsheetInResponse: true,
     requests: [{ deleteProtectedRange: { protectedRangeId: 5 } }],
   });
+  assert.equal(
+    gone.changes[0]?.query?.fields,
+    "replies,spreadsheetId,updatedSpreadsheet(sheets(protectedRanges))"
+  );
+  assert.ok(gone.result._tag === "Success");
+  assert.deepEqual(gone.result.success, { now: null, protected_range_id: 5 });
+  const hidden = await asked(
+    contracts.changeProtection,
+    { ...protection, after, protected_range_id: 6 },
+    { there: { protectedRanges: [{ ...PROTECTED, protectedRangeId: 6 }] } }
+  );
+  assert.ok(hidden.result._tag === "Success");
+  assert.equal(hidden.result.success.now, null);
   const lines = await linesOf(contracts.describeChangeProtection, [
     {
       ...inBudget,
@@ -237,7 +263,7 @@ test("a protection is made, and taken off, with one request each", async () => {
     protection,
   ]);
   assert.deepEqual(lines, [
-    `Protect all of the tab "Costs" in the Google Sheet "Budget": only "${ADA}" may edit it then. As default account`,
+    `Protect all of the tab "Costs" in the Google Sheet "Budget": only "${ADA}" may edit it then; the file's owner always may. As default account`,
     `Let everyone who can edit the file edit A1:B5 of the tab "Costs" in the Google Sheet "Budget", protected as "Totals": only "${ADA}", the group "team@example.com" may now. As default account`,
   ]);
 });
