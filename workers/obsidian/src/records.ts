@@ -13,7 +13,7 @@ import {
   resolve,
   RevisionNotFound,
 } from "./contracts.ts";
-import { announce, devicesOf } from "./devices.ts";
+import { announce, announcingLanded, devicesOf } from "./devices.ts";
 import { gitText } from "./git.ts";
 import { changesOf, historyOf } from "./history.ts";
 import { exclusively } from "./repository.ts";
@@ -122,7 +122,7 @@ export const resolveLive = implement(resolve, ({ choices, conflict }) =>
       exclusively(
         resolveConflict(dir, conflict, choices, agent(values.agentName))
       )
-    );
+    ).pipe((landed) => announcingLanded(landed, dir));
     yield* announce(dir, resolved.commit);
     log.set({
       obsidian: { commit: resolved.commit, paths: resolved.paths.length },

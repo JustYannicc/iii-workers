@@ -202,7 +202,8 @@ const treeWith = (
 /**
  * Refuses an edit that puts a file where the vault has a folder of files, or a folder where it has
  * a file, unless the same edits delete those: a tree cannot hold both, and Git would drop them
- * without a word.
+ * without a word. Two names of the vault's own that differ only in case are none of an edit's
+ * business when it writes neither.
  */
 const keepsOthers = (
   dir: string,
@@ -211,6 +212,7 @@ const keepsOthers = (
 ) =>
   Effect.gen(function* keepsOthersEffect() {
     const written = edits.filter(({ content }) => content !== null);
+    const writes = new Set(written.map(({ path }) => path));
     const deleted = new Set(
       edits.flatMap(({ content, path }) => (content === null ? [path] : []))
     );
@@ -221,7 +223,7 @@ const keepsOthers = (
         ? []
         : yield* pathsAt(dir, base)
       ).filter((each) => !deleted.has(each)),
-      ...written.map((edit) => edit.path),
+      ...writes,
     ]) {
       files.set(same(path), path);
       for (
@@ -234,8 +236,9 @@ const keepsOthers = (
     }
     for (const [key, path] of files) {
       const inside = folders.get(key);
-      if (inside !== undefined) {
-        const asked = written.some((edit) => edit.path === path);
+      const asked = writes.has(path);
+      // Of the paths under one name, the maps hold the written one, which came last.
+      if (inside !== undefined && (asked || writes.has(inside))) {
         return yield* new BadPath({
           path: asked ? path : inside,
           reason: asked

@@ -13,8 +13,9 @@ import {
   FolderUnavailable,
   NoteNotFound,
 } from "./contracts.ts";
-import { gitUnavailable, ignoredOf } from "./git.ts";
+import { gitUnavailable } from "./git.ts";
 import { same } from "./links.ts";
+import { keptOut } from "./rules.ts";
 
 export interface Folder {
   /** The folder as set, resolved through symlinks. */
@@ -202,8 +203,7 @@ const describe = (folder: Folder, path: string) =>
 
 /**
  * Every note in the folder, excluded folders included (links still lead into them), skipping
- * hidden files and folders and what an ignore rule keeps out of the vault, and not following
- * symlinks. A folder that cannot be read counts as empty.
+ * hidden files and folders and what a rule keeps out of the vault, and not following symlinks. A folder that cannot be read counts as empty.
  */
 export const allNotes = (folder: Folder) =>
   Effect.gen(function* allNotesEffect() {
@@ -243,15 +243,24 @@ export const allNotes = (folder: Folder) =>
         });
       });
     yield* visit("");
-    const ignored = yield* ignoredOf(folder.root, found).pipe(
+    const out = yield* keptOut(folder.root, found).pipe(
       Effect.mapError(gitUnavailable)
     );
-    return found.filter((path) => !ignored.has(path)).toSorted();
+    return found.filter((path) => !out.has(path)).toSorted();
   });
 
-/** Size and change time of every note, for the paths given. A note gone since is left out. */
+/** One file nobody may read stops only itself: it counts as gone. */
+const unlessDenied = <A>(effect: Effect.Effect<A, string>) =>
+  unlessMissing(
+    Effect.mapError(effect, (code) => (isDenied(code) ? "ENOENT" : code))
+  );
+
+/**
+ * Size and change time of every note, for the paths given. A note gone since, or in a folder whose
+ * files cannot be reached, is left out.
+ */
 export const describeAll = (folder: Folder, paths: readonly string[]) =>
-  Effect.forEach(paths, (path) => unlessMissing(describe(folder, path)), {
+  Effect.forEach(paths, (path) => unlessDenied(describe(folder, path)), {
     concurrency: 16,
   }).pipe(Effect.map((files) => files.filter((file) => file !== undefined)));
 
@@ -287,12 +296,8 @@ export const readAll = (folder: Folder, paths: readonly string[]) =>
   Effect.forEach(
     paths,
     (path) =>
-      unlessMissing(
-        readText(folder, path).pipe(
-          Effect.map(({ text }) => ({ path, text })),
-          // One file nobody may read stops only itself.
-          Effect.mapError((code) => (isDenied(code) ? "ENOENT" : code))
-        )
+      unlessDenied(
+        readText(folder, path).pipe(Effect.map(({ text }) => ({ path, text })))
       ),
     { concurrency: 16 }
   ).pipe(Effect.map((notes) => notes.filter((note) => note !== undefined)));

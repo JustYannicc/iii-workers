@@ -1,5 +1,5 @@
 // An agent's writes. Each is one commit by the agent on the vault's current revision, under the
-// single-writer lock, so it always lands; then every device is told. obsidian::edit alone works on
+// single-writer lock, so it always lands; then every device is told, also when only the folder could not follow. obsidian::edit alone works on
 // an older revision (the one the text was read at) and may conflict. The wide event has the path
 // and the commit, never the text.
 import { randomUUID } from "node:crypto";
@@ -22,7 +22,7 @@ import {
   RevisionNotFound,
 } from "./contracts.ts";
 import { dailyPath, today } from "./daily.ts";
-import { announce } from "./devices.ts";
+import { announce, announcingLanded } from "./devices.ts";
 import { absorbFolder, land } from "./folder.ts";
 import { gitText } from "./git.ts";
 import { indexNotes } from "./links.ts";
@@ -89,7 +89,7 @@ const write = <E>(
           };
         })
       )
-    );
+    ).pipe((landed) => announcingLanded(landed, context.dir));
     yield* announce(context.dir, landing.head);
     log.set({
       obsidian: {
@@ -279,7 +279,7 @@ export const editLive = implement(edit, ({ content, path: given, revision }) =>
           return yield* land(context.dir, commit, author);
         })
       )
-    );
+    ).pipe((landed) => announcingLanded(landed, context.dir));
     if (landing.status === "conflict") {
       log.set({ obsidian: { conflict: landing.conflict } });
       return yield* new Conflicted({

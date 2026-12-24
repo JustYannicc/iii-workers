@@ -109,23 +109,3 @@ export const gitFields = (
         .filter((field) => field !== "")
     )
   );
-
-/**
- * Those of the paths an ignore rule keeps out of the vault, whatever its source: a .gitignore in
- * any folder, .git/info/exclude or an excludes file. A file tracked already is not one of them.
- * The paths may not exist; none may lead through a symlink.
- */
-export const ignoredOf = (dir: string, paths: readonly string[]) =>
-  paths.length === 0
-    ? Effect.succeed<ReadonlySet<string>>(new Set())
-    : gitFields(dir, ["check-ignore", "-z", "--stdin"], {
-        accept: [1],
-        // It takes no literal pathspecs; after `./` nothing in a name is read as one.
-        env: { GIT_LITERAL_PATHSPECS: "0" },
-        input: paths.map((path) => `./${path}\0`).join(""),
-      }).pipe(
-        Effect.map(
-          (found): ReadonlySet<string> =>
-            new Set(found.map((path) => path.slice(2)))
-        )
-      );

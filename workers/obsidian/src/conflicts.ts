@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { ChoicesIncomplete, ConflictNotFound } from "./contract/failures.ts";
 import { absorbFolder, landTo } from "./folder.ts";
 import { git, gitText } from "./git.ts";
+import { same } from "./links.ts";
 import {
   blobAt,
   commitTree,
@@ -17,6 +18,7 @@ import {
   headOf,
   isAncestor,
   mergeOf,
+  pathsAt,
 } from "./repository.ts";
 import type { Author } from "./repository.ts";
 
@@ -63,8 +65,30 @@ export interface Choice {
 }
 
 /**
+ * A note that lost its name to a folder on the other side: Git calls it `X.md~<its commit>`. The
+ * path it has there, or undefined for any other conflicting path.
+ */
+const displaced = (path: string, commit: string) =>
+  path.endsWith(`~${commit}`) ? path.slice(0, -(commit.length + 1)) : undefined;
+
+/** A free name beside the folder for such a note, so choosing it loses neither. */
+const besides = (path: string, conflict: string, taken: readonly string[]) => {
+  const { dir, ext, name } = nodePath.posix.parse(path);
+  const names = new Set(taken.map(same));
+  const named = (again: string) =>
+    nodePath.posix.join(dir, `${name} (conflict ${conflict}${again})${ext}`);
+  let free = named("");
+  for (let count = 2; names.has(same(free)); count += 1) {
+    free = named(` ${count}`);
+  }
+  return free;
+};
+
+/**
  * Lands a conflict with a choice per conflicting path: the merge of main and the write, with
- * each conflicting path set as chosen. Run it inside `exclusively`.
+ * each conflicting path set as chosen. A note whose name is a folder on the other side is kept
+ * beside that folder when its side is chosen. Answers the paths as they are now. Run it inside
+ * `exclusively`.
  */
 export const resolveConflict = (
   dir: string,
@@ -90,26 +114,33 @@ export const resolveConflict = (
     }
     const index = nodePath.join(dir, ".git", `obsidian-index-${randomUUID()}`);
     const env = { GIT_INDEX_FILE: index };
+    const settled: string[] = [];
     const tree = yield* Effect.gen(function* buildTree() {
       yield* git(dir, ["read-tree", merged.tree], { env });
       const lines: string[] = [];
       for (const path of merged.paths) {
         const choice = chosen.get(path);
+        const side = choice?.keep === "write" ? commit : head;
+        const ours = displaced(path, side);
+        const from = ours ?? displaced(path, head) ?? displaced(path, commit);
+        const to =
+          from === undefined
+            ? path
+            : besides(from, conflict, yield* pathsAt(dir, merged.tree));
+        // Nothing when the side chosen has the folder, or deleted the note.
         const blob =
           choice?.keep === "text"
             ? yield* gitText(dir, ["hash-object", "-w", "--stdin"], {
                 input: choice.text ?? "",
               })
-            : yield* blobAt(
-                dir,
-                choice?.keep === "write" ? commit : head,
-                path
-              );
-        lines.push(
-          blob === undefined
-            ? `0 ${"0".repeat(40)}\t${path}`
-            : `100644 ${blob}\t${path}`
-        );
+            : yield* blobAt(dir, side, ours ?? path);
+        if (to !== path || blob === undefined) {
+          lines.push(`0 ${"0".repeat(40)}\t${path}`);
+        }
+        if (blob !== undefined) {
+          lines.push(`100644 ${blob}\t${to}`);
+        }
+        settled.push(blob === undefined ? (from ?? path) : to);
       }
       yield* git(dir, ["update-index", "-z", "--index-info"], {
         env,
@@ -132,5 +163,5 @@ export const resolveConflict = (
     );
     yield* landTo(dir, resolution, head);
     yield* git(dir, ["update-ref", "-d", conflictRef(conflict)]);
-    return { commit: resolution, paths: merged.paths };
+    return { commit: resolution, paths: settled };
   });

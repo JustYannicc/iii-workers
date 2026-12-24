@@ -17,7 +17,7 @@ import {
   RevisionNotFound,
   status,
 } from "./contracts.ts";
-import { announce, devicesOf, sawDevice } from "./devices.ts";
+import { announce, announcingLanded, devicesOf, sawDevice } from "./devices.ts";
 import { land } from "./folder.ts";
 import { gitText } from "./git.ts";
 import { changesOf } from "./history.ts";
@@ -266,7 +266,7 @@ export const pushLive = implement(
             return yield* land(dir, commit, author);
           })
         )
-      );
+      ).pipe((landed) => announcingLanded(landed, dir, device));
       // A retried operation lands nothing new: only a push that moved the vault is announced.
       if (landing.status === "landed" && landing.moved) {
         yield* announce(dir, landing.head, device);

@@ -1,0 +1,154 @@
+// While a .gitignore cannot be used, nothing new comes in below it: what it names would be in the
+// history, and on every device, for good.
+import assert from "node:assert/strict";
+import { chmod, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import nodePath from "node:path";
+
+import { Effect } from "effect";
+import { call } from "iii-effect";
+import { test } from "vitest";
+
+import {
+  append,
+  BadPath,
+  create,
+  hello,
+  list,
+  move,
+  pull,
+  push,
+  read,
+  remove,
+  restore,
+} from "../src/contracts.ts";
+import { gitIn, ok, refusals, vault } from "./vault-run.ts";
+
+const at = (root: string, path: string) => nodePath.join(root, path);
+
+/** Ways Git cannot use a .gitignore, each at its path, and how to make it usable again. */
+const UNUSABLE: readonly (readonly [
+  string,
+  (file: string) => Promise<void>,
+])[] = [
+  [
+    "cannot be read",
+    async (file) => {
+      await writeFile(file, "Private/\nsecret.md\n");
+      await chmod(file, 0o000);
+    },
+  ],
+  [
+    "is a symlink",
+    async (file) => {
+      const rules = nodePath.join(nodePath.dirname(file), ".rules");
+      await writeFile(rules, "Private/\nsecret.md\n");
+      await symlink(".rules", file);
+    },
+  ],
+];
+
+const usable = async (file: string) => {
+  await rm(file);
+  await writeFile(file, "Private/\nsecret.md\n");
+};
+
+const tracked = (root: string) => gitIn(root, "ls-files").split("\n");
+
+for (const [why, spoil] of UNUSABLE) {
+  test(`while .gitignore ${why}, nothing new comes in, the refusal names it, and the notes go on`, async () => {
+    const root = await vault({ "Home.md": "home\n", "Old.md": "old\n" });
+    const { revision } = await ok(root, call(read, { path: "Old" }));
+    await ok(root, call(remove, { path: "Old" }));
+    const { head } = await ok(
+      root,
+      call(hello, { device: "phone", name: "Phone" })
+    );
+    assert.ok(head !== null);
+    await spoil(at(root, ".gitignore"));
+    await writeFile(at(root, "secret.md"), "mine\n");
+
+    const failures = await refusals(root, [
+      call(create, { content: "new\n", path: "New" }),
+      call(create, { content: "new\n", path: "secret" }),
+      call(create, { content: "new\n", path: "Private/p" }),
+      call(move, { path: "Home", to: "Moved" }),
+      call(restore, { path: "Old", revision }),
+      call(push, {
+        base: head,
+        device: "phone",
+        edits: [{ content: "new\n", path: "New.md" }],
+        operation: "op-91000001",
+      }),
+    ]);
+    for (const failure of failures) {
+      assert.ok(failure instanceof BadPath, JSON.stringify(failure));
+      assert.match(
+        failure.message,
+        /the rules in "\.gitignore" cannot be read/u
+      );
+    }
+    // What the vault has goes on, by an agent and by hand.
+    await ok(root, call(append, { path: "Home", text: "more" }));
+    await writeFile(at(root, "Home.md"), "by hand\n");
+    const { listed, onDevice } = await ok(
+      root,
+      Effect.all({
+        listed: call(list, {}),
+        onDevice: call(pull, { device: "phone", since: null }),
+      })
+    );
+    assert.deepEqual(
+      listed.notes.map(({ path }) => path),
+      ["Home.md"]
+    );
+    assert.deepEqual(
+      onDevice.changes.map(({ path }) => path),
+      ["Home.md"]
+    );
+    assert.equal(await readFile(at(root, "secret.md"), "utf-8"), "mine\n");
+    assert.ok(!gitIn(root, "log", "main", "--name-only").includes("secret"));
+
+    await usable(at(root, ".gitignore"));
+    await ok(root, call(create, { content: "new\n", path: "New" }));
+    assert.deepEqual(tracked(root), ["Home.md", "New.md"]);
+  });
+}
+
+test("rules for the whole vault that cannot be read keep new files out too", async () => {
+  const root = await vault({ ".rules": "p.md\n", "Home.md": "home\n" });
+  await ok(root, call(read, { path: "Home" }));
+  gitIn(root, "config", "core.excludesFile", at(root, ".rules"));
+  await writeFile(at(root, "p.md"), "mine\n");
+  for (const file of [".rules", ".git/info/exclude"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one file after the other.
+    await chmod(at(root, file), 0o000);
+    // oxlint-disable-next-line no-await-in-loop -- the same.
+    const [failure] = await refusals(root, [
+      call(create, { content: "new\n", path: "New" }),
+    ]);
+    assert.ok(failure instanceof BadPath, JSON.stringify(failure));
+    assert.ok(failure.message.includes(file), failure.message);
+    // oxlint-disable-next-line no-await-in-loop -- the same.
+    await chmod(at(root, file), 0o644);
+  }
+  assert.deepEqual(tracked(root), ["Home.md"]);
+  await ok(root, call(create, { content: "new\n", path: "New" }));
+  assert.deepEqual(tracked(root), ["Home.md", "New.md"]);
+});
+
+test("a folder's own .gitignore that cannot be read holds back that folder alone", async () => {
+  const root = await vault({ "Home.md": "home\n", "Sub/a.md": "a\n" });
+  await ok(root, call(read, { path: "Home" }));
+  await writeFile(at(root, "Sub/.gitignore"), "p.md\n");
+  await chmod(at(root, "Sub/.gitignore"), 0o000);
+  await writeFile(at(root, "Sub/p.md"), "mine\n");
+  await writeFile(at(root, "Beside.md"), "beside\n");
+  await ok(root, call(append, { path: "Sub/a", text: "more" }));
+  assert.deepEqual(tracked(root), ["Beside.md", "Home.md", "Sub/a.md"]);
+  const [failure] = await refusals(root, [
+    call(create, { content: "new\n", path: "Sub/New" }),
+  ]);
+  assert.ok(failure instanceof BadPath);
+  assert.match(failure.message, /the rules in "Sub\/\.gitignore"/u);
+  await ok(root, call(create, { content: "new\n", path: "New" }));
+});
