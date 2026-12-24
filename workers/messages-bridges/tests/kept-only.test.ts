@@ -135,7 +135,7 @@ for (const state_event of [
   "TRANSIENT_DISCONNECT",
   "UNKNOWN_ERROR",
 ]) {
-  test(`connect hears nothing of a login the bridge calls ${state_event}, and ok once it is connected`, async () => {
+  test(`connect hears nothing at first of a login the bridge calls ${state_event}, and ok once it is connected`, async () => {
     const w = await withFoundLogin();
     await w.keep("main");
     const [login] = w.wa.logins;

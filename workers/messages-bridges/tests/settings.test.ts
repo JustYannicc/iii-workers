@@ -115,6 +115,52 @@ test("a sign-out is told within five minutes, and an account that stays as it wa
   );
 });
 
+/** What connect heard, as the minute, and the kind of what is wrong or that it works. */
+const toldAt = (w: World, heard: readonly number[]) =>
+  heard.map((minute, at) => [minute, w.reports[at]?.kind ?? "works"]);
+
+test.each([
+  ["CONNECTING", 10],
+  ["TRANSIENT_DISCONNECT", 10],
+  ["UNKNOWN_ERROR", 5],
+])(
+  "an account at %s is told as not reached after %i minutes, once, and as working when it is back",
+  async (state, after) => {
+    const w = await withAccount({});
+    const heard = await heardOver(w, {
+      before: (minute) => {
+        if (minute === 5) {
+          w.login.state = { state_event: state };
+        }
+        if (minute === 30) {
+          w.login.state = { state_event: "CONNECTED" };
+        }
+      },
+      every: 5,
+      looks: 8,
+    });
+    assert.deepEqual(toldAt(w, heard), [
+      [0, "works"],
+      [5 + after, "service_unavailable"],
+      [30, "works"],
+    ]);
+  }
+);
+
+test("an account that comes back in between is never told as not reached", async () => {
+  const w = await withAccount({});
+  const heard = await heardOver(w, {
+    before: (minute) => {
+      w.login.state = {
+        state_event: minute % 10 === 5 ? "UNKNOWN_ERROR" : "CONNECTED",
+      };
+    },
+    every: 5,
+    looks: 10,
+  });
+  assert.deepEqual(toldAt(w, heard), [[0, "works"]]);
+});
+
 test("a look that breaks on what a bridge said does not end the looks", async () => {
   const w = await withAccount({});
   // A time no calendar holds.

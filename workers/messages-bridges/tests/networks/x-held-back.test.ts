@@ -79,7 +79,7 @@ test("a message to a held-back account is refused with what to do, and never rea
   assert.equal(w.sent(), 1);
 });
 
-test("a held-back account needs the person, at X: connect hears nothing of it, and of a real sign-out it does", async () => {
+test("a held-back account needs the person, at X: connect hears that at once, and of a real sign-out", async () => {
   const w = await onX();
   await w.account();
   assert.deepEqual(w.reports, [{ ...row, ok: true }]);
@@ -87,13 +87,28 @@ test("a held-back account needs the person, at X: connect hears nothing of it, a
   const held = await w.account();
   assert.equal(held?.status, "needs_person");
   assert.equal(held?.note, ENDS.heldBack("X"));
-  assert.equal(w.reports.length, 1);
+  await w.account();
+  assert.deepEqual(w.reports.slice(1), [
+    { ...row, kind: "held_by_service", ok: false },
+  ]);
   w.says(SIGNED_OUT);
   const out = await w.account();
   assert.equal(out?.status, "needs_person");
   assert.equal(out?.note, undefined);
-  assert.deepEqual(w.reports.slice(1), [
+  assert.deepEqual(w.reports.slice(2), [
     { ...row, kind: "sign_in_again", ok: false },
+  ]);
+});
+
+test("an account X lets go of is told as working again", async () => {
+  const w = await onX();
+  w.says(HELD);
+  await w.account();
+  w.says();
+  await w.account();
+  assert.deepEqual(w.reports, [
+    { ...row, kind: "held_by_service", ok: false },
+    { ...row, ok: true },
   ]);
 });
 
@@ -176,15 +191,20 @@ test("a sign-in that finishes as a held-back login is kept: ending it would only
   assert.ok(keeping.kept);
 });
 
-test("Check now says nothing of a held-back account, and that a signed-out one does not work", async () => {
+test("Check now tells connect each time that an account is held back, and answers that a signed-out one does not work", async () => {
   const w = await onX();
   const ask = async () => await w.run(call(c.check, row), "connect");
   w.says(HELD);
+  const told = { ...row, kind: "held_by_service", ok: false } as const;
   const held = await ask();
   assert.ok(held._tag === "Failure", JSON.stringify(held));
   assert.equal(held.failure._tag, "StepUnavailable");
+  assert.deepEqual(w.reports, [told]);
+  await ask();
+  assert.deepEqual(w.reports, [told, told]);
   w.says(SIGNED_OUT);
   const out = await ask();
   assert.ok(out._tag === "Success", JSON.stringify(out));
   assert.deepEqual(out.success, { works: false });
+  assert.equal(w.reports.length, 2);
 });
