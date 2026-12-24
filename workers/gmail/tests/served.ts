@@ -12,9 +12,13 @@ import { workflowLayer } from "../src/workflows.ts";
 export const served = functions.pipe(
   Layer.provide(
     settings.of({
+      dueLimit: 1000,
+      eventAccounts: [],
+      eventAttempts: 5,
       maxAttachmentMegabytes: 10,
       maxBodyChars: 20_000,
       maxMessageMegabytes: 25,
+      pollSeconds: 30,
       searchLimit: 20,
     })
   ),
