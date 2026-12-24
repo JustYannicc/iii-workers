@@ -4,7 +4,6 @@
 // through which connection is the runner's: one sync at a time, and none while the engine changes.
 import { Notice, Platform, Plugin } from "obsidian";
 
-import { ConflictsModal } from "./conflicts.ts";
 import { connectEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
 import { createRunner } from "./runner.ts";
@@ -17,7 +16,7 @@ import { connectAsProgram } from "./socket.ts";
 import { createSync } from "./sync.ts";
 import { decodeNoFolder } from "./transfer.ts";
 import { emptyState } from "./types.ts";
-import type { Choices, SyncState } from "./types.ts";
+import type { SyncState } from "./types.ts";
 import { obsidianVault } from "./vault.ts";
 
 const AFTER_TYPING_MS = 5000;
@@ -52,11 +51,12 @@ export default class VaultSync extends Plugin {
   private writing: Promise<SavedData> = Promise.resolve(this.saved);
   private status: HTMLElement | undefined;
   private timer: number | undefined;
+  private retrying: number | undefined;
   private settling: number | undefined;
   private readonly runner = createRunner<Engine>({
     connect: (identity) => this.connect(identity),
-    later: (ms) => {
-      this.later(ms);
+    retry: (ms) => {
+      this.retry(ms);
     },
     sync: async (engine) => await this.syncOnce(engine),
   });
@@ -118,6 +118,7 @@ export default class VaultSync extends Plugin {
 
   override onunload() {
     window.clearTimeout(this.timer);
+    window.clearTimeout(this.retrying);
     window.clearTimeout(this.settling);
     void this.runner.stop();
   }
@@ -199,6 +200,9 @@ export default class VaultSync extends Plugin {
       },
       onState: (state) => {
         this.show(state);
+        if (state === "connected") {
+          this.runner.reachable();
+        }
       },
       url: identity.url,
     });
@@ -207,6 +211,14 @@ export default class VaultSync extends Plugin {
   private later(delay: number) {
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
+      this.runner.syncNow();
+    }, delay);
+  }
+
+  /** The next try after a sync that failed, on a timer of its own: typing never puts it off. */
+  private retry(delay: number) {
+    window.clearTimeout(this.retrying);
+    this.retrying = window.setTimeout(() => {
       this.runner.syncNow();
     }, delay);
   }
@@ -242,7 +254,7 @@ export default class VaultSync extends Plugin {
       this.show(`synced${waiting}`);
       if (report.conflicts.length > 0) {
         tell(
-          "a note was changed here and elsewhere, and both versions are kept. Run “Show waiting conflicts” to choose which one stays.",
+          "a note was changed here and elsewhere. Both versions are kept, and it waits until one is chosen.",
           NOTICE_MS
         );
       }
@@ -276,29 +288,13 @@ export default class VaultSync extends Plugin {
       tell("not connected.");
       return;
     }
-    try {
-      const { conflicts } = await engine.remote.conflicts();
-      new ConflictsModal(this.app, {
-        resolve: async (input) => await this.resolve(input),
-        waiting: conflicts,
-      }).open();
-    } catch {
-      tell("the engine did not answer. Try again once it is synced.");
-    }
-  }
-
-  /** Settles a conflict on the engine, then syncs so this device takes what was chosen. */
-  private async resolve(input: Choices) {
-    try {
-      const engine = this.runner.connection();
-      await engine?.resolve(input);
-      this.runner.syncNow();
-      return engine !== undefined;
-    } catch {
-      tell(
-        "the choice was not taken: the notes may have changed meanwhile. Open the list again."
-      );
-      return false;
-    }
+    const { conflicts } = await engine.remote.conflicts();
+    const text =
+      conflicts.length === 0
+        ? "no conflicts wait."
+        : conflicts
+            .map(({ conflict, paths }) => `${conflict}: ${paths.join(", ")}`)
+            .join("\n");
+    tell(text, NOTICE_MS);
   }
 }

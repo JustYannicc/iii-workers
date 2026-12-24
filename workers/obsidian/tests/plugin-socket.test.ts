@@ -12,18 +12,33 @@ const Listening = Schema.Struct({ port: Schema.Int });
 
 // The plugin's desktop socket against a real server that, as the engine does on its worker port,
 // refuses every upgrade that says which page it came from.
-const listening = async () => {
+const listening = async (autoPong = true) => {
   const http = createServer();
-  const sockets = new WebSocketServer({ noServer: true });
-  const asked: { origin: string | undefined; path: string | undefined }[] = [];
+  const sockets = new WebSocketServer({ autoPong, noServer: true });
+  const asked: Record<"extensions" | "origin" | "path", string | undefined>[] =
+    [];
+  let heard = 0;
+  const awaited = { count: 0, ...Promise.withResolvers<null>() };
+  /** Resolves once the plugin has asked `count` times whether the server is there. */
+  const pings = async (count: number) => {
+    awaited.count = count;
+    return await awaited.promise;
+  };
   http.on("upgrade", (request, socket, head) => {
     const { origin } = request.headers;
-    asked.push({ origin, path: request.url });
+    const extensions = request.headers["sec-websocket-extensions"];
+    asked.push({ extensions, origin, path: request.url });
     if (origin !== undefined) {
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
     sockets.handleUpgrade(request, socket, head, (open) => {
+      open.on("ping", () => {
+        heard += 1;
+        if (heard === awaited.count) {
+          awaited.resolve(null);
+        }
+      });
       open.on("message", (data, isBinary) => {
         open.send(data, { binary: isBinary });
       });
@@ -38,7 +53,7 @@ const listening = async () => {
     http.close();
   });
   const { port } = Schema.decodeUnknownSync(Listening)(http.address());
-  return { asked, url: `ws://127.0.0.1:${port}` };
+  return { asked, pings, url: `ws://127.0.0.1:${port}` };
 };
 
 test("on a computer the socket says no origin, and speaks as a browser's does", async () => {
@@ -54,7 +69,11 @@ test("on a computer the socket says no origin, and speaks as a browser's does", 
     socket.send("Grüße");
   });
   assert.equal(await heard.promise, "Grüße");
-  assert.deepEqual(asked, [{ origin: undefined, path: "/some/path" }]);
+  // Node's own WebSocket, which these tests run beside, names no origin either but offers to
+  // compress: no offer means the socket is the one the plugin chose.
+  assert.deepEqual(asked, [
+    { extensions: undefined, origin: undefined, path: "/some/path" },
+  ]);
   const closed = Promise.withResolvers<number>();
   socket.addEventListener("close", ({ code }) => {
     closed.resolve(code);
@@ -78,4 +97,25 @@ test("an address nobody answers fails as a browser's socket does: an error, then
   });
   await closed.promise;
   assert.deepEqual(said, ["error", "close"]);
+});
+
+test("an engine that no longer answers is noticed: the socket closes by itself", async () => {
+  await connectAsProgram(20);
+  const { url } = await listening(false);
+  const socket = new EngineSocket(url);
+  const closed = Promise.withResolvers<number>();
+  socket.addEventListener("close", ({ code }) => {
+    closed.resolve(code);
+  });
+  // 1006: gone without a goodbye, on which the SDK connects again.
+  assert.equal(await closed.promise, 1006);
+});
+
+test("an engine that answers is left alone", async () => {
+  await connectAsProgram(20);
+  const { pings, url } = await listening();
+  const socket = new EngineSocket(url);
+  await pings(3);
+  assert.equal(socket.readyState, EngineSocket.OPEN);
+  socket.close();
 });

@@ -1526,16 +1526,39 @@ test("a change pushed together with a conflict lands in the same sync, not only 
   assert.deepEqual(Object.keys(phoneSync.state().frozen), ["clash.md"]);
 });
 
-test("a note against a folder of its name ends the sync, and the note stays here", async () => {
-  const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
+test("a note against a folder of its name waits, and what was pushed with it lands", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
     "Other.md": "other\n",
   });
   laptop.disk.set("Plan.md/Inside.md", utf8("in the folder\n"));
   await laptopSync.run();
   phone.disk.set("Plan.md", utf8("the note\n"));
-  const report = await phoneSync.run();
-  assert.equal(report.conflicts.length, 1);
+  phone.disk.set("Other.md", utf8("other, from the phone\n"));
+  phone.disk.set("New.md", utf8("new\n"));
+  const first = await phoneSync.run();
+  assert.equal(first.conflicts.length, 1);
+  assert.deepEqual(Object.keys(phoneSync.state().frozen), ["plan.md"]);
+  assert.equal(await onDisk(root, "Other.md"), "other, from the phone\n");
+  assert.equal(await onDisk(root, "New.md"), "new\n");
+  const second = await phoneSync.run();
+  assert.deepEqual([second.conflicts, second.waiting], [[], 1]);
   assert.equal(phone.text("Plan.md"), "the note\n");
+});
+
+test("a conflict on a name this device never sent holds its push once, and never repeats", async () => {
+  const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
+    "Note.md": "1\n2\n3\n4\n5\n6\n7\n8\n",
+  });
+  // Renamed and changed there, changed on the same line here: Git may name it by the new name.
+  laptop.disk.delete("Note.md");
+  laptop.disk.set("Renamed.md", utf8("ONE\n2\n3\n4\n5\n6\n7\n8\n"));
+  await laptopSync.run();
+  phone.disk.set("Note.md", utf8("uno\n2\n3\n4\n5\n6\n7\n8\n"));
+  const first = await phoneSync.run();
+  const second = await phoneSync.run();
+  assert.deepEqual([first.conflicts.length, second.conflicts.length], [1, 0]);
+  assert.deepEqual([first.waiting, second.waiting], [1, 1]);
+  assert.equal(phone.text("Note.md"), "uno\n2\n3\n4\n5\n6\n7\n8\n");
 });
 
 const failing = (tag: string) => ({

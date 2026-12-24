@@ -48,7 +48,7 @@ const setUp = (failClose: readonly string[] = []) => {
         },
       };
     },
-    later: (ms) => {
+    retry: (ms) => {
       retries.push(ms);
       for (const waiter of asked.filter(
         ({ count }) => count <= retries.length
@@ -176,6 +176,23 @@ test("after a failed sync with nothing else asked for, the next is asked for in 
   syncs[4]?.finish(false);
   await retried(4);
   assert.equal(retries.at(-1), 5000);
+});
+
+test("an engine that is back is tried at once again, however long it was away", async () => {
+  const { retried, retries, runner, started, syncs } = setUp();
+  await runner.moveTo(at("a"));
+  const fails = async (count: number) => {
+    runner.syncNow();
+    await started(count);
+    syncs[count - 1]?.finish(false);
+    await retried(count);
+  };
+  await fails(1);
+  await fails(2);
+  await fails(3);
+  runner.reachable();
+  await fails(4);
+  assert.deepEqual(retries, [5000, 10_000, 20_000, 5000]);
 });
 
 test("a sync that fails while the plugin stops asks for no other", async () => {

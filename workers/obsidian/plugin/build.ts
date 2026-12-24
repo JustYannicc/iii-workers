@@ -35,7 +35,7 @@ const SOCKET_MODULES = [
 ];
 
 await mkdir(out, { recursive: true });
-await build({
+const plugin = await build({
   // For a browser `ws` is a stub that throws; the desktop app takes the real one.
   alias: { ws: createRequire(import.meta.url).resolve("ws") },
   bundle: true,
@@ -46,6 +46,7 @@ await build({
   // The SDK's `WebSocket` is the one src/socket.ts chooses.
   inject: [path.join(here, "src", "socket.ts")],
   logLevel: "warning",
+  metafile: true,
   outfile: path.join(out, "main.js"),
   platform: "browser",
   target: "es2022",
@@ -65,6 +66,17 @@ if (named.length > 0) {
   throw new Error(
     `the plugin bundle requires Node modules: ${named.join(", ")}`
   );
+}
+// And those of `ws` only from `ws`, so no code a phone runs can ask for one.
+const asking = Object.entries(plugin.metafile.inputs)
+  .filter(([file]) => !file.includes("/node_modules/ws/"))
+  .flatMap(([file, { imports }]) =>
+    imports
+      .filter((asked) => builtinModules.includes(asked.path))
+      .map((asked) => `${asked.path} in ${file}`)
+  );
+if (asking.length > 0) {
+  throw new Error(`the plugin asks for Node modules: ${asking.join(", ")}`);
 }
 /** Obsidian's classes, as far as loading the bundle needs them: something to extend. */
 class Stand {

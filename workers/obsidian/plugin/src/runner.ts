@@ -19,8 +19,8 @@ export interface RunnerOptions<C extends Connection> {
   readonly connect: (identity: Identity) => C | undefined;
   /** One sync through `connection`: whether it went through. It reports its own failures. */
   readonly sync: (connection: C) => Promise<boolean>;
-  /** Asks for `syncNow` in `ms`, unless something asks sooner. */
-  readonly later: (ms: number) => void;
+  /** Asks for `syncNow` in `ms`, in place of the try asked for before. */
+  readonly retry: (ms: number) => void;
 }
 
 /** How long after a sync that failed the next one comes, twice as long each time up to the last. */
@@ -63,7 +63,7 @@ export const createRunner = <C extends Connection>(
         } else if (!went && !stopped) {
           // Being connected is not enough: an engine that has just started answers before the
           // vault's worker is back, and nothing else would ask again until the next edit.
-          options.later(
+          options.retry(
             Math.min(RETRY_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS)
           );
         }
@@ -115,6 +115,11 @@ export const createRunner = <C extends Connection>(
     }
   };
 
+  /** The engine answers again: what failed before says nothing about how long to wait now. */
+  const reachable = () => {
+    failed = 0;
+  };
+
   /** Closes the connection for good: no sync starts and no connection opens after. */
   const stop = async () => {
     stopped = true;
@@ -124,5 +129,5 @@ export const createRunner = <C extends Connection>(
     await old?.close();
   };
 
-  return { connection: () => connection, moveTo, stop, syncNow };
+  return { connection: () => connection, moveTo, reachable, stop, syncNow };
 };
