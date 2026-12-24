@@ -502,7 +502,6 @@
     "packages/iii-effect/src/wide-event.ts": 1,
     "packages/iii-effect/tests/engine-stand-in.ts": 5,
     "packages/iii-effect/tests/guard.test.ts": 2,
-    "packages/iii-effect/tests/ownership.test.ts": 1,
     "packages/iii-effect/tests/serve.test.ts": 1,
     "packages/iii-effect/tests/settings.test.ts": 1,
     "packages/iii-effect/tests/tracer.test.ts": 1,
