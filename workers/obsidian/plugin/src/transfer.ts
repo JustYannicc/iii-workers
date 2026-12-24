@@ -171,6 +171,22 @@ export const including = (list: readonly string[], ...paths: string[]) => [
   ...new Set([...list, ...paths]),
 ];
 
+/** What Git puts after the name of a note that met a folder of its name: `~` and a commit. */
+const DISPLACED = /~[0-9a-f]{40}$/u;
+
+/**
+ * Whether a path the vault names in a conflict is about the file `identity`. The vault spells paths
+ * as it has them, which may differ in case, and names a note that met a folder `Plan.md~<commit>`:
+ * that is about the note `Plan.md` and about every file in the folder `Plan.md`.
+ */
+const isAbout = (path: string, identity: string) => {
+  const name = same(path.replace(DISPLACED, ""));
+  return (
+    identity === name ||
+    (DISPLACED.test(path) && identity.startsWith(`${name}/`))
+  );
+};
+
 /**
  * Settles a push's answer into the state. What landed is agreed on at the operation's own commit,
  * which holds exactly what the device sent, and is checked against the vault's tree on the next
@@ -187,17 +203,19 @@ export const settle = (
   );
   if (landing.conflict !== null) {
     // Only the files both sides changed wait; the rest of the push stays changed here and goes
-    // again on the next run. The vault names paths as it spells them, which may differ in case.
-    const conflicted = new Set(landing.conflict.paths.map(same));
+    // again without them. A conflict on names of which none was sent holds the whole push: sent
+    // again, it would only conflict again.
+    const { conflict, paths } = landing.conflict;
+    const named = sent.filter(([identity]) =>
+      paths.some((path) => isAbout(path, identity))
+    );
     let { frozen } = state;
-    for (const [identity, blob] of sent) {
-      if (conflicted.has(identity)) {
-        frozen = withKey(frozen, identity, {
-          blob,
-          commit: landing.commit,
-          conflict: landing.conflict.conflict,
-        });
-      }
+    for (const [identity, blob] of named.length > 0 ? named : sent) {
+      frozen = withKey(frozen, identity, {
+        blob,
+        commit: landing.commit,
+        conflict,
+      });
     }
     return { ...state, frozen, pending: null };
   }

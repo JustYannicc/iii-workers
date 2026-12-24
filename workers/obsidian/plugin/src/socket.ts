@@ -12,6 +12,8 @@
 
 /** How long an address may take to answer before the SDK tries again. */
 const HANDSHAKE_MS = 10_000;
+/** How often the engine is asked whether it is still there; one unanswered question ends it. */
+const PING_MS = 20_000;
 
 /** What opens a socket: the web view's own, until the desktop app says otherwise. */
 interface Opens {
@@ -28,15 +30,39 @@ export const EngineSocket = new Proxy(globalThis.WebSocket, {
     opens.socket(String(address)),
 });
 
-/** Connects as a program from now on. For Obsidian's desktop app only: a phone has no Node. */
-export const connectAsProgram = async () => {
+/**
+ * Connects as a program from now on. For Obsidian's desktop app only: a phone has no Node. The web
+ * view closes its sockets when the computer sleeps; a program's would stay open towards an engine
+ * that has long forgotten it, so it is asked every `pingMs` and closed when it does not answer.
+ */
+export const connectAsProgram = async (pingMs = PING_MS) => {
   // Loaded here and not above: loading it asks for Node's modules, which a phone does not have.
   const { default: NodeSocket } = await import("ws");
-  opens.socket = (address) =>
-    new NodeSocket(address, {
+  opens.socket = (address) => {
+    const socket = new NodeSocket(address, {
       handshakeTimeout: HANDSHAKE_MS,
       perMessageDeflate: false,
     });
+    let answered = true;
+    const asking = setInterval(() => {
+      if (socket.readyState !== EngineSocket.OPEN) {
+        return;
+      }
+      if (!answered) {
+        socket.terminate();
+        return;
+      }
+      answered = false;
+      socket.ping();
+    }, pingMs);
+    socket.on("pong", () => {
+      answered = true;
+    });
+    socket.addEventListener("close", () => {
+      clearInterval(asking);
+    });
+    return socket;
+  };
 };
 
 export { EngineSocket as WebSocket };

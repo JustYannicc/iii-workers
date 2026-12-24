@@ -50,19 +50,17 @@ export const createSync = (options: SyncOptions) => {
 
   /**
    * Pushes, and pushes again after a conflict: a push that conflicts lands nothing, so the files
-   * that were only in it with the ones that clash go again without them. It ends, since each round
-   * leaves more files waiting; when a conflict leaves none waiting here (a note against a folder of
-   * its name, which Git names otherwise), the next sync goes on.
+   * that were only in it with the ones that clash go again without them. Every conflict holds at
+   * least one of the files pushed (`settle`), and a held file is in no later push, so it ends.
    */
   const pushUntilClear = async (
     here: () => LocalIndex,
     earlier: readonly string[] = [],
     already = 0
   ): Promise<Pushed> => {
-    const waiting = Object.keys(state.frozen).length;
     const { conflicts, pushed, skipped } = await push.pushAll(here());
     const all = [...earlier, ...conflicts];
-    return Object.keys(state.frozen).length === waiting
+    return conflicts.length === 0
       ? { conflicts: all, pushed: already + pushed, skipped }
       : await pushUntilClear(here, all, already + pushed);
   };
