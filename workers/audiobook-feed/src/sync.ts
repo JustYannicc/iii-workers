@@ -8,8 +8,9 @@ import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
 import { sync } from "./contracts.ts";
 import type { BookMarketplace, Entry } from "./contracts.ts";
 import { copy, now, resume } from "./copy.ts";
+import { keeping } from "./kept.ts";
 import { settings } from "./settings.ts";
-import { entries, save } from "./store.ts";
+import { entries, entry, save } from "./store.ts";
 import { accountOf, isFor, startedFor } from "./whose.ts";
 
 /** Every book in the account's library, page by page. */
@@ -120,11 +121,20 @@ export const syncLive = implement(sync, () =>
             book,
             whose: { ...owner, marketplace: book.marketplace },
           }));
-    for (const { book, whose } of fresh) {
+    const begun: typeof fresh = [];
+    for (const each of fresh) {
+      const { book, whose } = each;
+      // Read again: the library took a while, and a book may have been taken out meanwhile.
+      const since = yield* entry(book.asin);
+      if (!needsCopy(since, whose, whose.marketplace)) {
+        continue;
+      }
+      begun.push(each);
       yield* save({
         account: whose.account,
         account_id: whose.accountId,
         asin: book.asin,
+        ...keeping(since),
         marketplace: whose.marketplace,
         status: "copying",
         title: book.title,
@@ -133,7 +143,7 @@ export const syncLive = implement(sync, () =>
     }
     const started = [
       ...[...copying, ...retried].map((each) => each.asin),
-      ...fresh.map(({ book }) => book.asin),
+      ...begun.map(({ book }) => book.asin),
     ];
     // Each call starts its copy, or looks at it, and answers at once, for exactly the account and
     // marketplace on the book's record: an unfinished one only for the account it was started
@@ -145,7 +155,7 @@ export const syncLive = implement(sync, () =>
           asin: record.asin,
           run: resume(record),
         })),
-        ...fresh.map(({ book, whose }) => ({
+        ...begun.map(({ book, whose }) => ({
           asin: book.asin,
           run: copy(book.asin, 0, whose),
         })),
@@ -163,7 +173,7 @@ export const syncLive = implement(sync, () =>
         ...result,
         owner_known: owner !== undefined,
         started: started.length,
-        waiting: missing.length - fresh.length,
+        waiting: missing.length - begun.length,
       },
     });
     return result;

@@ -512,8 +512,12 @@
     "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
   },
   {
+    "glob": "audiobook-feed::on-new-book",
+    "why": "Runs when Audible reports a purchase, for the worker's own observer alone: called directly it does nothing."
+  },
+  {
     "glob": "audiobook-feed::feeds::revoke",
-    "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
+    "why": "It ends a feed's token, and every podcast app that uses it stops: only the person can mint a new one and add it there."
   },
   {
     "glob": "aws::script::run",

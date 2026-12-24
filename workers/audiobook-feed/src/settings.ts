@@ -32,6 +32,14 @@ export const settings = defineSettings({
       }),
       "new"
     ),
+    importBuckets: withDefault(
+      Schema.Array(Schema.NonEmptyString).annotate({
+        description:
+          "The storage buckets audiobook-feed::books::import may take a book's files from; any other is refused. media is the one audible::book::download puts copies into, unless its own setting names another.",
+        title: "Buckets books are imported from",
+      }),
+      ["media"]
+    ),
     parallelCopies: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 8, minimum: 1 })).annotate({
         description:

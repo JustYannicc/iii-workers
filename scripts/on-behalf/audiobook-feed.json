@@ -1,13 +1,13 @@
 {
   "backlog": [
-    "audiobook-feed::books::import",
-    "audiobook-feed::books::remove",
     "audiobook-feed::feeds::mint",
-    "audiobook-feed::feeds::revoke",
-    "audiobook-feed::on-new-book"
+    "audiobook-feed::feeds::revoke"
   ],
   "exits": [
     {"id":"audiobook-feed::books::add","to":"nobody_else","why":"copies the person's own book into their own storage and feeds; costs nothing, reaches nobody"},
-    {"id":"audiobook-feed::sync","to":"nobody_else","why":"copies what the person's own copy setting asks for into their own storage; reaches nobody"}
+    {"id":"audiobook-feed::sync","to":"nobody_else","why":"copies what the person's own copy setting asks for into their own storage; reaches nobody"},
+    {"id":"audiobook-feed::books::import","to":"nobody_else","why":"puts a book whose files are already in the person's storage into their own feeds, only from the buckets a setting names; takes audio, video/mp4 and a file stored without a type whose name ends as audio does, and an image as the cover; refuses a book that is in the feeds or being copied"},
+    {"id":"audiobook-feed::books::remove","to":"nobody_else","why":"takes a book out of the person's own feeds; deletes no files and keeps on its record what the feeds had of it, so that audiobook-feed::books::add puts it in again as it was while its files are in storage, until another copy or import replaces it"},
+    {"id":"audiobook-feed::on-new-book","to":"nobody_else","why":"copies a book the person just bought into their own feeds, as their copy setting says; acts only for the worker's own observer"}
   ]
 }
