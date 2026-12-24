@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The shape of a person as functions answer it, and the fields a write may set: every field of
 // Google Contacts' own edit form.
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 
 import { GroupName } from "./shared.ts";
 
@@ -109,7 +109,34 @@ export const PersonDetails = Schema.Struct({
 export type PersonDetails = typeof PersonDetails.Type;
 
 const Text = Schema.optionalKey(Schema.String);
+
+type MayBeMain = string | { readonly main?: boolean };
+
+/** Whether an entry of a write says that it is the main one of its field. */
+export const isMain = (entry: MayBeMain) =>
+  !Predicate.isString(entry) && entry.main === true;
+
+const main = Schema.optionalKey(
+  Schema.Boolean.annotate({
+    description:
+      "true for the contact's main one of these, at most one; without it Google chooses.",
+  })
+);
+
+/** A list of which one entry may be the main one. */
+const oneMain = <S extends Schema.Top & { readonly Type: MayBeMain }>(
+  entry: S
+) =>
+  Schema.Array(entry).check(
+    Schema.makeFilter((entries) =>
+      entries.filter((each) => isMain(each)).length > 1
+        ? "Only one entry of a field can be the main one."
+        : undefined
+    )
+  );
+
 const LabelledIn = Schema.Struct({
+  main,
   type: Schema.optionalKey(
     Schema.String.annotate({ description: "Such as home, work or mobile." })
   ),
@@ -130,8 +157,9 @@ const Day = Schema.Struct({
  */
 export const ContactFields = Schema.Struct({
   addresses: Schema.optionalKey(
-    Schema.Array(
+    oneMain(
       Schema.Struct({
+        main,
         city: Text,
         country: Text,
         postal_code: Text,
@@ -145,8 +173,9 @@ export const ContactFields = Schema.Struct({
     Schema.NullOr(Day).annotate({ description: "null removes the birthday." })
   ),
   chat: Schema.optionalKey(
-    Schema.Array(
+    oneMain(
       Schema.Struct({
+        main,
         protocol: Schema.optionalKey(
           Schema.String.annotate({ description: "Such as skype or jabber." })
         ),
@@ -156,14 +185,19 @@ export const ContactFields = Schema.Struct({
     )
   ),
   custom_fields: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({ key: Schema.NonEmptyString, value: Schema.String })
+    oneMain(
+      Schema.Struct({
+        main,
+        key: Schema.NonEmptyString,
+        value: Schema.String,
+      })
     )
   ),
-  emails: Schema.optionalKey(Schema.Array(LabelledIn)),
+  emails: Schema.optionalKey(oneMain(LabelledIn)),
   events: Schema.optionalKey(
-    Schema.Array(
+    oneMain(
       Schema.Struct({
+        main,
         date: Day,
         type: Schema.optionalKey(
           Schema.String.annotate({ description: "Such as anniversary." })
@@ -171,11 +205,11 @@ export const ContactFields = Schema.Struct({
       })
     )
   ),
-  internet_calls: Schema.optionalKey(Schema.Array(LabelledIn)),
+  internet_calls: Schema.optionalKey(oneMain(LabelledIn)),
   labels: Schema.optionalKey(
     Schema.Array(GroupName).check(Schema.isMinLength(1)).annotate({
       description:
-        "Replaces the contact's groups. Include contactGroups/myContacts to keep it among the contacts; Google refuses an empty list.",
+        "Replaces the contact's groups. Include contactGroups/myContacts to keep it among the contacts; Google refuses an empty list. Leaving out an old group of Google's own that the contact is in, such as contactGroups/friends, fails with NoWayBack.",
     })
   ),
   name: Schema.optionalKey(
@@ -190,19 +224,27 @@ export const ContactFields = Schema.Struct({
       suffix: Text,
     }).annotate({ description: "Replaces the whole name." })
   ),
-  nicknames: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  nicknames: Schema.optionalKey(
+    oneMain(
+      Schema.Union([
+        Schema.NonEmptyString,
+        Schema.Struct({ main, value: Schema.NonEmptyString }),
+      ])
+    )
+  ),
   notes: Schema.optionalKey(
     Schema.NullOr(Schema.String).annotate({
       description: "Plain text; null removes the notes.",
     })
   ),
   organizations: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ department: Text, name: Text, title: Text }))
+    oneMain(Schema.Struct({ department: Text, main, name: Text, title: Text }))
   ),
-  phones: Schema.optionalKey(Schema.Array(LabelledIn)),
+  phones: Schema.optionalKey(oneMain(LabelledIn)),
   relations: Schema.optionalKey(
-    Schema.Array(
+    oneMain(
       Schema.Struct({
+        main,
         person: Schema.NonEmptyString.annotate({
           description: "The related person's name.",
         }),
@@ -212,6 +254,6 @@ export const ContactFields = Schema.Struct({
       })
     )
   ),
-  websites: Schema.optionalKey(Schema.Array(LabelledIn)),
+  websites: Schema.optionalKey(oneMain(LabelledIn)),
 });
 export type ContactFields = typeof ContactFields.Type;

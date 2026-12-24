@@ -144,7 +144,7 @@ const cases: readonly Case[] = [
     "setting a contact's photo",
     call(updatePhoto, { photo: "iVBORw0K+/8=", resource_name: PERSON }),
     [
-      `GET /v1/people/cAb_1-x?personFields=names%2Cphotos&${CONTACT}`,
+      `GET /v1/people/cAb_1-x?personFields=photos&${CONTACT}`,
       "PATCH /v1/people/cAb_1-x:updateContactPhoto",
     ],
   ],

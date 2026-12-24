@@ -3,6 +3,7 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { NoWayBack } from "./asks.ts";
 import {
   Changed,
   createGroup,
@@ -71,6 +72,32 @@ const readGroup = (
       query: { groupFields: GROUP_FIELDS, maxMembers: members },
     })
     .pipe(service.as(ContactGroup));
+
+/** The groups of Google's own that take contacts; the others only let them go. */
+const TAKES_BACK = new Set([
+  "contactGroups/myContacts",
+  "contactGroups/starred",
+]);
+
+/** Fails with NoWayBack unless a contact taken out of the group can be put back into it. */
+const letsBackIn = (name: string, { groupType }: ContactGroup) =>
+  TAKES_BACK.has(name) || groupType === "USER_CONTACT_GROUP"
+    ? Effect.void
+    : Effect.fail(new NoWayBack({ group: name }));
+
+/** The same for every group named, each looked at once. */
+export const letBackIn = (
+  account: string | undefined,
+  names: readonly string[]
+) =>
+  Effect.forEach(
+    new Set(names.filter((name) => !TAKES_BACK.has(name))),
+    (name) =>
+      readGroup(account, name, 0).pipe(
+        Effect.flatMap((group) => letsBackIn(name, group))
+      ),
+    { concurrency: 8, discard: true }
+  );
 
 export const listGroupsLive = implement(listGroups, (input) =>
   Effect.gen(function* list() {
@@ -234,6 +261,9 @@ export const modifyMembersLive = implement(modifyMembers, (input) =>
     const add = input.add ?? [];
     const remove = input.remove ?? [];
     const now = yield* readGroup(input.account, input.group, MOST_CONTACTS);
+    if (remove.length > 0) {
+      yield* letsBackIn(input.group, now);
+    }
     const members = new Set(now.memberResourceNames);
     // Google gives a group's count beside its members: fewer than that, or no count, is not known
     // to be all of them.

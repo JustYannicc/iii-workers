@@ -13,7 +13,12 @@ export {
   Total,
   UnexpectedAnswer,
 } from "./contracts/shared.ts";
-export { AsksFirst, FieldNotTaken, NotWhatWasApproved } from "./asks.ts";
+export {
+  AsksFirst,
+  FieldNotTaken,
+  NotWhatWasApproved,
+  NoWayBack,
+} from "./asks.ts";
 export { ContactFields, Person, PersonDetails } from "./contracts/person.ts";
 export {
   Sort,

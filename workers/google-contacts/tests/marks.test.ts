@@ -77,6 +77,14 @@ test("a photo is replaced once approved, and only of the contact the person read
     assert.doesNotMatch(failure.message, /Lovelace/u);
     assert.deepEqual(changes, []);
   }
+  // A contact with an address alone is called what its profile is, as people::get says it.
+  const profile = await allowed(replacePhoto, known, ({ method, query }) => {
+    if (method !== "GET") {
+      return { person: ada([SET]) };
+    }
+    return query?.sources === undefined ? ADA : { resourceName: "people/c7" };
+  });
+  assert.ok(profile.result._tag === "Success", JSON.stringify(profile.result));
   const no = await denied(replacePhoto, known, there([SET]));
   assert.ok(no.failure instanceof NeedsPersonApproval);
   assert.deepEqual(no.sent, []);
