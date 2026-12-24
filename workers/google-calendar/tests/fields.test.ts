@@ -201,6 +201,8 @@ const cases: readonly Case[] = [
       ...times,
       ...extras,
       attendees: [{ attendees: ["di@example.com"] }],
+      // Left out it is the same: guests may, and the line says so.
+      guests_can_invite_others: [{ guests_can_invite_others: false }],
       id: [{ id: "abcde1" }],
       optional_attendees: [{ optional_attendees: ["cy@example.com"] }],
       public_calendar,

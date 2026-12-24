@@ -10,6 +10,7 @@ import {
 import type { EventNow, SendUpdates } from "./event-lines.ts";
 import {
   filesSaid,
+  hasSpare,
   lookSaid,
   remindersSaid,
   repeatSaid,
@@ -31,7 +32,9 @@ const group = (what: string, emailsOf: readonly string[] | undefined) =>
 
 const SEEN = {
   default: ["details as the calendar shows them", "details as the calendar"],
-  private: ["PRIVATE", "PRIVATE"],
+  // Its guests and who may change every event of the calendar still read it
+  // (https://support.google.com/calendar/answer/34580).
+  private: ["PRIVATE (only guests and who may change all events)", "PRIVATE"],
   public: ["details for all who see the calendar", "details PUBLIC"],
 } as const;
 
@@ -48,6 +51,18 @@ const seenBy = (
 };
 
 const isSaid = (part: string | undefined) => part !== undefined && part !== "";
+
+const invitingSaid = (room: Room) => {
+  const said = room.isAmple ? "guests may invite others" : "guests may invite";
+  return hasSpare(room) ? said : undefined;
+};
+
+/**
+ * Whether guests may invite others because the call does not say: Google lets them unless told not to
+ * (https://developers.google.com/workspace/calendar/api/v3/reference/events#guestsCanInviteOthers).
+ */
+const maySpread = ({ guests_can_invite_others, guests_can_modify }: Rights) =>
+  guests_can_invite_others === undefined && guests_can_modify !== true;
 
 export const createLine = (
   input: Look &
@@ -90,7 +105,8 @@ export const createLine = (
         textSaid("description", input.description, most),
         input.meet === true ? "Meet link" : undefined,
         filesSaid(input.attachments, most),
-        rightsSaid(input),
+        rightsSaid(input, room),
+        invited.length > 0 && maySpread(input) ? invitingSaid(room) : undefined,
         seenBy(input.visibility, room),
         lookSaid(input),
         remindersSaid(input.reminders),
@@ -141,7 +157,7 @@ const changesSaid = (input: Changes, room: Room) => {
     input.busy === undefined
       ? undefined
       : `shown as ${input.busy ? "busy" : "free"}`,
-    rightsSaid(input),
+    rightsSaid(input, room),
     lookSaid(input),
     remindersSaid(input.reminders),
   ].filter(isSaid);

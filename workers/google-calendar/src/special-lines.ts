@@ -1,6 +1,7 @@
 // The lines about Google Calendar's own kinds of event: out of office, focus time that declines
 // invitations, and where the person works. Each is on the account's own calendar.
 import { seenByAll } from "./event-lines.ts";
+import { hasSpare } from "./event-parts.ts";
 import { spanOf } from "./span.ts";
 import type { Span } from "./span.ts";
 import { quoted, whole } from "./words.ts";
@@ -27,19 +28,30 @@ const declined = (input: Declining, { isAmple, most }: Room) => {
   }
   const which =
     auto_decline === "all"
-      ? `all${isAmple ? " invitations" : ""} then, accepted ones too`
+      ? `all${isAmple ? " invitations then" : ""}, accepted ones too`
       : "new invitations then";
   const note =
     decline_message === undefined
       ? ""
       : `, noting ${quoted(decline_message, most)}`;
-  return `. DECLINES ${which}${note}; organizers are told`;
+  return `. DECLINES ${which}${note}; organizers ${isAmple ? "are " : ""}told`;
+};
+
+/**
+ * Gmail tells whoever writes to the person and sees their calendar, when it lasts all day or past
+ * their working hours (https://support.google.com/calendar/answer/7638168).
+ */
+const inGmail = (room: Room) => {
+  const said = room.isAmple
+    ? ", and Gmail may tell whoever writes"
+    : ", maybe Gmail too";
+  return hasSpare(room) ? said : "";
 };
 
 export const outOfOfficeLine = (input: Declining): Line => ({
   account: input.account,
   says: (room) =>
-    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${spanOf(input)}, on the person's ${room.isAmple ? "primary " : ""}calendar, to all who see it${seenByAll(input.public_calendar)}${declined(input, room)}`,
+    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${spanOf(input)}, on ${room.isAmple ? "the person's primary" : "their"} calendar, to all who see it${inGmail(room)}${seenByAll(input.public_calendar)}${declined(input, room)}`,
 });
 
 const CHAT = {

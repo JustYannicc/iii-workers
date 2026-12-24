@@ -179,7 +179,7 @@ export const deleteAnyEvent = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
-  description: `Deletes an event where google-calendar::events::delete refuses: with guests, who see it cancelled; an invitation, whose organizer is told the account declines; a repeating one with dates changed one by one; an out of office or a working location, which others see; one Google made from a mail or a contact; or one in somebody else's primary calendar. Google Calendar's bin keeps it for 30 days; guests of one it brings back have to answer again. ${ASKS}`,
+  description: `Deletes an event where google-calendar::events::delete refuses: with guests, who see it cancelled; an invitation, whose organizer is told the account declines; a repeating one with dates changed one by one; an out of office or a working location, which others see; one Google made from a mail or a contact; or one in somebody else's primary calendar. Google Calendar's bin keeps an event of the calendar's own for 30 days, and guests of one it brings back have to answer again; an invitation may not be in it. ${ASKS}`,
   error: EventSendFailure,
   input: DeleteInput.check(showsWhole(deleteLine)),
   onBehalf: "sends",
@@ -204,7 +204,7 @@ export const moveAnyEvent = defineFunction({
   ...writes,
   ...MOVE,
   approvalDescribe: describeId(MOVE),
-  description: `Moves an event to another calendar of the account where google-calendar::events::move refuses: with guests, a repeating one with dates changed one by one, or from or to a calendar somebody else has access to. Whoever sees only the first calendar loses sight of it. The second becomes its organizer. A label belongs to its calendar, and Google does not say whether the event keeps it. ${ASKS}`,
+  description: `Moves an event to another calendar of the account where google-calendar::events::move refuses: with guests, a repeating one with dates changed one by one, or from or to a calendar somebody else has access to. Whoever sees only the first calendar loses sight of it. The second becomes its organizer, whose Google Meet rules then hold for its link. Google moves no event with more than 200 guests. A label belongs to its calendar, and Google does not say whether the event keeps it. ${ASKS}`,
   error: EventSendFailure,
   input: MoveInput.check(showsWhole(moveLine)),
   onBehalf: "sends",
@@ -267,7 +267,10 @@ const RESPOND = { id: "google-calendar::events::respond" };
 const RespondInput = Schema.Struct({
   ...onEvent,
   comment: Schema.optionalKey(
-    Schema.String.annotate({ description: "A note to the organizer." })
+    Schema.String.annotate({
+      description:
+        "A note with the answer, which every guest can read, not only the organizer.",
+    })
   ),
   response: Schema.Literals(["accepted", "declined", "tentative"]),
   send_updates: SendUpdates,
@@ -276,7 +279,7 @@ export const respond = defineFunction({
   ...writes,
   ...RESPOND,
   approvalDescribe: describeId(RESPOND),
-  description: `Answers an invitation in a Google Calendar as the guest whose calendar it is (the account's own unless calendar_id names another): accepted, declined or tentative, with an optional note to the organizer, who is told. The other guests and their answers stay as they are. An occurrence's id answers that occurrence; its recurring_event_id answers the whole series. ${ASKS}`,
+  description: `Answers an invitation in a Google Calendar as the guest whose calendar it is (the account's own unless calendar_id names another): accepted, declined or tentative, with an optional note every guest can read. The organizer is told. The other guests and their answers stay as they are. An occurrence's id answers that occurrence; its recurring_event_id answers the whole series. ${ASKS}`,
   error: Schema.Union([EventSendFailure, NotInvited]),
   input: RespondInput.check(showsWhole(respondLine)),
   onBehalf: "sends",
