@@ -5,23 +5,12 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  archive,
-  archiveAll,
-  continueConversation,
-  deleteAll,
-  move,
-  sharedLinks,
-  unarchive,
-  unshare,
   importConversations,
   ingestAdd,
   ingestBegin,
   ingestFinish,
   list,
-  remove,
-  rename,
   search,
-  share,
   status,
 } from "../src/contracts.ts";
 import {
@@ -31,11 +20,8 @@ import {
   offer,
   raised,
   refuseNext,
-  renamed,
   run,
-  shared,
   SOURCE,
-  STANDIN_CAN,
   value,
 } from "./support.ts";
 
@@ -179,52 +165,6 @@ test("status names each source, what it says of itself, and what the index holds
   assert.equal(stopped.sources[0]?.conversations, 3);
 });
 
-test("an action the source can do is done there and in the index; one it cannot is refused with its reason", async () => {
-  const folder = dataDir();
-  offer(chats());
-  const done = await value(
-    Effect.gen(function* actions() {
-      yield* call(importConversations, { source: SOURCE });
-      yield* call(rename, {
-        conversationId: "conv-puppy",
-        title: "Chewed sofa",
-      });
-      return yield* call(search, { mode: "words", query: "chewed" });
-    }),
-    { folder }
-  );
-  assert.ok(renamed.includes("conv-puppy"));
-  assert.deepEqual(done.hits[0]?.matchedBy, ["title"]);
-  const refused = await failure(
-    call(archive, { conversationId: "conv-puppy" }),
-    {
-      folder,
-    }
-  );
-  assert.equal(refused._tag, "NeedsAnotherRoute");
-  assert.match(refused.message, /cannot change the assistant/u);
-  assert.match(refused.message, /live source in the person's own session/u);
-  const never = await failure(call(remove, { conversationId: "conv-puppy" }), {
-    folder,
-  });
-  assert.equal(never._tag, "NotPossible");
-  assert.match(never.message, /keeps every conversation/u);
-  const unknown = await failure(call(share, { conversationId: "conv-nope" }), {
-    folder,
-  });
-  assert.equal(unknown._tag, "NotFound");
-  const away = await failure(
-    call(rename, { conversationId: "conv-puppy", title: "x" }),
-    {
-      folder,
-      withoutSource: true,
-    }
-  );
-  assert.equal(away._tag, "NoSource");
-  const listed = await value(call(list, {}), { folder });
-  assert.equal(listed.total, 3);
-});
-
 test("a batch for an import the index does not know is ImportGone", async () => {
   const gone = await failure(
     call(ingestAdd, { conversations: chats(), importId: "no-such-import" })
@@ -298,79 +238,40 @@ test("the same conversation twice in one batch counts once, the first copy kept"
   assert.equal(found.hits.length, 0);
 });
 
-test("a source that fails an action for a reason of its own says so, typed", async () => {
+test("an export uploaded before the one last imported is refused, and nothing in the index changes", async () => {
   const folder = dataDir();
-  offer(chats());
-  const refused = await failure(
-    Effect.andThen(
-      call(importConversations, { source: SOURCE }),
-      call(rename, { conversationId: "conv-puppy", title: "refused" })
-    ),
-    { folder }
+  const [sourdough, taxes, puppy] = chats();
+  assert.ok(
+    sourdough !== undefined && taxes !== undefined && puppy !== undefined
   );
-  assert.equal(refused._tag, "ActionFailed");
-  assert.match(refused.message, /refused the title/u);
-});
-
-test("share with a source that cannot share fails as that source says, before asking the person", async () => {
-  const folder = dataDir();
-  offer(chats());
-  shared.length = 0;
-  STANDIN_CAN.share = "another-route";
-  try {
-    const refused = await failure(
-      Effect.andThen(
-        call(importConversations, { source: SOURCE }),
-        call(share, { conversationId: "conv-puppy" })
-      ),
-      { folder }
-    );
-    assert.equal(refused._tag, "NeedsAnotherRoute");
-    assert.deepEqual(shared, []);
-  } finally {
-    STANDIN_CAN.share = "done";
-  }
-});
-
-test("share waits for the person: even a source that can share is never asked to", async () => {
-  const folder = dataDir();
-  offer(chats());
-  shared.length = 0;
-  const refused = await failure(
-    Effect.andThen(
-      call(importConversations, { source: SOURCE }),
-      call(share, { conversationId: "conv-puppy" })
-    ),
-    { folder }
-  );
-  assert.equal(refused._tag, "NeedsPersonApproval");
-  assert.match(refused.message, /nothing was shared/u);
-  assert.deepEqual(shared, []);
-});
-
-test("every other action in the assistant refuses with the route that could do it", async () => {
-  const folder = dataDir();
-  offer(chats());
+  offer([{ ...sourdough, title: "Rescued" }, taxes, puppy], "new.zip", 5000);
   await value(call(importConversations, { source: SOURCE }), { folder });
-  const asked = [
-    call(continueConversation, {
-      conversationId: "conv-puppy",
-      message: "and then?",
-    }),
-    call(move, { conversationId: "conv-puppy", project: "Home" }),
-    call(unarchive, { conversationId: "conv-taxes" }),
-    call(unshare, { conversationId: "conv-puppy" }),
-    call(sharedLinks, { source: SOURCE }),
-    call(archiveAll, { source: SOURCE }),
-    call(deleteAll, { source: SOURCE }),
-  ];
-  const refused = await Promise.all(
-    asked.map(async (effect) => await failure(effect, { folder }))
+  const before = await value(call(list, {}), { folder });
+  offer([sourdough], "old.zip", 4999);
+  const refused = await failure(call(importConversations, { source: SOURCE }), {
+    folder,
+  });
+  assert.equal(refused._tag, "OlderExport");
+  assert.match(refused.message, /old\.zip was uploaded before/u);
+  assert.match(refused.message, /uploading it again/u);
+  assert.deepEqual(await value(call(list, {}), { folder }), before);
+  // The one last imported may be read again, and a newer one is taken.
+  offer([taxes, puppy], "new.zip", 5000);
+  const again = await value(call(importConversations, { source: SOURCE }), {
+    folder,
+  });
+  assert.equal(again.conversations.removed, 1);
+  offer([taxes], "newer.zip", 5001);
+  const newer = await value(call(importConversations, { source: SOURCE }), {
+    folder,
+  });
+  assert.equal(newer.conversations.removed, 1);
+});
+
+test("an import takes no keepMissing: false, so it never removes more than an upload would", async () => {
+  const { result } = await run(
+    // @ts-expect-error -- the type refuses it too; an agent's call has no types.
+    call(importConversations, { keepMissing: false, source: SOURCE })
   );
-  for (const each of refused) {
-    assert.equal(each._tag, "NeedsAnotherRoute");
-    assert.match(each.message, /live source in the person's own session/u);
-  }
-  const listed = await value(call(list, {}), { folder });
-  assert.equal(listed.total, 3);
+  assert.ok(result._tag === "Failure");
 });

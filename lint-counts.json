@@ -117,7 +117,6 @@
     "workers/audiobook-feed/src/copy.ts": 2,
     "workers/audiobook-feed/src/sync.ts": 1,
     "workers/chat-history-chatgpt/src/storage.ts": 1,
-    "workers/chat-history/src/actions.ts": 4,
     "workers/chat-history/src/embedder.ts": 2,
     "workers/chat-history/src/handlers.ts": 2,
     "workers/confluence/src/attachments.ts": 3,

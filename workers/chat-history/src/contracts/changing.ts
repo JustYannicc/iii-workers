@@ -1,19 +1,16 @@
-// Changing what the index holds: an import through a source, what a person can do to a
-// conversation in the assistant's app, the seam a source writes through, the event that
-// says conversations arrived, and the background embedder.
+// Changing what the index holds: an import through a source, forgetting, the seam a source writes
+// through, the event that says conversations arrived, and the background embedder.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
-  ActionFailed,
   ImportFailed,
   ImportGone,
   MeaningUnavailable,
   NoSource,
   NotFound,
-  NeedsAnotherRoute,
-  NeedsPersonApproval,
-  NotPossible,
+  OlderExport,
 } from "./failures.ts";
 import {
   Count,
@@ -22,17 +19,25 @@ import {
   optional,
   SourceName,
 } from "./shapes.ts";
-import { ActionResult, ImportInput } from "./source.ts";
+import { ExportFile } from "./source.ts";
 
 export const importConversations = defineFunction({
   description:
-    "Brings in an assistant's conversations through its source (ChatGPT: the newest data export in its storage bucket): new and changed ones go in, and those the assistant no longer has come out. Run again on each new export.",
-  error: Schema.Union([NoSource, ImportFailed]),
+    "Brings in an assistant's conversations through its source (ChatGPT: the newest data export in its storage bucket): new and changed ones go in, and those a whole export no longer has come out. It takes an export uploaded no earlier than the one last imported, as an upload does by itself; an older one fails with OlderExport, since it would put old text over newer and remove newer conversations.",
+  error: Schema.Union([NoSource, ImportFailed, OlderExport]),
   id: "chat-history::import",
-  input: Schema.Struct({
-    ...ImportInput.fields,
-    source: optional(SourceName, "chatgpt unless given."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      file: ExportFile,
+      keepMissing: optional(
+        Schema.Literal(true),
+        "true keeps the conversations the export no longer has. Unless given, a whole export removes them, and one part of a split export, or one with entries that could not be read, removes nothing."
+      ),
+      source: optional(SourceName, "chatgpt unless given."),
+    })
+  ),
+  // What an upload does by itself; nothing newer in the index is lost.
+  onBehalf: "nobody_else",
   output: ImportResult,
 });
 
@@ -43,126 +48,8 @@ const Target = {
     "The assistant; whichever holds the id unless given."
   ),
 };
-const OnAccount = {
-  source: optional(SourceName, "The assistant; chatgpt unless given."),
-};
-const actionError = Schema.Union([
-  NotFound,
-  NoSource,
-  NeedsAnotherRoute,
-  NotPossible,
-  ActionFailed,
-]);
-const IN_ASSISTANT =
-  "in the assistant itself, through its source. Where the source cannot, it fails with NeedsAnotherRoute, naming the route that could (ChatGPT's export cannot change ChatGPT), or NotPossible.";
-/** Every action changes something in the assistant: a write for the rules. */
+/** They change what the index holds: writes for the rules. */
 const write = { facts: () => ({ effect: "write" as const }) };
-
-export const continueConversation = defineFunction({
-  description: `Sends the person's next message in a conversation, ${IN_ASSISTANT}`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::continue",
-  input: Schema.Struct({ ...Target, message: Schema.NonEmptyString }),
-  output: ActionResult,
-});
-
-export const rename = defineFunction({
-  description: `Renames a conversation ${IN_ASSISTANT} The index follows when it does.`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::rename",
-  input: Schema.Struct({ ...Target, title: Schema.NonEmptyString }),
-  output: ActionResult,
-});
-
-export const move = defineFunction({
-  description: `Moves a conversation into a project ${IN_ASSISTANT}`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::move",
-  input: Schema.Struct({ ...Target, project: Schema.NonEmptyString }),
-  output: ActionResult,
-});
-
-export const archive = defineFunction({
-  description: `Archives a conversation ${IN_ASSISTANT} The index marks it when it does.`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::archive",
-  input: Schema.Struct(Target),
-  output: ActionResult,
-});
-
-export const unarchive = defineFunction({
-  description: `Takes a conversation out of the archive ${IN_ASSISTANT}`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::unarchive",
-  input: Schema.Struct(Target),
-  output: ActionResult,
-});
-
-export const remove = defineFunction({
-  description: `Deletes a conversation ${IN_ASSISTANT} To remove it from this index only, use chat-history::forget.`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::delete",
-  input: Schema.Struct(Target),
-  output: ActionResult,
-});
-
-export const share = defineFunction({
-  description: `Makes a share link for a conversation, which anyone holding the link can open, ${IN_ASSISTANT} It also needs the person to allow exactly this call: NeedsPersonApproval until that approval is available here.`,
-  error: Schema.Union([
-    NotFound,
-    NoSource,
-    NeedsAnotherRoute,
-    NotPossible,
-    ActionFailed,
-    NeedsPersonApproval,
-  ]),
-  guard: write,
-  id: "chat-history::share",
-  input: Schema.Struct(Target),
-  output: ActionResult,
-});
-
-export const unshare = defineFunction({
-  description: `Removes a conversation's share link ${IN_ASSISTANT}`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::unshare",
-  input: Schema.Struct(Target),
-  output: ActionResult,
-});
-
-export const sharedLinks = defineFunction({
-  description: `Lists every shared link of the account, with its conversation, ${IN_ASSISTANT}`,
-  error: actionError,
-  id: "chat-history::shared-links",
-  input: Schema.Struct(OnAccount),
-  output: ActionResult,
-  readOnly: true,
-});
-
-export const archiveAll = defineFunction({
-  description: `Archives every conversation of the account ${IN_ASSISTANT}`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::archive-all",
-  input: Schema.Struct(OnAccount),
-  output: ActionResult,
-});
-
-export const deleteAll = defineFunction({
-  description: `Deletes every conversation of the account ${IN_ASSISTANT} To empty this index only, use chat-history::forget-all.`,
-  error: actionError,
-  guard: write,
-  id: "chat-history::delete-all",
-  input: Schema.Struct(OnAccount),
-  output: ActionResult,
-});
 
 // Forgetting: the index here, never the assistant.
 
@@ -172,7 +59,7 @@ export const forget = defineFunction({
   error: NotFound,
   guard: write,
   id: "chat-history::forget",
-  input: Schema.Struct(Target),
+  input: takesOnly(Schema.Struct(Target)),
   output: Schema.Struct({ forgotten: Count }),
 });
 
@@ -181,12 +68,14 @@ export const forgetAll = defineFunction({
     "Empties this index of a source's conversations, or of every source's: messages, full-text index, passages and import records, overwritten on disk; stops any import of them still running; and has each source delete the exports it holds. The assistant keeps its conversations. A source it could not reach is named in `notReached`: its exports are still there.",
   guard: write,
   id: "chat-history::forget-all",
-  input: Schema.Struct({
-    source: optional(
-      SourceName,
-      "Only this source's; every source unless given."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      source: optional(
+        SourceName,
+        "Only this source's; every source unless given."
+      ),
+    })
+  ),
   output: Schema.Struct({
     conversations: Count.annotate({
       description: "Conversations removed from the index.",
@@ -209,8 +98,18 @@ export const ingestBegin = defineFunction({
   description:
     "Opens an import for a source. Sources call it, then ingest::add in batches, then ingest::finish.",
   id: "chat-history::ingest::begin",
-  input: Schema.Struct({ file: Schema.String, source: SourceName }),
+  input: takesOnly(
+    Schema.Struct({
+      file: Schema.String,
+      source: SourceName,
+      uploadedAt: optional(
+        Schema.NullOr(Count),
+        "When the export was uploaded (Unix milliseconds), null when the source cannot tell: chat-history::import takes none uploaded before it."
+      ),
+    })
+  ),
   internal: true,
+  onBehalf: "nobody_else",
   output: Schema.Struct({ importId: Schema.String }),
 });
 
@@ -219,11 +118,14 @@ export const ingestAdd = defineFunction({
     "Puts a batch of a source's conversations in the index: new ones added, changed ones replaced.",
   error: ImportGone,
   id: "chat-history::ingest::add",
-  input: Schema.Struct({
-    conversations: Schema.Array(Incoming),
-    importId: Schema.String,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      conversations: Schema.Array(Incoming),
+      importId: Schema.String,
+    })
+  ),
   internal: true,
+  onBehalf: "nobody_else",
   output: Schema.Struct({ received: Count }),
 });
 
@@ -232,11 +134,17 @@ export const ingestFinish = defineFunction({
     "Closes an import: removes what a whole import no longer has, records it, raises chat-history::on-conversations-changed and starts embedding.",
   error: ImportGone,
   id: "chat-history::ingest::finish",
-  input: Schema.Struct({
-    importId: Schema.String,
-    keepMissing: Schema.Boolean,
-    skipped: Count,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      importId: Schema.String,
+      keepMissing: Schema.Boolean,
+      notKept: optional(
+        Count,
+        "Pictures and other files of the export, which the index does not keep; 0 unless given."
+      ),
+      skipped: Count,
+    })
+  ),
   internal: true,
   output: ImportResult,
 });
@@ -267,8 +175,9 @@ export const embed = defineFunction({
     "Embeds the next passages that have no vector, for search by meaning. The worker calls it in the background after an import and when meaning is turned on.",
   error: MeaningUnavailable,
   id: "chat-history::embed",
-  input: Schema.Struct({}),
+  input: takesOnly(Schema.Struct({})),
   internal: true,
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     embedded: Count,
     model: Schema.NullOr(Schema.String),

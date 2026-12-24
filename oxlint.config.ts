@@ -88,7 +88,7 @@ const landmines = {
       allow: {
         "packages/iii-effect-workflow/tests/recovery.test.ts": 3,
         "workers/chat-history/tests/meaning.test.ts": 3,
-        "workers/chat-history/tests/sources.test.ts": 5,
+        "workers/chat-history/tests/sources.test.ts": 1,
       },
     },
   ],

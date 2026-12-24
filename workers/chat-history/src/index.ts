@@ -11,8 +11,12 @@ import {
   archiveLive,
   continueLive,
   deleteAllLive,
-  forgetAllLive,
-  forgetLive,
+  describeContinueLive,
+  describeDeleteAllLive,
+  describeDeleteLive,
+  describeMoveLive,
+  describeShareLive,
+  describeUnshareLive,
   moveLive,
   removeLive,
   renameLive,
@@ -20,8 +24,9 @@ import {
   shareLive,
   unarchiveLive,
   unshareLive,
-} from "./actions.ts";
+} from "./assistant.ts";
 import { backfillLive, embedLive, followSettings } from "./embedder.ts";
+import { forgetAllLive, forgetLive } from "./forget.ts";
 import { importLive, listLive, readLive, statusLive } from "./handlers.ts";
 import { indexLive } from "./host.ts";
 import {
@@ -59,6 +64,12 @@ const functions = serve(
   sharedLinksLive,
   archiveAllLive,
   deleteAllLive,
+  describeContinueLive,
+  describeMoveLive,
+  describeDeleteLive,
+  describeShareLive,
+  describeUnshareLive,
+  describeDeleteAllLive,
   forgetLive,
   forgetAllLive,
   ingestBeginLive,

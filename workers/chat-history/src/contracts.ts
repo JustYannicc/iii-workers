@@ -5,46 +5,57 @@
 // (`import { search } from "chat-history/contracts"`), and a source defines its own with
 // `sourceContracts`.
 export {
+  ActionResult,
   archive,
   archiveAll,
   continueConversation,
+  continuing,
+  deleting,
+  deletingAll,
+  moving,
+  sharing,
+  unsharing,
   deleteAll,
-  forget,
-  forgetAll,
+  describeContinue,
+  describeDelete,
+  describeDeleteAll,
+  describeMove,
+  describeShare,
+  describeUnshare,
+  EXPORT_ONLY,
   move,
+  remove,
+  rename,
+  share,
   sharedLinks,
   unarchive,
   unshare,
+} from "./contracts/assistant.ts";
+export {
   ConversationsChanged,
   embed,
+  forget,
+  forgetAll,
   importConversations,
   ingestAdd,
   ingestBegin,
   ingestFinish,
   onConversationsChanged,
-  remove,
-  rename,
-  share,
 } from "./contracts/changing.ts";
 export {
-  ActionFailed,
   ImportFailed,
   ImportGone,
   InvalidDate,
   MeaningUnavailable,
   NeedsAnotherRoute,
-  NeedsPersonApproval,
   NoSource,
-  NotPossible,
   NotFound,
   NoWords,
+  OlderExport,
 } from "./contracts/failures.ts";
 export { list, read, search, status } from "./contracts/reading.ts";
 export {
-  ACCOUNT_ACTIONS,
   Action,
-  ActionState,
-  CONVERSATION_ACTIONS,
   ConversationInfo,
   Count,
   Hit,
@@ -60,9 +71,4 @@ export {
   Time,
   When,
 } from "./contracts/shapes.ts";
-export {
-  ActionInput,
-  ActionResult,
-  ImportInput,
-  sourceContracts,
-} from "./contracts/source.ts";
+export { ImportInput, sourceContracts } from "./contracts/source.ts";

@@ -87,10 +87,16 @@ const storageStandIn = [
 
 let handed: Incoming[] = [];
 let begun = 0;
-let finished: { keepMissing: boolean; skipped: number } | null = null;
+let uploadedAt: number | null | undefined;
+let finished: {
+  keepMissing: boolean;
+  notKept: number | undefined;
+  skipped: number;
+} | null = null;
 const ingestStandIn = [
-  implement(ingestBegin, () =>
+  implement(ingestBegin, (input) =>
     Effect.sync(() => {
+      ({ uploadedAt } = input);
       begun += 1;
       handed = [];
       finished = null;
@@ -103,9 +109,9 @@ const ingestStandIn = [
       return { received: batch.length };
     })
   ),
-  implement(ingestFinish, ({ keepMissing, skipped }) =>
+  implement(ingestFinish, ({ keepMissing, notKept, skipped }) =>
     Effect.sync(() => {
-      finished = { keepMissing, skipped };
+      finished = { keepMissing, notKept, skipped };
       return {
         conversations: {
           added: handed.length,
@@ -116,6 +122,7 @@ const ingestStandIn = [
         file: "export.zip",
         meaning: "off" as const,
         messages: handed.reduce((sum, chat) => sum + chat.messages.length, 0),
+        notKept: notKept ?? 0,
         skipped,
         source: "chatgpt",
       };
@@ -169,7 +176,11 @@ test("imports the newest export in the bucket, in batches, into chat-history", a
     handed.map((chat) => chat.id),
     ["conv-sourdough", "conv-taxes", "conv-puppy"]
   );
-  assert.deepEqual(finished, { keepMissing: false, skipped: 0 });
+  assert.deepEqual(finished, {
+    keepMissing: false,
+    notKept: 0,
+    skipped: 0,
+  });
   assert.equal(
     events.filter((event) => event.action === "chat-history::ingest::add")
       .length,
@@ -184,6 +195,52 @@ test("imports the newest export in the bucket, in batches, into chat-history", a
     "chatgpt/older.zip",
     "elsewhere/other.zip",
   ]);
+});
+
+test("an export uploaded before notBefore is refused unread; the same moment is not before it", async () => {
+  objects.clear();
+  begun = 0;
+  const modified = "2026-12-01T00:00:00Z";
+  const uploaded = Date.parse(modified);
+  put("chatgpt/a.zip", exportZip(), modified);
+  const older = await run(call(importExport, { notBefore: uploaded + 1 }));
+  assert.ok(older.result._tag === "Failure");
+  assert.equal(older.result.failure._tag, "OlderExport");
+  assert.equal(begun, 0);
+  assert.ok(objects.has("chatgpt/a.zip"));
+  const taken = await run(call(importExport, { notBefore: uploaded }));
+  assert.ok(taken.result._tag === "Success");
+  assert.equal(uploadedAt, uploaded);
+});
+
+test("an export with no date storage can say is refused once one was imported, and taken before", async () => {
+  objects.clear();
+  put("chatgpt/a.zip", exportZip(), "unknown");
+  const refused = await run(call(importExport, { notBefore: 1 }));
+  assert.ok(refused.result._tag === "Failure");
+  assert.equal(refused.result.failure._tag, "OlderExport");
+  const taken = await run(call(importExport, {}));
+  assert.ok(taken.result._tag === "Success");
+  assert.equal(uploadedAt, null);
+});
+
+test("an export's pictures and files are counted before it is deleted, ChatGPT's own files are not", async () => {
+  objects.clear();
+  const file = path.join(dataDir(), "files.zip");
+  zip(file, {
+    "chat.html": "<html></html>",
+    "conversations.json": JSON.stringify(conversations()),
+    "dalle-generations/file-A1.webp": "a picture",
+    "file-B2-notes.json": "a file the person sent",
+    "file-C3-photo.png": "a photo",
+    "message_feedback.json": "[]",
+    "user.json": "{}",
+  });
+  put("chatgpt/files.zip", readFileSync(file));
+  const { result } = await run(call(importExport, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.notKept, 3);
+  assert.ok(!objects.has("chatgpt/files.zip"));
 });
 
 test("forget-exports deletes every export the bucket holds under the prefix, and nothing else", async () => {
@@ -221,12 +278,20 @@ test("a lone part of a split export, or one with unreadable entries, removes not
   put("chatgpt/conversations-001.json", Buffer.from(JSON.stringify([one])));
   const part = await run(call(importExport, {}));
   assert.ok(part.result._tag === "Success");
-  assert.deepEqual(finished, { keepMissing: true, skipped: 0 });
+  assert.deepEqual(finished, {
+    keepMissing: true,
+    notKept: 0,
+    skipped: 0,
+  });
   objects.clear();
   put("chatgpt/odd.zip", exportZip([one, { not: "a conversation" }]));
   const odd = await run(call(importExport, {}));
   assert.ok(odd.result._tag === "Success");
-  assert.deepEqual(finished, { keepMissing: true, skipped: 1 });
+  assert.deepEqual(finished, {
+    keepMissing: true,
+    notKept: 0,
+    skipped: 1,
+  });
   // An export with entries this worker could not read is their only copy: it stays.
   assert.ok(objects.has("chatgpt/odd.zip"));
 });
@@ -254,7 +319,7 @@ test("an upload under the prefix is imported; anything else is left alone", asyn
   }
 });
 
-test("describes itself: an export, what waits, and why it cannot act in ChatGPT", async () => {
+test("describes itself: an export, and what waits", async () => {
   objects.clear();
   put("chatgpt/a.zip", exportZip(), "2026-10-01T00:00:00Z");
   put("chatgpt/b.zip", exportZip(), "2026-11-01T00:00:00Z");
@@ -262,15 +327,6 @@ test("describes itself: an export, what waits, and why it cannot act in ChatGPT"
   assert.ok(result._tag === "Success");
   assert.equal(result.success.route, "export");
   assert.deepEqual(result.success.waiting, ["b.zip", "a.zip"]);
-  assert.equal(result.success.actions.length, 11);
-  assert.ok(
-    result.success.actions.every((entry) => entry.state === "another-route")
-  );
-  assert.match(result.success.actions[0]?.why ?? "", /cannot change anything/u);
-  assert.match(
-    result.success.actions[0]?.route ?? "",
-    /signed-in web sessions.*terms of use/u
-  );
 });
 
 test("a later file failing closes the import with what came in, removing nothing; a bad zip opens none", async () => {
@@ -292,7 +348,11 @@ test("a later file failing closes the import with what came in, removing nothing
     handed.map((chat) => chat.id),
     ["conv-sourdough"]
   );
-  assert.deepEqual(finished, { keepMissing: true, skipped: 0 });
+  assert.deepEqual(finished, {
+    keepMissing: true,
+    notKept: 0,
+    skipped: 0,
+  });
   assert.ok(objects.has("chatgpt/split.zip"));
   begun = 0;
   put("chatgpt/broken.zip", Buffer.from("not a zip"), "2026-12-02T00:00:00Z");

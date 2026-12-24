@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { asRole } from "./history.ts";
 import type { Conversation, Message, Source } from "./history.ts";
 import {
+  addColumns,
   filterSql,
   metaText,
   num,
@@ -66,6 +67,7 @@ export const openStore = (location: string) => {
     "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;"
   );
   db.exec(TABLES);
+  addColumns(db);
   // The same for the full-text indexes: a deleted row's words leave the index at once, instead
   // of lingering in older segments until a merge (FTS5's secure-delete, kept in its config).
   db.exec(
@@ -257,34 +259,6 @@ export const openStore = (location: string) => {
         return removed;
       }),
 
-    /** After the assistant renamed it. */
-    retitle: (key: number, title: string) => {
-      transaction(db, () => {
-        const before = db
-          .prepare("SELECT title FROM conversations WHERE key = ?")
-          .get(key);
-        const old = `${text(before, "title")}\n`;
-        db.prepare("UPDATE conversations SET title = ? WHERE key = ?").run(
-          title,
-          key
-        );
-        // Passages lead with the title (passagesOf): swap it, and drop their vectors.
-        // SQLite measures the old title itself: its characters, not JavaScript's UTF-16 units.
-        db.prepare(
-          `UPDATE passages SET text = ? || substr(text, length(?) + 1), model = NULL, vector = NULL
-           WHERE conversation = ? AND substr(text, 1, length(?)) = ?`
-        ).run(`${title}\n`, old, key, old, old);
-      });
-    },
-
-    /** After the assistant archived or unarchived it. */
-    setArchived: (key: number, archived: boolean) => {
-      db.prepare("UPDATE conversations SET archived = ? WHERE key = ?").run(
-        archived ? 1 : 0,
-        key
-      );
-    },
-
     /** Removes one conversation and all it holds (messages, words, passages), off the disk. */
     forget: (key: number) => {
       db.prepare("DELETE FROM conversations WHERE key = ?").run(key);
@@ -328,11 +302,31 @@ export const openStore = (location: string) => {
         .all()
         .map((row) => text(row, "source")),
 
-    recordImport: (source: Source, file: string, at: number) => {
+    /** Records an import, with when its export was uploaded where the source said. */
+    recordImport: (
+      source: Source,
+      file: string,
+      at: number,
+      uploadedAt: number | null
+    ) => {
       db.prepare(
-        "INSERT INTO imports (source, at, file) VALUES (?, ?, ?) ON CONFLICT (source) DO UPDATE SET at = excluded.at, file = excluded.file"
-      ).run(source, at, file);
+        "INSERT INTO imports (source, at, file, uploaded_at) VALUES (?, ?, ?, ?) ON CONFLICT (source) DO UPDATE SET at = excluded.at, file = excluded.file, uploaded_at = excluded.uploaded_at"
+      ).run(source, at, file, uploadedAt);
     },
+
+    /**
+     * When the export last imported from a source was uploaded, or when it was imported where that
+     * is not known (Unix milliseconds); null before any import.
+     */
+    lastUpload: (source: Source): number | null =>
+      numOrNull(
+        db
+          .prepare(
+            "SELECT max(coalesce(uploaded_at, at)) AS at FROM imports WHERE source = ?"
+          )
+          .get(source),
+        "at"
+      ),
 
     status: (sources: readonly Source[]): readonly SourceStatus[] =>
       sources.map((source) => {

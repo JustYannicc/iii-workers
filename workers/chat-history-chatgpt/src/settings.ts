@@ -17,7 +17,7 @@ export const settings = defineSettings({
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chat-history"))),
     deleteAfterImport: Schema.Boolean.annotate({
       description:
-        "Delete an export from the bucket once it is imported, so the person's conversations are not kept twice. Off keeps it, to import again later.",
+        "Delete the export file once all of it is imported, with the pictures and files in it, which the index does not keep. Off keeps it, to import again later.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     importOnUpload: Schema.Boolean.annotate({
       description:
