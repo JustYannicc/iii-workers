@@ -9,12 +9,18 @@ import type { Schema } from "effect";
 import type { Operation, OperationTable } from "../src/api.ts";
 import type { Deprecation } from "../src/deprecated.ts";
 
-/** What a source says by hand, where Atlassian's document names no replacement and its notice does. */
-export interface Instead {
-  /** The addresses to use instead, as `GET /rest/api/3/search/jql`. */
-  readonly use: readonly string[];
-  /** Where Atlassian says so. */
+/** What a source says by hand: what a notice of Atlassian's says and its document does not. */
+export interface Notice {
+  /** Where Atlassian says so: its changelog, or an announcement of its own. */
   readonly from: string;
+  /** The addresses to use instead, as `GET /rest/api/3/search/jql`. */
+  readonly use?: readonly string[];
+  /** One sentence on them: whom they answer. */
+  readonly note?: string;
+  /** From when it no longer works, `2027-06-15` or `2027-07`. */
+  readonly until?: string;
+  /** What the document still says, where the notice is the later word. */
+  readonly documented?: string;
 }
 
 /** An operation of a table, by what its address and its area are called. */
@@ -177,24 +183,70 @@ const goingWords = ({ deprecated, description, summary }: Words) => {
     : undefined;
 };
 
+const CHANGELOG = /\/changelog\//u;
+/** Stops the run where a notice says what the document says by now, or something else than it did. */
+const stillNeeded = (
+  address: string,
+  { documented, until: noticed, use }: Notice,
+  until: string | undefined,
+  namesOne: boolean
+) => {
+  if (use !== undefined && namesOne) {
+    throw new Error(
+      `${address}: Atlassian's document names what to use instead now; take it out of sources.json`
+    );
+  }
+  if (noticed !== undefined && until !== documented) {
+    throw new Error(
+      `${address}: Atlassian's document says ${until ?? "no end"} and not ${documented ?? "no end"}; read the notice again and correct its end in sources.json`
+    );
+  }
+};
+
+/** What `notice` adds to what the document says. */
+const noticed = (
+  address: string,
+  { from, note, until, use = [] }: Notice,
+  known: readonly Known[]
+): Deprecation => {
+  const instead = use.map((each) => {
+    const there = known.find((one) => one.address === each);
+    if (there === undefined) {
+      throw new Error(`${address}: ${each} is in no table`);
+    }
+    return there.id;
+  });
+  return {
+    ...(instead.length > 0 && { instead }),
+    ...(note !== undefined && { note }),
+    ...(until !== undefined && {
+      by: CHANGELOG.test(from) ? "changelog" : "announcement",
+      until,
+    }),
+  };
+};
+
 /**
- * What the document says of one operation; undefined when it stays. Words with a year this cannot
- * read stop the run, so that no end goes unsaid.
+ * What the document says of one operation, and `notice` beside it; undefined when it stays. Words
+ * with a year this cannot read stop the run, so that no end goes unsaid.
  */
 export const deprecationOf = (
   op: Words,
   own: Pick<Known, "address" | "document" | "method">,
   known: readonly Known[],
   today: string,
-  byHand?: Instead
+  notice?: Notice
 ): Deprecation | undefined => {
   const about = goingWords(op);
   if (about === undefined) {
     return undefined;
   }
   const words = about.replaceAll(LINK, "$<label>");
-  const until = dateIn(ENDS.exec(words)?.groups?.when ?? "");
-  const rest = words.replace(ENDS, "").replace(SINCE, "");
+  const documented = dateIn(ENDS.exec(words)?.groups?.when ?? "");
+  // What was read is taken out; an end that was caught and not read stays, with its year.
+  const rest = (
+    documented === undefined ? words : words.replace(ENDS, "")
+  ).replace(SINCE, "");
   if (YEAR.test(rest)) {
     throw new Error(
       `${own.address}: a date in "${rest.slice(0, 200)}" is not read; teach scripts/deprecated.ts its words`
@@ -202,27 +254,19 @@ export const deprecationOf = (
   }
   const used = /\buse\b(?<rest>.*)$/isu.exec(about)?.groups?.rest ?? "";
   const found = insteadIn(used, own, known);
-  const ids = (byHand?.use ?? []).map((address) => {
-    const there = known.find((each) => each.address === address);
-    if (there === undefined) {
-      throw new Error(`${own.address}: ${address} is in no table`);
-    }
-    return there.id;
-  });
-  if (byHand !== undefined && Object.keys(found).length > 0) {
-    throw new Error(
-      `${own.address}: Atlassian's document names what to use instead now; take it out of sources.json`
-    );
+  if (notice !== undefined) {
+    stillNeeded(own.address, notice, documented, Object.keys(found).length > 0);
   }
-  return {
+  const said: Deprecation = {
     ...found,
-    ...(ids.length > 0 && { instead: ids }),
-    ...(until !== undefined && { until }),
-    ...(until !== undefined &&
-      until < today.slice(0, until.length) && { over: true }),
-    ...(until === undefined &&
-      /being removed/iu.test(words) && { going: true }),
+    ...(documented !== undefined && { until: documented }),
+    ...(notice !== undefined && noticed(own.address, notice, known)),
   };
+  const { until } = said;
+  if (until === undefined) {
+    return /being removed/iu.test(words) ? { ...said, going: true } : said;
+  }
+  return until < today.slice(0, until.length) ? { ...said, over: true } : said;
 };
 
 /** Every deprecation, by document and by address. */

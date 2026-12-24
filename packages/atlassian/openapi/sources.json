@@ -262,7 +262,7 @@
         "getAvatarImageByOwner"
       ],
       "root": "site",
-      "instead": {
+      "notices": {
         "GET /rest/api/3/search": {
           "use": [
             "GET /rest/api/3/search/jql"
@@ -287,6 +287,28 @@
             "GET /rest/api/3/issue/createmeta/{projectIdOrKey}/issuetypes/{issueTypeId}"
           ],
           "from": "https://developer.atlassian.com/cloud/jira/platform/changelog/#CHANGE-1304"
+        },
+        "GET /rest/api/3/workflows/defaultEditor": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/jira/platform/changelog/#CHANGE-3707"
+        },
+        "GET /rest/api/3/field/{fieldId}/context/defaultValue": {
+          "use": [
+            "GET /rest/api/3/field/{fieldId}/context/defaultValues"
+          ],
+          "note": "It answers only a site in Atlassian's early access program.",
+          "until": "2027-07",
+          "documented": "2026-10",
+          "from": "https://community.developer.atlassian.com/t/99432"
+        },
+        "PUT /rest/api/3/field/{fieldId}/context/defaultValue": {
+          "use": [
+            "PUT /rest/api/3/field/{fieldId}/context/defaultValues"
+          ],
+          "note": "It always refuses here, as this one does.",
+          "until": "2027-07",
+          "documented": "2026-10",
+          "from": "https://community.developer.atlassian.com/t/99432"
         }
       }
     },
@@ -411,7 +433,57 @@
       "files": [
         "downloadAttatchment"
       ],
-      "root": "site"
+      "root": "site",
+      "notices": {
+        "GET /wiki/rest/api/content/{id}/restriction": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "POST /wiki/rest/api/content/{id}/restriction": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "PUT /wiki/rest/api/content/{id}/restriction": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "DELETE /wiki/rest/api/content/{id}/restriction": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "GET /wiki/rest/api/content/{id}/restriction/byOperation": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "PUT /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "DELETE /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "PUT /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        },
+        "DELETE /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
+          "until": "2027-06-15",
+          "from": "https://developer.atlassian.com/cloud/confluence/changelog/#CHANGE-3693"
+        }
+      }
     },
     {
       "document": "jira-service-management",

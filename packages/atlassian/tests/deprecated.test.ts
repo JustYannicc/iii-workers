@@ -86,11 +86,23 @@ test("a description says first until when it works and what to use instead", () 
   );
   assert.equal(
     starts("jira::api::search-for-issues-using-jql"),
-    "Deprecated: Atlassian is removing it and names no day; it may no longer answer. Use jira::api::search-and-reconsile-issues-using-jql instead. Search for issues using JQL (GET)"
+    "Deprecated: by Atlassian's document it is being removed, with no day named; it may no longer answer. Use jira::api::search-and-reconsile-issues-using-jql instead. Search for issues using JQL (GET)"
   );
   assert.equal(
     starts("jira::api::set-default-values"),
-    "Deprecated: by Atlassian's document it was to be removed in October 2026; it may no longer answer. Atlassian names nothing to use instead. Set custom field contexts default values"
+    "Deprecated: by Atlassian's announcement it stops working in July 2027. Use jira::api::set-context-default-values instead. It always refuses here, as this one does. Set custom field contexts default values"
+  );
+  assert.equal(
+    starts("jira::api::get-default-values"),
+    "Deprecated: by Atlassian's announcement it stops working in July 2027. Use jira::api::get-context-default-values instead. It answers only a site in Atlassian's early access program. Get custom field contexts default values"
+  );
+  assert.equal(
+    starts("jira::api::get-workflows-paginated"),
+    "Deprecated: by Atlassian's document it was to be removed on 1 June 2026; it may no longer answer. Use jira::api::search-workflows instead. Get workflows paginated"
+  );
+  assert.equal(
+    starts("jira::api::get-default-editor"),
+    "Deprecated: by Atlassian's changelog it stops working on 15 June 2027. Atlassian's document names nothing to use instead. Get the user's default workflow editor"
   );
   assert.equal(
     starts("jira::api::get-audit-records"),
@@ -98,7 +110,7 @@ test("a description says first until when it works and what to use instead", () 
   );
   assert.equal(
     starts("confluence::api-v1::get-restrictions"),
-    "Deprecated: Atlassian's document names no end. Use the functions under \"api Content Permissions\" in this worker's skill instead. Get restrictions"
+    "Deprecated: by Atlassian's changelog it stops working on 15 June 2027. Use the functions under \"api Content Permissions\" in this worker's skill instead. Get restrictions"
   );
 });
 
@@ -179,25 +191,77 @@ test("one that stays is left alone, and one whose flag Atlassian forgot is not",
   );
 });
 
-test("a date that is not understood, and a replacement by hand that is not needed, stop the run", () => {
-  assert.throws(
-    () =>
-      read({ deprecated: true, description: "Deprecated. Gone by Q3 2027." }),
-    /a date in .* is not read/u
-  );
-  const byHand = { from: "https://example.com", use: ["GET /new/{id}"] };
+test("a date that is not understood stops the run, whatever words stand before it", () => {
+  for (const words of [
+    "Gone by Q3 2027.",
+    "Will be removed on March 1st, 2027.",
+    "Will be removed on 1 Mar 2027.",
+    "Will be removed in Q3 2027.",
+    "It will be removed on 2027-03-01.",
+  ]) {
+    assert.throws(
+      () => read({ deprecated: true, description: `Deprecated. ${words}` }),
+      /a date in .* is not read/u,
+      words
+    );
+  }
+});
+
+const from = "https://example.com/changelog/#CHANGE-1";
+
+test("a notice names what to use where the document does not, and stops the run once it does", () => {
+  const notice = { from, note: "It is new.", use: ["GET /new/{id}"] };
   assert.deepEqual(
-    read({ deprecated: true, description: "Deprecated." }, byHand),
-    { instead: ["things::api::new"] }
+    read({ deprecated: true, description: "Deprecated." }, notice),
+    { instead: ["things::api::new"], note: "It is new." }
   );
   assert.throws(
     () =>
       read(
         { deprecated: true, description: "Deprecated, use /new/{id}." },
-        byHand
+        notice
       ),
     /take it out of sources\.json/u
   );
+  assert.throws(
+    () =>
+      read(
+        { deprecated: true, description: "Deprecated." },
+        { from, use: ["GET /nowhere"] }
+      ),
+    /GET \/nowhere is in no table/u
+  );
+});
+
+test("a notice gives an end the document lacks or has wrong, and stops the run once that changes", () => {
+  const OCTOBER = "Deprecated. It will be removed in October 2026.";
+  assert.deepEqual(
+    read(
+      { deprecated: true, description: "Deprecated." },
+      { from, until: "2027-06-15" }
+    ),
+    { by: "changelog", until: "2027-06-15" }
+  );
+  const later = {
+    documented: "2026-10",
+    from: "https://example.com/t/1",
+    until: "2027-07",
+  };
+  assert.deepEqual(read({ deprecated: true, description: OCTOBER }, later), {
+    by: "announcement",
+    until: "2027-07",
+  });
+  // The document names an end now, another one than before, or none any more.
+  for (const [description, notice] of [
+    [OCTOBER, { from, until: "2027-06-15" }],
+    ["Deprecated. It will be removed in May 2027.", later],
+    ["Deprecated.", later],
+  ] as const) {
+    assert.throws(
+      () => read({ deprecated: true, description }, notice),
+      /Atlassian's document says .*correct its end in sources\.json/u
+    );
+  }
 });
 
 const instead = (...ids: readonly string[]) => ({ instead: ids });

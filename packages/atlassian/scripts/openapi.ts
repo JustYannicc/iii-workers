@@ -13,7 +13,7 @@ import { JsonSchema, SchemaRepresentation } from "effect";
 import held from "../openapi/deprecated.json" with { type: "json" };
 import { tables } from "../src/tables.ts";
 import { deprecationOf, knownIn, toTheEnd } from "./deprecated.ts";
-import type { Instead, Said } from "./deprecated.ts";
+import type { Notice, Said } from "./deprecated.ts";
 
 interface Source {
   readonly document: string;
@@ -32,8 +32,8 @@ interface Source {
   readonly writes?: readonly string[];
   /** Scope sets where Atlassian's document understates them, by operation id. */
   readonly scopes?: Readonly<Record<string, readonly (readonly string[])[]>>;
-  /** What to use instead of a deprecated operation, by `GET /path`, where only a notice names it. */
-  readonly instead?: Readonly<Record<string, Instead>>;
+  /** What only a notice of Atlassian's says of a deprecated operation, by `GET /path`. */
+  readonly notices?: Readonly<Record<string, Notice>>;
   /** Fields that may be null by Atlassian's own words though not by their type, as `<schema>.<field>`. */
   readonly nullable?: readonly string[];
   readonly excluded: readonly {
@@ -874,7 +874,7 @@ const goingIn = (source: Source, paths: Node) => {
           { address, document, method },
           known,
           today,
-          source.instead?.[address]
+          source.notices?.[address]
         );
         return deprecation === undefined ? [] : [[address, deprecation]];
       })

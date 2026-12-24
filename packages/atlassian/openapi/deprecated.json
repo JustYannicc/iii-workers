@@ -10,12 +10,20 @@
       "going": true
     },
     "GET /rest/api/3/field/{fieldId}/context/defaultValue": {
-      "until": "2026-10",
-      "over": true
+      "until": "2027-07",
+      "instead": [
+        "jira::api::get-context-default-values"
+      ],
+      "note": "It answers only a site in Atlassian's early access program.",
+      "by": "announcement"
     },
     "PUT /rest/api/3/field/{fieldId}/context/defaultValue": {
-      "until": "2026-10",
-      "over": true
+      "until": "2027-07",
+      "instead": [
+        "jira::api::set-context-default-values"
+      ],
+      "note": "It always refuses here, as this one does.",
+      "by": "announcement"
     },
     "GET /rest/api/3/field/{fieldId}/contexts": {
       "instead": [
@@ -113,7 +121,10 @@
       "until": "2026-06-01",
       "over": true
     },
-    "GET /rest/api/3/workflows/defaultEditor": {}
+    "GET /rest/api/3/workflows/defaultEditor": {
+      "by": "changelog",
+      "until": "2027-06-15"
+    }
   },
   "jira-software": {
     "GET /rest/agile/1.0/board/{boardId}/backlog": {
@@ -172,40 +183,64 @@
     "GET /wiki/rest/api/content/{id}/descendant": {},
     "GET /wiki/rest/api/content/{id}/descendant/{type}": {},
     "GET /wiki/rest/api/content/{id}/restriction": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "POST /wiki/rest/api/content/{id}/restriction": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "PUT /wiki/rest/api/content/{id}/restriction": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "DELETE /wiki/rest/api/content/{id}/restriction": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "GET /wiki/rest/api/content/{id}/restriction/byOperation": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "PUT /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "DELETE /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/byGroupId/{groupId}": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "GET /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "PUT /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     },
     "DELETE /wiki/rest/api/content/{id}/restriction/byOperation/{operationKey}/user": {
-      "area": "api Content Permissions"
+      "area": "api Content Permissions",
+      "by": "changelog",
+      "until": "2027-06-15"
     }
   },
   "jira-service-management": {
