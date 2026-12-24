@@ -22,7 +22,9 @@ export const LOOK = `GET /repos/${JOBS}`;
 export const REGISTER = `POST /repos/${JOBS}/actions/runners/registration-token`;
 
 const readAnswer = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
+  Schema.fromJsonString(
+    Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite]))
+  )
 );
 
 export const ask = (
