@@ -961,10 +961,6 @@ export const examples = {
     call: {
       body: {
         color: "blue",
-        position: {
-          "The column position of the gadget.": 1,
-          "The row position of the gadget.": 2,
-        },
         title: "Open ones",
       },
       dashboardId: 10_000,

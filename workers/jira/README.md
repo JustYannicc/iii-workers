@@ -273,7 +273,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | --- | --- | --- | --- |
 | Find and view dashboards | `jira::api::get-dashboards-paginated`, `jira::api::get-dashboard`, `jira::api::get-all-gadgets` |  |  |
 | Create, edit, share, copy, delete a dashboard | `jira::api::create-dashboard`, `jira::api::update-dashboard`, `jira::api::copy-dashboard`, `jira::api::delete-dashboard` |  |  |
-| Add, configure, move, remove a gadget | `jira::api::add-gadget`, `jira::api::update-gadget`, `jira::api::remove-gadget`; what it draws is set in Jira |  |  |
+| Add, configure, move, remove a gadget | `jira::api::add-gadget`, `jira::api::update-gadget`, `jira::api::remove-gadget`; what it draws and where it stands is set in Jira |  |  |
 | What a gadget draws |  | Browser worker on the dashboard; most gadgets draw a filter, which `jira::issues::search` reads now |  |
 
 ### Projects

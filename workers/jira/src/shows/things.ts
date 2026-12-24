@@ -1,6 +1,6 @@
-// How Jira's other shapes show in the line a person reads: a webhook, a bulk move, an upload, what
-// a plan draws on, a gadget's place. Each answers undefined for what it cannot say in words, and
-// the call is then refused.
+// How Jira's other shapes show in the line a person reads: a webhook, a bulk move, an upload, or
+// what a plan draws on. Each answers undefined for what it cannot say in words, and the call is
+// then refused.
 import { createHash } from "node:crypto";
 
 import { listAt, textAt, valueAt, whole } from "atlassian";
@@ -134,12 +134,3 @@ export const sources: Show = (value, { names }) =>
         : undefined;
     })?.join(", ")
   );
-
-/** Where a gadget stands; Atlassian calls the two by whole sentences. */
-export const gadgetPlace: Show = (value) => {
-  const COLUMN = "The column position of the gadget.";
-  const ROW = "The row position of the gadget.";
-  return isRecord(value) && hasOnly(value, [COLUMN, ROW])
-    ? `in column ${textAt(value, COLUMN) ?? ""}, row ${textAt(value, ROW) ?? ""}`
-    : undefined;
-};

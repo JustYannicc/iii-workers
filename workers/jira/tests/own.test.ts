@@ -130,3 +130,15 @@ test("a changed preference comes back as it was, null when there was none", asyn
     ]
   );
 });
+
+test("columns nobody set are none, and can be set", async () => {
+  const none = await make([
+    calling("api::set-user-columns", { form: { columns: ["summary"] } }, {}),
+  ]);
+  assert.deepEqual(
+    none.map(({ result }) =>
+      result._tag === "Success" ? result.success : result
+    ),
+    [{ answer: {}, before: null }]
+  );
+});

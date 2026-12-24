@@ -26,7 +26,6 @@ import {
 } from "../names/sharing.ts";
 import { columns, customColumns } from "../shows/fields.ts";
 import { sharedProjectsAt, shares } from "../shows/people.ts";
-import { gadgetPlace } from "../shows/things.ts";
 import { API } from "../site.ts";
 import type { JiraMarks } from "./refusing.ts";
 
@@ -81,9 +80,11 @@ const columnsNow = whatItIs((at, given) =>
   })
 );
 
+const NO_PLACE =
+  "Atlassian's description gives its two numbers names its API does not know; the person moves it in Jira";
+
 const GADGET = {
   "body.color": exact("colour"),
-  "body.position": gadgetPlace,
   "body.title": words("titled"),
 };
 
@@ -105,7 +106,7 @@ export const sharedViews: JiraMarks = {
     why: "Changes a dashboard others may have.",
     without: {
       "body.ignoreUriAndModuleKeyValidation": "it adds one Jira does not know",
-      "body.position": "Jira puts it first; move it with update-gadget",
+      "body.position": NO_PLACE,
     },
   },
   "api::add-share-permission": {
@@ -384,5 +385,6 @@ export const sharedViews: JiraMarks = {
     }),
     mark: "sends",
     why: "Changes a dashboard others may have.",
+    without: { "body.position": NO_PLACE },
   },
 };

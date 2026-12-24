@@ -122,6 +122,8 @@ const cases: Case[] = [
   ),
 ];
 
+const COLUMNS = "/rest/api/3/filter/10001/columns";
+
 const changes = (sent: readonly string[]) =>
   sent.filter((one) => !one.startsWith("GET "));
 
@@ -216,4 +218,13 @@ test("what Jira leaves out is not read as nothing: the change stops", async () =
     assert.equal(result._tag, "Failure", name);
     assert.deepEqual(changes(sent), [], name);
   }
+});
+
+test("a filter whose columns nobody set yet gets some, and says it had none", async () => {
+  const example = cases.find(({ name }) => name === "api::set-columns 1");
+  assert.ok(example);
+  const { [COLUMNS]: _unset, ...there } = THERE;
+  const [made] = await make([{ ...example, allowed: true, there }]);
+  assert.ok(made?.result._tag === "Success", JSON.stringify(made));
+  assert.deepEqual(made.result.success, { answer: {}, before: null });
 });

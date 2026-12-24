@@ -26,10 +26,19 @@ export const kept =
       )
     );
 
-/** The whole answer, for a list such as a filter's columns. */
+const NOT_FOUND = 404;
+
+/** The whole answer, such as a filter's columns or a preference; null when none is set, a 404. */
 export const whatItIs =
   (read: (at: Site, given: Given) => ReturnType<Site["send"]>) =>
   (given: Given, at: Site) =>
-    read(at, given).pipe(service.as(Schema.Json));
+    read(at, given).pipe(
+      service.as(Schema.Json),
+      Effect.catchTag("ServiceRefused", (refused) =>
+        refused.status === NOT_FOUND
+          ? Effect.succeed(null)
+          : Effect.fail(refused)
+      )
+    );
 
 export const idOf = (given: Given, field = "id") => textAt(given, field);
