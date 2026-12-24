@@ -362,7 +362,7 @@ export const updateAnyFileLive = implement(updateAnyFile, (input) =>
     );
     // A shared drive's file has no owner to name.
     yield* heldTo(
-      "whether it is somebody else's now",
+      "whose the file is (for somebody else's in no shared drive give owner_now, as google-drive::permissions::list answers it, and for any other leave it out)",
       (was.driveId === undefined && was.ownedByMe !== true) ===
         (input.owner_now !== undefined)
     );
