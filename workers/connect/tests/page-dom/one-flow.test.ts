@@ -13,6 +13,7 @@ import {
   buttonIn,
   choose,
   dialog,
+  dialogIsOpen,
   findButton,
   fix,
   isOff,
@@ -348,6 +349,29 @@ test("an account with nothing to sign in again is never signed in with a service
     [true, "Nothing this account is used for can be signed in right now."]
   );
   assert.deepEqual(starts, []);
+});
+
+test("a sign-in pressed while another of the service is being opened leaves that one its dialog", async () => {
+  const todoist = suite("todoist");
+  const [ada] = todoist.accounts;
+  assert.ok(ada);
+  // Kept apart from another service's sign-in, it asks for nothing, so no form is there to be off.
+  const { container, render, starts } = draw({
+    ...todoist,
+    accounts: [
+      { ...ada, needsPerson: true },
+      { ...ada, account: "bob", needsPerson: true, who: "bob@example.com" },
+    ],
+    apart: true,
+    clients: [],
+  });
+  render({ opening: true });
+  await fix(container, "bob@example.com", "Sign in again");
+  assert.deepEqual(starts, []);
+  assert.equal(dialogIsOpen(), false);
+  render({ opening: false });
+  await fix(container, "bob@example.com", "Sign in again");
+  assert.equal(starts.length, 1);
 });
 
 test("nothing is said of replacing where nothing is kept", () => {
