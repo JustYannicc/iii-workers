@@ -16,6 +16,7 @@ import {
   readText,
   readTitle,
 } from "./history.ts";
+import { markedPassages } from "./marks.ts";
 import { sampleText, SAMPLE_LIMIT } from "./sample.ts";
 import { savePolicy } from "./settings.ts";
 import type { Recording } from "./spool.ts";
@@ -29,6 +30,7 @@ import {
 import { keysOf, requested, sameRecord } from "./store-record.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { createRef, getRef, listRefs } from "./store-state.ts";
+import { TimedWords } from "./words.ts";
 
 /** The largest WAV kept: 256 MiB. */
 export const MAX_WAV_BYTES = 256 * 1024 * 1024;
@@ -129,7 +131,8 @@ const withWriter = <A, E, R>(work: Effect.Effect<A, E, R>) =>
  */
 export const save = (
   item: Item,
-  audio: Uint8Array | Recording | undefined
+  audio: Uint8Array | Recording | undefined,
+  seconds?: number
 ): Effect.Effect<
   { readonly id: string; readonly created: boolean },
   StoreError,
@@ -153,7 +156,14 @@ export const save = (
     }
     const { titleEnabledAtSave, transcribeNewRecordings } =
       yield* checkCapacity(sizeOf(original));
-    const indexedOriginal = { ...original, titleEnabledAtSave };
+    const indexedOriginal: CaptureRecord =
+      seconds === undefined
+        ? { ...original, titleEnabledAtSave }
+        : {
+            ...original,
+            seconds: Math.round(seconds * 100) / 100,
+            titleEnabledAtSave,
+          };
     const mine =
       transcribeNewRecordings && original.wav
         ? { ...indexedOriginal, transcription: requested }
@@ -247,6 +257,8 @@ export const audioBytes = (
     return yield* getObject(yield* StoreBucket, found.value.wav);
   }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
 
+type DetailDraft = { -readonly [Key in keyof Detail]: Detail[Key] };
+
 export const detail = (
   id: string
 ): Effect.Effect<Detail, StoreError, IIIWorker> =>
@@ -268,10 +280,25 @@ export const detail = (
       found.value.transcript === undefined
         ? ""
         : yield* readText(bucket, found.value.transcript);
-    const original = {
+    const { marks, seconds, words } = found.value;
+    // Not the words' times: thousands of numbers no reader of a note needs.
+    const original: DetailDraft = {
       ...item,
       title: title || displayTitle(item.text || transcript, item.audio),
     };
+    if (seconds !== undefined) {
+      original.seconds = seconds;
+    }
+    if (marks !== undefined) {
+      // Not the words' times: thousands of numbers no reader of a note needs.
+      const times =
+        words === undefined
+          ? []
+          : yield* Schema.decodeUnknownEffect(TimedWords)(
+              yield* readText(bucket, words)
+            ).pipe(Effect.mapError(() => unavailable));
+      original.marked = markedPassages(marks, times);
+    }
     if (transcript) {
       return { ...original, transcript };
     }

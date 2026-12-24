@@ -20,6 +20,7 @@ import {
 } from "../src/transcription.ts";
 import { maxInline } from "../src/validation.ts";
 import { wav } from "../src/wav.ts";
+import { TimedWords } from "../src/words.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 const id = "12345678-aaaa-4321-8000-000000000000";
@@ -63,7 +64,10 @@ const setup = async () => {
         state.calls += 1;
         state.heard.push(Buffer.from(audio, "base64").length);
         yield* state.beforeReply.pipe(Effect.orDie);
-        return { text: state.text };
+        return {
+          segments: [{ end_secs: 1, start_secs: 0.5, text: state.text }],
+          text: state.text,
+        };
       })
     )
   ).pipe(Layer.provideMerge(world.layer));
@@ -159,6 +163,8 @@ test("only new saves under the enabled setting opt in, even across retries and b
       settings.of({
         maxStoredMib: 1024,
         titleModel: "",
+        cleanupInstructions: "",
+        cleanupModel: "",
         titleOlderNotes: false,
         transcribeNewRecordings: true,
       })
@@ -339,7 +345,8 @@ test.each(["before", "after"])(
     await run(request);
     world.transcriptWrite.timeout = when;
     await run(fillTranscripts);
-    assert.equal(storage.objects.size, when === "before" ? 1 : 2);
+    // The recording, and after a lost answer the transcript and its word times.
+    assert.equal(storage.objects.size, when === "before" ? 1 : 3);
     const result = await run(detail(id));
     if (when === "before") {
       assert.equal(result.transcription, "retrying");
@@ -360,7 +367,7 @@ const saveLong = save(
 );
 
 test("a recording over the inline limit is heard in pieces and kept as one transcript", async () => {
-  const { run, state, world } = await setup();
+  const { run, state, storage, world } = await setup();
   state.installed = true;
   await run(saveLong);
   await run(request);
@@ -373,6 +380,12 @@ test("a recording over the inline limit is heard in pieces and kept as one trans
   );
   const heard = await run(detail(id));
   assert.equal(heard.transcript, "Train Train");
+  const times = storage.objects.get(world.records.get(id)?.words?.key ?? "");
+  const words = Schema.decodeUnknownSync(TimedWords)(times?.toString("utf-8"));
+  // The second piece's word is timed from the start of the whole recording.
+  assert.equal(words[0]?.start, 0.5);
+  const cut = ((state.heard[0] ?? 0) - 44) / 32_000;
+  assert.equal(words[1]?.start, cut + 0.5);
   assert.equal(world.records.get(id)?.transcription, undefined);
 });
 

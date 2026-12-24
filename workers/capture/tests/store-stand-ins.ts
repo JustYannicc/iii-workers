@@ -85,8 +85,11 @@ const notFound = (functionId: string) =>
 export const storeWorld = (
   base: string,
   objects: Map<string, Buffer>,
-  title?: string
+  title?: string,
+  /** A chat model behind the router, given what it was sent and answering with plain text. */
+  chat?: (sent: string) => string
 ) => {
+  const modelled = title !== undefined || chat !== undefined;
   const failures = new Map<string, string>();
   const transcriptWrite = { timeout: "none" };
   const claims = new Set<string>();
@@ -156,10 +159,10 @@ export const storeWorld = (
               new CallFailed({ code, functionId, message: "test failure" })
             );
           }
-          if (title !== undefined && functionId === "router::route") {
+          if (modelled && functionId === "router::route") {
             return Effect.succeed({ candidates: ["p"], provider: "p" });
           }
-          if (title !== undefined && functionId === "router::models::get") {
+          if (modelled && functionId === "router::models::get") {
             return Effect.succeed({
               model: {
                 id: "test",
@@ -168,10 +171,17 @@ export const storeWorld = (
               },
             });
           }
-          if (title !== undefined && functionId === "router::complete") {
+          if (modelled && functionId === "router::complete") {
             return Effect.succeed({
               message: {
-                content: [{ type: "text", text: JSON.stringify({ title }) }],
+                content: [
+                  {
+                    type: "text",
+                    text:
+                      chat?.(JSON.stringify(payload)) ??
+                      JSON.stringify({ title }),
+                  },
+                ],
                 model: "test",
                 provider: "p",
                 role: "assistant",

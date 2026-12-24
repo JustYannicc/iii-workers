@@ -37,6 +37,17 @@ export const isPending = (status: TranscriptionStatus | undefined) =>
 
 export const DetailSchema = Schema.Struct({
   ...ItemSchema.fields,
+  marked: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ at: Schema.Int, text: Schema.String })
+    ).annotate({
+      description:
+        "Moments the person marked as important while recording: the second, and the words said around it, empty without word times",
+    })
+  ),
+  seconds: Schema.optionalKey(
+    Schema.Finite.annotate({ description: "How long the recording is" })
+  ),
   title: Schema.optionalKey(Schema.String),
   transcript: Schema.optionalKey(Schema.String),
   transcription: Schema.optionalKey(TranscriptionStatusSchema),
@@ -77,7 +88,7 @@ export const put = defineFunction({
 export const get = defineFunction({
   callers: "any",
   description:
-    "Read one of the person's captures by id: its text, any transcript and its title, up to 4 MiB together. A recording's audio is not included.",
+    "Read one of the person's captures by id: its text, any transcript, its title and the moments they marked, up to 4 MiB together. A recording's audio is not included.",
   error: CaptureError,
   id: "capture::get",
   input: Reference,

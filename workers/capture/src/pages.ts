@@ -1,0 +1,121 @@
+// Every capture, newest first, a page at a time, for the apps. With words to find, a page looks
+// through a bounded number of captures and says where to go on, so one request never reads all.
+import { Effect } from "effect";
+
+import { CaptureError } from "./contracts.ts";
+import type { Preview, TranscriptionStatus } from "./contracts.ts";
+import { previewOf } from "./history.ts";
+import { find, wordsOf } from "./search.ts";
+import type { CaptureRecord } from "./store-record.ts";
+import { newestRefs, orUnavailable, StoreBucket } from "./store.ts";
+
+const READS = 8;
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 100;
+const MAX_QUERY = 200;
+/** How many captures one page of a search looks through. */
+const MAX_SEARCHED = 400;
+
+interface Row extends Preview {
+  readonly marks?: number;
+  readonly seconds?: number;
+  readonly transcription?: TranscriptionStatus;
+}
+
+export interface Page {
+  readonly items: readonly Row[];
+  readonly next: string | null;
+}
+
+interface Asked {
+  readonly before: string;
+  readonly limit: number;
+  readonly words: readonly string[];
+}
+
+const invalid = new CaptureError({ reason: "invalid" });
+
+export const askedFor = (
+  params: URLSearchParams
+): Effect.Effect<Asked, CaptureError> => {
+  const limit = params.get("limit") ?? String(DEFAULT_LIMIT);
+  const before = params.get("before") ?? "";
+  const query = params.get("q") ?? "";
+  const known = [...params.keys()].every((name) =>
+    ["before", "limit", "q"].includes(name)
+  );
+  const count = Number(limit);
+  return known &&
+    /^\d{1,3}$/u.test(limit) &&
+    count >= 1 &&
+    count <= MAX_LIMIT &&
+    query.length <= MAX_QUERY &&
+    (before === "" || /^\d{1,16}\.[\da-f-]{36}$/u.test(before))
+    ? Effect.succeed({ before, limit: count, words: wordsOf(query) })
+    : Effect.fail(invalid);
+};
+
+const cursorOf = (record: CaptureRecord) => `${record.createdAt}.${record.id}`;
+
+/** Whether `record` comes after `cursor` in the list, also when that capture is gone. */
+const isAfter = (record: CaptureRecord, cursor: string) => {
+  const [time = "", id = ""] = cursor.split(".");
+  return (
+    record.createdAt < Number(time) ||
+    (record.createdAt === Number(time) && record.id.localeCompare(id) > 0)
+  );
+};
+
+type RowDraft = { -readonly [Key in keyof Row]: Row[Key] };
+
+const rowOf = (record: CaptureRecord, preview: Preview): Row => {
+  const row: RowDraft = { ...preview };
+  if (record.seconds !== undefined) {
+    row.seconds = record.seconds;
+  }
+  if (record.marks !== undefined) {
+    row.marks = record.marks.length;
+  }
+  if (record.transcription !== undefined && record.transcript === undefined) {
+    row.transcription = record.transcription.status;
+  }
+  return row;
+};
+
+export const page = ({ before, limit, words }: Asked) =>
+  Effect.gen(function* readPage() {
+    const bucket = yield* StoreBucket;
+    const all = yield* newestRefs;
+    const rest =
+      before === "" ? all : all.filter((record) => isAfter(record, before));
+    const looking = rest.slice(0, words.length === 0 ? limit : MAX_SEARCHED);
+    const items: Row[] = [];
+    let last = 0;
+    while (last < looking.length && items.length < limit) {
+      const batch = looking.slice(last, last + READS);
+      const found = yield* Effect.forEach(
+        batch,
+        (record) =>
+          words.length === 0
+            ? previewOf(bucket, record)
+            : find(bucket, record, words),
+        { concurrency: READS }
+      );
+      for (const [at, record] of batch.entries()) {
+        if (items.length === limit) {
+          break;
+        }
+        last += 1;
+        const preview = found[at];
+        if (preview !== undefined) {
+          items.push(rowOf(record, preview));
+        }
+      }
+    }
+    const end = looking[last - 1];
+    const answer: Page = {
+      items,
+      next: end !== undefined && last < rest.length ? cursorOf(end) : null,
+    };
+    return answer;
+  }).pipe(orUnavailable);

@@ -19,12 +19,25 @@ import { enrich, listRefs } from "./store-state.ts";
 import { audioBytes, StoreBucket } from "./store.ts";
 import { maxInline, validId } from "./validation.ts";
 import { pcmOf } from "./wav.ts";
+import { heardWords, timed } from "./words.ts";
+import type { TimedWord } from "./words.ts";
 
 export const voice = defineFunction({
   description: "Transcribe a WAV through the voice worker.",
   id: "voice::transcribe",
   input: Schema.Struct({ audio_base64: Schema.String }),
-  output: Schema.Struct({ text: Schema.String }),
+  output: Schema.Struct({
+    segments: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          end_secs: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+          start_secs: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+          text: Schema.String,
+        })
+      )
+    ),
+    text: Schema.String,
+  }),
 });
 
 export const doctor = defineFunction({
@@ -69,7 +82,7 @@ const updateAttempt = (id: string, lease: string, job: Transcription) =>
     return yield* unavailable;
   });
 
-/** Voice's answer for the whole recording, one piece after the other, while the lease holds. */
+/** What Voice hears in the whole recording, one piece after the other, while the lease holds. */
 const hear = (
   bytes: Uint8Array,
   id: string,
@@ -80,22 +93,66 @@ const hear = (
     const pcm = bytes.byteLength > maxInline ? pcmOf(bytes) : undefined;
     const files = pcm ? pieces(pcm, maxInline) : [Buffer.from(bytes)];
     const heard: string[] = [];
+    let words: TimedWord[] | undefined = [];
+    let offset = 0;
     for (const [index, file] of files.entries()) {
       if (index > 0) {
         const now = yield* Clock.currentTimeMillis;
         yield* updateAttempt(id, lease, { ...running, nextAt: now + LEASE_MS });
         if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
-          return "";
+          return { text: "", words: [] };
         }
       }
-      const { text } = yield* call(
+      const { segments = [], text } = yield* call(
         voice,
         { audio_base64: file.toString("base64") },
         { timeout: "300 seconds" }
       );
-      heard.push(text.trim());
+      if (text.trim() !== "") {
+        heard.push(text.trim());
+        // Voice's dictionary may have changed the text after the words were timed.
+        const times = timed(text, heardWords(segments, offset));
+        words = words && times.length > 0 ? [...words, ...times] : undefined;
+      }
+      offset += pcm ? (file.length - 44) / (pcm.rate * pcm.frame) : 0;
     }
-    return heard.filter(Boolean).join(" ");
+    return { text: heard.join(" "), words: words ?? [] };
+  });
+
+/** Settle a save that failed but may have reached the index: keep what it points at, drop the rest. */
+const afterUncertainSave = (
+  id: string,
+  lease: string,
+  text: string,
+  words: readonly TimedWord[]
+) =>
+  Effect.gen(function* settleSave() {
+    const current = yield* voiceRecord(id);
+    const { ref } = derivedText(`${id}/${lease}`, "transcript", text);
+    if (current.transcript?.key === ref.key) {
+      return text;
+    }
+    if (current.transcription?.lease === lease) {
+      return "";
+    }
+    const unused = [ref.key];
+    if (words.length > 0) {
+      unused.push(
+        derivedText(`${id}/${lease}`, "words", JSON.stringify(words)).ref.key
+      );
+    }
+    const bucket = yield* StoreBucket;
+    yield* Effect.forEach(
+      unused,
+      (key) =>
+        removeObject(bucket, key).pipe(
+          Effect.catch(() =>
+            Effect.logWarning("Could not remove an unreferenced transcript.")
+          )
+        ),
+      { discard: true }
+    );
+    return "";
   });
 
 const attempt = (record: CaptureRecord, job: Transcription) =>
@@ -163,14 +220,14 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
       }
       return yield* fail("voice_error");
     }
-    const text = answer.success;
+    const { text, words } = answer.success;
     if (!text.trim()) {
       return yield* fail("silent");
     }
     if ((yield* voiceRecord(id)).transcription?.lease !== lease) {
       return "";
     }
-    const saved = yield* rememberTranscript(id, text, lease).pipe(
+    const saved = yield* rememberTranscript(id, text, lease, words).pipe(
       sayingChanges("saving a transcript", { say: "kind" }),
       Effect.result
     );
@@ -181,19 +238,7 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
     // The state write may have succeeded despite a timeout. End this lease
     // first so a delayed write cannot publish a file we are about to remove.
     yield* fail("unreadable");
-    const current = yield* voiceRecord(id);
-    const { ref } = derivedText(`${id}/${lease}`, "transcript", text);
-    if (current.transcript?.key === ref.key) {
-      return text;
-    }
-    if (current.transcription?.lease !== lease) {
-      yield* removeObject(yield* StoreBucket, ref.key).pipe(
-        Effect.catch(() =>
-          Effect.logWarning("Could not remove an unreferenced transcript.")
-        )
-      );
-    }
-    return "";
+    return yield* afterUncertainSave(id, lease, text, words);
   });
 
 const waiting: TranscriptionStatus = "waiting";

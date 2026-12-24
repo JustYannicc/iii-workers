@@ -140,7 +140,7 @@ test("the device listener starts on the configured socket without a TCP port", a
   );
   assert.equal(
     await exchange(socket, get(`/v1/items/${ID}`)),
-    answered(200, json({ ...item, title: item.text }))
+    answered(200, json({ ...item, title: item.text, seconds: 0.05 }))
   );
   assert.equal(
     await exchange(socket, get("/v1/previews")),

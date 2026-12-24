@@ -26,6 +26,10 @@ const contents = (bucket: string, ref: ObjectRef | null | undefined) => {
 
 const fold = (text: string) => text.normalize("NFC").toLowerCase();
 
+/** The words of `query`, as they are looked for. */
+export const wordsOf = (query: string) =>
+  fold(query).split(/\s+/u).filter(Boolean);
+
 /** The stretch of `text` around the first of `words` in it. */
 const excerpt = (text: string, words: readonly string[]) => {
   const folded = fold(text);
@@ -43,7 +47,8 @@ const excerpt = (text: string, words: readonly string[]) => {
   return graphemePrefix(text.slice(start), EXCERPT_LENGTH);
 };
 
-const match = (
+/** `record` as a search result, when it holds every one of `words`. */
+export const find = (
   bucket: string,
   record: CaptureRecord,
   words: readonly string[]
@@ -77,14 +82,14 @@ const match = (
 /** Notes whose title, text or transcript hold every word of `query`, newest first. */
 export const search = (query: string, limit: number) =>
   Effect.gen(function* searchCaptures() {
-    const words = fold(query).split(/\s+/u).filter(Boolean);
+    const words = wordsOf(query);
     const bucket = yield* StoreBucket;
     const records = yield* newestRefs;
     const found: Preview[] = [];
     for (let at = 0; at < records.length && found.length < limit; at += READS) {
       const batch = yield* Effect.forEach(
         records.slice(at, at + READS),
-        (record) => match(bucket, record, words),
+        (record) => find(bucket, record, words),
         { concurrency: READS }
       );
       found.push(...batch.filter((one) => one !== undefined));

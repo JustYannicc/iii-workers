@@ -16,7 +16,7 @@ import { search } from "./search.ts";
 import type { Recording } from "./spool.ts";
 import { detail, recent, save } from "./store.ts";
 import { voice, WakeTranscription } from "./transcription.ts";
-import { maxInline, validAudio, validId, validItem } from "./validation.ts";
+import { audioSeconds, maxInline, validId, validItem } from "./validation.ts";
 
 export const storageFailure = (error: {
   readonly reason: "conflict" | "missing" | "unavailable" | "too_large";
@@ -25,18 +25,20 @@ const invalid = () => new CaptureError({ reason: "invalid" });
 
 export const accept = (item: Item, bytes?: Buffer | Recording) =>
   Effect.gen(function* acceptCapture() {
-    if (
-      !validItem(item) ||
-      (item.audio === "wav") !== (bytes !== undefined) ||
-      (bytes !== undefined &&
-        !(yield* Effect.tryPromise({
-          try: async () => await validAudio(bytes),
-          catch: () => new CaptureError({ reason: "unavailable" }),
-        })))
-    ) {
+    if (!validItem(item) || (item.audio === "wav") !== (bytes !== undefined)) {
       return yield* invalid();
     }
-    const result = yield* save(item, bytes).pipe(
+    const seconds =
+      bytes === undefined
+        ? undefined
+        : yield* Effect.tryPromise({
+            try: async () => await audioSeconds(bytes),
+            catch: () => new CaptureError({ reason: "unavailable" }),
+          });
+    if (bytes !== undefined && seconds === undefined) {
+      return yield* invalid();
+    }
+    const result = yield* save(item, bytes, seconds).pipe(
       Effect.mapError(storageFailure)
     );
     if (result.created) {

@@ -32,11 +32,10 @@ export const displayTitle = (text: string, audio: Item["audio"]) => {
   return `${space > 12 ? start.slice(0, space) : start}…`;
 };
 
-export const derivedText = (
-  id: string,
-  kind: "sample" | "title" | "transcript",
-  value: string
-) => {
+/** What this worker makes from a capture and keeps beside it. */
+type Derived = "sample" | "title" | "transcript" | "words";
+
+export const derivedText = (id: string, kind: Derived, value: string) => {
   const bytes = new TextEncoder().encode(value);
   const ref = refOf(`${id}/${kind}`, "text", bytes);
   return { bytes, ref };
@@ -45,7 +44,7 @@ export const derivedText = (
 export const putDerived = (
   bucket: string,
   id: string,
-  kind: "sample" | "title" | "transcript",
+  kind: Derived,
   value: string
 ) => {
   const { bytes, ref } = derivedText(id, kind, value);

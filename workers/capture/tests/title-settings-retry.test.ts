@@ -28,6 +28,8 @@ const pass = (model: string, titleOlderNotes = false) =>
         transcribeNewRecordings: false,
         maxStoredMib: 65_536,
         titleModel: model,
+        cleanupInstructions: "",
+        cleanupModel: "",
         titleOlderNotes,
       })
     )
@@ -55,6 +57,8 @@ test("setting changes reset an outage delay once per rolling hour per note", asy
               transcribeNewRecordings: false,
               maxStoredMib: 65_536,
               titleModel: "model-a",
+              cleanupInstructions: "",
+              cleanupModel: "",
               titleOlderNotes: false,
             })
           )
@@ -133,6 +137,8 @@ test("settings changes never reset the two invalid-answer attempts", async () =>
               transcribeNewRecordings: false,
               maxStoredMib: 65_536,
               titleModel: "model-a",
+              cleanupInstructions: "",
+              cleanupModel: "",
               titleOlderNotes: false,
             })
           )

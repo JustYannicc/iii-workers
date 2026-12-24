@@ -99,6 +99,8 @@ test("two concurrent saves cannot both claim the last space", async () => {
         transcribeNewRecordings: false,
         maxStoredMib: 1,
         titleModel: "",
+        cleanupInstructions: "",
+        cleanupModel: "",
         titleOlderNotes: false,
       })
     ),

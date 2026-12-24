@@ -20,6 +20,8 @@ export const startListener = async (
     maxStoredMib === "unread"
       ? settings.layer
       : settings.of({
+          cleanupInstructions: "",
+          cleanupModel: "",
           transcribeNewRecordings: false,
           maxStoredMib,
           titleModel: "",

@@ -31,7 +31,17 @@ export const StoredCapture = Schema.Struct({
   createdAt: Schema.Int,
   id: Schema.String,
   source: Schema.Literals(["android", "ride", "mac", "windows", "clip"]),
+  /** A clean-up of the transcript that is still to be done. */
+  cleanup: Schema.optionalKey(
+    Schema.Struct({ failures: Schema.Int, nextAt: Schema.Int })
+  ),
+  /** The transcript as it was heard, once `transcript` is the cleaned one. */
+  heard: Schema.optionalKey(StoredObject),
+  /** Moments marked while recording, in seconds from the start. */
+  marks: Schema.optionalKey(Schema.Array(Schema.Int)),
   sample: Schema.optionalKey(StoredObject),
+  /** The recording's length. Captures kept before it was written down have none. */
+  seconds: Schema.optionalKey(Schema.Finite),
   text: Schema.NullOr(StoredObject),
   title: Schema.optionalKey(StoredObject),
   titleEnabledAtSave: Schema.optionalKey(Schema.Boolean),
@@ -45,6 +55,8 @@ export const StoredCapture = Schema.Struct({
   transcription: Schema.optionalKey(TranscriptionSchema),
   version: Schema.Literal(1),
   wav: Schema.NullOr(StoredObject),
+  /** The times of the transcript's words. */
+  words: Schema.optionalKey(StoredObject),
 });
 export type CaptureRecord = typeof StoredCapture.Type;
 
@@ -71,4 +83,6 @@ export const keysOf = (record: CaptureRecord): readonly string[] =>
     record.sample?.key,
     record.title?.key,
     record.transcript?.key,
+    record.heard?.key,
+    record.words?.key,
   ].filter((key): key is string => key !== undefined);
