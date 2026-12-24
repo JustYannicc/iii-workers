@@ -90,7 +90,7 @@ const updating = (
         location: { index: 0 },
         updateMask:
           item.videoItem === undefined
-            ? Object.keys(item.questionItem?.question ?? {})
+            ? Object.keys(item.questionItem?.question ?? { grading: null })
                 .map((field) => `questionItem.question.${field}`)
                 .join(",")
             : "videoItem.video",
@@ -239,6 +239,24 @@ const CASES: readonly (readonly [
       true
     ),
     {},
+  ],
+  [
+    "all of a grading that is taken off",
+    asking({
+      grading: {
+        correctAnswers: { answers: [{ value: "Bern" }, { value: "Zug" }] },
+        pointValue: 2,
+        whenRight: { material: [{ link: { uri: why } }], text: "Yes" },
+      },
+      textQuestion: {},
+    }),
+    "short_answer",
+    {},
+    {
+      links: [why],
+      parts: ["feedback_when_right"],
+      right_answers: ["Bern", "Zug"],
+    },
   ],
   [
     "nothing of a grading that gets other words",

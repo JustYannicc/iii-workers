@@ -88,7 +88,7 @@ const isAsRead = (request: NamedRequest, item: ItemNow = {}) => {
 /** Whether an update takes away what the person read that it does, and nothing else. */
 const isGoneAsRead = (request: NamedRequest, item: ItemNow = {}) =>
   !("updateItem" in request) ||
-  isSameGone(request.gone ?? {}, goneBy(item, request.updateItem.item));
+  isSameGone(request.gone ?? {}, goneBy(item, request.updateItem));
 
 /**
  * Applies what the person approved, when every item and section it names is what they read, and
