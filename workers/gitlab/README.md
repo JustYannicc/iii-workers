@@ -72,6 +72,12 @@ The answer says where the comment is. When there is a newer diff than the one th
 
 When GitLab fails while it takes a comment (500 and above), or no answer comes, the comment can be there or not. The worker looks at the 20 newest comments once, and the `reason` of `ServiceRefused` or `ServiceUnavailable` names one with the same text from the last five minutes, by whom and on which line, or says that there is none. It leaves open whether it is this comment: somebody else, or this account before, can have written the same, and after a push GitLab can have moved this one to another line or a renamed file. It never sends the comment again.
 
+`gitlab::mr::merge` and `gitlab::mr::approve` take `sha`, the head that was read, and refuse when it is no longer the head. It is optional, but without it whatever was pushed last goes in. An approval answers with the `sha` that was approved; without `sha` given that costs two small requests more, and it says nothing when somebody pushed meanwhile.
+
+A merge answers with the merge request, and with `merged`, which is true only when GitLab says it is merged. Otherwise `why_not` says what GitLab's answer tells: that it is merging right now, that it is set to merge by itself later, that it was not set to although that was asked, or the error GitLab names. An error can be from an earlier try when it is set to merge later. The answer's `sha` is the head of the source branch; the commit that lands on the target branch is another one after a squash or a merge commit.
+
+GitLab refuses with a status alone, so the worker reads the merge request once more and puts what it finds in the `reason` of `ServiceRefused`: the new head, a conflict, a missing approval, a pipeline that still runs, no right to merge. That is how it stands at the second look, a moment after the refusal. The status, `code` and `retry_after` are those of the refusal. An approval of a head that is still the head can be refused too: the diff changed under it, as after a change of the target branch. The same `sha` then fails every time; the way on is to read the current diff, ask the person, and approve without `sha`.
+
 `gitlab::pipeline::view` and `gitlab::commit::view` read up to ten pages of jobs or changed files. They request 100 items at a time and use the same paging rules, including when GitLab applies a smaller size. If a page may still remain after ten requests, `more_jobs` or `more_diffs` is true.
 
 | Function | Does |
@@ -88,8 +94,8 @@ When GitLab fails while it takes a comment (500 and above), or no answer comes, 
 | `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (always text, ending in `+` if capped) |
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags and the diff they belong to (`sha`, `version`); its comments and review threads |
 | `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
-| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes. All ask |
-| `gitlab::mr::approve` | Approve, or take the approval back. Asks |
+| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes, with `merged` saying whether it is. All ask |
+| `gitlab::mr::approve` | Approve, or take the approval back; says which head was approved (`sha`). Asks |
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both ask |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All ask |
@@ -353,7 +359,8 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/paths.ts`, `src/credentials.ts`, `src/tokens.ts` | The one form of a path; which reads would reach or carry a credential; tokens inside a text |
 | `src/texts.ts`, `src/words.ts`, `src/said.ts`, `src/describing.ts` | What GitLab reads out of a text, and the lines |
 | `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
-| `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read or commented; where a comment ended up |
+| `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read, commented or approved; where a comment ended up |
+| `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
 | `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |

@@ -17,10 +17,11 @@ import {
   Project,
   replyMr,
 } from "./contracts.ts";
-import { pinnedTo } from "./heads.ts";
+import { pinnedTo, versionDuring } from "./heads.ts";
 import type { Pinned } from "./heads.ts";
 import { heldTo, idsOf, isMr, isThread, squashesAs } from "./held.ts";
 import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
+import { Merging, outcomeOf, sayingWhy } from "./refusals.ts";
 import {
   below,
   get,
@@ -164,11 +165,11 @@ export const mergeMrLive = implement(
           yield* get(account, projectAt(project), Project)
         );
       }
-      return yield* write(
+      const answered = yield* write(
         account,
         "PUT",
         below(mrAt(project, iid), "/merge"),
-        MergeRequest,
+        Merging,
         {
           ...fields,
           // auto_merge from GitLab 17.11; older instances know only the first name.
@@ -177,7 +178,13 @@ export const mergeMrLive = implement(
           should_remove_source_branch: remove_source_branch,
           squash,
         }
+      ).pipe(
+        sayingWhy({ account, iid, project }, { sha: fields.sha, verb: "merge" })
       );
+      return {
+        ...answered,
+        ...outcomeOf(answered, when_pipeline_succeeds === true),
+      };
     })
 );
 
@@ -185,17 +192,31 @@ export const approveMrLive = implement(approveMr, ({ revoke, sha, ...mr }) =>
   Effect.gen(function* approve() {
     yield* requirePersonApproval(approveMr);
     const { account, iid, project } = mr;
-    yield* note({ iid, project, revoke });
+    yield* note({ iid, project, revoke, seen: sha });
     yield* isMr(mr);
-    yield* service.send({
-      account,
-      body: revoke === true ? undefined : given({ sha }),
-      method: "POST",
-      ...below(mrAt(project, iid), "/{verb}", {
-        verb: revoke === true ? "unapprove" : "approve",
-      }),
-    });
-    return { approved: revoke !== true };
+    const send = (verb: "approve" | "unapprove") =>
+      service.send({
+        account,
+        body: revoke === true ? undefined : given({ sha }),
+        method: "POST",
+        ...below(mrAt(project, iid), "/{verb}", { verb }),
+      });
+    if (revoke === true) {
+      yield* send("unapprove");
+      return { approved: false };
+    }
+    const approving = send("approve").pipe(
+      sayingWhy(mr, { sha, verb: "approve" })
+    );
+    if (sha !== undefined) {
+      // GitLab approves only while this is the head.
+      yield* approving;
+      return { approved: true, sha };
+    }
+    const { met } = yield* versionDuring(mr, approving);
+    return met === undefined
+      ? { approved: true }
+      : { approved: true, sha: met.sha };
   })
 );
 
