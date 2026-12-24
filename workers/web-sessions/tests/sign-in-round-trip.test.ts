@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Clock, Effect, Fiber, Predicate } from "effect";
+import { Clock, Effect, Fiber, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -13,6 +13,7 @@ import {
   register,
   signIn,
 } from "../src/contracts.ts";
+import { findAccount, saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness, until } from "./harness.ts";
 
@@ -101,6 +102,10 @@ const site = (scenario: Scenario) => {
         ? scenario.away
         : `${login}/login?request=1`
     );
+  const movesAway = ({ origin, pathname }: URL) =>
+    scenario.redirectConfig === true &&
+    origin === api &&
+    ["/api/config", "/api/sso/status"].includes(pathname);
   const browser = fakeBrowser({
     beforeProbe: async (url, tab) => {
       if (url.href === `${app}/` && old) {
@@ -130,6 +135,9 @@ const site = (scenario: Scenario) => {
       await Promise.resolve();
       requests.push(url.href);
       const sent = new Headers(init.headers);
+      if (movesAway(url)) {
+        return Response.redirect(`${login}/unexpected`);
+      }
       switch (url.href) {
         case `${app}/`: {
           return people === 0
@@ -182,9 +190,6 @@ const site = (scenario: Scenario) => {
           });
         }
         case `${api}/api/config`: {
-          if (scenario.redirectConfig === true) {
-            return Response.redirect(`${login}/unexpected`);
-          }
           return new Response(
             '<script>localStorage.setItem("private", "other")</script>'
           );
@@ -229,10 +234,19 @@ const site = (scenario: Scenario) => {
     const current = yield* Fiber.join(checking);
     const elapsed = (yield* Clock.currentTimeMillis) - start;
     const after = h.kept.get(key);
-    const read =
-      current.state === "connected"
-        ? yield* call(json, { ...who, method: "GET", path: member })
-        : undefined;
+    if (current.state !== "connected") {
+      return { after, current, elapsed, first: first.accounts[0], saved };
+    }
+    // Said to end when the token before this one did: the next call finds the newer one.
+    const known = yield* findAccount(who.site, who.account);
+    yield* saveAccount(
+      { ...Option.getOrThrow(known), ends_at: "2030-01-01T00:00:00.000Z" },
+      known
+    );
+    const read = yield* call(json, { ...who, method: "GET", path: member });
+    const [last] = (yield* call(listAccounts, {})).accounts;
+    assert.equal(last?.state, "connected");
+    assert.equal(last.ends_at, undefined);
     return { after, current, elapsed, first: first.accounts[0], read, saved };
   });
   return { flow, h, headers, people: () => people, requests };
@@ -335,6 +349,19 @@ test("a sign-in the login page does not hold says when it ends, right after the 
   assert.equal(current.ends_at, ENDS_AT);
   const sign = events.find((e) => e.action === `${signIn.id}#person`);
   assert.partialDeepStrictEqual(sign, { web: { login_held: false } });
+});
+
+test("a login page that could not be read says nothing of the sign-in", async () => {
+  const { events, first } = await run({
+    cookie: "Domain=example.com; Path=/",
+    redirectConfig: true,
+    status: true,
+    token: ENDING,
+  });
+  assert.equal(first?.state, "connected");
+  assert.equal(first.ends_at, undefined);
+  const sign = events.find((e) => e.action === `${signIn.id}#person`);
+  assert.ok(!Predicate.hasProperty(sign?.web, "login_held"));
 });
 
 test("a cookie page redirected to a different declared host supplies nothing", async () => {

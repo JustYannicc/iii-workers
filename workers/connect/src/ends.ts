@@ -29,7 +29,9 @@ interface End {
 export const endShown = (
   end: End,
   began: number,
-  now: number
+  now: number,
+  /** It is soon this long before at least, however short the sign-in is. */
+  least = 0
 ): typeof Ends.Type | undefined => {
   if (end.at <= now) {
     return undefined;
@@ -38,7 +40,7 @@ export const endShown = (
   const ahead =
     end.final === true
       ? MOST_AHEAD
-      : Math.min(MOST_AHEAD, Math.max(0, end.at - began) / 4);
+      : Math.min(MOST_AHEAD, Math.max(least, (end.at - began) / 4));
   const { at, ...rest } = end;
   return {
     ...rest,
@@ -110,6 +112,7 @@ export const accountEnds = (
     | "refresh_ends_at"
     | "renewal_refused_at"
     | "status"
+    | "web_session_at"
   >,
   /** The services the account has on. */
   members: readonly Pick<Service, "lasts">[],
@@ -129,7 +132,9 @@ export const accountEnds = (
   const [first] = [...said, ...members.flatMap((each) => endsOf(each, began))]
     .filter(({ at }) => at > now)
     .toSorted((one, other) => one.at - other.at);
-  return first === undefined ? undefined : endShown(first, began, now);
+  // A website sign-in says an end only when nothing renews it, often hours after it began.
+  const least = record.web_session_at === undefined ? 0 : DAY;
+  return first === undefined ? undefined : endShown(first, began, now, least);
 };
 
 /** The same for an account its own worker signs in, which opening the app keeps. */

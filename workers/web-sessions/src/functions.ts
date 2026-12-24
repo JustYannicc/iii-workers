@@ -7,6 +7,7 @@ import {
   asUnavailable,
   callerOf,
   GUEST,
+  endPassed,
   markConnected,
   markNeeds,
   routeOf,
@@ -155,6 +156,7 @@ export const runLive = implement(run, (input) =>
           ? stored.pipe(Effect.orElseSucceed(() => Option.none<Saved>()))
           : stored
       );
+      yield* endPassed(site, rec, Option.fromUndefinedOr(after[0]));
       log.set({ web: { results: Object.keys(results).length, stopped } });
       const answer = {
         account: rec.account,

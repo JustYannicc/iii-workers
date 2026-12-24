@@ -4,7 +4,12 @@ import { sayOnChange } from "iii-effect";
 
 import { now } from "./account-of.ts";
 import type { Site, Why } from "./contracts.ts";
-import { activeSignIn, saveAccount, withoutReason } from "./records.ts";
+import {
+  activeSignIn,
+  saveAccount,
+  stillConnected,
+  withoutReason,
+} from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { checkStatus, FIX } from "./session.ts";
 import { usableSignIn } from "./unconfirmed.ts";
@@ -26,7 +31,7 @@ export const needs = (
     Effect.flatMap((checked_at) =>
       rec.state === "connected" && activeSignIn(rec)
         ? saveAccount(
-            withoutReason(rec),
+            stillConnected(rec),
             Option.some(rec),
             () =>
               finished?.({

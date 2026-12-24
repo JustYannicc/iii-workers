@@ -21,6 +21,13 @@ test("a row says the day, and that it is the latest when it may be sooner", () =
   );
 });
 
+test("an end within the day comes with its time", () => {
+  assert.match(
+    endsLine({ ...ends, at: "2027-03-10T20:30:00.000Z" }, "Gym", now),
+    /^Ends on 1[01] March at \d{2}:\d{2}\.$/u
+  );
+});
+
 test("an end far off is said only in the menu", () => {
   assert.equal(worksUntil(ends, now), undefined);
   assert.equal(worksUntil(undefined, now), undefined);

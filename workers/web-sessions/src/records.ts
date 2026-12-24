@@ -62,7 +62,11 @@ const storedAccount = (rec: Account): Account => {
   const { attempt, check_status: status, ends_at: endsAt, ...base } = rec;
   if (attempt !== undefined) {
     const prefix = rec.state === "connected" ? reconnect : reference;
-    return { ...base, state: "signing_in", fix: `${prefix}${attempt}` };
+    const ends =
+      rec.state === "connected" && endsAt !== undefined
+        ? ` ${ending}${endsAt}`
+        : "";
+    return { ...base, state: "signing_in", fix: `${prefix}${attempt}${ends}` };
   }
   if (endsAt !== undefined) {
     return { ...base, fix: `${ending}${endsAt}` };
@@ -82,11 +86,11 @@ const storedAccount = (rec: Account): Account => {
 const restoredAccount = (rec: Account): Account => {
   const { fix, ...base } = rec;
   if (rec.state === "signing_in" && fix?.startsWith(reconnect) === true) {
-    return {
-      ...base,
-      state: "connected",
-      attempt: fix.slice(reconnect.length),
-    };
+    const [attempt = "", ends_at] = fix
+      .slice(reconnect.length)
+      .split(` ${ending}`);
+    const works = { ...base, state: "connected" as const, attempt };
+    return ends_at === undefined ? works : { ...works, ends_at };
   }
   if (rec.state === "signing_in" && fix?.startsWith(reference) === true) {
     return { ...base, attempt: fix.slice(reference.length) };
@@ -178,6 +182,13 @@ export const withoutReason = (rec: Account) => {
     ...rest
   } = rec;
   return rest;
+};
+
+/** A connected account whose sign-in stays as it is, with the end that one has. */
+export const stillConnected = (rec: Account): Account => {
+  const { ends_at } = rec;
+  const works = withoutReason(rec);
+  return ends_at === undefined ? works : { ...works, ends_at };
 };
 
 /** What others may see of an account: never its login references. */
