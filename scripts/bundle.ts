@@ -20,7 +20,7 @@ export const packages = (...names: readonly string[]): RegExp =>
     "u"
   );
 
-/** Licence notices stay in a bundle; every other comment goes. */
+/** Comments marked as legal (`/*!`, `@license`, `@preserve`) stay in a bundle; the others go. */
 export const licencesOnly = {
   annotation: false,
   jsdoc: false,

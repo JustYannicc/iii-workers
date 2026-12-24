@@ -9,7 +9,7 @@ How the tests here run, what `@effect/vitest` adds, what iii itself offers for t
 3. `testLayer` stays as it is. iii has no Vitest worker and no test harness to build on; its own TypeScript workers run Vitest over private fakes.
 4. VoidZero's tools do the work here: Vitest runs the tests, Oxlint and Oxfmt lint and format, `tsrs` type-checks beside `tsc`, and Rolldown bundles every worker, the settings form, the `pools` command and the Obsidian plugin.
 5. Vite+, the one command over them, is not adopted yet: `vp lint`, `vp fmt` and `vp check` run the versions Vite+ carries, not the ones pinned here ([below](#c-the-voidzero-stack)).
-6. esbuild is left where iii's own page driver runs it (`buildWorkerUi` in `@iii-dev/console-ui`), and in the example that packs its commands with esbuild's command line.
+6. esbuild is left where iii's own page driver runs it (`buildWorkerUi` in `@iii-dev/console-ui`), in `console-blocks`, whose build plugs into that driver, and in the example that packs its commands with esbuild's command line.
 
 ## (a) Vitest and `@effect/vitest`
 
