@@ -35,6 +35,7 @@ Entry `agent-guard` (under Compose, `<namespace>-agent-guard`):
 | `reads` | `[]` | Functions of other workers the deployment reviewed as reads, by exact id or `namespace/id`. |
 | `asks` | `[]` | Functions of other workers the deployment reviewed as needing the person's approval of each call, by exact id or `namespace/id`. |
 | `ownSessionReads` | `[]` | Session reads kept to the chat they are called from, in either mode: see [A chat's own files and messages](#a-chats-own-files-and-messages). It only refuses; what opens a read is the rest. |
+| `changesNeedGate` | `false` | While approval-gate is away, let agents only read, or in mode `list` nothing: see [While approval-gate is away](#while-approval-gate-is-away). |
 
 Every setting is read at each call, so a change applies to the next one. Until the stored settings have been read once at start, the guard refuses every call.
 
@@ -56,6 +57,12 @@ In mode `default_deny` the guard decides each call from what is registered, not 
 **Which version.** The version is the string the worker reports when it connects, not the package version a deployment pinned: the guard cannot see Compose's lock. So a choice lapses when that string changes, not on every package move, and a `name@version` entry in `reviewedWorkers` names the reported string; a deployment whose own workers only move through its definition can list them by bare name. iii's stock workers report one release behind the release they ship in (the binary of harness 1.22.0 reports 1.21.0), so a stock worker one release behind in `engine::workers::list` is the current one, not a stale binary.
 
 **Reads that reach any session.** The session manager's reads (`session::read-attachment`, `session::messages-tail`, `session::get` and the rest) take any `session_id`, so classifying one of them `reads` lets an agent read every conversation's entries or attachments through it, unless `ownSessionReads` keeps it to the calling chat. The harness tells agents to call `session::read-attachment` for every file a person attaches, and a side chat reads its conversation with `session::messages-tail` and `session::get`, so those three are the ones agents need.
+
+### While approval-gate is away
+
+Before a call that needs the person's yes goes on, the guard checks that approval-gate is in place: its hook is active, on every function and every chat, and refuses on failure, and the hook, the gate's connection and the harness's are at least five seconds old. Otherwise the call is refused with "The approval gate is away. Nothing ran. Try again in a minute." The engine is asked at each such call. A gate that is only just starting doesn't count yet.
+
+With `changesNeedGate`, every other change needs the gate too, and agents can only read meanwhile. What counts as a read is what the person or `reads` classified as one, or what a reviewed worker marks `read_only`. In mode `list` nothing is known to be a read, so every call is refused while the gate is away.
 
 ## A chat's own files and messages
 
@@ -142,7 +149,7 @@ Denying is the floor this worker can give. Where iii's `approval-gate` holds cal
 | Function | Input | Returns |
 | --- | --- | --- |
 | `agent-guard::pre-call` | The harness's hook input; the guard asks for `call.function_id`, `call.namespace` and `call.implicit_namespace` only | `{ "decision": "continue" \| "deny", "reason"?: string }` |
-| `agent-guard::status` | `{}` | `{ "hooked": boolean, "observers": number, "deny": string[], "readOnlyOnly": string[], "trustedMcpServers": string[], "ownSessionReads": string[], "mode": "list" \| "default_deny", "registry_loaded": boolean, "unclassified": number }` |
+| `agent-guard::status` | `{}` | `{ "hooked": boolean, "observers": number, "deny": string[], "readOnlyOnly": string[], "trustedMcpServers": string[], "ownSessionReads": string[], "changesNeedGate": boolean, "gate": "standing" \| "settling" \| "away", "mode": "list" \| "default_deny", "registry_loaded": boolean, "unclassified": number }` |
 | `agent-guard::functions` | `{ "only"?: "unclassified" \| "classified" \| "all" }` | The engine's functions as agents meet them: each with its worker, its own description, where it stands (`denied_by_list`, `reads`, `asks`, `never`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), who decided, whether its worker says it reads, and for `asks` whether the gate holds it now |
 | `agent-guard::classify` | `{ "functions": [{ "function_id", "namespace" }], "class": "reads" \| "asks" \| "never" \| "clear" }` | `{ "classified": number, "not_registered": string[], "several_versions": string[], "held_by_gate": string[] }`. The person's choice; fails as `GateUnavailable` for `asks` with no gate to hold it; denied to agents |
 | `agent-guard::registry::refresh` | `{}` | `{ "functions": number }`. Reads the engine's functions again, ignoring its input; the target of the guard's observer of `engine::on-functions-changed` |
@@ -164,4 +171,4 @@ Agents may read `agent-guard::status` and `agent-guard::functions`. `agent-guard
 
 ## Observability
 
-Each decision is one wide event: `guard.function`, `guard.decision`, `guard.basis` (what decided: `list`, `starting`, `not_registered`, `person`, `definition`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), `guard.mode`, `guard.matched` (the glob), `guard.gate_holds` when an `asks` was refused because the gate would not hold it, `guard.own_session` (`own` or `refused`) for a read `ownSessionReads` names, and `guard.session`. Never a call's arguments.
+Each decision is one wide event: `guard.function`, `guard.decision`, `guard.basis` (what decided: `list`, `starting`, `not_registered`, `person`, `definition`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), `guard.mode`, `guard.matched` (the glob), `guard.gate` (`standing`, `settling` or `away`) for a call that needs approval-gate, `guard.gate_holds` when an `asks` was refused because the gate would not hold it, `guard.own_session` (`own` or `refused`) for a read `ownSessionReads` names, and `guard.session`. Never a call's arguments.

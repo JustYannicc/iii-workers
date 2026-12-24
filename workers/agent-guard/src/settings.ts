@@ -57,6 +57,7 @@ export const settings = defineSettings({
       fields: ["reviewedWorkers", "reads", "asks"],
     },
     { title: "Chats' own files and messages", fields: ["ownSessionReads"] },
+    { title: "Without the approval gate", fields: ["changesNeedGate"] },
   ],
   schema: Schema.Struct({
     deny: Schema.Array(Schema.String)
@@ -131,6 +132,11 @@ export const settings = defineSettings({
           Effect.succeed<readonly OwnSessionRead[]>([])
         )
       ),
+    changesNeedGate: Schema.Boolean.annotate({
+      title: "Refuse changes while the approval gate is away",
+      description:
+        "As long as approval-gate isn't connected, let agents only read in default_deny mode and call nothing in list mode.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     reviewedWorkers: ids(
       "Reviewed workers",
       "Trust how these workers classify their functions for agents, using name@version to trust only one version."

@@ -12,6 +12,7 @@ import type { Choice, Registry } from "../src/decide.ts";
 import { PAGE_SESSION } from "../src/gate.ts";
 import { preCallLive } from "../src/guard.ts";
 import { settings } from "../src/settings.ts";
+import { gateWorker, standingGate, workersList } from "./gate-hook.ts";
 
 const CLICK = "browser::act";
 
@@ -123,9 +124,15 @@ const click = async (gate: Gate, chat: Chat = IN_CHAT) => {
     ])
   );
   const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
-  const worker = serve(preCallLive(registry, classes), ...gateOf(gate)).pipe(
+  const worker = serve(
+    preCallLive(registry, classes),
+    standingGate(),
+    workersList([gateWorker()]),
+    ...gateOf(gate)
+  ).pipe(
     Layer.provide(
       settings.of({
+        changesNeedGate: false,
         asks: [CLICK],
         deny: [],
         mode: "default_deny",

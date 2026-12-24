@@ -38,6 +38,7 @@ import { preCallLive, statusLive, unclassifiedCount } from "../src/guard.ts";
 import { following, refreshLive } from "../src/registry.ts";
 import { DEFAULT_DENY, settings } from "../src/settings.ts";
 import { classifyLive, functionsLive } from "../src/surface.ts";
+import { gateWorker, standingGate } from "./gate-hook.ts";
 
 // --- The rule, without an engine ------------------------------------------------------------
 
@@ -140,6 +141,7 @@ test("a reviewed worker's marks let agents through; its unmarked write and what 
   assert.deepEqual(at(k, "todoist::tasks::list"), {
     asks: false,
     basis: "reviewed_mark",
+    changes: false,
     decision: "continue",
   });
   assert.equal(at(k, "todoist::tasks::create").decision, "continue");
@@ -149,6 +151,20 @@ test("a reviewed worker's marks let agents through; its unmarked write and what 
   assert.equal(at(k, "todoist::comments::create").basis, "reviewed_unmarked");
   assert.equal(at(k, "todoist::comments::create").decision, "deny");
   assert.equal(at(k, "aws::session::run").decision, "deny");
+});
+
+test("a call that names no namespace changes something when any of them would", () => {
+  const twice = known({
+    registry: registryOf(
+      fn("tool::x", "todoist", { readOnly: true }, "laptop"),
+      fn("tool::x", "todoist", { onBehalf: "nobody_else" }, "default")
+    ),
+  });
+  const verdict = decide(twice, {
+    functionId: "tool::x",
+    namespace: undefined,
+  });
+  assert.ok(verdict.decision === "continue" && verdict.changes);
 });
 
 test("the person's choice decides, over the definition's; the list still wins over both", () => {
@@ -435,7 +451,12 @@ const workersList = (listed: Ref.Ref<readonly Listed[]>) =>
       input: Schema.Struct({}),
       output: Schema.Struct({
         workers: Schema.Array(
-          Schema.Struct({ name: Schema.String, version: Schema.String })
+          Schema.Struct({
+            connected_at_ms: Schema.optionalKey(Schema.Finite),
+            id: Schema.optionalKey(Schema.String),
+            name: Schema.String,
+            version: Schema.String,
+          })
         ),
       }),
     }),
@@ -447,6 +468,7 @@ const workersList = (listed: Ref.Ref<readonly Listed[]>) =>
               (name) => ({ name, version: "1.0.0" })
             ),
             ...twice.map((name) => ({ name, version: "2.0.0" })),
+            gateWorker(),
           ],
         }))
       )
@@ -617,11 +639,14 @@ const runWorker = async <A, E>(
         workersList(listed),
         refreshLive(registry, classes, lock),
         engineList(listed),
-        ...(gate === undefined ? [] : gateStandIns(gate, gateSeen))
+        ...(gate === undefined
+          ? []
+          : [standingGate(), ...gateStandIns(gate, gateSeen)])
       )
     ),
     Layer.provide(
       settings.of({
+        changesNeedGate: false,
         ownSessionReads: [],
         rateLimits: [],
         asks,

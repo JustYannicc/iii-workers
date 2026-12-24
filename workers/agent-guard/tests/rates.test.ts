@@ -140,6 +140,7 @@ const hookRun = async (
   const worker = serve(preCallLive(registry, classes)).pipe(
     Layer.provide(
       settings.of({
+        changesNeedGate: false,
         ownSessionReads: [],
         asks: [],
         deny: DEFAULT_DENY,
