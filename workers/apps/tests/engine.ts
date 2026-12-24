@@ -81,10 +81,14 @@ const FUNCTIONS = new Map<string, object>([
     {
       private: true,
       request_schema: {
-        properties: { event_id: {}, message_id: {}, place: {} },
+        properties: { at: {}, event_id: {}, message_id: {}, place: {} },
         required: ["event_id"],
       },
     },
+  ],
+  [
+    "mail::on-changed",
+    { private: true, request_schema: { properties: { event_id: {} } } },
   ],
   [
     "mail::read",

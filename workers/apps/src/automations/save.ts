@@ -8,7 +8,7 @@ import { defineFunction } from "iii-effect/contract";
 import { implementDescription } from "person-approval";
 
 import { change, existing, follow } from "./changing.ts";
-import { namedFunctions, problemsOf } from "./check.ts";
+import { mayBeOlder, namedFunctions, problemsOf } from "./check.ts";
 import type { FunctionFacts } from "./check.ts";
 import {
   ChangedMeanwhile,
@@ -168,7 +168,7 @@ const inspect = (definition: Definition) =>
         "It has a think step, and no model is set up on this engine: the person adds a model account first."
       );
     }
-    return { asks: gate.asks, problems };
+    return { asks: gate.asks, older: mayBeOlder(definition, facts), problems };
   });
 
 /** Another trigger, or on again, watches from now; any other change goes on from where it was. */
@@ -185,7 +185,7 @@ export const saveLive = implement(
     Effect.gen(function* save() {
       const log = yield* EvlogLogger;
       const was = id === undefined ? undefined : yield* existing(id);
-      const { asks, problems } = yield* inspect(definition);
+      const { asks, older, problems } = yield* inspect(definition);
       if (problems.length > 0) {
         log.set({ automation: { problems: problems.length } });
         return yield* new NotSaved({ problems });
@@ -225,7 +225,13 @@ export const saveLive = implement(
       }
       const watching =
         was === undefined ? yield* follow(kept) : yield* change(was, kept);
-      return { asksFirst: asks, id: next.id, on, watching };
+      return {
+        asksFirst: asks,
+        id: next.id,
+        mayStartForOlder: older,
+        on,
+        watching,
+      };
     })
 );
 
