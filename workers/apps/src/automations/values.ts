@@ -11,9 +11,32 @@ export type Filled =
   | { readonly ok: true; readonly value: Schema.Json }
   | { readonly ok: false; readonly missing: string };
 
-const PLACEHOLDER =
-  /\{\{\s*(?<path>[^{}?|]+?)(?<optional>\??)\s*(?:\|\s*(?<as>date|time)\s*)?\}\}/gu;
-const ONLY = new RegExp(`^${PLACEHOLDER.source}$`, "u");
+/** A path a text names. */
+export interface Named {
+  readonly path: string;
+  /** Written `{{path?}}`: it may be missing. */
+  readonly optional: boolean;
+}
+
+/** What stands between braces is read in code: one pattern for all of it can take minutes to fail. */
+const PLACEHOLDER = /\{\{(?<inside>[^{}]*)\}\}/gu;
+const ONLY = /^\{\{(?<inside>[^{}]*)\}\}$/u;
+
+interface Placeholder extends Named {
+  readonly as: "date" | "time" | undefined;
+}
+
+const readInside = (inside: string): Placeholder | undefined => {
+  const [left = "", as, ...more] = inside.split("|").map((part) => part.trim());
+  const optional = left.endsWith("?");
+  const path = (optional ? left.slice(0, -1) : left).trim();
+  const isRight =
+    more.length === 0 &&
+    path !== "" &&
+    !path.includes("?") &&
+    (as === undefined || as === "date" || as === "time");
+  return isRight ? { as, optional, path } : undefined;
+};
 
 export const isList = (
   value: Schema.Json | undefined
@@ -44,33 +67,46 @@ export const lookUp = (known: Known, path: string): Schema.Json | undefined => {
   return value;
 };
 
-/** A path a text names. */
-export interface Named {
-  readonly path: string;
-  /** Written `{{path?}}`: it may be missing. */
-  readonly optional: boolean;
-}
-
-/** Every path a value names. */
-export const pathsIn = (value: Schema.Json): readonly Named[] => {
+/** Every text in a value. */
+const textsIn = (value: Schema.Json): readonly string[] => {
   if (Predicate.isString(value)) {
-    return [...value.matchAll(PLACEHOLDER)].map(({ groups }) => ({
-      optional: groups?.optional === "?",
-      path: groups?.path ?? "",
-    }));
+    return [value];
   }
   if (isList(value)) {
-    return value.flatMap(pathsIn);
+    return value.flatMap(textsIn);
   }
-  return isObject(value) ? Object.values(value).flatMap(pathsIn) : [];
+  return isObject(value) ? Object.values(value).flatMap(textsIn) : [];
 };
+
+const insidesIn = (value: Schema.Json): readonly string[] =>
+  textsIn(value).flatMap((text) =>
+    [...text.matchAll(PLACEHOLDER)].map(({ groups }) => groups?.inside ?? "")
+  );
+
+/** Every path a value names. */
+export const pathsIn = (value: Schema.Json): readonly Named[] =>
+  insidesIn(value).flatMap((inside) => {
+    const read = readInside(inside);
+    return read === undefined
+      ? []
+      : [{ optional: read.optional, path: read.path }];
+  });
+
+/** What stands in `{{…}}` and is no path, so it would be sent as it is written. */
+export const unreadIn = (value: Schema.Json): readonly string[] =>
+  insidesIn(value).filter((inside) => readInside(inside) === undefined);
 
 /** A value inside a text: a text as it is, anything else as JSON. */
 export const asText = (value: Schema.Json): string =>
   Predicate.isString(value) ? value : JSON.stringify(value);
 
+const onlyIn = (text: string): Placeholder | undefined => {
+  const inside = ONLY.exec(text)?.groups?.inside;
+  return inside === undefined ? undefined : readInside(inside);
+};
+
 /** Whether a text is one `{{path}}` and nothing else, so that it becomes the value itself. */
-export const isOnePath = (text: string): boolean => ONLY.test(text);
+export const isOnePath = (text: string): boolean => onlyIn(text) !== undefined;
 
 /** The date or the time of a timestamp, on the clock it is written in; anything else as it is. */
 const partOf = (value: Schema.Json, as: string | undefined): Schema.Json => {
@@ -81,36 +117,31 @@ const partOf = (value: Schema.Json, as: string | undefined): Schema.Json => {
 };
 
 const fillText = (text: string, known: Known): Filled => {
-  const only = ONLY.exec(text)?.groups;
+  const only = onlyIn(text);
   if (only !== undefined) {
-    const path = only.path ?? "";
-    const value = lookUp(known, path);
+    const value = lookUp(known, only.path);
     if (value !== undefined) {
       return { ok: true, value: partOf(value, only.as) };
     }
-    return only.optional === "?"
+    return only.optional
       ? { ok: true, value: null }
-      : { missing: path, ok: false };
+      : { missing: only.path, ok: false };
   }
   let missing: string | undefined;
-  const value = text.replaceAll(
-    PLACEHOLDER,
-    (
-      _whole,
-      path: string,
-      optional: string,
-      as: string | undefined
-    ): string => {
-      const found = lookUp(known, path);
-      if (found === undefined || found === null) {
-        if (optional !== "?") {
-          missing ??= path;
-        }
-        return "";
-      }
-      return asText(partOf(found, as));
+  const value = text.replaceAll(PLACEHOLDER, (whole, inside: string) => {
+    const read = readInside(inside);
+    if (read === undefined) {
+      return whole;
     }
-  );
+    const found = lookUp(known, read.path);
+    if (found === undefined || found === null) {
+      if (!read.optional) {
+        missing ??= read.path;
+      }
+      return "";
+    }
+    return asText(partOf(found, read.as));
+  });
   return missing === undefined ? { ok: true, value } : { missing, ok: false };
 };
 

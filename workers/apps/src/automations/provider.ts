@@ -48,6 +48,8 @@ export const frameOf = (
   model: string,
   timestamp: number
 ): Frame => {
+  // The harness empties an earlier reply under the same id only for a frame with a usage: without
+  // one, a step asked for twice would read as a call whose answer was lost.
   const base = {
     model,
     provider: PROVIDER,
@@ -73,13 +75,20 @@ export const frameOf = (
       type: "done",
     };
   }
-  const content = [{ text: said.text, type: "text" }];
   return said.kind === "end"
-    ? { message: { ...base, content, stop_reason: "end" }, type: "done" }
+    ? {
+        message: {
+          ...base,
+          content: [{ text: said.text, type: "text" }],
+          stop_reason: "end",
+        },
+        type: "done",
+      }
     : {
         error: {
           ...base,
-          content,
+          // Text here would count as half an answer, which the harness then asks to complete.
+          content: [],
           error_kind: said.again ? "transient" : "permanent",
           error_message: said.text,
           stop_reason: "error",

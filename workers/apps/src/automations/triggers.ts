@@ -43,8 +43,8 @@ import type { Run } from "./store.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const observerId = (automation: Automation) =>
-  `${onTrigger.id}@${automation.id}.${automation.revision}`;
-/** Which automation, and which revision of it, an observer of ours is for. */
+  `${onTrigger.id}@${automation.id}.${automation.watchedAs ?? automation.revision}`;
+/** Which automation, and which revision of its trigger, an observer of ours is for. */
 const watcherOf = (observer: string | undefined) => {
   const found = /@(?<id>[^@]+)\.(?<revision>\d+)$/u.exec(
     observer ?? ""
@@ -177,6 +177,11 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
   const watched = yield* FiberMap.make<string>();
   const runWatch = yield* FiberMap.runtime(watched)<IIIWorker>();
   const runInBackground = yield* FiberSet.makeRuntime<IIIWorker | Store>();
+  /** What each is watched as, and whether that took. */
+  const watching = new Map<
+    string,
+    { readonly active: Deferred.Deferred<boolean>; readonly as: string }
+  >();
 
   return Triggers.of({
     follow: (automation) =>
@@ -189,8 +194,16 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
           yield* FiberMap.remove(watched, automation.id);
           return true;
         }
-        const active = yield* Deferred.make<boolean>();
-        runWatch(automation.id, watch(automation, active));
+        const as = observerId(automation);
+        const under = watching.get(automation.id);
+        const goesOn =
+          under?.as === as && (yield* FiberMap.has(watched, automation.id));
+        // The trigger is the same: observing again would miss what happens in between.
+        const active = goesOn ? under.active : yield* Deferred.make<boolean>();
+        if (!goesOn) {
+          watching.set(automation.id, { active, as });
+          runWatch(automation.id, watch(automation, active));
+        }
         const took = yield* Deferred.await(active).pipe(
           Effect.timeoutOption("5 seconds")
         );
@@ -302,13 +315,13 @@ export const onTriggerLive = implement(onTrigger, ({ input }) =>
       watcher === undefined
         ? Option.none<Automation>()
         : yield* store.automation(watcher.id);
-    // A delivery for an earlier revision was on its way when it changed: the new trigger sees what
-    // it should see itself.
+    // A delivery for an earlier trigger was on its way when that changed: the new one sees what it
+    // should see itself.
     if (
       Option.isNone(found) ||
       !found.value.on ||
       found.value.removed ||
-      found.value.revision !== watcher?.revision
+      (found.value.watchedAs ?? found.value.revision) !== watcher?.revision
     ) {
       log.set({ automation: { skipped: "nothing to start" } });
       return { started: false };

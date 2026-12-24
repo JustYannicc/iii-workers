@@ -50,6 +50,11 @@ export const harnessStatus = defineFunction({
   // null for a conversation there is none of.
   output: Schema.NullOr(
     Schema.Struct({
+      failure: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({ code: Schema.String, retryable: Schema.Boolean })
+        )
+      ),
       open_asks: Schema.optionalKey(Schema.NullOr(Schema.Int)),
       status: Schema.String,
       turn_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -85,7 +90,14 @@ export const sessionMessages = defineFunction({
     session_id: Schema.String,
   }),
   output: Schema.Struct({
-    messages: Schema.Array(Schema.Struct({ message: MessageSchema })),
+    messages: Schema.Array(
+      Schema.Struct({
+        entry_id: Schema.optionalKey(Schema.String),
+        message: Schema.optionalKey(MessageSchema),
+        // On what the harness wrote itself; a person's message has none.
+        origin: Schema.optionalKey(Schema.Json),
+      })
+    ),
     next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 });

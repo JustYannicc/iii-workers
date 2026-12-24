@@ -10,6 +10,7 @@ import {
   onTrigger,
   runAutomation,
   saveAutomation,
+  StoredAutomation,
   switchAutomation,
   think,
 } from "../src/automations/contracts.ts";
@@ -49,7 +50,7 @@ const sentIs = (world: World, count: number) =>
     Effect.sync(() => world.sent.length === count)
   );
 
-test("a saved automation is watched for at once, and a change of it once", async () => {
+test("a saved automation is watched for at once, and goes on being watched through a rename", async () => {
   const world = makeWorld();
   await onWorld(
     world,
@@ -68,7 +69,8 @@ test("a saved automation is watched for at once, and a change of it once", async
         automations.map(({ name, startedBy }) => [name, startedBy]),
         [["Bills", "mail::on-received"]]
       );
-      assert.equal(world.observed.length, 2);
+      // Observing again would miss what happens in between.
+      assert.equal(world.observed.length, 1);
     })
   );
 });
@@ -355,6 +357,70 @@ test("a run the harness stopped goes on, once per turn that ended, or is over", 
   );
 });
 
+const FAILED = { code: "llm.permanent", retryable: false };
+/** A failure the harness calls lasting, which passes once the router knows this worker again. */
+const UNKNOWN = { code: "harness.unknown_model", retryable: false };
+
+test("a run whose turn fails for good is over, one that may go on is tried again more and more seldom", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* failing() {
+      const { id, run, seen } = yield* running(world);
+      const store = yield* Store;
+      const now = store
+        .run({ automation: id, id: run.id })
+        .pipe(Effect.map(Option.getOrThrow));
+      world.status = { failure: UNKNOWN, status: "failed" };
+      yield* lookAfter(run);
+      yield* lookAfter(yield* now);
+      assert.equal(world.retried.length, 1);
+      const long = { at: 0, times: 29 };
+      assert.ok(yield* store.keepRetried(yield* now, long));
+      yield* lookAfter(yield* now);
+      assert.equal(world.retried.length, 2);
+      assert.equal((yield* now).retried?.times, 30);
+      yield* lookAfter(yield* now);
+      assert.match(String((yield* seen)[1]), /unknown_model/u);
+      assert.equal(world.retried.length, 2);
+    })
+  );
+});
+
+test("a run the harness will not take again is over at once", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* failing() {
+      const { run, seen } = yield* running(world);
+      world.status = { failure: FAILED, status: "failed" };
+      yield* lookAfter(run);
+      assert.deepEqual(world.retried, []);
+      assert.equal((yield* seen)[0], "failed");
+    })
+  );
+});
+
+test("what get answers can be changed and saved again", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* roundTrip() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const { automation } = yield* call(getAutomation, { id });
+      const saved = yield* call(
+        defineFunction({
+          description: "save, as an agent calls it",
+          id: saveAutomation.id,
+          input: Schema.Json,
+          output: Schema.Json,
+        }),
+        Schema.encodeSync(Schema.toCodecJson(StoredAutomation))(automation)
+      );
+      assert.equal(JSON.stringify(saved).includes(id), true);
+    })
+  );
+});
+
 /** The chat an automation is kept with when `caller` saves it for one. */
 const savedIn = async (caller: string) => {
   const world = makeWorld();
@@ -427,15 +493,32 @@ test("a run by hand never stands in for an event's, and an old trigger starts no
   await onWorld(
     world,
     Effect.gen(function* keepingApart() {
-      const { id } = yield* call(saveAutomation, invoices);
+      const { id } = yield* call(saveAutomation, {
+        ...invoices,
+        mostRunsPerHour: 10,
+      });
       const before = yield* watching(world);
       yield* call(runAutomation, { event: arrived, id });
       assert.deepEqual(yield* deliver(before, arrived), { started: true });
-      yield* call(saveAutomation, { ...invoices, id });
+      yield* call(saveAutomation, {
+        ...invoices,
+        id,
+        mostRunsPerHour: 10,
+        name: "Bills",
+      });
       const late = { ...arrived, event_id: "e2" };
-      assert.deepEqual(yield* deliver(before, late), { started: false });
+      assert.deepEqual(yield* deliver(before, late), { started: true });
+      const { trigger: _was, ...rest } = invoices;
+      yield* call(saveAutomation, {
+        ...rest,
+        id,
+        mostRunsPerHour: 10,
+        trigger: { event: "mail::on-received", kind: "event" },
+      });
+      const later = { ...arrived, event_id: "e3" };
+      assert.deepEqual(yield* deliver(before, later), { started: false });
       const now = yield* watching(world);
-      assert.deepEqual(yield* deliver(now, late), { started: true });
+      assert.deepEqual(yield* deliver(now, later), { started: true });
     })
   );
 });
@@ -524,6 +607,8 @@ test("the router is given the next call, then the end, and the run's end is kept
 test("a chat that is no run gets an error, and nobody but the router an answer", async () => {
   const stranger = await onWorld(makeWorld(), nextMessage("s_someone"));
   assert.match(JSON.stringify(stranger.written), /not a model to talk to/u);
+  // Text in an error would count as half an answer, and the harness would ask to complete it.
+  assert.match(JSON.stringify(stranger.written), /"content":\[\]/u);
   const world = makeWorld();
   world.caller = "some-worker";
   const other = await onWorld(world, nextMessage("s_someone"));

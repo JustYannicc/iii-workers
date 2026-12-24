@@ -96,7 +96,10 @@ const switchLive = implement(switchAutomation, ({ id, to }) =>
       removed: to === "remove",
       revision: was.revision + 1,
     };
-    const now = switched.on && !was.on ? { ...switched, since: at } : switched;
+    const now =
+      switched.on && !was.on
+        ? { ...switched, since: at, watchedAs: switched.revision }
+        : { ...switched, watchedAs: was.watchedAs ?? was.revision };
     // It gets a whole hour's starts again: the ones before are what stopped it.
     const store = yield* Store;
     yield* store.forgetStarts(id);

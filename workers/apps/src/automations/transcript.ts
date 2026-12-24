@@ -101,7 +101,10 @@ const answerTo = (
   after: readonly Message[]
 ): Result | undefined => {
   const said = after.find(
-    (message) => message.role === "user" && textOf(message) !== GO_ON
+    (message) =>
+      message.role === "user" &&
+      message.byHarness !== true &&
+      textOf(message) !== GO_ON
   );
   if (said === undefined) {
     return undefined;

@@ -40,6 +40,26 @@ const facts: Facts = new Map([
     },
   ],
   ["any::thing", { needs: [], private: false }],
+  [
+    "chat::post",
+    {
+      gives: { additionalProperties: true, properties: { ok: {} } },
+      needs: [],
+      private: false,
+    },
+  ],
+  [
+    "either::way",
+    {
+      gives: {
+        oneOf: [{ properties: { a: {} } }, { properties: { b: {} } }],
+        properties: { id: {} },
+      },
+      needs: [],
+      private: false,
+    },
+  ],
+  ["rows::on-changed", { needs: [], private: true, watchedWith: ["db"] }],
 ]);
 const read: Step = {
   function: "mail::read",
@@ -340,4 +360,86 @@ test("a model's answer never says where something goes", () => {
     ),
     []
   );
+});
+
+const uses = (called: string, text: string) =>
+  problemsOf(
+    definition([
+      { function: called, id: "first", kind: "call", title: "First" },
+      {
+        function: "any::thing",
+        id: "then",
+        kind: "call",
+        title: "Then",
+        with: { text },
+      },
+    ]),
+    facts
+  );
+
+test("a field is missing only where the schema rules it out", () => {
+  assert.deepEqual(uses("chat::post", "{{first.ts}}"), []);
+  assert.deepEqual(uses("either::way", "{{first.id}} {{first.b}}"), []);
+  assert.match(uses("either::way", "{{first.c}}").join(","), /no c there/u);
+});
+
+test("what stands in braces and is no path is said, however long it is", () => {
+  assert.match(
+    uses("chat::post", "{{first.ts|upper}}").join(","),
+    /is no path/u
+  );
+  const started = performance.now();
+  assert.deepEqual(uses("chat::post", `{{${" ".repeat(200_000)}`), []);
+  assert.ok(performance.now() - started < 1000);
+});
+
+const startedBy = (event: string) =>
+  problemsOf(definition([read], { event, kind: "event" }), facts).join(",");
+
+test("an event with private content, or one that must be told what to watch, starts nothing", () => {
+  for (const event of [
+    "browser::on-network-event",
+    "voice::on-transcript",
+    "gateway::turn",
+    "judge-typesafe::on-anything",
+    "mail::on-config-change",
+    "mail::on_secret_changed",
+  ]) {
+    assert.match(startedBy(event), /part of iii itself/u, event);
+  }
+  assert.match(startedBy("rows::on-changed"), /only watched with db/u);
+});
+
+test("what each learned inside an if stays inside each", () => {
+  const inner: Step = { ...read, id: "inner" };
+  const problems = problemsOf(
+    definition([
+      read,
+      {
+        id: "any",
+        kind: "if",
+        title: "Any?",
+        when: { exists: true, value: "{{mail.labels}}" },
+        yes: [
+          {
+            as: "label",
+            id: "every",
+            kind: "each",
+            list: "{{mail.labels}}",
+            steps: [inner],
+            title: "Every",
+          },
+        ],
+      },
+      {
+        function: "any::thing",
+        id: "late",
+        kind: "call",
+        title: "Late",
+        with: { text: "{{inner.id}}" },
+      },
+    ]),
+    facts
+  );
+  assert.match(problems.join(","), /nothing before it is called inner/u);
 });

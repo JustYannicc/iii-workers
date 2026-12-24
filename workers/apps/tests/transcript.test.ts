@@ -140,6 +140,22 @@ test("a question skipped or dismissed ends the run instead of leaving it waiting
   assert.equal(question, "closed");
 });
 
+test("what the harness writes in the person's name is no answer to a question", () => {
+  const resumed: Message = {
+    ...user("The provider/router ended transiently. Resume."),
+    byHarness: true,
+  };
+  const { question, results } = readRun([
+    user("go"),
+    asked,
+    card,
+    user(GO_ON),
+    resumed,
+  ]);
+  assert.equal(question, "closed");
+  assert.equal(results.get("ok")?.failed, true);
+});
+
 test("a call whose answer was lost is failed, never taken as not made", () => {
   const { results } = readRun([
     user("go"),

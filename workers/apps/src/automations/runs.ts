@@ -166,7 +166,13 @@ export const messagesOf = (
         cursor === undefined ? first : { ...first, cursor },
         { timeout: "20 seconds" }
       );
-      found.push(...page.messages.map(({ message }) => message));
+      for (const { entry_id = "", message, origin = null } of page.messages) {
+        if (message !== undefined) {
+          // The answer of a question card is the person's, though the harness delivers it.
+          const byHarness = origin !== null && !entry_id.includes("ask:");
+          found.push(byHarness ? { ...message, byHarness } : message);
+        }
+      }
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined);
     return found;
@@ -195,6 +201,42 @@ export const stop = (run: Run, why: string) =>
     }
   });
 
+const MINUTE = 60_000;
+/** With an hour between the last ones, about a day. */
+const MOST_RETRIES = 30;
+/** Failures the harness calls lasting and that pass once llm-router knows this worker again. */
+const PASSES = new Set([
+  "harness.unknown_model",
+  "llm.unknown_model",
+  "router/no_provider_for_model",
+  "router/provider_unavailable",
+]);
+
+/** Goes on with a run the harness gave up on, more and more seldom, and not for ever. */
+const tryAgain = (
+  run: Run,
+  failure: { readonly code: string; readonly retryable: boolean } | undefined
+) =>
+  Effect.gen(function* tryRunAgain() {
+    const code = failure?.code ?? "no reason given";
+    const { at = 0, times = 0 } = run.retried ?? {};
+    const isLasting = failure?.retryable === false && !PASSES.has(failure.code);
+    if (isLasting || times >= MOST_RETRIES) {
+      yield* finish(run, `The harness could not go on with it (${code}).`);
+      return;
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const pause = times === 0 ? 0 : Math.min(2 ** (times - 1), 60) * MINUTE;
+    // A little early counts: it is looked at once a minute.
+    if (now < at + pause - MINUTE / 2) {
+      return;
+    }
+    const store = yield* Store;
+    if (yield* store.keepRetried(run, { at: now, times: times + 1 })) {
+      yield* call(harnessRetry, { session_id: chatOf(run) });
+    }
+  });
+
 /**
  * Looks after a run the harness has: one it gave up on while this worker or the router was away goes
  * on, one whose turn ended early gets another, and one that can no longer go on is over. A run that
@@ -209,8 +251,13 @@ export const lookAfter = (run: Run) =>
     } else if (found.status === "cancelled") {
       yield* finish(run, "It was stopped.");
     } else if (found.status === "failed") {
-      yield* call(harnessRetry, { session_id: chat });
-    } else if (found.status === "completed" && (found.open_asks ?? 0) === 0) {
+      yield* tryAgain(run, found.failure ?? undefined);
+    } else if (found.status !== "completed") {
+      if (run.retried !== undefined && found.status !== "running") {
+        // It got on to a step that waits: failures from here on are new ones.
+        yield* (yield* Store).keepRetried(run, undefined);
+      }
+    } else if ((found.open_asks ?? 0) === 0) {
       // Once per turn that ended, however often it is looked at.
       yield* send(run, GO_ON, `${chat}/${found.turn_id ?? ""}`);
     }

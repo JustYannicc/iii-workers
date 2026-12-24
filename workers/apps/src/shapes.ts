@@ -131,6 +131,7 @@ export const EventStartSchema = Schema.Struct({
   installed: Schema.Boolean.annotate({
     description: "Whether the app that announces it is on the engine.",
   }),
+  paused: Schema.optionalKey(Schema.Boolean),
 });
 export type EventStart = typeof EventStartSchema.Type;
 
@@ -194,6 +195,12 @@ const identity = {
   connected_since: Schema.optionalKey(
     Schema.Finite.annotate({ description: "Epoch milliseconds." })
   ),
+  on: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Whether a saved automation starts by itself; absent for an app.",
+    })
+  ),
   lastRun: Schema.optionalKey(
     RunRow.annotate({
       description:
@@ -252,7 +259,8 @@ export const summaryOf = (app: Omit<App, "diagrams">): AppSummary => {
     part_of_iii: app.part_of_iii,
     title: app.title,
   };
-  const { connected_since, lastRun } = app;
-  const ran = lastRun === undefined ? summary : { ...summary, lastRun };
+  const { connected_since, lastRun, on } = app;
+  const said = on === undefined ? summary : { ...summary, on };
+  const ran = lastRun === undefined ? said : { ...said, lastRun };
   return connected_since === undefined ? ran : { ...ran, connected_since };
 };
