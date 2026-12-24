@@ -126,11 +126,13 @@ export {
   createTimesheet,
   decideTimesheet,
   deleteTimeLogs,
+  deleteTimesheet,
   updateTimeLogFor,
   describeCreateFor,
   describeCreateTimesheet,
   describeDecideTimesheet,
   describeDeleteTimeLogs,
+  describeDeleteTimesheet,
   describeUpdateFor,
 } from "./contracts/timesheets.ts";
 export { AlreadySubmitted } from "./contracts/submitted.ts";
