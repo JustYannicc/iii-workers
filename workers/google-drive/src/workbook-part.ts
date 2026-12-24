@@ -115,8 +115,12 @@ const attributeIsPlain = (
     !isTwicePrefixed(key) &&
     (!isFormula || formulaIsPlain(value)) &&
     (!ADDRESS_ATTRIBUTE.test(own) || INSIDE.test(value)) &&
-    // An old drawing may be read as a page, in which more attributes than these can fetch.
-    (!isDrawing || isNamespace(key) || !value.includes("//")) &&
+    // An old drawing may be read as a page, in which more attributes than these can fetch. What a
+    // picture shows, in words, is only read.
+    (!isDrawing ||
+      isNamespace(key) ||
+      own === "alt" ||
+      !value.includes("//")) &&
     // Where every other address in the part would start from.
     key !== "xml:base" &&
     // In a style's text a sign can be written by its number, or a word be cut by a note.
@@ -153,6 +157,8 @@ interface Formula {
   readonly name: string;
   text: string;
   holds: boolean;
+  /** Its text came as CDATA: nothing may follow. */
+  isCdata: boolean;
 }
 
 /**
@@ -168,10 +174,10 @@ class TooMuchError extends Error {
 /** Read at once: some 25 milliseconds' worth, so that the worker's other calls go on in between. */
 const AT_ONCE = 256 * 1024;
 /**
- * So many of these without the start or end of an element, some 2 MB, are one text or value far
+ * So many of these without the start or end of an element, some 1 MB, are one text or value far
  * longer than a cell's 32,767 characters. The parser keeps such a one in many small pieces.
  */
-const LONGEST_PIECES = 8;
+const LONGEST_PIECES = 4;
 
 /**
  * Whether every formula in one part stays in the workbook and nothing in it is fetched. `links`
@@ -231,7 +237,10 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
       }
     });
     parser.on("comment", between);
-    parser.on("opentag", ({ attributes, name }) => {
+    parser.on("opentag", (tag) => {
+      const { attributes, name } = tag;
+      // The parser keeps an element until it ends, and each value in as many pieces as it had lines.
+      tag.attributes = {};
       found.plain &&=
         elementIsPlain(name, attributes, part) &&
         (depth > 1 || root === undefined || localName(name) === root);
@@ -253,19 +262,26 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
         outer.holds = true;
       }
       if (FORMULA_ELEMENT.test(localName(name))) {
-        formulas.push({ holds: false, name, text: "" });
+        formulas.push({ holds: false, isCdata: false, name, text: "" });
       }
     });
     const text = (more: string) => {
       const formula = formulas.at(-1);
       if (formula !== undefined) {
+        found.plain &&= !formula.isCdata;
         formula.text += more;
       }
     };
     parser.on("text", text);
-    parser.on("cdata", () => {
-      // No mark between two pieces: many of these make one long text.
-      found.plain &&= formulas.length === 0;
+    parser.on("cdata", (all) => {
+      const formula = formulas.at(-1);
+      if (formula !== undefined) {
+        // Apache POI writes a long formula so, whole. In pieces, what the text is around them is
+        // each reader's own.
+        found.plain &&= formula.text === "" && !formula.holds;
+        text(all);
+        formula.isCdata = true;
+      }
     });
     parser.on("closetag", ({ name }) => {
       depth -= 1;
