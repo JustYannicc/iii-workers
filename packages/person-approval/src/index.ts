@@ -8,7 +8,8 @@
 // receipt before the handler acts, and with the deployment's receipt key takes only an answer the
 // gate signed. A call the gate only holds, or lets through by a rule, a grant
 // or mode `full`, has no receipt and is refused, and so is one whose arguments changed, one made a
-// second time, and one not made through the agent harness at all.
+// second time, and one that comes neither from the agent harness nor from the gate itself, which
+// runs a call from outside iii's chats after the person's yes.
 export { consumeReceipt } from "./receipt.ts";
 export {
   describeContract,

@@ -6,17 +6,25 @@
 // an approved answer as the gate does. The digest is the gate's own rule, ported with its test
 // vectors, so a mismatch between the two shows in these tests and not first on an engine. The
 // gate's own side is covered by its Rust tests.
-import { sign } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import type { KeyObject } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { Effect, Schema } from "effect";
-import { defineFunction, implement } from "iii-effect";
+import { call, defineFunction, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { argumentsDigest } from "./canonical.ts";
-import { signedText } from "./receipt-key.ts";
+import {
+  RECEIPT_KEY_ENV,
+  RECEIPT_KEY_FILE,
+  signedText,
+} from "./receipt-key.ts";
 import type { Signed } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
+import { GATE_WAY } from "./ways.ts";
 
 export { argumentsDigest, canonicalJson } from "./canonical.ts";
 export { unshownFields } from "./line-fields.ts";
@@ -44,6 +52,12 @@ export interface SignedAnswer {
   readonly signature?: string;
   readonly shown_whole?: boolean;
 }
+
+/**
+ * Who calls when the gate runs a call itself, for `testLayer({ caller: GATE_CALLER })`: the test's
+ * calls then arrive as approval-gate's, as `runAfterYes` needs.
+ */
+export const GATE_CALLER = { worker: GATE_WAY.worker };
 
 /** What the gate did with an agent's call of a function. */
 export type Mode =
@@ -123,6 +137,70 @@ export class GateStandIn {
         `${session}/${functionId}/${argumentsDigest(Schema.decodeUnknownSync(Schema.Json)(args))}`,
         1_700_000_000_000
       );
+    }
+  }
+
+  /**
+   * The other way in: a person said yes to a call from outside iii's chats, which the gate kept,
+   * and the gate runs it itself, once. It has a session of its own, stamped on the call, and the
+   * receipt is there only while the call runs. With `shownWhole`, the person was shown all of the
+   * arguments. The calls of the layer it runs on have to come from the gate (`GATE_CALLER`), and
+   * the worker needs the receipt key (`holdKey`): without it, it takes no such call.
+   */
+  runAfterYes<I, O, E>(
+    spec: FunctionSpec<I, O, E>,
+    input: I,
+    { shownWhole = false }: { readonly shownWhole?: boolean } = {}
+  ) {
+    return Effect.suspend(() => {
+      const session = `out_${randomBytes(16).toString("hex")}`;
+      if (shownWhole) {
+        this.allowShownWhole(spec, input, session);
+      } else {
+        this.allow(spec, input, session);
+      }
+      return call(spec, input, {
+        metadata: { [GATE_WAY.stamp]: session },
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.forget(session);
+          })
+        )
+      );
+    });
+  }
+
+  /**
+   * Gives the gate a new receipt key and the worker under test its public half, in the file the
+   * environment names, as a deployment does. Call it after `clear`, which takes the gate's key
+   * away. Returns what puts it all back, for the test's `onTestFinished`.
+   */
+  holdKey(): () => void {
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const folder = mkdtempSync(path.join(tmpdir(), "receipt-key-"));
+    const file = path.join(folder, RECEIPT_KEY_FILE);
+    writeFileSync(file, publicKey.export({ format: "pem", type: "spki" }));
+    const before = process.env[RECEIPT_KEY_ENV];
+    process.env[RECEIPT_KEY_ENV] = file;
+    this.signing = { key: privateKey };
+    return () => {
+      this.signing = undefined;
+      if (before === undefined) {
+        Reflect.deleteProperty(process.env, RECEIPT_KEY_ENV);
+      } else {
+        process.env[RECEIPT_KEY_ENV] = before;
+      }
+      rmSync(folder, { force: true, recursive: true });
+    };
+  }
+
+  /** Drops the receipts of a session whose one call has ended. */
+  private forget(session: string) {
+    for (const key of this.receipts.keys()) {
+      if (key.startsWith(`${session}/`)) {
+        this.receipts.delete(key);
+      }
     }
   }
 

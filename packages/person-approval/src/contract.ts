@@ -9,10 +9,12 @@ import type { FunctionSpec } from "iii-effect/contract";
  * Why a call has no person's approval, in words for the person and the operator. A worker treats
  * every reason as refused and never branches on which one.
  *
- * - `not_through_harness`: not an agent's call through the harness, so nothing held it.
- * - `caller_unnamed`: it carries a harness session stamp but arrived without the name of the
- *   worker that made it, so it cannot be told from another worker's call; calling again usually
- *   carries the name.
+ * - `not_through_harness`: it came neither way a call a person decided comes: through the agent
+ *   harness, or from approval-gate running a call from outside iii's chats itself. So nothing held
+ *   it. The name is from when there was only the first way.
+ * - `caller_unnamed`: it carries a session stamp (the harness's or approval-gate's) but arrived
+ *   without the name of the worker that made it, so it cannot be told from another worker's call;
+ *   calling again usually carries the name.
  * - `arguments_unreadable`: its arguments as they arrived cannot be compared.
  * - `not_shown_in_full`: approval-gate's card cannot have shown the person all of it (a string
  *   past its clip, nesting past its depth, a value under a key it masks), and no allow says they
@@ -21,8 +23,9 @@ import type { FunctionSpec } from "iii-effect/contract";
  * - `no_gate`: no approval-gate runs on this engine.
  * - `gate_without_receipts`: approval-gate runs but keeps no receipts (stock, before the change).
  * - `gate_unavailable`: approval-gate did not answer; trying again may work.
- * - `receipt_unsigned`: the gate's answer is not signed by the deployment's receipt key (or that
- *   key's file cannot be read as one), so whoever answered may not be the gate.
+ * - `receipt_unsigned`: nothing shows that whoever answers for the gate is the gate: the answer is
+ *   not signed by the deployment's receipt key, that key's file cannot be read as one, or the
+ *   worker has no such key and the call came as one approval-gate runs itself, which needs it.
  * - `not_allowed`: no person allowed this call (still waiting, or let through by a rule, a grant
  *   or mode `full`, none of which leave a receipt).
  * - `allow_used`: a person allowed it, and that allow was already spent by an earlier run.

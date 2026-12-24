@@ -8,6 +8,8 @@ It rests on iii's `approval-gate`, as the agent harness's pre-call hook:
 2. The person allows it in the console's approval card. The gate keeps a receipt for exactly the arguments it held, for that call's session.
 3. The handler starts with `yield* requirePersonApproval(spec)`, which spends that receipt through `approval::receipt::consume`, checks the gate's signature on the answer ([below](#signed-receipts)), then acts.
 
+A call from a client outside iii's chats takes a second way, once the gate has it: the gate keeps the call and, after the person's yes, runs it itself ([below](#two-ways-in)). The handler is the same.
+
 What `requirePersonApproval` returns is the proof of it ([below](#the-proof)).
 
 Stock `approval-gate` keeps no receipts yet: `approval::receipt::consume` is the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) ("a receipt for a person's allow, spent once"). Until it is merged upstream, every call that needs a person's approval is refused with `reason: "gate_without_receipts"` (or `"no_gate"` where no gate runs).
@@ -80,6 +82,21 @@ A kit that performs a spend or a send can take the proof as an argument (`approv
 
 A quote store's `spend` returns the offer with the same proof as `approval`, handed back only once the quote is spent too.
 
+## Two ways in
+
+A call a person decided reaches the handler in one of two ways, and `requirePersonApproval` takes both by the same rules (the receipt, its signature, the arguments, `shown_whole`), except that the second needs the deployment's [receipt key](#signed-receipts):
+
+| Way | Who calls, as the engine names it | The session, on the call's metadata |
+| --- | --- | --- |
+| A call from one of iii's chats, which the gate held in its turn and the harness then released | `harness` | `__harness_session`: the chat's |
+| A call from a client outside iii's chats, which the gate kept and runs itself, once, after the person's yes | `approval-gate` | `__approval_session`: one of the gate's own, for that call alone |
+
+The name and the stamp have to belong to the same way. The gate's name alone, a stamp alone, the harness with the gate's stamp, the gate with the harness's, and a call with both stamps are all refused as `not_through_harness`, before the gate is asked. And both together only say which session to ask about: what proves the person's yes is an answer signed by approval-gate, and a worker without the key cannot check one. It refuses a call that comes the second way as `receipt_unsigned`, before anything is asked. Calls the agent harness makes are handled as before. Give every worker the key. The gate drops a receipt when its one call has ended.
+
+The second way needs an approval-gate that keeps calls from outside; one that does not never makes such a call. Its wide event says which way an approved call came (`personApproval.through`).
+
+A function that acts on who calls it (one that stores its caller's name, say) cannot be run by the gate in a client's place: it would see the gate.
+
 ## What it refuses
 
 `requirePersonApproval` fails with `NeedsPersonApproval`, and the handler does nothing. Its `reason` says which case it is, in words for the person and the operator (the message says it too). A worker treats every reason the same: refused, nothing done. It never branches on which one, since what a reason may mean changes as the gate does:
@@ -89,14 +106,14 @@ A quote store's `spend` returns the offer with the same proof as `approval`, han
 | `not_allowed` | Held and still waiting, or let through by an "always allow" grant, an allow rule, the policy or mode `full` | Only a person's allow leaves a receipt |
 | `allow_used` | Made again with the same arguments | The receipt was spent by the first run |
 | `arguments_changed` | Made with arguments other than the ones the person allowed | The receipt is for the arguments the gate held, compared by digest |
-| `not_through_harness` | Not made through the agent harness (another worker, a schedule, a program), or by any caller but the harness, even with its session stamp | Only the harness's own call was held for the person. The caller's name is the one the engine gives its connection, which a worker chooses, so this is defence in depth, not a boundary |
-| `caller_unnamed` | Carries the harness's session stamp but arrived without a caller name | The engine can deliver a connection's first call without it; it proves nothing either way, so nothing is approved. Calling again usually carries the name |
+| `not_through_harness` | Neither of the [two ways in](#two-ways-in): not made by the agent harness or approval-gate (another worker, a schedule, a program), or made by one of them without its own session stamp, with the other's, or with both | Only a call that came one of those ways was held for the person. The caller's name is the one the engine gives its connection, which a worker chooses, so this is defence in depth, not a boundary. The reason keeps its name from when the harness was the only way |
+| `caller_unnamed` | Carries a session stamp (the harness's or the gate's) but arrived without a caller name | The engine can deliver a connection's first call without it; it proves nothing either way, so nothing is approved. Calling again usually carries the name |
 | `arguments_unreadable` | Its payload is not JSON | It cannot be compared with what the person allowed |
 | `not_shown_in_full` | Its arguments hold more than approval-gate's card shows (below) | No allow says the person was shown all of it |
 | `gate_without_receipts` | approval-gate runs, but keeps no receipts | Stock approval-gate, before the change above |
 | `no_gate` | No approval-gate runs on the engine | Nothing asked a person |
 | `gate_unavailable` | approval-gate did not answer | Nothing is approved without it; trying again may work |
-| `receipt_unsigned` | The gate's answer is not signed by the deployment's receipt key: no signature, a signature that does not verify, or a key file that cannot be read as an Ed25519 public key | Whoever answered `approval::receipt::consume` may not be the gate ([below](#signed-receipts)) |
+| `receipt_unsigned` | The gate's answer is not signed by the deployment's receipt key: no signature, a signature that does not verify, or a key file that cannot be read as an Ed25519 public key, or no key file at all and a call approval-gate runs itself | Whoever answered `approval::receipt::consume` may not be the gate ([below](#signed-receipts)) |
 | `administers_not_for_agents` | Any call of a function marked `onBehalf: "administers"`, whoever makes it and whatever the gate holds | No approval of one call bounds it ([below](#administers)); refused before the gate is asked, so no receipt is spent |
 
 A function served in a named engine namespace is not supported yet: the invocation does not say which namespace it runs in, so the receipt, kept for the held call's namespace, is not found. Serve such functions in the default namespace.
@@ -261,12 +278,14 @@ For a call that had to be shown whole the text also holds `"shown_whole":true`, 
 The worker rebuilds that text from what it sent, the digest included (`sha256:` and the hex SHA-256 of the arguments' canonical JSON, the engine's top-level `_caller_worker_id` left out), and takes only `consumed_at` from the answer. `decided_at` is not signed, so the proof's `decidedAt` is the answerer's word. Canonical JSON is the gate's `receipts::canonical_json`: keys sorted by their UTF-8 bytes, no whitespace, strings escaped as serde_json escapes them, an integral number within ±2^53 as an integer, a larger one as the plain digits JavaScript sends while they fit a 64-bit integer (`10000000000000000`), and any other number in serde_json's layout (`1e+21`, `1e-6`, `0.00001`).
 
 - **With the key file:** an approved answer approves only with both fields and a signature that verifies. Anything else is refused as `receipt_unsigned`. A refusal (`approved: false`) needs no signature. The consume also says `signed_only`, so a gate that cannot sign (started without its key) refuses as `unsigned` before it takes the receipt, and the person's allow is kept; a gate from before `signed_only` takes it and answers unsigned, which is refused the same.
-- **Without it** (no `APPROVAL_RECEIPT_KEY_FILE`, and no `approval-receipt.pub` in the working directory): answers are taken unsigned, as before signed receipts, and the wide event says `personApproval.receiptKey: "none"`, so a deployment without the key can be found. Only a call that has to be shown whole is refused, as `not_shown_in_full`, with its receipt kept.
+- **Without it** (no `APPROVAL_RECEIPT_KEY_FILE`, and no `approval-receipt.pub` in the working directory): a call approval-gate runs itself is refused as `receipt_unsigned`, before anything is asked. For a call the harness makes, answers are taken unsigned, as before signed receipts, and the wide event says `personApproval.receiptKey: "none"`, so a deployment without the key can be found. Of the harness's calls only one that has to be shown whole is refused, as `not_shown_in_full`, with its receipt kept.
 - **With a file that is not an Ed25519 public key in SPKI PEM, cannot be read, or is named by `APPROVAL_RECEIPT_KEY_FILE` and not there:** every call is refused as `receipt_unsigned`, before the receipt is spent.
 
 ## Tests
 
 `person-approval/testing` has `GateStandIn`, approval-gate with receipts standing in: serve its `consume`, and `gate.allow(spec, input, session)` when the test's person allows a call. When they say no, `gate.decide("person_denies", session, spec.id, args)`, with the arguments as the call carries them. A deny leaves no receipt, as at the gate (`approval::resolve` issues one only for an allow), so `approval::receipt::consume` answers `no_allow` and the function fails with `NeedsPersonApproval`, `reason: "not_allowed"`, and does nothing: the reason a real engine gives. The gate's answer cannot tell a deny from a hold still waiting (or a rule, a grant or mode `full`), so neither can a worker: `not_allowed` is all a test of "the person said no" can assert. On an engine a denied call does not reach the function at all: the harness hands the agent the denial instead. Calls go through the real `requirePersonApproval`, so an approved one returns a real proof. It behaves as the gate does: a hold, a person's deny, an allow rule, a grant and mode `full` leave no receipt (`gate.decide(mode, …)`), and it keys receipts by the gate's own digest of the arguments, so a test passes only if the gate would let the call through. The gate's own side is covered by its tests in the fork. Set `gate.signing = { key }`, with an Ed25519 private key the test generates (`generateKeyPairSync("ed25519")`, never a file), and it signs approved answers as the gate does; `signs` and `answers` change what it signs and what it answers, for a forged or altered answer. Point `APPROVAL_RECEIPT_KEY_FILE` at a file holding the public half for the check to run.
+
+For the [second way in](#two-ways-in), `gate.runAfterYes(spec, input)` is the gate running a call itself after the person's yes: a session of its own, the stamp, and a receipt that is gone when the call ends (`{ shownWhole: true }` when the person was shown all of it). Run it on `testLayer({ caller: GATE_CALLER })`, so the call arrives as approval-gate's, and give the worker the receipt key, which that way needs: `onTestFinished(gate.holdKey())`, after `gate.clear()`, makes one, signs with it and puts its public half where the worker reads it.
 
 A route that is written but not turned on yet (its contract still says `refuses`) is tested on `asBuilt(<contract>)`, the same contract without `refuses`, since `implement` takes only `refusing` for the contract as it is: `serve(implement(asBuilt(placeOrder), placeOrderOnceBuilt))`. Calls still go through the real contract (`call(placeOrder, …)`, same id). An administering write has no route to build, so `asBuilt` throws for one. A worker's own code never imports `person-approval/testing`, its own testing entry (`src/testing.ts`, which `pnpm check:worker` keeps out of the bundle) included, so the worker it serves stays refusing.
 
@@ -281,7 +300,7 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `quotes({ scope, minutes })`, `QuoteRefused`, `QuoteReason` | The quote half: `offer`, `spend`, `sweep` |
 | `thePerson({ service })`, `NoPerson` | Who the account the call acts for belongs to, from Connect |
 | `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal. Marked for `spec`, so `implement` takes no other handler for it |
-| `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, signed when given a key, for a worker's tests |
+| `GateStandIn`, `GATE_CALLER` (`person-approval/testing`) | approval-gate with receipts, signed when given a key, for a worker's tests; and the caller of a call it runs itself |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
 | ``line`…` ``, `cut(words)`, `cutSized(words)`, `exact(words)`, `cutList`, `exactList`, `joined`, `nothing`, `own`, `count`, `moment`, `approvalLine(what, { account, id? }?)`, `shown(line)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen; `cutSized` says how long it is then) or `exact` (never shortened; the account is one always), or the worker's own (`own` and `count` take only what is a literal in the source, no template with a caller's words in it; a plural that is no plain `s` is given: `count(3, "entry", "entries")`). `moment` says a full ISO time with a zone in UTC, and any other text as it was given. Cut texts are shortened alike until all of it fits, the id is left out first (one that is not letters, digits, `-` and `_` stands in quotes), and `shown` answers undefined when the exact ones still do not fit. Characters nobody sees, control characters and those that turn the text round are shown by their number, but for the ones an emoji is made of |
 | `asked(struct, lineOf, wrong?)` (`person-approval/line`) | `input`, `described` and `line`: the input of a function that asks, held to its line, the input its describe function takes, and the line itself. |
