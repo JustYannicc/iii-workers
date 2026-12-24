@@ -1,9 +1,10 @@
-import { given } from "connect/service";
+import { given, UnexpectedAnswer } from "connect/service";
 // The handlers of google-sheets::spreadsheets::* but batch-update: what a spreadsheet is, the read that
 // asks every account, the read by data filter, and making one. The wide event gets the
 // spreadsheet's id and counts, never a title or a cell.
-import { Effect } from "effect";
-import { everyAccount } from "google-suite";
+import { Effect, Schema } from "effect";
+import { createFile } from "google-drive/contracts";
+import { accountOn, everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { cappedAll } from "./answers.ts";
@@ -14,6 +15,7 @@ import {
   getSpreadsheetByDataFilter,
   readSpreadsheet,
 } from "./contracts.ts";
+import { drive } from "./drive.ts";
 import { filterOf } from "./google-filters.ts";
 import {
   aboutOf,
@@ -57,31 +59,104 @@ export const getSpreadsheetLive = implement(
     )
 );
 
+// https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate#response-body
+const SetUp = Schema.Struct({ updatedSpreadsheet: Spreadsheet });
+
+/** What makes the blank spreadsheet Drive made the one asked for. */
+const setUpRequests = (
+  blank: Spreadsheet,
+  input: typeof createSpreadsheet.input.Type
+) => {
+  const properties = given({
+    locale: input.locale,
+    timeZone: input.time_zone,
+  });
+  // Drive names the first tab in the account's language.
+  const [first = "Sheet1", ...more] = input.tabs ?? [];
+  const [there] = tabsOf(blank);
+  const added = there === undefined ? [first, ...more] : more;
+  return [
+    ...(Object.keys(properties).length === 0
+      ? []
+      : [
+          {
+            updateSpreadsheetProperties: {
+              fields: Object.keys(properties).join(","),
+              properties,
+            },
+          },
+        ]),
+    ...(there === undefined || there.title === first
+      ? []
+      : [
+          {
+            updateSheetProperties: {
+              fields: "title",
+              properties: { sheetId: there.sheet_id, title: first },
+            },
+          },
+        ]),
+    ...added.map((title) => ({ addSheet: { properties: { title } } })),
+  ];
+};
+
+const setUp = (
+  account: string,
+  id: string,
+  input: typeof createSpreadsheet.input.Type
+) =>
+  Effect.gen(function* setUpSpreadsheet() {
+    const blank = yield* fetchSpreadsheet(account, id);
+    const requests = setUpRequests(blank, input);
+    if (requests.length === 0) {
+      return blank;
+    }
+    const { updatedSpreadsheet } = yield* service
+      .send({
+        account,
+        body: { includeSpreadsheetInResponse: true, requests },
+        method: "POST",
+        params: { spreadsheetId: id },
+        path: `${SPREADSHEET}:batchUpdate`,
+        query: { fields: `updatedSpreadsheet(${SPREADSHEET_FIELDS})` },
+      })
+      .pipe(service.as(SetUp));
+    return updatedSpreadsheet;
+  });
+
+/**
+ * Made through Drive: spreadsheets.create cannot skip an organisation's default of opening new
+ * files to everyone in it, and whatever is written into the spreadsheet later would be open to them
+ * too.
+ */
 export const createSpreadsheetLive = implement(createSpreadsheet, (input) =>
-  service
-    .send({
-      account: input.account,
-      body: {
-        properties: given({
-          locale: input.locale,
-          timeZone: input.time_zone,
-          title: input.title,
-        }),
-        ...(input.tabs === undefined
-          ? {}
-          : { sheets: input.tabs.map((title) => ({ properties: { title } })) }),
-      },
-      method: "POST",
-      path: "/v4/spreadsheets",
-      query: { fields: SPREADSHEET_FIELDS },
-    })
-    .pipe(
-      service.as(Spreadsheet),
+  Effect.gen(function* create() {
+    const account = yield* accountOn(
+      service,
+      input.account,
+      "/v4/spreadsheets/none"
+    );
+    const { id } = yield* drive(createFile, {
+      account,
+      name: input.title,
+      type: "spreadsheet",
+    });
+    yield* note({ spreadsheet_id: id });
+    const about = yield* setUp(account, id, input).pipe(
       Effect.map(aboutOf),
-      Effect.tap((about) =>
-        note({ spreadsheet_id: about.spreadsheet_id, tabs: about.tabs.length })
+      Effect.tapError(({ _tag }) => note({ after_making: _tag })),
+      // The file was made all the same: say which, so it is not made twice.
+      Effect.mapError(
+        () =>
+          new UnexpectedAnswer({
+            reason: `the spreadsheet was made (${id}), but its tabs, locale or time zone could not be read or set; go on with it instead of making another`,
+            service: service.service.name,
+          })
       )
-    )
+    );
+    yield* note({ tabs: about.tabs.length });
+    return about;
+  })
 );
 
 /** A grid's formatted values, row by row, without the empty cells at the end of each row. */

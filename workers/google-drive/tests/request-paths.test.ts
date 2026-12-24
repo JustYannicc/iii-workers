@@ -383,7 +383,9 @@ const cases: readonly Case[] = [
   [
     "creating a folder",
     call(createFile, { name: "Q3 plan/draft", type: "folder" }),
-    [`POST /drive/v3/files?fields=${DETAILS}&supportsAllDrives=true`],
+    [
+      `POST /drive/v3/files?fields=${DETAILS}&ignoreDefaultVisibility=true&supportsAllDrives=true`,
+    ],
   ],
   [
     "renaming a file",

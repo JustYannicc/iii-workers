@@ -24,8 +24,8 @@ export interface Metadata {
 }
 export interface Book {
   readonly title: string;
-  readonly locale: string;
-  readonly timeZone: string;
+  locale: string;
+  timeZone: string;
   readonly tabs: Tab[];
   readonly named: Readonly<Record<string, { sheetId: number; box: string }>>;
   readonly metadata: Metadata[];

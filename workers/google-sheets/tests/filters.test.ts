@@ -1,6 +1,5 @@
 // Data filters and the functions built on them, against a stand-in for connect: values read,
-// written and cleared by filter, ranges cleared together, a spreadsheet read by filter, and one
-// made.
+// written and cleared by filter, ranges cleared together, and a spreadsheet read by filter.
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
@@ -12,7 +11,6 @@ import {
   batchClearValuesByDataFilter,
   batchGetValuesByDataFilter,
   batchUpdateValuesByDataFilter,
-  createSpreadsheet,
   getSpreadsheetByDataFilter,
 } from "../src/contracts.ts";
 import { functions, ID } from "./harness.ts";
@@ -231,34 +229,4 @@ test("a spreadsheet read by filter asks for formatted values only, and caps them
       truncated: true,
     },
   ]);
-});
-
-test("making a spreadsheet sends its title, locale and tabs, and answers what it is", async () => {
-  const { run, sent } = withConnect(functions(), {
-    body: {
-      properties: {
-        locale: "de_DE",
-        timeZone: "America/Chicago",
-        title: "Plan",
-      },
-      sheets: [{ properties: { sheetId: 0, title: "Tasks" } }],
-      spreadsheetId: "new-id",
-      spreadsheetUrl: "https://docs.google.com/spreadsheets/d/new-id/edit",
-    },
-    status: 200,
-  });
-  const result = await run(
-    call(createSpreadsheet, { locale: "de_DE", tabs: ["Tasks"], title: "Plan" })
-  );
-  assert.deepEqual(sent[0]?.body, {
-    properties: { locale: "de_DE", title: "Plan" },
-    sheets: [{ properties: { title: "Tasks" } }],
-  });
-  assert.equal(sent[0]?.path, "/v4/spreadsheets");
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.spreadsheet_id, "new-id");
-  assert.deepEqual(
-    result.success.tabs.map((each) => each.title),
-    ["Tasks"]
-  );
 });

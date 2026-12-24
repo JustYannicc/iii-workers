@@ -6,16 +6,9 @@
 import { Schema } from "effect";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
-import {
-  applyOne,
-  EMU,
-  newId,
-  notesId,
-  RefusedError,
-  titleSlide,
-} from "./deck.ts";
+import { applyOne, EMU, notesId, RefusedError, titleSlide } from "./deck.ts";
 import type { Deck, Element, Slide } from "./deck.ts";
-import { Body, CreateBody, Request } from "./google-requests.ts";
+import { Body, Request } from "./google-requests.ts";
 import { applyMore, MoreRequest } from "./more-requests.ts";
 
 const seed = (account: string): Deck => {
@@ -288,24 +281,23 @@ const pageAnswer = (
 const PATH =
   /^\/v1\/presentations\/(?<deck>[^/:]+)(?<batch>:batchUpdate)?(?:\/pages\/(?<page>[^/]+)(?<thumbnail>\/thumbnail)?)?$/u;
 
+/** An id the Drive fake gives what google-drive::files::create makes, which then opens here. */
+const MADE_IN_DRIVE = /^1New\d+$/u;
+
 const fake: Fake = {
   answer: ({ account, body, method, path, query }) => {
     const decks = decksOf(account);
-    if (method === "POST" && path === "/v1/presentations") {
-      const id = newId("deck");
-      const deck: Deck = {
+    const match = PATH.exec(path);
+    const id = decodeURIComponent(match?.groups?.deck ?? "");
+    if (MADE_IN_DRIVE.test(id) && !decks.has(id)) {
+      decks.set(id, {
         id,
         revision: 1,
         slides: [titleSlide("p", "", null)],
-        title:
-          Schema.decodeUnknownSync(CreateBody)(body).title ??
-          "Untitled presentation",
-      };
-      decks.set(id, deck);
-      return { body: deckJson(deck), status: 200 };
+        title: "Untitled presentation",
+      });
     }
-    const match = PATH.exec(path);
-    const deck = decks.get(decodeURIComponent(match?.groups?.deck ?? ""));
+    const deck = decks.get(id);
     if (match === null || deck === undefined) {
       return match === null
         ? noRoute(method, path)

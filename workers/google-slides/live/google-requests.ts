@@ -137,7 +137,3 @@ export const Body = Schema.Struct({
     Schema.Struct({ requiredRevisionId: Schema.String })
   ),
 });
-
-export const CreateBody = Schema.Struct({
-  title: Schema.optionalKey(Schema.String),
-});

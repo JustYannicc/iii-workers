@@ -158,13 +158,19 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export const createDocument = defineFunction({
   ...writes,
   description:
-    "Creates a blank Google Doc with a title, in the account's Drive. Fill it with google-docs::text::insert or google-docs::text::append.",
+    "Creates a blank Google Doc with a title, in the account's Drive. Fill it with google-docs::text::insert or google-docs::text::append. The google-drive worker makes it, so that only the account can open it even where an organisation has new files start open to everyone in it: without that worker it fails with ServiceUnavailable, and without Google Drive turned on for the account with SignInRequired, whose link turns it on.",
   error: Failure,
   id: "google-docs::documents::create",
-  input: Schema.Struct({ account, title: Schema.String }),
+  input: Schema.Struct({
+    account,
+    title: Schema.String.check(Schema.isMinLength(1)),
+  }),
   output: Schema.Struct({
     document_id: Schema.String,
-    revision_id: Schema.NullOr(Schema.String),
+    revision_id: Schema.NullOr(Schema.String).annotate({
+      description:
+        "null when the document was made but could not be read back.",
+    }),
     title: Schema.String,
     web_link: Schema.String.annotate({
       description: "Where a person opens it in the browser.",

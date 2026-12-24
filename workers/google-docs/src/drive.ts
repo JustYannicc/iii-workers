@@ -1,8 +1,7 @@
 import { ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused } from "connect/service";
-// Calling the google-drive worker for what Drive's API does with a Google Doc as a file. Its
-// worker not answering is ServiceUnavailable; a file that is not a Google Doc is refused as Docs
-// would refuse it.
+import { ServiceRefused, UnexpectedAnswer } from "connect/service";
+// Calling the google-drive worker for what Drive's API does with a Google Doc as a file. A file
+// that is not a Google Doc is refused as Docs would refuse it.
 import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
@@ -16,8 +15,9 @@ export const DONE = { done: true } as const;
 const AWAY = new Set(["TIMEOUT", "function_not_found"]);
 
 /**
- * Call a google-drive function. Its worker away is ServiceUnavailable; a call it refuses for
- * another reason (an id it does not take, say) is ServiceRefused, without echoing the input.
+ * Call a google-drive function. Its worker away is ServiceUnavailable, but a change that got no
+ * answer in time may have reached Google, which is UnexpectedAnswer. A call it refuses for another
+ * reason (an id it does not take, say) is ServiceRefused, without echoing the input.
  */
 export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
   Effect.gen(function* send() {
@@ -27,6 +27,13 @@ export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
       Effect.mapError((error) => {
         if (!(error instanceof CallFailed)) {
           return error;
+        }
+        if (error.code === "TIMEOUT" && contract.readOnly !== true) {
+          return new UnexpectedAnswer({
+            reason:
+              "the google-drive worker did not answer in time; look before sending it again",
+            service: "Google Drive",
+          });
         }
         return AWAY.has(error.code)
           ? new ServiceUnavailable({

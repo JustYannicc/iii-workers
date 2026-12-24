@@ -12,7 +12,7 @@ Sheets is a service of the Google suite. One Google sign-in serves [Gmail](https
 iii call compose::add worker=google-sheets worker=connect worker=google-drive
 ```
 
-`google-drive` downloads a spreadsheet as a file and makes one from a file; without it `google-sheets::spreadsheets::export` and `::import` fail with `ServiceUnavailable`.
+`google-drive` makes a spreadsheet, blank or from a file, and downloads one; without it `google-sheets::spreadsheets::create`, `::import` and `::export` fail with `ServiceUnavailable`.
 
 ## Quickstart
 
@@ -45,7 +45,7 @@ Google lets no app register itself, so whoever runs the engine sets up one Googl
 pnpm call connect::accounts::sign-in '{"service":"google-sheets","account":"work"}'   # the link to open
 ```
 
-Sheets asks Google for one scope, `https://www.googleapis.com/auth/spreadsheets`: see, edit, create and delete every spreadsheet of the account. Google classes it as sensitive, not restricted. It covers every function here, including creating spreadsheets, `spreadsheets.batchUpdate`, copying tabs and developer metadata (each method's reference lists it). `spreadsheets.readonly` would not cover the writes, and a scope added later makes every account sign in again. `google-sheets::spreadsheets::export` and `::import` go through `google-drive`, so the account needs Google Drive turned on too (Drive's own scope, which Google classes as restricted); without it they fail with `SignInRequired`, whose link turns it on. Without `account`, they act as Sheets' default account, named to `google-drive`.
+Sheets asks Google for one scope, `https://www.googleapis.com/auth/spreadsheets`: see, edit, create and delete every spreadsheet of the account. Google classes it as sensitive, not restricted. It covers what the Sheets API does here, including `spreadsheets.batchUpdate`, copying tabs and developer metadata (each method's reference lists it). `spreadsheets.readonly` would not cover the writes, and a scope added later makes every account sign in again. A new spreadsheet is made by Drive, since `spreadsheets.create` cannot skip an organisation's [default of opening new files to everyone in it](https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization). `google-sheets::spreadsheets::create`, `::export` and `::import` go through `google-drive`, so the account needs Google Drive turned on too (Drive's own scope, which Google classes as restricted); without it they fail with `SignInRequired`, whose link turns it on. Without `account`, they act as Sheets' default account, named to `google-drive`.
 
 ## Functions
 
@@ -57,7 +57,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-sheets::spreadsheets::get` | Title, locale, time zone, tabs and named ranges; no cells |
 | `google-sheets::spreadsheets::structure` | How it is built, in Google's shapes: settings, theme, named ranges, data sources, and per tab frozen rows, gridlines, merges, conditional formats, filters and filter views, protected ranges, charts, alternating colors, groups, slicers, tables, developer metadata |
 | `google-sheets::spreadsheets::get-by-data-filter` | The same, and the cells data filters select, as shown, tab by tab |
-| `google-sheets::spreadsheets::create` | Makes a spreadsheet, with the tabs named (writes) |
+| `google-sheets::spreadsheets::create` | Makes a spreadsheet, with the tabs named, through `google-drive::files::create` (writes) |
 | `google-sheets::spreadsheets::export` | Downloads it, base64: xlsx or pdf through `google-drive::files::download`, csv of the first tab through `google-drive::files::read`; one tab, ods, tsv and zipped HTML fail with `NotOffered` |
 | `google-sheets::spreadsheets::import` | Makes a new spreadsheet from an xlsx, xls, ods, csv or tsv file, through `google-drive::files::upload` converting it (up to 5 MB); into an existing spreadsheet fails with `NotOffered` (writes) |
 | `google-sheets::spreadsheets::batch-update` | Google's batchUpdate requests as they are: formatting, borders, merges, rows and columns, rules, protection, charts, named ranges, developer metadata; all or none (writes) |
@@ -165,7 +165,7 @@ A browser route needs the account signed in to Google in the browser worker's pr
 | `src/contracts/routes.ts`, `src/routes.ts` | What Google's API does not offer: contracts and the handlers that refuse with a route |
 | `src/inspect.ts` | Cell details and a spreadsheet's structure |
 | `src/cells.ts`, `src/answers.ts` | The cell cap and the range of what it left out; answers about values, shaped |
-| `src/drive.ts`, `src/transfer.ts` | Export and import: calls to the `google-drive` worker |
+| `src/drive.ts`, `src/transfer.ts` | The calls to the `google-drive` worker, and export and import through it |
 | `src/spreadsheets.ts`, `src/structure.ts`, `src/values.ts`, `src/filters.ts`, `src/metadata.ts` | The handlers, by resource; `src/served.ts` serves them all |
 | `tests/` | The handlers against a stand-in for connect |
 | `live/` | Google Sheets in memory, for the local proof with google-suite's stand-in |

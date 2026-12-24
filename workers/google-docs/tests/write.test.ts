@@ -11,7 +11,6 @@ import {
   appendText,
   batchUpdate,
   createBullets,
-  createDocument,
   createNamedRange,
   deleteContent,
   deleteNamedRange,
@@ -390,29 +389,6 @@ test("batch-update passes Google's requests through and answers every reply", as
     call(batchUpdate, { document_id: "doc1", requests: [] })
   );
   assert.equal(empty._tag, "Failure");
-});
-
-test("creating a document sends only its title and answers where to open it", async () => {
-  const { run, sent } = withConnect(functions(), {
-    body: { documentId: "doc9", revisionId: "rev1", title: "Notes" },
-    status: 200,
-  });
-  const result = await run(call(createDocument, { title: "Notes" }));
-  assert.deepEqual(sent, [
-    {
-      body: { title: "Notes" },
-      method: "POST",
-      path: "/v1/documents",
-      service: "google-docs",
-    },
-  ]);
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    document_id: "doc9",
-    revision_id: "rev1",
-    title: "Notes",
-    web_link: "https://docs.google.com/document/d/doc9/edit",
-  });
 });
 
 test("an edit at a revision that has moved on reaches the caller as Google's refusal, by its status and code", async () => {

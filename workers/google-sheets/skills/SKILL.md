@@ -8,7 +8,7 @@ description: >-
 
 This worker reads and writes Google Sheets. Each function acts in one Google account that a person connected by signing in through `connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account` and uses the default account without it, except `google-sheets::spreadsheets::read`, which then finds which accounts can open the spreadsheet and reads it as the first of them.
 
-A spreadsheet is named by its id, the part after `/d/` in its address. Ranges are A1 notation such as `Sheet1!A1:D20` or `'My tab'!B:B`, a tab's name for the whole tab, or a named range. Quote a tab name with spaces or one that reads as a cell, such as `'Q1'`. It needs `connect` running on the same engine and a Google account with Sheets turned on; export and import also need the `google-drive` worker and Google Drive turned on for the account. To find a spreadsheet by its name, search Drive first.
+A spreadsheet is named by its id, the part after `/d/` in its address. Ranges are A1 notation such as `Sheet1!A1:D20` or `'My tab'!B:B`, a tab's name for the whole tab, or a named range. Quote a tab name with spaces or one that reads as a cell, such as `'Q1'`. It needs `connect` running on the same engine and a Google account with Sheets turned on; creating, export and import also need the `google-drive` worker and Google Drive turned on for the account. To find a spreadsheet by its name, search Drive first.
 
 ## When to Use
 
@@ -40,7 +40,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 
 - `google-sheets::spreadsheets::read` — a spreadsheet's tabs and, given a range, its values, from whichever account can open it.
 - `google-sheets::spreadsheets::get` and `google-sheets::spreadsheets::get-by-data-filter` — title, locale, time zone, tabs with their sizes, and named ranges; the second also the cells data filters select.
-- `google-sheets::spreadsheets::create` — make a spreadsheet with named tabs.
+- `google-sheets::spreadsheets::create` — make a spreadsheet with named tabs, which only the account can open (needs google-drive running).
 - `google-sheets::spreadsheets::batch-update` — Google's batchUpdate requests: formatting, rows and columns, rules, protection, charts, named ranges, developer metadata.
 - `google-sheets::tabs::add`, `google-sheets::tabs::rename`, `google-sheets::tabs::delete` and `google-sheets::tabs::copy` — add, rename, delete a tab, or copy it into another spreadsheet.
 - `google-sheets::values::get`, `google-sheets::values::batch-get` and `google-sheets::values::batch-get-by-data-filter` — the values of one range, several, or what data filters select.

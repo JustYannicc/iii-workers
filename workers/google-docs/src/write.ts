@@ -1,7 +1,9 @@
 import { given } from "connect/service";
 // Changing a document: each edit is one documents.batchUpdate (batch.ts), and creating one is
-// documents.create. The wide event gets the document's id and what was asked, never its text.
+// google-drive's. The wide event gets the document's id and what was asked, never its text.
 import { Effect, Schema } from "effect";
+import { createFile } from "google-drive/contracts";
+import { accountOn } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -31,37 +33,58 @@ import {
   updateParagraphStyle,
   updateTextStyle,
 } from "./contracts.ts";
+import { drive } from "./drive.ts";
 import { service } from "./service.ts";
 
-// https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#Document
-const Created = Schema.Struct({
-  documentId: Schema.String,
+const Revision = Schema.Struct({
   revisionId: Schema.optionalKey(Schema.String),
-  title: Schema.String,
 });
 
-export const createDocumentLive = implement(
-  createDocument,
-  ({ account, title }) =>
-    Effect.gen(function* create() {
-      const log = yield* EvlogLogger;
-      // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/create
-      const created = yield* service
-        .send({
-          account,
-          body: { title },
-          method: "POST",
-          path: "/v1/documents",
-        })
-        .pipe(service.as(Created));
-      log.set({ document: { id: created.documentId } });
-      return {
-        document_id: created.documentId,
-        revision_id: created.revisionId ?? null,
-        title: created.title,
-        web_link: `https://docs.google.com/document/d/${encodeURIComponent(created.documentId)}/edit`,
-      };
-    })
+/**
+ * Made through Drive: documents.create cannot skip an organisation's default of opening new files
+ * to everyone in it, and whatever is written into the document later would be open to them too.
+ */
+export const createDocumentLive = implement(createDocument, (input) =>
+  Effect.gen(function* create() {
+    const log = yield* EvlogLogger;
+    const account = yield* accountOn(
+      service,
+      input.account,
+      "/v1/documents/none"
+    );
+    const made = yield* drive(createFile, {
+      account,
+      name: input.title,
+      type: "document",
+    });
+    log.set({ document: { id: made.id } });
+    // The document is there whether or not its revision can be read, so that fails nothing.
+    const read = yield* service
+      .send({
+        account,
+        method: "GET",
+        params: { document_id: made.id },
+        path: "/v1/documents/{document_id}",
+        query: { fields: "revisionId" },
+      })
+      .pipe(
+        service.as(Revision),
+        Effect.tapError(({ _tag }) =>
+          Effect.sync(() => {
+            log.set({ document: { revision_not_read: _tag } });
+          })
+        ),
+        Effect.orElseSucceed((): typeof Revision.Type => ({}))
+      );
+    return {
+      document_id: made.id,
+      revision_id: read.revisionId ?? null,
+      title: made.name,
+      web_link:
+        made.web_link ??
+        `https://docs.google.com/document/d/${encodeURIComponent(made.id)}/edit`,
+    };
+  })
 );
 
 export const batchUpdateLive = implement(batchUpdate, (input) =>

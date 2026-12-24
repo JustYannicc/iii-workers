@@ -16,7 +16,7 @@ import {
   updateFile,
   updateRevision,
 } from "google-drive/contracts";
-import { call, implement, serve } from "iii-effect";
+import { call, CallFailed, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -399,6 +399,43 @@ test("with the google-drive worker away, a file function says Drive is not answe
   );
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "ServiceUnavailable"
+  );
+});
+
+test("a change Drive did not answer in time may have happened, and says so", async () => {
+  const { run } = withConnect(
+    Layer.mergeAll(
+      functions(),
+      serve(
+        implement(getFile, () => Effect.succeed(DETAILS)),
+        implement(updateFile, () =>
+          Effect.succeed({ ...DETAILS, name: "Another" })
+        )
+      )
+    ),
+    { body: {}, status: 200 },
+    {
+      // The change goes through, and its answer is lost.
+      intercept: ({ functionId }, proceed) =>
+        functionId === updateFile.id
+          ? Effect.andThen(
+              proceed,
+              Effect.fail(
+                new CallFailed({
+                  code: "TIMEOUT",
+                  functionId,
+                  message: "no answer",
+                })
+              )
+            )
+          : proceed,
+    }
+  );
+  const result = await run(
+    call(renameDocument, { document_id: "doc1", title: "Another" })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "UnexpectedAnswer"
   );
 });
 

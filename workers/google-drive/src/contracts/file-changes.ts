@@ -26,7 +26,7 @@ export const NewType = Schema.Literals([
 export const createFile = defineFunction({
   ...writes,
   description:
-    "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder. Uploading a file's bytes is not possible yet.",
+    "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder. Only the account can open it, and whoever the folder is shared with, even where an organisation has new files start open to everyone in it. A file with bytes is google-drive::files::upload.",
   error: Failure,
   id: "google-drive::files::create",
   input: Schema.Struct({

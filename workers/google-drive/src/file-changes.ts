@@ -59,7 +59,7 @@ export const createFileLive = implement(createFile, (input) =>
     }),
     method: "POST",
     ...at("files"),
-    query: ALL_DRIVES,
+    query: { ...ALL_DRIVES, ...ONLY_MINE },
   }).pipe(
     Effect.tap((file) => note({ file: { id: file.id, type: input.type } })),
     Effect.map(detailed)

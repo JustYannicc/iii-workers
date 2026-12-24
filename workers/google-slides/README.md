@@ -12,7 +12,7 @@ Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmai
 iii call compose::add worker=google-slides worker=connect worker=google-drive
 ```
 
-`google-drive` does what Drive keeps for a presentation: copying, renaming, the bin and sharing, and downloading; without it those functions fail with `ServiceUnavailable`.
+`google-drive` does what Drive keeps for a presentation: creating, copying, renaming, the bin and sharing, and downloading; without it those functions fail with `ServiceUnavailable`.
 
 ## Quickstart
 
@@ -58,7 +58,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::presentations::read` | Every slide's text in order with object ids, table cells, and speaker notes |
 | `google-slides::pages::get` | One slide, layout or master, described as above |
 | `google-slides::pages::thumbnail` | A PNG of a slide, as base64, at most 8 MB |
-| `google-slides::presentations::create` | A new presentation with one slide |
+| `google-slides::presentations::create` | A new presentation with one slide (through `google-drive`) |
 | `google-slides::presentations::batch-update` | Google's own batchUpdate requests, for anything the functions below do not do |
 | `google-slides::slides::create` | Adds a slide, on a predefined layout or one of the deck's |
 | `google-slides::slides::move` | Moves slides to a position, keeping their order |
@@ -110,7 +110,7 @@ pnpm call google-slides::notes::update '{"presentation_id":"<id>","slide_id":"<o
 | `ObjectNotFound` | `google-slides::objects::transform` or `google-slides::notes::update` named a slide or element the deck does not have | Read the deck for its object ids |
 | `GroupedElement` | `google-slides::objects::transform` named an element inside a group | Transform the group, its `group_id` |
 
-Renaming, copying, the bin, sharing and downloading are Drive's, not the Slides API's: these functions check the file is a Google Slides presentation with `google-drive::files::get`, then call `google-drive::files::update`, `::files::copy`, `::permissions::create`, `::files::download` or `::files::read`. They need the `google-drive` worker running (else `ServiceUnavailable`) and Google Drive turned on for the account (else `SignInRequired`, whose link turns it on). A change whose call to `google-drive` ended without an answer is `UnexpectedAnswer`: it may have reached Google, so look before sending it again. A download larger than connect passes on is `AnswerTooLarge`; a text export longer than 2,000,000 characters is refused.
+A new presentation is made by `google-drive::files::create`: `presentations.create` cannot skip an organisation's [default of opening new files to everyone in it](https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization). Renaming, copying, the bin, sharing and downloading are Drive's, not the Slides API's: these functions check the file is a Google Slides presentation with `google-drive::files::get`, then call `google-drive::files::update`, `::files::copy`, `::permissions::create`, `::files::download` or `::files::read`. They need the `google-drive` worker running (else `ServiceUnavailable`) and Google Drive turned on for the account (else `SignInRequired`, whose link turns it on). A change whose call to `google-drive` ended without an answer is `UnexpectedAnswer`: it may have reached Google, so look before sending it again. A download larger than connect passes on is `AnswerTooLarge`; a text export longer than 2,000,000 characters is refused.
 
 ### What Google's API does not offer
 

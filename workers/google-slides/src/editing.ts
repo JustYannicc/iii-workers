@@ -1,8 +1,10 @@
-import { given } from "connect/service";
+import { given, UnexpectedAnswer } from "connect/service";
 // The handlers that make, move, copy and delete slides and elements. Each is one batchUpdate;
 // the request shapes are Google's:
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { Effect } from "effect";
+import { createFile } from "google-drive/contracts";
+import { accountOn } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -27,7 +29,7 @@ import {
   transformObject,
 } from "./contracts.ts";
 import { editLink, flatten, placeOf, pt } from "./describe.ts";
-import { Presentation } from "./google.ts";
+import { drive } from "./drive.ts";
 import { service } from "./service.ts";
 
 interface Placement {
@@ -63,28 +65,71 @@ const elementProperties = (place: Placement) => ({
       }),
 });
 
-export const createPresentationLive = implement(
-  createPresentation,
-  ({ account, title }) =>
-    Effect.gen(function* createPresentationHandler() {
-      const log = yield* EvlogLogger;
-      // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/create
-      const deck = yield* service
-        .send({
-          account,
-          body: { title },
-          method: "POST",
-          path: "/v1/presentations",
-        })
-        .pipe(service.as(Presentation));
-      log.set({ "google-slides": { created: deck.presentationId } });
+/** What a new deck answers; Google does not say that a deck made through Drive has a slide yet. */
+const firstSlide = (account: string, presentation_id: string) =>
+  Effect.gen(function* first() {
+    const deck = yield* fetchPresentation(
+      account,
+      presentation_id,
+      "revisionId,slides(objectId)"
+    );
+    const slides = (deck.slides ?? []).map((slide) => slide.objectId);
+    const made = { edit_link: editLink(presentation_id), presentation_id };
+    if (slides.length > 0) {
       return {
-        edit_link: editLink(deck.presentationId),
-        presentation_id: deck.presentationId,
+        ...made,
         revision_id: deck.revisionId ?? null,
-        slide_ids: (deck.slides ?? []).map((slide) => slide.objectId),
+        slide_ids: slides,
       };
-    })
+    }
+    const added = yield* createOne(
+      { account, presentation_id },
+      "createSlide",
+      {
+        slideLayoutReference: { predefinedLayout: "TITLE" },
+      }
+    );
+    return {
+      ...made,
+      revision_id: added.revision_id,
+      slide_ids: [added.object_id],
+    };
+  });
+
+/**
+ * Made through Drive: presentations.create cannot skip an organisation's default of opening new
+ * files to everyone in it, and whatever is put into the deck later would be open to them too.
+ */
+export const createPresentationLive = implement(createPresentation, (input) =>
+  Effect.gen(function* createPresentationHandler() {
+    const log = yield* EvlogLogger;
+    const account = yield* accountOn(
+      service,
+      input.account,
+      "/v1/presentations/none"
+    );
+    const { id } = yield* drive(createFile, {
+      account,
+      name: input.title,
+      type: "presentation",
+    });
+    log.set({ "google-slides": { created: id } });
+    return yield* firstSlide(account, id).pipe(
+      Effect.tapError(({ _tag }) =>
+        Effect.sync(() => {
+          log.set({ "google-slides": { after_making: _tag } });
+        })
+      ),
+      // The file was made all the same: say which, so it is not made twice.
+      Effect.mapError(
+        () =>
+          new UnexpectedAnswer({
+            reason: `the presentation was made (${id}), but its first slide could not be read or made; go on with it instead of making another`,
+            service: service.service.name,
+          })
+      )
+    );
+  })
 );
 
 export const batchUpdateLive = implement(
