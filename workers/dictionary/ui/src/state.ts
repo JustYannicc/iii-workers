@@ -14,9 +14,10 @@ import {
 
 /**
  * Every entry, active and suggested. It reads again whenever the list changes, from this page or
- * anywhere else (a device's suggestion, an import): dictionary::on-change is raised on every change.
+ * anywhere else (a device's suggestion, an import): dictionary::on-change is raised on every change. The page's
+ * own calls are named too, so a word removed right before leaving is not back on the next visit.
  */
-export const entries = query(list, {}, [onChange.id], {
+export const entries = query(list, {}, [onChange, add, approve, remove], {
   unavailable: (failure) =>
     noAnswer(failure) ||
     (failure instanceof DictionaryRefused &&

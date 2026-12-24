@@ -18,8 +18,9 @@ const unavailable = (failure: CallFailed | CaptureError) =>
 export const captures = query(list, {}, [saved.id, transcribe.id], {
   unavailable,
 });
+/** A whole note is read anew each time: only the list's previews are kept for the next visit. */
 export const detail = Atom.family((id: string) =>
-  query(get, { id }, [transcribe.id], { unavailable })
+  query(get, { id }, [transcribe.id], { remember: false, unavailable })
 );
 export const speech = action(transcribe);
 

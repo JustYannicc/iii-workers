@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
 
+import * as Effect from "effect/Effect";
 import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
@@ -29,11 +30,11 @@ const note: Preview = {
 const pane = async (
   recording = false,
   initial?: TranscriptionStatus,
-  progress?: { offline: boolean; finished: boolean }
+  progress?: { offline: boolean; finished: boolean; held?: boolean }
 ) => {
   let status = initial;
   const item = recording ? { ...note, audio: "wav" } : note;
-  const host = fakeConsole((id, input) => {
+  const host = fakeConsole(async (id, input) => {
     if (id === list.id) {
       if (progress?.offline === true) {
         throw new Error("history offline");
@@ -54,6 +55,9 @@ const pane = async (
     }
     assert.equal(id, get.id);
     assert.deepEqual(input, { id: note.id });
+    if (progress?.held === true) {
+      return await Effect.runPromise(Effect.never);
+    }
     if (progress?.offline === true) {
       throw new Error("temporary outage");
     }
@@ -183,4 +187,16 @@ test("Back keeps the last rows and restores focus if history cannot refresh", as
   await click(page.querySelector("output button"));
   assert.doesNotMatch(page.textContent, /Couldn’t update/u);
   assert.equal(opener(page).dataset.captureId, note.id);
+});
+
+test("a recording opened again is read anew: nothing acts on what was seen of it before", async () => {
+  const progress = { finished: false, held: false, offline: false };
+  const page = await pane(true, "waiting", progress);
+  await click(opener(page));
+  assert.match(page.textContent, /Cancel transcription/u);
+  await click(page.querySelector("button"));
+  progress.held = true;
+  await click(opener(page));
+  assert.match(page.textContent, /Loading full capture/u);
+  assert.equal(page.querySelector(".capture-detail-transcribe button"), null);
 });

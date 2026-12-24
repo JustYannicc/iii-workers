@@ -73,6 +73,8 @@ const listing = query(
     "aws::accounts::check",
   ],
   {
+    // The input is which sign-in is chosen, by its name.
+    remember: true,
     timeout: TIMEOUT,
     unavailable: (failure) =>
       noAnswer(failure) || failure instanceof ServiceUnavailable,

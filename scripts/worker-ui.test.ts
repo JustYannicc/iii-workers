@@ -244,6 +244,13 @@ test("a page that keeps a read's last answer says when it is from an earlier vis
     ]),
     []
   );
+  assert.deepEqual(
+    lastDataProblems([
+      state,
+      "<ConsolePage onError={() => stop()} host={host} remember={false}>",
+    ]),
+    []
+  );
   // A read of one's own keeps nothing unless it is given a name.
   const own = 'import { live } from "iii-effect-ui";\nlive(read, []';
   assert.deepEqual(lastDataProblems([`${own});`, root]), []);
