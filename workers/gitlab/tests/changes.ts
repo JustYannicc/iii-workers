@@ -1,0 +1,619 @@
+// Every function that asks the person first: what it is called with, what the person reads, what
+// GitLab is asked before it, and what is sent.
+import type { Answer, Sent } from "connect/testing";
+
+import * as contracts from "../src/contracts.ts";
+import { change } from "./change.ts";
+import type { Change } from "./change.ts";
+import {
+  branch,
+  commit,
+  discussion,
+  issue,
+  job,
+  mergeRequest,
+  note,
+  ok,
+  pipeline,
+  project,
+  uploaded,
+  user,
+  variable,
+} from "./fixtures.ts";
+
+const P = "/api/v4/projects/team%2Fengine";
+const account = "work";
+const at = { account, project: "team/engine" };
+const onIssue = { ...at, iid: 3, title_now: "Broken" };
+const onMr = { ...at, iid: 12, title_now: "Fix the thing" };
+const onPipeline = { ...at, pipeline_id: 900, ref: "fix/thing" };
+const onJob = { ...at, job_id: 5001, name: "test", ref: "fix/thing" };
+const HEAD = "ab12".repeat(10);
+const FILE = "docs/Q3 plan+a@.md";
+
+const PEOPLE = new Map([
+  ["ada", 7],
+  ["grace.hopper", 8],
+]);
+/** What GitLab has at every path a change reads first. */
+const there = ({ path, query }: Sent): Answer => {
+  if (path === "/api/v4/users") {
+    const id = PEOPLE.get(query?.username ?? "");
+    return ok(id === undefined ? [] : [{ id, username: query?.username }]);
+  }
+  if (path.endsWith("/milestones")) {
+    return ok([{ id: 21, title: "Q3 plan" }]);
+  }
+  if (path.includes("/discussions/")) {
+    return ok(discussion);
+  }
+  const things: readonly (readonly [string, unknown])[] = [
+    ["/wikis/", { content: "Old", format: "markdown", slug: "home" }],
+    ["/issues/", issue],
+    [
+      "/merge_requests/",
+      {
+        ...mergeRequest,
+        diff_refs: { base_sha: "b", head_sha: "h", start_sha: "s" },
+        force_remove_source_branch: false,
+        squash_on_merge: false,
+      },
+    ],
+    ["/pipelines/", pipeline],
+    ["/jobs/", job],
+    ["/branches/", branch],
+    ["/variables/", variable],
+  ];
+  return ok(things.find(([part]) => path.includes(part))?.[1] ?? project);
+};
+/** The same places, called and running on something else. */
+const elsewhere = (sent: Sent): Answer => {
+  const others: readonly (readonly [string, unknown])[] = [
+    ["/issues/", { ...issue, title: "Other" }],
+    ["/merge_requests/", { ...mergeRequest, title: "Other" }],
+    ["/pipelines/", { ...pipeline, ref: "other" }],
+    ["/jobs/", { ...job, name: "other" }],
+  ];
+  return ok(others.find(([part]) => sent.path.includes(part))?.[1]);
+};
+const missing = (sent: Sent): Answer =>
+  sent.path.includes("/variables/")
+    ? { body: { message: "404 Variable Not Found" }, status: 404 }
+    : there(sent);
+
+const USERS = "GET /api/v4/users?username=";
+const MILESTONE = `GET ${P}/milestones?include_ancestors=true&title=Q3+plan`;
+
+export const changes: readonly Change[] = [
+  change({
+    answers: issue,
+    contract: contracts.createIssue,
+    describe: contracts.describeCreateIssue,
+    expected: {
+      bodies: [
+        {
+          assignee_ids: [7],
+          confidential: true,
+          description: "It breaks. cc @grace.hopper",
+          due_date: "2026-12-31",
+          labels: "bug,p1",
+          milestone_id: 21,
+          title: "Broken",
+        },
+      ],
+      line: 'Open GitLab issue "Broken" in team/engine, confidential, assignees @ada, description "It breaks. cc @grace.hopper", labels "bug", "p1" (made if missing), milestone "Q3 plan", due 2026-12-31. Tells @grace.hopper, watchers. As account "work"',
+      paths: [`${USERS}ada`, MILESTONE, `POST ${P}/issues`],
+    },
+    has: there,
+    input: {
+      ...at,
+      assignees: ["ada"],
+      confidential: true,
+      description: "It breaks. cc @grace.hopper",
+      due_date: "2026-12-31",
+      labels: ["bug", "p1"],
+      milestone: "Q3 plan",
+      title: "Broken",
+    },
+    other: () => ok([]),
+  }),
+  change({
+    answers: issue,
+    contract: contracts.editIssue,
+    describe: contracts.describeEditIssue,
+    expected: {
+      bodies: [
+        {
+          add_labels: "bug",
+          assignee_ids: [],
+          confidential: false,
+          due_date: "",
+          milestone_id: 0,
+          state_event: "reopen",
+          title: "Still broken",
+        },
+      ],
+      line: 'Change GitLab issue #3 "Broken" of team/engine: reopen, title "Still broken", not confidential: all who see the project read it, assignees now nobody, label "bug" (made if missing), no milestone, no due date. Tells followers. As account "work"',
+      paths: [`GET ${P}/issues/3`, `PUT ${P}/issues/3`],
+    },
+    has: there,
+    input: {
+      ...onIssue,
+      add_labels: ["bug"],
+      assignees: [],
+      confidential: false,
+      due_date: null,
+      milestone: null,
+      state: "reopen",
+      title: "Still broken",
+    },
+    other: elsewhere,
+  }),
+  change({
+    answers: { ...issue, ...note },
+    contract: contracts.closeIssue,
+    describe: contracts.describeCloseIssue,
+    expected: {
+      bodies: [{ body: "Fixed in !12" }, { state_event: "close" }],
+      line: 'Close GitLab issue #3 "Broken" of team/engine, commenting "Fixed in !12". Tells followers. As account "work"',
+      paths: [
+        `GET ${P}/issues/3`,
+        `POST ${P}/issues/3/notes`,
+        `PUT ${P}/issues/3`,
+      ],
+    },
+    has: there,
+    input: { ...onIssue, comment: "Fixed in !12" },
+    other: elsewhere,
+  }),
+  change({
+    answers: note,
+    contract: contracts.commentIssue,
+    describe: contracts.describeCommentIssue,
+    expected: {
+      bodies: [{ body: "Seen by @ada and @team/ops." }],
+      line: 'Comment "Seen by @ada and @team/ops." on GitLab issue #3 "Broken" of team/engine. Tells @ada, @team/ops, followers. As account "work"',
+      paths: [`GET ${P}/issues/3`, `POST ${P}/issues/3/notes`],
+    },
+    has: there,
+    input: { ...onIssue, body: "Seen by @ada and @team/ops." },
+    other: elsewhere,
+  }),
+  change({
+    answers: mergeRequest,
+    contract: contracts.createMr,
+    describe: contracts.describeCreateMr,
+    expected: {
+      bodies: [
+        {
+          description: "Closes #4",
+          remove_source_branch: false,
+          reviewer_ids: [8],
+          source_branch: "fix/thing",
+          target_branch: "main",
+          title: "Fix the thing",
+        },
+      ],
+      line: 'Open MR "Fix the thing" in team/engine from fix/thing into its default branch, reviewers @grace.hopper, description "Closes #4", may squash, once merged keeps its branch. Merging closes #4. May deploy, use paid CI. As "work"',
+      paths: [`${USERS}grace.hopper`, `GET ${P}`, `POST ${P}/merge_requests`],
+    },
+    has: there,
+    input: {
+      ...at,
+      description: "Closes #4",
+      reviewers: ["grace.hopper"],
+      source_branch: "fix/thing",
+      title: "Fix the thing",
+    },
+    other: () => ok([]),
+  }),
+  change({
+    answers: mergeRequest,
+    contract: contracts.editMr,
+    describe: contracts.describeEditMr,
+    expected: {
+      bodies: [
+        {
+          assignee_ids: [7],
+          reviewer_ids: [7, 8],
+          state_event: "close",
+          target_branch: "next",
+        },
+      ],
+      line: 'Change team/engine!12 "Fix the thing": close, into next, assignees now @ada, reviewers now @ada, @grace.hopper. UNDOES SET MERGE+APPROVALS, STOPS ENVS, FORK GETS SECRETS, MAY DEPLOY, PAID CI. As work',
+      paths: [
+        `GET ${P}/merge_requests/12`,
+        `${USERS}ada`,
+        `${USERS}ada`,
+        `${USERS}grace.hopper`,
+        `PUT ${P}/merge_requests/12`,
+      ],
+    },
+    has: there,
+    input: {
+      ...onMr,
+      assignees: ["ada"],
+      reviewers: ["ada", "grace.hopper"],
+      state: "close",
+      target_branch: "next",
+    },
+    other: elsewhere,
+  }),
+  change({
+    answers: mergeRequest,
+    contract: contracts.editMr,
+    describe: contracts.describeEditMr,
+    expected: {
+      bodies: [{ remove_labels: "bug", title: "Ship it" }],
+      line: 'Change GitLab MR !12 "Fix the thing" of team/engine: title "Ship it", unlabel "bug". If set to, it then merges by itself. May deploy, use paid CI. Tells followers. As account "work"',
+      paths: [`GET ${P}/merge_requests/12`, `PUT ${P}/merge_requests/12`],
+    },
+    has: there,
+    input: { ...onMr, remove_labels: ["bug"], title: "Ship it" },
+    other: elsewhere,
+  }),
+  change({
+    answers: mergeRequest,
+    contract: contracts.mergeMr,
+    describe: contracts.describeMergeMr,
+    expected: {
+      bodies: [
+        {
+          auto_merge: true,
+          merge_when_pipeline_succeeds: true,
+          sha: HEAD,
+          should_remove_source_branch: true,
+        },
+      ],
+      line: 'Merge team/engine!12 "Fix the thing" into main after CI at ab12ab1, deletes branch, retargets MRs, cancels set merges. Closes issues, stops environments. May squash, merge others, deploy, use paid CI. As "work"',
+      paths: [`GET ${P}/merge_requests/12`, `PUT ${P}/merge_requests/12/merge`],
+    },
+    has: there,
+    input: {
+      ...onMr,
+      into: "main",
+      remove_source_branch: true,
+      sha: HEAD,
+      when_pipeline_succeeds: true,
+    },
+    other: (sent) => ({
+      ...there(sent),
+      body: { ...mergeRequest, target_branch: "production" },
+    }),
+  }),
+  change({
+    answers: {},
+    contract: contracts.approveMr,
+    describe: contracts.describeApproveMr,
+    expected: {
+      bodies: [{ sha: HEAD }],
+      line: 'Approve GitLab MR !12 "Fix the thing" of team/engine at ab12ab12…. If set to, it then merges by itself. May deploy, use paid CI. Tells followers. As account "work"',
+      paths: [
+        `GET ${P}/merge_requests/12`,
+        `POST ${P}/merge_requests/12/approve`,
+      ],
+    },
+    has: there,
+    input: { ...onMr, sha: HEAD },
+    other: elsewhere,
+  }),
+  change({
+    answers: {},
+    contract: contracts.approveMr,
+    describe: contracts.describeApproveMr,
+    expected: {
+      bodies: [undefined],
+      line: 'Take back the approval of GitLab MR !12 "Fix the thing" of team/engine. Tells followers. As account "work"',
+      paths: [
+        `GET ${P}/merge_requests/12`,
+        `POST ${P}/merge_requests/12/unapprove`,
+      ],
+    },
+    has: there,
+    input: { ...onMr, revoke: true },
+    other: elsewhere,
+  }),
+  change({
+    answers: discussion,
+    contract: contracts.commentMr,
+    describe: contracts.describeCommentMr,
+    expected: {
+      bodies: [
+        {
+          body: "Why this?",
+          position: {
+            base_sha: "b",
+            head_sha: "h",
+            new_line: 20,
+            new_path: "src/a.ts",
+            old_line: 18,
+            old_path: "src/old.ts",
+            position_type: "text",
+            start_sha: "s",
+          },
+        },
+      ],
+      line: 'Comment "Why this?" on GitLab MR !12 "Fix the thing" of team/engine, at "src/a.ts", line 20, line 18 before, then called "src/old.ts". Tells followers. As account "work"',
+      paths: [
+        `GET ${P}/merge_requests/12`,
+        `POST ${P}/merge_requests/12/discussions`,
+      ],
+    },
+    has: there,
+    input: {
+      ...onMr,
+      body: "Why this?",
+      line: 20,
+      old_line: 18,
+      old_path: "src/old.ts",
+      path: "src/a.ts",
+    },
+    other: elsewhere,
+  }),
+  change({
+    answers: discussion,
+    contract: contracts.replyMr,
+    describe: contracts.describeReplyMr,
+    expected: {
+      bodies: [{ body: "Done." }, { resolved: true }],
+      line: 'Answer "Done." in and resolve the thread @ada began "Why this?" (6a9c1750…) on GitLab MR !12 "Fix the thing" of team/engine. If set to, it then merges by itself. May deploy, use paid CI. Tells followers. As account "work"',
+      paths: [
+        `GET ${P}/merge_requests/12`,
+        `GET ${P}/merge_requests/12/discussions/${discussion.id}`,
+        `POST ${P}/merge_requests/12/discussions/${discussion.id}/notes`,
+        `PUT ${P}/merge_requests/12/discussions/${discussion.id}`,
+      ],
+    },
+    has: there,
+    input: {
+      ...onMr,
+      body: "Done.",
+      discussion_id: discussion.id,
+      resolve: true,
+      thread_author: "ada",
+      thread_starts_with: "Why this?",
+    },
+    other: (sent) =>
+      sent.path.includes("/discussions/")
+        ? ok({
+            ...discussion,
+            notes: discussion.notes.map((one) => ({
+              ...one,
+              author: { ...user, username: "eve" },
+            })),
+          })
+        : there(sent),
+  }),
+  change({
+    answers: pipeline,
+    contract: contracts.runPipeline,
+    describe: contracts.describeRunPipeline,
+    expected: {
+      bodies: [{ ref: "main", variables: [{ key: "DEPLOY", value: "1" }] }],
+      line: 'Start a GitLab pipeline of team/engine on "main" with DEPLOY="1". A set merge may follow. May deploy, use paid CI. As account "work"',
+      paths: [`POST ${P}/pipeline`],
+    },
+    input: { ...at, ref: "main", variables: { DEPLOY: "1" } },
+  }),
+  change({
+    answers: pipeline,
+    contract: contracts.retryPipeline,
+    describe: contracts.describeRetryPipeline,
+    expected: {
+      bodies: [undefined],
+      line: 'Run the failed and cancelled jobs of GitLab pipeline 900 of team/engine on "fix/thing" again. A set merge may follow. May deploy, use paid CI. As account "work"',
+      paths: [`GET ${P}/pipelines/900`, `POST ${P}/pipelines/900/retry`],
+    },
+    has: there,
+    input: onPipeline,
+    other: elsewhere,
+  }),
+  change({
+    answers: pipeline,
+    contract: contracts.cancelPipeline,
+    describe: contracts.describeCancelPipeline,
+    expected: {
+      bodies: [undefined],
+      line: 'Cancel GitLab pipeline 900 of team/engine on "fix/thing", and those it started. A deploy it is doing stops halfway. A set merge may follow. May deploy, use paid CI. As account "work"',
+      paths: [`GET ${P}/pipelines/900`, `POST ${P}/pipelines/900/cancel`],
+    },
+    has: there,
+    input: onPipeline,
+    other: elsewhere,
+  }),
+  change({
+    answers: job,
+    contract: contracts.retryJob,
+    describe: contracts.describeRetryJob,
+    expected: {
+      bodies: [undefined],
+      line: 'Run GitLab job "test" (5001) of team/engine on "fix/thing" again. A set merge may follow. May deploy, use paid CI. As account "work"',
+      paths: [`GET ${P}/jobs/5001`, `POST ${P}/jobs/5001/retry`],
+    },
+    has: there,
+    input: onJob,
+    other: elsewhere,
+  }),
+  change({
+    answers: job,
+    contract: contracts.cancelJob,
+    describe: contracts.describeCancelJob,
+    expected: {
+      bodies: [undefined],
+      line: 'Cancel GitLab job "test" (5001) of team/engine on "fix/thing". A deploy it is doing stops halfway. A set merge may follow. May deploy, use paid CI. As account "work"',
+      paths: [`GET ${P}/jobs/5001`, `POST ${P}/jobs/5001/cancel`],
+    },
+    has: there,
+    input: onJob,
+    other: elsewhere,
+  }),
+  change({
+    answers: job,
+    contract: contracts.playJob,
+    describe: contracts.describePlayJob,
+    expected: {
+      bodies: [{ job_variables_attributes: [{ key: "TARGET", value: "eu" }] }],
+      line: 'Start GitLab job "test" (5001) of team/engine on "fix/thing" with TARGET="eu". A set merge may follow. May deploy, use paid CI. As account "work"',
+      paths: [`GET ${P}/jobs/5001`, `POST ${P}/jobs/5001/play`],
+    },
+    has: there,
+    input: { ...onJob, variables: { TARGET: "eu" } },
+    other: elsewhere,
+  }),
+  change({
+    answers: commit,
+    contract: contracts.commitFiles,
+    describe: contracts.describeCommitFiles,
+    expected: {
+      bodies: [
+        {
+          actions: [
+            { action: "update", content: "x", file_path: FILE },
+            { action: "move", file_path: "b/c.txt", previous_path: "c.txt" },
+            {
+              action: "create",
+              content: "AAE=",
+              encoding: "base64",
+              file_path: "d.bin",
+            },
+          ],
+          branch: "fix",
+          commit_message: "Fix, closes #4",
+          start_branch: "main",
+        },
+      ],
+      line: 'Commit "Fix, closes #4" to fix (new, from main) of team/engine: update "docs/Q3 plan+a@.md" as "x", move c.txt to b/c.txt, create d.bin as 2 bytes. On the default branch it closes #4. May merge, deploy, use paid CI. As "work"',
+      paths: [`POST ${P}/repository/commits`],
+    },
+    input: {
+      ...at,
+      actions: [
+        { action: "update", content: "x", file_path: FILE },
+        { action: "move", file_path: "b/c.txt", previous_path: "c.txt" },
+        { action: "create", base64: true, content: "AAE=", file_path: "d.bin" },
+      ],
+      branch: "fix",
+      message: "Fix, closes #4",
+      start_branch: "main",
+    },
+  }),
+  change({
+    answers: branch,
+    contract: contracts.createBranch,
+    describe: contracts.describeCreateBranch,
+    expected: {
+      bodies: [{ branch: "fix/Q3 plan+a@b", ref: "main" }],
+      line: 'Make the branch "fix/Q3 plan+a@b" of GitLab team/engine from "main". A set merge into it may go. May deploy, use paid CI. As account "work"',
+      paths: [`POST ${P}/repository/branches`],
+    },
+    input: { ...at, name: "fix/Q3 plan+a@b", ref: "main" },
+    keepsName: true,
+  }),
+  change({
+    answers: {},
+    contract: contracts.deleteBranch,
+    describe: contracts.describeDeleteBranch,
+    expected: {
+      bodies: [undefined],
+      line: 'Delete the branch "fix/Q3 plan+a@b" of GitLab team/engine for good, for everyone. MRs from it close, those into it lose their target, its environments stop. May deploy, use paid CI. As account "work"',
+      paths: [
+        `GET ${P}/repository/branches/fix%2FQ3%20plan%2Ba%40b`,
+        `DELETE ${P}/repository/branches/fix%2FQ3%20plan%2Ba%40b`,
+      ],
+    },
+    has: there,
+    input: { ...at, name: "fix/Q3 plan+a@b" },
+    keepsName: true,
+  }),
+  change({
+    answers: uploaded,
+    contract: contracts.createUpload,
+    describe: contracts.describeCreateUpload,
+    expected: {
+      bodies: [undefined],
+      line: 'Upload the file "shot.png" (image/png, 4 bytes) to GitLab team/engine: everyone who sees the project can open it. As account "work"',
+      paths: [`GET ${P}`, `POST ${P}/uploads`],
+    },
+    has: there,
+    input: {
+      ...at,
+      base64: "iVBORw==",
+      can_open: "whoever_sees_the_project",
+      content_type: "image/png",
+      filename: "shot.png",
+    },
+    other: () => ok({ ...project, visibility: "public" }),
+  }),
+  change({
+    answers: variable,
+    contract: contracts.setVariable,
+    describe: contracts.describeSetVariable,
+    expected: {
+      bodies: [{ environment_scope: "*", key: "RELEASE", value: "1.3" }],
+      line: 'Set the CI/CD variable RELEASE of GitLab team/engine, for all environments, to "1.3"; the value it REPLACES is gone for good. Everyone\'s next pipelines use it. As account "work"',
+      paths: [
+        `GET ${P}/variables/RELEASE?filter%5Benvironment_scope%5D=*`,
+        `PUT ${P}/variables/RELEASE?filter%5Benvironment_scope%5D=*`,
+      ],
+    },
+    has: there,
+    input: { ...at, key: "RELEASE", replaces: true, value: "1.3" },
+    other: missing,
+  }),
+  change({
+    answers: variable,
+    contract: contracts.setVariable,
+    describe: contracts.describeSetVariable,
+    expected: {
+      bodies: [
+        { environment_scope: "review/Q3 plan", key: "RELEASE", value: "1.2" },
+      ],
+      line: 'Set the CI/CD variable RELEASE of GitLab team/engine, for the environments "review/Q3 plan", to "1.2", NOT protected: every branch gets it, $ in it expanded, shown in job logs. Everyone\'s next pipelines use it. As account "work"',
+      paths: [
+        `GET ${P}/variables/RELEASE?filter%5Benvironment_scope%5D=review%2FQ3+plan`,
+        `POST ${P}/variables`,
+      ],
+    },
+    has: missing,
+    input: {
+      ...at,
+      environment_scope: "review/Q3 plan",
+      key: "RELEASE",
+      replaces: false,
+      value: "1.2",
+    },
+    other: there,
+  }),
+  change({
+    answers: {},
+    contract: contracts.deleteVariable,
+    describe: contracts.describeDeleteVariable,
+    expected: {
+      bodies: [undefined],
+      line: 'Delete the CI/CD variable RELEASE of GitLab team/engine, for all environments, for good, its value with it. Everyone\'s next pipelines do without it. As account "work"',
+      paths: [
+        `GET ${P}/variables/RELEASE?filter%5Benvironment_scope%5D=*`,
+        `DELETE ${P}/variables/RELEASE?filter%5Benvironment_scope%5D=*`,
+      ],
+    },
+    has: there,
+    input: { ...at, key: "RELEASE" },
+  }),
+  change({
+    answers: { slug: "home" },
+    contract: contracts.api,
+    describe: contracts.describeApi,
+    expected: {
+      bodies: [{ content: "# Home", format: "markdown", title: "Home" }],
+      line: 'GitLab: Change the page "home" in the wiki of team/engine: content "# Home", format markdown, title "Home". All who see the wiki read it. A new title moves the pages below it too. As account "work"',
+      paths: [`GET ${P}/wikis/home`, `PUT ${P}/wikis/home`],
+    },
+    has: there,
+    input: {
+      account,
+      body: { content: "# Home", format: "markdown", title: "Home" },
+      method: "PUT",
+      path: `${P}/wikis/home`,
+    },
+  }),
+];

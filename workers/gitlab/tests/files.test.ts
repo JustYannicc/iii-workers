@@ -7,7 +7,6 @@ import { test } from "vitest";
 
 import {
   changePassword,
-  commitFiles,
   createToken,
   createUpload,
   downloadArtifacts,
@@ -21,7 +20,17 @@ import {
   signIn,
   twoFactor,
 } from "../src/contracts.ts";
-import { gitlab, ok, user } from "./fixtures.ts";
+import {
+  fromSession,
+  gate,
+  gitlab,
+  ok,
+  project,
+  SESSION,
+  uploaded,
+  user,
+  variable,
+} from "./fixtures.ts";
 
 const tooLarge = new AnswerTooLarge({
   bytes: 20_000_000,
@@ -30,33 +39,30 @@ const tooLarge = new AnswerTooLarge({
 });
 
 test("an attachment goes up as one multipart form with the file as its file part", async () => {
-  const uploaded = {
-    alt: "shot",
-    full_path: "/-/project/42/uploads/abc/shot.png",
-    markdown: "![shot](/uploads/abc/shot.png)",
-    url: "/uploads/abc/shot.png",
-  };
-  const { run, sent } = gitlab(ok(uploaded));
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
-  const result = await run(
-    call(createUpload, {
-      base64: png,
-      content_type: "image/png",
-      filename: "shot.png",
-      project: "team/engine",
-    })
+  const { run, sent } = gitlab((request) =>
+    ok(request.method === "GET" ? project : uploaded)
   );
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
+  const input = {
+    can_open: "whoever_sees_the_project",
+    base64: png,
+    content_type: "image/png",
+    filename: "shot.png",
+    project: "team/engine",
+  } as const;
+  gate.allow(createUpload, input, SESSION);
+  const result = await run(call(createUpload, input, fromSession));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.markdown, uploaded.markdown);
-  assert.equal(sent[0]?.path, "/api/v4/projects/team%2Fengine/uploads");
+  assert.equal(sent[1]?.path, "/api/v4/projects/team%2Fengine/uploads");
   const boundary =
-    /boundary=(?<boundary>.+)$/u.exec(sent[0]?.content_type ?? "")?.groups
+    /boundary=(?<boundary>.+)$/u.exec(sent[1]?.content_type ?? "")?.groups
       ?.boundary ?? "";
   assert.match(
-    sent[0]?.content_type ?? "",
+    sent[1]?.content_type ?? "",
     /^multipart\/form-data; boundary=/u
   );
-  const body = Buffer.from(sent[0]?.body_base64 ?? "", "base64");
+  const body = Buffer.from(sent[1]?.body_base64 ?? "", "base64");
   const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="shot.png"\r\nContent-Type: image/png\r\n\r\n`;
   assert.ok(body.subarray(0, head.length).equals(Buffer.from(head)));
   assert.ok(
@@ -65,40 +71,6 @@ test("an attachment goes up as one multipart form with the file as its file part
       .equals(Buffer.from(png, "base64"))
   );
   assert.ok(body.toString("latin1").endsWith(`\r\n--${boundary}--\r\n`));
-});
-
-test("a commit without a clone sends GitLab's actions", async () => {
-  const commit = { author_name: "Ada", id: "c2", short_id: "c2", title: "Fix" };
-  const { run, sent } = gitlab(ok(commit));
-  const result = await run(
-    call(commitFiles, {
-      actions: [
-        { action: "update", content: "x", file_path: "a.txt" },
-        { action: "move", file_path: "b/c.txt", previous_path: "c.txt" },
-        { action: "create", base64: true, content: "AAE=", file_path: "d.bin" },
-      ],
-      branch: "fix",
-      message: "Fix",
-      project: "42",
-      start_branch: "main",
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(sent[0]?.body, {
-    actions: [
-      { action: "update", content: "x", file_path: "a.txt" },
-      { action: "move", file_path: "b/c.txt", previous_path: "c.txt" },
-      {
-        action: "create",
-        content: "AAE=",
-        encoding: "base64",
-        file_path: "d.bin",
-      },
-    ],
-    branch: "fix",
-    commit_message: "Fix",
-    start_branch: "main",
-  });
 });
 
 test("an answer larger than connect hands on names the setting that lets it through", async () => {
@@ -130,61 +102,40 @@ test("the to-do list is the pending one unless asked", async () => {
   assert.equal(sent[0]?.query?.state, "pending");
 });
 
-test("variables come back without values, and a new key is created after a 404", async () => {
-  const variable = {
-    environment_scope: "*",
+test("variables come back without values", async () => {
+  const secret = {
+    ...variable,
     key: "DEPLOY_TOKEN",
     masked: true,
-    protected: true,
     value: "s3cr3t",
-    variable_type: "env_var",
   };
-  const listed = gitlab(ok([variable]));
+  const listed = gitlab(ok([secret]));
   const result = await listed.run(call(listVariables, { project: "42" }));
   assert.ok(result._tag === "Success");
   assert.ok(!JSON.stringify(result.success).includes("s3cr3t"));
-  const plain = { ...variable, key: "RELEASE", masked: false, value: "1.2" };
-  const setting = gitlab((request) =>
-    request.method === "GET"
-      ? { body: { message: "404 Variable Not Found" }, status: 404 }
-      : ok(plain)
-  );
-  const set = await setting.run(
-    call(setVariable, { key: "RELEASE", project: "42", value: "1.2" })
-  );
-  assert.ok(set._tag === "Success");
-  assert.deepEqual(
-    setting.sent.map(({ method, path }) => [method, path]),
-    [
-      ["GET", "/api/v4/projects/42/variables/RELEASE"],
-      ["POST", "/api/v4/projects/42/variables"],
-    ]
-  );
-  assert.equal(setting.sent[0]?.query?.["filter[environment_scope]"], "*");
-  assert.deepEqual(setting.sent[1]?.body, {
-    environment_scope: "*",
-    key: "RELEASE",
-    value: "1.2",
-  });
-  // An existing masked or hidden variable is a secret: not overwritten, not unmasked.
-  const guarded = gitlab((request) =>
-    request.method === "GET" ? ok(variable) : ok(plain)
-  );
-  const refused = await guarded.run(
-    call(setVariable, {
-      key: "DEPLOY_TOKEN",
-      masked: false,
-      project: "42",
-      value: "x",
-    })
-  );
-  assert.ok(
-    refused._tag === "Failure" && refused.failure instanceof NotOffered
-  );
-  assert.deepEqual(
-    guarded.sent.map(({ method }) => method),
-    ["GET"]
-  );
+});
+
+test("a masked or hidden variable is a secret: not overwritten, not unmasked", async () => {
+  const input = {
+    key: "DEPLOY_TOKEN",
+    masked: false,
+    project: "team/engine",
+    replaces: true,
+    value: "x",
+  };
+  for (const secret of [{ masked: true }, { hidden: true, masked: false }]) {
+    const { run, sent } = gitlab(ok({ ...variable, ...secret }));
+    gate.allow(setVariable, input, SESSION);
+    // oxlint-disable-next-line no-await-in-loop -- the gate is one, its receipts are spent in turn
+    const refused = await run(call(setVariable, input, fromSession));
+    assert.ok(
+      refused._tag === "Failure" && refused.failure instanceof NotOffered
+    );
+    assert.deepEqual(
+      sent.map(({ method }) => method),
+      ["GET"]
+    );
+  }
 });
 
 test("what needs a secret or a route refuses with NotOffered before anything is sent", async () => {
@@ -194,7 +145,8 @@ test("what needs a secret or a route refuses with NotOffered before anything is 
       call(setVariable, {
         key: "TOKEN",
         masked: true,
-        project: "42",
+        project: "team/engine",
+        replaces: false,
         value: "x",
       })
     ),

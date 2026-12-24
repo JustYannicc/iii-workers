@@ -1,8 +1,12 @@
+import { given } from "connect/service";
 import { withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
 // GitLab's answers as its REST API documentation shows them, trimmed, and the worker on a
 // stand-in for connect. No engine, no connect, no GitLab.
 import { Layer, Schema } from "effect";
+import type { WideEvent } from "evlog";
+import { serve } from "iii-effect";
+import { GateStandIn } from "person-approval/testing";
 
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
@@ -10,16 +14,34 @@ import { settings } from "../src/settings.ts";
 
 const defaults = Schema.decodeUnknownSync(settings.schema)({});
 
+/** approval-gate with receipts, standing in: only a person's allow of a call lets it run. */
+export const gate = new GateStandIn();
+export const SESSION = "s_1";
+/** The call as the agent harness makes it for a session, once the gate released it. */
+export const fromSession = { metadata: { __harness_session: SESSION } };
+
 /** The worker with connect standing in, at an account on the given GitLab address. */
 export const gitlab = (
   answer: Answer | ConnectFailure | ((sent: Sent) => Answer | ConnectFailure),
-  options: { readonly site?: string; readonly logLines?: number } = {}
+  {
+    onEvent,
+    ...options
+  }: {
+    readonly logLines?: number;
+    readonly onEvent?: (event: WideEvent) => void;
+    readonly site?: string;
+  } = {}
 ) =>
   withConnect(
-    functions.pipe(Layer.provide(settings.of({ ...defaults, ...options }))),
+    Layer.mergeAll(
+      functions.pipe(Layer.provide(settings.of({ ...defaults, ...options }))),
+      serve(gate.consume)
+    ),
     answer,
     {
       account: { site: options.site ?? "gitlab.example.com" },
+      caller: { worker: "harness" },
+      ...given({ onEvent }),
       service: service.service,
     }
   );
@@ -39,11 +61,13 @@ export const project = {
   archived: false,
   default_branch: "main",
   description: null,
+  enforce_auth_checks_on_uploads: true,
   id: 42,
   last_activity_at: "2026-12-01T10:00:00.000Z",
   name: "engine",
   path_with_namespace: "team/engine",
   runners_token: "GR1348941-a-secret",
+  squash_option: "default_off",
   visibility: "private",
   web_url: "https://gitlab.example.com/team/engine",
 };
@@ -130,4 +154,63 @@ export const discussion = {
       type: "DiffNote",
     },
   ],
+};
+
+export const issue = {
+  assignees: [],
+  author: user,
+  closed_at: null,
+  confidential: false,
+  created_at: "2026-12-01T10:00:00.000Z",
+  description: null,
+  due_date: null,
+  id: 77,
+  iid: 3,
+  labels: [],
+  milestone: null,
+  project_id: 42,
+  state: "opened",
+  title: "Broken",
+  updated_at: "2026-12-01T10:00:00.000Z",
+  user_notes_count: 0,
+  web_url: "https://gitlab.example.com/team/engine/-/issues/3",
+};
+
+export const note = {
+  author: user,
+  body: "Looks good",
+  created_at: "2026-12-02T10:00:00.000Z",
+  id: 1127,
+  system: false,
+};
+
+export const commit = {
+  author_name: "Ada",
+  id: "c2",
+  short_id: "c2",
+  title: "Fix",
+};
+
+export const branch = {
+  commit,
+  default: false,
+  merged: false,
+  name: "fix/thing",
+  protected: false,
+};
+
+export const variable = {
+  environment_scope: "*",
+  key: "RELEASE",
+  masked: false,
+  protected: false,
+  value: "1.2",
+  variable_type: "env_var",
+};
+
+export const uploaded = {
+  alt: "shot",
+  full_path: "/-/project/42/uploads/abc/shot.png",
+  markdown: "![shot](/uploads/abc/shot.png)",
+  url: "/uploads/abc/shot.png",
 };

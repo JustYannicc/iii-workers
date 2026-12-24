@@ -1,6 +1,6 @@
 # gitlab
 
-GitLab as functions on the engine, for gitlab.com and any GitLab a company runs itself: merge requests and their review, pipelines and jobs with their logs, issues, files and history, attachments, to-dos, CI/CD variables, search, and any other call GitLab's API takes. It is shaped like iii's [`github`](https://github.com/iii-hq/workers/tree/main/github) worker (`mr` where it has `pr`, `pipeline` and `job` where it has `run`), holds no token, and sends every request through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which adds the account's.
+GitLab as functions on the engine, for gitlab.com and any GitLab a company runs itself: merge requests and their review, pipelines and jobs with their logs, issues, files and history, attachments, to-dos, CI/CD variables, search, any other read of GitLab's REST API and the everyday writes to it. It is shaped like iii's [`github`](https://github.com/iii-hq/workers/tree/main/github) worker (`mr` where it has `pr`, `pipeline` and `job` where it has `run`), holds no token, and sends every request through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which adds the account's.
 
 ## Install
 
@@ -72,37 +72,158 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 | `gitlab::repo::list`, `gitlab::repo::view` | The account's or a group's projects; one project |
 | `gitlab::repo::tree`, `gitlab::repo::read` | Files and folders at a path; one file, as text or base64 |
 | `gitlab::repo::compare` | The commits and diff between two refs |
-| `gitlab::repo::commit` | Commit file changes without a clone, as the Web IDE does |
+| `gitlab::repo::commit` | Commit file changes without a clone, as the Web IDE does. Asks |
 | `gitlab::repo::archive` | The repository at a ref, as one archive |
-| `gitlab::branch::list`, `gitlab::branch::create`, `gitlab::branch::delete` | Branches with their last commit; make or delete one |
+| `gitlab::branch::list` | Branches with their last commit |
+| `gitlab::branch::create`, `gitlab::branch::delete` | Make one; delete one for good, answering the commit it ended at. Both ask |
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
 | `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (always text, ending in `+` if capped) |
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags; its comments and review threads |
 | `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
-| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes |
-| `gitlab::mr::approve` | Approve, or take the approval back |
-| `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff (`line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread |
+| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes. All ask |
+| `gitlab::mr::approve` | Approve, or take the approval back. Asks |
+| `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff (`line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both ask |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
-| `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment |
-| `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there |
+| `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All ask |
+| `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
 | `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |
-| `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it |
+| `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it. All ask |
 | `gitlab::job::view`, `gitlab::job::log` | A job; the end of its log without colours |
 | `gitlab::job::artifact`, `gitlab::job::artifacts` | A file from a job's artifacts; all of them as one zip |
-| `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` | Run again; cancel; start a manual job |
+| `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` | Run again; cancel; start a manual job. All ask |
 | `gitlab::release::list`, `gitlab::release::view` | Releases and their notes |
 | `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` | Search across GitLab, a group or a project; across a group or GitLab, code and commits need the instance's advanced search |
-| `gitlab::todo::list`, `gitlab::todo::done` | The account's to-do list (review requests, mentions, assignments, failed pipelines); mark done |
+| `gitlab::todo::list`, `gitlab::todo::done` | The account's to-do list (review requests, mentions, assignments, failed pipelines); mark one done, which runs without asking |
 | `gitlab::event::list` | Activity: the account's, or a project's |
-| `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` | CI/CD variables: names and flags, never values; set one that is not a secret (an existing masked or hidden one refuses); delete one |
-| `gitlab::api::get` | Any REST read the functions above do not cover; not GraphQL |
-| `gitlab::api` | Any REST or GraphQL request; one that would read or send a credential refuses |
+| `gitlab::variable::list` | CI/CD variables: names and flags, never values |
+| `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
+| `gitlab::api::get` | Any REST read the functions above do not cover |
+| `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
+
+### What asks first
+
+GitLab is where a team works, so a change that gives anybody a notice, shows them something new or takes something away runs only after the person approved exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). Without an approval-gate that keeps receipts they all refuse with `NeedsPersonApproval`.
+
+| Function | Why it asks |
+| --- | --- |
+| Issues and merge requests: opening, editing, commenting, closing, approving, merging | GitLab mails those who follow them |
+| `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::job::retry`, `gitlab::job::play` | What starts can deploy or message somebody, and may use CI minutes somebody pays for |
+| `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop somebody's deploy halfway |
+| `gitlab::repo::commit`, `gitlab::branch::create`, `gitlab::branch::delete` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
+| `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
+| `gitlab::variable::set`, `gitlab::variable::delete` | Everybody's next pipelines change, and a value replaced or deleted is gone |
+
+The person reads one line of at most 256 characters. A number says nothing to them, so a call names what it is about, and nothing is changed when GitLab has it otherwise (`NotWhatWasApproved`):
+
+- `project` is a full path; a number is refused.
+- A branch goes by its plain name, since GitLab reads `refs/heads/main` as `main`: the long form is refused in every change. Only a pipeline schedule takes it, for a branch that shares its name with a tag, and its line then says `main`.
+- `title_now` for an issue or merge request, `into` for a merge, `name` and `ref` for a job, `ref` for a pipeline, `thread_author` and `thread_starts_with` for a reply.
+- People go by username (`assignees`, `reviewers`) and a milestone by title.
+- `can_open` for an upload, `replaces` for a variable (whether it exists already), and `remove_source_branch` for a merge: `false` fails when the merge request itself is set to delete its branch, or does not say.
+- `now` for `gitlab::api`: what each number in its path stands for.
+
+The line names every field a call sends, with its value, what GitLab takes for one that is left out where that matters (a new issue all can read, a new variable for every branch, an active schedule), and everything it takes away. A long text is cut where that shows; people, projects, labels, addresses files and accounts never are, and a branch only as said below. A call naming more than fits is refused, such as a commit of more than a few files: push those with git. What GitLab does along with a change is said too: a push (a commit, a new branch, a merge, a rebase) makes it look again at every merge set to wait that goes into that branch, and cancels one from it; a new title or a finished pipeline can let a set merge go, a cancelled job or pipeline can do that too or let a later stage start, a deployment among them, closing a merge request stops its environments, and a merge that deletes its branch gives up to four merge requests that were to go into it its own target ("retargets") and cancels the merges set to go into it. Whether a merge squashes is decided by the project, a rule of the target branch and the merge request together. GitLab passes over `squash: false` when they squash anyway, so such a merge is refused with `squashes_otherwise`. It also passes over `true` where one of them forbids it: refused where the project never squashes, but GitLab's API does not tell a target branch's own rule, so the line says "squashed unless a rule forbids it", as for a merge request that is opened. Without `squash` it says "may squash". Whether a merge request being opened keeps its branch is always said and always sent, whatever the project's setting; an issue opened without a description gets the project's default template, if it has one, with the people it mentions and the commands in it. A label that does not exist yet is made by putting it on something, and the line says so. Mentions and `closes #4` are read from the title, the description and the comment, and said also when the text itself is cut. A field a function does not take is refused by name.
+
+Names and issues are looked for in the first 10,000 characters of a call's texts; of a longer one the line says that it may tell or close more.
+
+Where that has no room, the line says it in fewer words, still plain ones: it no longer says that GitLab tells those who follow the thing, names a merge request as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, with a commit as `@` and its first seven characters, and a merge request being opened as `team/engine: fix to main`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
+
+Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`. What still does not fit is refused.
+
+| In a short line | Means |
+| --- | --- |
+| `MAY DEPLOY, PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for |
+| `MAY MERGE` | A merge set to wait for a pipeline, an approval or a thread may go by itself |
+| `FORK GETS SECRETS` | A pipeline runs the merge request's code with the project's secrets, a fork's code too |
+| `DELETES BRANCH`, `KEEPS BRANCH` | What a merge does with the branch it comes from; for one being opened, once it is merged |
+| `HALTS A DEPLOY` | A deploy the job or pipeline is doing may stop halfway |
+| `GONE FOR GOOD`, `DELETES JOBS+LOGS+ARTIFACTS` | Nobody gets it back |
+| `RUNS ITS STOP JOBS`, `STOP JOBS DO NOT RUN`, `MAY DELETE CLUSTER RESOURCES` | What stopping an environment does; with `force` what the jobs would take down stays up |
+| `RUNS AS ITS OWNER` | While it is active, a pipeline schedule starts pipelines by itself, as whoever owns it |
+| `NOT CONFIDENTIAL` | All who see the project read the issue |
+| `FOR EVERY BRANCH`, `PROTECTED BRANCHES ONLY` | Which branches' pipelines get a CI/CD variable |
+| `EXPANDS $`, `KEEPS $`, `SHOWN IN LOGS` | What becomes of a `$` in its value, and that job logs show it |
+| `REPLACES A VALUE FOR GOOD`, `ALL NEXT PIPELINES USE IT` | What setting it does to the old value and to everybody's pipelines |
+| `NO SQUASH` | Its commits stay as they are |
+| `MAY CLOSE ISSUES`, `MAY TELL PEOPLE`, `MAYBE OTHERS` | A text longer than is searched may close issues, or name people |
+| `SQUASH?`, `SQUASH ON?`, `SQUASH OFF?` | The project, the target branch or the merge request decides whether the commits become one; on or off unless a rule says otherwise |
+| `RETARGETS OTHER MRS`, `MOVES MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled |
+| `ENDS ISSUES+ENVS` | The issues the merge request closes are closed, and the environments of its branch stop |
+| `STOPS ENVS` | The environments of its branch stop |
+| `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
+| `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
+| `MAY MERGE/CANCEL`, `UNAPPROVE` | After a commit: a set merge into the branch may go. One from it is cancelled, and approvals go where the project takes them back |
+| `MAY MERGE OTHERS` | A merge pushes to its target, so other set merges into that branch may go too |
+| `REMOVES APPROVALS` | Reopening takes back every approval |
+| `REWRITES BRANCH`, `MAY UNDO REVIEWS` | A rebase replaces the branch's commits, and reviews may have to be given again |
+| `LEAVES A MERGE TRAIN`, `ITS PIPELINE STOPS`, `THOSE BEHIND RESTART` | If it is in one: its pipeline there is cancelled, and those behind it start new ones |
+| `MRS FROM IT CLOSE, MRS INTO IT LOSE TARGET` | What deleting a branch does to its merge requests |
+| `STOPS IT AND THOSE IT STARTED`, `A DEPLOY HALFWAY` | A pipeline that is deleted while it runs: it and the pipelines it started are cancelled |
+| `ITS THREAD FREES THE MERGE` | An open thread the comment began no longer holds up the merge |
+| `ALL WHO SEE ITS PAGES LOAD ITS IMAGE` | A badge is on the project's page, a group's on every project in it |
+| `AND LATER PUSHES`, `+LATER PUSHES` | Commits pushed after the approval are merged or approved too: no `sha` was given |
+| `after CI` | Once the pipeline passes |
+| `ADDS PROJECT'S TEMPLATE`, `MAY TELL PEOPLE`, `RUN COMMANDS` | The issue has no description, so GitLab takes the project's default template, if there is one |
+| `CLOSES #4`, `TELLS @ada` | Which issues the text closes once merged, and whom it mentions |
+
+GitLab tells whoever follows a thing of every change of an issue or a merge request, and a push whoever takes part in a merge request from that branch. A merge pushes to its target, so those in a merge request from that target hear of it too, which its line does not say.
+
+An edit answers with `before`, the thing as it was just before the change, and so does a CI/CD variable set or deleted, without its value; a deleted branch answers with the commit it ended at.
+
+**Commands in a text.** GitLab carries out a line such as `/merge` in a comment or a description, through its API too, so a text with one is refused, naming the function that does it. A command is a slash in the first column, one word, then a blank or the line's end: `/usr/bin/env` passes, and so does one in a fenced block of code, after `> ` or after a blank. HTML, inline code over several lines and a quote's later lines are refused, though GitLab may skip them. A commit message is not a text GitLab runs commands from. `Closes #4` in one, or in a merge request's description, closes that issue once it is on the default branch, and the line says so.
+
+### Writes no function covers
+
+`gitlab::api` sends one REST write, if it is in this list: the ones whose effect is known, so the person can be told it. Bold fields are needed; a field not named here is refused by name.
+
+| GitLab's page | Under | Writes and the fields each takes |
+| --- | --- | --- |
+| [wikis](https://docs.gitlab.com/api/wikis/) | projects, groups | `POST /wikis` (**content**, format, **title**)<br>`PUT /wikis/{slug}` (content, **format**, title)<br>`DELETE /wikis/{slug}` |
+| [labels](https://docs.gitlab.com/api/labels/) | projects, groups | `POST /labels` (**color**, description, **name**)<br>`PUT /labels/{label}` (color, description, new_name)<br>`DELETE /labels/{label}`<br>`POST /labels/{label}/subscribe`<br>`POST /labels/{label}/unsubscribe` |
+| [milestones](https://docs.gitlab.com/api/milestones/) | projects, groups | `POST /milestones` (description, due_date, start_date, **title**)<br>`PUT /milestones/{milestone_id}` (description, due_date, start_date, state_event, title)<br>`DELETE /milestones/{milestone_id}` |
+| [boards](https://docs.gitlab.com/api/boards/) | projects, groups | `POST /boards` (**name**)<br>`PUT /boards/{board_id}` (hide_backlog_list, hide_closed_list, name)<br>`DELETE /boards/{board_id}` |
+| [project badges](https://docs.gitlab.com/api/project_badges/) | projects, groups | `POST /badges` (**image_url**, **link_url**, name)<br>`PUT /badges/{badge_id}` (image_url, link_url, name)<br>`DELETE /badges/{badge_id}` |
+| [releases](https://docs.gitlab.com/api/releases/) | projects | `POST /releases` (description, milestones, name, released_at, ref, tag_message, **tag_name**)<br>`PUT /releases/{tag}` (description, milestones, name, released_at)<br>`DELETE /releases/{tag}` |
+| [releases links](https://docs.gitlab.com/api/releases/links/) | projects | `POST /releases/{tag}/assets/links` (link_type, **name**, **url**)<br>`DELETE /releases/{tag}/assets/links/{link_id}` |
+| [tags](https://docs.gitlab.com/api/tags/) | projects | `POST /repository/tags` (message, **ref**, **tag_name**)<br>`DELETE /repository/tags/{tag}` |
+| [project snippets](https://docs.gitlab.com/api/project_snippets/) | projects | `POST /snippets` (**content**, description, **file_name**, **title**, **visibility**)<br>`PUT /snippets/{snippet_id}` (content, description, file_name, title, visibility)<br>`DELETE /snippets/{snippet_id}` |
+| [environments](https://docs.gitlab.com/api/environments/) | projects | `POST /environments` (description, external_url, **name**)<br>`PUT /environments/{environment_id}` (description, external_url)<br>`DELETE /environments/{environment_id}`<br>`POST /environments/{environment_id}/stop` (force) |
+| [packages](https://docs.gitlab.com/api/packages/) | projects | `DELETE /packages/{package_id}` |
+| [pipeline schedules](https://docs.gitlab.com/api/pipeline_schedules/) | projects | `POST /pipeline_schedules` (active, **cron**, cron_timezone, **description**, **ref**)<br>`PUT /pipeline_schedules/{schedule_id}` (active, cron, cron_timezone, description, ref)<br>`DELETE /pipeline_schedules/{schedule_id}`<br>`POST /pipeline_schedules/{schedule_id}/play` |
+| [pipelines](https://docs.gitlab.com/api/pipelines/) | projects | `PUT /pipelines/{pipeline_id}/metadata` (**name**)<br>`DELETE /pipelines/{pipeline_id}` |
+| [jobs](https://docs.gitlab.com/api/jobs/) | projects | `POST /jobs/{job_id}/erase` |
+| [job artifacts](https://docs.gitlab.com/api/job_artifacts/) | projects | `DELETE /jobs/{job_id}/artifacts`<br>`POST /jobs/{job_id}/artifacts/keep` |
+| [feature flags](https://docs.gitlab.com/api/feature_flags/) | projects | `PUT /feature_flags/{flag}` (active, description)<br>`DELETE /feature_flags/{flag}` |
+| [project starring](https://docs.gitlab.com/api/project_starring/) | projects | `POST /star`<br>`POST /unstar` |
+| [issues](https://docs.gitlab.com/api/issues/) | projects | `DELETE /issues/{iid}`<br>`POST /issues/{iid}/subscribe`<br>`POST /issues/{iid}/unsubscribe`<br>`POST /issues/{iid}/todo`<br>`POST /issues/{iid}/time_estimate` (**duration**)<br>`POST /issues/{iid}/reset_time_estimate`<br>`POST /issues/{iid}/add_spent_time` (**duration**)<br>`POST /issues/{iid}/reset_spent_time`<br>`PUT /issues/{iid}` (discussion_locked, weight) |
+| [emoji reactions](https://docs.gitlab.com/api/emoji_reactions/) | projects | `POST /issues/{iid}/award_emoji` (**name**)<br>`DELETE /issues/{iid}/award_emoji/{award_id}`<br>`POST /merge_requests/{iid}/award_emoji` (**name**)<br>`DELETE /merge_requests/{iid}/award_emoji/{award_id}` |
+| [notes](https://docs.gitlab.com/api/notes/) | projects | `PUT /issues/{iid}/notes/{note_id}` (**body**)<br>`DELETE /issues/{iid}/notes/{note_id}`<br>`PUT /merge_requests/{iid}/notes/{note_id}` (**body**)<br>`DELETE /merge_requests/{iid}/notes/{note_id}` |
+| [merge requests](https://docs.gitlab.com/api/merge_requests/) | projects | `DELETE /merge_requests/{iid}`<br>`POST /merge_requests/{iid}/subscribe`<br>`POST /merge_requests/{iid}/unsubscribe`<br>`POST /merge_requests/{iid}/todo`<br>`POST /merge_requests/{iid}/time_estimate` (**duration**)<br>`POST /merge_requests/{iid}/reset_time_estimate`<br>`POST /merge_requests/{iid}/add_spent_time` (**duration**)<br>`POST /merge_requests/{iid}/reset_spent_time`<br>`PUT /merge_requests/{iid}` (allow_collaboration, discussion_locked, remove_source_branch, squash)<br>`PUT /merge_requests/{iid}/rebase` (skip_ci)<br>`POST /merge_requests/{iid}/cancel_merge_when_pipeline_succeeds`<br>`POST /merge_requests/{iid}/pipelines` |
+| [issue links](https://docs.gitlab.com/api/issue_links/) | projects | `POST /issues/{iid}/links` (link_type, **target_issue_iid**, **target_project_id**)<br>`DELETE /issues/{iid}/links/{link_id}` |
+| [draft notes](https://docs.gitlab.com/api/draft_notes/) | projects | `POST /merge_requests/{iid}/draft_notes` (**note**)<br>`PUT /merge_requests/{iid}/draft_notes/{draft_id}` (**note**)<br>`DELETE /merge_requests/{iid}/draft_notes/{draft_id}`<br>`PUT /merge_requests/{iid}/draft_notes/{draft_id}/publish` |
+
+```sh
+iii call gitlab::api account=work method=PUT path=/api/v4/projects/team%2Fengine/milestones/7 \
+  now='{"milestone":"Q3"}' body='{"due_date":"2027-03-31"}'
+```
+
+- A project or group is named in the path by its full path (`team%2Fengine`), a label by its name; never by number.
+- A name in the path is read first, and GitLab has to call it exactly that: it finds a wiki page in any capitals, and takes a label's name that begins with digits for a number. A project's path changes only the project's own labels; one of its group's is changed under the group.
+- `cancel_merge_when_pipeline_succeeds` is GitLab's older endpoint, kept because it works on every version; `cancel_auto_merge` came with 19.5.
+- Every other number in the path is named in `now` by what GitLab calls it at the moment. A call without it is told which names to give. GitLab is asked before anything changes, and another name, or no answer, changes nothing.
+- A PUT or DELETE answers with `before`: what GitLab had at that path. A snippet's `before` is its description, not its content.
+
+Everything else refuses, whatever the person says, and is done in GitLab: who may do what, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings and variables, making, archiving or deleting a project, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
+
+What another function here does refuses with that function's name; `repository/commits` and `repository/files` are `gitlab::repo::commit`.
+
+GraphQL is not offered.
 
 **What cannot be done yet.** Each is a function that fails with `NotOffered`, naming why and the route planned, and sends nothing:
 
 | Function | Why not yet | Planned route |
 | --- | --- | --- |
-| `gitlab::job::terminal` | A job's terminal is a WebSocket session; connect carries one request and its answer | iii's `browser` worker on the job's terminal page |
+| `gitlab::job::terminal` | A job's terminal is a WebSocket session, connect carries one request and its answer, and a command in it does whatever the job may, with its secrets | None for an agent: a person opens the terminal in GitLab |
 | `gitlab::token::create` | GitLab shows a new token once, and connect blanks it rather than keeping it | connect writing that field to the secret store and answering with its `secret://` name |
 | `gitlab::variable::set` with `masked` | A secret never passes through a function | connect filling a body field from a `secret://` name as it sends |
 | `gitlab::job::log`, `gitlab::job::artifact`, `gitlab::job::artifacts`, `gitlab::repo::archive` above 10 MB | Larger than connect hands on | raise connect's `most_answer_megabytes`; a `Range` header per call for logs |
@@ -172,19 +293,16 @@ Connect withholds GitLab's credentials from its answers, each field only on the 
 | --- | --- |
 | `value` | CI/CD variables: a project's, a group's, the instance's, a pipeline's and a pipeline schedule's |
 | `token` | Trigger, deploy, project, group, personal, impersonation and service account tokens, made or rotated; a group's token inventory; cluster agent tokens; runners; the feature flags client |
-| `runners_token` | Projects and groups |
 | `secret` | OAuth applications, the instance's and a group's |
 | `token`, `password`, `api_key`, `api_token` | A project's and a group's integrations |
 | The instance's keys and secrets (`akismet_api_key`, `slack_app_secret`, `elasticsearch_password` and others) | The instance's settings, which an admin reads |
-| `access_token`, `runners_registration_token` | Every answer |
+| `access_token`, `runners_token`, `runners_registration_token`, `invite_token` | Every answer |
 
 Two values that are not secrets come back withheld, because their answers carry secrets under the same name: every CI/CD variable's value, masked or not (a `/variables` answer does not say which are secrets; `gitlab::variable::list` gives names and flags), and a pipeline schedule's inputs' values, which share their answer with its variables'.
 
 A path spelled so connect would not match it to its endpoint (`variables.json`, `admin%2Fci%2Fvariables`) is refused before it is sent.
 
-GraphQL can rename any field, so no field list holds there. `gitlab::api` parses the request's documents with graphql-js and refuses, before anything is sent, one that selects a field which can hold a credential, under whatever alias and in whatever fragment: `value`, and any field ending in `token`, `secret`, `password`, `apiKey`, `privateKey`, `signingKey`, `accessKey`, `connectionString` or `credentials`. It also refuses a request it cannot vouch for: a batch with one such document, a query in the address beside a body, or a key GitLab reads another way (`_json`).
-
-**Nothing sends a credential either.** A request through `gitlab::api` that would carry one fails with `NotOffered` before it is sent: a field that connect withholds from that endpoint's answers (a variable's `value` to `/variables`); a field named for a credential anywhere (a webhook's `token`, a runner's registration `token`, an integration's `api_key` or `client_secret`, any `password`); a field that is a credential as a whole (a webhook's `url_variables` and `custom_headers`, a chat integration's `webhook`); an address with a login in it (an `import_url` or a mirror's `url` with a user and password before the host); or a GraphQL argument, input field or variable with a credential's name. Setting a secret waits on connect filling a field from a `secret://` name as it sends; until then a person sets it in GitLab. Secure files and Terraform state hand over secrets whole, so neither function reads them.
+**Nothing sends a credential either.** No write in the list above takes one, and `gitlab::api::get` refuses one in its `query`. Setting a secret waits on connect filling a field from a `secret://` name as it sends; until then a person sets it in GitLab. Secure files, Terraform state and the support PIN hand over secrets whole, so no function reads them.
 
 ## Failures
 
@@ -196,29 +314,34 @@ GraphQL can rename any field, so no field list holds there. `gitlab::api` parses
 | `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found` | Read its `reason` |
 | `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
+| `NeedsPersonApproval` | The person has not approved exactly this call | Ask them; `reason` says what is missing |
+| `NotWhatWasApproved` | GitLab has the thing under another name, on another branch or open to others than the call says; nothing was changed | Read it again and ask with what it says now |
+| `CallFailed` with `invalid_input` | A call no approval helps: a command in a text, a project by number, a field the function does not take, a write `gitlab::api` does not know | Its message says what to do instead |
 | `NotPossible` | Something only the person does to their own account | Tell the person where in GitLab |
-| `NotOffered` | A capability this worker cannot serve yet, a download above connect's limit, or a GraphQL query that selects a credential; `reason` says why, `route` what serves it | Tell the person; follow the route, or select other fields |
+| `NotOffered` | A capability this worker cannot serve yet, a download above connect's limit, or a read that would reach or carry a credential; `reason` says why, `route` what serves it | Tell the person; follow the route |
 
-`gitlab::api` and `gitlab::api::get` return GitLab's status and body as they are, a refusal included. A query string does not pass through their `path`, which refuses `?` and `#`: it goes in `query`. A REST path goes to GitLab byte for byte as it was given, while connect's span and failures record it as `/api/v4/<raw path>`; this worker's own wide event still names the path. It holds only a path's characters and `%XX` (write a space as `%20`, `[` and `]` as `%5B` and `%5D`), and a path that ends in `/`, holds `//`, has a `%` not followed by two hex digits (a bare `%` included), or has a `.` or `..` segment, encoded or not, is refused. These stay refused on purpose: connect matches a path to its endpoint to decide what to withhold, and GitLab, or a proxy in front of it, may merge an empty segment or read a stray `%` differently, so the request could reach an endpoint connect did not check.
+`gitlab::api` and `gitlab::api::get` return GitLab's status and body, a refusal included. Their `path` is taken in one form only: `/api/v4/`, then each part exactly as `encodeURIComponent` gives it (`team%2Fengine`, `a%20page`, `me%40work`). A letter encoded without need, an encoding in small letters, a line end, an empty part, a trailing `/`, `.` and `..` refuse, so what is checked, and what the person reads, is what GitLab gets. A query string goes in `query`, never behind `?`. Connect's span and failures record such a path as `/api/v4/<raw path>`, and this worker's wide event names no path at all.
 
 ## Permissions
 
-Reads may be called by agents without approval. Everything that changes GitLab acts in the person's name where their colleagues see it and needs approval, as does `gitlab::api`, which can send anything, and the functions that refuse today. `gitlab::on-config-change` re-reads the settings, `gitlab::on-account-removed` deletes what is kept about a removed account, and the events' polls ask GitLab on the worker's own clock; agents may call none of them. See `iii-permissions.yaml`.
+Reads may be called by agents without approval, and so may `gitlab::todo::done`: only the person sees their to-dos, and GitLab's Undo brings one back. Every other change asks the person first (above). `gitlab::job::terminal` and the three functions about the account's own sign-in are marked `onBehalf: "administers"`: no agent reaches them, whatever a person allowed. `gitlab::on-config-change` re-reads the settings, `gitlab::on-account-removed` deletes what is kept about a removed account, and the events' polls ask GitLab on the worker's own clock; agents may call none of them. See `iii-permissions.yaml`.
 
 ## Observability
 
-Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the project, the merge request, pipeline or job, the account and GitLab's status on it; never a file's content, a comment's text or a variable's value. The worker also turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`), which here would be files, logs and comments; it sets this itself, whatever the environment says.
+Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the project's path, the number of the merge request, issue, pipeline or job, the account and GitLab's status on it, and for `gitlab::api` the method and the entry of its list; never a title, a text, a branch, a file's path or content, what was searched for, or a variable's name or value. The worker also turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`), which here would be files, logs and comments; it sets this itself, whatever the environment says.
 
 ## Files
 
 | File | For |
 | --- | --- |
 | `src/service.ts` | How GitLab is reached, where its API lives, and what connect withholds where |
-| `src/graphql.ts` | Which fields a GraphQL query selects, read from the query |
-| `src/contracts.ts`, `src/contracts/` | The contracts, by area |
-| `src/repos.ts`, `src/mrs.ts`, `src/reviews.ts`, `src/issues.ts`, `src/ci.ts`, `src/search.ts` | The handlers; `reviews.ts` holds threads, approvals, comments and replies |
-| `src/files.ts`, `src/inbox.ts` | Attachments, commits, branches and archives; to-dos, activity and variables |
-| `src/planned.ts`, `src/contracts/planned.ts` | What cannot be done yet: functions that refuse with the planned route |
+| `src/contracts.ts`, `src/contracts/` | The contracts, by area; `*-changes.ts` hold those that ask, each with the line the person reads |
+| `src/repos.ts`, `src/mrs.ts`, `src/issues.ts`, `src/ci.ts`, `src/search.ts`, `src/files.ts`, `src/inbox.ts` | The handlers that read, and `gitlab::todo::done` |
+| `src/*-changes.ts`, `src/held.ts` | The handlers that ask, and the check that a thing is still what the person read |
+| `src/api.ts`, `src/api-table.ts`, `src/api-writes.ts` | The rest of GitLab's API: its handlers, the writes it takes, and how one is checked and read |
+| `src/paths.ts`, `src/credentials.ts`, `src/tokens.ts` | The one form of a path; which reads would reach or carry a credential; tokens inside a text |
+| `src/texts.ts`, `src/words.ts`, `src/said.ts`, `src/describing.ts` | What GitLab reads out of a text, and the lines |
+| `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
 | `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |

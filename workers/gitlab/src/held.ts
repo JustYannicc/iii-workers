@@ -1,0 +1,223 @@
+// What every change goes through once the person approved it: that the number in the call still
+// names what they read. A number says nothing to a person, so a call carries the names too, and
+// nothing is changed when GitLab has it otherwise.
+import { Effect, Schema } from "effect";
+import { isString } from "effect/Predicate";
+
+import {
+  Discussion,
+  Issue,
+  Job,
+  maybe,
+  MergeRequest,
+  NotWhatWasApproved,
+  Pipeline,
+} from "./contracts.ts";
+import type { Project } from "./contracts.ts";
+import { below, fixedAt, get, mrAt, projectAt } from "./requests.ts";
+import { API } from "./service.ts";
+
+type What = NotWhatWasApproved["what"];
+
+/** Fails with NotWhatWasApproved unless `holds`. */
+export const heldTo = (
+  what: What,
+  holds: boolean,
+  reason: NotWhatWasApproved["reason"] = "reads_otherwise"
+) =>
+  holds ? Effect.void : Effect.fail(new NotWhatWasApproved({ reason, what }));
+
+interface Numbered {
+  readonly account?: string | undefined;
+  readonly iid: number;
+  readonly project: string;
+  readonly title_now: string;
+}
+
+export const issueAt = (project: string, iid: number) =>
+  below(projectAt(project), "/issues/{iid}", { iid });
+
+/** The issue is called what the person read. Hands it on as it is before the change. */
+export const isIssue = ({ account, iid, project, title_now }: Numbered) =>
+  get(account, issueAt(project, iid), Issue).pipe(
+    Effect.tap(({ title }) => heldTo("issue", title === title_now))
+  );
+
+const MrThere = Schema.Struct({
+  ...MergeRequest.fields,
+  diff_refs: maybe(
+    Schema.Struct({
+      base_sha: Schema.String,
+      head_sha: Schema.String,
+      start_sha: Schema.String,
+    })
+  ),
+  force_remove_source_branch: maybe(Schema.Boolean),
+  squash_on_merge: maybe(Schema.Boolean),
+});
+
+/**
+ * The merge request is called what the person read, and merges into the branch they read, if any.
+ * Hands on how it is before the change, whether GitLab deletes its branch whatever a merge says,
+ * whether it squashes, and the versions of its diff, which a comment on a line is pinned to.
+ */
+export const isMr = ({
+  account,
+  iid,
+  into,
+  project,
+  title_now,
+}: Numbered & { readonly into?: string | undefined }) =>
+  get(account, mrAt(project, iid), MrThere).pipe(
+    Effect.tap(({ target_branch, title }) =>
+      heldTo(
+        "merge request",
+        title === title_now && (into === undefined || target_branch === into)
+      )
+    ),
+    Effect.map(
+      ({
+        diff_refs,
+        force_remove_source_branch,
+        squash_on_merge,
+        ...before
+      }) => ({
+        before,
+        diff_refs,
+        force_remove_source_branch,
+        squash_on_merge,
+      })
+    )
+  );
+
+/** The project leaves it open whether commits are squashed, or settles it as the call says. */
+export const squashesAs = (
+  squash: boolean,
+  { squash_option }: Pick<Project, "squash_option">
+) =>
+  heldTo(
+    "project",
+    isString(squash_option) && squash_option !== (squash ? "never" : "always"),
+    "squashes_otherwise"
+  );
+
+/** How much of a thread's first comment tells the person which one it is, in characters. */
+const ENOUGH = 200;
+
+/** The thread was begun by whom, and with the words, the person read. */
+export const isThread = Effect.fnUntraced(function* isThread(thread: {
+  readonly account?: string | undefined;
+  readonly discussion_id: string;
+  readonly iid: number;
+  readonly project: string;
+  readonly thread_author: string;
+  readonly thread_starts_with: string;
+}) {
+  const { account, discussion_id, iid, project } = thread;
+  const { notes } = yield* get(
+    account,
+    below(mrAt(project, iid), "/discussions/{discussion_id}", {
+      discussion_id,
+    }),
+    Discussion
+  );
+  const [first] = notes;
+  yield* heldTo(
+    "thread",
+    first !== undefined &&
+      first.author.username === thread.thread_author &&
+      first.body.startsWith(thread.thread_starts_with) &&
+      thread.thread_starts_with.length >= Math.min(ENOUGH, first.body.length)
+  );
+});
+
+interface Running {
+  readonly account?: string | undefined;
+  readonly project: string;
+  readonly ref: string;
+}
+
+export const pipelineAt = (project: string, id: number) =>
+  below(projectAt(project), "/pipelines/{id}", { id });
+export const jobAt = (project: string, id: number) =>
+  below(projectAt(project), "/jobs/{id}", { id });
+
+/** The pipeline runs on the branch or tag the person read. */
+export const isPipeline = ({
+  account,
+  pipeline_id,
+  project,
+  ref,
+}: Running & { readonly pipeline_id: number }) =>
+  get(account, pipelineAt(project, pipeline_id), Pipeline).pipe(
+    Effect.flatMap((found) => heldTo("pipeline", found.ref === ref))
+  );
+
+/** The job is called, and runs on, what the person read. */
+export const isJob = ({
+  account,
+  job_id,
+  name,
+  project,
+  ref,
+}: Running & { readonly job_id: number; readonly name: string }) =>
+  get(account, jobAt(project, job_id), Job).pipe(
+    Effect.flatMap((found) =>
+      heldTo("job", found.name === name && found.ref === ref)
+    )
+  );
+
+const Person = Schema.Struct({ id: Schema.Int, username: Schema.String });
+
+/** The ids GitLab wants for the people a call names, or undefined when it names none. */
+export const idsOf = (
+  account: string | undefined,
+  usernames: readonly string[] | undefined
+) =>
+  usernames === undefined
+    ? Effect.succeed(undefined)
+    : Effect.all(
+        usernames.map((username) =>
+          get(account, fixedAt(`${API}/users`), Schema.Array(Person), {
+            username,
+          }).pipe(
+            Effect.flatMap((found) => {
+              const person = found.find(
+                (one) => one.username.toLowerCase() === username.toLowerCase()
+              );
+              return person === undefined
+                ? Effect.fail(
+                    new NotWhatWasApproved({
+                      reason: "not_found",
+                      what: "user",
+                    })
+                  )
+                : Effect.succeed(person.id);
+            })
+          )
+        )
+      );
+
+const Titled = Schema.Struct({ id: Schema.Int, title: Schema.String });
+
+/** The id of the milestone of a title, the project's own or a group's above it. */
+export const milestoneOf = Effect.fnUntraced(function* milestoneOf(
+  account: string | undefined,
+  project: string,
+  title: string
+) {
+  const found = yield* get(
+    account,
+    below(projectAt(project), "/milestones"),
+    Schema.Array(Titled),
+    { include_ancestors: true, title }
+  );
+  const [milestone, ...others] = found.filter((one) => one.title === title);
+  if (milestone === undefined || others.length > 0) {
+    return yield* new NotWhatWasApproved({
+      reason: milestone === undefined ? "not_found" : "ambiguous",
+      what: "milestone",
+    });
+  }
+  return milestone.id;
+});

@@ -1,0 +1,543 @@
+// Merge requests opened, changed, merged and reviewed. GitLab tells those who follow one of each,
+// so every one asks the person first.
+import { Schema } from "effect";
+
+import {
+  after,
+  CANCELS,
+  closes,
+  ending,
+  FOLLOWERS,
+  GITLAB,
+  labels,
+  MAY_RUN,
+  MERGES,
+  people,
+  PUSHES_ON,
+  putOn,
+  SECRETS,
+  told,
+  WATCHERS,
+} from "../said.ts";
+import { quickActionIn } from "../texts.ts";
+import {
+  fitted,
+  isTight,
+  listing,
+  quoted,
+  refSaid,
+  settledRef,
+  whole,
+} from "../words.ts";
+import type { Phrase, Say } from "../words.ts";
+import { asking, AskFailure, changesNothing, noCommandIn } from "./asking.ts";
+import { Discussion, MergeRequest } from "./mrs.ts";
+import {
+  account,
+  FilePath,
+  Iid,
+  Labels,
+  NamedProject,
+  nameNow,
+  Note,
+  optional,
+  PlainRef,
+  Sha,
+  Username,
+  Usernames,
+} from "./shapes.ts";
+
+const mr = {
+  account,
+  iid: Iid,
+  project: NamedProject,
+  title_now: nameNow("merge request's title"),
+};
+/** Which merge request a call is about, as the person reads it. */
+const mrOf = (
+  {
+    iid,
+    project,
+    title_now,
+  }: {
+    readonly iid: number;
+    readonly project: string;
+    readonly title_now: string;
+  },
+  most: number,
+  say: Say
+) =>
+  say({
+    brief: `${project}!${iid} ${quoted(title_now, most)}`,
+    full: `${say(GITLAB)}MR !${iid} ${quoted(title_now, most)} of ${project}`,
+  });
+/** The same as GitLab writes it elsewhere, for a line that has much else to say. */
+const mrBy = (
+  { iid, project, title_now }: Parameters<typeof mrOf>[0],
+  most: number
+) => `${project}!${iid} ${quoted(title_now, most)}`;
+
+/** Which commits a merge or an approval covers. */
+const asOf = (say: Say, sha: string | undefined, tight = false) =>
+  sha === undefined
+    ? say({
+        brief: tight ? "+LATER PUSHES" : " AND LATER PUSHES",
+        full: ", later pushes too",
+        spare: ", later pushes",
+      })
+    : say({
+        brief: `@${sha.slice(0, 7)}`,
+        full: ` at ${sha.slice(0, 8)}…`,
+        spare: ` at ${sha.slice(0, 7)}`,
+      });
+
+/** What happens to its commits. Left out, the project, the target branch or the merge request decides. */
+const MAY_SQUASH: Phrase = { brief: "SQUASH?", full: "may squash" };
+const NOT_SQUASHED: Phrase = {
+  brief: "NO SQUASH",
+  full: "not squashed",
+  spare: "no squash",
+};
+/** GitLab passes over it, and says nothing, where a rule of the target branch forbids it, which its API does not tell. */
+const SQUASHED: Phrase = {
+  brief: "SQUASH ON?",
+  full: "squashed unless a rule forbids it",
+  spare: "squashed if allowed",
+};
+/** Short of room, that it may squash is said with the rest that may follow (`pushesOn`). */
+const squashed = (squash: boolean | undefined): Phrase => {
+  if (squash === undefined) {
+    return { ...MAY_SQUASH, spare: "" };
+  }
+  return squash ? SQUASHED : NOT_SQUASHED;
+};
+/** The same for one that is only opened: a rule of its target branch, which GitLab does not tell, goes first. */
+const TO_SQUASH: Phrase = {
+  brief: "SQUASH ON?",
+  full: "to be squashed unless a rule forbids it",
+};
+const NOT_TO_SQUASH: Phrase = {
+  brief: "SQUASH OFF?",
+  full: "not to be squashed unless a rule says so",
+};
+const toSquash = (squash: boolean | undefined) => {
+  if (squash === undefined) {
+    return MAY_SQUASH;
+  }
+  return squash ? TO_SQUASH : NOT_TO_SQUASH;
+};
+/** What becomes of its branch once merged, for one that is only opened. */
+const branchAfter = (say: Say, remove: boolean) =>
+  say({
+    brief: remove ? "DELETES BRANCH" : "KEEPS BRANCH",
+    full: `once merged ${remove ? "deletes" : "keeps"} its branch`,
+  });
+
+const byName = {
+  assignees: optional(
+    Usernames,
+    "Who it is assigned to, by username without the @; replaces the ones it has, empty for nobody."
+  ),
+  reviewers: optional(
+    Usernames,
+    "Who is asked for a review, by username without the @; replaces the ones it has, empty for nobody."
+  ),
+};
+const description = optional(
+  Schema.String,
+  "The description, Markdown, without /commands."
+);
+
+export const { contract: createMr, describe: describeCreateMr } = asking({
+  description:
+    "Opens a GitLab merge request from one branch into another. Start the title with 'Draft:' for a draft.",
+  error: AskFailure,
+  id: "gitlab::mr::create",
+  input: Schema.Struct({
+    account,
+    ...byName,
+    description,
+    labels: optional(
+      Labels,
+      "Labels to put on it. GitLab makes one the project does not have yet."
+    ),
+    project: NamedProject,
+    remove_source_branch: optional(
+      Schema.Boolean,
+      "true: delete the branch once merged. It is kept unless given, whatever the project's setting."
+    ),
+    source_branch: PlainRef,
+    squash: optional(
+      Schema.Boolean,
+      "Squash its commits when it is merged; the project's setting unless given. A rule of the project or the target branch goes first; false is refused where the project always squashes."
+    ),
+    target_branch: optional(
+      PlainRef,
+      "The project's default branch unless given."
+    ),
+    title: Schema.NonEmptyString,
+  }),
+  line: ({
+    account: as,
+    assignees: whom,
+    description: text,
+    labels: put,
+    project,
+    remove_source_branch = false,
+    reviewers,
+    source_branch,
+    squash,
+    target_branch,
+    title,
+  }) => {
+    const follows = [
+      closes("Merging", title, text),
+      MAY_RUN,
+      told(WATCHERS, title, text),
+    ];
+    return fitted(
+      (most, say) =>
+        `Open ${say(GITLAB)}MR ${quoted(title, most)} in ${project}${say({ brief: ": ", full: " from " })}${refSaid(say, source_branch)}${say({ brief: " to ", full: " into " })}${target_branch === undefined ? "its default branch" : refSaid(say, target_branch)}${after(
+          reviewers !== undefined && `reviewers ${people(reviewers)}`,
+          whom !== undefined && `assignees ${people(whom)}`,
+          text !== undefined && `description ${quoted(text, most)}`,
+          put !== undefined && `labels ${putOn(put)}`,
+          say(toSquash(squash)),
+          branchAfter(say, remove_source_branch)
+        )}${ending(say, ...follows)}`,
+      as
+    );
+  },
+  output: MergeRequest,
+  wrong: noCommandIn((input) => input.description),
+});
+
+const STOPS: Phrase = {
+  brief: "STOPS ENVS",
+  full: "Stops its environments",
+};
+const UNAPPROVES: Phrase = {
+  brief: "REMOVES APPROVALS",
+  full: "Removes its approvals",
+};
+const RETARGETS: Phrase = {
+  brief: "UNDOES SET MERGE+APPROVALS",
+  full: "Cancels a set merge. May undo approvals",
+};
+
+/** What follows a change of a merge request, by the fields it changes, as GitLab's source has it. */
+const followsEdit = ({
+  description: text,
+  state,
+  target_branch,
+  title,
+}: {
+  readonly description?: string;
+  readonly state?: "close" | "reopen";
+  readonly target_branch?: string;
+  readonly title?: string;
+}): readonly (Phrase | false)[] => {
+  const closed = state === "close";
+  const moved = target_branch !== undefined;
+  // GitLab looks again whether a set merge may go: no longer a draft, or titled as the project asks.
+  const looked = title !== undefined || text !== undefined;
+  const merges = looked && !moved && !closed;
+  return [
+    moved ? RETARGETS : closed && CANCELS,
+    closed && STOPS,
+    state === "reopen" && UNAPPROVES,
+    moved && SECRETS,
+    merges && MERGES,
+    (merges || moved || state !== undefined) && MAY_RUN,
+  ];
+};
+
+const EditInput = Schema.Struct({
+  ...mr,
+  add_labels: optional(
+    Labels,
+    "Labels to add. GitLab makes one the project does not have yet."
+  ),
+  ...byName,
+  description,
+  remove_labels: optional(Labels, "Labels to take off."),
+  state: optional(Schema.Literals(["close", "reopen"]), "Close or reopen it."),
+  target_branch: optional(PlainRef, "The branch to merge into."),
+  title: optional(
+    Schema.NonEmptyString,
+    "The new title; 'Draft:' first makes it a draft."
+  ),
+});
+
+export const { contract: editMr, describe: describeEditMr } = asking({
+  description:
+    "Changes a GitLab merge request: its title, description, target, labels, assignees or reviewers; closes or reopens it. Fields left out stay as they are; before in the answer is the merge request as it was.",
+  error: AskFailure,
+  id: "gitlab::mr::edit",
+  input: EditInput,
+  line: (input) => {
+    const {
+      account: as,
+      add_labels,
+      assignees: whom,
+      description: text,
+      remove_labels,
+      reviewers,
+      state,
+      target_branch,
+      title,
+      ...which
+    } = input;
+    const follows = [
+      closes("Merging", title, text),
+      ...followsEdit(input),
+      told(FOLLOWERS, title, text),
+    ];
+    return fitted(
+      (most, say) =>
+        `Change ${mrOf(which, most, say)}: ${listing(
+          state,
+          title !== undefined && `title ${quoted(title, most)}`,
+          target_branch !== undefined &&
+            `${say({ brief: "", full: "merge " })}into ${refSaid(say, target_branch)}`,
+          whom !== undefined && `assignees now ${people(whom)}`,
+          reviewers !== undefined && `reviewers now ${people(reviewers)}`,
+          text !== undefined && `description ${quoted(text, most)}`,
+          add_labels !== undefined && `label ${putOn(add_labels)}`,
+          remove_labels !== undefined && `unlabel ${labels(remove_labels)}`
+        )}${ending(say, ...follows)}`,
+      as
+    );
+  },
+  output: Schema.Struct({ ...MergeRequest.fields, before: MergeRequest }),
+  wrong: (input) =>
+    noCommandIn<typeof EditInput.Type>((edit) => edit.description)(input) ??
+    changesNothing(Object.keys(input), Object.keys(mr)),
+});
+
+/** What becomes of the branch, and of the merge requests that were to go into it. */
+const DELETES: Phrase = {
+  brief: "DELETES BRANCH, RETARGETS OTHER MRS",
+  full: "deletes its branch, retargets up to 4 MRs into that, cancels set merges into it",
+  spare: "deletes branch, retargets MRs, cancels set merges",
+};
+/** The same where even that has no room. */
+const DELETES_TIGHT: Phrase = {
+  ...DELETES,
+  brief: "DELETES BRANCH, MOVES MRS",
+};
+const KEEPS: Phrase = { brief: "KEEPS BRANCH", full: "keeps its branch" };
+const ENDS: Phrase = {
+  brief: "ENDS ISSUES+ENVS",
+  full: "Closes issues, stops environments",
+};
+
+/** GitLab merges at once unless told to wait. */
+const mergesWhen = (say: Say, passes: boolean | undefined) =>
+  passes === true
+    ? say({ brief: " after CI", full: " once CI passes", spare: " after CI" })
+    : " now";
+
+const pushesOn = (squash: boolean | undefined): Phrase =>
+  squash === undefined
+    ? {
+        ...PUSHES_ON,
+        spare: "May squash, merge others, deploy, use paid CI",
+      }
+    : PUSHES_ON;
+
+export const { contract: mergeMr, describe: describeMergeMr } = asking({
+  description:
+    "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds.",
+  error: AskFailure,
+  id: "gitlab::mr::merge",
+  input: Schema.Struct({
+    ...mr,
+    into: PlainRef.annotate({
+      description:
+        "The branch it merges into (target_branch of gitlab::mr::view). The person reads it when approving, and nothing is merged when it is another.",
+    }),
+    merge_commit_message: optional(
+      Schema.NonEmptyString,
+      "The merge commit's message."
+    ),
+    remove_source_branch: Schema.Boolean.annotate({
+      description:
+        "Whether the branch it comes from is deleted after. The person reads it when approving; false fails when the merge request itself is set to delete it.",
+    }),
+    sha: optional(
+      Sha,
+      "Merge only if this is still the head commit (sha of gitlab::mr::view, whole), so nothing pushed since slips in."
+    ),
+    squash: optional(
+      Schema.Boolean,
+      "Squash its commits into one; what the merge request and the project say unless given. false fails when they squash anyway, true when the project never does. A rule of the target branch may still forbid true, which GitLab does not tell."
+    ),
+    when_pipeline_succeeds: optional(
+      Schema.Boolean,
+      "Set it to merge by itself once the pipeline passes."
+    ),
+  }),
+  line: ({
+    account: as,
+    into,
+    merge_commit_message,
+    remove_source_branch,
+    sha,
+    squash,
+    when_pipeline_succeeds,
+    ...which
+  }) => {
+    const follows = [
+      closes("It also", merge_commit_message),
+      ENDS,
+      pushesOn(squash),
+      told(FOLLOWERS, merge_commit_message),
+    ];
+    return fitted((most, say, room) => {
+      const deletes = isTight(room) ? DELETES_TIGHT : DELETES;
+      return `Merge ${say({ brief: `${mrOf(which, most, say)}${asOf(say, sha, isTight(room))}`, full: mrOf(which, most, say), spare: mrBy(which, most) })} into ${settledRef(say, into, room)}${mergesWhen(say, when_pipeline_succeeds)}${say({ brief: "", full: asOf(say, sha) })}${after(
+        say(remove_source_branch ? deletes : KEEPS),
+        say(squashed(squash)),
+        merge_commit_message !== undefined &&
+          `with the message ${quoted(merge_commit_message, most)}`
+      )}${ending(say, ...follows)}`;
+    }, as);
+  },
+  output: MergeRequest,
+});
+
+export const { contract: approveMr, describe: describeApproveMr } = asking({
+  description:
+    "Approves a GitLab merge request as the account, or takes the approval back.",
+  error: AskFailure,
+  id: "gitlab::mr::approve",
+  input: Schema.Struct({
+    ...mr,
+    revoke: optional(Schema.Boolean, "Take back the account's approval."),
+    sha: optional(
+      Sha,
+      "Approve only if this is still the head commit (sha of gitlab::mr::view, whole). Not with revoke."
+    ),
+  }),
+  line: ({ account: as, revoke, sha, ...which }) =>
+    fitted(
+      (most, say) =>
+        revoke === true
+          ? `Take back the approval of ${mrOf(which, most, say)}${ending(say, told(FOLLOWERS))}`
+          : `Approve ${mrOf(which, most, say)}${asOf(say, sha)}${ending(say, MERGES, MAY_RUN, told(FOLLOWERS))}`,
+      as
+    ),
+  output: Schema.Struct({ approved: Schema.Boolean }),
+  wrong: ({ revoke, sha }) =>
+    revoke === true && sha !== undefined
+      ? "sha goes with an approval, not with taking one back"
+      : undefined,
+});
+
+export const { contract: commentMr, describe: describeCommentMr } = asking({
+  description:
+    "Comments on a GitLab merge request as the account. With path and a line, the comment sits on that line of the diff and starts a thread: line for an added line, old_line for a removed one, both for an unchanged one.",
+  error: AskFailure,
+  id: "gitlab::mr::comment",
+  input: Schema.Struct({
+    ...mr,
+    body: Schema.NonEmptyString.annotate({
+      description: "The comment, Markdown, without /commands.",
+    }),
+    line: optional(Iid, "The line in the new version of the file."),
+    old_line: optional(Iid, "The line in the old version of the file."),
+    old_path: optional(
+      FilePath,
+      "For a renamed file: its path before; path unless given."
+    ),
+    path: optional(FilePath, "The file the comment is on, as it is now."),
+  }),
+  line: ({ account: as, body, line, old_line, old_path, path, ...which }) => {
+    const follows = [told(FOLLOWERS, body)];
+    return fitted(
+      (most, say) =>
+        `Comment ${quoted(body, most)} on ${mrOf(which, most, say)}${after(
+          path !== undefined && `at ${whole(path)}`,
+          line !== undefined && `line ${line}`,
+          old_line !== undefined && `line ${old_line} before`,
+          old_path !== undefined && `then called ${whole(old_path)}`
+        )}${ending(say, ...follows)}`,
+      as
+    );
+  },
+  output: Schema.Struct({ discussion_id: Schema.String, note: Note }),
+  wrong: ({ body, line, old_line, old_path, path }) =>
+    (path === undefined) === (line === undefined && old_line === undefined) &&
+    (old_path === undefined || path !== undefined)
+      ? quickActionIn(body)
+      : "give path with line, old_line or both, or none of them",
+});
+
+/** What a reply does to its thread: answers it, resolves or reopens it, or both. */
+const answering = (
+  body: string | undefined,
+  resolve: boolean | undefined,
+  most: number
+) => {
+  const verb = resolve === true ? "resolve" : "reopen";
+  if (body === undefined) {
+    return verb === "resolve" ? "Resolve" : "Reopen";
+  }
+  return `Answer ${quoted(body, most)} in${resolve === undefined ? "" : ` and ${verb}`}`;
+};
+
+export const { contract: replyMr, describe: describeReplyMr } = asking({
+  description:
+    "Answers in a thread of a GitLab merge request, and resolves or reopens the thread.",
+  error: AskFailure,
+  id: "gitlab::mr::reply",
+  input: Schema.Struct({
+    ...mr,
+    body: optional(
+      Schema.NonEmptyString,
+      "The answer, Markdown, without /commands."
+    ),
+    discussion_id: Schema.String.check(
+      Schema.isPattern(/^[0-9a-f]+$/u)
+    ).annotate({
+      description: "The thread's id, from gitlab::mr::discussions.",
+    }),
+    resolve: optional(
+      Schema.Boolean,
+      "true resolves the thread, false reopens it."
+    ),
+    thread_author: Username.annotate({
+      description:
+        "The username of who wrote the thread's first comment. The person reads it when approving, and nothing is sent when it is another.",
+    }),
+    thread_starts_with: Schema.NonEmptyString.annotate({
+      description:
+        "The first 200 characters of the thread's first comment, all of it when shorter. The person reads it when approving, and nothing is sent when it is another.",
+    }),
+  }),
+  line: ({
+    account: as,
+    body,
+    discussion_id,
+    resolve,
+    thread_author,
+    thread_starts_with,
+    ...which
+  }) => {
+    const follows = [
+      ...(resolve === true ? [MERGES, MAY_RUN] : []),
+      told(FOLLOWERS, body),
+    ];
+    return fitted(
+      (most, say) =>
+        `${answering(body, resolve, most)} the thread @${thread_author} began ${quoted(thread_starts_with, most)} (${discussion_id.slice(0, 8)}…) on ${mrOf(which, most, say)}${ending(say, ...follows)}`,
+      as
+    );
+  },
+  output: Discussion,
+  wrong: ({ body, resolve }) =>
+    body === undefined && resolve === undefined
+      ? "give body, resolve or both"
+      : quickActionIn(body),
+});

@@ -5,8 +5,10 @@
 // naming why and the route planned.
 import { SecretReference } from "connect/contracts";
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
+import { fitted, quoted } from "../words.ts";
+import { refused } from "./asking.ts";
 import {
   account,
   Failure,
@@ -44,95 +46,122 @@ export const TOO_LARGE = {
     "raise connect's most_answer_megabytes for the engine; for a log, a Range header per call once connect sends one.",
 };
 
-/** A contract made from `make`, with its plan attached for the handler that refuses. */
-const planned = <C extends object>(
-  does: string,
-  plan: Plan,
-  make: (parts: { description: string; error: typeof Refusal }) => C
-) =>
-  Object.assign(
-    make({
-      description: `${does} Not possible yet: ${plan.reason} It fails with NotOffered, naming the planned route.`,
-      error: Refusal,
-    }),
-    { plan }
-  );
+const PlannedFailure = Schema.Union([Failure, NeedsPersonApproval, NotOffered]);
+const notYet = (does: string, plan: Plan) =>
+  `${does} Not possible yet: ${plan.reason} It fails with NotOffered, naming the planned route.`;
 
-export const jobTerminal = planned(
-  "Opens the web terminal of a running GitLab job, to run commands in it.",
+export const TERMINAL_PLAN: Plan = {
+  capability: "A running job's web terminal",
+  reason:
+    "GitLab serves it as a WebSocket session, and connect carries one request and its answer.",
+  route:
+    "a person opening the job's terminal page in GitLab: a command in it can do whatever the job may, with the job's secrets, which no approval of one call bounds.",
+};
+
+export const { contract: jobTerminal, describe: describeJobTerminal } = refused(
   {
-    capability: "A running job's web terminal",
-    reason:
-      "GitLab serves it as a WebSocket session, and connect carries one request and its answer.",
-    route:
-      "iii's browser worker on the job's terminal page, in a profile where the account is signed in, sending each command and reading the screen back.",
-  },
-  (parts) =>
-    defineFunction({
-      ...parts,
-      id: "gitlab::job::terminal",
-      input: Schema.Struct({
-        account,
-        command: Schema.NonEmptyString.annotate({
-          description: "What to run.",
-        }),
-        job_id: NumericId,
-        project: ProjectId,
-      }),
-      output: Schema.Struct({ output: Schema.String }),
-    })
+    description: `Would open the web terminal of a running GitLab job, to run commands in it. It always fails with NotOffered: ${TERMINAL_PLAN.reason} A command does whatever the job may, with its secrets, so no agent runs one.`,
+    error: PlannedFailure,
+    id: "gitlab::job::terminal",
+    input: Schema.Struct({
+      account,
+      command: Schema.NonEmptyString.annotate({ description: "What to run." }),
+      job_id: NumericId,
+      project: ProjectId,
+    }),
+    line: ({ account: as, command, job_id, project }) =>
+      fitted(
+        (most) =>
+          `Run ${quoted(command, most)} inside the running GitLab job ${job_id} of ${project}, with the job's secrets`,
+        as
+      ),
+    // Arbitrary code with the job's rights and secrets: no line of one call bounds it.
+    onBehalf: "administers",
+    output: Schema.Struct({ output: Schema.String }),
+    refuses:
+      "it runs arbitrary code with a job's rights and secrets, which no single approval bounds",
+  }
 );
 
-export const createToken = planned(
-  "Makes a project, group or personal access token and keeps it in the engine's secret store, handing back only its secret:// name.",
+export const TOKEN_PLAN: Plan = {
+  capability: "Making an access token",
+  reason:
+    "GitLab shows a new token once, in its answer; connect blanks it there, and cannot yet put it in the secret store instead.",
+  route:
+    "connect writing a named field of an answer to the secret store and putting its secret:// name in its place.",
+};
+
+/** Whose token it would be, as the person reads it. */
+const tokenOf = (group: string | undefined, project: string | undefined) => {
+  if (project !== undefined) {
+    return `the GitLab project ${project}`;
+  }
+  return group === undefined
+    ? "the GitLab account itself"
+    : `the GitLab group ${group}`;
+};
+
+export const { contract: createToken, describe: describeCreateToken } = refused(
   {
-    capability: "Making an access token",
-    reason:
-      "GitLab shows a new token once, in its answer; connect blanks it there, and cannot yet put it in the secret store instead.",
-    route:
-      "connect writing a named field of an answer to the secret store and putting its secret:// name in its place.",
-  },
-  (parts) =>
-    defineFunction({
-      ...parts,
-      id: "gitlab::token::create",
-      input: Schema.Struct({
-        access_level: optional(
-          Schema.Literals([10, 15, 20, 30, 40, 50]),
-          "For a project or group token: guest 10 to owner 50."
-        ),
-        account,
-        expires_at: Schema.String.check(
-          Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
-        ).annotate({ description: "The last day it works, YYYY-MM-DD." }),
-        group: optional(
-          GroupId,
-          "A group token; neither for the account's own."
-        ),
-        name: Schema.NonEmptyString,
-        project: optional(
-          ProjectId,
-          "A project token; neither for the account's own."
-        ),
-        scopes: Schema.Array(Schema.NonEmptyString).annotate({
-          description: "Such as read_api, api, read_repository.",
-        }),
-        secret: Schema.String.check(
-          Schema.isPattern(/^secret:\/\/[A-Za-z0-9_.-]+$/u)
-        ).annotate({
-          description: "Where to keep it, such as secret://CI_READ_TOKEN.",
-        }),
+    description: notYet(
+      "Makes a project, group or personal access token and keeps it in the engine's secret store, handing back only its secret:// name.",
+      TOKEN_PLAN
+    ),
+    error: PlannedFailure,
+    id: "gitlab::token::create",
+    input: Schema.Struct({
+      access_level: optional(
+        Schema.Literals([10, 15, 20, 30, 40, 50]),
+        "For a project or group token: guest 10 to owner 50."
+      ),
+      account,
+      expires_at: Schema.String.check(
+        Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
+      ).annotate({ description: "The last day it works, YYYY-MM-DD." }),
+      group: optional(GroupId, "A group token; neither for the account's own."),
+      name: Schema.NonEmptyString,
+      project: optional(
+        ProjectId,
+        "A project token; neither for the account's own."
+      ),
+      scopes: Schema.Array(Schema.NonEmptyString).annotate({
+        description:
+          "For a project or group token, such as read_api, api or read_repository. For the account's own, GitLab's API takes only k8s_proxy and self_rotate; a person makes any other on GitLab's page.",
       }),
-      output: Schema.Struct({
-        expires_at: Schema.String,
-        id: Schema.Int,
-        name: Schema.String,
-        scopes: Schema.Array(Schema.String),
-        secret: SecretReference.annotate({
-          description: "Where the token is kept: its secret:// name.",
-        }),
+      secret: Schema.String.check(
+        Schema.isPattern(/^secret:\/\/[A-Za-z0-9_.-]+$/u)
+      ).annotate({
+        description: "Where to keep it, such as secret://CI_READ_TOKEN.",
       }),
-    })
+    }),
+    line: ({
+      access_level,
+      account: as,
+      expires_at,
+      group,
+      name,
+      project,
+      scopes,
+      secret,
+    }) =>
+      fitted(
+        (most) =>
+          `Make the access token ${quoted(name, most)} for ${tokenOf(group, project)}, good for ${scopes.join(", ")}${access_level === undefined ? "" : ` at level ${access_level}`} until ${expires_at}, kept as ${secret}`,
+        as
+      ),
+    // Whoever holds the token has its rights.
+    onBehalf: "sends",
+    output: Schema.Struct({
+      expires_at: Schema.String,
+      id: Schema.Int,
+      name: Schema.String,
+      scopes: Schema.Array(Schema.String),
+      secret: SecretReference.annotate({
+        description: "Where the token is kept: its secret:// name.",
+      }),
+    }),
+    refuses: TOKEN_PLAN.reason,
+  }
 );
 
 export const MASKED_VALUE: Plan = {

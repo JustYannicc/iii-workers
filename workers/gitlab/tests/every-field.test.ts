@@ -1,0 +1,414 @@
+// Every field a call sends changes the line the person reads: each asking contract, field by field. A
+// field added to one without a place in its line, or without a value here, fails. The writes of
+// gitlab::api's table are held to the same in api-table.test.ts.
+import assert from "node:assert/strict";
+
+import { Schema } from "effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { test } from "vitest";
+
+import * as contracts from "../src/contracts.ts";
+import { lineOf } from "./change.ts";
+
+const Properties = Schema.Struct({
+  properties: Schema.Record(Schema.String, Schema.Json),
+});
+/** The fields an input takes, from the schema an agent reads. */
+const fieldsOf = (input: Schema.Top) =>
+  Object.keys(
+    Schema.decodeUnknownSync(Properties)(
+      Schema.toJsonSchemaDocument(input).schema
+    ).properties
+  );
+
+interface Held {
+  readonly id: string;
+  readonly named: readonly string[];
+  readonly run: () => Promise<void>;
+  readonly takes: readonly string[];
+}
+
+/** A call, and for each field a change of it: to what, and beside what the field needs. */
+const held = <I extends object, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  describe: FunctionSpec<
+    { readonly arguments: I },
+    { readonly summary: string },
+    never
+  >,
+  base: NoInfer<I>,
+  fields: Readonly<
+    Record<keyof I, readonly [to: Partial<I>, beside?: Partial<I>]>
+  >
+): Held => ({
+  id: contract.id,
+  named: Object.keys(fields),
+  run: async () => {
+    const each = Object.entries<readonly [Partial<I>, Partial<I>?]>(fields);
+    await Promise.all(
+      each.map(async ([field, [to, beside]]) => {
+        assert.ok(Object.hasOwn(to, field));
+        const without = await lineOf(describe, { ...base, ...beside });
+        const line = await lineOf(describe, { ...base, ...beside, ...to });
+        for (const one of [without, line]) {
+          assert.doesNotMatch(one, /^This will be refused/u, field);
+        }
+        assert.notEqual(line, without, `${field} changes nothing: ${line}`);
+      })
+    );
+  },
+  takes: fieldsOf(contract.input),
+});
+
+const at = { project: "team/engine" };
+const to = {
+  account: [{ account: "company" }],
+  project: [{ project: "team/other" }],
+} as const;
+const onIssue = { ...at, iid: 3, title_now: "Broken" };
+const toIssue = {
+  ...to,
+  iid: [{ iid: 4 }],
+  title_now: [{ title_now: "Else" }],
+} as const;
+const onPipeline = { ...at, pipeline_id: 900, ref: "main" };
+const toPipeline = {
+  ...to,
+  pipeline_id: [{ pipeline_id: 901 }],
+  ref: [{ ref: "next" }],
+} as const;
+const onJob = { ...at, job_id: 5, name: "test", ref: "main" };
+const toJob = {
+  ...to,
+  job_id: [{ job_id: 6 }],
+  name: [{ name: "deploy" }],
+  ref: [{ ref: "next" }],
+} as const;
+const sha = "a".repeat(40);
+const update = {
+  action: "update",
+  content: "one",
+  file_path: "a.txt",
+} as const;
+
+const HELD: readonly Held[] = [
+  held(
+    contracts.createIssue,
+    contracts.describeCreateIssue,
+    { ...at, title: "Broken" },
+    {
+      ...to,
+      assignees: [{ assignees: [] }],
+      confidential: [{ confidential: true }],
+      description: [{ description: "x" }],
+      due_date: [{ due_date: "2026-12-31" }],
+      labels: [{ labels: [] }],
+      milestone: [{ milestone: "Q3" }],
+      title: [{ title: "Else" }],
+    }
+  ),
+  held(
+    contracts.editIssue,
+    contracts.describeEditIssue,
+    { ...onIssue, state: "close" },
+    {
+      ...toIssue,
+      add_labels: [{ add_labels: ["bug"] }],
+      assignees: [{ assignees: [] }],
+      confidential: [{ confidential: false }],
+      description: [{ description: "" }],
+      due_date: [{ due_date: null }],
+      milestone: [{ milestone: null }],
+      remove_labels: [{ remove_labels: ["bug"] }],
+      state: [{ state: "reopen" }],
+      title: [{ title: "Else" }],
+    }
+  ),
+  held(contracts.closeIssue, contracts.describeCloseIssue, onIssue, {
+    ...toIssue,
+    comment: [{ comment: "x" }],
+  }),
+  held(
+    contracts.commentIssue,
+    contracts.describeCommentIssue,
+    { ...onIssue, body: "x" },
+    { ...toIssue, body: [{ body: "y" }] }
+  ),
+  held(
+    contracts.createMr,
+    contracts.describeCreateMr,
+    { ...at, source_branch: "fix", title: "Fix" },
+    {
+      ...to,
+      assignees: [{ assignees: ["ada"] }],
+      description: [{ description: "x" }],
+      labels: [{ labels: ["bug"] }],
+      remove_source_branch: [{ remove_source_branch: true }],
+      reviewers: [{ reviewers: ["ada"] }],
+      source_branch: [{ source_branch: "fix-2" }],
+      squash: [{ squash: false }],
+      target_branch: [{ target_branch: "main" }],
+      title: [{ title: "Else" }],
+    }
+  ),
+  held(
+    contracts.editMr,
+    contracts.describeEditMr,
+    { ...onIssue, state: "close" },
+    {
+      ...toIssue,
+      add_labels: [{ add_labels: ["bug"] }],
+      assignees: [{ assignees: [] }],
+      description: [{ description: "" }],
+      remove_labels: [{ remove_labels: ["bug"] }],
+      reviewers: [{ reviewers: [] }],
+      state: [{ state: "reopen" }],
+      target_branch: [{ target_branch: "next" }],
+      title: [{ title: "Else" }],
+    }
+  ),
+  held(
+    contracts.mergeMr,
+    contracts.describeMergeMr,
+    { ...onIssue, into: "main", remove_source_branch: true },
+    {
+      ...toIssue,
+      into: [{ into: "next" }],
+      merge_commit_message: [{ merge_commit_message: "x" }],
+      remove_source_branch: [{ remove_source_branch: false }],
+      sha: [{ sha }],
+      squash: [{ squash: false }],
+      when_pipeline_succeeds: [{ when_pipeline_succeeds: true }],
+    }
+  ),
+  held(contracts.approveMr, contracts.describeApproveMr, onIssue, {
+    ...toIssue,
+    revoke: [{ revoke: true }],
+    sha: [{ sha }],
+  }),
+  held(
+    contracts.commentMr,
+    contracts.describeCommentMr,
+    { ...onIssue, body: "x", line: 2, path: "a.ts" },
+    {
+      ...toIssue,
+      body: [{ body: "y" }],
+      line: [{ line: 3 }],
+      old_line: [{ old_line: 1 }],
+      old_path: [{ old_path: "b.ts" }],
+      path: [{ path: "c.ts" }],
+    }
+  ),
+  held(
+    contracts.replyMr,
+    contracts.describeReplyMr,
+    {
+      ...onIssue,
+      body: "x",
+      discussion_id: "6a9c1750b37d",
+      thread_author: "ada",
+      thread_starts_with: "Why",
+    },
+    {
+      ...toIssue,
+      body: [{ body: "y" }],
+      discussion_id: [{ discussion_id: "7a9c1750b37d" }],
+      resolve: [{ resolve: false }],
+      thread_author: [{ thread_author: "eve" }],
+      thread_starts_with: [{ thread_starts_with: "How" }],
+    }
+  ),
+  held(
+    contracts.runPipeline,
+    contracts.describeRunPipeline,
+    { ...at, ref: "main" },
+    {
+      ...to,
+      ref: [{ ref: "next" }],
+      variables: [{ variables: { A: "1" } }],
+    }
+  ),
+  held(
+    contracts.retryPipeline,
+    contracts.describeRetryPipeline,
+    onPipeline,
+    toPipeline
+  ),
+  held(
+    contracts.cancelPipeline,
+    contracts.describeCancelPipeline,
+    onPipeline,
+    toPipeline
+  ),
+  held(contracts.retryJob, contracts.describeRetryJob, onJob, toJob),
+  held(contracts.cancelJob, contracts.describeCancelJob, onJob, toJob),
+  held(contracts.playJob, contracts.describePlayJob, onJob, {
+    ...toJob,
+    variables: [{ variables: { A: "1" } }],
+  }),
+  held(
+    contracts.createUpload,
+    contracts.describeCreateUpload,
+    {
+      ...at,
+      base64: "iVBORw==",
+      can_open: "whoever_sees_the_project",
+      content_type: "image/png",
+      filename: "a.png",
+    },
+    {
+      ...to,
+      base64: [{ base64: "iVBORwAA" }],
+      can_open: [{ can_open: "anyone_with_its_address" }],
+      content_type: [{ content_type: "image/gif" }],
+      filename: [{ filename: "b.png" }],
+    }
+  ),
+  held(
+    contracts.commitFiles,
+    contracts.describeCommitFiles,
+    { ...at, actions: [update], branch: "main", message: "Fix" },
+    {
+      ...to,
+      actions: [{ actions: [{ ...update, content: "two" }] }],
+      branch: [{ branch: "next" }],
+      message: [{ message: "Else" }],
+      start_branch: [{ start_branch: "next" }],
+    }
+  ),
+  held(
+    contracts.createBranch,
+    contracts.describeCreateBranch,
+    { ...at, name: "fix", ref: "main" },
+    { ...to, name: [{ name: "fix-2" }], ref: [{ ref: "next" }] }
+  ),
+  held(
+    contracts.deleteBranch,
+    contracts.describeDeleteBranch,
+    { ...at, name: "fix" },
+    { ...to, name: [{ name: "fix-2" }] }
+  ),
+  held(
+    contracts.setVariable,
+    contracts.describeSetVariable,
+    { ...at, key: "A", replaces: true, value: "1" },
+    {
+      ...to,
+      description: [{ description: "x" }],
+      environment_scope: [{ environment_scope: "review" }],
+      key: [{ key: "B" }],
+      masked: [{ masked: false }],
+      protected: [{ protected: false }],
+      raw: [{ raw: false }],
+      replaces: [{ replaces: false }],
+      value: [{ value: "2" }],
+      variable_type: [{ variable_type: "env_var" }],
+    }
+  ),
+  held(
+    contracts.deleteVariable,
+    contracts.describeDeleteVariable,
+    { ...at, key: "A" },
+    {
+      ...to,
+      environment_scope: [{ environment_scope: "review" }],
+      key: [{ key: "B" }],
+    }
+  ),
+  held(
+    contracts.api,
+    contracts.describeApi,
+    {
+      method: "DELETE",
+      now: { milestone: "Q3" },
+      path: "/api/v4/projects/team%2Fengine/milestones/7",
+    },
+    {
+      account: [{ account: "company" }],
+      body: [
+        { body: { description: "y" } },
+        { body: { description: "x" }, method: "PUT" },
+      ],
+      // The same path to be changed needs something to change it to.
+      method: [{ body: { description: "x" }, method: "PUT" }],
+      now: [{ now: { milestone: "Q4" } }],
+      path: [{ path: "/api/v4/projects/team%2Fengine/milestones/8" }],
+    }
+  ),
+];
+
+for (const one of HELD) {
+  test(`every field of ${one.id} changes its line`, async () => {
+    assert.deepEqual(one.named.toSorted(), one.takes.toSorted());
+    await one.run();
+  });
+}
+
+const Asking = Schema.Struct({
+  id: Schema.String,
+  onBehalf: Schema.Literal("sends"),
+  refuses: Schema.optionalKey(Schema.Undefined),
+});
+test("no function that asks is left out", () => {
+  assert.deepEqual(
+    HELD.map(({ id }) => id).toSorted(),
+    Object.values(contracts)
+      .filter(Schema.is(Asking))
+      .map(({ id }) => id)
+      .toSorted()
+  );
+});
+
+type Actions = typeof contracts.commitFiles.input.Type.actions;
+const PER_ACTION = {
+  action: [[update], [{ ...update, action: "create" }]],
+  base64: [
+    [{ ...update, content: "AAEC" }],
+    [{ ...update, base64: true, content: "AAEC" }],
+  ],
+  content: [
+    [{ action: "move", file_path: "b", previous_path: "a" }],
+    [{ action: "move", content: "x", file_path: "b", previous_path: "a" }],
+  ],
+  executable: [
+    [{ action: "chmod", executable: true, file_path: "a" }],
+    [{ action: "chmod", executable: false, file_path: "a" }],
+  ],
+  file_path: [[update], [{ ...update, file_path: "b.txt" }]],
+  previous_path: [
+    [{ action: "move", file_path: "b", previous_path: "a" }],
+    [{ action: "move", file_path: "b", previous_path: "c" }],
+  ],
+} satisfies Record<string, readonly [Actions, Actions]>;
+test("every field of a file in a commit changes its line", async () => {
+  const Items = Schema.Struct({
+    properties: Schema.Struct({
+      actions: Schema.Struct({ items: Properties }),
+    }),
+  });
+  const { schema } = Schema.toJsonSchemaDocument(contracts.commitFiles.input);
+  assert.deepEqual(
+    Object.keys(PER_ACTION).toSorted(),
+    Object.keys(
+      Schema.decodeUnknownSync(Items)(schema).properties.actions.items
+        .properties
+    ).toSorted()
+  );
+  await Promise.all(
+    Object.entries(PER_ACTION).map(async ([field, pair]) => {
+      const [one, other] = await Promise.all(
+        pair.map(
+          async (actions) =>
+            await lineOf(contracts.describeCommitFiles, {
+              ...at,
+              actions,
+              branch: "main",
+              message: "Fix",
+            })
+        )
+      );
+      assert.doesNotMatch(`${one}\n${other}`, /^This will be refused/mu, field);
+      assert.notEqual(one, other, field);
+    })
+  );
+});

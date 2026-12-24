@@ -976,6 +976,22 @@
     "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
   },
   {
+    "glob": "gitlab::job::terminal",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): any command, with a CI job's rights and secrets. It refuses every call for now."
+  },
+  {
+    "glob": "gitlab::user::password",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): how the person's own GitLab account is signed in to, which only they change, on GitLab's pages. It refuses every call."
+  },
+  {
+    "glob": "gitlab::user::sign-in",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): how the person's own GitLab account is signed in to, which only they change, on GitLab's pages. It refuses every call."
+  },
+  {
+    "glob": "gitlab::user::two-factor",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): how the person's own GitLab account is signed in to, which only they change, on GitLab's pages. It refuses every call."
+  },
+  {
     "glob": "*::failure-detail",
     "why": "Generated per worker for one bound call to read a full failure; agents already receive their own failures through the harness path."
   }
