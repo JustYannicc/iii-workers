@@ -23,8 +23,9 @@ const contractProblems = (contracts: readonly AnySpec[]) => {
   );
   return contracts
     .filter(({ id }) => !describers.has(id))
-    .flatMap(({ approvalDescribe, id, input }) => {
-      const own = madeIn(input.ast);
+    .flatMap(({ approvalDescribe, id, json }) => {
+      // The input that runs: `{ ...contract, input }` without defineFunction keeps the one before.
+      const own = madeIn(json.input.ast);
       if (own.some(({ as }) => as === "described")) {
         return [
           `${id} takes the described of asked(…), which is for its describe function: it takes every call, also one that is to be refused. ${FIX}`,
@@ -33,7 +34,13 @@ const contractProblems = (contracts: readonly AnySpec[]) => {
       const describer = contracts.find(
         (one) => one.id === (approvalDescribe ?? `${id}::describe`)
       );
-      const read = describer === undefined ? [] : madeIn(describer.input.ast);
+      // Either of its two tells that the person reads a line of `asked`.
+      const read =
+        describer === undefined
+          ? []
+          : [describer.input, describer.json.input].flatMap(({ ast }) =>
+              madeIn(ast)
+            );
       return read.every(({ by }) => own.some((one) => one.by === by))
         ? []
         : [
@@ -90,12 +97,15 @@ const isHandedOn = (code: string, name: string) =>
     return callee !== "" && !NO_CALL.has(callee) && body === undefined;
   });
 
+/** Where a value stands in the code by its name; `typeof commit.input.Type` names a type instead. */
+const valueOf = (name: string) => `(?<!\\btypeof\\s+)\\b${escape(name)}\\s*`;
+
 /** A line that is used beside a contract with another input, where no contract shows it. */
 const sourceProblems = (sources: readonly { readonly text: string }[]) => {
   const code = sources.map(({ text }) => codeOnly(text)).join("\n");
   const says = (pattern: string) => new RegExp(pattern, "u").test(code);
   const uses = (name: string, part: string) => {
-    const asked = `\\b${escape(name)}\\s*`;
+    const asked = valueOf(name);
     return (
       // `commit.input`, `commit?.input`
       says(`${asked}\\??\\.\\s*${part}\\b`) ||
@@ -104,7 +114,7 @@ const sourceProblems = (sources: readonly { readonly text: string }[]) => {
     );
   };
   const usesInput = (name: string) => {
-    const asked = `\\b${escape(name)}\\s*`;
+    const asked = valueOf(name);
     return (
       uses(name, "input") ||
       // `commit["input"]`: the code has no texts, so any part named so is taken for the input.
