@@ -310,13 +310,15 @@ export const startRun = (automation: Automation, event: Schema.Json, by: By) =>
     if (!(yield* store.begin(run))) {
       return { kind: "already" } satisfies Started;
     }
-    if (by === "event") {
-      // Switched off while this start was on its way: what stops its runs may not have seen this one.
-      const now = yield* store.automation(automation.id);
-      if (Option.isNone(now) || !now.value.on) {
-        yield* finish(run, "It was switched off.");
-        return { kind: "already" } satisfies Started;
-      }
+    // Switched off while this start was on its way: what stops its runs may not have seen this one.
+    const now = Option.getOrUndefined(yield* store.automation(automation.id));
+    const wentOff =
+      now === undefined ||
+      now.stoppedAt !== automation.stoppedAt ||
+      (by === "event" && !now.on);
+    if (wentOff) {
+      yield* finish(run, SWITCHED_OFF);
+      return { kind: "already" } satisfies Started;
     }
     yield* (yield* Triggers).start(run);
     return { kind: "started", run } satisfies Started;

@@ -73,6 +73,8 @@ const automations: Table<Automation> = {
 };
 const live: Table<Run> = { codec: Schema.toCodecJson(StoredRun) };
 const over: Table<Ended> = { codec: Schema.toCodecJson(StoredEnd) };
+const anything: Table<Schema.Json> = { codec: Schema.toCodecJson(Schema.Json) };
+const readEnd = Schema.decodeUnknownOption(over.codec);
 const starts: Table<typeof StoredStarts.Type> = {
   codec: Schema.toCodecJson(StoredStarts),
 };
@@ -149,13 +151,21 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
       Effect.gen(function* keepLatest() {
         const slotOfLast = lastSlot(ended.automation);
         for (let round = 0; round < ROUNDS; round += 1) {
-          const was = yield* journal.get(over, slotOfLast);
-          if (Option.isSome(was) && was.value.startedAt > ended.startedAt) {
+          // As it is written: one that no longer reads is replaced, never in a run's way.
+          const was = yield* journal.get(anything, slotOfLast);
+          const latest = was.pipe(Option.flatMap(readEnd));
+          if (
+            Option.isSome(latest) &&
+            latest.value.startedAt > ended.startedAt
+          ) {
             return;
           }
+          const now = yield* Schema.encodeEffect(over.codec)(ended).pipe(
+            Effect.orDie
+          );
           const wrote = Option.isNone(was)
-            ? Option.isNone(yield* journal.create(over, slotOfLast, ended))
-            : yield* journal.swap(over, slotOfLast, was.value, ended);
+            ? Option.isNone(yield* journal.create(anything, slotOfLast, now))
+            : yield* journal.swap(anything, slotOfLast, was.value, now);
           if (wrote) {
             return;
           }

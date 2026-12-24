@@ -1,4 +1,4 @@
-// An engine's answers for the tests, shaped as a real one gave them (iii 0.28): the greeter, a
+// An engine's answers for the tests, shaped as a real one gave them (iii 0.28): the guestbook, a
 // flow on a schedule, a flow another app's event starts, an app with web addresses, and iii's own.
 import { Effect } from "effect";
 import { CallFailed } from "iii-effect";
@@ -43,7 +43,7 @@ const briefing: FlowPicture = {
   id: "briefing",
   stages: [
     {
-      calls: ["greeter::greet"],
+      calls: ["guestbook::greet"],
       kind: "work",
       label: "Gather what was published",
       name: "gather",
@@ -73,24 +73,24 @@ const briefing: FlowPicture = {
 export const snapshot: Snapshot = {
   at: NOW,
   functions: [
-    fn("greeter", "greeter::greet", {
+    fn("guestbook", "guestbook::greet", {
       description:
         "Greets the given name and shows it. Used to check the engine end to end.",
       metadata: { read_only: true },
     }),
-    fn("greeter", "greeter::compose", {
+    fn("guestbook", "guestbook::compose", {
       description: "Asks a model for a greeting.",
       metadata: { on_behalf: "nobody_else" },
     }),
-    fn("greeter", "greeter::on-greeted", {
-      description: "Called by greeter each time it greets someone.",
+    fn("guestbook", "guestbook::on-greeted", {
+      description: "Called by guestbook each time it greets someone.",
       private: true,
     }),
-    fn("greeter", "greeter::on-config-change", {
+    fn("guestbook", "guestbook::on-config-change", {
       metadata: { internal: true },
     }),
-    fn("greeter", "greeter::ui-content", { metadata: { internal: true } }),
-    fn("greeter", "greeter::page::rows", { metadata: { callers: "app" } }),
+    fn("guestbook", "guestbook::ui-content", { metadata: { internal: true } }),
+    fn("guestbook", "guestbook::page::rows", { metadata: { callers: "app" } }),
     fn("briefing", "briefing::get", {
       metadata: { flow: briefing, read_only: true },
     }),
@@ -127,24 +127,29 @@ export const snapshot: Snapshot = {
     on("http::on-request", "door", "door::open", {
       args: { method: "post", path: "/door/:who" },
     }),
-    on("greeter::on-greeted", "expenses", "expenses::on-greeted"),
-    on("greeter::on-greeted", "expenses", "expenses::on-greeted", {
+    on("guestbook::on-greeted", "expenses", "expenses::on-greeted"),
+    on("guestbook::on-greeted", "expenses", "expenses::on-greeted", {
       filters: { "input.name": { $eq: "Ada" } },
     }),
     on("forms::on-sent", "expenses", "expenses::on-expense", {
       state: "pending",
     }),
-    on("ade::ui::asset", "greeter", "greeter::ui-content"),
+    on("ade::ui::asset", "guestbook", "guestbook::ui-content"),
     on("engine::on-workers-changed", "door", "door::open"),
-    on("greeter::on-greeted", "browser:1", "iii::ade::live"),
-    on("configuration::on-updated", "greeter", "greeter::on-config-change", {
-      filters: { $and: [{ "input.id": { $eq: "default-greeter" } }] },
-    }),
+    on("guestbook::on-greeted", "browser:1", "iii::ade::live"),
+    on(
+      "configuration::on-updated",
+      "guestbook",
+      "guestbook::on-config-change",
+      {
+        filters: { $and: [{ "input.id": { $eq: "default-guestbook" } }] },
+      }
+    ),
   ],
   schedules: undefined,
   skills: new Map([["door", "Use it to answer the door. Not for windows."]]),
   workers: [
-    { connected_at_ms: NOW - 1000, description: "Greets.", name: "greeter" },
+    { connected_at_ms: NOW - 1000, description: "Greets.", name: "guestbook" },
     { description: "Example flow.", name: "briefing" },
     { description: "Pays expenses.", name: "expenses" },
     { description: null, name: "door" },

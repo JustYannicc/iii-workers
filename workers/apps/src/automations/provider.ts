@@ -18,7 +18,7 @@ import { MODEL, PROVIDER } from "./harness.ts";
 import { nextOf } from "./next.ts";
 import { onRouterReady, stream } from "./provider-contracts.ts";
 import type { Frame } from "./provider-contracts.ts";
-import { finish, messagesOf, runOfChat } from "./runs.ts";
+import { finish, messagesOf, runOfChat, wasStopped } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { readRun } from "./transcript.ts";
@@ -153,7 +153,7 @@ const say = (
       };
     }
     const found = yield* (yield* Store).run(named);
-    return Option.isSome(found) && found.value.stopping === undefined
+    return Option.isSome(found) && !(yield* wasStopped(found.value))
       ? yield* stepOf(found.value, chat)
       : { kind: "end", text: "This run is over." };
   });

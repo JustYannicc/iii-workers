@@ -37,7 +37,7 @@ const titles = (list: readonly { readonly title: string }[]) =>
 test("the list is in three groups, and a search looks in names and sentences", () => {
   const whole = groupsOf(all, "  ");
   assert.deepEqual(titles(whole.automations), ["Briefing"]);
-  assert.deepEqual(titles(whole.apps), ["Greeter", "Expenses", "Door"]);
+  assert.deepEqual(titles(whole.apps), ["Guestbook", "Expenses", "Door"]);
   assert.deepEqual(titles(whole.partsOfIii), ["Cron", "iii Telemetry"]);
   assert.deepEqual(titles(groupsOf(all, "PAYS exp").apps), ["Expenses"]);
   assert.deepEqual(titles(groupsOf(all, "times").partsOfIii), ["Cron"]);
@@ -52,7 +52,7 @@ test("the list reads again when an app changed, and keeps what it shows meanwhil
   registry.mount(groups);
   registry.mount(names);
   await Effect.runPromise(AtomRegistry.getResult(registry, apps));
-  assert.deepEqual([...registry.get(names)], ["greeter"]);
+  assert.deepEqual([...registry.get(names)], ["guestbook"]);
   shown = all;
   const fired = console.fire("apps::on-changed");
   assert.ok(AsyncResult.isSuccess(registry.get(groups)));
@@ -90,9 +90,9 @@ test("one app's view arrives whole through the contract", async () => {
 });
 
 test("what a row and a tool say", () => {
-  const [greeter, briefing] = all;
-  assert.ok(greeter && briefing);
-  assert.equal(countsOf(greeter), "2 tools · 1 event");
+  const [guestbook, briefing] = all;
+  assert.ok(guestbook && briefing);
+  assert.equal(countsOf(guestbook), "2 tools · 1 event");
   assert.equal(countsOf(briefing), "2 tools · 1 schedule");
   const tool = { description: "", function_id: "a::b", title: "B" };
   assert.equal(actsOf({ ...tool, only_reads: true }), "Only looks");

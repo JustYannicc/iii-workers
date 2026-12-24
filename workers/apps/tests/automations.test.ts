@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option, Schema } from "effect";
-import { call, defineFunction, waitFor } from "iii-effect";
-import { stateSet } from "iii-effect/state";
+import { Effect, Exit, Option, Predicate, Schema } from "effect";
+import { call, defineFunction, memoryState, waitFor } from "iii-effect";
+import { withJournalScopes } from "iii-effect-workflow/testing";
+import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -18,7 +19,7 @@ import {
 import { scheduledAt } from "../src/automations/cron.ts";
 import type { Definition } from "../src/automations/definition.ts";
 import { GO_ON } from "../src/automations/harness.ts";
-import { lookAfter, runOfChat } from "../src/automations/runs.ts";
+import { handOver, lookAfter, runOfChat } from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
 import { Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
@@ -663,6 +664,20 @@ test("a last run that cannot be read hides only itself", async () => {
       const { automations } = yield* call(listAutomations, {});
       assert.equal(automations.length, 2);
       assert.equal((yield* ownAutomations).length, 2);
+      // Nor does it keep a run from ending, and the next end is the last run again.
+      const { chat } = yield* call(runAutomation, { event: arrived, id });
+      yield* call(switchAutomation, { id, to: "off" });
+      assert.deepEqual(world.stopped, [chat]);
+      const again = yield* call(getAutomation, { id });
+      assert.deepEqual(
+        again.runs.map(({ state }) => state),
+        ["stopped"]
+      );
+      const { automations: after } = yield* call(listAutomations, {});
+      assert.equal(
+        after.find((each) => each.id === id)?.lastRun?.state,
+        "stopped"
+      );
     })
   );
 });
@@ -908,6 +923,79 @@ test("a run whose call was lost ends and says so, one that waits for a yes goes 
       const [state, why] = yield* seen;
       assert.equal(state, "failed");
       assert.match(String(why), /may have happened/u);
+    })
+  );
+});
+
+test("off counts from the moment it is stored, whether the run is marked or not", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* crashingBetween() {
+      const { chat, id, run } = yield* running(world);
+      const store = yield* Store;
+      const was = Option.getOrThrow(yield* store.automation(id));
+      assert.ok(
+        yield* store.replace(was, { ...was, on: false, stoppedAt: Date.now() })
+      );
+      const { written } = yield* nextMessage(chat);
+      assert.match(JSON.stringify(written), /This run is over/u);
+      const sent = world.sent.length;
+      yield* handOver(run);
+      assert.equal(world.sent.length, sent);
+      // By hand while it is off is the person's own wish, however soon after.
+      yield* call(switchAutomation, { id, to: "on" });
+      yield* call(switchAutomation, { id, to: "off" });
+      const own = yield* call(runAutomation, {
+        event: { ...arrived, event_id: "own" },
+        id,
+      });
+      const asked = yield* nextMessage(own.chat);
+      assert.match(JSON.stringify(asked.written), /mail::read/u);
+    })
+  );
+});
+
+test("a run begun while it was being switched off is over before it does anything", async () => {
+  const memory = memoryState();
+  let armed: string | undefined;
+  // The off is stored between the start's look at the automation and its own write.
+  const world = makeWorld(
+    withJournalScopes((id, payload) => {
+      if (
+        armed !== undefined &&
+        Predicate.hasProperty(payload, "scope") &&
+        payload.scope === `apps.runs.${armed}` &&
+        Predicate.hasProperty(payload, "value")
+      ) {
+        const slot = { key: armed, scope: "apps.automations" };
+        armed = undefined;
+        const kept = Schema.decodeUnknownSync(
+          Schema.Record(Schema.String, Schema.Json)
+        )(memory(stateGet.id, slot)?.value);
+        memory(stateSet.id, {
+          ...slot,
+          value: { ...kept, on: false, stoppedAt: Date.now() - 1000 },
+        });
+      }
+      return memory(id, payload);
+    })
+  );
+  await onWorld(
+    world,
+    Effect.gen(function* overlapping() {
+      const { id } = yield* call(saveAutomation, invoices);
+      armed = id;
+      const refused = yield* Effect.flip(
+        call(runAutomation, { event: arrived, id })
+      );
+      assert.equal(refused._tag, "NotStarted");
+      const { runs } = yield* call(getAutomation, { id });
+      assert.deepEqual(
+        runs.map(({ state }) => state),
+        ["stopped"]
+      );
+      assert.deepEqual(world.sent, []);
     })
   );
 });
