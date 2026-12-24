@@ -40,12 +40,12 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - `asvz::memberships::list` — the member's memberships and their validity
 - `asvz::registrations::list` — the member's course registrations
 - `asvz::registrations::waitlist` — the courses the member waits on, with places free now
-- `asvz::registrations::leave-waitlist` — leave a course's waitlist, by an id from `asvz::registrations::waitlist` (any other is `NotOnWaitlist`); a write, so the approval policy decides whether a person confirms it
+- `asvz::registrations::leave-waitlist` — leave a course's waitlist for good, by the id, title and start `asvz::registrations::waitlist` gives (any other is `NotOnWaitlist`), only on the person's approval of exactly that call
 - `asvz::profile::get` — the member's profile as ASVZ keeps it
-- `asvz::profile::update` — change named fields of the profile; unknown fields are refused; a write, so the approval policy decides whether a person confirms it
+- `asvz::profile::update` — change fields of the profile, each with what it holds now and after, and `kept` (a text field that stays, such as email) when none of them gets a text; unknown fields are refused, and so is a field that holds something else now (`ProfileChanged`); only on the person's approval of exactly that call
 - `asvz::profile::picture` — the profile picture; refuses with `NotOffered`, naming the route it needs
 - `asvz::lessons::livestream` — whether a lesson's live stream is live, with what ASVZ answered
-- `asvz::memberships::insurance-confirmation` — ask for the confirmation health insurers take; a write, so the approval policy decides whether a person confirms it
+- `asvz::memberships::insurance-confirmation` — ask for the confirmation health insurers take, which ASVZ sends to the member; ASVZ allows only so many, so ask only when the person wants one
 - `asvz::registrations::create` — register for a paid course; refuses with `NotOffered`, naming the route it needs
 - `asvz::memberships::renew` — renew, extend or apply for a membership; refuses with `NotOffered`, naming the route it needs
 - `asvz::card::show` — show the card at the entrance; always `NotPossible`

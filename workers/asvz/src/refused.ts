@@ -2,6 +2,7 @@
 // no route will do it for an agent, and where the person does it.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { refusing } from "person-approval";
 
 import {
   NotOffered,
@@ -17,16 +18,14 @@ const noted = (capability: string) =>
     log.set({ refused: capability });
   });
 
-export const registerForCourseLive = implement(registerForCourse, () =>
-  noted(registerForCourse.plan.capability).pipe(
-    Effect.andThen(Effect.fail(new NotOffered(registerForCourse.plan)))
-  )
+export const registerForCourseLive = implement(
+  registerForCourse,
+  refusing(registerForCourse, () => new NotOffered(registerForCourse.plan))
 );
 
-export const renewMembershipLive = implement(renewMembership, () =>
-  noted(renewMembership.plan.capability).pipe(
-    Effect.andThen(Effect.fail(new NotOffered(renewMembership.plan)))
-  )
+export const renewMembershipLive = implement(
+  renewMembership,
+  refusing(renewMembership, () => new NotOffered(renewMembership.plan))
 );
 
 export const showCardLive = implement(showCard, () =>

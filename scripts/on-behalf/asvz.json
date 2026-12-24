@@ -1,17 +1,8 @@
 {
-  "sendsOrSpends": {
-    "asvz::memberships::insurance-confirmation": "Unsure: asks ASVZ to send a confirmation in the person's name",
-    "asvz::memberships::renew": "renews or buys a membership, ending in a payment (refuses until its route is built)",
-    "asvz::registrations::create": "registers for a paid course, ending in a payment (refuses until its route is built)"
-  },
-  "backlog": [
-    "asvz::profile::picture",
-    "asvz::profile::update",
-    "asvz::registrations::leave-waitlist"
-  ],
   "exits": [
     {"id":"asvz::follows::add","to":"nobody_else","why":"adds a lesson to the worker's own list of followed lessons; ASVZ is only read, nothing is enrolled"},
     {"id":"asvz::follows::remove","to":"nobody_else","why":"takes a lesson, or the class followed from it, off the worker's own list; nothing changes at ASVZ"},
-    {"id":"asvz::follows::check","to":"nobody_else","why":"looks at the followed lessons now, as the schedule does every minute, and raises the worker's own events; it enrols in nothing"}
+    {"id":"asvz::follows::check","to":"nobody_else","why":"looks at the followed lessons now, as the schedule does every minute, and raises the worker's own events; it enrols in nothing"},
+    {"id":"asvz::memberships::insurance-confirmation","to":"nobody_else","why":"asks ASVZ for the person's own confirmation, which goes to the person alone; costs nothing"}
   ]
 }
