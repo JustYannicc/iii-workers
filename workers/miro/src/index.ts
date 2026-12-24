@@ -7,6 +7,8 @@ import manifest from "../package.json" with { type: "json" };
 import {
   createStickyNoteLive,
   createTextLive,
+  describeStickyNoteLive,
+  describeTextLive,
   getBoardLive,
   getItemLive,
   listBoardsLive,
@@ -30,7 +32,9 @@ const functions = serve(
   listItemsLive,
   getItemLive,
   createStickyNoteLive,
-  createTextLive
+  describeStickyNoteLive,
+  createTextLive,
+  describeTextLive
 );
 
 // The functions, and the description connect needs, registered when the worker starts.

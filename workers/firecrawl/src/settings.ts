@@ -11,12 +11,8 @@ const pages = (description: string, value: number) =>
 
 export const settings = defineSettings({
   description:
-    "How much firecrawl's crawls, searches and maps take: pages per crawl when none is asked for, the most any crawl or reading search may ask for, and links per map.",
+    "How much firecrawl's crawls, searches and maps take: the most any crawl or reading search may ask for, and links per map.",
   schema: Schema.Struct({
-    crawl_pages: pages(
-      "Pages a crawl takes when the caller gives no limit. Each costs credits.",
-      50
-    ),
     crawl_pages_most: pages(
       "The most pages any one crawl may ask for; a crawl asking more is refused before Firecrawl is called.",
       1000

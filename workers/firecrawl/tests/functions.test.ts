@@ -18,15 +18,10 @@ import {
   map,
   search,
   ServiceRefused,
-  startCrawl,
   TooManyPages,
   UnexpectedAnswer,
 } from "../src/contracts.ts";
-import {
-  cancelCrawlLive,
-  getCrawlLive,
-  startCrawlLive,
-} from "../src/crawls.ts";
+import { cancelCrawlLive, getCrawlLive } from "../src/crawls.ts";
 import { settings } from "../src/settings.ts";
 import {
   extractLive,
@@ -36,7 +31,6 @@ import {
 } from "../src/web.ts";
 
 const SETTINGS = {
-  crawl_pages: 50,
   crawl_pages_most: 200,
   crawl_read_pages: 2,
   map_links: 500,
@@ -54,7 +48,6 @@ const withConnect = (
       extractLive,
       mapLive,
       getCreditsLive,
-      startCrawlLive,
       getCrawlLive,
       cancelCrawlLive
     ).pipe(Layer.provide(settings.of({ ...SETTINGS, ...tuned }))),
@@ -221,63 +214,6 @@ test("a map without a limit takes the map_links setting", async () => {
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     links: [{ description: null, title: null, url: "https://example.org/a" }],
-  });
-});
-
-test("a crawl without a limit takes the crawl_pages setting and reads pages as Markdown", async () => {
-  const { run, sent } = withConnect(
-    ok({ id: "0b9e5c1e-crawl", success: true, url: "https://docs.example.org" })
-  );
-  const result = await run(
-    call(startCrawl, {
-      exclude_paths: ["blog/.*"],
-      url: "https://docs.example.org",
-    })
-  );
-  assert.deepEqual(sent, [
-    {
-      body: {
-        excludePaths: ["blog/.*"],
-        limit: 50,
-        scrapeOptions: {
-          formats: [{ type: "markdown" }],
-          onlyMainContent: true,
-        },
-        url: "https://docs.example.org",
-      },
-      method: "POST",
-      path: "/v2/crawl",
-      service: "firecrawl",
-    },
-  ]);
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { crawl_id: "0b9e5c1e-crawl", limit: 50 });
-});
-
-test("a crawl asking more than crawl_pages_most is refused before Firecrawl is asked", async () => {
-  const { run, sent } = withConnect(ok({ id: "c" }));
-  const result = await run(
-    call(startCrawl, { limit: 201, url: "https://docs.example.org" })
-  );
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof TooManyPages
-  );
-  assert.equal(result.failure.most, 200);
-  assert.deepEqual(sent, []);
-});
-
-test("a crawl default above the most allowed is lowered to it, not refused", async () => {
-  const { run, sent } = withConnect(ok({ id: "c1" }), { crawl_pages_most: 20 });
-  const result = await run(
-    call(startCrawl, { depth: 0, url: "https://docs.example.org" })
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.limit, 20);
-  assert.deepEqual(sent[0]?.body, {
-    limit: 20,
-    maxDiscoveryDepth: 0,
-    scrapeOptions: { formats: [{ type: "markdown" }], onlyMainContent: true },
-    url: "https://docs.example.org",
   });
 });
 

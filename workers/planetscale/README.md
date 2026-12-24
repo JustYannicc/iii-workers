@@ -81,8 +81,8 @@ Every function takes `account`, the name of a connected PlanetScale account, and
 | `planetscale::organizations::list` | The organizations the account can see |
 | `planetscale::databases::list`, `planetscale::databases::get` | An organization's databases, and one database |
 | `planetscale::branches::list`, `planetscale::branches::get` | A database's branches, and one branch |
-| `planetscale::branches::create` | Makes a development branch (write) |
-| `planetscale::branches::delete` | Deletes a branch for good (write) |
+| `planetscale::branches::create` | Makes a development branch, which PlanetScale can bill; asks the person |
+| `planetscale::branches::delete` | Deletes a branch for good; asks the person |
 | `planetscale::metrics::get` | A branch's metrics over a period, as time series |
 | `planetscale::metrics::instant` | A branch's current values per pod |
 | `planetscale::metrics::queries` | Time series for one query pattern, or the top ones |
@@ -114,11 +114,13 @@ Metric names are PlanetScale's own (`queries`, `latency_p99`, `planetscale_pods_
 | `SignInRequired` | PlanetScale ended the sign-in, or the person removed the app | A person signs in again |
 | `ServiceUnavailable` | PlanetScale or connect could not be reached | Try again later |
 | `ServiceRefused` | PlanetScale answered with an error; 403 when the sign-in did not grant what the function needs | Read its `reason` |
+| `NeedsPersonApproval` | Creating or deleting a branch without the person's approval of exactly this call; nothing was sent | Ask in a way the person can approve |
+| `NotAsApproved` | The branch is production and the call said it is not, or the other way round; nothing was deleted | Read it again with `planetscale::branches::get` |
 | `UnexpectedAnswer` | PlanetScale answered with something this worker cannot read | After `planetscale::branches::create`, look before sending it again: the branch may exist |
 
 ## Permissions
 
-Every function but `planetscale::branches::create` and `planetscale::branches::delete` only reads, is marked `readOnly`, and may be called by agents without approval ([`iii-permissions.yaml`](iii-permissions.yaml)). The two branch functions act in the person's name and need approval.
+Every function but `planetscale::branches::create` and `planetscale::branches::delete` only reads, is marked `readOnly`, and may be called by agents without approval ([`iii-permissions.yaml`](iii-permissions.yaml)). Creating a branch can cost money, and deleting one takes it from everyone who uses it, so each runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). PlanetScale's answer names no price, so the line says that a branch may be billed, not how much. A deletion says whether the branch is production, and one that is not as said is left alone (`NotAsApproved`). Put both in approval-gate's `always_ask`.
 
 ## Files
 

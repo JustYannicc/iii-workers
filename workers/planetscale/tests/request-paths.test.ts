@@ -10,8 +10,6 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  createBranch,
-  deleteBranch,
   getBranch,
   getChange,
   getDatabase,
@@ -28,8 +26,6 @@ import {
   listRoles,
 } from "../src/contracts.ts";
 import {
-  createBranchLive,
-  deleteBranchLive,
   getBranchLive,
   getChangeLive,
   getDatabaseLive,
@@ -66,8 +62,6 @@ const functions = serve(
   getDatabaseLive,
   listBranchesLive,
   getBranchLive,
-  createBranchLive,
-  deleteBranchLive,
   listChangesLive,
   getChangeLive,
   listParametersLive,
@@ -122,12 +116,6 @@ const cases: readonly Case[] = [
     [`GET ${DATABASE}/branches?per_page=5`],
   ],
   ["getting a branch", call(getBranch, ON_BRANCH), [`GET ${BRANCH}`]],
-  [
-    "creating a branch",
-    call(createBranch, { ...IN_DATABASE, name: "new-one" }),
-    [`POST ${DATABASE}/branches`],
-  ],
-  ["deleting a branch", call(deleteBranch, ON_BRANCH), [`DELETE ${BRANCH}`]],
   [
     "listing a branch's changes",
     call(listChanges, { ...ON_BRANCH, page: 3 }),

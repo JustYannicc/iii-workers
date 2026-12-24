@@ -3,7 +3,14 @@
 // `account`, the name of a connected Miro account; without it the default account is used.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import { asked } from "person-approval/line";
 
+import { COLORS, stickyNoteLine, textLine } from "./lines.ts";
 import { BoardId, ItemId, service } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -174,6 +181,33 @@ export const getItem = defineFunction({
   readOnly: true,
 });
 
+/** The board is called otherwise than the person read, so nothing was put on it. */
+export class NotAsApproved extends Schema.TaggedError<NotAsApproved>()(
+  "NotAsApproved",
+  { board_id: Schema.String }
+) {
+  override get message() {
+    return `Nothing was put on it: the board ${this.board_id} is not called what the call says. Read it again with miro::boards::get and ask with its name now.`;
+  }
+}
+
+const asks = (id: string) => ({
+  approvalDescribe: describeId({ id }),
+  error: Schema.Union([...Failure.members, NeedsPersonApproval, NotAsApproved]),
+  id,
+  // The board can be somebody else's, and this worker cannot take back what it put there.
+  onBehalf: "sends" as const,
+});
+const onBoard = {
+  account,
+  board_id,
+  board_name: Schema.String.annotate({
+    description: "The board's name now, from miro::boards::get.",
+  }),
+};
+const ASKS =
+  "It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the board is called otherwise now (NotAsApproved). This worker cannot remove it again.";
+
 const placement = {
   frame_id: optional(
     ItemId,
@@ -183,33 +217,12 @@ const placement = {
   y: optional(Schema.Finite, "Where down, 0 at the board's centre."),
 };
 
-export const createStickyNote = defineFunction({
-  description:
-    "Puts a sticky note on a Miro board, in the account's name where everyone on the board sees it.",
-  error: Failure,
-  id: "miro::sticky-notes::create",
-  input: Schema.Struct({
-    account,
-    board_id,
+/** The input of createStickyNote, and the line the person reads. */
+export const stickyNote = asked(
+  Schema.Struct({
+    ...onBoard,
     color: optional(
-      Schema.Literals([
-        "gray",
-        "light_yellow",
-        "yellow",
-        "orange",
-        "light_green",
-        "green",
-        "dark_green",
-        "cyan",
-        "light_pink",
-        "pink",
-        "violet",
-        "red",
-        "light_blue",
-        "blue",
-        "dark_blue",
-        "black",
-      ]),
+      Schema.Literals(COLORS),
       "The note's colour, Miro's default unless given."
     ),
     content: Schema.NonEmptyString.annotate({
@@ -217,21 +230,40 @@ export const createStickyNote = defineFunction({
     }),
     ...placement,
   }),
+  stickyNoteLine
+);
+
+export const createStickyNote = defineFunction({
+  ...asks("miro::sticky-notes::create"),
+  description: `Puts a sticky note on a Miro board, in the account's name where everyone on the board sees it. ${ASKS}`,
+  input: stickyNote.input,
   output: Item,
 });
 
-export const createText = defineFunction({
-  description:
-    "Puts a piece of text on a Miro board, in the account's name where everyone on the board sees it.",
-  error: Failure,
-  id: "miro::texts::create",
-  input: Schema.Struct({
-    account,
-    board_id,
+/** The input of createText, and the line the person reads. */
+export const boardText = asked(
+  Schema.Struct({
+    ...onBoard,
     content: Schema.NonEmptyString.annotate({
       description: "The text, as plain text.",
     }),
     ...placement,
   }),
+  textLine
+);
+
+export const createText = defineFunction({
+  ...asks("miro::texts::create"),
+  description: `Puts a piece of text on a Miro board, in the account's name where everyone on the board sees it. ${ASKS}`,
+  input: boardText.input,
   output: Item,
+});
+
+export const describeStickyNote = describeContract({
+  ...createStickyNote,
+  input: stickyNote.described,
+});
+export const describeText = describeContract({
+  ...createText,
+  input: boardText.described,
 });

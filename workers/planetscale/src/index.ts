@@ -7,6 +7,8 @@ import manifest from "../package.json" with { type: "json" };
 import {
   createBranchLive,
   deleteBranchLive,
+  describeCreateBranchLive,
+  describeDeleteBranchLive,
   getBranchLive,
   getChangeLive,
   getDatabaseLive,
@@ -47,6 +49,8 @@ const functions = serve(
   getBranchLive,
   createBranchLive,
   deleteBranchLive,
+  describeCreateBranchLive,
+  describeDeleteBranchLive,
   getMetricsLive,
   getInstantMetricsLive,
   getQueryMetricsLive,

@@ -1,7 +1,8 @@
 # Agent permissions for the planetscale worker. First match wins.
 #
-# Reading changes nothing, so an agent may call every read without approval. Creating and deleting
-# a branch change a person's databases and are left out, so they need approval.
+# Reading changes nothing, so an agent may call every read without approval. Creating a
+# branch can cost money and deleting one takes it from everyone who uses it, so each runs only on
+# the person's approval of exactly that call: put both in approval-gate's always_ask.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -13,6 +14,8 @@ rules:
   - planetscale::databases::get
   - planetscale::branches::list
   - planetscale::branches::get
+  - planetscale::branches::create::describe
+  - planetscale::branches::delete::describe
   - planetscale::metrics::get
   - planetscale::metrics::instant
   - planetscale::metrics::queries

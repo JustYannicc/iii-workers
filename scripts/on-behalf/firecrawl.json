@@ -1,8 +1,5 @@
 {
-  "sendsOrSpends": {
-    "firecrawl::crawl": "Unsure: every page crawled costs a Firecrawl credit"
-  },
-  "backlog": [
-    "firecrawl::crawl::cancel"
+  "exits": [
+    {"id":"firecrawl::crawl::cancel","to":"nobody_else","why":"stops a crawl of the person's own account; it reaches nobody, and the crawl can be started again"}
   ]
 }

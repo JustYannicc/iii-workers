@@ -31,7 +31,6 @@ iii call firecrawl::crawl::items crawl_id=<crawl_id>
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `crawl_pages` | `50` | Pages a crawl takes when the caller gives no `limit`, or `crawl_pages_most` if that is lower |
 | `crawl_pages_most` | `1000` | The most any crawl may ask for; more is refused with `TooManyPages` before Firecrawl is called |
 | `search_read_most` | `20` | The most results a search with `read: true` may fetch, web and news together; more is refused with `TooManyPages` |
 | `map_links` | `500` | Links a map returns when the caller gives no `limit`, or `map_links_most` if that is lower |
@@ -77,7 +76,7 @@ Every function takes `account`, the name of a connected Firecrawl account, and u
 | `firecrawl::search` | Web results, and news with `news: true`; each page's Markdown with `read: true` | Nothing; costs credits, one per result read |
 | `firecrawl::extract-json` | One page's data as JSON, following a `prompt`, a JSON `schema`, or both | Nothing; costs credits |
 | `firecrawl::map` | A site's addresses, with titles where known | Nothing; costs a credit |
-| `firecrawl::crawl` | Starts a crawl and returns its `id` | Starts a job that spends a credit per page |
+| `firecrawl::crawl` | Starts a crawl and returns its `id` | Starts a job that spends a credit per page; asks the person |
 | `firecrawl::crawl::items` | The crawl's state and its pages so far, a few at a time (`after`, `next_after`) | Nothing |
 | `firecrawl::crawl::cancel` | Stops a crawl | Stops a job |
 | `firecrawl::credits` | Credits left in this billing period | Nothing |

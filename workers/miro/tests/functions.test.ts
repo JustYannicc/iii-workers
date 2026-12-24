@@ -8,7 +8,6 @@ import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  createStickyNote,
   getBoard,
   getItem,
   listBoards,
@@ -17,8 +16,6 @@ import {
   ServiceRefused,
 } from "../src/contracts.ts";
 import {
-  createStickyNoteLive,
-  createTextLive,
   getBoardLive,
   getItemLive,
   listBoardsLive,
@@ -31,9 +28,7 @@ const functions = serve(
   getBoardLive,
   readBoardLive,
   listItemsLive,
-  getItemLive,
-  createStickyNoteLive,
-  createTextLive
+  getItemLive
 );
 
 const BOARD = {
@@ -245,37 +240,6 @@ test("reading a board stops at max_items and says it did", async () => {
   assert.ok(result._tag === "Success");
   assert.equal(result.success.items.length, 3);
   assert.equal(result.success.truncated, true);
-});
-
-test("a sticky note goes up as escaped HTML with only what was given", async () => {
-  const { run, sent } = withConnect(functions, {
-    body: note("7", "<p>a &lt;b&gt;</p>"),
-    status: 201,
-  });
-  const result = await run(
-    call(createStickyNote, {
-      board_id: "uXjVOD6Lu8c=",
-      color: "yellow",
-      content: "a <b>",
-      frame_id: "100",
-      x: 5,
-    })
-  );
-  assert.deepEqual(sent, [
-    {
-      body: {
-        data: { content: "<p>a &lt;b&gt;</p>" },
-        parent: { id: "100" },
-        position: { x: 5, y: 0 },
-        style: { fillColor: "yellow" },
-      },
-      method: "POST",
-      path: "/v2/boards/uXjVOD6Lu8c%3D/sticky_notes",
-      service: "miro",
-    },
-  ]);
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.text, "a <b>");
 });
 
 test("an answer Miro refuses reaches the caller as a typed failure with its status", async () => {

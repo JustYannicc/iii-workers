@@ -72,7 +72,6 @@
     "searchType"
   ],
   "firecrawl": [
-    "crawl_pages",
     "crawl_pages_most",
     "search_read_most",
     "map_links_most",

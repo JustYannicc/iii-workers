@@ -5,7 +5,14 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction, limitsContract } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import { takesOnly, asked } from "person-approval/line";
 
+import { crawlLine } from "./lines.ts";
 import { service } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -214,12 +221,9 @@ export const map = defineFunction({
 const Patterns = (description: string) =>
   Schema.optionalKey(Schema.Array(Schema.String).annotate({ description }));
 
-export const startCrawl = defineFunction({
-  description:
-    "Starts reading a whole site, or a part of it, as Markdown, page by page, at Firecrawl, and returns at once with its crawl_id; read the pages with firecrawl::crawl::items. Every page costs a credit. For a small crawl run on the engine's own machine, browser::crawl.",
-  error: Costly,
-  id: "firecrawl::crawl",
-  input: Schema.Struct({
+/** The input of startCrawl, and the line the person reads. */
+export const crawling = asked(
+  Schema.Struct({
     account,
     depth: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 0 })).annotate(
@@ -239,19 +243,41 @@ export const startCrawl = defineFunction({
       "Skip paths matching these regular expressions, such as blog/.*"
     ),
     include_paths: Patterns("Only paths matching these regular expressions."),
-    limit: Count("Most pages; the crawl_pages setting unless given.", 100_000),
+    limit: Schema.Int.check(
+      Schema.isBetween({ maximum: 100_000, minimum: 1 })
+    ).annotate({
+      description:
+        "The most pages, each of which costs a credit; at most the crawl_pages_most setting.",
+    }),
     sitemap: Schema.optionalKey(Sitemap),
     subdomains: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "Follow links to subdomains." })
     ),
     url: Link,
   }),
+  crawlLine
+);
+
+export const startCrawl = defineFunction({
+  approvalDescribe: describeId({ id: "firecrawl::crawl" }),
+  description:
+    "Starts reading a whole site, or a part of it, as Markdown, page by page, at Firecrawl, and returns at once with its crawl_id; read the pages with firecrawl::crawl::items. Every page costs a credit, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), with the most pages it may take. For a small crawl run on the engine's own machine, browser::crawl.",
+  error: Schema.Union([...Costly.members, NeedsPersonApproval]),
+  id: "firecrawl::crawl",
+  // Firecrawl charges the card for more credits when auto top-up is on.
+  onBehalf: "spends",
+  input: crawling.input,
   output: Schema.Struct({
     crawl_id: Schema.String,
     limit: Schema.Int.annotate({
       description: "The most pages this crawl will take.",
     }),
   }),
+});
+
+export const describeCrawl = describeContract({
+  ...startCrawl,
+  input: crawling.described,
 });
 
 export const CrawledPage = Schema.Struct({
@@ -304,7 +330,8 @@ export const cancelCrawl = defineFunction({
     "Stops a crawl. Pages already read stay readable until the crawl expires.",
   error: Failure,
   id: "firecrawl::crawl::cancel",
-  input: Schema.Struct({ account, crawl_id: Id }),
+  onBehalf: "nobody_else",
+  input: takesOnly(Schema.Struct({ account, crawl_id: Id })),
   output: Schema.Struct({ crawl_id: Schema.String, status: Schema.String }),
 });
 

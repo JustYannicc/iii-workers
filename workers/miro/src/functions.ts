@@ -2,6 +2,7 @@
 // into the function's output. Reading a board is the one that pages.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   board,
@@ -13,13 +14,18 @@ import {
   MiroItem,
 } from "./answers.ts";
 import {
+  stickyNote,
+  boardText,
   createStickyNote,
   createText,
+  describeStickyNote,
+  describeText,
   getBoard,
   getItem,
   listBoards,
   listItems,
   readBoard,
+  NotAsApproved,
 } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { service } from "./service.ts";
@@ -194,17 +200,48 @@ const created = (
     return made;
   });
 
+/** That the board is still called what the person read. */
+const isBoard = (input: {
+  readonly account?: string | undefined;
+  readonly board_id: string;
+  readonly board_name: string;
+}) =>
+  fetchBoard(input.account, input.board_id).pipe(
+    Effect.filterOrFail(
+      ({ name }) => name === input.board_name,
+      () => new NotAsApproved({ board_id: input.board_id })
+    )
+  );
+
 export const createStickyNoteLive = implement(createStickyNote, (input) =>
-  created(input.account, input.board_id, "sticky_notes", {
-    data: { content: html(input.content) },
-    ...(input.color === undefined ? {} : { style: { fillColor: input.color } }),
-    ...placed(input),
+  Effect.gen(function* noting() {
+    yield* requirePersonApproval(createStickyNote);
+    yield* isBoard(input);
+    return yield* created(input.account, input.board_id, "sticky_notes", {
+      data: { content: html(input.content) },
+      ...(input.color === undefined
+        ? {}
+        : { style: { fillColor: input.color } }),
+      ...placed(input),
+    });
   })
+);
+export const describeStickyNoteLive = implementDescription(
+  describeStickyNote,
+  stickyNote.line
 );
 
 export const createTextLive = implement(createText, (input) =>
-  created(input.account, input.board_id, "texts", {
-    data: { content: html(input.content) },
-    ...placed(input),
+  Effect.gen(function* writing() {
+    yield* requirePersonApproval(createText);
+    yield* isBoard(input);
+    return yield* created(input.account, input.board_id, "texts", {
+      data: { content: html(input.content) },
+      ...placed(input),
+    });
   })
+);
+export const describeTextLive = implementDescription(
+  describeText,
+  boardText.line
 );
