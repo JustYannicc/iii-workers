@@ -52,7 +52,7 @@ const CallerKindLine = Schema.Struct({
   kind: CallerKindSchema.annotate({
     title: "Kind of caller",
     description:
-      "Count the caller as an agent, an automation, a schedule (a timer or queued message), web (a web request), a program you run by hand, a worker (another of your apps), unknown, or unidentified (no name yet).",
+      "Count the caller as an agent, an automation, a schedule (a timer or queued message), web (a web request), a program you run by hand, a worker (another of your apps), approved (a call the approval gate runs after your yes), unknown, or unidentified (no name yet).",
   }),
   worker: Schema.String.annotate({
     title: "Program name",
@@ -133,6 +133,15 @@ const Settings = Schema.Struct({
       "hold",
       "AI agents",
       "When no rule answers an agent's call, continue runs it unasked, deny refuses it, and hold waits for you where the approval gate can ask and refuses it elsewhere."
+    ),
+    // No default: unset, it follows `unknown` and `agent` (`fallbackFor` in evaluate.ts), so a
+    // deployment that refuses either is not loosened. No hold either: the person was already asked.
+    approved: Schema.optionalKey(
+      Schema.Literals(["continue", "deny"]).annotate({
+        description:
+          "When no rule answers a call the approval gate runs after your yes, continue runs it, deny refuses it, and leaving this empty refuses it only where unknown callers or AI agents are refused.",
+        title: "Calls you approved",
+      })
     ),
     automation: Fallback(
       "continue",

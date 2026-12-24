@@ -81,6 +81,7 @@ export const list = defineFunction({
     runWhenRulesAway: Schema.Array(Schema.String),
     whenNoRuleApplies: Schema.Struct({
       agent: Answer,
+      approved: Answer,
       automation: Answer,
       program: Answer,
       schedule: Answer,
