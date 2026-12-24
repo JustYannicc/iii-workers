@@ -222,13 +222,20 @@ const accountsInUse = (suite: SuiteRow): readonly AccountRow[] => {
 const works = (suite: SuiteRow): boolean =>
   vouched(suite) && accountsInUse(suite).some(proven);
 
+/** Whether an account works only until its sign-in has to be renewed: its app's secret is gone. */
+const losesSignIn = (suite: SuiteRow): boolean =>
+  suite.notYet === undefined &&
+  suite.accounts.some(
+    (row) => row.trouble === "app_secret_missing" && !cantCheck(suite, row)
+  );
+
 /**
  * Whether a suite needs the person: an account to sign in again, or an input asked for now; a declared row by where it stands (declaredStanding).
  */
 export const needsAttention = (suite: SuiteRow): boolean => {
   const standing = declaredStanding(suite);
   if (standing !== undefined) {
-    return standing === "attention";
+    return standing === "attention" || losesSignIn(suite);
   }
   return (
     suite.notYet === undefined &&

@@ -51,6 +51,20 @@ export const worksUntil = (
     ? undefined
     : `Works until ${dayOf(ends.at, now)}${ends.latest ? " at most" : ""}.`;
 
+/** What an account needs from its person that no new sign-in or key gives it. */
+export type Wants =
+  | { readonly what: "payment" }
+  | {
+      /** The client secret of the OAuth app it signs in through. */
+      readonly what: "secret";
+      /** The words on its button, where one leads to the form that takes the secret. */
+      readonly button?: string;
+      /** The service whose app it is, where that is another one's. */
+      readonly on?: string;
+      /** It works until its sign-in has to be renewed. */
+      readonly works?: true;
+    };
+
 /** An account as the list at the top of the page needs it. */
 export interface EndsAccount {
   /** Its stored name, such as main. */
@@ -67,12 +81,13 @@ export interface EndsAccount {
   readonly signingIn?: boolean | undefined;
   /** What its row calls it. */
   readonly title: string;
+  readonly wants?: Wants | undefined;
 }
 
 /** One line of that list: who, then what it needs. */
 export interface EndsLine {
   readonly account: EndsAccount;
-  /** The words on its button; none when opening its app is what keeps it. */
+  /** The words on its button; none where nothing pressed here helps. */
   readonly button?: string;
   readonly text: string;
   readonly who: string;
@@ -85,8 +100,31 @@ export const NEEDS: Readonly<Record<RenewKind, string>> = {
   sign_in: " needs you to sign in again.",
 };
 
+const wantsLine = (
+  account: EndsAccount,
+  wants: Wants,
+  who: string
+): EndsLine => {
+  if (wants.what === "payment") {
+    return { account, text: " wants a payment before it works again.", who };
+  }
+  const { button, on, works } = wants;
+  const needs =
+    works === true
+      ? " works for now, but needs its app's client secret again."
+      : " needs its app's client secret again.";
+  const text =
+    on === undefined ? needs : `${needs} Give it for ${on}, under OAuth apps.`;
+  return button === undefined
+    ? { account, text, who }
+    : { account, button, text, who };
+};
+
 const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
-  const { ends, how, needsPerson, serviceName } = account;
+  const { ends, how, needsPerson, serviceName, wants } = account;
+  if (wants !== undefined) {
+    return wantsLine(account, wants, who);
+  }
   if (needsPerson || ends === undefined) {
     return { account, button: RENEW, text: NEEDS[how], who };
   }
@@ -131,6 +169,14 @@ const whoIs = (
     : `${serviceName} (${title})`;
 };
 
+/** When it is due: at once where it stopped, next where it works without a day it ends on. */
+const dueOf = ({ ends, needsPerson, wants }: EndsAccount): number => {
+  if (wants !== undefined) {
+    return wants.what === "secret" && wants.works === true ? 1 : 0;
+  }
+  return needsPerson || ends === undefined ? 0 : Date.parse(ends.at);
+};
+
 /**
  * What the person has to do soon, of every account on the page: the ones that stopped working
  * first, then the ones that end, the earliest first. An account is named beside its service when
@@ -139,19 +185,17 @@ const whoIs = (
 export const endsLines = (
   accounts: readonly EndsAccount[],
   now = new Date()
-): readonly EndsLine[] => {
-  const due = ({ ends, needsPerson }: EndsAccount) =>
-    needsPerson || ends === undefined ? 0 : Date.parse(ends.at);
-  return accounts
+): readonly EndsLine[] =>
+  accounts
     .filter(
-      ({ ends, needsPerson, signingIn }) =>
-        signingIn !== true && (needsPerson || endsSoon(ends, now))
+      ({ ends, needsPerson, signingIn, wants }) =>
+        signingIn !== true &&
+        (needsPerson || wants !== undefined || endsSoon(ends, now))
     )
     .toSorted(
       (one, other) =>
-        due(one) - due(other) ||
+        dueOf(one) - dueOf(other) ||
         one.serviceName.localeCompare(other.serviceName) ||
         one.title.localeCompare(other.title)
     )
     .map((account) => lineOf(account, whoIs(account, accounts), now));
-};

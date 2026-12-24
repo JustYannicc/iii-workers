@@ -1,8 +1,9 @@
 // Every account on the page as the list at its top takes it (ends-words.ts), whichever way it signs
 // in, each with the row it came from, so that a press there does what that row does. Plain data: it
 // reads nothing, and names no service.
+import { cantCheck } from "./declared.ts";
 import { endsLines } from "./ends-words.ts";
-import type { EndsAccount } from "./ends-words.ts";
+import type { EndsAccount, Wants } from "./ends-words.ts";
 import { accountTitle } from "./look.ts";
 import {
   actsOn,
@@ -12,10 +13,13 @@ import {
   titleOf,
 } from "./mcp-accounts.ts";
 import type { McpAccountRow, McpRow, McpServiceShown } from "./mcp-accounts.ts";
+import { statusFrom } from "./one-flow/account-status.ts";
+import { FIX_WORDS } from "./one-flow/status.ts";
 import type { ServiceRow } from "./service-list.ts";
 import { accountCalled, IDLE, inProgress } from "./steps.ts";
 import type { Phase, StepAccountRow, StepRow } from "./steps.ts";
-import type { Account, AccountRow, SuiteRow } from "./suites.ts";
+import { proven } from "./suites.ts";
+import type { Account, AccountRow, Mutable, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
 
 /** An account for the list, and the row that signs it in again. */
@@ -55,6 +59,46 @@ export const holdsService = (row: ServiceRow, service: string): boolean =>
   row.steps.some(({ id }) => id === service) ||
   row.mcp.some(({ id }) => id === service);
 
+/** Whether nothing the person does for an account helps while its service or this server is so. */
+const isStuck = (suite: SuiteRow, row: AccountRow): boolean =>
+  row.siteBlocked === true ||
+  row.renewalBlocked === true ||
+  suite.notYet !== undefined ||
+  cantCheck(suite, row);
+
+/**
+ * What an account needs that no new sign-in gives it. One that still works while its app's secret is
+ * gone is listed too: nothing but the secret renews it, so it stops by itself.
+ */
+const wantsOf = (suite: SuiteRow, row: AccountRow): Wants | undefined => {
+  if (isStuck(suite, row)) {
+    return;
+  }
+  if (row.trouble !== "app_secret_missing") {
+    return row.proof === "unpaid" && !row.needsPerson
+      ? { what: "payment" }
+      : undefined;
+  }
+  const wants: Mutable<Extract<Wants, { what: "secret" }>> = { what: "secret" };
+  // Its row's own button, where that opens the app's form.
+  const { fix } = statusFrom(suite, row);
+  if (
+    fix?.does === "app" ||
+    (fix?.does === "sign-in" && suite.needsApp !== undefined)
+  ) {
+    wants.button = FIX_WORDS[fix.does];
+  } else if (suite.appSetupOn !== undefined) {
+    wants.on = suite.appSetupOn;
+  } else if (row.needsPerson) {
+    // Which app it was is not known: a new sign-in can go through another.
+    return;
+  }
+  if (proven(row) && !row.needsPerson) {
+    wants.works = true;
+  }
+  return wants;
+};
+
 const ofSuite = (
   suite: SuiteRow,
   accounts: readonly Account[],
@@ -86,6 +130,7 @@ const ofSuite = (
         row.openSignIn !== undefined ||
         waits.some((wait) => wait.account === row.account),
       title: accountTitle(row).title,
+      wants: wantsOf(suite, row),
     },
     suite,
   }));

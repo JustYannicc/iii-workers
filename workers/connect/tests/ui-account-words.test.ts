@@ -432,6 +432,23 @@ test("one whose app lacks its secret needs attention while it still works", () =
   assert.equal(needsAttention(of({ trouble: "app_secret_missing" })), true);
 });
 
+test.each([
+  ["running", true],
+  ["not_running", false],
+] as const)(
+  "one of a declared service whose worker is %s needs attention for it: %s",
+  (owner, needs) => {
+    const { entry } = KINDS["a sign-in with an app"];
+    const [suite] = suitesOf(
+      [{ ...entry, declared: { ...declared, owner } }],
+      [{ ...ACCEPTED, proof: "proved", trouble: "app_secret_missing" }],
+      [app]
+    );
+    assert.ok(suite);
+    assert.equal(needsAttention(suite), needs);
+  }
+);
+
 test("an account keeps its words while the sign-in of another is being checked", () => {
   const [suite] = suitesOf(
     [signedIn],
