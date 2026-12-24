@@ -288,12 +288,17 @@ export default class VaultSync extends Plugin {
       tell("not connected.");
       return;
     }
-    new ConflictsModal(this.app, {
+    const dialog = new ConflictsModal(this.app, {
       list: async () => await this.conflicts(),
       resolve: async (input) => {
         await this.resolve(input);
       },
-    }).open();
+    });
+    dialog.open();
+    // Turned off while it is open, nothing would answer its buttons any more.
+    this.register(() => {
+      dialog.close();
+    });
   }
 
   /** What waits on the engine; null, and said so, when it does not answer. */
