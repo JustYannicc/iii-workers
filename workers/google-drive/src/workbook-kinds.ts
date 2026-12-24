@@ -63,6 +63,8 @@ const XML_RELATIONS: ReadonlySet<string> = new Set([
     `).map((name) => `${office}${name}`)
   ),
   "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+  // LibreOffice wrote it so for years.
+  "http://schemas.openxmlformats.org/officedocument/2006/relationships/metadata/core-properties",
   "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle",
   "http://schemas.microsoft.com/office/2011/relationships/chartStyle",
   "http://schemas.microsoft.com/office/2017/10/relationships/person",
@@ -104,4 +106,7 @@ const XML_TYPES: ReadonlySet<string> = new Set([
 export const isKnownType = (type: string, name: string) =>
   XML_NAME.test(name)
     ? XML_TYPES.has(type)
-    : type === PRINTER || /^image\/[\w.+-]+$/u.test(type);
+    : type === PRINTER ||
+      /^image\/[\w.+-]+$/u.test(type) ||
+      // LibreOffice names the type in every file, with fonts or without. A font itself is no known part.
+      type === "application/x-fontdata";

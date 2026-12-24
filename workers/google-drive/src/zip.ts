@@ -30,6 +30,7 @@ export interface Part {
 /** One line of the list. */
 interface Listed {
   readonly at: number;
+  readonly checksum: number;
   readonly method: number;
   readonly name: string;
   readonly packed: number;
@@ -68,6 +69,7 @@ const listOf = (file: Buffer): readonly Listed[] => {
     const after = name + file.readUInt16LE(at + 28);
     list.push({
       at: file.readUInt32LE(at + 42),
+      checksum: file.readUInt32LE(at + 16),
       method: file.readUInt16LE(at + 10),
       name: file.toString("utf-8", name, after),
       packed: file.readUInt32LE(at + 20),
@@ -128,8 +130,8 @@ export const unzip = Effect.fn("google-drive.unzip")(function* unzip(
                 maxOutputLength: Math.max(1, listed.size),
               })
           );
-    if (bytes.length !== listed.size) {
-      return yield* Effect.fail(new UnreadableError("a part of another size"));
+    if (bytes.length !== listed.size || crc32(bytes) !== listed.checksum) {
+      return yield* Effect.fail(new UnreadableError("a part that is damaged"));
     }
     parts.push({ bytes, name: listed.name });
   }
