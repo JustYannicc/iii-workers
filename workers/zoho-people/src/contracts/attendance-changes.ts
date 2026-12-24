@@ -22,7 +22,8 @@ const Changed = Schema.Struct({ ok: Schema.Literal(true) });
 const WebAskFailure = Schema.Union([WebFailure, NeedsPersonApproval]);
 
 /**
- * Managers or others may be notified of a changed entry, where the organisation set that.
+ * Managers or others may be notified of a changed entry, and of a late or early check-in or
+ * check-out, where the organisation set that.
  * https://help.zoho.com/portal/en/kb/people/administrator-guide/attendance-management/settings/articles/check-in-and-check-out-preferences
  */
 const TOLD = "managers may be told";
@@ -41,7 +42,7 @@ const punching = (way: "in" | "out") =>
     line: ({ account: as, note }) =>
       fitted(
         (most) =>
-          `Check you ${way} now in Zoho People, on your employer's attendance record${saying("with the note", note, most)}. If only its web page lets you, ${note === undefined ? "" : "the note is left out and "}a location may be recorded`,
+          `Check you ${way} now in Zoho People, on your employer's attendance record${saying("with the note", note, most)}. If only its web page lets you, ${note === undefined ? "" : "the note is left out and "}a location may be recorded. If it is late or early, ${TOLD}`,
         as
       ),
     output: Schema.Struct({
@@ -65,20 +66,25 @@ export const { contract: addAttendance, describe: describeAddAttendance } =
     id: "zoho-people::attendance-entries::create",
     input: Schema.Struct({
       account,
-      check_in: LocalTime,
-      check_out: optional(LocalTime, "The check-out that goes with it."),
+      check_in: LocalTime.annotate({
+        description: "The check-in, as YYYY-MM-DDTHH:MM, in time_zone.",
+      }),
+      check_out: optional(
+        LocalTime,
+        "The check-out that goes with it, in time_zone too."
+      ),
       employee,
       time_zone: optional(
         Schema.NonEmptyString,
-        "The time zone the times are in, such as Europe/Paris; Zoho keeps them in the employee's own, which it also takes them to be in unless given."
+        "The time zone the times are in, such as Europe/Paris. Needed for another employee, since Zoho does not say whose it takes without one; for the person's own entry, theirs in Zoho unless given."
       ),
     }),
-    // Without a time zone Zoho takes the user's:
+    // Without a time zone Zoho takes "the user's", which may be the employee's or the account's:
     // https://www.zoho.com/people/api/v3/attendance/entries-bulk-add.html
     line: ({ account: as, check_in, check_out, employee: who, time_zone }) =>
-      fittedOrBrief(
-        (_most, isBrief) =>
-          `Add attendance for ${forWhom(who)} in Zoho People: in ${check_in}, ${check_out === undefined ? "no check-out" : `out ${check_out}`}${time_zone === undefined ? `, in ${who === undefined ? "your" : "their"} time zone in Zoho` : `, time zone ${whole(time_zone)}`}. Payroll may read it${isBrief ? "" : `; ${TOLD}`}`,
+      fitted(
+        () =>
+          `Add attendance for ${forWhom(who)} in Zoho People: in ${check_in}, ${check_out === undefined ? "no check-out" : `out ${check_out}`}${time_zone === undefined ? ", in your time zone in Zoho" : `, time zone ${whole(time_zone)}`}. Payroll may read it; ${TOLD}`,
         as
       ),
     output: Schema.Struct({
@@ -87,10 +93,14 @@ export const { contract: addAttendance, describe: describeAddAttendance } =
         description: "What Zoho said about each entry it did not add.",
       }),
     }),
-    wrong: ({ check_in, check_out }) =>
-      check_out === undefined || check_out > check_in
+    wrong: ({ check_in, check_out, employee: who, time_zone }) => {
+      if (who !== undefined && time_zone === undefined) {
+        return "another employee's entry needs time_zone: Zoho does not say whose it takes without one, and payroll may read the hours";
+      }
+      return check_out === undefined || check_out > check_in
         ? undefined
-        : "check_out must come after check_in",
+        : "check_out must come after check_in";
+    },
   });
 
 const ChangedFrom = Schema.Struct({
@@ -130,16 +140,19 @@ export const {
     employee,
   }),
   line: (input) =>
-    fittedOrBrief(
-      (most, isBrief) =>
-        `Change ${whose(input.employee)} attendance of ${input.date} in Zoho People (${input.id}; now in ${input.check_in_now ?? "none"}, out ${input.check_out_now ?? "none"}): ${listing(
-          input.check_in !== undefined && `in ${input.check_in}`,
-          input.check_out !== undefined && `out ${input.check_out}`,
-          said("in note", input.check_in_note, most),
-          said("out note", input.check_out_note, most)
-        )}${input.check_in_note === undefined && input.check_out_note === undefined ? "" : ". Any old note is lost"}${isBrief ? "" : `. Payroll may read it; ${TOLD}`}`,
-      input.account
-    ),
+    fittedOrBrief((most, isBrief) => {
+      // A short line says the day once, and leaves out nobody who may read or hear of it.
+      const at = (time: string | undefined) =>
+        isBrief && time?.startsWith(`${input.date}T`) === true
+          ? time.slice(input.date.length + 1)
+          : (time ?? "none");
+      return `Change ${whose(input.employee)} attendance of ${input.date} in Zoho People (${input.id}; now in ${at(input.check_in_now)}, out ${at(input.check_out_now)}): ${listing(
+        input.check_in !== undefined && `in ${at(input.check_in)}`,
+        input.check_out !== undefined && `out ${at(input.check_out)}`,
+        said("in note", input.check_in_note, most),
+        said("out note", input.check_out_note, most)
+      )}${input.check_in_note === undefined && input.check_out_note === undefined ? "" : `. ${isBrief ? "Old note lost" : "Any old note is lost"}`}. Payroll may read it; ${TOLD}`;
+    }, input.account),
   output: ChangedFrom,
   wrong: (input) =>
     changesNothing(Object.keys(input), [
@@ -168,9 +181,9 @@ export const {
     employee,
   }),
   line: (input) =>
-    fittedOrBrief(
-      (_most, isBrief) =>
-        `Delete FOR GOOD ${whose(input.employee)} attendance entry of ${input.date} in Zoho People (${input.id}): in ${input.check_in_now ?? "none"}, out ${input.check_out_now ?? "none"}, and its notes. Payroll may read it${isBrief ? "" : `; ${TOLD}`}`,
+    fitted(
+      () =>
+        `Delete FOR GOOD ${whose(input.employee)} attendance entry of ${input.date} in Zoho People (${input.id}): in ${input.check_in_now ?? "none"}, out ${input.check_out_now ?? "none"}, and its notes. Payroll may read it; ${TOLD}`,
       input.account
     ),
   output: ChangedFrom,
@@ -178,7 +191,7 @@ export const {
 
 export const { contract: regularize, describe: describeRegularize } = asking({
   description:
-    "Asks for a past day's attendance to be corrected to the times given, as Regularization in Zoho People does: the request goes to the person's approver, and the day changes once it is approved, or at once where the organisation has no approver for it. As the organisation set, the times are added beside the day's entries or replace its first check-in and last check-out.",
+    "Asks for a past day's attendance to be corrected to the times given, as Regularization in Zoho People does: the request goes to the person's approver, and the day changes once it is approved; where the organisation has no approver for it, it may change at once. As the organisation set, the times are added beside the day's entries or replace its first check-in and last check-out.",
   error: AskFailure,
   id: "zoho-people::attendance::regularize",
   input: Schema.Struct({
