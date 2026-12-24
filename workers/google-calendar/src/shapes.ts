@@ -169,7 +169,7 @@ export const Event = Schema.Struct({
   location: Schema.NullOr(Schema.String),
   meet_link: Schema.NullOr(Schema.String).annotate({
     description:
-      "The video call's address, such as a Google Meet link. Google makes a requested Meet link in the background: when a new event has none yet, read it again with google-calendar::events::get.",
+      "The video call's address, such as a Google Meet link. Google makes a requested Meet link in the background: when a new event has none yet, read it again with google-calendar::events::get, which then gives another version too.",
   }),
   my_response: Schema.NullOr(Response).annotate({
     description:
@@ -199,7 +199,7 @@ export const Event = Schema.Struct({
   }),
   version: Schema.String.annotate({
     description:
-      "Which version of the event this is, made by this worker from all that Google answers of it, but for guests' answers and their comments, the account's own reminders and Google's counters. Give it with a change of the event, so that nothing is done once the event is another.",
+      "Which version of the event this is, made by this worker from all that Google answers of it. No other version: guests' answers, their comments and how many they bring along, the account's own reminders, html_link, how far Google is with making a Meet link, and Google's counters. Give it with a change of the event, so that nothing is done once the event is another. A Meet link that appears after the event was read makes another version: read the event again before inviting guests to it.",
   }),
   visibility: Schema.String.annotate({
     description: "default, public, private or confidential.",
