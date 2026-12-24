@@ -376,10 +376,10 @@ test("what an account may do names the workers besides a service's own that send
   const row = rowOf(suite);
   assert.match(
     aboutOf(suite, row, "gmail") ?? "",
-    /Also used by newsletter\.$/u
+    /The worker newsletter may use it too\.$/u
   );
   assert.doesNotMatch(
     aboutOf(suite, row, "google-drive") ?? "",
-    /Also used by/u
+    /may use it too/u
   );
 });
