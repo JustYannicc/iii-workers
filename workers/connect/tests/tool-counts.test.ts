@@ -4,15 +4,16 @@ import "iii-effect/private";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
-import { Effect, Exit, Schema } from "effect";
-import { memoryState, waitFor } from "iii-effect";
+import { Effect, Exit, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { memoryState, testLayer, waitFor } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { toolReply } from "../src/testing/tool-server.ts";
-import { dayAt } from "../src/tool-counts.ts";
-import { ACCOUNT, PRIVATE, world } from "./tool-world.ts";
+import { dayAt, ToolCounts, toolCountsLive } from "../src/tool-counts.ts";
+import { ACCOUNT, notes, PRIVATE, world } from "./tool-world.ts";
 
 const SLOT = { key: "notes", scope: "connect.tool-calls" };
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -119,4 +120,35 @@ test("past the day's limit of all accounts together nothing is sent, and nothing
   assert.equal(reason.error.by, "limit");
   assert.equal(reason.error.may_have_run, undefined);
   assert.equal(reason.error.renews_at, dayAt(Date.now(), PACIFIC).renewsAt);
+});
+
+test("a connect that runs past the service's midnight counts the new day from nothing", async () => {
+  const start = Date.parse("2026-12-25T07:59:00Z");
+  const totals = await Effect.runPromise(
+    Effect.gen(function* overMidnight() {
+      yield* TestClock.setTime(start);
+      const counts = yield* ToolCounts;
+      const account = { account_id: ID };
+      yield* counts.add(notes, account, "search");
+      const before = yield* counts.today(notes);
+      yield* TestClock.adjust("2 minutes");
+      const after = yield* counts.today(notes);
+      yield* counts.add(notes, account, "send");
+      const next = yield* counts.today(notes);
+      return [before, after, next].map(({ date, total }) => ({ date, total }));
+    }).pipe(
+      Effect.provide(
+        toolCountsLive.pipe(
+          Layer.provideMerge(testLayer({ state: memoryState() })),
+          Layer.provideMerge(TestClock.layer())
+        )
+      ),
+      Effect.scoped
+    )
+  );
+  assert.deepEqual(totals, [
+    { date: "2026-12-24", total: 10 },
+    { date: "2026-12-25", total: 0 },
+    { date: "2026-12-25", total: 1 },
+  ]);
 });
