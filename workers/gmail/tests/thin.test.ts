@@ -371,7 +371,7 @@ test("import and insert put a raw message in as base64url, within the size limit
   });
   assert.deepEqual(sent[0]?.query, { neverMarkSpam: "true" });
   await run(call(insertMessage, { internal_date_source: "dateHeader", raw }));
-  assert.equal(sent[1]?.path, `${ME}/messages/insert`);
+  assert.equal(sent[1]?.path, `${ME}/messages`);
   const uploaded = await run(
     call(insertMessage, {
       label_ids: ["INBOX"],
@@ -379,7 +379,7 @@ test("import and insert put a raw message in as base64url, within the size limit
     })
   );
   assert.ok(uploaded._tag === "Success");
-  assert.equal(sent[2]?.path, `/upload${ME}/messages/insert`);
+  assert.equal(sent[2]?.path, `/upload${ME}/messages`);
   assert.deepEqual(sent[2]?.query, { uploadType: "multipart" });
   assert.match(
     Buffer.from(sent[2]?.body_base64 ?? "", "base64")
