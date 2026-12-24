@@ -66,8 +66,16 @@ const decodeRequest = Schema.decodeUnknownSync(
   })
 );
 
-const storageFailure = (functionId: string, message: string) =>
-  new CallFailed({ code: "invocation_failed", functionId, message });
+/** A failure as iii's storage worker sends it: its error as JSON in a handler error's message. */
+export const storageFailure = (
+  functionId: string,
+  error: Readonly<Record<string, string | number>> & { readonly code: string }
+) =>
+  new CallFailed({
+    code: "invocation_failed",
+    functionId,
+    message: `handler error: ${JSON.stringify(error)}`,
+  });
 
 /** iii's storage worker for one bucket, as the intercept answers it. */
 const storage =
@@ -80,11 +88,20 @@ const storage =
       return proceed;
     }
     const request = decodeRequest(payload);
-    const stored =
-      request.bucket === BUCKET ? objects.get(request.key) : undefined;
+    const { bucket: name, key } = request;
+    if (name !== BUCKET) {
+      return Effect.fail(
+        storageFailure(functionId, { bucket: name, code: "UNKNOWN_BUCKET" })
+      );
+    }
+    const stored = objects.get(key);
     if (stored === undefined) {
       return Effect.fail(
-        storageFailure(functionId, "OBJECT_NOT_FOUND: no such object")
+        storageFailure(functionId, {
+          bucket: name,
+          code: "OBJECT_NOT_FOUND",
+          key,
+        })
       );
     }
     const size = stored.bytes.byteLength;
@@ -98,14 +115,23 @@ const storage =
     }
     const offset = request.offset ?? 0;
     if (offset > size) {
-      return Effect.fail(storageFailure(functionId, "INVALID_RANGE"));
+      return Effect.fail(
+        storageFailure(functionId, { code: "INVALID_RANGE", offset, size })
+      );
     }
     const body = stored.bytes.subarray(
       offset,
       Math.min(size, offset + (request.length ?? size))
     );
-    if (body.byteLength > 10 * 1024 * 1024) {
-      return Effect.fail(storageFailure(functionId, "OBJECT_TOO_LARGE"));
+    const cap = 10 * 1024 * 1024;
+    if (body.byteLength > cap) {
+      return Effect.fail(
+        storageFailure(functionId, {
+          cap,
+          code: "OBJECT_TOO_LARGE",
+          size: body.byteLength,
+        })
+      );
     }
     ranges.push({ length: body.byteLength, offset });
     return Effect.succeed({
