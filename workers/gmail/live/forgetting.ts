@@ -12,8 +12,7 @@ import path from "node:path";
 
 import { accountChanged, registerService, request } from "connect/contracts";
 import { asSent } from "connect/testing";
-import { Effect, Layer, Schedule } from "effect";
-import type { Schema } from "effect";
+import { Effect, Layer, Schedule, Schema } from "effect";
 import { call, implement, layer, raise, runMain, serve } from "iii-effect";
 import { connectAccounts } from "removed-accounts/testing";
 
@@ -97,13 +96,17 @@ const rows = call(listScheduled, { all: true }).pipe(
   Effect.map(({ scheduled }) => scheduled)
 );
 
+class WaitedInVain extends Schema.TaggedError<WaitedInVain>()("WaitedInVain", {
+  what: Schema.String,
+}) {}
+
 /** Waits up to four minutes for `holds`, asking every half second; not answering is not yet. */
 const until = <E, R>(what: string, holds: Effect.Effect<boolean, E, R>) =>
   holds.pipe(
     Effect.orElseSucceed(() => false),
     Effect.filterOrFail(
       (now) => now,
-      () => new Error(`waited in vain for ${what}`)
+      () => new WaitedInVain({ what })
     ),
     Effect.retry(
       Schedule.max([Schedule.spaced("500 millis"), Schedule.recurs(480)])
