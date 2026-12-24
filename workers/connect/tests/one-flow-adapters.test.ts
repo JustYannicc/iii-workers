@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { McpAccountState } from "../src/contracts.ts";
 import type { ManualAccount, McpAccountRow } from "../ui/src/mcp-accounts.ts";
 import { menuOf } from "../ui/src/one-flow/flow.ts";
 import {
@@ -44,14 +43,6 @@ const CHAT: StepRow = {
   reach: "running",
   worker: "chat",
 };
-
-test("an MCP account never says when it was checked: nothing asks the server itself", () => {
-  for (const state of McpAccountState.literals) {
-    const [shown] = mcpAccountsFrom(server(account(state)));
-    assert.equal(shown?.status.workedAt, undefined, state);
-    assert.equal(shown?.status.unanswered, undefined, state);
-  }
-});
 
 /** An account mcp-client is connecting, as its row says it with this under way. */
 const stateOf = (now?: Parameters<typeof mcpAccountsFrom>[1]) =>

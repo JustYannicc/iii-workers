@@ -5,7 +5,11 @@ import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
-import { mcpAccountsList, mcpAccountsManage } from "../../src/contracts.ts";
+import {
+  mcpAccountsCheck,
+  mcpAccountsList,
+  mcpAccountsManage,
+} from "../../src/contracts.ts";
 import type { ManualAccount } from "../../ui/src/mcp-accounts.ts";
 import { answers, apps } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
@@ -38,6 +42,8 @@ const home: ManualAccount = {
 };
 const connected: ManualAccount = {
   ...work,
+  proof: "proved",
+  proved_at: "2026-01-01T00:00:00.000Z",
   state: "connected",
   revision: "c".repeat(64),
   actions: ["sign_in", "sign_out"],
@@ -57,6 +63,9 @@ const draw = async (
         manual_status: available ? "ready" : "cant_check",
         manual: current,
       };
+    }
+    if (id === mcpAccountsCheck.id) {
+      return { checked: false };
     }
     if (id === mcpAccountsManage.id) {
       assert.ok(manage);
@@ -235,7 +244,14 @@ test.each(["bearer", "header", "client_credentials"] as const)(
     assert.deepEqual(page.opened, [
       { pageId: "mcp-client-servers", context: { server: work.server } },
     ]);
-    page.update([{ ...entry, state: "connected" }]);
+    page.update([
+      {
+        ...entry,
+        proof: "proved",
+        proved_at: "2026-01-01T00:00:00.000Z",
+        state: "connected",
+      },
+    ]);
     await act(async () => {
       page.search.focus();
       await Promise.resolve();
@@ -271,6 +287,29 @@ test("unapproved, conflicting and unsupported servers leave their configuration 
   assert.equal(await isOff(page.container, "1password", "Sign in again"), true);
   assert.equal(await isOff(page.container, "1password", "Remove"), true);
   assert.deepEqual(page.writes(), []);
+});
+
+test("Check now asks a server set up by hand at the revision shown", async () => {
+  const page = await draw([connected, { ...home, state: "sign_in_again" }]);
+  page.find("notes-");
+  assert.match(
+    lineOf(page.container, "notes-work").textContent,
+    /ConnectedChecked/u
+  );
+  await page.press("Check now: notes-work");
+  assert.deepEqual(
+    page.calls
+      .filter(({ functionId }) => functionId === mcpAccountsCheck.id)
+      .map(({ payload }) => payload),
+    [{ revision: connected.revision, server: "notes-work" }]
+  );
+  await vi.waitFor(() => {
+    assert.match(
+      lineOf(page.container, "notes-work").textContent,
+      /Couldn't check just now/u
+    );
+  });
+  assert.throws(() => page.button("Check now: notes-home"));
 });
 
 test("a stale sign-in closes its tab, reports the refusal and reloads the server", async () => {

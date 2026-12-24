@@ -21,6 +21,7 @@ import {
   manualServiceFrom,
   manualStanding,
 } from "./from-mcp.ts";
+import { missedNow } from "./mcp-proof.ts";
 import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
 import { CancelledError, usePresses } from "./press.ts";
@@ -57,6 +58,8 @@ export const ManualFlow = ({
   const manage = useAtomSet(manageMcpAccount(server), { mode: "promise" });
   const readAgain = useAtomRefresh(mcpAccountRows);
   const [busy, setBusy] = useState(false);
+  // When a check asked for here was not made.
+  const [missed, setMissed] = useState<number>();
   const [open, setOpen] = useState<Open>();
   const [menu, setMenu] = useState<AccountMenuEntry>();
   const presses = usePresses();
@@ -64,7 +67,11 @@ export const ManualFlow = ({
     setOpen({ ...open, seen: true });
   }
   const service = manualServiceFrom(shown, account, panels !== undefined);
-  const listed = manualAccountFrom(account, busy);
+  const listed = manualAccountFrom(
+    account,
+    busy,
+    missedNow(missed, now, account)
+  );
   const problem = problems.messages.get(server);
   const flow =
     open === undefined
@@ -138,6 +145,12 @@ export const ManualFlow = ({
     <>
       <FlowRow
         accounts={[listed]}
+        checkOf={() => ({
+          mcp: { revision, server },
+          onAsked: (asked) => {
+            setMissed(asked ? undefined : Date.now());
+          },
+        })}
         dialog={{
           onClose: close,
           onConnect: signIn,

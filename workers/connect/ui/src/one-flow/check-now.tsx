@@ -5,7 +5,7 @@ import { useAtomSet } from "iii-effect-ui/react";
 
 import { accountTitle } from "../look.ts";
 import { useOneSend } from "../one-send.ts";
-import { checkNow } from "../state.ts";
+import { checkMcpAccount, checkNow } from "../state.ts";
 import { checkStepAccount } from "../steps-state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { FIX_WORDS } from "./status.ts";
@@ -93,15 +93,42 @@ const CheckStepAccount = ({
   );
 };
 
+/** An MCP account, as connect takes it for a check. */
+interface McpCheck {
+  readonly mcp: Parameters<typeof checkMcpAccount>[0];
+  /** Whether its server was asked: the list says what came of it. */
+  readonly onAsked: (asked: boolean) => void;
+}
+
+/** Has connect ask the account's MCP server. */
+const CheckMcp = ({
+  check: { mcp, onAsked },
+  ...drawn
+}: Drawn & { readonly check: McpCheck }) => {
+  const ask = useAtomSet(checkMcpAccount(mcp), { mode: "promise" });
+  return (
+    <CheckButton
+      {...drawn}
+      onCheck={async () => {
+        onAsked(await ask(null));
+      }}
+    />
+  );
+};
+
 /** Who is asked whether an account works. */
-export type Check = StepCheck | SuiteCheck;
+export type Check = McpCheck | StepCheck | SuiteCheck;
 
 export const CheckNow = ({
   check,
   ...drawn
-}: Drawn & { readonly check: Check }) =>
-  "suite" in check ? (
-    <CheckAccount {...drawn} check={check} />
+}: Drawn & { readonly check: Check }) => {
+  if ("suite" in check) {
+    return <CheckAccount {...drawn} check={check} />;
+  }
+  return "mcp" in check ? (
+    <CheckMcp {...drawn} check={check} />
   ) : (
     <CheckStepAccount {...drawn} check={check} />
   );
+};

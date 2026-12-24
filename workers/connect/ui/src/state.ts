@@ -51,6 +51,7 @@ import {
   mcpGrantsStop,
   mcpAccountsAdd,
   mcpAccountsChanged,
+  mcpAccountsCheck,
   mcpAccountsList,
   mcpAccountsManage,
   mcpAccountsRemove,
@@ -2942,6 +2943,29 @@ const mcpCall = <A, E extends Failure, R>(
       })
     )
   );
+
+/** Longer than a server that hangs can hold a check: connect's own limits end it before. */
+const MCP_CHECK_TIMEOUT = "5 minutes";
+
+/**
+ * Check now on an MCP account: whether connect asked its server. The list says what came of it;
+ * where nothing was asked it stands as it did, and no event says so.
+ */
+export const checkMcpAccount = Atom.family(
+  (account: typeof mcpAccountsCheck.input.Type) =>
+    consoleRuntime.fn<null>()(() =>
+      call(mcpAccountsCheck, account, { timeout: MCP_CHECK_TIMEOUT }).pipe(
+        Effect.map(({ checked }) => checked),
+        // Swallowed on purpose: the row says that it couldn't be checked just now.
+        Effect.orElseSucceed(() => false),
+        Effect.tap(
+          Effect.gen(function* read() {
+            (yield* AtomRegistry).refresh(mcpAccountRows);
+          })
+        )
+      )
+    )
+);
 
 // Separate atoms keep simultaneous browser sign-ins bound to their own tabs.
 export const manageMcpAccount = Atom.family((server: string) =>

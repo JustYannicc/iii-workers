@@ -5,6 +5,7 @@ import {
   CANT_CHECK,
   connectable,
   freeLabel,
+  refuses,
   titleOf,
   waitingFor,
 } from "../mcp-accounts.ts";
@@ -16,12 +17,14 @@ import type {
 import type { Mutable } from "../suites.ts";
 import { MENU } from "./flow.ts";
 import type { Happened, MenuEntry } from "./flow.ts";
+import { canAsk, missedNow, provenStatus } from "./mcp-proof.ts";
 import type { Account, Service } from "./service.ts";
 import type { Fix, Status } from "./status.ts";
 import { endedAs, NOT_FINISHED } from "./to-connect.ts";
 
 const RETRY: Fix = { does: "retry" };
 const REMOVE: Fix = { does: "remove" };
+const SIGN_IN: Fix = { does: "sign-in" };
 const error = (said: string, fix: Fix = RETRY): Status => ({
   fix,
   said,
@@ -170,6 +173,9 @@ const whyNotFor = (
 
 /** What is under way for a server's accounts, each by its entry's full name. */
 export interface UnderWay {
+  /** When a check of it, asked for here, was not made. */
+  readonly missed?: Readonly<Record<string, number>>;
+  readonly now?: number;
   /** Whether one of its calls is on its way: the next has to wait for it. */
   readonly busy?: boolean;
   /** The one whose sign-in just ended: what the list said before is not said again until it is read. */
@@ -180,18 +186,39 @@ export interface UnderWay {
 
 const NOTHING: UnderWay = {};
 
-/** A server's accounts. None says when it was checked: nothing here asks the server itself. */
+/**
+ * Whether Check now asks for it. Connect asks for none another put under this service, which only a
+ * client from before lists here: such a row has no proof, and goes by its client's word.
+ */
+const checksOf = (row: McpAccountRow): boolean =>
+  row.by === "connect" && row.removal_incomplete === undefined && canAsk(row);
+
+/** A server's accounts. */
 export const mcpAccountsFrom = (
   shown: McpServiceShown,
-  { busy = false, settling, waiting }: UnderWay = NOTHING
+  { busy = false, missed = {}, now = 0, settling, waiting }: UnderWay = NOTHING
 ): readonly Account[] => {
   const statusNow = (row: McpAccountRow): Status => {
-    const status = statusOf(row);
+    const status =
+      row.by !== "connect" || row.removal_incomplete !== undefined
+        ? statusOf(row)
+        : provenStatus(row, {
+            checks: checksOf(row),
+            missed: missedNow(missed[row.server], now, row),
+            name: shown.name,
+            plain: statusOf(row),
+            refused: cannotFor(shown, row, busy).includes("again")
+              ? undefined
+              : SIGN_IN,
+          });
     if (status.state === "connected") {
       return status;
     }
     if (row.server === waiting) {
-      return NEEDS_SIGN_IN;
+      // One its server has not refused goes on as it is while its new sign-in is open.
+      return row.state === "connected" && !refuses(row)
+        ? status
+        : NEEDS_SIGN_IN;
     }
     return row.server === settling ? CHECKING : status;
   };
@@ -204,6 +231,9 @@ export const mcpAccountsFrom = (
       whyNot: whyNotFor(shown, row, busy),
       status: statusNow(row),
     };
+    if (checksOf(row)) {
+      account.checks = true;
+    }
     if (row.by === "hand") {
       account.about = [
         "Set up outside this page, so it can't be changed here.",
@@ -275,7 +305,10 @@ export const manualServiceFrom = (
   noDefault: true,
 });
 
-const manualStatus = (account: ManualAccount): Status => {
+const checksByHand = (account: ManualAccount): boolean =>
+  account.approved && canAsk(account);
+
+const manualStatus = (account: ManualAccount, missed: boolean): Status => {
   if (account.blocked === "conflict") {
     return error(BLOCKED.conflict);
   }
@@ -287,15 +320,24 @@ const manualStatus = (account: ManualAccount): Status => {
     return MANUAL.unapproved;
   }
   // A saved key is changed where it was given: nobody can sign it in again here.
-  return account.state === "sign_in_again" && account.auth !== "oauth"
-    ? error("Its saved key isn't accepted. Check it in its settings.")
-    : MANUAL[account.state];
+  if (account.state === "sign_in_again" && account.auth !== "oauth") {
+    return error("Its saved key isn't accepted. Check it in its settings.");
+  }
+  return provenStatus(account, {
+    checks: checksByHand(account),
+    missed,
+    name: account.server,
+    plain: MANUAL[account.state],
+    refused: account.actions.includes("sign_in") ? SIGN_IN : undefined,
+  });
 };
 
 export const manualAccountFrom = (
   account: ManualAccount,
   /** Whether a call of it is on its way: the next has to wait for it. */
-  busy = false
+  busy = false,
+  /** Whether a check asked for just now was not made. */
+  missed = false
 ): Account => {
   const offered: Partial<Record<MenuEntry, boolean>> = {
     // Where nobody signs in, the saved key is tried once more.
@@ -316,6 +358,7 @@ export const manualAccountFrom = (
     about.push("A sign-in is open in another tab. Remove cancels it.");
   }
   return {
+    ...(checksByHand(account) ? { checks: true } : undefined),
     about,
     id: account.server,
     name: account.server,
@@ -326,7 +369,7 @@ export const manualAccountFrom = (
         busy ? STILL_BUSY : "This is up to its settings on the MCP page.",
       ])
     ),
-    status: manualStatus(account),
+    status: manualStatus(account, missed),
   };
 };
 
@@ -359,7 +402,7 @@ export const manualStanding = ({
     return { type: "started" };
   }
   if (account.state === "connected" && account.revision !== revision) {
-    return { account: account.server, type: "connected" };
+    return endedAs(account.server, manualAccountFrom(account));
   }
   return seen ? { said: NOT_FINISHED, type: "stopped" } : { type: "started" };
 };

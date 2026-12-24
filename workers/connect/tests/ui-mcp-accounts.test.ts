@@ -146,6 +146,8 @@ test("an MCP service without an account needs nobody, even where it can't be con
   const main = {
     by: "connect",
     label: "main",
+    proof: "proved",
+    proved_at: "2026-01-01T00:00:00.000Z",
     server: "cloudflare-main",
     state: "connected",
   } as const;

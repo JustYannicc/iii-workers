@@ -36,11 +36,18 @@ const WAITING = /Sign in at Cloudflare in the tab that opened\./u;
 /** What the page says went wrong, in the dialog or on the row. */
 const alert = () => document.querySelector('[role="alert"]')?.textContent;
 
+/** What connect says beside an account that connected: its server listed its tools then. */
+const PROVED = {
+  proof: "proved",
+  proved_at: "2026-01-01T00:00:00.000Z",
+} as const;
+
 const row = (state: McpAccountRow["state"]): McpAccountRow => ({
   by: "connect",
   label: "work",
   server: "cloudflare-work",
   state,
+  ...(state === "connected" && PROVED),
 });
 
 const mounted = async (
@@ -422,6 +429,7 @@ const answering = async () => {
         label: "main",
         server: "cloudflare-main",
         state,
+        ...(state === "connected" && PROVED),
       };
       return {
         services: [
