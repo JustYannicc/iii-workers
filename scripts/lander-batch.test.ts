@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 
 import { afterAll, beforeAll, test } from "vitest";
 
@@ -97,20 +99,22 @@ interface Finished {
   readonly output: string;
 }
 
-const directory = mkdtempSync(path.join(tmpdir(), "lander-batch-"));
+const root = mkdtempSync(path.join(tmpdir(), "lander-batch-"));
 afterAll(() => {
-  rmSync(directory, { force: true, recursive: true });
+  rmSync(root, { force: true, recursive: true });
 });
 
-const finish = (options: Readonly<Record<string, string>>): Finished => {
+const finish = async (
+  options: Readonly<Record<string, string>>
+): Promise<Finished> => {
+  const directory = mkdtempSync(path.join(root, "run-"));
   writeFileSync(path.join(directory, "gh"), gh, { mode: 0o755 });
   writeFileSync(path.join(directory, "calls"), "");
-  const run = spawnSync(
+  const run = spawn(
     process.execPath,
     [path.resolve("scripts/lander.ts"), "finish"],
     {
       cwd: directory,
-      encoding: "utf-8",
       env: {
         GITHUB_REPOSITORY: "owner/repo",
         GITHUB_RUN_ID: "77",
@@ -138,7 +142,11 @@ const finish = (options: Readonly<Record<string, string>>): Finished => {
       },
     }
   );
-  assert.ifError(run.error);
+  const [stdout, stderr] = await Promise.all([
+    text(run.stdout),
+    text(run.stderr),
+    run.exitCode === null ? once(run, "close") : [],
+  ]);
   const calls = readFileSync(path.join(directory, "calls"), "utf-8").split(
     "\n"
   );
@@ -147,7 +155,7 @@ const finish = (options: Readonly<Record<string, string>>): Finished => {
     merged: calls.flatMap((call) =>
       call.startsWith("MERGED ") ? [Number(call.slice(7, 8)) - 3] : []
     ),
-    output: `${run.stdout}${run.stderr}`,
+    output: `${stdout}${stderr}`,
   };
 };
 
@@ -155,31 +163,34 @@ let green: Finished;
 let red: Finished;
 let pushed: Finished;
 let refused: Finished;
-let limited: readonly Finished[];
+let limited: Finished[];
 let unstarted: Finished;
 let unanswered: Finished;
 let mismatched: Finished;
 let outage: Finished;
 let lastDispatch: Finished;
-beforeAll(() => {
-  green = finish({});
-  red = finish({ PROVED: "failure" });
-  pushed = finish({ PUSHED: "3" });
-  refused = finish({ REFUSED: "2" });
+// Side by side, each in a folder of its own: one after the other they outlast a slow machine's hook.
+beforeAll(async () => {
+  [green, red, pushed, refused, unstarted, unanswered] = await Promise.all([
+    finish({}),
+    finish({ PROVED: "failure" }),
+    finish({ PUSHED: "3" }),
+    finish({ REFUSED: "2" }),
+    finish({ LIMITED: "git/commits/4" }),
+    finish({ LAST_CALL: "yes" }),
+  ]);
 });
-// The read of the next one, the tree of the first, and the first one's comment.
-beforeAll(() => {
-  limited = ["pulls/2 --jq", "git/commits/4", "issues/1/comments -f"].map(
-    (LIMITED) => finish({ DISPATCH: "taken", LIMITED })
-  );
-  unstarted = finish({ LIMITED: "git/commits/4" });
-  unanswered = finish({ LAST_CALL: "yes" });
-});
-// The last one of the batch is on main with another tree, and the budget ends at the dispatch.
-beforeAll(() => {
-  mismatched = finish({ LIMITED: "ci.yml/dispatches", MISMATCH: "3" });
-  outage = finish({ OUTAGE: "yes" });
-  lastDispatch = finish({ LAST_DISPATCH: "yes", REFUSED: "2" });
+// A limit at the read of the next one, at the tree of the first, and at the first one's comment;
+// then the last one of the batch on main with another tree, the budget ending at the dispatch.
+beforeAll(async () => {
+  [mismatched, outage, lastDispatch, ...limited] = await Promise.all([
+    finish({ LIMITED: "ci.yml/dispatches", MISMATCH: "3" }),
+    finish({ OUTAGE: "yes" }),
+    finish({ LAST_DISPATCH: "yes", REFUSED: "2" }),
+    ...["pulls/2 --jq", "git/commits/4", "issues/1/comments -f"].map(
+      async (LIMITED) => await finish({ DISPATCH: "taken", LIMITED })
+    ),
+  ]);
 });
 
 const verdicts = (run: Finished): readonly string[] =>
@@ -256,6 +267,7 @@ test("an outage at the merge says once that main has to be checked", () => {
 test("a CI run GitHub took with the last call raises no false alarm", () => {
   assert.deepEqual(lastDispatch.merged, [1], lastDispatch.output);
   assert.equal(unproved(lastDispatch), 0, lastDispatch.output);
+  assert.doesNotMatch(lastDispatch.output, /start it by hand/u);
   assert.equal(unproved(unstarted), 1);
   assert.equal(unproved(unanswered), 1);
 });

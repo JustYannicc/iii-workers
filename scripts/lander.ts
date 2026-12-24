@@ -1576,7 +1576,7 @@ const ciOnMain = (): string => {
   } catch {
     // The rate limit was reached on this call or before it.
   }
-  if (!started.taken) {
+  if (!started.taken && !ciTaken) {
     return "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main";
   }
   return started.url === ""
