@@ -287,6 +287,8 @@ export const removeBook = defineFunction({
     "Takes a book out of the feeds, and the sync does not copy it again. Its files stay in storage, and what the feeds had of it stays on its record, which the answer hands back: audiobook-feed::books::add puts it in again as it was, an imported one too, until another copy or import replaces it. A copy under way ends without putting it back.",
   error: Schema.Union([NotInFeed, CallFailed]),
   id: "audiobook-feed::books::remove",
+  keeps:
+    "Its files stay in storage and the book on its record, and audiobook-feed::books::add puts it in again as it was.",
   onBehalf: "nobody_else",
   input: takesOnly(
     Schema.Struct({
