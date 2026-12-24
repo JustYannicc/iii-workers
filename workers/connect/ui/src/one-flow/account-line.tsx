@@ -72,7 +72,7 @@ const linesOf = (all: readonly (string | undefined)[]): readonly string[] => [
 
 /** What is known of an account, one sentence a line, with Check now after what a check showed. */
 const AccountLines = ({
-  account: { about = NO_LINES, ends, off, status },
+  account: { about = NO_LINES, ends, left, off, status },
   checkNow,
   now,
 }: {
@@ -99,7 +99,7 @@ const AccountLines = ({
           {checkNow}
         </span>
       )}
-      {linesOf([ends, off]).map(drawn)}
+      {linesOf([ends, left, off]).map(drawn)}
     </>
   );
 };

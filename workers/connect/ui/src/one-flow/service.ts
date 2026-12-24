@@ -154,6 +154,8 @@ export interface Account {
   readonly status: Status;
   /** The day it ends, when that is known: one sentence. */
   readonly ends?: string;
+  /** The limit its service refused it for, or that is nearly used up: one sentence. */
+  readonly left?: string;
   /** Whether calls that name no account use it. */
   readonly isDefault?: true;
   /** Whether it can be checked now. */

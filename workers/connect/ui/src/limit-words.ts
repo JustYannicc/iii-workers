@@ -1,6 +1,11 @@
 // What the page says of an account's limits, in words. The figures are what the service last said.
 import type { listLimits } from "../../src/contracts.ts";
-import { isLow, renewsAt, stillTrue } from "../../src/limit-share.ts";
+import {
+  isLow,
+  renewsAt,
+  shareLeft,
+  stillTrue,
+} from "../../src/limit-share.ts";
 
 type Answer = typeof listLimits.output.Type;
 type Entry = Answer["accounts"][number];
@@ -82,12 +87,33 @@ const COUNTS = {
   one_kind: "for one kind of request",
 } as const;
 
+/** 90 of 3,000 credits left. */
+const amountLeft = (reading: Reading, remaining: number): string => {
+  const { included, limit } = reading;
+  const whole =
+    limit ?? (included !== undefined && remaining <= included ? included : 0);
+  const of = whole > 0 ? ` of ${amountOf(reading, whole)}` : "";
+  return `${amountOf(reading, remaining)}${of} ${UNITS[reading.unit]} left`;
+};
+
+/** Whose limit it is, where it is not the account's own, and when it renews. */
+const aboutLimit = (reading: Reading, now: number): readonly string[] => {
+  const { counts, period_end: end, resets_at: resets } = reading;
+  const whose = counts === undefined ? [] : [COUNTS[counts]];
+  if (resets !== undefined) {
+    return [...whose, `Renews ${whenSaid(resets, now)}`];
+  }
+  return end === undefined
+    ? whose
+    : [...whose, `Period ends ${whenSaid(end, now)}`];
+};
+
 const left = (given: Reading, now: number): string | undefined => {
   const reading = stillTrue(given, now);
   if (reading === undefined) {
     return;
   }
-  const { every_seconds: every, included, limit, remaining } = reading;
+  const { every_seconds: every, limit, remaining } = reading;
   const unit = UNITS[reading.unit];
   if (remaining === undefined && reading.used !== undefined) {
     return `${amountOf(reading, reading.used)} ${unit} used · Checked ${whenSaid(reading.observed_at, now)}`;
@@ -101,20 +127,11 @@ const left = (given: Reading, now: number): string | undefined => {
           ...(reading.counts === undefined ? [] : [COUNTS[reading.counts]]),
         ].join(" · ");
   }
-  const whole =
-    limit ?? (included !== undefined && remaining <= included ? included : 0);
-  const of = whole > 0 ? ` of ${amountOf(reading, whole)}` : "";
-  const parts = [`${amountOf(reading, remaining)}${of} ${unit} left`];
-  if (reading.counts !== undefined) {
-    parts.push(COUNTS[reading.counts]);
-  }
-  if (reading.resets_at !== undefined) {
-    parts.push(`Renews ${whenSaid(reading.resets_at, now)}`);
-  } else if (reading.period_end !== undefined) {
-    parts.push(`Period ends ${whenSaid(reading.period_end, now)}`);
-  }
-  parts.push(`Checked ${whenSaid(reading.observed_at, now)}`);
-  return parts.join(" · ");
+  return [
+    amountLeft(reading, remaining),
+    ...aboutLimit(reading, now),
+    `Checked ${whenSaid(reading.observed_at, now)}`,
+  ].join(" · ");
 };
 
 const refused = (entry: Entry, now: number): string | undefined => {
@@ -150,6 +167,54 @@ export const limitLines = (
       : [{ key: "refused", low: true, text: refusal }]),
     ...readings.toSorted((a, b) => Number(b.low) - Number(a.low)),
   ];
+};
+
+/** A limit that renews sooner is whole again before anybody acts on it. */
+const SOON = 600_000;
+
+/** What stops an account first: the share it has left, none while it is refused, and in words. */
+export interface Stop {
+  readonly left: number;
+  readonly text: string;
+}
+
+/**
+ * The one thing an account's row says of its limits at one service, while there is one: that it was
+ * refused, or what is left of the limit that has the least. Nothing of a figure a day old: connect
+ * asks after every account more often than that.
+ */
+export const firstStop = (
+  entry: Entry,
+  lowPercent: number,
+  now: number
+): Stop | undefined => {
+  const refusal = refused(entry, now);
+  if (refusal !== undefined) {
+    return { left: -1, text: refusal };
+  }
+  const [least] = entry.readings
+    .flatMap((reading) => {
+      const { observed_at: at, remaining } = reading;
+      const share = shareLeft(reading, now);
+      return remaining !== undefined &&
+        share !== undefined &&
+        isLow(reading, lowPercent, now) &&
+        now - at < DAY &&
+        (renewsAt(reading) ?? Infinity) - at >= SOON
+        ? [{ reading, remaining, share }]
+        : [];
+    })
+    .toSorted((a, b) => a.share - b.share);
+  if (least === undefined) {
+    return undefined;
+  }
+  const { reading, remaining, share } = least;
+  return {
+    left: share,
+    text: [amountLeft(reading, remaining), ...aboutLimit(reading, now)].join(
+      " · "
+    ),
+  };
 };
 
 /** What is said of a service whose answers never say what is left. */

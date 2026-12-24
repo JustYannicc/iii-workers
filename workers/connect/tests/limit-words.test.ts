@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { changesAt, limitLines, silentWords } from "../ui/src/limit-words.ts";
+import {
+  changesAt,
+  limitLines,
+  firstStop,
+  silentWords,
+} from "../ui/src/limit-words.ts";
 
 const now = Date.UTC(2026, 0, 5, 12);
 const MINUTE = 60_000;
@@ -139,5 +144,57 @@ test("a service that never says what is left says so", () => {
       service: "todoist",
     }),
     "Todoist allows 1,000 requests every 15 minutes. It never says how much is left."
+  );
+});
+
+test("the row says one thing, and only while there is something to say", () => {
+  const row = (entry: Parameters<typeof firstStop>[0], at = now) =>
+    firstStop({ ...base, ...entry }, 10, at)?.text;
+  const few = { ...requests, remaining: 90 };
+  const fewer = { ...requests, name: "search", limit: 30, remaining: 0 };
+  assert.equal(row({ ...base, readings: [requests] }), undefined);
+  assert.match(
+    row({ ...base, readings: [requests, few, fewer] }) ?? "",
+    /^0 of 30 requests left · Renews /u
+  );
+  const credits = {
+    included: 3000,
+    name: "credits",
+    observed_at: now,
+    period_end: now + 90 * 86_400_000,
+    remaining: 90,
+    unit: "credits",
+  } as const;
+  assert.match(
+    row({ ...base, readings: [credits] }) ?? "",
+    /^90 of 3.000 credits left · Period ends /u
+  );
+  const held = { ...base, readings: [few], refused_at: now };
+  assert.match(
+    row({ ...held, retry_at: now + MINUTE }) ?? "",
+    /^Too many requests/u
+  );
+  // Refused no more, then renewed: nothing is left to say, with nothing asked.
+  assert.match(
+    row({ ...held, retry_at: now + MINUTE }, now + MINUTE) ?? "",
+    /^90 of 5.000/u
+  );
+  assert.equal(
+    row({ ...base, readings: [few] }, requests.resets_at),
+    undefined
+  );
+  // A day old: what is left now, nobody knows.
+  assert.equal(
+    row({ ...base, readings: [credits] }, now + 86_400_000),
+    undefined
+  );
+  // Whole again before anybody reads it.
+  const burst = { every_seconds: 10, name: "requests", observed_at: now };
+  assert.equal(
+    row({
+      ...base,
+      readings: [{ ...burst, limit: 100, remaining: 1, unit: "requests" }],
+    }),
+    undefined
   );
 });
