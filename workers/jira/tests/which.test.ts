@@ -592,7 +592,7 @@ test("a custom field's long name is cut where it can be seen, its id never", () 
     lineOf("api::set-columns", {
       body: { columns: ["customfield_10023"] },
       id: 10_001,
-      names: { fields: change.names.fields, filter: "Ours" },
+      names: { dropped: [], fields: change.names.fields, filter: "Ours" },
     }),
     /"Colour of the tiles [^"]*…" \(customfield_10023\)/u
   );

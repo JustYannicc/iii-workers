@@ -15,6 +15,7 @@ import { Effect, Schema } from "effect";
 
 import { idOf, kept, keptOf, whatItIs } from "../before.ts";
 import { changesNothing } from "../lacks.ts";
+import { columnsDropped, unsaidColumns } from "../names/dropped.ts";
 import { fieldNames } from "../names/issues.ts";
 import {
   dashboardName,
@@ -43,6 +44,7 @@ import { service } from "../service.ts";
 import { columns, customColumns } from "../shows/fields.ts";
 import { sharedProjectsAt, shares, theGroup } from "../shows/people.ts";
 import { API } from "../site.ts";
+import { takingAway } from "./issues.ts";
 import type { JiraMarks } from "./refusing.ts";
 import { named, withId } from "./with-id.ts";
 
@@ -448,16 +450,20 @@ export const sharedViews: JiraMarks = {
   "api::set-columns": {
     asks: asks({
       also: { "body.columns": columns },
-      names: { fields: fieldNames(customColumns), filter: filterName("id") },
+      names: {
+        fields: fieldNames(customColumns),
+        filter: filterName("id"),
+        dropped: columnsDropped,
+      },
       said: ["id"],
-      says: ({ most, name, text }) =>
-        `Set the columns of the filter ${withId({ most, name, text }, "filter", "id")} for everyone who uses it`,
+      says: (call) =>
+        `Set the columns of the filter ${withId(call, "filter", "id")} for everyone who uses it${takingAway(call)}`,
     }),
     before: columnsNow,
     mark: "sends",
     refusedFor: (given) =>
       has("columns")(given)
-        ? undefined
+        ? unsaidColumns(given)
         : "body.columns has to list them; an empty list removes all",
     why: "Everyone who uses the filter sees its columns.",
   },

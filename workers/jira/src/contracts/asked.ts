@@ -124,7 +124,7 @@ export const updateIssueAsked = askedByHand(
       labels: Schema.optionalKey(
         Schema.Array(Schema.String).annotate({
           description:
-            "The labels it has afterwards, replacing the ones before.",
+            "The labels it has afterwards, replacing the ones before: names.dropped says which go. jira::api::edit-issue adds or removes single ones by body.update.",
         })
       ),
       priority: Schema.optionalKey(Schema.String),

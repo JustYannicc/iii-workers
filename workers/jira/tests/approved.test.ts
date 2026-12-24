@@ -218,7 +218,16 @@ test("a filter whose columns nobody set yet gets some, and says it had none", as
   const example = cases.find(({ name }) => name === "api::set-columns 1");
   assert.ok(example);
   const { [COLUMNS]: _unset, ...there } = THERE;
-  const [made] = await make([{ ...example, allowed: true, there }]);
+  const [made] = await make([
+    {
+      ...example,
+      allowed: true,
+      input: joined(example.input, {
+        names: { dropped: [], fields: ["Colour"], filter: "All of it" },
+      }),
+      there,
+    },
+  ]);
   assert.ok(made?.result._tag === "Success", JSON.stringify(made));
   assert.deepEqual(made.result.success, { answer: {}, before: null });
 });

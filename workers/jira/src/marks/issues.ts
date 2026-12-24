@@ -16,6 +16,7 @@ import { Effect, Predicate, Schema } from "effect";
 
 import { fieldsNow, issuesNow } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
+import { unsaidValues, valuesDropped } from "../names/dropped.ts";
 import {
   fieldNames,
   issueTitle,
@@ -72,6 +73,18 @@ export const mailing = ({ given }: Pick<LineOf<string>, "given">) =>
   valueAt(given, "notifyUsers") === false
     ? "asking for no mail"
     : "mailing its followers";
+
+/** What a new list leaves out of the one there is now, by the names the call carries for that. */
+export const takingAway = ({
+  names,
+}: {
+  readonly names: (key: "dropped") => readonly string[];
+}) => {
+  const dropped = names("dropped");
+  return dropped.length === 0
+    ? ""
+    : `, TAKING AWAY ${dropped.map(whole).join(", ")}`;
+};
 
 /** What Jira does with an issue's time left where a call does not say: it moves by what was logged. */
 export const timeLeft = (
@@ -339,17 +352,18 @@ export const issues: JiraMarks = {
           (given) => textAt(given, "body", "transition", "id") ?? "",
           (offered, wanted) => offered.filter(({ id }) => id === wanted)
         ),
+        dropped: valuesDropped,
       },
       said: ["body.transition.id", "issueIdOrKey"],
       says: (call) =>
-        `Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), call.text("body.transition.id"))}, mailing its watchers`,
+        `Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), call.text("body.transition.id"))}, mailing its watchers${takingAway(call)}`,
     }),
     before: fieldsNow("status"),
     mark: "sends",
     refusedFor: (given) =>
       textAt(given, "body", "transition", "id") === undefined
         ? "body.transition.id has to name the transition"
-        : aComment(given),
+        : (aComment(given) ?? unsaidValues(given)),
     why: "Its watchers are mailed, and the workflow can act by itself.",
     without: { "body.historyMetadata": NOT_HERE, "body.properties": NOT_HERE },
   },
@@ -360,6 +374,7 @@ export const issues: JiraMarks = {
         fields: fieldNames(customIn),
         issue: issueTitle(),
         parent: issueTitle("body.fields.parent.key"),
+        dropped: valuesDropped,
       },
       said: ["issueIdOrKey", "notifyUsers"],
       says: (call) => {
@@ -368,12 +383,13 @@ export const issues: JiraMarks = {
           valueAt(call.given, "notifyUsers") === false
             ? "asking for no mail (admins only)"
             : mailing(call);
-        return `Change ${theIssue(call)}, ${mails}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}`;
+        return `Change ${theIssue(call)}, ${mails}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}${takingAway(call)}`;
       },
     }),
     before: fieldsNow(),
     mark: "sends",
-    refusedFor: (given) => changesNothing(changed)(given) ?? aComment(given),
+    refusedFor: (given) =>
+      changesNothing(changed)(given) ?? aComment(given) ?? unsaidValues(given),
     why: "Its watchers are mailed.",
     without: {
       "body.historyMetadata": NOT_HERE,
