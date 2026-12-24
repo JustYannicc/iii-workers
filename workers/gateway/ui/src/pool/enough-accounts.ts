@@ -4,7 +4,7 @@ import type { LabHealth } from "../account-state.ts";
 import { labName, planName } from "../format.ts";
 import {
   hasWindow,
-  LIMITS_NOT_READ,
+  LIMITS_NOT_TRACKED,
   limitsRead,
   poolWindows,
 } from "../limits.ts";
@@ -140,15 +140,22 @@ export const enoughRows = function enoughRows(
     .toSorted((a, b) => b.accounts - a.accounts || a.lab.localeCompare(b.lab));
 };
 
+/** "1.9", "0.79" or "<0.01": rounded down like the percentage beside it, but never to nothing. */
+const worthText = (left: number) => {
+  if (left > 0 && left < 0.01) {
+    return "<0.01";
+  }
+  const digits = left < 1 ? 2 : 1;
+  const step = 10 ** digits;
+  return (Math.floor(left * step + 1e-9) / step).toFixed(digits);
+};
+
 /** "1.9 of 3" and "accounts' weekly left"; the label says "serving" only when some aren't. */
 export const weeklyText = function weeklyText(
   weekly: NonNullable<EnoughRow["weekly"]>,
   notServing: number
 ) {
-  // Rounded down, like the percentage beside it: never more than there is.
-  const digits = weekly.left < 1 ? 2 : 1;
-  const step = 10 ** digits;
-  const left = (Math.floor(weekly.left * step + 1e-9) / step).toFixed(digits);
+  const left = worthText(weekly.left);
   const noun = weekly.of === 1 ? "account's" : "accounts'";
   return {
     amount: `${left} of ${weekly.of}`,
@@ -161,7 +168,7 @@ export const missingWeeklyText = function missingWeeklyText(row: EnoughRow) {
   if (row.notServing === row.accounts || row.unreadable > 0) {
     return uncountedText(row);
   }
-  return limitsRead(row.lab) ? "No weekly reading" : LIMITS_NOT_READ;
+  return limitsRead(row.lab) ? "No weekly reading" : LIMITS_NOT_TRACKED;
 };
 
 /** The 5-hour cell of a lab with no 5-hour figure. */

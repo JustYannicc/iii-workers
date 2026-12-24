@@ -11,7 +11,7 @@ import { InlineError, Meter, ToneChip } from "./bits.tsx";
 import { leftText, planName } from "./format.ts";
 import {
   isHeld,
-  labNotRead,
+  labNotTracked,
   leftShare,
   limitsRead,
   readAgeText,
@@ -90,7 +90,7 @@ const WindowLine = ({
 
 const noLimitsText = (account: Account) => {
   if (!limitsRead(account.kind)) {
-    return labNotRead;
+    return labNotTracked;
   }
   return account.limits.observedAt === undefined
     ? "No limit readings yet: it has not answered since the proxy started."

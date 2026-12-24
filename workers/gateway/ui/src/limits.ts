@@ -225,8 +225,8 @@ const LABS_WITH_LIMITS = new Set(["claude", "codex"]);
 export const limitsRead = (lab: string) => LABS_WITH_LIMITS.has(lab);
 
 /** What a lab without them shows in place of a figure: no reading is on its way. */
-export const LIMITS_NOT_READ = "Limits not read";
-export const labNotRead = "Limits aren't read for this lab.";
+export const LIMITS_NOT_TRACKED = "Limits not tracked";
+export const labNotTracked = "Limits aren't tracked for this lab.";
 
 /** The account reports a window of this kind at all, whether or not its reading holds. */
 export const hasWindow = (account: Account, kind: WindowKind) =>

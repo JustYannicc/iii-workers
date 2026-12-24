@@ -50,7 +50,7 @@ export const reasonText = (
         ? "another account has no reading yet: an even share"
         : `${left}, but another account has no reading yet: an even share`,
     "no-reading": () =>
-      `${limitsRead ? "no reading yet" : "limits not read"}: ${even ? "an even share" : "the average share"}`,
+      `${limitsRead ? "no reading yet" : "limits not tracked"}: ${even ? "an even share" : "the average share"}`,
     off: () => "turned off: none",
     pinned: () => `pinned at ${percent(account.share)}`,
     reading: () => `${left}${resets}: ${portionText(account.share)}`,

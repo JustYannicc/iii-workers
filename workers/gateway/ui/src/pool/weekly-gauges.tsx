@@ -4,7 +4,7 @@ import { isServing } from "../account-state.ts";
 import { leftText, plural, providerName } from "../format.ts";
 import {
   accountWindow,
-  LIMITS_NOT_READ,
+  LIMITS_NOT_TRACKED,
   limitsRead,
   poolWindows,
 } from "../limits.ts";
@@ -211,11 +211,11 @@ export const WeeklyGauges = ({
               <GaugeCard
                 key={id}
                 {...shared}
-                status={LIMITS_NOT_READ}
+                status={LIMITS_NOT_TRACKED}
                 details={[
                   {
                     label: "Why",
-                    value: "Gateway reads limits for Claude and Codex only.",
+                    value: "Gateway tracks limits for Claude and Codex only.",
                   },
                 ]}
               />

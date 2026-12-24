@@ -4,7 +4,7 @@ import type {
   PoolCapacityHistory,
 } from "../../../src/history-contract.ts";
 import { leftText } from "../format.ts";
-import { labNotRead, limitsRead } from "../limits.ts";
+import { labNotTracked, limitsRead } from "../limits.ts";
 import { runningLowVerdict } from "../verdict.ts";
 import { dateText } from "../when.ts";
 import { notEnoughUseText, refusalText, waitingFor } from "./enough-history.ts";
@@ -28,7 +28,7 @@ export type VerdictChip =
   | "Covered"
   | "Learning"
   | "Not enough use"
-  | "Not read"
+  | "Not tracked"
   | "No forecast"
   | "Unavailable";
 
@@ -84,7 +84,7 @@ const horizonDays = (forecast: CapacityForecast, to: number) => {
  * - Not enough use: no estimate, and the usage forecast says the lab is too little used.
  * - Unavailable: a forecast exists but its own state says an input is missing, the limits
  *   couldn't be read at all, or accounts that couldn't be read could still decide the answer.
- * - Not read: the gateway does not read this lab's limits, so no figure is on its way.
+ * - Not tracked: the gateway does not track this lab's limits, so no figure is on its way.
  * - No forecast: nothing failed; this gateway has no forecast to give.
  * - Learning: too few completed weeks yet, with how many more.
  */
@@ -172,10 +172,10 @@ export const labVerdict = function labVerdict(input: {
   }
   if (!limitsRead(lab)) {
     return {
-      chip: "Not read",
+      chip: "Not tracked",
       tone: "muted",
       title: null,
-      text: withHistory(labNotRead),
+      text: withHistory(labNotTracked),
     };
   }
   const limitsUnread: LabVerdict = {

@@ -201,3 +201,10 @@ test("a row says which subscriptions lack its limit and when no reset is known",
   const tooltip = panel.querySelector('[role="tooltip"]')?.textContent ?? "";
   assert.match(tooltip, /No reset time yet$/u);
 });
+
+test("the team's last sliver reads as less than one percent, and nothing left as zero", async () => {
+  const sliver = await mount(() => snapshot({ ...session, percent: 0.4 }));
+  assert.match(sliver.block()?.textContent ?? "", /Session<1% left/u);
+  const empty = await mount(() => snapshot({ ...session, percent: 0 }));
+  assert.match(empty.block()?.textContent ?? "", /Session0% left/u);
+});
