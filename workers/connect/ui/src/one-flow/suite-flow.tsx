@@ -201,6 +201,10 @@ export const SuiteFlow = ({
       // Gone since: what was given for it goes to no other.
       return;
     }
+    if (isSending(give, way)) {
+      // It would be dropped, and the dialog would take what comes of the one on its way for its own.
+      return;
+    }
     const { kind } = serviceFrom(way.suite);
     // A key goes to connect alone: nothing here keeps it.
     const { key: _key, ...kept } = given;
