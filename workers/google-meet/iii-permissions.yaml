@@ -5,9 +5,19 @@
 #
 # Not listed, so each call needs approval: participants and members (they name people);
 # transcripts, transcript entries and smart notes (what people said: a transcript's or a note's
-# document_id reads as text through google-drive::files::read, which is open, so the gate is here); and
-# everything that makes, changes or ends something in the person's name: google-meet::spaces::create,
-# ::update, ::end-conference and every google-meet::members change.
+# document_id reads as text through google-drive::files::read, which is open, so the gate is here).
+#
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since they reach someone, show others something new or
+# give or take rights: google-meet::spaces::create-any, ::update and ::end-conference, and every
+# google-meet::members change. Keep them in approval-gate's always_ask, where no mode or grant lifts
+# it, and with them what will act on others inside a call once it is built: conferences::join,
+# participants::admit, ::remove and ::mute, chat::send, recordings::start and ::stop, polls::create,
+# breakout-rooms::set and live-streams::start. The ::describe functions are what the person reads
+# there; they change nothing.
+#
+# google-meet::spaces::create makes a meeting nobody has the link of, so it runs without asking;
+# whether an agent's call of it waits is up to the deployment's gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -23,3 +33,20 @@ rules:
   - google-meet::recordings::list
   - google-meet::recordings::get
   - google-meet::spaces::get
+  - google-meet::breakout-rooms::set::describe
+  - google-meet::chat::send::describe
+  - google-meet::conferences::join::describe
+  - google-meet::live-streams::start::describe
+  - google-meet::members::batch-update::describe
+  - google-meet::members::create::describe
+  - google-meet::members::delete::describe
+  - google-meet::members::update::describe
+  - google-meet::participants::admit::describe
+  - google-meet::participants::mute::describe
+  - google-meet::participants::remove::describe
+  - google-meet::polls::create::describe
+  - google-meet::recordings::start::describe
+  - google-meet::recordings::stop::describe
+  - google-meet::spaces::create-any::describe
+  - google-meet::spaces::end-conference::describe
+  - google-meet::spaces::update::describe

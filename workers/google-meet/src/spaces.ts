@@ -1,24 +1,36 @@
-// Spaces and their members. A change sends only what the caller gave, with an update mask naming
-// exactly those fields, so nothing else in the space or member is reset.
+// Meeting spaces and the call going on in one. A change sends only what the caller gave, with an
+// update mask naming exactly those fields, so nothing else in the space is reset.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { AsksFirst, heldTo, NotWhatWasApproved } from "./asks.ts";
 import {
-  batchUpdateMembers,
-  createMember,
+  createAnySpace,
   createSpace,
-  deleteMember,
+  describeCreateAnySpace,
+  describeEndConference,
+  describeUpdateSpace,
   endConference,
-  getMember,
   getSpace,
-  listMembers,
-  updateMember,
   updateSpace,
 } from "./contracts.ts";
-import { GoogleMember, GoogleSpace, memberOf, spaceOf } from "./google.ts";
-import { below, getOne, getPage, note, pageOf, paths } from "./request.ts";
+import {
+  conferenceOf,
+  GoogleConference,
+  GoogleSpace,
+  spaceOf,
+} from "./google.ts";
+import { below, getOne, note, paths } from "./request.ts";
 import { service } from "./service.ts";
 import type { SpaceConfigInput } from "./shared.ts";
+import {
+  createSpaceLine,
+  endConferenceLine,
+  recordsItself,
+  updateSpaceLine,
+} from "./space-lines.ts";
+import { describing, takesAll } from "./takes.ts";
 
 // Where each setting sits in Google's Space, under config.
 const FIELDS: Readonly<Record<keyof SpaceConfigInput, string>> = {
@@ -76,9 +88,8 @@ export const configOf = (given: SpaceConfigInput) => {
 };
 
 const Space = service.as(GoogleSpace);
-const Member = service.as(GoogleMember);
 
-export const createSpaceLive = implement(createSpace, ({ account, config }) =>
+const make = (account: string | undefined, config?: SpaceConfigInput) =>
   service
     .send({
       account,
@@ -90,7 +101,27 @@ export const createSpaceLive = implement(createSpace, ({ account, config }) =>
       Space,
       Effect.map(spaceOf),
       Effect.tap((space) => note({ space: space.id }))
-    )
+    );
+
+export const createSpaceLive = implement(createSpace, (input) =>
+  Effect.gen(function* create() {
+    yield* takesAll(createSpace, input);
+    if (recordsItself(input.config)) {
+      return yield* new AsksFirst({
+        function_id: createAnySpace.id,
+        reason: "records",
+      });
+    }
+    return yield* make(input.account, input.config);
+  })
+);
+
+export const createAnySpaceLive = implement(createAnySpace, (input) =>
+  Effect.gen(function* create() {
+    yield* requirePersonApproval(createAnySpace);
+    yield* takesAll(createAnySpace, input);
+    return yield* make(input.account, input.config);
+  })
 );
 
 // The space's id goes on the wide event, never a meeting code: a code is enough to join.
@@ -101,142 +132,81 @@ export const getSpaceLive = implement(getSpace, ({ account, space_id }) =>
   )
 );
 
-export const updateSpaceLive = implement(
-  updateSpace,
-  ({ account, config, space_id }) => {
+export interface OnMeeting {
+  readonly account?: string | undefined;
+  readonly meeting_code_now: string;
+  readonly space_id: string;
+}
+
+/** The space, once it has the code the person knows it by. */
+export const readMeeting = Effect.fnUntraced(function* readMeeting({
+  account,
+  meeting_code_now,
+  space_id,
+}: OnMeeting) {
+  yield* note({ space: space_id });
+  const space = yield* getOne(account, paths.space(space_id), GoogleSpace).pipe(
+    Effect.map(spaceOf)
+  );
+  yield* heldTo("other_meeting", space.meeting_code, meeting_code_now);
+  return space;
+});
+
+export const updateSpaceLive = implement(updateSpace, (input) =>
+  Effect.gen(function* update() {
+    yield* requirePersonApproval(updateSpace);
+    yield* takesAll(updateSpace, input);
+    const { account, config, config_now, space_id } = input;
+    const space = yield* readMeeting(input);
+    const now = new Map(Object.entries(space.config));
+    for (const [field, said] of Object.entries(config_now)) {
+      yield* heldTo("other_settings", now.get(field), said);
+    }
     const changes = configOf(config);
-    return note({ space: space_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          body: { config: changes.config },
-          method: "PATCH",
-          ...paths.space(space_id),
-          // The contract asks for at least one setting, so the mask is never empty: without one
-          // Google would change every field of the body.
-          query: { updateMask: changes.mask },
-        })
-      ),
-      Space,
-      Effect.map(spaceOf)
-    );
-  }
+    return yield* service
+      .send({
+        account,
+        body: { config: changes.config },
+        method: "PATCH",
+        ...paths.space(space_id),
+        // The contract asks for at least one setting, so the mask is never empty: without one
+        // Google would change every field of the body.
+        query: { updateMask: changes.mask },
+      })
+      .pipe(Space, Effect.map(spaceOf));
+  })
 );
 
-export const endConferenceLive = implement(
-  endConference,
-  ({ account, space_id }) =>
-    note({ space: space_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          body: {},
-          method: "POST",
-          ...below(paths.space(space_id), ":endActiveConference"),
-        })
-      ),
-      Effect.as({ space_id })
-    )
+export const endConferenceLive = implement(endConference, (input) =>
+  Effect.gen(function* end() {
+    yield* requirePersonApproval(endConference);
+    yield* takesAll(endConference, input);
+    const { account, conference_id, space_id, started_now } = input;
+    const space = yield* readMeeting(input);
+    // Google leaves activeConference out when nobody is in the space, and ending nothing would
+    // answer as if it had ended the call.
+    if (space.active_conference_id === null) {
+      return yield* new NotWhatWasApproved({ reason: "no_call" });
+    }
+    yield* heldTo("other_call", space.active_conference_id, conference_id);
+    const call = yield* getOne(
+      account,
+      paths.conference(conference_id),
+      GoogleConference
+    ).pipe(Effect.map(conferenceOf));
+    yield* heldTo("other_call", call.started_at, started_now);
+    yield* service.send({
+      account,
+      body: {},
+      method: "POST",
+      ...below(paths.space(space_id), ":endActiveConference"),
+    });
+    return { space_id };
+  })
 );
 
-export const listMembersLive = implement(listMembers, (input) =>
-  note({ space: input.space_id }).pipe(
-    Effect.andThen(
-      getPage(
-        input,
-        below(paths.space(input.space_id), "/members"),
-        "members",
-        GoogleMember
-      )
-    ),
-    Effect.map(({ items, next_page_token }) => ({
-      members: items.map(memberOf),
-      next_page_token,
-    }))
-  )
-);
-
-export const getMemberLive = implement(
-  getMember,
-  ({ account, member_id, space_id }) =>
-    note({ member: member_id, space: space_id }).pipe(
-      Effect.andThen(
-        getOne(account, paths.member(space_id, member_id), GoogleMember)
-      ),
-      Effect.map(memberOf)
-    )
-);
-
-export const createMemberLive = implement(
-  createMember,
-  ({ account, email, role, space_id }) =>
-    note({ space: space_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          body: role === undefined ? { email } : { email, role },
-          method: "POST",
-          ...below(paths.space(space_id), "/members"),
-        })
-      ),
-      Member,
-      Effect.map(memberOf),
-      Effect.tap((member) => note({ member: member.id }))
-    )
-);
-
-export const updateMemberLive = implement(
-  updateMember,
-  ({ account, member_id, role, space_id }) =>
-    note({ member: member_id, space: space_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          body: { role },
-          method: "PATCH",
-          ...paths.member(space_id, member_id),
-          query: { updateMask: "role" },
-        })
-      ),
-      Member,
-      Effect.map(memberOf)
-    )
-);
-
-export const batchUpdateMembersLive = implement(
-  batchUpdateMembers,
-  ({ account, members, space_id }) =>
-    note({ count: members.length, space: space_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          body: {
-            requests: members.map(({ member_id, role }) => ({
-              member: { name: `spaces/${space_id}/members/${member_id}`, role },
-            })),
-            // Google takes the mask at the top for every request; one only on each is refused.
-            updateMask: "role",
-          },
-          method: "POST",
-          ...below(paths.space(space_id), "/members:batchUpdate"),
-        })
-      ),
-      Effect.flatMap(pageOf("members", GoogleMember)),
-      Effect.map(({ items }) => ({ members: items.map(memberOf) }))
-    )
-);
-
-export const deleteMemberLive = implement(
-  deleteMember,
-  ({ account, member_id, space_id }) =>
-    note({ member: member_id, space: space_id }).pipe(
-      Effect.andThen(
-        service.send({
-          account,
-          method: "DELETE",
-          ...paths.member(space_id, member_id),
-        })
-      ),
-      Effect.as({ member_id })
-    )
-);
+export const describeSpacesLive = [
+  describing(describeCreateAnySpace, createSpaceLine),
+  describing(describeUpdateSpace, updateSpaceLine),
+  describing(describeEndConference, endConferenceLine),
+] as const;

@@ -238,11 +238,13 @@ const spaceAnswer = (
 ) => {
   if (method === "POST" && path === "/v2/spaces") {
     const id = `made-${state.next}`;
+    // Letters only, as Google's codes are.
+    const code = `mad-${String.fromCodePoint(96 + state.next).repeat(4)}-xyz`;
     state.next += 1;
     const space = {
       config: body.config ?? {},
-      meetingCode: `mad-${state.next}-xyz`,
-      meetingUri: `https://meet.google.com/mad-${state.next}-xyz`,
+      meetingCode: code,
+      meetingUri: `https://meet.google.com/${code}`,
       name: `spaces/${id}`,
     };
     state.spaces.set(id, space);

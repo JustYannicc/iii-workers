@@ -32,22 +32,44 @@ export {
   SpaceConfig,
   TranscriptEntry,
 } from "./shared.ts";
+export { AsksFirst, FieldNotTaken, NotWhatWasApproved } from "./asks.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
 export {
-  batchUpdateMembers,
-  createMember,
+  createAnySpace,
+  describeCreateAnySpace,
+  describeEndConference,
+  describeUpdateSpace,
   createSpace,
-  deleteMember,
   endConference,
-  getMember,
   getSpace,
-  listMembers,
-  updateMember,
   updateSpace,
 } from "./space-contracts.ts";
+export {
+  batchUpdateMembers,
+  describeBatchUpdateMembers,
+  describeCreateMember,
+  describeDeleteMember,
+  describeUpdateMember,
+  createMember,
+  deleteMember,
+  getMember,
+  listMembers,
+  updateMember,
+} from "./member-contracts.ts";
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export {
   admitParticipant,
   createPoll,
+  describeAdmitParticipant,
+  describeCreatePoll,
+  describeJoinConference,
+  describeMuteParticipant,
+  describeRemoveParticipant,
+  describeSendChat,
+  describeSetBreakoutRooms,
+  describeStartLiveStream,
+  describeStartRecording,
+  describeStopRecording,
   downloadRecording,
   joinConference,
   leaveConference,

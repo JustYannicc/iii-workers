@@ -5,7 +5,9 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
+import { SendFailure, WriteFailure } from "./asks.ts";
 import {
   account,
   ConferenceId,
@@ -29,23 +31,43 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   }
 }
 
+const later = (description: string) =>
+  `${description} Not built yet: fails with NotOffered, which names the planned route.`;
+
 const refusing = (description: string) => ({
-  description: `${description} Not built yet: fails with NotOffered, which names the planned route.`,
+  description: later(description),
   error: Schema.Union([Failure, NotOffered]),
+});
+
+const IN_CALL =
+  "Google's API does not reach what happens inside a call, and the route through a browser is not built.";
+
+/** One that acts on others in a call: it will ask the person first, once it is built. */
+const asksLater = (id: string, description: string) => ({
+  approvalDescribe: describeId({ id }),
+  description: later(description),
+  error: Schema.Union([SendFailure, NotOffered]),
+  id,
+  onBehalf: "sends" as const,
+  refuses: IN_CALL,
 });
 
 const ParticipantId = IdOf(
   "A participant's id, as google-meet::participants::list answers it."
 );
-const Artifact = Schema.Literals(["recording", "transcript", "smart_notes"]);
+export const Artifact = Schema.Literals([
+  "recording",
+  "transcript",
+  "smart_notes",
+]);
 const When = Schema.String.annotate({ description: "An RFC 3339 time." });
 
 export const joinConference = defineFunction({
   ...writes,
-  ...refusing(
+  ...asksLater(
+    "google-meet::conferences::join",
     "Joins a call as the account, with the microphone and camera on or off, to be heard, seen, share a screen, raise a hand, react or read captions."
   ),
-  id: "google-meet::conferences::join",
   input: Schema.Struct({
     account,
     camera: Schema.optionalKey(Schema.Boolean),
@@ -57,8 +79,11 @@ export const joinConference = defineFunction({
 
 export const leaveConference = defineFunction({
   ...writes,
-  ...refusing("Leaves a call the account joined."),
+  description: later("Leaves a call the account joined."),
+  error: Schema.Union([WriteFailure, NotOffered]),
   id: "google-meet::conferences::leave",
+  onBehalf: "nobody_else",
+  refuses: IN_CALL,
   input: Schema.Struct({ account, conference_id: ConferenceId }),
   output: Schema.Struct({ conference_id: Schema.String }),
 });
@@ -75,10 +100,10 @@ export const listWaiting = defineFunction({
 
 export const admitParticipant = defineFunction({
   ...writes,
-  ...refusing(
+  ...asksLater(
+    "google-meet::participants::admit",
     "Lets in people who ask to join a call the account hosts: those named, or everyone waiting."
   ),
-  id: "google-meet::participants::admit",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -94,8 +119,10 @@ export const admitParticipant = defineFunction({
 
 export const removeParticipant = defineFunction({
   ...writes,
-  ...refusing("Removes someone from a call the account hosts."),
-  id: "google-meet::participants::remove",
+  ...asksLater(
+    "google-meet::participants::remove",
+    "Removes someone from a call the account hosts."
+  ),
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -106,8 +133,10 @@ export const removeParticipant = defineFunction({
 
 export const muteParticipant = defineFunction({
   ...writes,
-  ...refusing("Mutes someone in a call the account hosts, or everyone."),
-  id: "google-meet::participants::mute",
+  ...asksLater(
+    "google-meet::participants::mute",
+    "Mutes someone in a call the account hosts, or everyone."
+  ),
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -120,8 +149,10 @@ export const muteParticipant = defineFunction({
 
 export const sendChat = defineFunction({
   ...writes,
-  ...refusing("Writes a message in a call's chat as the account."),
-  id: "google-meet::chat::send",
+  ...asksLater(
+    "google-meet::chat::send",
+    "Writes a message in a call's chat as the account."
+  ),
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -163,10 +194,10 @@ export const listChat = defineFunction({
 
 export const startRecording = defineFunction({
   ...writes,
-  ...refusing(
-    "Starts a recording, a transcript or Gemini's notes in a call going on. Ahead of a call, google-meet::spaces::update turns them on for the space."
+  ...asksLater(
+    "google-meet::recordings::start",
+    "Starts a recording, a transcript or Gemini's notes in a call going on. Ahead of a call, google-meet::spaces::update turns them on for the space, which asks the person too."
   ),
-  id: "google-meet::recordings::start",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -177,8 +208,10 @@ export const startRecording = defineFunction({
 
 export const stopRecording = defineFunction({
   ...writes,
-  ...refusing("Stops a recording, a transcript or Gemini's notes in a call."),
-  id: "google-meet::recordings::stop",
+  ...asksLater(
+    "google-meet::recordings::stop",
+    "Stops a recording, a transcript or Gemini's notes in a call."
+  ),
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -210,8 +243,10 @@ export const downloadRecording = defineFunction({
 
 export const createPoll = defineFunction({
   ...writes,
-  ...refusing("Runs a poll in a call the account hosts."),
-  id: "google-meet::polls::create",
+  ...asksLater(
+    "google-meet::polls::create",
+    "Runs a poll in a call the account hosts."
+  ),
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -226,10 +261,10 @@ export const createPoll = defineFunction({
 
 export const setBreakoutRooms = defineFunction({
   ...writes,
-  ...refusing(
+  ...asksLater(
+    "google-meet::breakout-rooms::set",
     "Sets up breakout rooms in a call the account hosts, with who goes where."
   ),
-  id: "google-meet::breakout-rooms::set",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -250,8 +285,10 @@ export const setBreakoutRooms = defineFunction({
 
 export const startLiveStream = defineFunction({
   ...writes,
-  ...refusing("Starts live streaming a call the account hosts."),
-  id: "google-meet::live-streams::start",
+  ...asksLater(
+    "google-meet::live-streams::start",
+    "Starts live streaming a call the account hosts."
+  ),
   input: Schema.Struct({ account, conference_id: ConferenceId }),
   output: Schema.Struct({
     view_link: Schema.String.annotate({
@@ -259,3 +296,15 @@ export const startLiveStream = defineFunction({
     }),
   }),
 });
+
+/** What the person approving each will read. They change nothing. */
+export const describeJoinConference = describeContract(joinConference);
+export const describeAdmitParticipant = describeContract(admitParticipant);
+export const describeRemoveParticipant = describeContract(removeParticipant);
+export const describeMuteParticipant = describeContract(muteParticipant);
+export const describeSendChat = describeContract(sendChat);
+export const describeStartRecording = describeContract(startRecording);
+export const describeStopRecording = describeContract(stopRecording);
+export const describeCreatePoll = describeContract(createPoll);
+export const describeSetBreakoutRooms = describeContract(setBreakoutRooms);
+export const describeStartLiveStream = describeContract(startLiveStream);
