@@ -154,7 +154,9 @@ const update = (item: ItemNow, changes: ChangedItem, mask: string) => {
   const isGraded = now.length > 0 && valueAt(item, grading) !== null;
   // The new kind had no value, and goes when the old one is given back, so it is not named. Where
   // the old one is not known it stays named, so that what is left is refused, not half undone.
-  const kept = fields.filter((field) => now.length === 0 || !isAsked(field));
+  const isKnown =
+    now.length > 0 && now.every((field) => CHANGEABLE.includes(field));
+  const kept = fields.filter((field) => !(isKnown && isAsked(field)));
   const all = new Set([...kept, ...now, ...(isGraded ? [grading] : [])]);
   const { updateMask, values } = masked(
     item,
