@@ -397,7 +397,7 @@ for (const name_now of [
     assert.ok(summary.length <= 256, summary);
     assert.match(
       summary,
-      /^Take the Spotify playlist ".*"(?: \([\d,]+ characters\))? out of your library\. It is somebody else's: Spotify does not give it back, and a private one may not open for you again\. As account "a{32}"/u
+      /^Take the Spotify playlist ".*"(?: \([\d,]+ characters\))? out of your library\. It is somebody else's: Spotify may not give it back, and a private one may not open for you again\. As account "a{32}"/u
     );
   });
 }
