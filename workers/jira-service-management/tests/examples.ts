@@ -49,7 +49,11 @@ export const joined = (...all: readonly Schema.JsonObject[]) =>
   Object.fromEntries(all.flatMap((each) => Object.entries(each)));
 
 const ROUTE = {
-  body: { criteria: SOME, notify: { id: "sch-1", type: "schedule" } },
+  body: {
+    criteria: SOME,
+    notify: { id: "sch-1", type: "schedule" },
+    timezone: "Europe/Paris",
+  },
   names: { ...team, whom: ["Nights"] },
   teamId: "team-1",
 };
@@ -117,7 +121,7 @@ const STEPS = [
     condition: "if-not-closed",
     delay: 15,
     notifyType: "all",
-    recipient: TEAM,
+    recipient: { id: "team-2", type: "team" },
   },
 ];
 const stepsOthers = {
@@ -168,6 +172,9 @@ const maintenanceOthers = {
   "body.rules.0.state": "enabled",
   "body.rules.1.entity.type": "sync",
   "body.rules.1.state": "disabled",
+};
+const sitePolicy: Example = {
+  call: { names: { policy: "Quiet hours" }, policyId: "pol-1" },
 };
 const OWN_RULE = {
   actionType: "create-alert",
@@ -339,6 +346,9 @@ export const examples = {
       requestIdOrKey: KEY,
     },
   },
+  "api::delete-organization": {
+    call: { names: { organization: "Acme" }, organizationId: 5 },
+  },
   "api::delete-request-type": {
     call: {
       names: { desk: "Help desk", type: "Report a problem" },
@@ -395,6 +405,25 @@ export const examples = {
       organizationId: 5,
     },
   },
+  "api::revoke-portal-only-access-for-user": {
+    call: { accountId: "u-2", names: { people: BENTLEY } },
+  },
+  "assets::cancel-import": {
+    call: {
+      importExecutionId: "run-1",
+      importSourceId: "imp-1",
+      names: { source: "Laptops" },
+      workspaceId: "ws-1",
+    },
+  },
+  "assets::delete-import-schedule": {
+    call: {
+      importScheduleId: "is-1",
+      importSourceId: "imp-1",
+      names: { runs: "P1D from 2027-01-04T08:00:00Z", source: "Laptops" },
+      workspaceId: "ws-1",
+    },
+  },
   "assets::object-create": {
     call: {
       body: { attributes: ATTRIBUTES, objectTypeId: "23" },
@@ -405,7 +434,47 @@ export const examples = {
   "assets::object-delete": {
     call: {
       id: "88",
-      names: { object: "ITSM-88 Ada's laptop", requests: "2", type: "Laptop" },
+      names: {
+        object: "ITSM-88 Ada's laptop",
+        objects: "3",
+        requests: "2",
+        type: "Laptop",
+      },
+      workspaceId: "ws-1",
+    },
+  },
+  "assets::object-type-change-position": {
+    call: {
+      body: { position: 1, toObjectTypeId: "20" },
+      id: "23",
+      names: { now: "2 under Hardware", parent: "Hardware", type: "Laptop" },
+      workspaceId: "ws-1",
+    },
+  },
+  "assets::object-type-create": {
+    call: {
+      body: {
+        description: "For the desk",
+        displayName: "Screens",
+        iconId: "7",
+        name: "Screen",
+        objectSchemaId: "3",
+        parentObjectTypeId: "20",
+      },
+      names: { icon: "Monitor", parent: "Hardware", schema: "Assets" },
+      workspaceId: "ws-1",
+    },
+  },
+  "assets::object-type-update": {
+    call: {
+      body: {
+        description: "For the desk",
+        displayName: "Screens",
+        iconId: "7",
+        name: "Screen",
+      },
+      id: "23",
+      names: { icon: "Monitor", type: "Laptop" },
       workspaceId: "ws-1",
     },
   },
@@ -420,6 +489,72 @@ export const examples = {
       },
       workspaceId: "ws-1",
     },
+  },
+  "assets::reference-type-create": {
+    call: {
+      body: {
+        color: "#36B37E",
+        description: "What hangs on it",
+        displayName: "Hangs on",
+        name: "Hangs",
+        objectSchemaId: "3",
+      },
+      names: { schema: "Assets" },
+      workspaceId: "ws-1",
+    },
+  },
+  "assets::schema-create": {
+    call: {
+      body: {
+        description: "What we have",
+        displayName: "Things",
+        name: "Hardware",
+        objectSchemaKey: "HW",
+      },
+      workspaceId: "ws-1",
+    },
+  },
+  "assets::schema-update": {
+    call: {
+      body: {
+        description: "What we have",
+        displayName: "Things",
+        name: "Hardware",
+        objectSchemaKey: "HW",
+      },
+      id: "3",
+      names: { schema: "Assets" },
+      workspaceId: "ws-1",
+    },
+  },
+  "assets::status-create": {
+    call: {
+      body: {
+        category: 1,
+        description: "On a desk",
+        displayName: "In use",
+        name: "Used",
+        objectSchemaId: "3",
+      },
+      names: { schema: "Assets" },
+      workspaceId: "ws-1",
+    },
+    others: { "body.category": 2 },
+  },
+  "assets::status-update": {
+    call: {
+      body: {
+        category: 1,
+        description: "On a desk",
+        displayName: "In use",
+        name: "Used",
+        objectSchemaId: "3",
+      },
+      id: "9",
+      names: { now: "Assets", schema: "Assets", status: "In use" },
+      workspaceId: "ws-1",
+    },
+    others: { "body.category": 2 },
   },
   "ops::ack-alert": { call: { id: "al-1", names: alert } },
   "ops::activate": {
@@ -458,6 +593,19 @@ export const examples = {
       id: "al-1",
       names: { ...alert, people: BENTLEY },
     },
+  },
+  "ops::assign-custom-role": {
+    call: {
+      body: { accountId: "u-2", roleId: "role-1" },
+      names: {
+        people: BENTLEY,
+        rights: ["like user", "may alert-delete", "may not logs-page"],
+        role: "Night watch",
+      },
+    },
+  },
+  "ops::cancel-global-maintenance": {
+    call: { id: "m-1", names: thisMaintenance },
   },
   "ops::cancel-team-maintenance": {
     call: {
@@ -535,6 +683,23 @@ export const examples = {
     },
     others: LATER,
   },
+  "ops::create-global-escalation": {
+    call: {
+      body: {
+        description: "All",
+        enabled: true,
+        name: "Wake them",
+        repeat: REPEAT,
+        rules: STEPS.slice(0, 1),
+      },
+      names: { whom: ["Nights"] },
+    },
+    others: stepsOthers,
+  },
+  "ops::create-global-maintenance": {
+    call: { body: maintenance.body, names: { whom: maintenance.names.whom } },
+    others: maintenanceOthers,
+  },
   "ops::create-heartbeat": {
     call: {
       body: { ...BEAT, name: "backup" },
@@ -603,6 +768,7 @@ export const examples = {
           criteria: { query: "priority: P1", type: "advanced-query" },
           notify: { type: "none" },
           timeRestriction: WEEKLY,
+          timezone: "Europe/Paris",
         },
         names: team,
       },
@@ -636,6 +802,12 @@ export const examples = {
   "ops::deactivate": {
     call: { id: "c-1", names: { contact: "email ada@example.com" } },
   },
+  "ops::delete-global-maintenance": {
+    call: { id: "m-1", names: thisMaintenance },
+  },
+  "ops::delete-global-policies": sitePolicy,
+  "ops::disable-global-policy": sitePolicy,
+  "ops::enable-global-policy": sitePolicy,
   "ops::enable-operations": {
     call: {
       body: { adminAccountIds: ["u-2"] },
@@ -676,6 +848,13 @@ export const examples = {
   "ops::ping-heartbeat-with-patch": ping,
   "ops::ping-heartbeat-with-post": ping,
   "ops::ping-heartbeat-with-put": ping,
+  "ops::policies-create-global-policy": {
+    call: {
+      body: { order: 1 },
+      names: { place: "0", policy: "Quiet hours" },
+      policyId: "pol-1",
+    },
+  },
   "ops::reorder": {
     call: {
       body: { successorId: "act-2" },
@@ -783,12 +962,12 @@ export const examples = {
     },
     {
       call: {
-        body: { rules: STEPS },
+        body: { enabled: true, rules: STEPS },
         id: "esc-1",
         names: {
           ...team,
           escalation: "Wake them",
-          whom: ["Nights", "Roofers"],
+          whom: ["Nights", "Painters"],
         },
         teamId: "team-1",
       },
@@ -803,6 +982,24 @@ export const examples = {
     },
     others: LATER,
   },
+  "ops::update-global-maintenance": [
+    {
+      call: {
+        body: { rules: maintenance.body.rules },
+        id: "m-1",
+        names: { ...thisMaintenance, whom: maintenance.names.whom },
+      },
+      others: maintenanceOthers,
+    },
+    {
+      call: {
+        body: { ...DATES, description: "More disks" },
+        id: "m-1",
+        names: thisMaintenance,
+      },
+      others: LATER,
+    },
+  ],
   "ops::update-heartbeat": {
     call: {
       body: BEAT,
@@ -898,7 +1095,7 @@ export const examples = {
     },
     {
       call: {
-        body: { timeRestriction: DAILY },
+        body: { length: 2, timeRestriction: DAILY },
         id: "rot-1",
         names: {
           ...schedule,
@@ -936,7 +1133,7 @@ export const examples = {
     {
       call: {
         ...RULE_ID,
-        body: { timeRestriction: DAILY },
+        body: { timeRestriction: DAILY, timezone: "Europe/Paris" },
         names: { ...team, ...ruleNames },
         teamId: "team-1",
       },

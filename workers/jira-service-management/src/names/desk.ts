@@ -5,7 +5,7 @@ import type { Given } from "atlassian";
 import { Effect, Predicate, Schema } from "effect";
 
 import { service } from "../service.ts";
-import { choicesIn, customFieldsIn } from "../shows/fields.ts";
+import { choicesIn, customFieldsIn, plainFieldsIn } from "../shows/fields.ts";
 import { DESK, JIRA } from "../site.ts";
 import { all, has, idAt, known, named, text } from "./reads.ts";
 import type { Reads, Site } from "./reads.ts";
@@ -216,6 +216,9 @@ const fieldsOf = (at: Site, desk: string, type: string) =>
           requestTypeFields: Schema.Array(
             Schema.Struct({
               fieldId: text,
+              jiraSchema: Schema.optionalKey(
+                Schema.NullOr(Schema.Struct({ items: text, type: text }))
+              ),
               name: text,
               validValues: Schema.optionalKey(
                 Schema.NullOr(Schema.Array(Choices))
@@ -226,6 +229,12 @@ const fieldsOf = (at: Site, desk: string, type: string) =>
       ),
       Effect.map(({ requestTypeFields }) => requestTypeFields)
     );
+
+type Asked = Effect.Success<ReturnType<typeof fieldsOf>>[number];
+/** Whether a field takes one of the values Atlassian lists for it, or a person. */
+const isChosen = ({ jiraSchema, validValues }: Asked) =>
+  (validValues ?? []).length > 0 ||
+  [jiraSchema?.type, jiraSchema?.items].includes("user");
 
 /** The names of what a call asks for by id: its custom fields, and the choices made in any. */
 export const askedFor = (desk: string, type: string, fields: string) => {
@@ -256,14 +265,20 @@ export const askedFor = (desk: string, type: string, fields: string) => {
       count: (given: Given) => customFieldsIn(at(given)).length,
       description:
         "What each custom field of the call (customfield_10023) is called, in order (jira-service-management::request-types::fields); left out when it has none.",
+      instead:
+        "a value the field lists goes as { id } or { value }, a person as { accountId }, since a plain text or number can be an id the person cannot read",
       of: [],
       read: (given: Given, site: Site) =>
         fieldsOf(site, idAt(given, desk), idAt(given, type)).pipe(
           Effect.map((known_) =>
             all(
-              customFieldsIn(at(given)).map((field) =>
-                known(known_.find(({ fieldId }) => fieldId === field)?.name)
-              )
+              customFieldsIn(at(given)).map((field) => {
+                const asked = known_.find(({ fieldId }) => fieldId === field);
+                return asked === undefined ||
+                  (isChosen(asked) && plainFieldsIn(at(given)).includes(field))
+                  ? undefined
+                  : known(asked.name);
+              })
             )
           )
         ),

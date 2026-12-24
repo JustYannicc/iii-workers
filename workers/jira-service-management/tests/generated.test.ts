@@ -56,7 +56,7 @@ test("what administers, and a key read or tried out, is denied to agents in both
     FIX
   );
   const ids = denied().map(({ glob }) => glob);
-  assert.equal(ids.length, 53);
+  assert.equal(ids.length, 31);
   for (const id of [
     "ops::get-jec-channel",
     "ops::validate-stakeholder-comms-subscriber-token",
@@ -87,7 +87,7 @@ test("every write is marked: it runs, asks or always refuses, and only a read ha
       refuses: count((mark) => "refuses" in mark),
       runs: count((mark) => !("asks" in mark || "refuses" in mark)),
     },
-    { administers: 50, asks: 77, refuses: 121, runs: 3 }
+    { administers: 28, asks: 99, refuses: 99, runs: 3 }
   );
   for (const { spec } of implementations) {
     assert.ok(

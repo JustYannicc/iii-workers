@@ -1,11 +1,11 @@
 // Integrations and syncs, the part a line can say: their name, whose they are, whether they are on,
 // which alerts they pass on, and the order of their actions. What holds a key or a free form is in
 // unshowable.ts, and always refuses.
-import { calledAs, either, exact, listAt, textAt, whole } from "atlassian";
-import type { LineOf, Show } from "atlassian";
+import { either, exact, listAt, textAt, whole } from "atlassian";
+import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
-import { changesNothing } from "../lacks.ts";
+import { changesNothing, lacks } from "../lacks.ts";
 import {
   integrationActions,
   integrationName,
@@ -16,6 +16,7 @@ import {
   teamName,
 } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
+import { calledWithId, named, withId } from "../shows/named.ts";
 import { conditions } from "../shows/ops.ts";
 import { OPS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
@@ -28,7 +29,7 @@ const UNREAD =
 const connection = {
   "body.enabled": either("switched on", "SWITCHED OFF"),
   "body.name": exact("called"),
-  "body.teamId": calledAs("given to the team", "team"),
+  "body.teamId": calledWithId("given to the team", "team"),
 } satisfies Readonly<Record<string, Show>>;
 
 /** An integration or a sync by its name, and whose it is: EVERY team's when it has none. */
@@ -55,14 +56,24 @@ const filter: Show = (value, { given }) => {
   return how === "match-all" ? undefined : conditions(value, how);
 };
 
-/** A move of one action before another, or to the end. */
-const moved = (
-  action: string,
-  successor: string,
-  hasOne: boolean,
-  what: string
-) =>
-  `Move the ${what} ${whole(action)} ${hasOne ? `before ${whole(successor)}` : "to the end"}`;
+/**
+ * A move of one action beside another. Atlassian: "in the next order of the given successor", which
+ * can be either side, and nothing of where one goes without.
+ */
+const moved = (call: LineOf<"action" | "successor">, what: string) =>
+  `Move the ${what} ${named(call.name("action"), call.text("id"), call.most)} next to ${named(call.name("successor"), call.text("body.successorId"), call.most)}, before or after it: Atlassian does not say which,`;
+const beside = lacks(
+  "body.successorId",
+  "has to say beside which: Atlassian does not say where one goes without it"
+);
+
+/** Atlassian documents of an update too that `enabled` is false when it is left out. */
+const changesConnection = (given: Given) =>
+  changesNothing(connection)(given) ??
+  lacks(
+    "body.enabled",
+    "has to say whether it is on, as it is or not: left out, it may be switched off"
+  )(given);
 
 const FIRST = "The first that fits an alarm is the one that runs.";
 
@@ -74,8 +85,8 @@ export const connections: DeskMarks = {
       said: ["body.conditionMatchType", "integrationId"],
       says: (call) =>
         call.text("body.conditionMatchType") === "match-all"
-          ? `Have the integration ${whole(call.name("integration"))} pass on EVERY alert`
-          : `Have the integration ${whole(call.name("integration"))} pass on only alerts where ${call.text("body.conditionMatchType") === "match-any-condition" ? "one of these holds" : "all of these hold"}`,
+          ? `Have the integration ${withId(call, "integration", "integrationId")} pass on EVERY alert`
+          : `Have the integration ${withId(call, "integration", "integrationId")} pass on only alerts where ${call.text("body.conditionMatchType") === "match-any-condition" ? "one of these holds" : "all of these hold"}`,
     }),
     before: kept(
       (at, given) =>
@@ -106,10 +117,11 @@ export const connections: DeskMarks = {
         successor: integrationActions.successor,
       },
       said: ["body.successorId", "id", "integrationId"],
-      says: ({ name, text }) =>
-        `${moved(name("action"), name("successor"), text("body.successorId") !== "", "action")} in the integration ${whole(name("integration"))}. The first that fits an alarm runs`,
+      says: (call) =>
+        `${moved(call, "action")} in the integration ${withId(call, "integration", "integrationId")}. The first that fits an alarm runs`,
     }),
     mark: "sends",
+    refusedFor: beside,
     why: FIRST,
   },
   "ops::reorder-1": {
@@ -120,10 +132,11 @@ export const connections: DeskMarks = {
         sync: syncName("syncId"),
       },
       said: ["body.successorId", "id", "syncId"],
-      says: ({ name }) =>
-        `${moved(name("action"), name("successor"), true, "group of actions")} in the sync ${whole(name("sync"))}`,
+      says: (call) =>
+        `${moved(call, "group of actions")} in the sync ${withId(call, "sync", "syncId")}`,
     }),
     mark: "sends",
+    refusedFor: beside,
     why: FIRST,
   },
   "ops::sync-actions-reorder": {
@@ -134,10 +147,11 @@ export const connections: DeskMarks = {
         sync: syncName("syncId"),
       },
       said: ["body.successorId", "id", "syncId"],
-      says: ({ name, text }) =>
-        `${moved(name("action"), name("successor"), text("body.successorId") !== "", "action")} in the sync ${whole(name("sync"))}`,
+      says: (call) =>
+        `${moved(call, "action")} in the sync ${withId(call, "sync", "syncId")}`,
     }),
     mark: "sends",
+    refusedFor: beside,
     why: FIRST,
   },
   "ops::update-2": {
@@ -150,11 +164,11 @@ export const connections: DeskMarks = {
       },
       said: ["id"],
       says: (call) =>
-        `Change ${ofWhom(call, `the integration ${whole(call.name("integration"))}`)}. ${REPLACES}`,
+        `Change ${ofWhom(call, `the integration ${withId(call, "integration", "id")}`)}. ${REPLACES}`,
     }),
     before: connectionNow("/integrations/{thing}"),
     mark: "sends",
-    refusedFor: changesNothing(connection),
+    refusedFor: changesConnection,
     why: "Switched off, its alarms no longer come or go.",
     without: {
       "body.description": UNREAD,
@@ -172,11 +186,11 @@ export const connections: DeskMarks = {
       },
       said: ["id"],
       says: (call) =>
-        `Change ${ofWhom(call, `the sync ${whole(call.name("sync"))} of alerts with a project's issues`)}. ${REPLACES}`,
+        `Change ${ofWhom(call, `the sync ${withId(call, "sync", "id")} of alerts with a project's issues`)}. ${REPLACES}`,
     }),
     before: connectionNow("/syncs/{thing}"),
     mark: "sends",
-    refusedFor: changesNothing(connection),
+    refusedFor: changesConnection,
     why: "Switched off, alerts and issues no longer follow each other.",
     without: {
       "body.description": UNREAD,

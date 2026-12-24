@@ -11,15 +11,15 @@ export const isList = (value: Value): value is Schema.JsonArray =>
   Array.isArray(value);
 
 /** Every one of `parts`; undefined when one has no words. */
-export const every = (parts: readonly (string | undefined)[]) => {
+export const every = <A>(parts: readonly (A | undefined)[]) => {
   const said = parts.filter((part) => part !== undefined);
   return said.length === parts.length ? said : undefined;
 };
 
 /** What `say` answers for each of a list, together; undefined when it is no list or one has no words. */
-export const eachOf = (
+export const eachOf = <A>(
   value: Value,
-  say: (one: Schema.Json, at: number) => string | undefined
+  say: (one: Schema.Json, at: number) => A | undefined
 ) => (isList(value) ? every(value.map(say)) : undefined);
 
 /** Whether `value` has no field but those of `names`. */

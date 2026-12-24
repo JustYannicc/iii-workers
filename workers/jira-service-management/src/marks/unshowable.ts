@@ -26,7 +26,7 @@ export const unshowable: DeskMarks = {
       refuses:
         "the files stand in it by temporary ids, which tell the person nothing",
       route:
-        "jira-service-management::attachments::add, which takes the files themselves and says who reads them.",
+        "jira-service-management::attachments::add, which takes the files themselves and says who reads them, then ::comments::create for the text; or the text as the comment of the first.",
       why: "A customer can open the files, and is mailed.",
     },
     ["api::create-comment-with-attachment"]

@@ -14,9 +14,9 @@ import {
 } from "../names/desk.ts";
 import { asks } from "../names/reads.ts";
 import type { Fails, Needs, Site } from "../names/reads.ts";
-import { requestFields } from "../shows/fields.ts";
+import { requestFields, wrongFields } from "../shows/fields.ts";
 import { files } from "../shows/files.ts";
-import { readBy, theRequest } from "./requests.ts";
+import { readBy, theRequest, theType } from "./requests.ts";
 
 type DeskAsks = Asks<Site, Fails, Needs>;
 
@@ -47,13 +47,14 @@ export const createRequestMark: DeskAsks = {
     },
     people: ["on_behalf_of"],
     said: ["on_behalf_of", "request_type_id", "service_desk_id", "summary"],
-    says: ({ given, most, name, person, text }) => {
+    says: (call) => {
+      const { given, holder, most, name, text } = call;
       const whose = textAt(given, "on_behalf_of");
-      return `Raise ${quoted(text("summary"), most)} at the desk ${whole(name("desk"))}, ${whole(name("type"))}${whose === undefined ? "" : `, IN THE NAME OF ${whole(person(whose))}, who is mailed about it`}`;
+      return `Raise ${quoted(text("summary"), most)} at the desk ${whole(name("desk"))}, ${theType(call, "request_type_id")}${whose === undefined ? "" : `, IN THE NAME OF ${holder(whose)}, who is mailed about it`}`;
     },
   }),
   mark: "sends",
-  refusedFor: twice,
+  refusedFor: (given) => twice(given) ?? wrongFields("fields")(given),
   why: "The desk's people work on it, and whoever it is raised for is mailed.",
 };
 

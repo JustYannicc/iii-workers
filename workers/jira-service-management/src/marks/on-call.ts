@@ -1,13 +1,12 @@
-// Who is on call and who is called next, one team's: asked about, since a wrong change shows only
-// when an alarm reaches nobody. The line says NOBODY, SILENCES and SWITCHED OFF in capitals. What
-// reaches every team is in everyone.ts, and always refuses.
+// Who is on call and who is called next: asked about, since a wrong change shows only when an alarm
+// reaches nobody. The line says NOBODY, SILENCES and SWITCHED OFF in capitals, and WHOLE SITE where
+// a schedule is no team's. What reaches every team is in every-team.ts.
 import {
-  calledAs,
   either,
   exact,
   exactList,
   listAt,
-  quoted,
+  shownId,
   textAt,
   textsAt,
   valueAt,
@@ -31,35 +30,41 @@ import {
   rotationNames,
   routingRuleName,
   scheduleName,
+  scheduleSaid,
   switchedNow,
   teamName,
   theirNames,
   turnsNow,
 } from "../names/ops.ts";
 import { asks, idsAt } from "../names/reads.ts";
-import {
-  criteria,
-  onlyIn,
-  startingOver,
-  steps,
-  switched,
-  whom,
-} from "../shows/ops.ts";
+import { calledWithId, eachNamed, named, withId } from "../shows/named.ts";
+import { criteria, startingOver, steps, switched, whom } from "../shows/ops.ts";
+import { moment, onDate, onlyIn } from "../shows/when.ts";
 import { OPS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
 
 const ON = either("switched on", "SWITCHED OFF");
+/** The same of something new, which is on unless the line says otherwise. */
+const NEW_ON = either("", "SWITCHED OFF");
 
-const theTeam = ({ name }: Pick<LineOf<"team">, "name">) =>
-  `the team ${whole(name("team"))}`;
-const theSchedule = ({ name }: Pick<LineOf<"schedule">, "name">) =>
-  `the schedule ${whole(name("schedule"))}`;
-const until = ({ text }: Pick<LineOf<string>, "text">) =>
-  `from ${whole(text("body.startDate"))} until ${whole(text("body.endDate"))}`;
+type Named<K extends string> = Pick<LineOf<K>, "most" | "name" | "text">;
+export const theTeam = (call: Named<"team">) =>
+  `the team ${withId(call, "team", "teamId")}`;
+/** A schedule, and that every team can use it when it is no team's. */
+const theSchedule = (
+  { most, name, text }: Named<"schedule">,
+  field = "scheduleId"
+) => {
+  const { isOfNoTeam, schedule: called } = scheduleSaid(name("schedule"));
+  const which = `schedule ${named(called, text(field), most)}`;
+  return isOfNoTeam ? `the WHOLE SITE's ${which}` : `the ${which}`;
+};
+export const until = ({ text }: Pick<LineOf<string>, "text">) =>
+  `from ${moment(text("body.startDate"))} until ${moment(text("body.endDate"))}`;
 const nobodyOr = (name: string) => (name === "nobody" ? "NOBODY" : whole(name));
 
 /** Those of `fields` a thing of Operations has now, by where it stands and the ids that say which. */
-const now = (
+export const now = (
   path: string,
   ids: Readonly<Record<string, string>>,
   fields: readonly string[]
@@ -75,9 +80,9 @@ const now = (
   );
 
 const FORWARDED = ["body.fromUserId", "body.toUserId"];
-const DATES = ["body.endDate", "body.startDate"];
-const fromTo = ({ person, text }: Pick<LineOf<string>, "person" | "text">) =>
-  `${whole(person(text("body.fromUserId")))} to ${whole(person(text("body.toUserId")))}`;
+export const DATES = ["body.endDate", "body.startDate"];
+const fromTo = ({ holder, text }: Pick<LineOf<string>, "holder" | "text">) =>
+  `${holder(text("body.fromUserId"))} to ${holder(text("body.toUserId"))}`;
 
 /** An override that puts nobody on call takes no id, and one that puts somebody there needs it. */
 const wrongResponder = (given: Given) =>
@@ -85,12 +90,20 @@ const wrongResponder = (given: Given) =>
   (textAt(given, "body", "responder", "id") !== undefined)
     ? undefined
     : "body.responder needs an id for a user, and none for noone";
-const onRotations: Show = (value, { names }) => {
+const inNoRotation = (given: Given) => {
+  const rotations = valueAt(given, "body", "rotationIds");
+  return Array.isArray(rotations) && rotations.length === 0
+    ? "body.rotationIds has to name a rotation: null is every one, and Atlassian does not say what an empty list is"
+    : undefined;
+};
+const wrongOverride = (given: Given) =>
+  wrongResponder(given) ?? inNoRotation(given);
+const onRotations: Show = (value, { given, most, names }) => {
   if (value === null) {
     return "in every rotation";
   }
   return Array.isArray(value) && value.length === names("rotations").length
-    ? `only in the rotations ${wholeList(names("rotations"))}`
+    ? `only in the rotations ${eachNamed(textsAt(given, "body", "rotationIds"), names("rotations"), most)}`
     : undefined;
 };
 const override = {
@@ -102,22 +115,54 @@ const schedule = {
   "body.description": words("about"),
   "body.enabled": ON,
   "body.name": exact("called"),
-  "body.teamId": calledAs("for the team", "team"),
+  "body.teamId": calledWithId("for the team", "team"),
   "body.timezone": exact("in the time zone"),
 } satisfies Readonly<Record<string, Show>>;
-const { "body.name": _named, ...unnamed } = schedule;
+const { "body.name": _named, ...others } = schedule;
+const newSchedule = { ...others, "body.enabled": NEW_ON };
 const ROTATIONS =
   "a list replaces them all, and no line holds it; jira-service-management::ops::create-rotation and ::update-rotation take one each";
 
+const TURN = new Map([
+  ["daily", "day"],
+  ["hourly", "hour"],
+  ["weekly", "week"],
+]);
+/** How long a turn is, `2-week turns`; one unit when the call leaves it out, as Atlassian takes it. */
+const turns: Show = (value, { given }) => {
+  const unit = TURN.get(textAt({ value }, "value") ?? "");
+  const length = textAt(given, "body", "length") ?? "1";
+  return unit === undefined ? undefined : `${length}-${unit} turns`;
+};
+/** The length alone; beside a type it stands in `turns`. */
+const turnLength: Show = (value, { given }) =>
+  valueAt(given, "body", "type") === undefined
+    ? `turns of ${textAt({ value }, "value") ?? ""} days, weeks or hours, whichever it has`
+    : "";
+
 const rotation = {
-  "body.endDate": exact("until"),
-  "body.length": exact("length"),
-  "body.name": exact("called"),
-  "body.participants": whom("taking turns"),
-  "body.startDate": exact("from"),
+  "body.type": turns,
+  "body.length": turnLength,
+  "body.participants": whom("by"),
+  "body.startDate": onDate("from"),
+  "body.endDate": onDate("until"),
   "body.timeRestriction": onlyIn,
-  "body.type": exact("turns"),
+  "body.name": exact("called"),
 } satisfies Readonly<Record<string, Show>>;
+const { "body.name": _called, ...turning } = rotation;
+
+const HALF_HOUR =
+  /T\d{2}:(?:00|30)(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?(?:00|30))$/u;
+/** Atlassian moves another time to the nearest half hour, and the person read the one given. */
+const notOnTheHalfHour = (given: Given) => {
+  const field = ["startDate", "endDate"].find((each) => {
+    const date = textAt(given, "body", each);
+    return date !== undefined && !HALF_HOUR.test(date);
+  });
+  return field === undefined
+    ? undefined
+    : `body.${field} has to be on the hour or the half hour, or Atlassian moves it there`;
+};
 
 const escalation = {
   "body.description": words("about"),
@@ -125,6 +170,8 @@ const escalation = {
   "body.repeat": startingOver,
   "body.rules": steps,
 } satisfies Readonly<Record<string, Show>>;
+
+export const newEscalation = { ...escalation, "body.enabled": NEW_ON };
 
 const routing = {
   "body.criteria": criteria,
@@ -134,6 +181,11 @@ const routing = {
   "body.timeRestriction": onlyIn,
   "body.timezone": exact("in the time zone"),
 } satisfies Readonly<Record<string, Show>>;
+/** Its hours are of a time zone, which Atlassian chooses for whoever leaves it out. */
+const ZONE = lacks(
+  "body.timezone",
+  "has to be given, as it is or another: Atlassian takes the account's own otherwise"
+);
 
 const heartbeat = {
   "body.alertMessage": words("alarm"),
@@ -145,10 +197,13 @@ const heartbeat = {
   "body.intervalUnit": exact("counted in"),
 } satisfies Readonly<Record<string, Show>>;
 const {
+  "body.alertPriority": _priority,
   "body.interval": _every,
   "body.intervalUnit": _unit,
   ...beat
 } = heartbeat;
+/** Atlassian's own, for an alarm whose priority the call leaves out. */
+const PRIORITY = "P3";
 
 const pings: DeskMarks[string] = {
   asks: asks({
@@ -165,31 +220,32 @@ const pings: DeskMarks[string] = {
   why: "Nobody is called about a system that is said to be alive.",
 };
 
-const maintenance = {
+export const maintenance = {
   "body.description": words("because"),
   "body.rules": switched,
 } satisfies Readonly<Record<string, Show>>;
 /** Ahead of a line that switches something off: its alarms do not come. */
-const silencing = (given: Given) =>
+export const silencing = (given: Given) =>
   listAt(given, "body", "rules").some(
     (rule) => textAt(rule, "state") === "disabled"
   )
     ? "SILENCES what it switches off. "
     : "";
-const theMaintenance = (call: LineOf<"maintenance">) =>
+export const theMaintenance = (call: Named<"maintenance">) =>
   call.name("maintenance") === ""
-    ? "the maintenance without a description"
-    : `the maintenance ${quoted(call.name("maintenance"), call.most)}`;
+    ? `the maintenance without a description (id ${shownId(call.text("id"))})`
+    : `the maintenance ${withId(call, "maintenance", "id")}`;
 
 const policy = { policy: policyName, team: teamName() };
 const POLICY = { policy: "policyId", team: "teamId" };
 const thePolicy = (call: LineOf<"policy" | "team">) =>
-  `the policy ${whole(call.name("policy"))} of ${theTeam(call)}`;
+  `the policy ${withId(call, "policy", "policyId")} of ${theTeam(call)}`;
 const POLICY_DOES = "It can change, delay or SILENCE the team's alarms";
 const policyNow = now("/teams/{team}/policies/{policy}", POLICY, [
   "enabled",
   "order",
 ]);
+const theRule = (call: Named<"rule">) => withId(call, "rule", "id");
 
 const ONE_TEAM = "Who hears a team's alarms, and when, follows from it.";
 
@@ -216,7 +272,7 @@ export const onCall: DeskMarks = {
       },
       said: ["body.order", "id", "teamId"],
       says: (call) =>
-        `Move the routing rule ${whole(call.name("rule"))} of ${theTeam(call)} from place ${call.name("place")} to ${call.text("body.order")}: the first that fits an alarm decides whom it CALLS`,
+        `Move the routing rule ${theRule(call)} of ${theTeam(call)} from place ${call.name("place")} to ${call.text("body.order")}: the first that fits an alarm decides whom it CALLS`,
     }),
     before: now(
       "/teams/{team}/routing-rules/{rule}",
@@ -228,11 +284,11 @@ export const onCall: DeskMarks = {
   },
   "ops::create-escalation": {
     asks: asks({
-      also: escalation,
+      also: newEscalation,
       names: { team: teamName(), whom: theirNames("body.rules.recipient") },
       said: ["body.name", "teamId"],
       says: (call) =>
-        `Add the escalation ${whole(call.text("body.name"))} to ${theTeam(call)}`,
+        `Add the escalation ${whole(call.text("body.name"))} to team ${withId(call, "team", "teamId")}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.rules", "has to hold a step"),
@@ -251,11 +307,24 @@ export const onCall: DeskMarks = {
     asks: asks({
       also: beat,
       names: { team: teamName() },
-      said: ["body.interval", "body.intervalUnit", "body.name", "teamId"],
-      says: (call) =>
-        `Add the heartbeat ${whole(call.text("body.name"))} to ${theTeam(call)}: it raises an alarm when a system is quiet for ${call.text("body.interval")} ${call.text("body.intervalUnit")}`,
+      said: [
+        "body.alertPriority",
+        "body.interval",
+        "body.intervalUnit",
+        "body.name",
+        "teamId",
+      ],
+      says: (call) => {
+        const priority = call.text("body.alertPriority") || PRIORITY;
+        const quiet = `when a system is quiet for ${call.text("body.interval")} ${call.text("body.intervalUnit")}`;
+        return `Add the heartbeat ${whole(call.text("body.name"))} to ${theTeam(call)}: ${valueAt(call.given, "body", "enabled") === true ? "it raises" : "SWITCHED OFF, it would raise"} an alarm of priority ${whole(priority)} ${quiet}`;
+      },
     }),
     mark: "sends",
+    refusedFor: lacks(
+      "body.enabled",
+      "has to say whether it is on: Atlassian makes it switched off otherwise"
+    ),
     why: "The team is called when the system goes quiet.",
   },
   "ops::create-override": {
@@ -271,21 +340,26 @@ export const onCall: DeskMarks = {
         `Change for a while who is on call in ${theSchedule(call)}, ${until(call)}`,
     }),
     mark: "sends",
-    refusedFor: wrongResponder,
+    refusedFor: wrongOverride,
     why: "Somebody else, or nobody, is called.",
   },
   "ops::create-rotation": {
     asks: asks({
-      also: rotation,
+      also: turning,
       names: {
         schedule: scheduleName(),
         whom: theirNames("body.participants"),
       },
-      said: ["scheduleId"],
-      says: (call) => `Add a rotation to ${theSchedule(call)}`,
+      said: ["body.name", "scheduleId"],
+      says: (call) => {
+        const called = call.text("body.name");
+        return `Add ${called === "" ? "a rotation" : `the rotation ${whole(called)}`} to ${theSchedule(call)}`;
+      },
     }),
     mark: "sends",
-    refusedFor: lacks("body.participants", "has to say who takes turns"),
+    refusedFor: (given) =>
+      lacks("body.participants", "has to say who takes turns")(given) ??
+      notOnTheHalfHour(given),
     why: ONE_TEAM,
   },
   "ops::create-routing-rule": {
@@ -293,20 +367,28 @@ export const onCall: DeskMarks = {
       also: routing,
       names: { team: teamName(), whom: theirNames("body.notify") },
       said: ["teamId"],
-      says: (call) => `Add a rule for whom the alarms of ${theTeam(call)} call`,
+      says: (call) => `Add a routing rule for the alarms of ${theTeam(call)}`,
     }),
     mark: "sends",
+    refusedFor: (given) =>
+      (valueAt(given, "body", "timeRestriction") ?? null) === null
+        ? undefined
+        : ZONE(given),
     why: ONE_TEAM,
   },
   "ops::create-schedule": {
     asks: asks({
-      also: unnamed,
+      also: newSchedule,
       names: { team: teamName("body.teamId") },
       said: ["body.name"],
-      says: ({ text }) =>
-        `Make the on-call schedule ${whole(text("body.name"))}, with nobody on call yet`,
+      says: ({ given, text }) =>
+        `Make the on-call schedule ${whole(text("body.name"))}${(valueAt(given, "body", "teamId") ?? null) === null ? " for the WHOLE SITE, no team's" : ""}, with nobody on call yet`,
     }),
     mark: "sends",
+    refusedFor: lacks(
+      "body.timezone",
+      "has to be given: Atlassian takes America/New_York otherwise"
+    ),
     why: ONE_TEAM,
     without: { "body.rotations": ROTATIONS },
   },
@@ -331,7 +413,7 @@ export const onCall: DeskMarks = {
       people: ["body.adminAccountIds"],
       said: ["body.adminAccountIds", "teamId"],
       says: (call) =>
-        `Give ${theTeam(call)} alarms and on-call, with ${wholeList(textsAt(call.given, "body", "adminAccountIds").map(call.person))} as its admins there`,
+        `Give ${theTeam(call)} alarms and on-call, with ${textsAt(call.given, "body", "adminAccountIds").map(call.holder).join(", ")} as its admins there`,
     }),
     mark: "sends",
     why: "Those it names decide from then on whom the team's alarms call.",
@@ -385,7 +467,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `Change the escalation ${whole(call.name("escalation"))} of ${theTeam(call)}${valueAt(call.given, "body", "rules") === undefined ? "" : ", ALL its steps"}`,
+        `Change the escalation ${withId(call, "escalation", "id")} of ${theTeam(call)}${valueAt(call.given, "body", "rules") === undefined ? "" : ", ALL its steps"}`,
     }),
     before: now(
       "/teams/{team}/escalations/{escalation}",
@@ -397,7 +479,11 @@ export const onCall: DeskMarks = {
       valueAt(given, "body", "rules") !== undefined &&
       listAt(given, "body", "rules").length === 0
         ? "body.rules has to hold a step: without one nobody is called"
-        : changesNothing({ ...escalation, "body.name": exact("") })(given),
+        : (changesNothing({ ...escalation, "body.name": exact("") })(given) ??
+          lacks(
+            "body.enabled",
+            "has to say whether it is on: Atlassian documents that it switches it on otherwise"
+          )(given)),
     why: ONE_TEAM,
   },
   "ops::update-forwarding": {
@@ -423,7 +509,7 @@ export const onCall: DeskMarks = {
       names: { heartbeat: heartbeatThere, team: teamName() },
       said: ["name", "teamId"],
       says: (call) =>
-        `Change the heartbeat ${whole(call.name("heartbeat"))} of ${theTeam(call)}, which raises an alarm when a system goes quiet`,
+        `Change the alarm for a quiet system, the heartbeat ${whole(call.name("heartbeat"))} of ${theTeam(call)}`,
     }),
     before: keptOf(
       (at, given) =>
@@ -448,6 +534,10 @@ export const onCall: DeskMarks = {
     mark: "sends",
     refusedFor: (given) =>
       changesNothing(heartbeat)(given) ??
+      lacks(
+        "body.alertPriority",
+        "has to be given, as it is or another: Atlassian documents P3 otherwise"
+      )(given) ??
       (textAt(given, "name") === textAt(given, "names", "heartbeat")
         ? undefined
         : "names.heartbeat has to be the heartbeat's name, as name has it"),
@@ -472,7 +562,7 @@ export const onCall: DeskMarks = {
       ["endDate", "responder", "rotationIds", "startDate"]
     ),
     mark: "sends",
-    refusedFor: wrongResponder,
+    refusedFor: wrongOverride,
     why: "Somebody else, or nobody, is called.",
   },
   "ops::update-rotation": {
@@ -486,7 +576,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "scheduleId"],
       says: (call) =>
-        `Change the rotation ${whole(call.name("rotation"))} of ${theSchedule(call)}, now ${call.names("now").map(nobodyOr).join(", ") || "NOBODY"}`,
+        `Change the rotation ${withId(call, "rotation", "id")} of ${theSchedule(call)}, now ${call.names("now").map(nobodyOr).join(", ") || "NOBODY"}`,
     }),
     before: now(
       "/schedules/{schedule}/rotations/{rotation}",
@@ -502,7 +592,13 @@ export const onCall: DeskMarks = {
       ]
     ),
     mark: "sends",
-    refusedFor: changesNothing(rotation),
+    refusedFor: (given) =>
+      changesNothing(rotation)(given) ??
+      lacks(
+        "body.length",
+        "has to be given, as it is or another: Atlassian documents 1 otherwise"
+      )(given) ??
+      notOnTheHalfHour(given),
     why: ONE_TEAM,
   },
   "ops::update-routing-rule": {
@@ -515,7 +611,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `Change the rule ${whole(call.name("rule"))} for whom the alarms of ${theTeam(call)} call`,
+        `Change the routing rule ${theRule(call)} of ${theTeam(call)}`,
     }),
     before: now(
       "/teams/{team}/routing-rules/{rule}",
@@ -523,7 +619,7 @@ export const onCall: DeskMarks = {
       ["criteria", "name", "notify", "order", "timeRestriction", "timezone"]
     ),
     mark: "sends",
-    refusedFor: changesNothing(routing),
+    refusedFor: (given) => changesNothing(routing)(given) ?? ZONE(given),
     why: ONE_TEAM,
   },
   "ops::update-schedule": {
@@ -531,7 +627,8 @@ export const onCall: DeskMarks = {
       also: schedule,
       names: { schedule: scheduleName("id"), team: teamName("body.teamId") },
       said: ["id"],
-      says: (call) => `Change ${theSchedule(call)}, by which people are called`,
+      says: (call) =>
+        `Change ${theSchedule(call, "id")}, by which people are called`,
     }),
     before: now("/schedules/{schedule}", { schedule: "id" }, [
       "description",
@@ -549,8 +646,8 @@ export const onCall: DeskMarks = {
     asks: asks({
       also: {
         ...maintenance,
-        "body.endDate": exact("until"),
-        "body.startDate": exact("from"),
+        "body.endDate": onDate("until"),
+        "body.startDate": onDate("from"),
       },
       names: {
         maintenance: maintenanceName,

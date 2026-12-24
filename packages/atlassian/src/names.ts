@@ -92,10 +92,12 @@ export const one = <S, F, R>(name: {
 export const several = <S, F, R>(name: {
   readonly description: string;
   readonly of: readonly string[];
+  readonly instead?: string | undefined;
   readonly count?: (given: Given) => number;
   readonly read: Name<S, F, R>["read"];
 }): Name<S, F, R> => ({
   description: name.description,
+  instead: name.instead,
   many: true,
   needs: (given) => name.count?.(given),
   of: name.of,

@@ -246,7 +246,7 @@ test("an account signed in since reads what the later rights open", async () => 
   assert.match(sent.at(-1)?.path ?? "", /stakeholder-comms/u);
 });
 
-test("a write only the later rights open always refuses, unsent, whatever the account was granted", async () => {
+test("a write only the later rights open refuses, or asks and then tells an older account to sign in again", async () => {
   const writes = TABLES.flatMap((table) =>
     beyond(table, GRANTED.before)
       .filter((each) => each.oauth && each.effect === "write")
@@ -254,8 +254,21 @@ test("a write only the later rights open always refuses, unsent, whatever the ac
   );
   assert.equal(writes.length, 87);
   assert.deepEqual(
-    writes.filter((key) => !("refuses" in (marks[key] ?? {}))),
-    []
+    writes.filter((key) => !("refuses" in (marks[key] ?? {}))).toSorted(),
+    [
+      "assets::cancel-import",
+      "assets::delete-import-schedule",
+      "assets::object-type-change-position",
+      "assets::object-type-create",
+      "assets::object-type-update",
+      "assets::reference-type-create",
+      "assets::schema-create",
+      "assets::schema-update",
+      "assets::status-create",
+      "assets::status-update",
+      "ops::delete-global-maintenance",
+      "ops::delete-global-policies",
+    ]
   );
   for (const granted of ["before", "since"] as const) {
     const { run, sent } = worker({ granted });

@@ -38,6 +38,14 @@ export const quoted = (words: string, most: number) => {
   return whole(`${start}…`);
 };
 
+/** How much of a long id tells two things of one name apart. */
+const END = 6;
+const NUMBER = /^\d+$/u;
+
+/** An id beside a name: a number or a short one whole, the end of a long one, as in `…7d4ef5`. */
+export const shownId = (id: string) =>
+  id.length <= END || NUMBER.test(id) ? id : `…${id.slice(-END)}`;
+
 /** A long text, cut where it can be seen, with how long it is; a short one whole. */
 export const cut = (words: string, most: number) => {
   const shown = quoted(words, most);

@@ -1,0 +1,202 @@
+// Ordinary set-ups on call, with ids as long as Atlassian's: each fits the 256 characters a person
+// is shown, says all of it, and never lets two of one name pass for one another.
+import assert from "node:assert/strict";
+
+import type { Given } from "atlassian";
+import type { Schema } from "effect";
+import { test } from "vitest";
+
+import { functions } from "../src/api.ts";
+import { moment } from "../src/shows/when.ts";
+
+const lineOf = (key: string, given: Given) =>
+  functions.lineOf(`jira-service-management::${key}`, given) ??
+  assert.fail(key);
+
+const ID = {
+  escalation: "4f5b7ef6-95cb-4b2c-8f0f-0e2a7f1b9c21",
+  schedule: "0c9e1f3a-5b7d-4e21-9f00-3d5a7c1e9b42",
+  team: "c1a5a1f0-7e52-4d0f-8a6e-6d2f9c8e1b07",
+};
+const WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday"];
+const DAYS = [...WEEK, "saturday", "sunday"];
+const from8To18 = { endHour: 18, endMin: 0, startHour: 8, startMin: 0 };
+const weekly = (restrictions: readonly Schema.JsonObject[]) => ({
+  restrictions,
+  type: "weekday-and-time-of-day",
+});
+const WORKING_WEEK = weekly(
+  WEEK.map((day) => ({ ...from8To18, endDay: day, startDay: day }))
+);
+const SIX = [
+  "Ada Lovelace",
+  "Bentley Cook",
+  "Grace Hopper",
+  "Alan Turing",
+  "Mary Jackson",
+  "Edsger Dijkstra",
+];
+const someone = (at: number) => ({
+  id: `5b10ac8d82e05b22cc7d4e${at}${at}`,
+  type: "user",
+});
+
+test("six people take weekly turns through a working week", () => {
+  assert.equal(
+    lineOf("ops::create-rotation", {
+      body: {
+        name: "Weekdays",
+        participants: SIX.map((_name, at) => someone(at)),
+        startDate: "2027-01-04T08:00:00Z",
+        timeRestriction: WORKING_WEEK,
+        type: "weekly",
+      },
+      names: { schedule: "Ops_schedule", whom: SIX },
+      scheduleId: ID.schedule,
+    }),
+    'Add the rotation "Weekdays" to the schedule "Ops_schedule" (id …1e9b42): 1-week turns, by "Ada Lovelace", "Bentley Cook", "Grace Hopper", "Alan Turing", "Mary Jackson", "Edsger Dijkstra", from 2027-01-04 08:00Z, only Mon–Fri 08:00–18:00. As default account'
+  );
+});
+
+const step = (delay: number, notifyType: string, recipient: Schema.Json) => ({
+  condition: "if-not-acked",
+  delay,
+  notifyType,
+  recipient,
+});
+
+test("an escalation of five steps says whom each calls and when", () => {
+  const schedule = { id: ID.schedule, type: "schedule" };
+  assert.equal(
+    lineOf("ops::create-escalation", {
+      body: {
+        enabled: true,
+        name: "Nights",
+        rules: [
+          step(0, "default", schedule),
+          step(5, "next", schedule),
+          step(10, "default", someone(0)),
+          step(15, "default", someone(1)),
+          {
+            ...step(30, "all", { id: ID.team, type: "team" }),
+            condition: "if-not-closed",
+          },
+        ],
+      },
+      names: {
+        team: "Roofers",
+        whom: [
+          "Ops_schedule",
+          "Ops_schedule",
+          "Ada Lovelace",
+          "Bentley Cook",
+          "Roofers",
+        ],
+      },
+      teamId: ID.team,
+    }),
+    'Add the escalation "Nights" to team "Roofers" (id …8e1b07): CALLS unless acknowledged: 0 min schedule "Ops_sch…" (id …1e9b42), 5 min next in the same, 10 min "Ada Lovelace", 15 min "Bentley Cook", unless closed: 30 min ALL of this team. As default account'
+  );
+});
+
+test("a routing rule for a working week names its hours and their time zone", () => {
+  assert.equal(
+    lineOf("ops::create-routing-rule", {
+      body: {
+        criteria: { type: "match-all" },
+        name: "Working hours",
+        notify: { id: ID.escalation, type: "escalation" },
+        timeRestriction: WORKING_WEEK,
+        timezone: "Europe/Paris",
+      },
+      names: { team: "Roofers", whom: ["Nights"] },
+      teamId: ID.team,
+    }),
+    'Add a routing rule for the alarms of the team "Roofers" (id …8e1b07): for EVERY alert, called "Working hours", CALLS escalation "Nights" (id …1b9c21), only Mon–Fri 08:00–18:00, in the time zone "Europe/Paris". As default account'
+  );
+});
+
+test("two of one name have their ids beside them, however full the line", () => {
+  const line = lineOf("ops::create-rotation", {
+    body: {
+      participants: [
+        someone(1),
+        someone(2),
+        ...SIX.map((_n, at) => someone(at + 3)),
+      ].slice(0, 6),
+      startDate: "2027-01-04T08:00:00Z",
+      type: "weekly",
+    },
+    names: {
+      schedule: "Ops_schedule",
+      whom: ["Ada Lovelace", "Ada Lovelace", ...SIX.slice(1, 5)],
+    },
+    scheduleId: ID.schedule,
+  });
+  assert.match(
+    line,
+    /"Ada Lovelace" \(id …7d4e11\), "Ada Lovelace" \(id …7d4e22\)/u
+  );
+});
+
+const hoursOf = (restrictions: readonly Schema.JsonObject[]) =>
+  /only (?<hours>.*), in the time zone/u.exec(
+    lineOf("ops::create-routing-rule", {
+      body: {
+        notify: { type: "none" },
+        timeRestriction: weekly(restrictions),
+        timezone: "Europe/Paris",
+      },
+      names: { team: "Roofers" },
+      teamId: ID.team,
+    })
+  )?.groups?.hours;
+const stretch = (startDay: string, endDay: string, more = {}) => ({
+  ...from8To18,
+  endDay,
+  startDay,
+  ...more,
+});
+
+test("the hours of a week are said together only where they are the same", () => {
+  const nights = { endHour: 8, startHour: 18 };
+  for (const [restrictions, says] of [
+    [
+      [stretch("monday", "friday")],
+      "Mon 08:00 until Fri 18:00 without a break",
+    ],
+    [
+      [stretch("friday", "friday"), stretch("monday", "monday")],
+      "Mon, Fri 08:00–18:00",
+    ],
+    [DAYS.map((day) => stretch(day, day)), "Mon–Sun 08:00–18:00"],
+    [
+      WEEK.map((day, at) => stretch(day, DAYS[at + 1] ?? "", nights)),
+      "Mon–Fri 18:00–08:00 the next day",
+    ],
+    [
+      [stretch("sunday", "monday", nights), stretch("saturday", "saturday")],
+      "Sun 18:00–08:00 the next day and Sat 08:00–18:00",
+    ],
+    [
+      [stretch("monday", "monday", nights)],
+      "Mon 18:00 until the next Mon 08:00",
+    ],
+  ] as const) {
+    assert.equal(hoursOf(restrictions), says);
+  }
+});
+
+test("a moment is written short only where that is all of it", () => {
+  for (const [given, says] of [
+    ["2027-01-04T08:00:00Z", "2027-01-04 08:00Z"],
+    ["2027-01-04T08:00:30.000+01:00", "2027-01-04 08:00:30+01:00"],
+    ["2027-02-30T08:00:00Z", '"2027-02-30T08:00:00Z"'],
+    ["2027-01-04T08:00:00", '"2027-01-04T08:00:00"'],
+    ["2027-01-04T08:00:00.5Z", '"2027-01-04T08:00:00.5Z"'],
+    ["tomorrow", '"tomorrow"'],
+    ["", '""'],
+  ] as const) {
+    assert.equal(moment(given), says);
+  }
+});

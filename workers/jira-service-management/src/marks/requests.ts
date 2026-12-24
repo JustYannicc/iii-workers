@@ -2,7 +2,6 @@
 // decides what one may see. Reporter, participants and approvers are mailed of public changes:
 // https://support.atlassian.com/jira-service-management-cloud/docs/what-notifications-do-my-customers-and-service-desk-team-receive/
 import {
-  calledAs,
   either,
   exact,
   quoted,
@@ -11,7 +10,6 @@ import {
   textsAt,
   valueAt,
   whole,
-  wholeList,
   words,
 } from "atlassian";
 import type { LineOf, Show } from "atlassian";
@@ -31,7 +29,8 @@ import {
   transitionName,
 } from "../names/desk.ts";
 import { asks } from "../names/reads.ts";
-import { requestFields } from "../shows/fields.ts";
+import { requestFields, wrongFields } from "../shows/fields.ts";
+import { calledWithId, withId } from "../shows/named.ts";
 import { DESK } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
 
@@ -48,13 +47,19 @@ const CLOSED_NAMES =
   "Atlassian took user names out of use; name people by accountIds";
 const SAID_ABOVE = "the call says it already, outside its body";
 
-const people = ({ given, person }: Pick<LineOf<string>, "given" | "person">) =>
-  wholeList(textsAt(given, "body", "accountIds").map(person));
+const people = ({ given, holder }: Pick<LineOf<string>, "given" | "holder">) =>
+  textsAt(given, "body", "accountIds").map(holder).join(", ");
 
-const taking: Show = (value, { person }) =>
+const taking: Show = (value, { holder }) =>
   Array.isArray(value) && value.length > 0
-    ? `with ${wholeList(textsAt({ value }, "value").map(person))} taking part`
+    ? `with ${textsAt({ value }, "value").map(holder).join(", ")} taking part`
     : undefined;
+
+/** A request type by its name; a desk can have two of one name. */
+export const theType = (
+  call: Pick<LineOf<"type">, "most" | "name" | "text">,
+  field: string
+) => withId(call, "type", field);
 
 /** Why a call without everybody it is about is refused. */
 const somebody = lacks("body.accountIds", "has to name whom");
@@ -129,13 +134,14 @@ export const requests: DeskMarks = {
       },
       people: ["body.raiseOnBehalfOf", "body.requestParticipants"],
       said: ["body.requestTypeId", "body.serviceDeskId"],
-      says: ({ name }) =>
-        `Raise a request at the desk ${whole(name("desk"))}, ${whole(name("type"))}. Who raised it and who takes part are mailed`,
+      says: (call) =>
+        `Raise a request at the desk ${whole(call.name("desk"))}, ${theType(call, "body.requestTypeId")}. Those in it are mailed`,
     }),
     mark: "sends",
     refusedFor: (given) =>
       lacks("body.serviceDeskId", "has to name the desk")(given) ??
-      lacks("body.requestTypeId", "has to name the request type")(given),
+      lacks("body.requestTypeId", "has to name the request type")(given) ??
+      wrongFields("body.requestFieldValues")(given),
     why: "The desk's people work on it, and those it names are mailed.",
     without: {
       "body.channel": "Atlassian sets where a request came from",
@@ -236,8 +242,10 @@ const access = {
   desk: deskName(),
   organization: organizationName("body.organizationId"),
 };
-const theOrganization = ({ name }: Pick<LineOf<"organization">, "name">) =>
-  `the organisation ${whole(name("organization"))}`;
+const theOrganization = (
+  call: Pick<LineOf<"organization">, "most" | "name" | "text">,
+  field = "organizationId"
+) => `the organisation ${withId(call, "organization", field)}`;
 
 export const customers: DeskMarks = {
   "api::add-organization": {
@@ -245,7 +253,7 @@ export const customers: DeskMarks = {
       names: access,
       said: ["body.organizationId", "serviceDeskId"],
       says: (call) =>
-        `Let everyone in ${theOrganization(call)} use the desk ${whole(call.name("desk"))}, and share requests there`,
+        `Let everyone in ${theOrganization(call, "body.organizationId")} use the desk ${whole(call.name("desk"))}, and share requests there`,
     }),
     mark: "sends",
     why: "Lets people in who could not see the desk.",
@@ -282,7 +290,7 @@ export const customers: DeskMarks = {
       also: {
         "body.description": words("about"),
         "body.helpText": words("helping with"),
-        "body.issueTypeId": calledAs("making the issue type", "issueType"),
+        "body.issueTypeId": calledWithId("making the issue type", "issueType"),
       },
       names: { desk: deskName(), issueType: issueTypeName("body.issueTypeId") },
       said: ["body.name", "serviceDeskId"],
@@ -302,8 +310,8 @@ export const customers: DeskMarks = {
         type: requestTypeName("serviceDeskId", "requestTypeId"),
       },
       said: ["requestTypeId", "serviceDeskId"],
-      says: ({ name }) =>
-        `Delete for good the request type ${whole(name("type"))} of the desk ${whole(name("desk"))}. EVERY request that has it loses it, and its customer is no longer mailed about it`,
+      says: (call) =>
+        `Delete for good the request type ${theType(call, "requestTypeId")} of the desk ${whole(call.name("desk"))}. EVERY request that has it loses it, and its customer is no longer mailed about it`,
     }),
     mark: "sends",
     why: "Takes it from every request, for good.",
@@ -326,7 +334,7 @@ export const customers: DeskMarks = {
       names: access,
       said: ["body.organizationId", "serviceDeskId"],
       says: (call) =>
-        `Take ${theOrganization(call)} off the desk ${whole(call.name("desk"))}: nobody in it can use the desk through it any more`,
+        `Take ${theOrganization(call, "body.organizationId")} off the desk ${whole(call.name("desk"))}: nobody in it can use the desk through it any more`,
     }),
     mark: "sends",
     why: "Takes a desk from everyone in it.",

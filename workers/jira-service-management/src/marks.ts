@@ -2,8 +2,10 @@
 // one entry each, by area. A write Atlassian adds has none, and the worker, its tests and
 // `pnpm check:worker` stop until it does.
 import { alerts } from "./marks/alerts.ts";
+import { assetsSetup } from "./marks/assets-setup.ts";
 import { assets } from "./marks/assets.ts";
 import { connections } from "./marks/connections.ts";
+import { everyTeam } from "./marks/every-team.ts";
 import { everyone } from "./marks/everyone.ts";
 import { later } from "./marks/later.ts";
 import { onCall } from "./marks/on-call.ts";
@@ -16,8 +18,10 @@ import { unshowable } from "./marks/unshowable.ts";
 export const marks: DeskMarks = {
   ...alerts,
   ...assets,
+  ...assetsSetup,
   ...connections,
   ...customers,
+  ...everyTeam,
   ...everyone,
   ...later,
   ...onCall,

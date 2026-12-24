@@ -1,6 +1,7 @@
-// What reaches every team, decides who may do what, opens a way onto a server or into somebody's
-// account: no approval of one call says whom it reaches, so no agent ever calls these, and they
-// always refuse. They are denied in iii-permissions.yaml and in agent-guard's default list.
+// What decides what anybody may do, opens a way onto a server, hands out a key, or changes more
+// than a line can name: no approval of one call says what follows, so no agent ever calls these,
+// and they always refuse. They are denied in iii-permissions.yaml and in agent-guard's default list.
+// What reaches everybody and still fits a line is in every-team.ts and assets-setup.ts, and asks.
 import { refusing } from "./refusing.ts";
 import type { DeskMarks } from "./refusing.ts";
 
@@ -12,22 +13,11 @@ export const everyone: DeskMarks = {
   ...refusing(
     {
       mark: "administers",
-      refuses:
-        "it decides who may use this site, and no line says whom that reaches",
-      route: ADMIN,
-      why: "Takes people's way into every desk's portal.",
-    },
-    ["api::delete-organization", "api::revoke-portal-only-access-for-user"]
-  ),
-  ...refusing(
-    {
-      mark: "administers",
       refuses: "it decides who may do what, now and later",
       route: ADMIN,
       why: "Gives or takes rights over alarms and on-call.",
     },
     [
-      "ops::assign-custom-role",
       "ops::create",
       "ops::create-custom-role",
       "ops::custom-user-roles-delete",
@@ -43,19 +33,7 @@ export const everyone: DeskMarks = {
       route: ADMIN,
       why: "Decides for every team whom an alarm reaches.",
     },
-    [
-      "ops::cancel-global-maintenance",
-      "ops::create-global-escalation",
-      "ops::create-global-maintenance",
-      "ops::create-global-policy",
-      "ops::delete-global-maintenance",
-      "ops::delete-global-policies",
-      "ops::disable-global-policy",
-      "ops::enable-global-policy",
-      "ops::policies-create-global-policy",
-      "ops::put-global-policies",
-      "ops::update-global-maintenance",
-    ]
+    ["ops::create-global-policy", "ops::put-global-policies"]
   ),
   "ops::create-jec-channel": {
     mark: "administers",
@@ -94,17 +72,9 @@ export const everyone: DeskMarks = {
       "assets::object-type-attribute-create",
       "assets::object-type-attribute-delete",
       "assets::object-type-attribute-update",
-      "assets::object-type-change-position",
-      "assets::object-type-create",
       "assets::object-type-delete",
-      "assets::object-type-update",
-      "assets::reference-type-create",
-      "assets::schema-create",
       "assets::schema-delete",
-      "assets::schema-update",
-      "assets::status-create",
       "assets::status-delete",
-      "assets::status-update",
     ]
   ),
   ...refusing(
@@ -116,10 +86,8 @@ export const everyone: DeskMarks = {
       why: "An import changes and deletes objects by itself.",
     },
     [
-      "assets::cancel-import",
       "assets::create-failed-import-history",
       "assets::create-import-schedule",
-      "assets::delete-import-schedule",
       "assets::import-start",
       "assets::start-data-ingestion",
       "assets::submit-data-for-ingestion",

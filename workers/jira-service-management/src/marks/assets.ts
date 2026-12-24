@@ -1,6 +1,6 @@
 // Assets objects: everyone with the schema sees them, and automation can start from each change.
-// What a schema, a type or an attribute is, is in everyone.ts, and always refuses.
-import { cut, listAt, quoted, textAt, whole } from "atlassian";
+// Schemas, types and statuses are in assets-setup.ts.
+import { cut, listAt, textAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Effect, Schema } from "effect";
 
@@ -12,12 +12,14 @@ import {
   connectedTo,
   objectName,
   objectTypeName,
+  referringTo,
   typeOfObject,
   valueNames,
 } from "../names/assets.ts";
 import { asks, text } from "../names/reads.ts";
 import type { Site } from "../names/reads.ts";
 import { service } from "../service.ts";
+import { numbered, withId } from "../shows/named.ts";
 import { every, hasOnly, isRecord } from "../shows/parts.ts";
 import { ASSETS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
@@ -65,7 +67,7 @@ const attributes: Show = (value, { given, most, names }) => {
 };
 
 const theObject = ({ most, name }: Pick<LineOf<"object">, "most" | "name">) =>
-  `the object ${quoted(name("object"), most)}`;
+  `the object ${numbered(name("object"), most)}`;
 
 const left = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(Schema.NullOr(schema));
@@ -145,8 +147,8 @@ export const assets: DeskMarks = {
         values: valueNames,
       },
       said: ["body.objectTypeId", "workspaceId"],
-      says: ({ name }) =>
-        `Add an object of the type ${whole(name("type"))} to Assets, for everyone who sees them`,
+      says: (call) =>
+        `Add an object of the type ${withId(call, "type", "body.objectTypeId")} to Assets, for everyone who sees them`,
     }),
     mark: "sends",
     refusedFor: lacks("body.attributes", "has to hold its name at least"),
@@ -157,12 +159,13 @@ export const assets: DeskMarks = {
     asks: asks({
       names: {
         object: objectName,
+        objects: referringTo,
         requests: connectedTo,
         type: typeOfObject,
       },
       said: ["id", "workspaceId"],
       says: (call) =>
-        `Delete for good, for everyone, ${theObject(call)} of the type ${whole(call.name("type"))}. ${call.name("requests")} requests and issues have it`,
+        `Delete for good, for everyone, ${theObject(call)} of the type ${whole(call.name("type"))}. ${call.name("requests")} requests and issues and ${call.name("objects")} other objects point to it, and lose that`,
     }),
     mark: "sends",
     why: "Atlassian: deleting an object cannot be undone.",
@@ -178,7 +181,7 @@ export const assets: DeskMarks = {
       },
       said: ["body.objectTypeId", "id", "workspaceId"],
       says: (call) =>
-        `Change, for everyone, ${theObject(call)} of the type ${whole(call.name("type"))}`,
+        `Change, for everyone, ${theObject(call)} of the type ${withId(call, "type", "body.objectTypeId")}`,
     }),
     before: attributesNow,
     mark: "sends",

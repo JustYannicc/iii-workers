@@ -1488,27 +1488,11 @@
     "why": "Many projects share it, and no line can say which. It always refuses."
   },
   {
-    "glob": "jira-service-management::api::delete-organization",
-    "why": "Takes people's way into every desk's portal. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::api::revoke-portal-only-access-for-user",
-    "why": "Takes people's way into every desk's portal. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::assets::cancel-import",
-    "why": "An import changes and deletes objects by itself. It always refuses."
-  },
-  {
     "glob": "jira-service-management::assets::create-failed-import-history",
     "why": "An import changes and deletes objects by itself. It always refuses."
   },
   {
     "glob": "jira-service-management::assets::create-import-schedule",
-    "why": "An import changes and deletes objects by itself. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::assets::delete-import-schedule",
     "why": "An import changes and deletes objects by itself. It always refuses."
   },
   {
@@ -1536,27 +1520,7 @@
     "why": "Decides what everybody's Assets objects are and hold. It always refuses."
   },
   {
-    "glob": "jira-service-management::assets::object-type-change-position",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::assets::object-type-create",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
     "glob": "jira-service-management::assets::object-type-delete",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::assets::object-type-update",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::assets::reference-type-create",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::assets::schema-create",
     "why": "Decides what everybody's Assets objects are and hold. It always refuses."
   },
   {
@@ -1564,23 +1528,11 @@
     "why": "Decides what everybody's Assets objects are and hold. It always refuses."
   },
   {
-    "glob": "jira-service-management::assets::schema-update",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
     "glob": "jira-service-management::assets::start-data-ingestion",
     "why": "An import changes and deletes objects by itself. It always refuses."
   },
   {
-    "glob": "jira-service-management::assets::status-create",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
     "glob": "jira-service-management::assets::status-delete",
-    "why": "Decides what everybody's Assets objects are and hold. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::assets::status-update",
     "why": "Decides what everybody's Assets objects are and hold. It always refuses."
   },
   {
@@ -1604,28 +1556,12 @@
     "why": "An import changes and deletes objects by itself. It always refuses."
   },
   {
-    "glob": "jira-service-management::ops::assign-custom-role",
-    "why": "Gives or takes rights over alarms and on-call. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::ops::cancel-global-maintenance",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
-  },
-  {
     "glob": "jira-service-management::ops::create",
     "why": "Gives or takes rights over alarms and on-call. It always refuses."
   },
   {
     "glob": "jira-service-management::ops::create-custom-role",
     "why": "Gives or takes rights over alarms and on-call. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::ops::create-global-escalation",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::ops::create-global-maintenance",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
   },
   {
     "glob": "jira-service-management::ops::create-global-policy",
@@ -1648,32 +1584,12 @@
     "why": "Gives or takes rights over alarms and on-call. It always refuses."
   },
   {
-    "glob": "jira-service-management::ops::delete-global-maintenance",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::ops::delete-global-policies",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
-  },
-  {
     "glob": "jira-service-management::ops::delete-jec-channel",
     "why": "Runs, or cuts off, what a program on the site's own server does. It always refuses."
   },
   {
-    "glob": "jira-service-management::ops::disable-global-policy",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::ops::enable-global-policy",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
-  },
-  {
     "glob": "jira-service-management::ops::get-jec-channel",
     "why": "The key a program on the site's own server signs in with: for whoever sets that server up, never for an agent, which could then act as the server."
-  },
-  {
-    "glob": "jira-service-management::ops::policies-create-global-policy",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
   },
   {
     "glob": "jira-service-management::ops::put-global-policies",
@@ -1686,10 +1602,6 @@
   {
     "glob": "jira-service-management::ops::update",
     "why": "Gives or takes rights over alarms and on-call. It always refuses."
-  },
-  {
-    "glob": "jira-service-management::ops::update-global-maintenance",
-    "why": "Decides for every team whom an alarm reaches. It always refuses."
   },
   {
     "glob": "jira-service-management::ops::validate-stakeholder-comms-subscriber-token",

@@ -1,13 +1,15 @@
 // How the account itself is told of an alarm: its own addresses and rules. A team relies on
 // reaching whoever is on call, so these ask too: what silences an alarm is never only one's own.
-import { either, exact, exactList, textAt, whole, wholeList } from "atlassian";
+import { either, exact, exactList, shownId, textsAt, whole } from "atlassian";
 import type { LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
 import { contactNow, ownRuleName, scheduleNames } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
-import { again, criteria, onlyIn, ownSteps, reachedAt } from "../shows/ops.ts";
+import { eachNamed, withId } from "../shows/named.ts";
+import { again, criteria, ownSteps, reachedAt } from "../shows/ops.ts";
+import { onlyIn } from "../shows/when.ts";
 import { OPS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
 
@@ -26,9 +28,9 @@ const contactKept = (...fields: readonly string[]) =>
     fields
   );
 
-const inSchedules: Show = (value, { names }) =>
+const inSchedules: Show = (value, { given, most, names }) =>
   Array.isArray(value) && value.length === names("schedules").length
-    ? `for the schedules ${wholeList(names("schedules")) || "none"}`
+    ? `for the schedules ${eachNamed(textsAt(given, "body", "schedules"), names("schedules"), most) || "none"}`
     : undefined;
 
 const RULE = {
@@ -49,8 +51,10 @@ const STEP = {
   "body.sendAfter": exact("after minutes"),
 } satisfies Readonly<Record<string, Show>>;
 
-const theRule = ({ name }: Pick<LineOf<"rule">, "name">) =>
-  `this account's own notification rule ${whole(name("rule"))}`;
+const theRule = (
+  call: Pick<LineOf<"rule">, "most" | "name" | "text">,
+  field: string
+) => `this account's own notification rule ${withId(call, "rule", field)}`;
 
 const RELIED_ON = "A team relies on reaching whoever is on call.";
 const ONLY_FIRST = "Only the first that fits counts";
@@ -92,7 +96,7 @@ export const reaching: DeskMarks = {
       also: STEP,
       names: { rule: ownRuleName("ruleId") },
       said: ["ruleId"],
-      says: (call) => `Add a step to ${theRule(call)}`,
+      says: (call) => `Add a step to ${theRule(call, "ruleId")}`,
     }),
     mark: "sends",
     why: RELIED_ON,
@@ -125,7 +129,7 @@ export const reaching: DeskMarks = {
       also: { ...RULE, "body.name": exact("called") },
       names: { rule: ownRuleName(), schedules: scheduleNames },
       said: ["id"],
-      says: (call) => `Change ${theRule(call)}. ${ONLY_FIRST}`,
+      says: (call) => `Change ${theRule(call, "id")}. ${ONLY_FIRST}`,
     }),
     before: kept(
       (at, given) =>
@@ -156,7 +160,7 @@ export const reaching: DeskMarks = {
       names: { rule: ownRuleName("ruleId") },
       said: ["id", "ruleId"],
       says: (call) =>
-        `Change the step ${textAt(call.given, "id") ?? ""} of ${theRule(call)}`,
+        `Change the step ${shownId(call.text("id"))} of ${theRule(call, "ruleId")}`,
     }),
     before: kept(
       (at, given) =>

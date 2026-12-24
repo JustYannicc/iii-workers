@@ -1911,6 +1911,9 @@ export const describeApiCreateRequestType = lineOf(
 export const describeApiDeleteFeedback = lineOf(
   "jira-service-management::api::delete-feedback::describe"
 );
+export const describeApiDeleteOrganization = lineOf(
+  "jira-service-management::api::delete-organization::describe"
+);
 export const describeApiDeleteRequestType = lineOf(
   "jira-service-management::api::delete-request-type::describe"
 );
@@ -1935,14 +1938,47 @@ export const describeApiRemoveRequestParticipants = lineOf(
 export const describeApiRemoveUsersFromOrganization = lineOf(
   "jira-service-management::api::remove-users-from-organization::describe"
 );
+export const describeApiRevokePortalOnlyAccessForUser = lineOf(
+  "jira-service-management::api::revoke-portal-only-access-for-user::describe"
+);
+export const describeAssetsCancelImport = lineOf(
+  "jira-service-management::assets::cancel-import::describe"
+);
+export const describeAssetsDeleteImportSchedule = lineOf(
+  "jira-service-management::assets::delete-import-schedule::describe"
+);
 export const describeAssetsObjectCreate = lineOf(
   "jira-service-management::assets::object-create::describe"
 );
 export const describeAssetsObjectDelete = lineOf(
   "jira-service-management::assets::object-delete::describe"
 );
+export const describeAssetsObjectTypeChangePosition = lineOf(
+  "jira-service-management::assets::object-type-change-position::describe"
+);
+export const describeAssetsObjectTypeCreate = lineOf(
+  "jira-service-management::assets::object-type-create::describe"
+);
+export const describeAssetsObjectTypeUpdate = lineOf(
+  "jira-service-management::assets::object-type-update::describe"
+);
 export const describeAssetsObjectUpdate = lineOf(
   "jira-service-management::assets::object-update::describe"
+);
+export const describeAssetsReferenceTypeCreate = lineOf(
+  "jira-service-management::assets::reference-type-create::describe"
+);
+export const describeAssetsSchemaCreate = lineOf(
+  "jira-service-management::assets::schema-create::describe"
+);
+export const describeAssetsSchemaUpdate = lineOf(
+  "jira-service-management::assets::schema-update::describe"
+);
+export const describeAssetsStatusCreate = lineOf(
+  "jira-service-management::assets::status-create::describe"
+);
+export const describeAssetsStatusUpdate = lineOf(
+  "jira-service-management::assets::status-update::describe"
 );
 export const describeOpsAckAlert = lineOf(
   "jira-service-management::ops::ack-alert::describe"
@@ -1968,6 +2004,12 @@ export const describeOpsAddTags = lineOf(
 export const describeOpsAssignAlert = lineOf(
   "jira-service-management::ops::assign-alert::describe"
 );
+export const describeOpsAssignCustomRole = lineOf(
+  "jira-service-management::ops::assign-custom-role::describe"
+);
+export const describeOpsCancelGlobalMaintenance = lineOf(
+  "jira-service-management::ops::cancel-global-maintenance::describe"
+);
 export const describeOpsCancelTeamMaintenance = lineOf(
   "jira-service-management::ops::cancel-team-maintenance::describe"
 );
@@ -1988,6 +2030,12 @@ export const describeOpsCreateEscalation = lineOf(
 );
 export const describeOpsCreateForwarding = lineOf(
   "jira-service-management::ops::create-forwarding::describe"
+);
+export const describeOpsCreateGlobalEscalation = lineOf(
+  "jira-service-management::ops::create-global-escalation::describe"
+);
+export const describeOpsCreateGlobalMaintenance = lineOf(
+  "jira-service-management::ops::create-global-maintenance::describe"
 );
 export const describeOpsCreateHeartbeat = lineOf(
   "jira-service-management::ops::create-heartbeat::describe"
@@ -2016,6 +2064,18 @@ export const describeOpsCreateTeamMaintenance = lineOf(
 export const describeOpsDeactivate = lineOf(
   "jira-service-management::ops::deactivate::describe"
 );
+export const describeOpsDeleteGlobalMaintenance = lineOf(
+  "jira-service-management::ops::delete-global-maintenance::describe"
+);
+export const describeOpsDeleteGlobalPolicies = lineOf(
+  "jira-service-management::ops::delete-global-policies::describe"
+);
+export const describeOpsDisableGlobalPolicy = lineOf(
+  "jira-service-management::ops::disable-global-policy::describe"
+);
+export const describeOpsEnableGlobalPolicy = lineOf(
+  "jira-service-management::ops::enable-global-policy::describe"
+);
 export const describeOpsEnableOperations = lineOf(
   "jira-service-management::ops::enable-operations::describe"
 );
@@ -2039,6 +2099,9 @@ export const describeOpsPingHeartbeatWithPost = lineOf(
 );
 export const describeOpsPingHeartbeatWithPut = lineOf(
   "jira-service-management::ops::ping-heartbeat-with-put::describe"
+);
+export const describeOpsPoliciesCreateGlobalPolicy = lineOf(
+  "jira-service-management::ops::policies-create-global-policy::describe"
 );
 export const describeOpsReorder = lineOf(
   "jira-service-management::ops::reorder::describe"
@@ -2087,6 +2150,9 @@ export const describeOpsUpdateEscalation = lineOf(
 );
 export const describeOpsUpdateForwarding = lineOf(
   "jira-service-management::ops::update-forwarding::describe"
+);
+export const describeOpsUpdateGlobalMaintenance = lineOf(
+  "jira-service-management::ops::update-global-maintenance::describe"
 );
 export const describeOpsUpdateHeartbeat = lineOf(
   "jira-service-management::ops::update-heartbeat::describe"

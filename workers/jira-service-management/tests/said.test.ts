@@ -159,7 +159,7 @@ const switching = (state: string) => ({
 });
 
 test("what is switched off is said in capitals", () => {
-  const off = { body: { enabled: false } };
+  const off = { body: { alertPriority: "P1", enabled: false } };
   for (const [key, call] of [
     ["ops::update-schedule", { id: "sch-1", names: { schedule: "Nights" } }],
     [
@@ -175,21 +175,30 @@ test("what is switched off is said in capitals", () => {
       { id: "st-1", names: { rule: "By day" }, ruleId: "nr-1" },
     ],
   ] as const) {
-    assert.match(lineOf(key, { ...call, ...off }), /SWITCHED OFF/u, key);
+    const { body } = off;
+    const { alertPriority: _priority, ...alone } = body;
+    assert.match(
+      lineOf(key, {
+        ...call,
+        body: key === "ops::update-heartbeat" ? body : alone,
+      }),
+      /SWITCHED OFF/u,
+      key
+    );
   }
   assert.match(
     lineOf("ops::create-team-maintenance", switching("disabled")),
-    /^SILENCES .*: OFF the policy "Quiet hours"/u
+    /^SILENCES .*: OFF policy "Quiet hours" \(id pol-1\)/u
   );
   assert.match(
     lineOf("ops::create-team-maintenance", switching("enabled")),
-    /^Add a maintenance .*: ON the policy "Quiet hours"/u
+    /^Add a maintenance .*: ON policy "Quiet hours" \(id pol-1\)/u
   );
 });
 
 const routed = (body: Schema.JsonObject) =>
   lineOf("ops::update-routing-rule", {
-    body,
+    body: joined({ timezone: "Europe/Paris" }, body),
     id: "rr-1",
     names: { ...team, rule: "At night" },
     teamId: "team-1",
@@ -333,7 +342,7 @@ test("an escalation of no team the alert goes to is looked for among the site's 
 
 test("whatever puts a new value in place of an old one hands the old one back", () => {
   const replaces =
-    /::(?:activate|change|deactivate|perform|snooze|update|integration-outgoing|team-policies|object-update)(?:-|$)/u;
+    /::(?:activate|assign-alert|change|deactivate|disable-global|enable-global|perform|policies-create|snooze|update|integration-outgoing|team-policies|object-type-change|(?:object|object-type|schema|status)-update)(?:-|$)/u;
   assert.deepEqual(
     Object.entries(functions.marks).flatMap(([key, mark]) =>
       "asks" in mark && replaces.test(key) !== (mark.before !== undefined)

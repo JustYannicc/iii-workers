@@ -42,6 +42,7 @@ const ALERT = {
   description: "Since noon",
   id: "al-1",
   message: "Disk full",
+  owner: "u-1",
   priority: "P3",
   responders: [{ id: "team-1", type: "team" }],
   snoozed: false,
@@ -86,18 +87,53 @@ const LAPTOP = {
   objectType: { id: "23", name: "Laptop" },
 };
 const TEAM = `${OPS}/teams/team-1`;
+const MAINTENANCE = {
+  description: "New disks",
+  endDate: "2026-12-02T09:00:00Z",
+  id: "m-1",
+  rules: [{ entity: { id: "int-1", type: "integration" }, state: "disabled" }],
+  startDate: "2026-12-01T09:00:00Z",
+};
 
 /** What Atlassian answers a read of each path with; a person by their account id. */
 export const THERE = {
-  [`${ASSETS}/config/statustype/9`]: { id: "9", name: "In use" },
+  [`${ASSETS}/config/statustype/9`]: {
+    category: 1,
+    id: "9",
+    name: "In use",
+    objectSchemaId: "3",
+  },
+  [`${ASSETS}/icon/7`]: { id: "7", name: "Monitor" },
+  [`${ASSETS}/importsource/imp-1`]: { id: "imp-1", name: "Laptops" },
+  [`${ASSETS}/importsource/imp-1/importschedule/is-1`]: {
+    id: "is-1",
+    importSourceId: "imp-1",
+    runInterval: "P1D",
+    startTime: "2027-01-04T08:00:00Z",
+  },
   [`${ASSETS}/object/88`]: LAPTOP,
+  [`${ASSETS}/object/88/referenceinfo`]: [
+    { numberOfReferencedObjects: 2, objectType: { id: "23", name: "Laptop" } },
+    { numberOfReferencedObjects: 1, objectType: { id: "20", name: "Desk" } },
+  ],
   [`${ASSETS}/object/aql`]: {
     values: [{ id: "7", label: "Desk 7", objectKey: "ITSM-7" }],
   },
   [`${ASSETS}/objectconnectedtickets/88/tickets`]: {
     tickets: [{ key: "HELP-1" }, { key: "HELP-2" }],
   },
-  [`${ASSETS}/objecttype/23`]: { id: "23", name: "Laptop" },
+  [`${ASSETS}/objectschema/3`]: {
+    id: "3",
+    name: "Assets",
+    objectSchemaKey: "ITSM",
+  },
+  [`${ASSETS}/objecttype/20`]: { id: "20", name: "Hardware", position: 0 },
+  [`${ASSETS}/objecttype/23`]: {
+    id: "23",
+    name: "Laptop",
+    parentObjectTypeId: 20,
+    position: 2,
+  },
   [`${ASSETS}/objecttype/23/attributes`]: [
     { id: "1", name: "Name", type: 0 },
     { id: "2", name: "Desk", type: 1 },
@@ -149,6 +185,13 @@ export const THERE = {
   [`${JIRA}/user?accountId=u-1`]: { displayName: "Ada Lovelace" },
   [`${JIRA}/user?accountId=u-2`]: { displayName: "Bentley Cook" },
   [`${OPS}/alerts/al-1`]: ALERT,
+  [`${OPS}/alerts/policies/pol-1`]: {
+    enabled: true,
+    id: "pol-1",
+    name: "Quiet hours",
+    order: 0,
+    type: "alert",
+  },
   [`${OPS}/alerts/al-1/notes`]: {
     links: { next: "https://example.com/notes?size=100&after=n-1" },
     values: [{ id: "n-1", note: "First" }],
@@ -176,6 +219,7 @@ export const THERE = {
     conditionMatchType: "match-all",
     conditions: [],
   },
+  [`${OPS}/maintenances/m-1`]: MAINTENANCE,
   [`${OPS}/notification-rules/nr-1`]: {
     actionType: "create-alert",
     enabled: true,
@@ -187,6 +231,13 @@ export const THERE = {
     enabled: true,
     id: "st-1",
     sendAfter: 0,
+  },
+  [`${OPS}/roles/role-1`]: {
+    disallowedRights: ["logs-page"],
+    extendedRole: "user",
+    grantedRights: ["alert-delete"],
+    id: "role-1",
+    name: "Night watch",
   },
   [`${OPS}/schedules/sch-1`]: {
     enabled: true,
@@ -219,7 +270,10 @@ export const THERE = {
   [`${OPS}/syncs/syn-1/action-groups/grp-2`]: { id: "grp-2", name: "Update" },
   [`${OPS}/syncs/syn-1/actions/act-1`]: { id: "act-1", name: "Open" },
   [`${OPS}/syncs/syn-1/actions/act-2`]: { id: "act-2", name: "Shut" },
-  [`${OPS}/teams`]: [{ teamId: "team-1", teamName: "Roofers" }],
+  [`${OPS}/teams`]: [
+    { teamId: "team-1", teamName: "Roofers" },
+    { teamId: "team-2", teamName: "Painters" },
+  ],
   [`${TEAM}/escalations/esc-1`]: {
     enabled: true,
     id: "esc-1",
@@ -230,16 +284,7 @@ export const THERE = {
     links: {},
     values: [{ enabled: true, interval: 10, name: "backup" }],
   },
-  [`${TEAM}/maintenances/m-1`]: {
-    description: "New disks",
-    endDate: "2026-12-02T09:00:00Z",
-    id: "m-1",
-    rules: [
-      { entity: { id: "int-1", type: "integration" }, state: "disabled" },
-    ],
-    startDate: "2026-12-01T09:00:00Z",
-    teamId: "team-1",
-  },
+  [`${TEAM}/maintenances/m-1`]: { ...MAINTENANCE, teamId: "team-1" },
   [`${TEAM}/policies/pol-1`]: {
     enabled: true,
     id: "pol-1",

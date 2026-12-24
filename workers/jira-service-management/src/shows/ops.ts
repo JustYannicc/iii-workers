@@ -1,7 +1,7 @@
-// How Operations' own shapes read in a line: whom an alarm reaches, in which hours, for which
-// alerts, after how long. Whoever is left out of a line would be woken, or not, without anybody
+// How Operations' own shapes read in a line: whom an alarm reaches, for which alerts, after how
+// long. Whoever is left out of a line would be woken, or not, without anybody
 // having agreed, so a shape with anything unknown in it refuses the call.
-import { textAt, valueAt, whole } from "atlassian";
+import { quoted, shownId, textAt, valueAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -37,22 +37,61 @@ export const refsAt = (given: Given, paths: readonly string[]) =>
 /** Nobody at all is called: Atlassian's words for it, in ours. */
 const NOBODY = new Set(["none", "noone"]);
 
-const calledBy = (kind: string, name: string) =>
-  kind === "user" ? whole(name) : `the ${kind} ${whole(name)}`;
+/** One of those a line calls or switches: undefined for a kind or a shape nobody knows. */
+interface Party extends Ref {
+  readonly name: string;
+}
+const NO_ONE: Party = { id: "", kind: "", name: "NOBODY" };
 
-/** One of them, by the name the call carries; NOBODY where the call says so. */
-const oneOf = (value: Schema.Json, name: string | undefined) => {
-  if (!isRecord(value) || !hasOnly(value, ["id", "type"])) {
-    return;
-  }
-  const kind = textAt(value, "type") ?? "";
-  if (NOBODY.has(kind)) {
-    return hasOnly(value, ["type"]) ? "NOBODY" : undefined;
-  }
-  return textAt(value, "id") === undefined || name === undefined
-    ? undefined
-    : calledBy(kind, name);
+/** Each of `values` with the name the call carries for it, in the order of `names`. */
+const partiesOf = (
+  values: readonly Schema.Json[],
+  names: readonly string[]
+) => {
+  let next = 0;
+  return eachOf(values, (value): Party | undefined => {
+    if (!isRecord(value) || !hasOnly(value, ["id", "type"])) {
+      return;
+    }
+    const [ref] = refOf(value);
+    if (ref === undefined) {
+      const isNobody =
+        NOBODY.has(textAt(value, "type") ?? "") && hasOnly(value, ["type"]);
+      return isNobody ? NO_ONE : undefined;
+    }
+    const { [next]: name } = names;
+    next += 1;
+    return NOBODY.has(ref.kind) || name === undefined
+      ? undefined
+      : { ...ref, name };
+  });
 };
+
+/** With this much room for each text, a line has room for the ids of the people it calls too. */
+const ROOM = 30;
+const isSame = (one: Party, other: Party) =>
+  one.id === other.id && one.kind === other.kind;
+
+/**
+ * How they read. A thing has its id beside its name where it first stands, a person where there is
+ * room for it; both always have it where the call names two of one name.
+ */
+const partiesSaid = (parties: readonly Party[], most: number) =>
+  parties.map((party, place) => {
+    if (party === NO_ONE) {
+      return party.name;
+    }
+    const { id, kind, name } = party;
+    const isPerson = kind === "user";
+    const hasTwin = parties.some(
+      (other) => other.name === name && !isSame(other, party)
+    );
+    const isFirst = parties.findIndex((one) => isSame(one, party)) === place;
+    const said = isPerson ? whole(name) : `${kind} ${quoted(name, most)}`;
+    return hasTwin || (isPerson ? most >= ROOM : isFirst)
+      ? `${said} (id ${shownId(id)})`
+      : said;
+  });
 
 /** The names a call carries for its refs, those `ahead` of these left out. */
 const namesFrom = (
@@ -64,62 +103,13 @@ const namesFrom = (
 export const whom =
   (label: string, ...ahead: readonly string[]): Show =>
   (value, call) => {
-    const names = namesFrom(call, ahead);
-    let next = 0;
-    const said = (isList(value) ? value : [value]).map((each) => {
-      const name = names[next];
-      next += refOf(each).length;
-      return oneOf(each, name);
-    });
-    const list = every(said);
-    return after(`${label} `, list?.length === 0 ? "NOBODY" : list?.join(", "));
+    const parties = partiesOf(
+      isList(value) ? value : [value],
+      namesFrom(call, ahead)
+    );
+    const said = parties && partiesSaid(parties, call.most);
+    return after(`${label} `, said?.length === 0 ? "NOBODY" : said?.join(", "));
   };
-
-const two = (value: Schema.JsonObject, name: string) =>
-  (textAt(value, name) ?? "").padStart(2, "0");
-const isHour = (value: Value) =>
-  Predicate.isNumber(value) && Number.isInteger(value);
-
-const HOURS = ["endHour", "endMin", "startHour", "startMin"];
-/** `09:00 to 17:00`, or `monday 09:00 to friday 17:00`. */
-const hours = (value: Schema.Json, days: readonly string[] = []) => {
-  if (
-    !isRecord(value) ||
-    !hasOnly(value, [...HOURS, ...days]) ||
-    !HOURS.every((name) => isHour(value[name])) ||
-    !days.every((name) => Predicate.isString(value[name]))
-  ) {
-    return;
-  }
-  const [from, until] = (["start", "end"] as const).map((when) => {
-    const day = days.length === 0 ? "" : `${textAt(value, `${when}Day`)} `;
-    return `${day}${two(value, `${when}Hour`)}:${two(value, `${when}Min`)}`;
-  });
-  return `${from} to ${until}`;
-};
-
-/** The hours something holds in, by day or by week; the only two kinds Atlassian names. */
-export const onlyIn: Show = (value) => {
-  if (value === null) {
-    return "at all hours";
-  }
-  if (!isRecord(value)) {
-    return;
-  }
-  const { restriction = null, restrictions = null, type } = value;
-  if (type === "time-of-day" && hasOnly(value, ["restriction", "type"])) {
-    return after("only ", hours(restriction));
-  }
-  return type === "weekday-and-time-of-day" &&
-    hasOnly(value, ["restrictions", "type"])
-    ? after(
-        "only ",
-        eachOf(restrictions, (each) =>
-          hours(each, ["endDay", "startDay"])
-        )?.join(" and ")
-      )
-    : undefined;
-};
 
 const WORD = /^[\w-]{1,40}$/u;
 const plainOr = (words: string) => (WORD.test(words) ? words : whole(words));
@@ -208,47 +198,64 @@ const minutes = (value: Value) =>
   Predicate.isNumber(value) ? `${value} min` : undefined;
 
 const UNLESS = new Map([
-  ["if-not-acked", "acknowledged"],
-  ["if-not-closed", "closed"],
+  ["if-not-acked", "unless acknowledged"],
+  ["if-not-closed", "unless closed"],
 ]);
 /** Whom of a schedule or a team a step calls, by Atlassian's own description. */
 const OF_THEM = new Map([
-  ["admins", "the admins of "],
+  ["admins", "admins of "],
   ["all", "ALL of "],
   ["default", ""],
-  ["next", "the next in "],
+  ["next", "next in "],
   ["previous", "the one before in "],
   ["random", "anybody of "],
-  ["users", "the users of "],
+  ["users", "users of "],
 ]);
 
-/** The steps of an escalation, each with its wait and whom it calls. */
+const STEP = ["condition", "delay", "notifyType", "recipient"];
+
+/**
+ * The steps of an escalation, each with its wait and whom it calls. A line holds five of them only
+ * if it says once what those in a row share: until when they call, and the schedule they call from.
+ */
 export const steps: Show = (value, call) => {
-  const names = call.names("whom");
+  const each: readonly Schema.Json[] = isList(value) ? value : [];
+  const parties = partiesOf(
+    each.map((step) => valueAt(step, "recipient") ?? null),
+    call.names("whom")
+  );
+  const own = textAt(call.given, "teamId");
+  const said = parties && partiesSaid(parties, call.most);
+  const who = parties?.map((party, place) => {
+    const { [place - 1]: last } = parties;
+    if (party.kind === "team" && party.id === own) {
+      return "this team";
+    }
+    return party.kind !== "user" && last !== undefined && isSame(last, party)
+      ? "the same"
+      : said?.[place];
+  });
+  let before = "";
   return after(
     "CALLS ",
-    eachOf(value, (step, at) => {
-      if (
-        !isRecord(step) ||
-        !hasOnly(step, ["condition", "delay", "notifyType", "recipient"])
-      ) {
-        return;
-      }
-      const { recipient = null } = step;
-      const who = oneOf(recipient, names[at]);
-      const wait = minutes(step.delay);
-      const yet = UNLESS.get(textAt(step, "condition") ?? "");
+    eachOf(value, (step, place) => {
+      const wait = minutes(valueAt(step, "delay"));
+      const until = UNLESS.get(textAt(step, "condition") ?? "");
       const which = OF_THEM.get(textAt(step, "notifyType") ?? "");
       if (
-        who === undefined ||
+        !isRecord(step) ||
+        !hasOnly(step, STEP) ||
+        who?.[place] === undefined ||
         wait === undefined ||
-        yet === undefined ||
+        until === undefined ||
         which === undefined
       ) {
         return;
       }
-      return `${which}${who} after ${wait} unless ${yet}`;
-    })?.join("; ")
+      const isNew = until !== before;
+      before = until;
+      return `${isNew ? `${until}: ` : ""}${wait} ${which}${who[place]}`;
+    })?.join(", ")
   );
 };
 
@@ -258,15 +265,7 @@ const REPEAT = [
   "resetRecipientStates",
   "waitInterval",
 ];
-const AGAIN = new Map<Value, string>([
-  [false, "but not who acknowledged"],
-  [true, "also who acknowledged"],
-]);
-const AT_THE_END = new Map<Value, string>([
-  [false, "then leaving it open"],
-  [true, "then CLOSING it"],
-]);
-/** Whether an escalation starts over. */
+/** Whether an escalation starts over; what is left out is said as Atlassian takes it. */
 export const startingOver: Show = (value) => {
   if (value === null) {
     return "once";
@@ -274,24 +273,35 @@ export const startingOver: Show = (value) => {
   if (!isRecord(value) || !hasOnly(value, REPEAT)) {
     return;
   }
-  const { closeAlertAfterAll, count, resetRecipientStates, waitInterval } =
-    value;
-  const wait = minutes(waitInterval ?? null);
+  // Atlassian's own, for what the call leaves out.
+  const {
+    closeAlertAfterAll = false,
+    count = 1,
+    resetRecipientStates = false,
+    waitInterval = 0,
+  } = value;
+  const wait = minutes(waitInterval);
   if (
     wait === undefined ||
-    (count !== undefined && !Predicate.isNumber(count)) ||
-    ![closeAlertAfterAll, resetRecipientStates].every(
-      (each) => each === undefined || Predicate.isBoolean(each)
-    )
+    !Predicate.isNumber(count) ||
+    !Predicate.isBoolean(closeAlertAfterAll) ||
+    !Predicate.isBoolean(resetRecipientStates)
   ) {
     return;
   }
-  const said = [
-    count === undefined ? "" : `${count} times`,
-    AGAIN.get(resetRecipientStates),
-    AT_THE_END.get(closeAlertAfterAll),
-  ].filter((part) => part !== undefined && part !== "");
-  return `${waitInterval === 0 ? "not again" : `again after ${wait}`}${said.length === 0 ? "" : `, ${said.join(", ")}`}`;
+  const then = closeAlertAfterAll ? "then CLOSING it" : "then leaving it open";
+  if (waitInterval === 0) {
+    // How often, and whom, says nothing of what does not start over.
+    return hasOnly(value, ["closeAlertAfterAll", "waitInterval"])
+      ? `not again, ${then}`
+      : undefined;
+  }
+  return [
+    `again after ${wait}`,
+    `${count} times`,
+    resetRecipientStates ? "also who acknowledged" : "but not who acknowledged",
+    then,
+  ].join(", ");
 };
 
 /** By what and where somebody is told: `by sms at "+1 555 …"`. */
@@ -362,16 +372,18 @@ export const properties: Show = (value) =>
 
 /** What a maintenance does to each integration, sync or policy, by its name. */
 export const switched: Show = (value, call) => {
-  const names = call.names("whom");
-  return eachOf(value, (rule, at) => {
-    if (!isRecord(rule) || !hasOnly(rule, ["entity", "state"])) {
-      return;
-    }
-    const { entity = null, state } = rule;
-    const which = oneOf(entity, names[at]);
-    if (state !== "disabled" && state !== "enabled") {
-      return;
-    }
-    return after(state === "disabled" ? "OFF " : "ON ", which);
+  const each: readonly Schema.Json[] = isList(value) ? value : [];
+  const parties = partiesOf(
+    each.map((rule) => valueAt(rule, "entity") ?? null),
+    call.names("whom")
+  );
+  const which = parties && partiesSaid(parties, call.most);
+  return eachOf(value, (rule, place) => {
+    const state = textAt(rule, "state");
+    return isRecord(rule) &&
+      hasOnly(rule, ["entity", "state"]) &&
+      (state === "disabled" || state === "enabled")
+      ? after(state === "disabled" ? "OFF " : "ON ", which?.[place])
+      : undefined;
   })?.join(", ");
 };

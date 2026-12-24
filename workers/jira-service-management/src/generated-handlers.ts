@@ -9,11 +9,9 @@ import { act, refusalOf } from "./api.ts";
 import * as contracts from "./contracts/generated.ts";
 
 export const generatedHandlers = [
-  implement(
-    contracts.apiRevokePortalOnlyAccessForUser,
-    refusing(
-      contracts.apiRevokePortalOnlyAccessForUser,
-      refusalOf(contracts.apiRevokePortalOnlyAccessForUser)
+  implement(contracts.apiRevokePortalOnlyAccessForUser, () =>
+    requirePersonApproval(contracts.apiRevokePortalOnlyAccessForUser).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(contracts.apiCreateOrganization, () =>
@@ -21,11 +19,9 @@ export const generatedHandlers = [
       Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiDeleteOrganization,
-    refusing(
-      contracts.apiDeleteOrganization,
-      refusalOf(contracts.apiDeleteOrganization)
+  implement(contracts.apiDeleteOrganization, () =>
+    requirePersonApproval(contracts.apiDeleteOrganization).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -160,11 +156,9 @@ export const generatedHandlers = [
       refusalOf(contracts.assetsStartDataIngestion)
     )
   ),
-  implement(
-    contracts.assetsCancelImport,
-    refusing(
-      contracts.assetsCancelImport,
-      refusalOf(contracts.assetsCancelImport)
+  implement(contracts.assetsCancelImport, () =>
+    requirePersonApproval(contracts.assetsCancelImport).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -210,18 +204,14 @@ export const generatedHandlers = [
       Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.assetsSchemaCreate,
-    refusing(
-      contracts.assetsSchemaCreate,
-      refusalOf(contracts.assetsSchemaCreate)
+  implement(contracts.assetsSchemaCreate, () =>
+    requirePersonApproval(contracts.assetsSchemaCreate).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.assetsSchemaUpdate,
-    refusing(
-      contracts.assetsSchemaUpdate,
-      refusalOf(contracts.assetsSchemaUpdate)
+  implement(contracts.assetsSchemaUpdate, () =>
+    requirePersonApproval(contracts.assetsSchemaUpdate).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -231,11 +221,9 @@ export const generatedHandlers = [
       refusalOf(contracts.assetsSchemaDelete)
     )
   ),
-  implement(
-    contracts.assetsObjectTypeUpdate,
-    refusing(
-      contracts.assetsObjectTypeUpdate,
-      refusalOf(contracts.assetsObjectTypeUpdate)
+  implement(contracts.assetsObjectTypeUpdate, () =>
+    requirePersonApproval(contracts.assetsObjectTypeUpdate).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -245,18 +233,14 @@ export const generatedHandlers = [
       refusalOf(contracts.assetsObjectTypeDelete)
     )
   ),
-  implement(
-    contracts.assetsObjectTypeChangePosition,
-    refusing(
-      contracts.assetsObjectTypeChangePosition,
-      refusalOf(contracts.assetsObjectTypeChangePosition)
+  implement(contracts.assetsObjectTypeChangePosition, () =>
+    requirePersonApproval(contracts.assetsObjectTypeChangePosition).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.assetsObjectTypeCreate,
-    refusing(
-      contracts.assetsObjectTypeCreate,
-      refusalOf(contracts.assetsObjectTypeCreate)
+  implement(contracts.assetsObjectTypeCreate, () =>
+    requirePersonApproval(contracts.assetsObjectTypeCreate).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -280,18 +264,14 @@ export const generatedHandlers = [
       refusalOf(contracts.assetsObjectTypeAttributeDelete)
     )
   ),
-  implement(
-    contracts.assetsStatusCreate,
-    refusing(
-      contracts.assetsStatusCreate,
-      refusalOf(contracts.assetsStatusCreate)
+  implement(contracts.assetsStatusCreate, () =>
+    requirePersonApproval(contracts.assetsStatusCreate).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.assetsStatusUpdate,
-    refusing(
-      contracts.assetsStatusUpdate,
-      refusalOf(contracts.assetsStatusUpdate)
+  implement(contracts.assetsStatusUpdate, () =>
+    requirePersonApproval(contracts.assetsStatusUpdate).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -301,11 +281,9 @@ export const generatedHandlers = [
       refusalOf(contracts.assetsStatusDelete)
     )
   ),
-  implement(
-    contracts.assetsReferenceTypeCreate,
-    refusing(
-      contracts.assetsReferenceTypeCreate,
-      refusalOf(contracts.assetsReferenceTypeCreate)
+  implement(contracts.assetsReferenceTypeCreate, () =>
+    requirePersonApproval(contracts.assetsReferenceTypeCreate).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -329,11 +307,9 @@ export const generatedHandlers = [
       refusalOf(contracts.assetsUpdateImportSchedule)
     )
   ),
-  implement(
-    contracts.assetsDeleteImportSchedule,
-    refusing(
-      contracts.assetsDeleteImportSchedule,
-      refusalOf(contracts.assetsDeleteImportSchedule)
+  implement(contracts.assetsDeleteImportSchedule, () =>
+    requirePersonApproval(contracts.assetsDeleteImportSchedule).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(contracts.opsCreateSchedule, () =>
@@ -375,11 +351,9 @@ export const generatedHandlers = [
       refusalOf(contracts.opsDeleteOverride)
     )
   ),
-  implement(
-    contracts.opsCreateGlobalEscalation,
-    refusing(
-      contracts.opsCreateGlobalEscalation,
-      refusalOf(contracts.opsCreateGlobalEscalation)
+  implement(contracts.opsCreateGlobalEscalation, () =>
+    requirePersonApproval(contracts.opsCreateGlobalEscalation).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(contracts.opsCreateEscalation, () =>
@@ -399,32 +373,24 @@ export const generatedHandlers = [
       refusalOf(contracts.opsDeleteEscalation)
     )
   ),
-  implement(
-    contracts.opsCreateGlobalMaintenance,
-    refusing(
-      contracts.opsCreateGlobalMaintenance,
-      refusalOf(contracts.opsCreateGlobalMaintenance)
+  implement(contracts.opsCreateGlobalMaintenance, () =>
+    requirePersonApproval(contracts.opsCreateGlobalMaintenance).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.opsUpdateGlobalMaintenance,
-    refusing(
-      contracts.opsUpdateGlobalMaintenance,
-      refusalOf(contracts.opsUpdateGlobalMaintenance)
+  implement(contracts.opsUpdateGlobalMaintenance, () =>
+    requirePersonApproval(contracts.opsUpdateGlobalMaintenance).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.opsDeleteGlobalMaintenance,
-    refusing(
-      contracts.opsDeleteGlobalMaintenance,
-      refusalOf(contracts.opsDeleteGlobalMaintenance)
+  implement(contracts.opsDeleteGlobalMaintenance, () =>
+    requirePersonApproval(contracts.opsDeleteGlobalMaintenance).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.opsCancelGlobalMaintenance,
-    refusing(
-      contracts.opsCancelGlobalMaintenance,
-      refusalOf(contracts.opsCancelGlobalMaintenance)
+  implement(contracts.opsCancelGlobalMaintenance, () =>
+    requirePersonApproval(contracts.opsCancelGlobalMaintenance).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(contracts.opsCreateTeamMaintenance, () =>
@@ -492,11 +458,9 @@ export const generatedHandlers = [
       refusalOf(contracts.opsCustomUserRolesDelete)
     )
   ),
-  implement(
-    contracts.opsAssignCustomRole,
-    refusing(
-      contracts.opsAssignCustomRole,
-      refusalOf(contracts.opsAssignCustomRole)
+  implement(contracts.opsAssignCustomRole, () =>
+    requirePersonApproval(contracts.opsAssignCustomRole).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -824,32 +788,24 @@ export const generatedHandlers = [
       refusalOf(contracts.opsPutGlobalPolicies)
     )
   ),
-  implement(
-    contracts.opsDeleteGlobalPolicies,
-    refusing(
-      contracts.opsDeleteGlobalPolicies,
-      refusalOf(contracts.opsDeleteGlobalPolicies)
+  implement(contracts.opsDeleteGlobalPolicies, () =>
+    requirePersonApproval(contracts.opsDeleteGlobalPolicies).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.opsPoliciesCreateGlobalPolicy,
-    refusing(
-      contracts.opsPoliciesCreateGlobalPolicy,
-      refusalOf(contracts.opsPoliciesCreateGlobalPolicy)
+  implement(contracts.opsPoliciesCreateGlobalPolicy, () =>
+    requirePersonApproval(contracts.opsPoliciesCreateGlobalPolicy).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.opsEnableGlobalPolicy,
-    refusing(
-      contracts.opsEnableGlobalPolicy,
-      refusalOf(contracts.opsEnableGlobalPolicy)
+  implement(contracts.opsEnableGlobalPolicy, () =>
+    requirePersonApproval(contracts.opsEnableGlobalPolicy).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.opsDisableGlobalPolicy,
-    refusing(
-      contracts.opsDisableGlobalPolicy,
-      refusalOf(contracts.opsDisableGlobalPolicy)
+  implement(contracts.opsDisableGlobalPolicy, () =>
+    requirePersonApproval(contracts.opsDisableGlobalPolicy).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(

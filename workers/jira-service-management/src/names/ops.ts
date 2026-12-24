@@ -80,10 +80,9 @@ const nameOf = (at: Site, { id, kind }: Ref, team: string): Reading => {
       return nameAt(at, "/syncs/{sync}", { sync: id });
     }
     case "policy": {
-      return nameAt(at, "/teams/{team}/policies/{policy}", {
-        policy: id,
-        team,
-      });
+      return team === ""
+        ? nameAt(at, "/alerts/policies/{policy}", { policy: id })
+        : nameAt(at, "/teams/{team}/policies/{policy}", { policy: id, team });
     }
     default: {
       return Effect.succeed(undefined);
@@ -233,12 +232,35 @@ const thing = (
     when
   );
 
+const OF_NO_TEAM = ", WHOLE SITE";
+/** A schedule's name as a call carries it, taken apart: its own, and whether it is no team's. */
+export const scheduleSaid = (name: string) => ({
+  isOfNoTeam: name.endsWith(OF_NO_TEAM),
+  schedule: name.endsWith(OF_NO_TEAM)
+    ? name.slice(0, -OF_NO_TEAM.length)
+    : name,
+});
 export const scheduleName = (field = "scheduleId"): Reads =>
-  thing(
-    "The schedule's name (jira-service-management::ops::list-schedules).",
-    "/schedules/{schedule}",
-    { schedule: field }
-  );
+  one({
+    description: `The schedule's name (jira-service-management::ops::list-schedules); for one without a teamId then "${OF_NO_TEAM}", as in: Nights${OF_NO_TEAM}`,
+    of: [field],
+    read: (given, at) =>
+      at
+        .send({
+          method: "GET",
+          params: { schedule: idAt(given, field) },
+          path: `${OPS}/schedules/{schedule}`,
+        })
+        .pipe(
+          service.as(Schema.Struct({ name: text, teamId: text })),
+          Effect.map(({ name, teamId }) => {
+            const called = known(name);
+            return called === undefined || (known(teamId) ?? "") !== ""
+              ? called
+              : `${called}${OF_NO_TEAM}`;
+          })
+        ),
+  });
 export const rotationName: Reads = thing(
   "The rotation's name (jira-service-management::ops::list-rotations).",
   "/schedules/{schedule}/rotations/{rotation}",
@@ -258,6 +280,12 @@ export const policyName: Reads = thing(
   "The policy's name (jira-service-management::ops::list-team-policies).",
   "/teams/{team}/policies/{policy}",
   { policy: "policyId", team: "teamId" }
+);
+/** A policy of the whole site. */
+export const sitePolicyName: Reads = thing(
+  "The policy's name (jira-service-management::ops::list-global-policies).",
+  "/alerts/policies/{policy}",
+  { policy: "policyId" }
 );
 export const ownRuleName = (field = "id"): Reads =>
   thing(
@@ -288,12 +316,10 @@ const actionAt = (
     ...above,
     action: "id",
   });
-  const successor = thing(
-    `The name of the ${what} it is put before; left out for the last place.`,
-    path,
-    { ...above, action: "body.successorId" },
-    has("body.successorId")
-  );
+  const successor = thing(`The name of the ${what} it is put beside.`, path, {
+    ...above,
+    action: "body.successorId",
+  });
   return { action, successor };
 };
 export const integrationActions = actionAt(
@@ -447,50 +473,98 @@ export const placeNow = (
         ),
   });
 
+/** A maintenance: the one of the call's team, or of the whole site when the call has no team. */
+const maintenanceAt = (at: Site, given: Given) => {
+  const maintenance = idAt(given, "id");
+  const team = idAt(given, "teamId");
+  return at.send(
+    team === ""
+      ? {
+          method: "GET",
+          params: { maintenance },
+          path: `${OPS}/maintenances/{maintenance}`,
+        }
+      : {
+          method: "GET",
+          params: { maintenance, team },
+          path: `${OPS}/teams/{team}/maintenances/{maintenance}`,
+        }
+  );
+};
+
 /** A maintenance by what it says of itself; Atlassian gives it no name. */
 export const maintenanceName: Reads = one({
   description:
-    "What the maintenance says of itself now, its description; empty when it says nothing (jira-service-management::ops::get-team-maintenance).",
+    "What the maintenance says of itself now, its description; empty when it says nothing (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance).",
   of: ["id"],
   read: (given, at) =>
-    at
-      .send({
-        method: "GET",
-        params: { maintenance: idAt(given, "id"), team: idAt(given, "teamId") },
-        path: `${OPS}/teams/{team}/maintenances/{maintenance}`,
-      })
-      .pipe(
-        service.as(Schema.Struct({ description: text })),
-        Effect.map(({ description }) => description ?? "")
-      ),
+    maintenanceAt(at, given).pipe(
+      service.as(Schema.Struct({ description: text })),
+      Effect.map(({ description }) => description ?? "")
+    ),
 });
 
 /** What a maintenance switches off or on now, by name. */
 export const switchedNow: Reads = several({
   description:
-    "The name of each integration, sync or policy it switches now (jira-service-management::ops::get-team-maintenance, rules).",
+    "The name of each integration, sync or policy it switches now (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules).",
+  of: [],
+  read: (given, at) =>
+    maintenanceAt(at, given).pipe(
+      service.as(
+        Schema.Struct({
+          rules: Schema.Array(Schema.Struct({ entity: Party })),
+        })
+      ),
+      Effect.flatMap(({ rules }) =>
+        Effect.all(
+          rules.map(({ entity }) =>
+            partyName(at, entity, idAt(given, "teamId"))
+          )
+        )
+      ),
+      Effect.map(all)
+    ),
+});
+
+/** A role of Operations, made by an admin. */
+export const roleName: Reads = named(
+  "The role's name (jira-service-management::ops::get-roles).",
+  ["body.roleId"],
+  (at, given) =>
+    at.send({
+      method: "GET",
+      params: { role: idAt(given, "body.roleId") },
+      path: `${OPS}/roles/{role}`,
+    })
+);
+
+const rights = Schema.Array(Schema.String);
+/** What a role lets somebody do: the role it is made from, then what it adds and takes away. */
+export const roleRights: Reads = several({
+  description:
+    "What the role allows (jira-service-management::ops::custom-user-roles-get-role): first the role it extends, as in: like user; then each of grantedRights, as in: may alert-create; then each of disallowedRights, as in: may not alert-delete.",
   of: [],
   read: (given, at) =>
     at
       .send({
         method: "GET",
-        params: { maintenance: idAt(given, "id"), team: idAt(given, "teamId") },
-        path: `${OPS}/teams/{team}/maintenances/{maintenance}`,
+        params: { role: idAt(given, "body.roleId") },
+        path: `${OPS}/roles/{role}`,
       })
       .pipe(
         service.as(
           Schema.Struct({
-            rules: Schema.Array(Schema.Struct({ entity: Party })),
+            disallowedRights: rights,
+            extendedRole: Schema.String,
+            grantedRights: rights,
           })
         ),
-        Effect.flatMap(({ rules }) =>
-          Effect.all(
-            rules.map(({ entity }) =>
-              partyName(at, entity, idAt(given, "teamId"))
-            )
-          )
-        ),
-        Effect.map(all)
+        Effect.map(({ disallowedRights, extendedRole, grantedRights }) => [
+          `like ${extendedRole}`,
+          ...grantedRights.map((right) => `may ${right}`),
+          ...disallowedRights.map((right) => `may not ${right}`),
+        ])
       ),
 });
 

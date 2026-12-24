@@ -7,8 +7,11 @@ import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
 import { ASSETS } from "../site.ts";
-import { all, idAt, known, people, text } from "./reads.ts";
+import { all, has, idAt, known, people, text } from "./reads.ts";
 import type { Fails, Needs, Reads, Site } from "./reads.ts";
+
+/** Whose a status is that belongs to no schema. */
+export const EVERY_SCHEMA = "every schema";
 
 const at = (site: Site, given: Given, path: string, id: string) =>
   site.send({
@@ -28,6 +31,118 @@ export const objectTypeName: Reads = one({
     "The object type's name (jira-service-management::assets::object-type-find).",
   of: ["body.objectTypeId", "workspaceId"],
   read: (given, site) => typeAt(site, given, idAt(given, "body.objectTypeId")),
+});
+
+/** What Assets itself calls the thing at `path` whose id stands in `field`; none when none does. */
+const setup =
+  (path: string, what: string) =>
+  (field = "id"): Reads =>
+    one({
+      description: what,
+      of: [field, "workspaceId"],
+      read: (given, site) =>
+        at(site, given, path, idAt(given, field)).pipe(
+          service.as(Schema.Struct({ name: text })),
+          Effect.map(({ name }) => known(name))
+        ),
+      when: has(field),
+    });
+export const schemaName = setup(
+  "/objectschema/{id}",
+  "The object schema's name (jira-service-management::assets::schema-list)."
+);
+export const typeName = setup(
+  "/objecttype/{id}",
+  "The object type's name (jira-service-management::assets::object-type-find)."
+);
+export const iconName = setup(
+  "/icon/{id}",
+  "The icon's name (jira-service-management::assets::icon-find-global-icons)."
+);
+export const statusName = setup(
+  "/config/statustype/{id}",
+  "The status's name (jira-service-management::assets::status-list)."
+);
+export const importName = setup(
+  "/importsource/{id}",
+  "The import source's name (jira-service-management::assets::get-import-source)."
+);
+
+/** Whose a status is: one schema's, or every schema's when it names none. */
+export const statusOf: Reads = one({
+  description:
+    "The name of the object schema the status belongs to, or: every schema (jira-service-management::assets::status-find, objectSchemaId).",
+  of: [],
+  read: (given, site) =>
+    at(site, given, "/config/statustype/{id}", idAt(given, "id")).pipe(
+      service.as(Schema.Struct({ name: text, objectSchemaId: text })),
+      Effect.flatMap(({ name, objectSchemaId }) => {
+        const schema = known(objectSchemaId) ?? "";
+        if (known(name) === undefined) {
+          return Effect.succeed(undefined);
+        }
+        return schema === ""
+          ? Effect.succeed(EVERY_SCHEMA)
+          : at(site, given, "/objectschema/{id}", schema).pipe(
+              service.as(Schema.Struct({ name: text })),
+              Effect.map((found) => known(found.name))
+            );
+      })
+    ),
+});
+
+/** Where a type stands now: under which other, and at which place there. */
+export const typePlace: Reads = one({
+  description:
+    "Where the object type stands now: its place, then the type above it by name, as in: 2 under Hardware, or: 0 under none (jira-service-management::assets::object-type-find, position and parentObjectTypeId).",
+  of: [],
+  read: (given, site) =>
+    at(site, given, "/objecttype/{id}", idAt(given, "id")).pipe(
+      service.as(
+        Schema.Struct({
+          parentObjectTypeId: Schema.optionalKey(
+            Schema.NullOr(Schema.Union([Schema.Finite, Schema.String]))
+          ),
+          position: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+        })
+      ),
+      Effect.flatMap(({ parentObjectTypeId, position }) => {
+        if ((position ?? undefined) === undefined) {
+          return Effect.succeed(undefined);
+        }
+        return (parentObjectTypeId ?? undefined) === undefined
+          ? Effect.succeed(`${position} under none`)
+          : typeAt(site, given, String(parentObjectTypeId)).pipe(
+              Effect.map((name) =>
+                name === undefined ? undefined : `${position} under ${name}`
+              )
+            );
+      })
+    ),
+});
+
+/** When an import runs by itself. */
+export const runsNow: Reads = one({
+  description:
+    "When it runs now: runInterval, then startTime, as in: P1D from 2027-01-04T08:00:00Z (jira-service-management::assets::get-import-schedule).",
+  of: ["importScheduleId"],
+  read: (given, site) =>
+    site
+      .send({
+        method: "GET",
+        params: {
+          schedule: idAt(given, "importScheduleId"),
+          source: idAt(given, "importSourceId"),
+          workspace: idAt(given, "workspaceId"),
+        },
+        path: `${ASSETS}/importsource/{source}/importschedule/{schedule}`,
+      })
+      .pipe(
+        service.as(Schema.Struct({ runInterval: text, startTime: text })),
+        Effect.map(({ runInterval, startTime }) =>
+          all([known(runInterval), known(startTime)])?.join(" from ")
+        )
+      ),
 });
 
 const Found = Schema.Struct({
@@ -73,6 +188,33 @@ export const connectedTo: Reads = one({
     ).pipe(
       service.as(Schema.Struct({ tickets: Schema.Array(Schema.Unknown) })),
       Effect.map(({ tickets }) => String(tickets.length))
+    ),
+});
+
+/** How many other objects point to it: their link goes with it. */
+export const referringTo: Reads = one({
+  description:
+    "How many other objects point to it, as a number (jira-service-management::assets::object-find-references, numberOfReferencedObjects of each added up; 0 when it answers none).",
+  of: [],
+  read: (given, site) =>
+    at(site, given, "/object/{id}/referenceinfo", idAt(given, "id")).pipe(
+      service.as(
+        Schema.Array(
+          Schema.Struct({
+            numberOfReferencedObjects: Schema.optionalKey(
+              Schema.NullOr(Schema.Finite)
+            ),
+          })
+        )
+      ),
+      Effect.map((kinds) => {
+        const counts = kinds.flatMap(
+          ({ numberOfReferencedObjects }) => numberOfReferencedObjects ?? []
+        );
+        return counts.length === kinds.length
+          ? String(counts.reduce((sum, count) => sum + count, 0))
+          : undefined;
+      })
     ),
 });
 

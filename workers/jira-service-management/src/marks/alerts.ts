@@ -28,13 +28,15 @@ import {
 } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
 import { files } from "../shows/files.ts";
+import { numbered, withId } from "../shows/named.ts";
 import { properties, whom } from "../shows/ops.ts";
+import { moment } from "../shows/when.ts";
 import { OPS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
 
 const alert = { alert: alertName() };
 const theAlert = ({ most, name }: Pick<LineOf<"alert">, "most" | "name">) =>
-  `the alert ${quoted(name("alert"), most)}`;
+  `the alert ${numbered(name("alert"), most)}`;
 
 /** Those of `fields` an alert has now, to put back. */
 const alertNow = (...fields: readonly string[]) =>
@@ -48,6 +50,8 @@ const alertNow = (...fields: readonly string[]) =>
     fields
   );
 
+/** Atlassian's own, for an alert that is given none. */
+const PRIORITY = "P3";
 const RESPONDERS = "body.responders";
 const VISIBLE = "body.visibleTo";
 const raised = {
@@ -77,7 +81,7 @@ export const alerts: DeskMarks = {
       names: alert,
       said: ["id"],
       says: (call) =>
-        `SILENCES ${theAlert(call)}: acknowledge it in the person's name. It is theirs from then on, and nobody further is called`,
+        `SILENCES ${theAlert(call)}: acknowledge it in the person's name. It is theirs from then on, and only steps that call until it is CLOSED still call`,
     }),
     mark: "sends",
     why: "Its escalations stop, and the others see who has it.",
@@ -129,7 +133,8 @@ export const alerts: DeskMarks = {
   "ops::add-services": {
     mark: "sends",
     refuses: UNNAMED,
-    route: "The person, in Jira.",
+    route:
+      "The person, in Jira: Operations, Alerts, the alert, its affected services.",
     why: "Tells others which services an alert is about.",
   },
   "ops::add-tags": {
@@ -148,8 +153,9 @@ export const alerts: DeskMarks = {
       names: alert,
       said: ["body.accountId", "id"],
       says: (call) =>
-        `Give ${theAlert(call)} to ${whole(call.person(call.text("body.accountId")))}. They are TOLD, at any hour, and it is theirs from then on`,
+        `Give ${theAlert(call)} to ${call.holder(call.text("body.accountId"))}. They are TOLD, at any hour, and it is theirs from then on. If somebody has acknowledged it, nobody else is called any more`,
     }),
+    before: alertNow("owner"),
     mark: "sends",
     refusedFor: lacks("body.accountId", "has to name whom"),
     why: "The person is told that they have it.",
@@ -170,7 +176,17 @@ export const alerts: DeskMarks = {
       names: { whom: theirNames(RESPONDERS, VISIBLE) },
       said: ["body.message"],
       says: ({ given, most, text }) =>
-        `Raise the alert ${quoted(text("body.message"), most)}${valueAt(given, "body", "responders") === undefined ? ". CALLS whoever this site's own rules say" : ""}`,
+        [
+          `Raise the alert ${quoted(text("body.message"), most)}`,
+          valueAt(given, "body", "priority") === undefined &&
+            `priority "${PRIORITY}"`,
+          valueAt(given, "body", "source") === undefined &&
+            "from this worker's address",
+          valueAt(given, "body", "responders") === undefined &&
+            "which CALLS whoever this site's own rules say",
+        ]
+          .filter((part) => part !== false)
+          .join(", "),
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -187,7 +203,7 @@ export const alerts: DeskMarks = {
       names: { ...alert, escalation: escalationOfAlert },
       said: ["body.escalationId", "id"],
       says: (call) =>
-        `CALLS the next in the escalation ${whole(call.name("escalation"))} about ${theAlert(call)}`,
+        `CALLS the next in the escalation ${withId(call, "escalation", "body.escalationId")} about ${theAlert(call)}`,
     }),
     mark: "sends",
     why: "Somebody further is called, at any hour.",
@@ -208,7 +224,7 @@ export const alerts: DeskMarks = {
       names: alert,
       said: ["body.endTime", "id"],
       says: (call) =>
-        `SILENCES ${theAlert(call)} for everyone until ${whole(call.text("body.endTime"))}`,
+        `SILENCES ${theAlert(call)} for everyone until ${moment(call.text("body.endTime"))}`,
     }),
     before: alertNow("snoozed", "snoozedUntil"),
     mark: "sends",
@@ -272,6 +288,7 @@ export const alerts: DeskMarks = {
     }),
     before: alertNow("priority"),
     mark: "sends",
+    refusedFor: lacks("body.priority", "has to be the new one"),
     why: "Rules decide by it whom an alert calls, and how.",
   },
 };
