@@ -6,6 +6,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   libraryAccount as account,
@@ -74,28 +75,30 @@ export const readExport = defineFunction({
   id: "google-photos::exports::read",
   // Copies an entry of the person's own archive into iii's storage: it reaches nobody else.
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    archive_id: Id.annotate({
-      description: "As google-photos::exports::list answers it.",
-    }),
-    limit: Schema.optionalKey(
-      Schema.Int.check(
-        Schema.isBetween({ maximum: 1000, minimum: 1 })
-      ).annotate({ description: "Files in a page; 100 unless given." })
-    ),
-    cursor: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "next_cursor of the page before, as it was, to read on.",
-      })
-    ),
-    path: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "One entry to put into storage; left out, list the entries.",
-      })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      archive_id: Id.annotate({
+        description: "As google-photos::exports::list answers it.",
+      }),
+      limit: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 1000, minimum: 1 })
+        ).annotate({ description: "Files in a page; 100 unless given." })
+      ),
+      cursor: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "next_cursor of the page before, as it was, to read on.",
+        })
+      ),
+      path: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "One entry to put into storage; left out, list the entries.",
+        })
+      ),
+    })
+  ),
   output: Schema.Struct({
     entries: Schema.Array(Entry),
     file: Schema.NullOr(

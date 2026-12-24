@@ -5,7 +5,14 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import { asked } from "person-approval/line";
 
+import { updateItemLine } from "./change-lines.ts";
 import {
   AlbumId,
   ItemId,
@@ -14,6 +21,8 @@ import {
   LibraryItem,
   NextPage,
   PageToken,
+  NotAsApproved,
+  theItem,
 } from "./library-shapes.ts";
 
 const Page = Schema.Struct({
@@ -170,16 +179,31 @@ export const searchLibraryItems = defineFunction({
   output: Page,
 });
 
-export const updateLibraryItem = defineFunction({
-  ...writes,
-  description:
-    "Sets the description of a media item this app uploaded, as shown in its info in Google Photos.",
-  error: Failure,
-  id: "google-photos::library-items::update",
-  input: Schema.Struct({
+/** The input of updateLibraryItem, and the line the person reads. */
+export const newDescription = asked(
+  Schema.Struct({
     account,
     description: Schema.String.check(Schema.isMaxLength(999)),
-    id: ItemId,
+    description_now: Schema.String.annotate({
+      description: "Its description now; empty when it has none.",
+    }),
+    ...theItem.fields,
   }),
+  updateItemLine
+);
+
+export const updateLibraryItem = defineFunction({
+  ...writes,
+  approvalDescribe: describeId({ id: "google-photos::library-items::update" }),
+  description:
+    "Sets the description of a media item this app uploaded, as shown in its info in Google Photos. Google does not say whether it is shared, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the item's name or description is another now (NotAsApproved).",
+  error: Schema.Union([...Failure.members, NeedsPersonApproval, NotAsApproved]),
+  id: "google-photos::library-items::update",
+  onBehalf: "sends",
+  input: newDescription.input,
   output: LibraryItem,
+});
+export const describeUpdateLibraryItem = describeContract({
+  ...updateLibraryItem,
+  input: newDescription.described,
 });

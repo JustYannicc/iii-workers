@@ -1,21 +1,12 @@
 {
-  "sendsOrSpends": {
-    "google-photos::albums::add-items": "Unsure: an album may be shared, so its members see what is added"
-  },
-  "backlog": [
-    "google-photos::albums::add-enrichment",
-    "google-photos::albums::create",
-    "google-photos::albums::remove-items",
-    "google-photos::albums::update",
-    "google-photos::library-items::update",
-    "google-photos::sessions::create",
-    "google-photos::sessions::delete"
-  ],
   "exits": [
     {"id":"google-photos::library::trash","to":"nobody_else","why":"moves the person's own photos to their own trash or back; refuses until a route reaches it"},
     {"id":"google-photos::library::update","to":"nobody_else","why":"changes the date, place, favourite or archive of the person's own photos; refuses until a route reaches it"},
     {"id":"google-photos::library::edit","to":"nobody_else","why":"rotates, crops or filters the person's own photo; refuses until a route reaches it"},
     {"id":"google-photos::creations::create","to":"nobody_else","why":"makes a collage, animation or video in the person's own library; refuses until a route reaches it"},
-    {"id":"google-photos::library-items::upload","to":"renamed:google-photos::photos::add","why":"a photo is added to the person's own library through photos::add, the photos layer's backend function, which refuses until uploads carry the headers they need"}
+    {"id":"google-photos::library-items::upload","to":"renamed:google-photos::photos::add","why":"a photo is added to the person's own library through photos::add, the photos layer's backend function, which refuses until uploads carry the headers they need"},
+    {"id":"google-photos::albums::create","to":"nobody_else","why":"makes a new, empty album of this app's in the person's own library; it is shared with nobody"},
+    {"id":"google-photos::sessions::create","to":"nobody_else","why":"makes a link for the person to pick photos with, in Google's own page; nothing in their library changes"},
+    {"id":"google-photos::sessions::delete","to":"nobody_else","why":"ends this app's access to what the person picked; their photos stay as they are, and they can pick again"}
   ]
 }

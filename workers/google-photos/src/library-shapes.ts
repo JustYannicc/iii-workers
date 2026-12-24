@@ -17,6 +17,24 @@ export const ItemId = Id.annotate({
     "A media item's id, as google-photos::library-items::list or ::search answer it.",
 });
 
+/** An item as a change names it: its file name tells the person which it is. */
+export const theItem = Schema.Struct({
+  filename: Schema.String.annotate({
+    description: "Its file name now; empty when it has none.",
+  }),
+  id: ItemId,
+});
+
+/** What the person approved is called otherwise in Google Photos now, so nothing was changed. */
+export class NotAsApproved extends Schema.TaggedError<NotAsApproved>()(
+  "NotAsApproved",
+  { id: Schema.String, what: Schema.Literals(["album", "item"]) }
+) {
+  override get message() {
+    return `Nothing was changed: the ${this.what} ${this.id} is not as the call says. Read it again and ask with what it says now.`;
+  }
+}
+
 export const NextPage = Schema.NullOr(Schema.String).annotate({
   description:
     "Pass as page_token to read the next page; null on the last page.",

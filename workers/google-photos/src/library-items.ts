@@ -4,15 +4,23 @@
 // does.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   batchGetLibraryItems,
+  describeUpdateLibraryItem,
+  newDescription,
   getLibraryItem,
   listLibraryItems,
   searchLibraryItems,
   updateLibraryItem,
 } from "./item-contracts.ts";
-import { GoogleItem, itemOf, ItemPage } from "./library-shapes.ts";
+import {
+  GoogleItem,
+  itemOf,
+  ItemPage,
+  NotAsApproved,
+} from "./library-shapes.ts";
 import { note } from "./note.ts";
 import { library } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -167,20 +175,40 @@ export const searchLibraryItemsLive = implement(searchLibraryItems, (input) => {
     );
 });
 
-export const updateLibraryItemLive = implement(
-  updateLibraryItem,
-  ({ account, description, id }) =>
-    note({ item: id }).pipe(
-      Effect.andThen(
-        library.send({
-          account,
-          body: { description },
-          method: "PATCH",
-          ...itemPath(id),
-          query: { updateMask: "description" },
-        })
-      ),
-      Item,
-      Effect.map(itemOf)
+/** The item, once it is called what the person read; NotAsApproved otherwise. */
+export const isItem = (
+  account: string | undefined,
+  { filename, id }: { readonly filename: string; readonly id: string }
+) =>
+  readLibraryItem(account, id).pipe(
+    Effect.filterOrFail(
+      (item) => (item.filename ?? "") === filename,
+      () => new NotAsApproved({ id, what: "item" })
     )
+  );
+
+export const updateLibraryItemLive = implement(updateLibraryItem, (input) =>
+  Effect.gen(function* describing() {
+    yield* requirePersonApproval(updateLibraryItem);
+    const { account, description, description_now, id } = input;
+    yield* note({ item: id });
+    const now = yield* isItem(account, input);
+    if ((now.description ?? "") !== description_now) {
+      return yield* new NotAsApproved({ id, what: "item" });
+    }
+    const changed = yield* library
+      .send({
+        account,
+        body: { description },
+        method: "PATCH",
+        ...itemPath(id),
+        query: { updateMask: "description" },
+      })
+      .pipe(Item);
+    return itemOf(changed);
+  })
+);
+export const describeUpdateLibraryItemLive = implementDescription(
+  describeUpdateLibraryItem,
+  newDescription.line
 );

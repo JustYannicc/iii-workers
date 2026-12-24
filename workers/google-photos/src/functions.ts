@@ -5,6 +5,7 @@ import { serve } from "iii-effect";
 import {
   addAlbumItemsLive,
   addEnrichmentLive,
+  albumLines,
   createAlbumLive,
   getAlbumLive,
   listAlbumsLive,
@@ -16,6 +17,7 @@ import { listExportsLive } from "./exports.ts";
 import { libraryBackend } from "./library-backend.ts";
 import {
   batchGetLibraryItemsLive,
+  describeUpdateLibraryItemLive,
   getLibraryItemLive,
   listLibraryItemsLive,
   searchLibraryItemsLive,
@@ -48,6 +50,8 @@ export const functions = serve(
   listLibraryItemsLive,
   searchLibraryItemsLive,
   updateLibraryItemLive,
+  describeUpdateLibraryItemLive,
+  ...albumLines,
   listExportsLive,
   readExportLive,
   // google-photos as a library behind the photos layer.

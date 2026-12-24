@@ -9,6 +9,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { contracts as asLibrary } from "./library-contracts.ts";
 import { service } from "./service.ts";
@@ -78,16 +79,19 @@ export const createSession = defineFunction({
     "Starts picking photos or videos from a Google Photos account: answers a link for the person to open and pick in. Poll google-photos::sessions::get until picked, then read them with google-photos::media::list.",
   error: Failure,
   id: "google-photos::sessions::create",
-  input: Schema.Struct({
-    account,
-    max_items: Schema.optionalKey(
-      Schema.Int.check(
-        Schema.isBetween({ maximum: 2000, minimum: 1 })
-      ).annotate({
-        description: "Most items the person may pick, 2000 unless given.",
-      })
-    ),
-  }),
+  onBehalf: "nobody_else",
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      max_items: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 2000, minimum: 1 })
+        ).annotate({
+          description: "Most items the person may pick, 2000 unless given.",
+        })
+      ),
+    })
+  ),
   output: Session,
 });
 
@@ -109,7 +113,8 @@ export const deleteSession = defineFunction({
     "Ends a picking session, and with it access to what was picked in it. Google asks apps to end each session once they have read it.",
   error: Failure,
   id: "google-photos::sessions::delete",
-  input: Schema.Struct({ account, id: SessionId }),
+  onBehalf: "nobody_else",
+  input: takesOnly(Schema.Struct({ account, id: SessionId })),
   output: Schema.Struct({ id: Schema.String }),
 });
 
@@ -142,6 +147,10 @@ export {
   addAlbumItems,
   addEnrichment,
   createAlbum,
+  describeAddAlbumItems,
+  describeAddEnrichment,
+  describeRemoveAlbumItems,
+  describeUpdateAlbum,
   Enrichment,
   getAlbum,
   listAlbums,
@@ -150,12 +159,18 @@ export {
 } from "./album-contracts.ts";
 export {
   batchGetLibraryItems,
+  describeUpdateLibraryItem,
   getLibraryItem,
   listLibraryItems,
   searchLibraryItems,
   updateLibraryItem,
 } from "./item-contracts.ts";
-export { Album, LibraryFailure, LibraryItem } from "./library-shapes.ts";
+export {
+  Album,
+  LibraryFailure,
+  LibraryItem,
+  NotAsApproved,
+} from "./library-shapes.ts";
 export {
   createCreation,
   deleteAlbum,
