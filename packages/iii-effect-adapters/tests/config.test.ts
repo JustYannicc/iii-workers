@@ -400,12 +400,14 @@ test("a changed setting is seen by the next Config read", async () => {
     id: "configuration::ensure",
     input: Schema.Struct({ id: Schema.String }),
     output: Schema.Struct({ action: Schema.String }),
+    takesMore: "A stand-in reads only what its test needs.",
   });
   const get = defineFunction({
     description: "Stand-in.",
     id: "configuration::get",
     input: Schema.Struct({ id: Schema.String }),
     output: Schema.Struct({ id: Schema.String, value: Schema.Unknown }),
+    takesMore: "A stand-in reads only what its test needs.",
   });
   const notify = defineFunction({
     description: "The settings' own reload target.",

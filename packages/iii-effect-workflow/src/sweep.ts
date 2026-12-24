@@ -44,6 +44,7 @@ export const sweepFunction = (worker: string) =>
       ),
     }),
     output: SweepCounts,
+    takesMore: "The engine adds its own fields to what an observer gets.",
   });
 
 /** The name a clock's timer goes by. */

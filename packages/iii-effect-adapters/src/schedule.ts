@@ -266,6 +266,7 @@ export const schedule = <E = never, R = never>(
     id: options.id,
     input: RunInput,
     output: RunOutput,
+    takesMore: "The engine adds its own fields to what an observer gets.",
     ...(options.error === undefined ? {} : { error: options.error }),
   });
   const once = missed === undefined || missed === "skip" ? undefined : missed;

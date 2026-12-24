@@ -24,6 +24,7 @@ import { currentFailureWireMode } from "./failure-wire-mode.ts";
 import type { FailureWireMode } from "./failure-wire-mode.ts";
 import { cleanPaths } from "./host-paths.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
+import { strayOf } from "./stray.ts";
 import {
   ENVELOPE_KEY,
   ENVELOPE_START,
@@ -305,7 +306,8 @@ export const wireError = (
 };
 
 /**
- * Decode a payload as the spec's input, failing with `InvalidInput`. A payload whose object key
+ * Decode a payload as the spec's input, failing with `InvalidInput`, also for a field a write does not
+ * take. A payload whose object key
  * cannot be read reliably on this runtime fails too, before its schema is read (backslash-keys.ts).
  */
 export const decodeInput = <I>(
@@ -316,6 +318,14 @@ export const decodeInput = <I>(
     Effect.mapError(
       (issue) => new InvalidInput({ message: invalidInput(spec.id, issue) })
     ),
+    Effect.tap(() => {
+      const message = strayOf(spec)(payload);
+      return message === undefined
+        ? Effect.void
+        : Effect.fail(
+            new InvalidInput({ message: invalidInput(spec.id, { message }) })
+          );
+    }),
     Effect.flatMap((value) =>
       Option.match(
         keysGuarded()

@@ -376,15 +376,12 @@ test("unshownFields holds the totals line to the contract too", async () => {
   assert.deepEqual(problems, []);
 });
 
-test("a contract that takes described by mistake has every call shown whole too", async () => {
-  withGateKey();
-  const mistaken = contractOf(commit.described);
-  gate.allow(mistaken, plain, "s_1");
-  const refused = await outcomeOf(plain, mistaken);
-  assert.equal(reasonOf(refused), "not_shown_in_full");
+test("a contract that takes described by mistake is not served", async () => {
+  await assert.rejects(
+    async () => await outcomeOf(plain, contractOf(commit.described)),
+    /test::commit: .*which only its describe function takes\. Put its input there/u
+  );
   assert.deepEqual(ran, []);
-  gate.allowShownWhole(mistaken, plain, "s_1");
-  assert.equal(await outcomeOf(plain, mistaken).then(reasonOf), "ran");
 });
 
 const describes = (input: FunctionSpec<Committed, null, null>["input"]) =>

@@ -41,6 +41,7 @@ import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
 import type { IncomingCall } from "./service.ts";
 import { Activity } from "./settings-status.ts";
+import { strayOf } from "./stray.ts";
 import { VIEW_MIME } from "./view-spec.ts";
 import type { ViewOptions } from "./view-spec.ts";
 import {
@@ -137,13 +138,16 @@ export interface Implementation<I, O, E, R> extends Servable<R> {
  * The handler must return the contract's output and may fail only with the contract's `error`:
  * anything else does not compile. It may acquire resources (`Scope`), released when the
  * invocation ends. A contract that says `refuses` takes person-approval's `refusing` for it and
- * nothing else: any other handler throws here.
+ * nothing else: any other handler throws here, and so does an input that nothing can tell a dropped
+ * field of.
  */
 export const implement = <I, O, E, R>(
   spec: FunctionSpec<I, O, E>,
   handler: (input: I) => Effect.Effect<NoInfer<O>, NoInfer<E>, R>
 ): Implementation<I, O, E, R> => {
   checkRefusingHandler(spec, handler);
+  // An input that would lose a field unseen throws here, not at its first call.
+  strayOf(spec);
   return noteChecked({
     handler,
     run: (payload, guard) =>

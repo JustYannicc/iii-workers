@@ -117,7 +117,7 @@ test("a field that is sent in another form is decoded once", async () => {
 test("a field the function does not take is refused by its name, and the person reads that it is", async () => {
   const { line: read, refused } = await given({ cc: ["bob@example.com"], to });
   assert.equal(read, 'This will be refused: it takes no field "cc"');
-  assert.match(refused ?? "", /it takes no field cc$/mu);
+  assert.match(refused ?? "", /unknown field cc$/mu);
   assert.doesNotMatch(refused ?? "", /bob/u);
 });
 
@@ -130,7 +130,7 @@ test("a name that is no field's is quoted and cut for the person, and not repeat
   );
   assert.doesNotMatch(read, /[\p{Cc}\u202E]/u);
   assert.ok(read.length <= 256);
-  assert.match(refused ?? "", /it takes no field …$/mu);
+  assert.match(refused ?? "", /unknown field …$/mu);
   assert.doesNotMatch(refused ?? "", /Dear/u);
 });
 
@@ -232,7 +232,7 @@ test.each([
   "a field inside another that the function does not take is refused by its path: %s",
   (path, sent) => {
     const [first] = (refusal(sent) ?? "").split("\n");
-    assert.equal(first, `it takes no field ${path}`);
+    assert.equal(first, `unknown field ${path}`);
   }
 );
 
@@ -312,7 +312,7 @@ test.each([
   (_where, schema, sent, path) => {
     assert.deepEqual(saysOf<object>(schema, sent), {
       line: `This will be refused: it takes no field "${path}"`,
-      refused: `it takes no field ${path}`,
+      refused: `unknown field ${path}`,
     });
   }
 );
@@ -337,7 +337,7 @@ const Reminder = Schema.Union([
 test("a field is held to the member of a union that the function really reads", () => {
   assert.deepEqual(saysOf(Reminder, { notify: false, when: "next week" }), {
     line: 'This will be refused: it takes no field "notify"',
-    refused: "it takes no field notify",
+    refused: "unknown field notify",
   });
   assert.equal(
     saysOf(Reminder, { notify: false, when: "2026-12-12T10:15:00Z" }).refused,
@@ -351,7 +351,7 @@ test("a field is held to the member of a union that the function really reads", 
   });
   assert.equal(
     saysOf(Sized, { size: { by: "large", unit: "cm" } }).refused,
-    "it takes no field size.unit"
+    "unknown field size.unit"
   );
   assert.equal(
     saysOf(Sized, { size: { by: "12", unit: "cm" } }).refused,
@@ -376,11 +376,11 @@ test("a struct without fields takes none beside members that are sent in another
   const options = { loud: true };
   assert.equal(
     saysOf(When, { options, when: "2026-12-12T10:15:00Z" }).refused,
-    "it takes no field options.loud"
+    "unknown field options.loud"
   );
   assert.equal(
     saysOf(When, { options, when: "tomorrow" }).refused,
-    "it takes no field options"
+    "unknown field options"
   );
   const Maybe = Schema.Struct({ options: Schema.optional(Empty) });
   for (const sent of [{}, { options: null }, { options: {} }]) {
@@ -388,7 +388,7 @@ test("a struct without fields takes none beside members that are sent in another
   }
   assert.equal(
     saysOf(Maybe, { options }).refused,
-    "it takes no field options.loud"
+    "unknown field options.loud"
   );
 });
 
@@ -407,7 +407,7 @@ test("a call the function takes is taken, also where its codec writes less than 
   assert.equal(saysOf(OneWay, { seats: "2" }).refused, undefined);
   assert.equal(
     saysOf(OneWay, { row: 3, seats: "2" }).refused,
-    "it takes no field row"
+    "unknown field row"
   );
   // Nothing stands for a null when it is written.
   const Lossy = Schema.Struct({
@@ -417,7 +417,7 @@ test("a call the function takes is taken, also where its codec writes less than 
     assert.equal(saysOf(Lossy, sent).refused, undefined);
   }
   assert.equal(saysOf(Nothing, {}).refused, undefined);
-  assert.equal(saysOf(Nothing, { row: 3 }).refused, "it takes no field row");
+  assert.equal(saysOf(Nothing, { row: 3 }).refused, "unknown field row");
 });
 
 test("what follows a tuple's repeated part, and a record's names, are read as they are written", () => {
@@ -436,14 +436,14 @@ test("what follows a tuple's repeated part, and a record's names, are read as th
   );
   assert.equal(
     saysOf(Rows, { named: { ada: { row: 1, seat: 2 } }, rows }).refused,
-    "it takes no field named.ada.seat"
+    "unknown field named.ada.seat"
   );
   assert.equal(
     saysOf(Rows, {
       named: {},
       rows: [...rows.slice(0, 3), { end: true, row: 3 }],
     }).refused,
-    "it takes no field rows[3].row"
+    "unknown field rows[3].row"
   );
 });
 
@@ -493,7 +493,7 @@ test("callers read the schema the struct has, its shared parts and those that co
       guest: ada,
       where: { and: [{ text: "a" }, { not: true, text: "b" }], text: "c" },
     }).refused,
-    "it takes no field where.and[1].not"
+    "unknown field where.and[1].not"
   );
 });
 

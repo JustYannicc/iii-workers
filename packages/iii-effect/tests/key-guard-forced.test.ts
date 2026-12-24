@@ -74,6 +74,8 @@ const named = defineFunction({
   id: "test::named",
   input: Schema.Struct({ id: Schema.String }),
   keyGuard: "read",
+  // A write refuses a field it does not take, whatever its key.
+  readOnly: true,
   output: Schema.Struct({}),
 });
 const namedLive = implement(named, () =>

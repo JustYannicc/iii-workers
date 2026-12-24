@@ -228,6 +228,7 @@ export const defineSettings = <A>(spec: {
         // workers do with theirs.
         internal: true,
         output: ReloadResult,
+        takesMore: "The engine adds its own fields to what an observer gets.",
       });
       const unit = (trigger: string) =>
         asUnit(onChange.id, {

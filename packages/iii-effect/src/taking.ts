@@ -27,7 +27,7 @@ export type Json = typeof Schema.Json.Type;
 const ENGINES_OWN = "_caller_worker_id";
 
 /** What one step of a codec hands to the next: a call at first, then what was read of it. */
-type Handed = typeof Schema.Unknown.Type;
+export type Handed = typeof Schema.Unknown.Type;
 
 const jsonIn = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Unknown)
@@ -256,6 +256,11 @@ export const taking = <I>(struct: Schema.Codec<I, unknown>) => {
           toJsonSchema: ({ schemas: [taken = {}] }) => taken,
         })
       ),
+    /**
+     * The fields of a call the codec has read that it left out. What was sent may hold more than JSON:
+     * the SDK hands on a stream as an object of its own.
+     */
+    leftOut: (call: Handed): readonly Path[] => untakenBy(codec.ast, call),
     /** The fields of a call that the function does not take; none when it refuses the call anyway. */
     untaken: (call: Json): readonly Path[] =>
       Option.isNone(Schema.decodeUnknownOption(codec)(call))

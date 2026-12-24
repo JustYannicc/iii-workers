@@ -129,7 +129,7 @@ const make = <I, O, E>(
  * - there is no delayed delivery and no dedup key, and `standard` queues are unordered: order holds only
  *   within one `message_group_field` value of a `fifo` queue.
  *
- * The engine adds `_caller_worker_id` to an object payload; a Struct ignores it.
+ * The engine adds `_caller_worker_id` to an object payload; a function leaves it out.
  */
 export function defineQueue<I, O, E = never>(
   options: ContractQueue<I, O, E>
@@ -150,6 +150,8 @@ export function defineQueue<I, O, E>(
       id: options.id,
       input: options.payload,
       output: Schema.Void,
+      takesMore:
+        "A stored message may be from an earlier version, which had other fields.",
       ...(options.error === undefined ? {} : { error: options.error }),
     })
   );

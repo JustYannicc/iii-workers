@@ -48,6 +48,12 @@ export const REFUSES_UNTAKEN = new SchemaTransformation.Transformation(
   SchemaGetter.passthrough<typeof Schema.Json.Type>()
 );
 
+/** Whether a schema is an input of `takesOnly`, or of what is built on it. */
+export const isTakesOnly = (ast: SchemaAST.AST) =>
+  (ast.encoding ?? []).some(
+    ({ transformation }) => transformation === REFUSES_UNTAKEN
+  );
+
 /**
  * The steps by which `described` reads a call, of every `asked`: they take fields that its function
  * does not, to say in the line that such a call will be refused.

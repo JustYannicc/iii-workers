@@ -170,6 +170,8 @@ const serveRoutes = <E, R>(
           id: route.id,
           input: route.input,
           output: HttpReply,
+          takesMore:
+            "iii's http worker calls it with a whole request, and a new one may send more.",
         }),
         (input) => respond(app, input)
       )

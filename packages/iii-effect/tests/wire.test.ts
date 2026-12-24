@@ -43,8 +43,9 @@ const failureOf = <E>(effect: Effect.Effect<never, E>) => {
 test("derives request_format and response_format from the schemas", () => {
   assert.deepEqual(registration(greet), {
     description: "Greets the given name.",
+    // A write refuses a field it does not take, and says so.
     request_format: {
-      additionalProperties: true,
+      additionalProperties: false,
       properties: { name: { description: "Who to greet", type: "string" } },
       required: ["name"],
       type: "object",
@@ -67,7 +68,11 @@ test("an empty struct is registered as an object, which iii's tools read as type
     output: Schema.Struct({}),
   });
   const form = registration(ping);
-  assert.deepEqual(form.request_format, { type: "object" });
+  // Its input is closed: a write without fields takes none.
+  assert.deepEqual(form.request_format, {
+    additionalProperties: false,
+    type: "object",
+  });
   assert.deepEqual(form.response_format, { type: "object" });
 });
 
@@ -79,6 +84,7 @@ test("an annotated empty struct keeps its annotations and becomes an object", ()
     output: Schema.Struct({}),
   });
   assert.deepEqual(registration(ping).request_format, {
+    additionalProperties: false,
     description: "Nothing",
     type: "object",
   });

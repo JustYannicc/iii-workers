@@ -147,7 +147,10 @@ test("renamed keys, classes, defaults and open parts that stay open are taken", 
   assert.equal(take(taken)._tag, "Success");
   for (const name of ["kept", "more", "renamed"] as const) {
     const more = { ...taken, [name]: { ...taken[name], zz: 1 } };
-    assert.match(String(take(more)), new RegExp(`no field ${name}\\.zz`, "u"));
+    assert.match(
+      String(take(more)),
+      new RegExp(`unknown field ${name}\\.zz`, "u")
+    );
   }
 });
 
@@ -167,11 +170,11 @@ test("where two records' rules take one name, the call is held to the one that i
   assert.deepEqual(read(taken), Result.succeed(taken));
   assert.match(
     String(read({ ...taken, "x-a": { one: "1", two: "2" } })),
-    /takes no field ….one/u
+    /unknown field ….one/u
   );
   assert.match(
     String(read({ ...taken, own: { one: "1", two: "2" } })),
-    /takes no field own.two/u
+    /unknown field own.two/u
   );
 });
 
@@ -200,7 +203,7 @@ test("a name that would be read as another is refused, such as 1.0 for the numbe
     read({ 1: "a", 2.5: "b" }),
     Result.succeed({ 1: "a", 2.5: "b" })
   );
-  assert.match(String(read({ 1: "a", "1.0": "b" })), /takes no field …/u);
+  assert.match(String(read({ 1: "a", "1.0": "b" })), /unknown field …/u);
 });
 
 test("an input of takesOnly or asked can stand in another one", () => {
@@ -225,14 +228,14 @@ test("an input of takesOnly or asked can stand in another one", () => {
     { ...call, list: [{ a: "1", zz: 1 }] },
     { ...call, asked: { a: "3", zz: 1 } },
   ]) {
-    assert.match(String(read(wrong)), /takes no field zz/u);
+    assert.match(String(read(wrong)), /unknown field zz/u);
   }
   // Only the engine puts its own beside the fields of a call, and it does so at the top.
   const own_id = { _caller_worker_id: "w1" };
   assert.deepEqual(read({ ...call, ...own_id }), Result.succeed(call));
   assert.match(
     String(read({ ...call, one: { a: "2", ...own_id } })),
-    /takes no field one\._caller_worker_id/u
+    /unknown field one\._caller_worker_id/u
   );
 });
 
@@ -261,7 +264,7 @@ test("a text where a nested input without fields stands is refused", () => {
     takesOnly(Schema.Struct({ none: takesOnly(Schema.Struct({})) }))
   );
   assert.deepEqual(read({ none: {} }), Result.succeed({ none: {} }));
-  assert.match(String(read({ none: "a text" })), /takes no field none/u);
+  assert.match(String(read({ none: "a text" })), /unknown field none/u);
 });
 
 test("what an input is sent as loses its exemption with the step that refuses", () => {
@@ -289,7 +292,7 @@ test("a step written by hand is taken where it makes as many fields as it is giv
   );
   assert.match(
     String(read({ part: { on: "2026-12-24", zz: 1 } })),
-    /takes no field part.zz/u
+    /unknown field part.zz/u
   );
   // Nothing tells whether it makes use of both.
   assert.throws(
@@ -318,11 +321,11 @@ test("a text that holds JSON is followed on every level", () => {
   );
   assert.match(
     String(read(textOf({ a: { a: "1" }, zz: 1 }))),
-    /takes no field part\.zz/u
+    /unknown field part\.zz/u
   );
   assert.match(
     String(read(textOf({ a: { a: "1", zz: 1 } }))),
-    /takes no field part\.a\.zz/u
+    /unknown field part\.a\.zz/u
   );
 });
 
@@ -361,7 +364,7 @@ test("after a step written by hand, the member of a union that reads the call is
   // Too long for the first by then, and the second has no b.
   assert.match(
     String(read({ part: { a: "12", b: "2" } })),
-    /takes no field part\.b/u
+    /unknown field part\.b/u
   );
 });
 
@@ -390,7 +393,7 @@ test("tagged structs that share a field are taken beside renamed and added keys"
     const wrong = { ...sent, _tag: "A" };
     assert.match(
       String(read({ part: { kind: wrong, n: "3", number: "3" } })),
-      /takes no field /u
+      /unknown field /u
     );
   }
 });

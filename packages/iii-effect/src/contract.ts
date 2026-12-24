@@ -3,6 +3,7 @@
 import * as Schema from "effect/Schema";
 
 import { isRecord } from "./is-record.ts";
+import { isTakesOnly } from "./taking-schema.ts";
 import { declaredView, declaredVisibility } from "./view-spec.ts";
 import type { ViewDeclaration, ViewOptions, Visibility } from "./view-spec.ts";
 
@@ -97,6 +98,8 @@ export interface FunctionSpec<I, O, E> {
   readonly approvalDescribe?: string | undefined;
   /** What it does in a person's name; see `OnBehalf` and `person-approval`. */
   readonly onBehalf?: OnBehalf | undefined;
+  /** Why a call of this write may carry fields it does not take. See `defineFunction`. */
+  readonly takesMore?: string | undefined;
   /**
    * Why nothing is lost for good, for a `"nobody_else"` write whose name sounds as if something
    * were (`…::remove`, `…::clear`). See `defineFunction`.
@@ -323,6 +326,33 @@ const assertKeeps = ({
   }
 };
 
+/** Throws unless `takesMore` says something, on a function that would refuse such a field. */
+const assertTakesMore = ({
+  id,
+  private: isPrivate,
+  readOnly,
+  takesMore,
+}: {
+  readonly id: string;
+  readonly private?: boolean | undefined;
+  readonly readOnly?: boolean | undefined;
+  readonly takesMore?: string | undefined;
+}) => {
+  if (takesMore === undefined) {
+    return;
+  }
+  if (readOnly === true || isPrivate === true) {
+    throw new Error(
+      `${id}: takesMore is only for a write: a read and a private event leave out a field they do not take as it is`
+    );
+  }
+  if (takesMore.trim() === "") {
+    throw new Error(
+      `${id}: takesMore needs who sends fields it does not take, and why`
+    );
+  }
+};
+
 /** Throws unless `calledBy` says something, beside the one mark that may go without an approval. */
 const assertCalledBy = ({
   approvedBy,
@@ -362,8 +392,11 @@ const assertMarks = (spec: {
   readonly keeps?: string | undefined;
   readonly calledBy?: string | undefined;
   readonly approvedBy?: string | undefined;
+  readonly private?: boolean | undefined;
   readonly returnsCredential?: string | undefined;
+  readonly takesMore?: string | undefined;
 }) => {
+  assertTakesMore(spec);
   assertKeeps(spec);
   assertCalledBy(spec);
   if (
@@ -466,6 +499,14 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly onBehalf?: OnBehalf | undefined;
   /**
+   * A write refuses a call with a field it does not take, at any depth, by the field's path, before
+   * its handler runs. This says why one takes such calls and leaves the field out: who sends it, and
+   * why ("the engine adds its own fields to what it delivers", "iii's router calls it, and a new one
+   * may send more"). Its `request_format` then says so too. A read and a private event leave such a
+   * field out as it is, and never say it.
+   */
+  readonly takesMore?: string | undefined;
+  /**
    * For a `"nobody_else"` write that deletes, removes or replaces by its name: in one sentence, why
    * nothing is lost for good ("it stays in the library", "the service gives it back for 30 days").
    * `pnpm check:worker` asks for it; a write that has no such sentence, or that swaps a whole
@@ -556,6 +597,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     output: spec.output,
     private: spec.private ?? false,
     observable: spec.observable === false ? false : undefined,
+    takesMore: spec.takesMore,
     ...(spec.view === undefined
       ? {}
       : { view: declaredView(spec.id, spec.view) }),
@@ -606,14 +648,24 @@ const isEmptyStruct = (node: Record<string, unknown>) =>
   !("type" in node) &&
   !("properties" in node);
 
-/** JSON Schema of the JSON form of `schema`, in the shape `request_format` and `response_format` take. */
-export const jsonFormat = (schema: Schema.Top): Record<string, unknown> => {
-  const document = Schema.toJsonSchemaDocument(schema);
+/**
+ * JSON Schema of the JSON form of `schema`, in the shape `request_format` and `response_format` take.
+ * `closed`: an object has no other fields than those it names (`additionalProperties: false`).
+ */
+export const jsonFormat = (
+  schema: Schema.Top,
+  closed = false
+): Record<string, unknown> => {
+  const document = Schema.toJsonSchemaDocument(
+    schema,
+    closed ? { onExcessProperty: "error" } : undefined
+  );
   // A struct without fields comes out as "anything but null", which iii's tools and the registry
   // read as untyped ("unknown"). Say what it is: an object, as iii's own workers write it.
   if (isEmptyStruct(document.schema)) {
     const { not: _anything, ...annotations } = document.schema;
-    return { ...annotations, type: "object" };
+    const empty = { ...annotations, type: "object" };
+    return closed ? { ...empty, additionalProperties: false } : empty;
   }
   const definitions =
     Object.keys(document.definitions).length > 0
@@ -622,6 +674,18 @@ export const jsonFormat = (schema: Schema.Top): Record<string, unknown> => {
   return { ...document.schema, ...definitions };
 };
 
+/**
+ * Whether a function is held to what its caller sent: a field its schema leaves out refuses the call,
+ * since the caller was not told that it does nothing (`stray.ts`). So is every write but one that says
+ * who sends more; a read and a private event leave it out.
+ */
+export const isClosed = (spec: AnySpec) =>
+  spec.readOnly !== true && !spec.private && spec.takesMore === undefined;
+
+/** What callers are shown of a function's input: closed where a field it does not take is refused. */
+export const requestFormat = (spec: AnySpec) =>
+  jsonFormat(spec.input, isClosed(spec) || isTakesOnly(spec.input.ast));
+
 /** What the engine shows for a function: its description, both formats, and any metadata. */
 export const registration = (
   spec: AnySpec,
@@ -629,7 +693,7 @@ export const registration = (
 ) => {
   const shown = {
     description: spec.description,
-    request_format: jsonFormat(spec.input),
+    request_format: requestFormat(spec),
     response_format: jsonFormat(spec.output),
     ...(spec.private ? { private: true } : {}),
     ...(metadata === undefined ? {} : { metadata }),
