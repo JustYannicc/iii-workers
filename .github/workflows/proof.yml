@@ -10,7 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: harness message, commit: 73451b5d7860389beb36a7ce6a7af78419b99c90, folder: harness }
+          - { name: shared crate, commit: 6d97dcf7bf485cf3937a98fae4a5c0bc4b93fbc1, folder: crates/chat-tools }
+          - { name: acp-client, commit: 6d97dcf7bf485cf3937a98fae4a5c0bc4b93fbc1, folder: acp-client }
+          - { name: claude-code, commit: 6d97dcf7bf485cf3937a98fae4a5c0bc4b93fbc1, folder: provider-claude-code }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -38,24 +40,6 @@ jobs:
       - name: What the lock file needs
         if: always()
         run: git diff -- '*Cargo.lock'
-      - name: Install iii 0.28.0 for the engine tests
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          III_RELEASE_TAG: iii/v0.28.0
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-          iii --version
-      - name: Write the missing golden files
-        working-directory: ${{ matrix.folder }}
-        run: |
-          UPDATE_GOLDENS=1 cargo test --all-features --test schemas || true
-          git add -A -- tests/golden && git diff --cached -- tests/golden > /tmp/goldens.patch
-      - uses: actions/upload-artifact@v4
-        with:
-          name: goldens-${{ strategy.job-index }}
-          path: /tmp/goldens.patch
       - name: Test
         working-directory: ${{ matrix.folder }}
         run: cargo test --all-features --no-fail-fast
