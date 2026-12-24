@@ -6,23 +6,23 @@ permissions:
   contents: read
 # A stack of nine commits, each on top of the one before; L0 is main.
 env:
-  L0: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
+  L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
-  L2: 81cf964f89623bbf918863d4790d51f9f325ace6
-  L3: 2336d797b7319fdf23d0a1f4fc7706081fdd1df1
-  L4: fd5362c480d489895046ba6b83c3cc801f11df4a
-  L5: 97622ef52760bf7f2ed466f5c035afd6a7db14ff
-  L6: a681b96445ee82e4589bfa235dd9a2934f2d6e26
-  L7: 28ab58013b7d6808d37a9d736f4efe47b03e64d5
-  L8: b5ce21d2b53ee61b977fffdc5cb760964ad89f4e
-  L9: 3f7f57f3423c0fba170c01665c59ed7c8e5ea5e6
+  L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
+  L3: 6ccf1cdbb3f901b2248d90c65bb2937f54e2d6c5
+  L4: 466eafe30396ec3e88279a99a489d4dca176f39a
+  L5: d062e5bb3ab082e379bac95e49f5d3b3123868a8
+  L6: 6f80d43cc056bb3c770c1122b9023978f88499dd
+  L7: 7f2a8159d528e5ad28e933506262f1de75e235f6
+  L8: 4cd85369ff5daf11c6b1bf34d90dafc03984f837
+  L9: cabdb8ff439578aaf4aeaa67fb0dca99ddaf4206
 
 jobs:
   test:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 2
       matrix:
         include:
           - { name: checks, layers: "1 2 3 4 5 6 7 8 9", kind: checks }
@@ -83,7 +83,7 @@ jobs:
       - name: Every layer
         shell: bash
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # a failure is counted, and the next check still runs
           if [ "$KIND" != harness ]; then export CARGO_TARGET_DIR="$PWD/target/proof"; fi
           out="$RUNNER_TEMP/out"; failed=0
           # step NAME COMMAND...: runs it, says how it ended, and goes on.
@@ -178,7 +178,7 @@ jobs:
           }
           if [ "$KIND" = web ]; then npm install -g pnpm@11.13.1; fi
           if [ "$KIND" = checks ]; then
-            pip install --quiet pytest pytest-xdist pyyaml
+            pip install --quiet --break-system-packages pytest pytest-xdist pyyaml
             sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep zsh
             curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /tmp actionlint
           fi
