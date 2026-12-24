@@ -75,6 +75,10 @@ const unknown = ({ method, path }: ApiWrite) => {
     : `use ${own}, which does this`;
 };
 
+/** Whether a text shows nothing, which Zendesk may take for no text at all. */
+const isBlank = (text: string) =>
+  !/[^\s\u2800\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(text);
+
 const wrongFields = (
   { fields: takes, method, required, words = {} }: Entry,
   given: Fields
@@ -97,7 +101,7 @@ const wrongFields = (
     return `it needs the field ${missing}`;
   }
   const unsaid = Object.entries(words).find(
-    ([flag, text]) => given[flag] === true && !Object.hasOwn(given, text)
+    ([flag, text]) => given[flag] === true && isBlank(plain(given[text] ?? " "))
   );
   if (unsaid !== undefined) {
     return `it needs the field ${unsaid[1]} when ${unsaid[0]} is true: without it Zendesk may show an older comment instead`;
@@ -230,6 +234,6 @@ export const writeLine = (call: ApiWrite) => {
     const does = entry.says.replaceAll(NOW, (_, thing: string) =>
       called(thing, most)
     );
-    return `Zendesk: ${does}${given === "" ? "" : `: ${given}`}. ${isBrief ? (entry.brief ?? entry.effect) : entry.effect}`;
+    return `Zendesk: ${does}${given === "" ? "" : `: ${given}`}. ${isBrief ? (entry.brief?.(fields) ?? entry.effect) : entry.effect}`;
   }, call.account);
 };

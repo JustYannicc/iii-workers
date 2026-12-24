@@ -88,7 +88,7 @@ export interface Entry {
   /** What follows, as Zendesk documents it, for the person. */
   readonly effect: string;
   /** The same in the fewest words, for a line that has no room for all of it. */
-  readonly brief?: string;
+  readonly brief?: (fields: Fields) => string;
   readonly fields: Readonly<Record<string, Kind>>;
   readonly method: "DELETE" | "POST" | "PUT";
   readonly named: readonly Named[];
@@ -165,9 +165,11 @@ const renamed = (
   by: string,
   page: string,
   effect: string,
-  fields: Entry["fields"]
+  fields: Entry["fields"],
+  brief = effect
 ): Entry => ({
   body: under(thing),
+  brief: () => brief,
   effect,
   fields,
   method: "PUT",
@@ -289,7 +291,7 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: message,
-    brief: MAILED_BRIEF,
+    brief: () => MAILED_BRIEF,
     effect: MAILED,
     fields: { body: said, subject: said, to: addresses },
     method: "POST",
@@ -301,7 +303,7 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: message,
-    brief: MAILED_BRIEF,
+    brief: () => MAILED_BRIEF,
     effect: MAILED,
     fields: { body: said, to: addresses },
     method: "POST",
@@ -316,8 +318,9 @@ export const TABLE: readonly Entry[] = [
     // https://support.zendesk.com/hc/en-us/articles/4604333207578 and
     // https://support.zendesk.com/hc/en-us/articles/1260804207369
     effect:
-      "Agents see it. Closing it mails none of its people, who can still reply; triggers may mail others",
-    brief: "Its people are not mailed; triggers may mail others",
+      "Agents see it. Closing or reopening it mails none of its people, who can still reply; triggers may mail others",
+    brief: ({ state: set }) =>
+      `Agents see it; ${set === undefined ? "" : `${set === "closed" ? "closing" : "reopening"} mails nobody in it; `}triggers may mail others`,
     fields: { state, subject: said },
     method: "PUT",
     named: [TICKET, SIDE],
@@ -352,7 +355,8 @@ export const TABLE: readonly Entry[] = [
     "groups/groups/#update-group",
     // https://support.zendesk.com/hc/en-us/articles/4408821199258
     "All agents see it; with a new name, Explore reports that filter by the old one find nothing",
-    { description: text, name }
+    { description: text, name },
+    "All agents see it; Explore reports by an old name go empty"
   ),
   renamed(
     "macro",
@@ -376,6 +380,8 @@ export const TABLE: readonly Entry[] = [
     // https://developer.zendesk.com/api-reference/ticketing/tickets/suspended_tickets/#recover-suspended-ticket
     effect:
       "It becomes a ticket, or part of the one it was sent for, with this account as requester, NOT the sender; agents may be mailed",
+    brief: () =>
+      "It becomes a ticket or part of one, this account its requester, NOT the sender; agents may be mailed",
     fields: {},
     method: "PUT",
     named: SUSPENDED,

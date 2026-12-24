@@ -8,7 +8,14 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { changes } from "./changes.ts";
-import { allowed, lineOf, lineOfUntyped, unasked, untyped } from "./gate.ts";
+import {
+  allowed,
+  lineOf,
+  linesOf,
+  lineOfUntyped,
+  unasked,
+  untyped,
+} from "./gate.ts";
 import { answering, ok, rawTicket, success } from "./harness.ts";
 import { world } from "./there.ts";
 
@@ -184,6 +191,97 @@ test("solving a problem says how many incidents are solved with it, and is held 
     }),
     "This will be refused: incidents_now goes with status solved"
   );
+});
+
+test("a line with little room still says that the text goes on each incident, or is refused", async () => {
+  const reply = {
+    account: "work",
+    body: "Hi Ada, your order was held up by the printer fault we fixed this morning, so it goes out today. Thanks",
+    cc_now: ["bo@example.com"],
+    incidents_now: 14,
+    public: true,
+    requester_now: "ada.lovelace@example.com",
+    status: "solved" as const,
+    subject_now: "Wireless network drops out twice a day",
+    ticket_id: 48_213,
+  };
+  const line = await lineOf(contracts.describeCreateComment, reply);
+  assert.match(
+    line,
+    /^Reply in PUBLIC on .* SOLVES ITS 14 OPEN INCIDENTS TOO, THIS TEXT ON EACH\. They are mailed\. As account "work"$/u
+  );
+  const more = Array.from({ length: 60 }, (_, at) => [
+    `${"b".repeat(at)}bo@example.com`,
+  ]);
+  const comment = {
+    files: [],
+    formatted: false,
+    public: true,
+    text: reply.body,
+    uploads: [],
+  };
+  const { body: _body, public: _public, status: _status, ...on } = reply;
+  const macro = {
+    ...on,
+    changes: ['status "solved"'],
+    comment,
+    id: 3,
+    left_out: [],
+    macro_name: "Close as solved",
+  };
+  const all = [
+    ...(await linesOf(
+      contracts.describeCreateComment,
+      more.flatMap((cc_now) => [
+        { ...reply, cc_now },
+        { ...reply, cc_now, public: false },
+      ])
+    )),
+    ...(await linesOf(
+      contracts.describeApplyMacro,
+      more.flatMap((cc_now) => [
+        { ...macro, cc_now },
+        { ...macro, cc_now, comment: { ...comment, public: false } },
+      ])
+    )),
+  ];
+  const refused = all.filter((one) => one.startsWith("This will be refused"));
+  assert.ok(refused.length > 0 && refused.length < all.length);
+  for (const one of all.filter((each) => !refused.includes(each))) {
+    assert.match(
+      one,
+      /^(?:Add an internal note|Apply|Reply in PUBLIC).* INCIDENTS TOO, (?:THIS TEXT ON EACH|with this text on each)\. /u
+    );
+  }
+});
+
+/** The preview of a macro that sets a custom status, all that Zendesk says of the status after it. */
+const withStatus = async (says: Readonly<Record<string, string>>) => {
+  const macro = await macroWith({}, []);
+  const { status: _status, ...ticket } = rawTicket(7);
+  const { run } = answering((sent) => {
+    if (sent.path === "/api/v2/custom_statuses/62.json") {
+      return ok({ custom_status: { ...says, agent_label: "Done", id: 62 } });
+    }
+    if (sent.path === MACRO) {
+      return ok({ result: { ticket: { ...ticket, custom_status_id: 62 } } });
+    }
+    return sent.path.startsWith("/api/v2/tickets/7")
+      ? problem(sent)
+      : macro.has(sent);
+  });
+  return await run(call(contracts.previewMacro, { id: 3, ticket_id: 7 }));
+};
+
+test("a macro whose custom status stands for solved solves a problem's incidents too", async () => {
+  const [solved, held, unsaid] = await Promise.all([
+    withStatus({ status_category: "solved" }),
+    withStatus({ status_category: "hold" }),
+    withStatus({}),
+  ]);
+  assert.equal(success(solved).incidents_now, 2);
+  assert.equal(success(held).incidents_now, undefined);
+  assert.match(JSON.stringify(unsaid), /not_found/u);
 });
 
 test("a macro that solves a problem says so in its preview, and applying it is held to it", async () => {

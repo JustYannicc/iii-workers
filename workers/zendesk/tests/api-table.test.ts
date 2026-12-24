@@ -31,8 +31,8 @@ for (const entry of TABLE) {
     const line = await lineOf(describeApiWrite, call);
     assert.doesNotMatch(line, /refused/u, line);
     assert.ok(
-      [entry.effect, entry.brief ?? entry.effect].some((said) =>
-        line.includes(said)
+      [entry.effect, entry.brief?.(call.fields ?? {}) ?? entry.effect].some(
+        (said) => line.includes(said)
       ),
       line
     );
@@ -263,6 +263,83 @@ test("a public comment of a merge has words of the call's own, or is refused", a
   assert.match(
     lines[1] ?? "",
     /^This will be refused: it needs the field source_comment when/u
+  );
+});
+
+test("a public comment of a merge that shows nothing is none", async () => {
+  const lines = await linesOf(
+    describeApiWrite,
+    [" ", "\n\t ", "\u00A0", "\u200B\u3164"].map((target_comment) => ({
+      ...PUBLIC_MERGE,
+      fields: { ...PUBLIC_MERGE.fields, target_comment },
+    }))
+  );
+  for (const line of lines) {
+    assert.match(
+      line,
+      /^This will be refused: it needs the field target_comment when/u
+    );
+  }
+});
+
+test("a group's new name and a recovered ticket have a shorter line, which still says what follows", async () => {
+  const group = entryAt("PUT", "/groups/{group_id}");
+  const recovered = entryAt(
+    "PUT",
+    "/suspended_tickets/{suspended_ticket_id}/recover"
+  );
+  const [renamed, back] = await linesOf(describeApiWrite, [
+    {
+      ...callOf(group),
+      account: "work",
+      fields: {
+        description:
+          "Everyone who answers printers and scanners in Oslo, Norway",
+        name: "Printers and scanners in Oslo, Norway",
+      },
+      now: { group: "Printers and scanners in Oslo and in Bergen" },
+    },
+    {
+      ...callOf(recovered),
+      account: "work",
+      now: {
+        sender: "ada.lovelace@example.com",
+        "suspended ticket": "The printer on the third floor jams again",
+      },
+    },
+  ]);
+  assert.match(
+    renamed ?? "",
+    /^Zendesk: .*All agents see it; Explore reports by an old name go empty\. As /u
+  );
+  assert.match(
+    back ?? "",
+    /^Zendesk: .* or part of one, this account its requester, NOT the sender; agents may be mailed\. As /u
+  );
+});
+
+test("only closing or reopening a side conversation is said to mail nobody in it", async () => {
+  const side = entryAt(
+    "PUT",
+    "/tickets/{ticket_id}/side_conversations/{side_conversation_id}"
+  );
+  const subject = "Again";
+  const lines = await linesOf(
+    describeApiWrite,
+    [{ state: "closed", subject }, { state: "open", subject }, { subject }].map(
+      (fields) => ({
+        ...callOf(side),
+        fields,
+      })
+    )
+  );
+  assert.deepEqual(
+    lines.map((line) => /Agents see it.*(?=\. As )/u.exec(line)?.[0]),
+    [
+      "Agents see it; closing mails nobody in it; triggers may mail others",
+      "Agents see it; reopening mails nobody in it; triggers may mail others",
+      "Agents see it; triggers may mail others",
+    ]
   );
 });
 

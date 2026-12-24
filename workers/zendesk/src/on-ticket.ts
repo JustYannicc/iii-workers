@@ -3,7 +3,7 @@
 import { Schema } from "effect";
 
 import { ZendeskId } from "./shapes.ts";
-import { quoted, whole } from "./words.ts";
+import { cut, quoted, whole } from "./words.ts";
 
 const Said = Schema.String.check(Schema.isMinLength(1));
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
@@ -41,9 +41,11 @@ export const named = (values: readonly string[]) =>
 export const about = (
   id: number,
   input: { readonly requester_now: string; readonly subject_now: string },
-  most: number
+  most: number,
+  isBrief = false
 ) =>
-  `the Zendesk ticket ${quoted(input.subject_now, most)} (${id}) of ${whole(input.requester_now)}`;
+  // Its number says which ticket it is, so a short line leaves out how long its subject is.
+  `the Zendesk ticket ${(isBrief ? cut : quoted)(input.subject_now, most)} (${id}) of ${whole(input.requester_now)}`;
 /** Whom Zendesk mails beside the requester: those copied in, and the agents who follow it. */
 export const copied = (on: {
   readonly cc_now?: readonly string[] | undefined;
@@ -59,17 +61,21 @@ export const copied = (on: {
     .join("");
 
 /**
- * What solving a problem ticket does to the tickets linked to it:
+ * What solving a problem ticket does to the tickets linked to it: Zendesk solves each and puts the
+ * comment, if there is one, on it. Whom a text reaches is never what a shorter line leaves out.
  * https://support.zendesk.com/hc/en-us/articles/4408835103898
  */
 export const solvesToo = (
   incidents: number | undefined,
   hasText: boolean,
   isBrief = false
-) =>
-  incidents === undefined
-    ? ""
-    : `SOLVES ITS ${incidents} OPEN INCIDENT${incidents === 1 ? "" : "S"} TOO${hasText && !isBrief ? ", with this text on each" : ""}. `;
+) => {
+  if (incidents === undefined) {
+    return "";
+  }
+  const each = isBrief ? ", THIS TEXT ON EACH" : ", with this text on each";
+  return `SOLVES ITS ${incidents} OPEN INCIDENT${incidents === 1 ? "" : "S"} TOO${hasText ? each : ""}. `;
+};
 /** What is wrong with a call that names incidents and solves nothing. */
 export const solvesNone = (input: {
   readonly incidents_now?: number | undefined;

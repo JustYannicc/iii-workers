@@ -405,7 +405,11 @@ test("what a macro sets by number is named in the preview: brand, form, status, 
   const named = {
     "GET /api/v2/brands/61.json": ok({ brand: { id: 61, name: "Acme" } }),
     "GET /api/v2/custom_statuses/62.json": ok({
-      custom_status: { agent_label: "Waiting for parts", id: 62 },
+      custom_status: {
+        agent_label: "Waiting for parts",
+        id: 62,
+        status_category: "hold",
+      },
     }),
     "GET /api/v2/groups/64.json": ok({ group: { id: 64, name: "Repairs" } }),
     "GET /api/v2/ticket_fields/65.json": ok({
