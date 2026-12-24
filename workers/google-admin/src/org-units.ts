@@ -154,7 +154,7 @@ export const describeMoveOrgUnit = describeContract(moveOrgUnit);
 export const deleteOrgUnit = defineFunction({
   ...asks(
     "google-admin::org-units::delete",
-    "Deletes an empty org unit for good. Google refuses while users or devices are in it, and does not say what becomes of the settings made for it."
+    "Deletes an empty org unit for good. Google refuses while users or devices are in it, and does not say what becomes of the settings made for it. If it is where new shared drives are made, nobody can make any until that is changed."
   ),
   input: Schema.Struct({ account, org_unit: OrgUnitPath }).check(
     showsWhole(deleteOrgUnitLine)

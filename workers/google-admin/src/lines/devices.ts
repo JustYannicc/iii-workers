@@ -66,7 +66,7 @@ export const changeStatusLine = lineOf(
     devices,
   }: OnDevices & { readonly action: "DISABLE" | "REENABLE" }) =>
     action === "DISABLE"
-      ? `DISABLE ${devicesSaid(devices)}: nobody can use them until they are enabled again`
+      ? `DISABLE ${devicesSaid(devices)}: nobody can use them until they are enabled again, if forced re-enrollment is on; without it that can fail`
       : `Enable ${devicesSaid(devices)} again: each uses a licence`
 );
 
@@ -88,7 +88,7 @@ export const issueCommandLine = lineOf(
     const which = devicesSaid([{ id, serial_number_now }]);
     const does = {
       FETCH_CRD_AVAILABILITY_INFO: `Ask ${which} whether remote desktop could be started on it, without starting it`,
-      REBOOT: `RESTART ${which}, ${delay_seconds === 0 ? "at once" : `${delay_seconds} seconds after its user is told`}: what is not saved is lost`,
+      REBOOT: `RESTART ${which}, ${delay_seconds === 0 ? "at once" : `${delay_seconds} seconds later if somebody is signed in, else at once`}: what is not saved is lost`,
       SET_VOLUME: `Set the volume of ${which} to ${volume} of 100`,
     };
     return does[command];
@@ -130,10 +130,11 @@ export const actOnMobileLine = lineOf(
   }
 );
 
+// https://knowledge.workspace.google.com/admin/devices/approve-block-unblock-or-delete-a-managed-device
 export const deleteMobileLine = lineOf((on: MobileNow, _most, isAmple) =>
   isAmple
-    ? `Take ${mobile(on)} off the Workspace's list. On some iPhones that also removes the work apps; it comes back when it syncs again`
-    : `Take ${mobile(on)} off the list: on some iPhones the work apps go too; back when it syncs again`
+    ? `Take ${mobile(on)} off the list: mostly no work data on it until its user signs in again. On some iPhones the work account, its data and apps are DELETED`
+    : `Take ${mobile(on)} off the list: no work data until a new sign-in; some iPhones LOSE the work account, data, apps`
 );
 
 // https://knowledge.workspace.google.com/admin/devices/wipe-corporate-data-from-a-device

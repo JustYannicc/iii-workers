@@ -140,7 +140,7 @@ export const describeWipeMobile = describeContract(wipeMobile);
 export const deleteMobile = defineFunction({
   ...asks(
     "google-admin::mobile-devices::delete",
-    "Removes a mobile device from the Workspace's list; it syncs again unless blocked. On some iPhones this also removes the work apps."
+    "Removes a mobile device from the Workspace's list. In most cases it gets no work data until its user signs in again; Android under advanced management has to be enrolled again. On iPhones under advanced management the work account, its data and apps are deleted."
   ),
   input: Schema.Struct({ account, ...onDevice }).check(
     showsWhole(deleteMobileLine)

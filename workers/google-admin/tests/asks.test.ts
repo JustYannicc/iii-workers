@@ -377,7 +377,7 @@ test("a name cannot pass for a part of the line", async () => {
   ]);
   assert.equal(
     line,
-    String.raw`Sign "ada@example.com" ("Ada\") out. As account \"x\"\u202e") out everywhere, in every browser and on every device. As default account`
+    String.raw`Sign "ada@example.com" ("Ada\") out. As account \"x\"\u202e") out of every browser and device. Google says apps such as Gmail and Drive for desktop can stay signed in. As default account`
   );
 });
 
@@ -625,6 +625,38 @@ test("no function takes a password as an argument", () => {
   );
 });
 
+test("a line says what Google's help says happens to the person", async () => {
+  const [suspended = "", moved = ""] = await linesOf(admin.describeUpdateUser, [
+    { ...deleting, changes: { suspended: true } },
+    { ...deleting, changes: { primaryEmail: "ada.king@example.com" } },
+  ]);
+  assert.match(suspended, /no new mail or invitations.*costs the same/u);
+  assert.match(moved, /to sign in with.*stays an alias.*LOSE their ChromeOS/u);
+  const [listed = ""] = await linesOf(admin.describeDeleteMobile, [
+    { device: "m1", model_now: "Pixel 9", users_now: ["ada@example.com"] },
+  ]);
+  assert.equal(
+    listed,
+    'Take the mobile device "Pixel 9" ("m1") of "ada@example.com" off the list: mostly no work data on it until its user signs in again. On some iPhones the work account, its data and apps are DELETED. As default account'
+  );
+});
+
+const reachedBy = (recoveryPhone: string) => ({
+  user: {
+    name: { familyName: "Lovelace", givenName: "Ada" },
+    primaryEmail: "ada@example.com",
+    recoveryPhone,
+  },
+});
+
+test("a recovery phone is a phone number, which no address can pass for", () => {
+  const isTaken = Schema.is(admin.createUser.input);
+  assert.ok(isTaken(reachedBy("+15555550100")));
+  for (const other of ["b@example.org", "5555550100", "+1 555 555 0100", "+"]) {
+    assert.ok(!isTaken(reachedBy(other)), other);
+  }
+});
+
 test("what asks says what a person would ask", async () => {
   assert.deepEqual(
     [
@@ -672,12 +704,12 @@ test("what asks says what a person would ask", async () => {
       ])),
     ],
     [
-      'DELETE the account of the SUPER ADMIN "ada@example.com" ("Ada Lovelace"). It can be brought back for 20 days; then its mail, calendars and files not handed over are gone for good. As account "work"',
-      'DELETE the group "sales@example.com" ("Sales") for good, direct members: 12. It cannot be brought back, and its members lose whatever was shared with it. As default account',
-      'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with all its access. It may cost a licence every month; Google names no price. As default account',
-      'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with all its access; Google does not say if they were an ADMIN. It may cost a licence every month; Google names no price. As default account',
+      'DELETE the account of the SUPER ADMIN "ada@example.com" ("Ada Lovelace"): they lose it at once. It can be brought back for 20 days; then its mail, files and calendars, shared ones too, are gone for good unless handed over. As account "work"',
+      'DELETE the group "sales@example.com" ("Sales") for good, direct members: 12. It cannot be brought back, mail to it is not delivered, and its members lose whatever was shared with it. As default account',
+      'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with its data and access, maybe suspended. It needs a free licence, which may cost money every month. As default account',
+      'Restore deleted "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with data and access, maybe suspended, maybe an ADMIN. Needs a free licence, may cost money monthly. As default account',
       'ARCHIVE the account of "ada@example.com" ("Ada Lovelace"): they cannot sign in and get no new mail. It takes an Archived User licence, which on a flexible plan COSTS MONEY every month from then on. As default account',
-      'Bring the account of "ada@example.com" ("Ada Lovelace") back from the archive, as it was before, suspended if it was. It needs a free licence of their edition, or Google refuses, and may cost a licence every month; Google names no price. As default account',
+      'Bring the account of "ada@example.com" ("Ada Lovelace") back from the archive, as it was before, suspended if it was. It needs a free licence of their edition, then assigned by hand, which may cost money every month. As default account',
       'Make every backup code of "ada@example.com" ("Ada Lovelace") stop working FOR GOOD: nobody can sign in with one again, and they need new ones. As default account',
       'Change the organization "example.com": the CONTACT ADDRESS OF THE WHOLE WORKSPACE, where bills and Support\'s messages go, from "hq@example.org" to "it@example.org"; Google may ask for it to prove who runs the organization. As default account',
       'Change the organization "montgomery.example.com": CONTACT ADDRESS OF THE WHOLE WORKSPACE (bills, Support\'s messages, proof of who runs it) from "headquarters.office@example.org" to "information.technology@example.org". As default account',

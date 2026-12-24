@@ -46,6 +46,7 @@ import {
   MY_CUSTOMER,
   NextPage,
   PAGE,
+  Phone,
   reads,
   Segment,
 } from "./shared.ts";
@@ -140,11 +141,7 @@ const userFields = {
 // How they get back in when they cannot sign in: only of an account that is new.
 const recovery = {
   recoveryEmail: Schema.optionalKey(Schema.String),
-  recoveryPhone: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "In E.164 form, such as +15555550100.",
-    })
-  ),
+  recoveryPhone: Schema.optionalKey(Phone),
 };
 const Name = Schema.Struct({
   familyName: Schema.String,
@@ -211,7 +208,7 @@ export const describeCreateUser = describeContract(createUser);
 export const updateUser = defineFunction({
   ...asks(
     "google-admin::users::update",
-    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
+    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} Another primary address is what they sign in with then, and the old one stays an alias; Google says they lose their ChromeOS profile with what is saved in it, their Android work profile and the data of some apps. A suspended user cannot sign in, gets no new mail or invitations, and costs the same as before. The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({
@@ -234,7 +231,7 @@ export const describeUpdateUser = describeContract(updateUser);
 export const setArchived = defineFunction({
   ...spends(
     "google-admin::users::set-archived",
-    `Archives a user, or brings them back. An archived user cannot sign in and gets no new mail; what they have stays. Archiving takes an Archived User licence, which on a flexible plan is added by itself and costs money every month from then on. Bringing them back needs a free licence of their edition, which may cost money too; they are as they were before, suspended if they were. ${HANDS_BACK} The account the call is made with cannot be archived.`
+    `Archives a user, or brings them back. An archived user cannot sign in and gets no new mail; what they have stays. Archiving takes an Archived User licence, which on a flexible plan is added by itself and costs money every month from then on. Bringing them back needs a free licence of their edition, which an administrator then assigns by hand in the Admin console and which may cost money too; they are as they were before, suspended if they were. ${HANDS_BACK} The account the call is made with cannot be archived.`
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({
@@ -273,7 +270,7 @@ export const describeSetSignIn = describeContract(setSignIn);
 export const deleteUser = defineFunction({
   ...asks(
     "google-admin::users::delete",
-    "Deletes a user. For 20 days google-admin::users::undelete can bring them back; after that their mail, calendars and the files not handed over are gone for good. The account the call is made with is refused."
+    "Deletes a user. For 20 days google-admin::users::undelete can bring them back; after that their mail, files and calendars, those they share with others too, are gone for good unless handed over. The account the call is made with is refused."
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({ account, ...onUser, admin_now: AdminNow }).check(
@@ -286,7 +283,7 @@ export const describeDeleteUser = describeContract(deleteUser);
 export const undeleteUser = defineFunction({
   ...spends(
     "google-admin::users::undelete",
-    "Restores a user deleted in the last 20 days, with all their access. It may cost a licence every month."
+    "Restores a user deleted in the last 20 days, with their data and access. They come back suspended if they were, or if their data was handed over. It needs a free licence, and may cost one every month."
   ),
   input: Schema.Struct({
     account,
@@ -325,7 +322,7 @@ export const describeMakeAdmin = describeContract(makeAdmin);
 export const signOut = defineFunction({
   ...asks(
     "google-admin::users::sign-out",
-    "Signs a user out of every web and device session and resets their sign-in cookies."
+    "Signs a user out of every web and device session and resets their sign-in cookies. Google says that apps such as Gmail and Drive for desktop can stay signed in."
   ),
   input: Schema.Struct({ account, ...onUser }).check(showsWhole(signOutLine)),
   output: Done,

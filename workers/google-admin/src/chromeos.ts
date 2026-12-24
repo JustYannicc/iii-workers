@@ -165,7 +165,7 @@ export const describeMoveChromeOs = describeContract(moveChromeOs);
 export const changeChromeOsStatus = defineFunction({
   ...asks(
     "google-admin::chromeos::change-status",
-    "Disables ChromeOS devices, such as lost ones, or enables them again, which uses a licence each. The person reads every serial number, so as many go in one call as fit in their line. Deprovisioning is not among them: google-admin::chromeos::deprovision says why."
+    "Disables ChromeOS devices, such as lost ones, or enables them again, which uses a licence each. A disabled device goes on using its licence, and without forced re-enrollment disabling can fail. The person reads every serial number, so as many go in one call as fit in their line. Deprovisioning is not among them: google-admin::chromeos::deprovision says why."
   ),
   input: Schema.Struct({
     account,
