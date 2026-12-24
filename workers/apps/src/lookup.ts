@@ -216,3 +216,18 @@ export const titleOf = (
     onNone: () => words(id),
     onSome: ({ title }) => title,
   });
+
+/**
+ * Everything the apps are described from, as one text to compare. The next time a schedule runs is
+ * left out, since it passes on its own, and so is what no app is made of.
+ */
+export const printOf = (index: Index): string =>
+  JSON.stringify(
+    [...index.workers].map(([app, worker]) => [
+      worker,
+      index.served.get(app),
+      index.reacting.get(app),
+      index.scheduled.get(app)?.map(({ next_at: _passes, ...rest }) => rest),
+      index.settings.get(app),
+    ])
+  );

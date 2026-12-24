@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { describe, describeAll } from "../src/describe.ts";
-import { indexOf } from "../src/lookup.ts";
+import { describe, summarise } from "../src/describe.ts";
+import { indexOf, printOf } from "../src/lookup.ts";
+import { summaryOf } from "../src/shapes.ts";
 import { NOW, snapshot } from "./snapshot.ts";
 
 const index = indexOf(snapshot);
@@ -16,7 +17,7 @@ const known = (app: string) => {
 
 test("every worker is an app but connections that offer nothing, and iii's own are marked", () => {
   assert.deepEqual(
-    describeAll(index).map(({ app, kind, part_of_iii }) => [
+    summarise(index).map(({ app, kind, part_of_iii }) => [
       app,
       kind,
       part_of_iii,
@@ -153,4 +154,36 @@ test("an app outside the default namespace keeps its functions apart", () => {
 
 test("an app that is not on the engine is none", () => {
   assert.equal(describe(index, "forms"), undefined);
+});
+
+test("the list counts what an app's own view holds", () => {
+  for (const summary of summarise(index)) {
+    assert.deepEqual(summary, summaryOf(known(summary.app)));
+  }
+});
+
+test("a schedule's next time, a tab and a command line are no change; a new function is", () => {
+  const before = {
+    ...snapshot,
+    schedules: [{ next_at: NOW, target: { function_id: "greeter::greet" } }],
+  };
+  const print = printOf(indexOf(before));
+  const passing = {
+    ...before,
+    functions: [
+      ...before.functions,
+      { function_id: "iii::ade::other", worker_name: "browser:2" },
+    ],
+    schedules: before.schedules.map((each) => ({ ...each, next_at: NOW + 1 })),
+    workers: [...before.workers, { name: "browser:2" }, { name: "iii-call-8" }],
+  };
+  assert.equal(printOf(indexOf(passing)), print);
+  const grown = {
+    ...before,
+    functions: [
+      ...before.functions,
+      { function_id: "door::close", worker_name: "door" },
+    ],
+  };
+  assert.notEqual(printOf(indexOf(grown)), print);
 });

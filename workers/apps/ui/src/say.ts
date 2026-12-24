@@ -1,0 +1,47 @@
+// What the page says about counts, times and what a tool does.
+import type { Acts, AppSummary, Tool } from "../../src/shapes.ts";
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** What an app has, leaving out what it has none of: "7 tools · 1 schedule". */
+export const countsOf = ({ counts }: AppSummary): string =>
+  [
+    { count: counts.tools, one: "tool" },
+    { count: counts.schedules, one: "schedule" },
+    {
+      count: counts.web_addresses,
+      many: "web addresses",
+      one: "web address",
+    },
+    { count: counts.reactions, one: "reaction" },
+    { count: counts.events, one: "event" },
+  ]
+    .flatMap(({ count, many, one }) =>
+      count === 0 ? [] : [plural(count, one, many)]
+    )
+    .join(" · ");
+
+const ACTS: Readonly<Record<Acts, string>> = {
+  acts_physically: "Acts in the real world",
+  administers: "Changes the whole setup",
+  nobody_else: "Changes your own things",
+  sends: "Sends as you",
+  sends_to_person: "Tells you something",
+  spends: "Spends your money",
+};
+
+/** What a tool does in the person's name, when the app says. */
+export const actsOf = ({ acts, only_reads }: Tool): string | undefined => {
+  if (only_reads) {
+    return "Only looks";
+  }
+  return acts === undefined ? undefined : ACTS[acts];
+};
+
+/** A time as the person's own clock and language write it. */
+export const timeOf = (at: number): string =>
+  new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(at);

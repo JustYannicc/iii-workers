@@ -12,9 +12,8 @@ import {
 } from "iii-effect";
 
 import { changed, engineChanged } from "./contracts.ts";
-import { describeAll } from "./describe.ts";
 import { readEngine } from "./engine.ts";
-import { indexOf } from "./lookup.ts";
+import { indexOf, printOf } from "./lookup.ts";
 
 const SOURCES = [
   "engine::on-workers-changed",
@@ -24,27 +23,6 @@ const SOURCES = [
 
 /** A worker starting registers its functions and observers over a moment: looked at once, after. */
 const SETTLE = "500 millis";
-
-/** Everything the page shows but the next time a schedule runs, which passes on its own. */
-const fingerprint = readEngine.pipe(
-  Effect.map((snapshot) => {
-    const apps = describeAll(indexOf(snapshot));
-    return {
-      apps: apps.length,
-      print: JSON.stringify(
-        apps.map(({ starts, ...app }) => ({
-          ...app,
-          starts: {
-            ...starts,
-            schedules: starts.schedules.map(
-              ({ next_at: _passes, ...schedule }) => schedule
-            ),
-          },
-        }))
-      ),
-    };
-  })
-);
 
 export const changedLive = implement(changed, (event) => Effect.succeed(event));
 
@@ -58,9 +36,10 @@ export const makeChanges = Effect.gen(function* makeChanges() {
       yield* Ref.set(last, undefined);
       return;
     }
-    const { apps, print } = yield* fingerprint;
+    const index = indexOf(yield* readEngine);
+    const print = printOf(index);
     if ((yield* Ref.get(last)) !== print) {
-      yield* raise(changed, { apps });
+      yield* raise(changed, { apps: index.workers.size });
       // Only now: a raise that failed is made again at the next look.
       yield* Ref.set(last, print);
     }

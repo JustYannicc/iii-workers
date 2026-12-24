@@ -476,13 +476,15 @@ export const defineFunction = <I, O, E = never>(spec: {
       : { approvalDescribe: spec.approvalDescribe }),
     ...(spec.onBehalf === undefined ? {} : { onBehalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
-    ...(spec.flow === undefined ? {} : { flow: spec.flow }),
   };
+  // Only a flow's own `get` carries the flow's declaration.
+  const flowing =
+    spec.flow === undefined ? contract : { ...contract, flow: spec.flow };
   // Only a function whose answer carries a credential says who it is for.
   const credential =
     spec.returnsCredential === undefined
-      ? contract
-      : { ...contract, returnsCredential: spec.returnsCredential };
+      ? flowing
+      : { ...flowing, returnsCredential: spec.returnsCredential };
   // Only a backend's write carries its hub, and only a write that cannot act yet carries why.
   const approved =
     spec.approvedBy === undefined

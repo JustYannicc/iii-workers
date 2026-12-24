@@ -8,7 +8,15 @@ import { functionOf, observersOf, ownerOf, refTo, titleOf } from "./lookup.ts";
 import type { Index } from "./lookup.ts";
 import { BEHIND_A_PART, PARTS } from "./parts.ts";
 import { ActsSchema } from "./shapes.ts";
-import type { Announced, App, Automation, Stage, Tool } from "./shapes.ts";
+import type {
+  Announced,
+  App,
+  AppSummary,
+  Automation,
+  Stage,
+  Starts,
+  Tool,
+} from "./shapes.ts";
 import { describedAs, netsOf, startsOf } from "./starts.ts";
 import { eventTitle, firstSentence, sentenceCase } from "./words.ts";
 
@@ -29,58 +37,68 @@ const flowTitles = (flows: readonly FlowPicture[]) =>
     ])
   );
 
-/** The apps other than this one that react to `fn`. */
+/** The names of the apps other than this one that react to `fn`. */
 const reactingTo = (index: Index, app: string, fn: ListedFunction) => {
   const names = new Set(
     observersOf(index, fn).map(({ target }) => ownerOf(index, target).name)
   );
   names.delete(app);
-  return [...names].toSorted().map(refTo);
+  return names;
 };
 
-const eventsOf = (index: Index, app: string): readonly Announced[] =>
+/** An app's events, and any other function of it another app has chosen to react to. */
+const announcedBy = (index: Index, app: string) =>
   (index.served.get(app) ?? []).flatMap((fn) => {
-    const { function_id } = fn;
     const reacting = reactingTo(index, app, fn);
     const isEvent = fn.private === true && !isInternal(fn);
-    // An event, or a function another app has chosen to react to.
-    if (GENERATED.test(function_id) || !(isEvent || reacting.length > 0)) {
-      return [];
-    }
-    return [
-      {
-        description: describedAs(fn),
-        function_id,
-        reacting,
-        title: titleOf(fn, function_id, eventTitle),
-      },
-    ];
+    return (isEvent || reacting.size > 0) && !GENERATED.test(fn.function_id)
+      ? [{ fn, reacting }]
+      : [];
   });
 
-const toolsOf = (
-  index: Index,
-  app: string,
-  // What a schedule, a web address or a queue runs is said there.
-  started: ReadonlySet<string>
-): readonly Tool[] => {
-  const titles = flowTitles(index.flows.get(app) ?? []);
-  return (index.served.get(app) ?? []).flatMap((fn) => {
-    const { function_id, metadata } = fn;
+/** The functions an app can be asked for, but those a schedule, a web address or a queue runs. */
+const offeredBy = (index: Index, app: string, starts: Starts) => {
+  const started = new Set([
+    ...netsOf(index, app),
+    ...[...starts.schedules, ...starts.web_addresses, ...starts.queues].map(
+      ({ function_id }) => function_id
+    ),
+  ]);
+  return (index.served.get(app) ?? []).filter((fn) => {
     // `callers: "app"`: only its own page calls it.
     const isHidden =
-      fn.private === true || isInternal(fn) || metadata?.callers === "app";
-    if (isHidden || GENERATED.test(function_id) || started.has(function_id)) {
-      return [];
-    }
-    const tool: Tool = {
-      description: describedAs(fn),
-      function_id,
-      only_reads: metadata?.read_only === true,
-      title: titles.get(function_id) ?? titleOf(fn, function_id),
-    };
-    const acts = actsOf(metadata?.on_behalf);
-    return [Option.isSome(acts) ? { ...tool, acts: acts.value } : tool];
+      fn.private === true || isInternal(fn) || fn.metadata?.callers === "app";
+    return !(
+      isHidden ||
+      started.has(fn.function_id) ||
+      GENERATED.test(fn.function_id)
+    );
   });
+};
+
+const eventOf = ({
+  fn,
+  reacting,
+}: ReturnType<typeof announcedBy>[number]): Announced => ({
+  description: describedAs(fn),
+  function_id: fn.function_id,
+  reacting: [...reacting].toSorted().map(refTo),
+  title: titleOf(fn, fn.function_id, eventTitle),
+});
+
+const toolOf = (
+  fn: ListedFunction,
+  titles: ReadonlyMap<string, string>
+): Tool => {
+  const { function_id, metadata } = fn;
+  const tool: Tool = {
+    description: describedAs(fn),
+    function_id,
+    only_reads: metadata?.read_only === true,
+    title: titles.get(function_id) ?? titleOf(fn, function_id),
+  };
+  const acts = actsOf(metadata?.on_behalf);
+  return Option.isSome(acts) ? { ...tool, acts: acts.value } : tool;
 };
 
 const movesOf = (stage: FlowStage): Stage["moves"] => {
@@ -130,7 +148,38 @@ const sentenceOf = (index: Index, worker: ListedWorker) => {
 const isPartOfIii = ({ name, runtime }: ListedWorker) =>
   runtime === "engine" || PARTS.has(name) || BEHIND_A_PART.test(name);
 
-/** An app but for its diagrams and instructions, which only `apps::get` needs. */
+/** Who an app is: what the list and its own view both say first. */
+const identityOf = (index: Index, app: string, worker: ListedWorker) => {
+  const identity = {
+    app,
+    description: sentenceOf(index, worker),
+    kind: index.flows.has(app) ? ("automation" as const) : ("app" as const),
+    part_of_iii: isPartOfIii(worker),
+    title: refTo(app).title,
+  };
+  const since = worker.connected_at_ms ?? undefined;
+  return since === undefined
+    ? identity
+    : { ...identity, connected_since: since };
+};
+
+/** Every app as the list shows it: counted, and not put in words, so a long list stays quick. */
+export const summarise = (index: Index): readonly AppSummary[] =>
+  [...index.workers].map(([app, worker]) => {
+    const starts = startsOf(index, app);
+    return {
+      ...identityOf(index, app, worker),
+      counts: {
+        events: announcedBy(index, app).length,
+        reactions: starts.events.length,
+        schedules: starts.schedules.length,
+        tools: offeredBy(index, app, starts).length,
+        web_addresses: starts.web_addresses.length,
+      },
+    };
+  });
+
+/** An app but for its diagrams and instructions, which only `apps::get` adds. */
 export type Described = Omit<App, "diagrams" | "instructions">;
 
 /** What the engine knows of the app called `app`, or nothing when it is not on the engine. */
@@ -140,33 +189,19 @@ export const describe = (index: Index, app: string): Described | undefined => {
     return undefined;
   }
   const starts = startsOf(index, app);
-  const started = new Set([
-    ...netsOf(index, app),
-    ...[...starts.schedules, ...starts.web_addresses, ...starts.queues].map(
-      ({ function_id }) => function_id
-    ),
-  ]);
-  const automations = (index.flows.get(app) ?? []).map((flow) =>
-    automationOf(index, worker.namespace, flow)
-  );
+  const flows = index.flows.get(app) ?? [];
+  const titles = flowTitles(flows);
   const described: Described = {
-    app,
-    automations,
-    description: sentenceOf(index, worker),
-    events: eventsOf(index, app),
-    kind: automations.length > 0 ? "automation" : "app",
-    part_of_iii: isPartOfIii(worker),
+    ...identityOf(index, app, worker),
+    automations: flows.map((flow) =>
+      automationOf(index, worker.namespace, flow)
+    ),
+    events: announcedBy(index, app).map(eventOf),
     starts,
-    title: refTo(app).title,
-    tools: toolsOf(index, app, started),
+    tools: offeredBy(index, app, starts).map((fn) => toolOf(fn, titles)),
   };
-  const since = worker.connected_at_ms ?? undefined;
   const settings = index.settings.get(app);
-  const dated =
-    since === undefined ? described : { ...described, connected_since: since };
-  return settings === undefined ? dated : { ...dated, settings_id: settings };
+  return settings === undefined
+    ? described
+    : { ...described, settings_id: settings };
 };
-
-/** Every app on the engine. */
-export const describeAll = (index: Index): readonly Described[] =>
-  [...index.workers.keys()].flatMap((app) => describe(index, app) ?? []);
