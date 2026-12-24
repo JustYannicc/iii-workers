@@ -34,6 +34,8 @@ const request = call(transcribe, { id, action: "queue" });
 const cancel = call(transcribe, { id, action: "cancel" });
 
 interface SpeechFixture {
+  backend: string;
+  problem: string | null;
   installed: boolean;
   text: string;
   calls: number;
@@ -46,6 +48,8 @@ const setup = async () => {
   onTestFinished(storage.close);
   const world = storeWorld(storage.base, storage.objects);
   const state: SpeechFixture = {
+    backend: "whisper_cpp",
+    problem: null,
     installed: false,
     text: "Train",
     calls: 0,
@@ -56,7 +60,11 @@ const setup = async () => {
     transcribeLive,
     implement(doctor, () =>
       Effect.succeed({
-        stt: { backend: "whisper_cpp", installed: state.installed },
+        stt: {
+          backend: state.backend,
+          installed: state.installed,
+          problem: state.problem,
+        },
       })
     ),
     implement(voice, ({ audio_base64: audio }) =>
@@ -400,4 +408,32 @@ test("cancelling between pieces sends no further audio and keeps nothing", async
   assert.equal(world.records.get(id)?.transcription, undefined);
   assert.equal(world.records.get(id)?.transcript, undefined);
   assert.equal(storage.objects.size, 1);
+});
+
+test("a provider that is away behind the router costs no attempts, before or during a call", async () => {
+  const { run, state, world } = await setup();
+  state.backend = "router";
+  state.installed = true;
+  state.problem = "No speech-to-text provider is connected.";
+  await run(recording(id));
+  await run(request);
+  await run(fillTranscripts);
+  assert.equal(state.calls, 0);
+  assert.equal(world.records.get(id)?.transcription?.status, "waiting");
+  // The check says that all is well, and the provider goes away just then.
+  state.problem = null;
+  for (const code of ["worker_away", "model_missing"]) {
+    world.refusals.set(
+      voice.id,
+      `{"code":"${code}","message":"Not there right now."}`
+    );
+    // eslint-disable-next-line no-await-in-loop -- one pass after the other
+    await run(fillTranscripts);
+    assert.equal(world.records.get(id)?.transcription?.status, "waiting");
+    assert.equal(world.records.get(id)?.transcription?.failures, 0);
+  }
+  world.refusals.clear();
+  await run(fillTranscripts);
+  const heard = await run(detail(id));
+  assert.equal(heard.transcript, "Train");
 });

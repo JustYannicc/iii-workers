@@ -91,6 +91,8 @@ export const storeWorld = (
 ) => {
   const modelled = title !== undefined || chat !== undefined;
   const failures = new Map<string, string>();
+  /** What a function refuses with, as the message a stock worker answers. */
+  const refusals = new Map<string, string>();
   const transcriptWrite = { timeout: "none" };
   const claims = new Set<string>();
   const records = new Map<string, CaptureRecord>();
@@ -153,6 +155,16 @@ export const storeWorld = (
             );
             return lostReply ? proceed.pipe(Effect.andThen(timeout)) : timeout;
           }
+          const refusal = refusals.get(functionId);
+          if (refusal !== undefined) {
+            return Effect.fail(
+              new CallFailed({
+                code: "invocation_failed",
+                functionId,
+                message: refusal,
+              })
+            );
+          }
           const code = failures.get(functionId);
           if (code !== undefined) {
             return Effect.fail(
@@ -201,5 +213,13 @@ export const storeWorld = (
       })
     )
   );
-  return { claims, layer, records, sent, failures, transcriptWrite };
+  return {
+    claims,
+    failures,
+    layer,
+    records,
+    refusals,
+    sent,
+    transcriptWrite,
+  };
 };

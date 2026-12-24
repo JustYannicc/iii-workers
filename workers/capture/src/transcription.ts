@@ -45,7 +45,11 @@ export const doctor = defineFunction({
   id: "voice::doctor",
   input: Schema.Struct({}),
   output: Schema.Struct({
-    stt: Schema.Struct({ backend: Schema.String, installed: Schema.Boolean }),
+    stt: Schema.Struct({
+      backend: Schema.String,
+      installed: Schema.Boolean,
+      problem: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
   }),
 });
 
@@ -57,16 +61,27 @@ export const WakeTranscription = Context.Reference<Effect.Effect<void>>(
 const MAX_FAILURES = 3;
 const LEASE_MS = 7 * 60_000;
 const unavailable = new CaptureError({ reason: "unavailable" });
-// Whisper requires an explicit install. Other backends can be remote or
-// install their own weights when called.
+// Voice downloads no model by itself. Behind the router it always says that one is installed, and
+// names what is wrong, such as a provider that is away, in `problem`.
 const modelAvailable = call(doctor, {}, { timeout: "15 seconds" }).pipe(
   sayingChanges("checking Voice readiness", { say: "kind" }),
-  Effect.map(({ stt }) => stt.backend !== "whisper_cpp" || stt.installed),
+  Effect.map(
+    ({ stt }) =>
+      stt.backend !== "off" && stt.installed && !(stt.problem ?? "").trim()
+  ),
   Effect.option
 );
 const ready = modelAvailable.pipe(
   Effect.map((result) => result._tag === "Some" && result.value)
 );
+
+/** Voice's refusals that pass once a model or its worker is there; none is about the recording. */
+const NOT_THERE = [
+  "listening_off",
+  "model_missing",
+  "worker_away",
+  "worker_missing",
+];
 
 const updateAttempt = (id: string, lease: string, job: Transcription) =>
   Effect.gen(function* update() {
@@ -208,8 +223,11 @@ const attempt = (record: CaptureRecord, job: Transcription) =>
       if (answer.failure._tag !== "CallFailed") {
         return yield* fail("unreadable");
       }
-      const { code } = answer.failure;
-      if (code === "function_not_found") {
+      const { code, message } = answer.failure;
+      if (
+        code === "function_not_found" ||
+        NOT_THERE.some((reason) => message.includes(reason))
+      ) {
         return yield* fail("waiting");
       }
       if (code !== "invocation_stopped" && code !== "TIMEOUT") {
