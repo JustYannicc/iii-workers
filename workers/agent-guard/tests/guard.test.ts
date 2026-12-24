@@ -345,6 +345,10 @@ test("the default list covers every known way around step A", () => {
     "gateway::usage::accounts",
     "gateway::history::status",
     "home-assistant::on-config-change",
+    "router::abort",
+    "router::chat",
+    "router::complete",
+    "router::route",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }
@@ -362,6 +366,9 @@ test("the default list covers every known way around step A", () => {
     "messages::report",
     "messages::locations::share",
     "messages-example::reminders::set",
+    "router::models::get",
+    "router::models::list",
+    "router::models::supports",
   ]) {
     assert.equal(firstMatch(DEFAULT_DENY, id, "default"), undefined, id);
   }

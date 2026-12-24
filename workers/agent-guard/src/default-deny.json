@@ -88,6 +88,22 @@
     "why": "Register a provider whose key is any secret://NAME the router may read, then resolve it."
   },
   {
+    "glob": "router::chat",
+    "why": "Ask a model past the harness: outside the conversation's budget, and under any session's id."
+  },
+  {
+    "glob": "router::complete",
+    "why": "Ask a model past the harness: outside the conversation's budget, and under any session's id."
+  },
+  {
+    "glob": "router::abort",
+    "why": "Stop another conversation's model request."
+  },
+  {
+    "glob": "router::route",
+    "why": "Which provider and account a request would go to: the router's own planning."
+  },
+  {
     "glob": "provider::*",
     "why": "Register a provider whose key is any secret://NAME the router may read, then resolve it."
   },
