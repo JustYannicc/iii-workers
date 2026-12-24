@@ -1,0 +1,163 @@
+// What every function that asks the person shares: its failures, its line, and the calls it
+// refuses whatever the person says. approval-gate holds a call before this worker sees it, so the
+// person may be asked about one that will be refused: its line then says that instead.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+import type { FunctionSpec, WireSchema } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+
+import { grafana } from "./service.ts";
+import { fieldName, isShown } from "./words.ts";
+
+const WHY = {
+  not_found: "was not found, or Grafana did not say enough to tell",
+  reads_otherwise: "reads otherwise than this call says",
+} as const;
+
+/** What a call names, which is read again before anything changes. */
+const What = Schema.Literals([
+  "dashboard",
+  "data source",
+  "panel",
+  "silence",
+  "thing its path names",
+]);
+
+/**
+ * A call the person approved names something other than what Grafana has there now. Nothing was
+ * changed.
+ */
+export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
+  "NotWhatWasApproved",
+  {
+    reason: Schema.Literals(["not_found", "reads_otherwise"]).annotate({
+      description:
+        "reads_otherwise: its title, name or words are not the ones given. not_found: nothing by that id, or Grafana left out what would tell.",
+    }),
+    what: What,
+  }
+) {
+  override get message() {
+    return `Nothing was changed: the ${this.what} ${WHY[this.reason]}. Read it again and ask with what it says now.`;
+  }
+}
+
+export const AskFailure = Schema.Union([
+  grafana.Failure,
+  NeedsPersonApproval,
+  NotWhatWasApproved,
+]);
+
+const ASKS = "It runs only after the person approves exactly this call.";
+
+/** What is wrong with a call that no approval helps, or undefined for one that may run. */
+export type Wrong<I> = (input: I) => string | undefined;
+
+const Rest = Schema.Record(Schema.String, Schema.Unknown);
+type Fields = Readonly<Record<string, Schema.Codec<unknown, unknown>>>;
+/** A struct as an input: its fields are read to name one it does not take. */
+export type Fielded<I> = Schema.Codec<I, unknown> & { readonly fields: Fields };
+/** What a caller gave, by name. */
+type Given = typeof Rest.Type;
+
+/** What the engine itself puts beside what a caller sent. */
+const ENGINES = "_caller_worker_id";
+
+/**
+ * Names a field the function does not take. A struct alone drops it in silence, and the call would
+ * then do something else than its caller, and the person, were told.
+ */
+const otherField = (fields: Fields, given: Given): string | undefined => {
+  const other = Object.keys(given).find(
+    (name) => !Object.hasOwn(fields, name) && name !== ENGINES
+  );
+  return other === undefined
+    ? undefined
+    : `it takes no field ${fieldName(other)}, only ${Object.keys(fields).join(", ")}`;
+};
+
+/** The same fields, keeping any others beside them. */
+const open = <F extends Fields>(fields: F) =>
+  Schema.StructWithRest(Schema.Struct(fields), [Rest]);
+
+/** An input that refuses a field it does not take, by its name. */
+const closed = <I>(input: Fielded<I>) =>
+  open(input.fields)
+    .check(
+      Schema.makeFilter(
+        (given: Given) => otherField(input.fields, given) ?? true
+      )
+    )
+    .pipe(Schema.decodeTo(input));
+
+const TOO_LONG =
+  "the person could not read all of what and whom it names in the 256 characters they are shown: name less at once";
+
+interface Asks<I, O, E> {
+  readonly description: string;
+  readonly error: WireSchema<E>;
+  readonly id: string;
+  readonly input: Fielded<I>;
+  /** What the person approving it reads. */
+  readonly line: (input: I) => string;
+  readonly output: WireSchema<O>;
+}
+
+/** The input with whatever else the caller gave, which the line then names. */
+const asGiven = <I>(input: Fielded<I>) =>
+  open(input.fields).pipe(Schema.refine(Schema.is(Schema.toType(input))));
+
+/** The function that writes the line approval-gate shows beside a held call. */
+const lineOf = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  line: (input: I) => string
+) => Object.assign(describeContract(contract), { line });
+
+/**
+ * A function that sends and asks first, and the one that writes its line for the person. `wrong`
+ * refuses a call whatever the person says, and so does a line longer than they are shown.
+ */
+export const asking = <I extends Given, O, E>({
+  line,
+  wrong,
+  ...spec
+}: Asks<I, O, E> & { readonly wrong?: Wrong<I> }) => {
+  const whyNot = (input: I) =>
+    wrong?.(input) ?? (isShown(line(input)) ? undefined : TOO_LONG);
+  const contract = defineFunction<I, O, E>({
+    ...spec,
+    approvalDescribe: describeId(spec),
+    description: `${spec.description} ${ASKS}`,
+    input: closed(spec.input).pipe(
+      Schema.check(Schema.makeFilter((input: I) => whyNot(input) ?? true))
+    ),
+    onBehalf: "sends",
+  });
+  return {
+    contract,
+    // It takes every call, one that will be refused too: the person may be asked about it.
+    describe: lineOf({ ...contract, input: asGiven(spec.input) }, (input) => {
+      const why = otherField(spec.input.fields, input) ?? whyNot(input);
+      return why === undefined ? line(input) : `This will be refused: ${why}`;
+    }),
+  };
+};
+
+/** A function that cannot act: the mark of what it would be, and why it refuses every call. */
+export const refused = <I, O, E>({
+  line,
+  ...spec
+}: Asks<I, O, E> & {
+  readonly onBehalf: "administers" | "sends" | "spends";
+  readonly refuses: string;
+}) => {
+  const contract = defineFunction<I, O, E>({
+    ...spec,
+    approvalDescribe: describeId(spec),
+  });
+  return { contract, describe: lineOf(contract, line) };
+};

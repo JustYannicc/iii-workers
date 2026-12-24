@@ -364,6 +364,7 @@ test("the default list covers every known way around step A", () => {
     "connect::steps::list",
     "aws::script::run",
     "home::backups::restore",
+    "grafana::plugins::install",
     "home::users::manage",
     "zendesk::me::password::change",
     "zendesk::me::two-factor::set-up",

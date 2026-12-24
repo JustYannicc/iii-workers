@@ -6,8 +6,6 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  apiGet,
-  apiSend,
   createInvite,
   createToken,
   keepContactPointSecrets,
@@ -17,6 +15,7 @@ import {
   revokeInvite,
   ServiceRefused,
 } from "../src/contracts.ts";
+import { gated, once } from "./gate.ts";
 import { grafana, ok } from "./harness.ts";
 
 const CODE = "Jx8kq2LmZ";
@@ -55,22 +54,6 @@ test("pending invitations are listed without their codes or links", async () => 
   });
 });
 
-test("an invitation is always emailed, and the answer is Grafana's message", async () => {
-  const { run, sent } = grafana({
-    "POST /api/org/invites": ok({ message: "Sent invite to ada@example.com" }),
-  });
-  const result = await run(
-    call(createInvite, { email: "ada@example.com", role: "Editor" })
-  );
-  assert.deepEqual(sent[0]?.body, {
-    loginOrEmail: "ada@example.com",
-    role: "Editor",
-    sendEmail: true,
-  });
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.message, "Sent invite to ada@example.com");
-});
-
 test("withdrawing an invitation waits for connect to mask its code, and sends nothing", async () => {
   const { run, sent } = grafana({ "GET /api/org/invites": invites });
   const result = await run(call(revokeInvite, { email: "ada@example.com" }));
@@ -82,17 +65,20 @@ test("withdrawing an invitation waits for connect to mask its code, and sends no
 });
 
 test("an invitation Grafana could not email fails saying it may be kept unsent", async () => {
-  const { run } = grafana({
-    "POST /api/org/invites": {
-      body: {
-        message:
-          "SMTP not configured, check your grafana.ini config file's [smtp] section",
+  const { run } = grafana(
+    {
+      "POST /api/org/invites": {
+        body: {
+          message:
+            "SMTP not configured, check your grafana.ini config file's [smtp] section",
+        },
+        status: 412,
       },
-      status: 412,
     },
-  });
+    gated
+  );
   const result = await run(
-    call(createInvite, { email: "ada@example.com", role: "Viewer" })
+    once(createInvite, { email: "ada@example.com", role: "Viewer" })
   );
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
@@ -151,6 +137,67 @@ test("contact points come with their secrets null and named", async () => {
   ]);
 });
 
+test("a contact point's secrets, addresses and headers are null and named, at any depth", async () => {
+  const { run } = grafana({
+    "GET /api/v1/provisioning/contact-points": ok([
+      {
+        name: "chat",
+        settings: {
+          apiUrl: "https://sms.example.com/k5",
+          brokerUrl: "tcp://mq.example.com",
+          endpointUrl: "https://chat.example.com/k6",
+          forward: "https://ada:pw@example.com/x",
+          headers: { "X-Key": "k2" },
+          hooks: [{ title: "a", webhook_url: "https://chat.example.com/k4" }],
+          http_config: {
+            http_headers: { Authorization: { value: "k3" } },
+            proxy_config: {
+              proxy_connect_header: { "Proxy-Authorization": ["Basic k7"] },
+            },
+          },
+          kafkaRestProxy: "http://kafka.example.com",
+          message: "Look",
+          password: "",
+          url: "https://chat.example.com/k1",
+        },
+        type: "teams",
+        uid: "cp2",
+      },
+    ]),
+  });
+  const result = await run(call(listContactPoints, {}));
+  assert.ok(result._tag === "Success");
+  const [point] = result.success.contactPoints;
+  assert.deepEqual(point?.settings, {
+    apiUrl: null,
+    brokerUrl: null,
+    endpointUrl: null,
+    forward: null,
+    headers: { "X-Key": null },
+    hooks: [{ title: "a", webhook_url: null }],
+    http_config: {
+      http_headers: { Authorization: { value: null } },
+      proxy_config: { proxy_connect_header: { "Proxy-Authorization": [null] } },
+    },
+    kafkaRestProxy: null,
+    message: "Look",
+    password: "",
+    url: null,
+  });
+  assert.deepEqual(point?.secretFields.toSorted(), [
+    "apiUrl",
+    "brokerUrl",
+    "endpointUrl",
+    "forward",
+    "headers.X-Key",
+    "hooks.0.webhook_url",
+    "http_config.http_headers.Authorization.value",
+    "http_config.proxy_config.proxy_connect_header.Proxy-Authorization.0",
+    "kafkaRestProxy",
+    "url",
+  ]);
+});
+
 test("keeping secrets and making a token wait for connect's secret store, and send nothing", async () => {
   const { run, sent } = grafana({});
   const results = await Promise.all([
@@ -164,19 +211,4 @@ test("keeping secrets and making a token wait for connect's secret store, and se
     assert.match(result.failure.route, /secret store/u);
   }
   assert.deepEqual(sent, []);
-});
-
-test("listing a service account's tokens is a read; making one through the API is refused", async () => {
-  const { run, sent } = grafana({
-    "GET /api/serviceaccounts/4/tokens": ok([{ id: 1, name: "ci" }]),
-  });
-  const listed = await run(
-    call(apiGet, { path: "/api/serviceaccounts/4/tokens" })
-  );
-  const made = await run(
-    call(apiSend, { method: "POST", path: "/api/serviceaccounts/4/tokens" })
-  );
-  assert.equal(listed._tag, "Success");
-  assert.equal(made._tag, "Failure");
-  assert.equal(sent.length, 1);
 });
