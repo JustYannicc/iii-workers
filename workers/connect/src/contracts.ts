@@ -1833,6 +1833,15 @@ export class ExactAccountRefused extends Schema.TaggedError<ExactAccountRefused>
   {}
 ) {}
 
+/**
+ * connect cannot say whether an account is there: a record it keeps cannot be read, or two carry one
+ * id. Never to be taken for an account that is gone.
+ */
+export class AccountsUnreadable extends Schema.TaggedError<AccountsUnreadable>()(
+  "AccountsUnreadable",
+  {}
+) {}
+
 export const listLimits = defineFunction({
   callers: "app",
   description:
@@ -4107,8 +4116,12 @@ export const getAccount = defineFunction({
  */
 export const getAccountById = defineFunction({
   description:
-    "Returns the account with this id, whatever it is called now. An id no account has is ExactAccountRefused, never the default account.",
-  error: Schema.Union([UnknownService, ExactAccountRefused]),
+    "Returns the account with this id, whatever it is called now. An id no account has is ExactAccountRefused, never the default account; while connect cannot read every account it keeps, an id it does not find is AccountsUnreadable instead.",
+  error: Schema.Union([
+    UnknownService,
+    ExactAccountRefused,
+    AccountsUnreadable,
+  ]),
   id: "connect::accounts::get-by-id",
   input: Schema.Struct({ ...AccountById.fields, service: ServiceId }),
   output: AccountWithId,

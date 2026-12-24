@@ -70,7 +70,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::remove` — only the Connections page may call it: forget an account and delete its saved sign-in.
 - `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
 - `connect::request-exact` — not for agents (denied to them): one GET as one account named by its id, to one named host, or a refusal. The kit calls it for a service worker.
-- `connect::accounts::get-by-id` — the account with this id, whatever it is called now; refused when none has it.
+- `connect::accounts::get-by-id` — the account with this id, whatever it is called now; refused when none has it, and `AccountsUnreadable` when connect cannot tell.
 - `connect::request-secret` — not for agents (denied to them; refuses every caller but the service's own worker): `connect::request` for answers that hold key material, at the paths a service's `api.secret_answers` names; no observer sees it. The kit picks it.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
 - `connect::services::remove` — forget the description of a service no worker serves; its id stays its worker's. Only connect's page and the service's own worker may (`NotOwner` otherwise); never for agents.

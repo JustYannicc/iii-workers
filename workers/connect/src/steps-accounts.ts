@@ -8,6 +8,7 @@ import {
   accountsOf,
   chosenDefault,
   defaultFrom,
+  everyAccount,
   findAccount,
   findAccountById,
   findService,
@@ -20,7 +21,11 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { AccountLabel, ExactAccountRefused } from "./contracts.ts";
+import {
+  AccountLabel,
+  AccountsUnreadable,
+  ExactAccountRefused,
+} from "./contracts.ts";
 import type { Account, StepAccountRow } from "./contracts.ts";
 import { numberedName } from "./display-name.ts";
 import { stepEnds } from "./ends.ts";
@@ -157,9 +162,18 @@ export const accountByIdForRead = Effect.fnUntraced(function* gettingById(
 ) {
   const { service, suite } = yield* findSuite(id);
   const record = yield* findAccountById(suite, accountId);
-  return Option.isNone(record)
-    ? yield* new ExactAccountRefused()
-    : yield* readable(record.value, service.id);
+  if (Option.isSome(record)) {
+    return yield* readable(record.value, service.id);
+  }
+  // A worker deletes what it keeps of an account that is gone, so "none has it" is said only when
+  // every record was read and none of the suite carries the id.
+  const all = yield* everyAccount;
+  const gone =
+    Option.isSome(all) &&
+    !all.value.some(
+      (each) => each.service === suite && each.account_id === accountId
+    );
+  return yield* gone ? new ExactAccountRefused() : new AccountsUnreadable();
 });
 
 export const accountForRead = Effect.fnUntraced(function* getting(input: {

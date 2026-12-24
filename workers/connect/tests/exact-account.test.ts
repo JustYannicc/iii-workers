@@ -1213,3 +1213,48 @@ test("only the whole object is an exact account", () => {
   assert.ok(!is({ ...good, follow_redirects: true }));
   assert.ok(!is({ account_id: good.account_id, host: good.host }));
 });
+
+test("an id connect does not find is no account only while every record can be read and none carries it", async () => {
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* unreadable() {
+      const ids = yield* two;
+      const read = (account_id: string) =>
+        refusal(call(getAccountById, { account_id, service: SERVICE })).pipe(
+          Effect.map(({ error }) => error._tag)
+        );
+      const nobody = "00000000-0000-4000-8000-000000000000";
+      const none = yield* read(nobody);
+      const kept = Option.getOrThrow(
+        yield* storedAccount({ account: "main", service: SERVICE })
+      );
+      const put = (record: AccountRecord, changed: { status?: string } = {}) =>
+        call(stateSet, {
+          key: `${SERVICE}:main`,
+          scope: "connect.accounts",
+          value: { ...Schema.encodeSync(AccountRecord)(record), ...changed },
+        });
+      // As a newer connect may have left it: this one cannot decode it.
+      yield* put(kept, { status: "new" });
+      const broken = [yield* read(ids.main), yield* read(nobody)];
+      const other = yield* call(getAccountById, {
+        account_id: ids.other,
+        service: SERVICE,
+      });
+      yield* put({ ...kept, account_id: ids.other });
+      return {
+        broken,
+        none,
+        other: other.account,
+        twice: yield* read(ids.other),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    broken: ["AccountsUnreadable", "AccountsUnreadable"],
+    none: "ExactAccountRefused",
+    other: "other",
+    twice: "AccountsUnreadable",
+  });
+});
