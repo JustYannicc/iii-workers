@@ -349,6 +349,7 @@ interface Outcomes<A, E> {
 interface Remembered<E> {
   /** What the answer is kept under: it names everything the answer depends on. */
   readonly key: (get: Atom.AtomContext) => string;
+  readonly keepOutdated: boolean;
   /** The functions that outdate it without being observed. */
   readonly outdatedBy: readonly { readonly id: string }[];
   /** Whether it is kept for the next visit. */
@@ -361,7 +362,7 @@ const kept = <A, E>(
   refreshOn: readonly Source[],
   paced: boolean,
   { complete, unanswered }: Outcomes<A, E>,
-  { key, outdatedBy, remember, unavailable }: Remembered<E>
+  { keepOutdated, key, outdatedBy, remember, unavailable }: Remembered<E>
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
   const answers = makeAnswers<A>(
     functionsOf(refreshOn).map((source) => source.function_id),
@@ -379,7 +380,11 @@ const kept = <A, E>(
       reconnects: true,
     });
   });
-  const own = Atom.make((): Own => ({ clearings: 0, key: undefined }));
+  const own = Atom.make((): Own => ({
+    clearings: 0,
+    key: undefined,
+    stamp: 0,
+  }));
   /** The read, for the page's memory; none on a page that has none. */
   const readingOf = (get: Atom.AtomContext) => {
     const memory = get(pageMemory);
@@ -387,6 +392,7 @@ const kept = <A, E>(
       ? undefined
       : {
           answers,
+          keepOutdated,
           key: key(get),
           memory,
           own: get(own),
@@ -519,6 +525,11 @@ export interface LastAnswerOptions<E> {
    */
   readonly unavailable?: (failure: E | CallFailed) => boolean;
   /**
+   * Whether the page goes on showing its answer, dated, when it hears of a change and the read after
+   * it gets none. Yes unless `false`, for a figure that says nothing once the change was made.
+   */
+  readonly keepOutdated?: boolean;
+  /**
    * Functions whose calls from this tab may change the answer, though the page does not read again
    * on them: one whose event it reads on instead, one that takes a pasted secret, which nobody may
    * observe, or one that opens a sign-in that ends later. An answer from before such a call ended is
@@ -556,6 +567,7 @@ export const live = <A, E>(
   refreshOn: readonly Source[],
   {
     complete = () => true,
+    keepOutdated = true,
     outdatedBy = [],
     paced = true,
     remember,
@@ -568,6 +580,7 @@ export const live = <A, E>(
     paced,
     { complete, unanswered: () => true },
     {
+      keepOutdated,
       key: (get) =>
         `live ${isReader(remember) ? remember(get) : (remember ?? "")}`,
       outdatedBy,
@@ -605,6 +618,7 @@ export const query = <I, O, E>(
   input: I | Reader<I>,
   refreshOn: readonly Source[] = [],
   {
+    keepOutdated = true,
     outdatedBy = [],
     paced = true,
     remember = contract.observable !== false && !isReader(input),
@@ -629,6 +643,7 @@ export const query = <I, O, E>(
         }),
     },
     {
+      keepOutdated,
       key: (get) =>
         `query ${contract.id} ${options.namespace ?? ""} ${JSON.stringify(inputOf(get))}`,
       outdatedBy,

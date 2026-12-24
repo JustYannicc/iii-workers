@@ -426,12 +426,16 @@ const leavesStanding = <E>(
 export interface Own {
   clearings: number;
   key: string | undefined;
+  /** The read's stamp when it began: once it has risen, the answer is from before a change. */
+  stamp: number;
 }
 
 /** One read, for the memory: which read's answers, and under which key. */
 export interface Reading<A, E> {
   readonly answers: Answers<A>;
   readonly key: string;
+  /** Whether an answer from before a change stays behind a read that got none. */
+  readonly keepOutdated: boolean;
   readonly memory: Memory;
   readonly own: Own;
   /** The atom the answers belong to. */
@@ -468,6 +472,7 @@ export const remembering = <A, E, R>(
           if (Exit.isSuccess(exit)) {
             own.key = key;
             own.clearings = clearingsThen;
+            own.stamp = stamp;
             if (remember) {
               const at = Math.max(Date.now(), now.began);
               answers.remember(
@@ -495,9 +500,18 @@ export const remembering = <A, E, R>(
  */
 export const withMemory = <A, E>(
   result: AsyncResult.AsyncResult<A, E>,
-  { answers, key, memory, own, remember, visit: now }: Reading<A, E>
+  {
+    answers,
+    key,
+    keepOutdated,
+    memory,
+    own,
+    remember,
+    visit: now,
+  }: Reading<A, E>
 ): AsyncResult.AsyncResult<A, E> => {
   const isCurrent = own.clearings === memory.clearings();
+  const stands = keepOutdated || own.stamp === answers.stamp(memory);
   // Read in this visit, so never dated before it, even when the computer's clock was set back.
   const dated = ({ timestamp, value, waiting }: AsyncResult.Success<A, E>) =>
     AsyncResult.success<A, E>(value, {
@@ -522,7 +536,7 @@ export const withMemory = <A, E>(
   }
   return AsyncResult.failure(result.cause, {
     previousSuccess:
-      isCurrent && own.key === key
+      isCurrent && stands && own.key === key
         ? result.previousSuccess.pipe(Option.map(dated))
         : last(false),
     waiting: result.waiting,

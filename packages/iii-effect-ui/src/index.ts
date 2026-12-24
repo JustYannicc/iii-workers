@@ -27,6 +27,6 @@ export type {
   Source,
   LastAnswerOptions,
 } from "./page.ts";
-export { noAnswer, standingOf, visit } from "./remembered.ts";
+export { clearings, noAnswer, standingOf, visit } from "./remembered.ts";
 export type { Standing, Visit } from "./remembered.ts";
 export { failureOf } from "./result.ts";
