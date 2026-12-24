@@ -112,10 +112,16 @@ test("each Claude and Codex account shows its resets, and other accounts show no
   const { buttons, row } = await show("available");
   assert.match(
     row("claude-work").textContent,
-    /2 · refills week · 1 until \d\d\.\d\d\.2026, \d\d:\d\d/u
+    /2 resets · each refills the weekly limit · 1 until \d\d\.\d\d\.2026, \d\d:\d\d/u
   );
-  assert.match(row("claude-work").textContent, /1 · refills Fable/u);
-  assert.match(row("codex-main").textContent, /not stated by OpenAI/u);
+  assert.match(
+    row("claude-work").textContent,
+    /1 reset · gives back Fable’s use of the week/u
+  );
+  assert.match(
+    row("codex-main").textContent,
+    /OpenAI says: “Reset your current usage limits”/u
+  );
   assert.equal(buttons("claude-work").length, 2);
   assert.equal(row("xai-key").textContent.includes("Limit resets"), false);
 });
@@ -142,7 +148,7 @@ test("nothing is sent without a yes to the question", async () => {
   );
   assert.match(
     question.textContent,
-    /It refills the weekly limit now\..*Weekly limit: 88% used now, refills by itself \d\d\.\d\d\.2026, \d\d:\d\d\..*This cannot be undone\. Left of this kind afterwards: 1\..*Read \d\d\.\d\d\.2026/su
+    /It refills the weekly limit now\. The week still.*Weekly limit: 88% used now, refills by itself \d\d\.\d\d\.2026, \d\d:\d\d\..*Of the 2, this uses the one that ends first\. Unused, it ends \d\d\.\d\d\.2026, \d\d:\d\d\..*This cannot be undone\. Left of this kind afterwards: 1\..*Read \d\d\.\d\d\.2026/su
   );
   // The figures were read for this question, not taken from the row.
   assert.deepEqual(
@@ -172,7 +178,7 @@ test("a yes uses exactly the offered one, once, then shows the new limits and on
   const text = row("claude-work").textContent;
   assert.match(text, /Reset used\. New limits read \d\d:\d\d\./u);
   assert.match(text, /100% left/u);
-  assert.match(text, /1 · refills week/u);
+  assert.match(text, /1 reset · refills the weekly limit/u);
 });
 
 test("while one is under way no button works, so a second press sends nothing", async () => {
