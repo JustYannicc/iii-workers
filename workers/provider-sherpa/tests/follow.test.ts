@@ -193,6 +193,63 @@ began = time.monotonic()
 run.transcribe(recording_of(np.tile(said, 3)))
 waited = time.monotonic() - began
 
+# While a long recording is unpacked, a second long one waits and a short one does not; a sentence goes
+# in although those two fill the room, and one that is taken back stops waiting.
+run.DICTATING_SECONDS, run.LONGEST_SENTENCE_BYTES, run.UNPACKED_BYTES = 0, 10 * rate * 2, 71 * rate * 2
+inside, done, gate, said_it, real_wav = [], [], threading.Event(), threading.Event(), run.read_wav
+def held_open(encoded):
+    samples, given = real_wav(encoded)
+    inside.append(samples.size // rate)
+    if samples.size == said.size:
+        gate.wait(20)
+    if samples.size == 25 * rate:
+        said_it.wait(5)
+    return samples, given
+def send(name, sound):
+    run.under_way.add(name)
+    try:
+        run.transcribe({**recording_of(sound), "id": name})
+        done.append(name)
+    except run.Failure as failure:
+        done.append(f"{name} {failure.kind}")
+run.read_wav = held_open
+sent = {name: threading.Thread(target=send, args=(name, sound), daemon=True) for name, sound in (("long", said), ("second long", said), ("taken back", said), ("short", said[: 25 * rate]), ("sentence", said[: 5 * rate]), ("too big", np.tile(said, 2)))}
+sent["long"].start()
+def until(ready):
+    deadline = time.monotonic() + 5
+    while not ready() and time.monotonic() < deadline:
+        time.sleep(0.01)
+until(lambda: len(inside) == 1)
+for name in ("second long", "taken back", "short"):
+    sent[name].start()
+until(lambda: len(inside) == 2)
+sent["sentence"].start()
+sent["sentence"].join(2)
+while_full = list(done)
+said_it.set()
+sent["short"].join(5)
+# Both that wait are asleep again after the others ended, so only taking it back can wake it.
+until(lambda: len(run.room.changed._waiters) == 2)
+run.take_back("taken back")
+sent["taken back"].join(5)
+beside, inside_then = sorted(done), sorted(inside)
+# What is bigger than the whole room gets in once it is empty.
+sent["too big"].start()
+gate.set()
+for one in sent.values():
+    one.join(10)
+run.read_wav = real_wav
+run.under_way.clear()
+run.cancelled.clear()
+unpacked = {"after": sorted(done), "beside": beside, "held": run.room.held, "inside": inside_then, "while_full": while_full}
+
+# Two channels become one, also when both are as loud as they can be.
+stereo = io.BytesIO()
+with wave.open(stereo, "wb") as file:
+    file.setnchannels(2), file.setsampwidth(2), file.setframerate(rate)
+    file.writeframes(np.array([32767, 32767, 100, -300], dtype="<i2").tobytes())
+mono = [int(sample) for sample in run.read_wav(base64.b64encode(stereo.getvalue()).decode("ascii"))[0]]
+
 def limited(text):
     with tempfile.NamedTemporaryFile("w", delete=False) as file:
         file.write(text)
@@ -201,7 +258,7 @@ def limited(text):
     return allowed
 count = os.cpu_count()
 processors = [limited("100000 100000\\n") == 1, limited("50000 100000\\n") == 1, limited("max 100000\\n") == count, run.processors("/nowhere") == count]
-print(json.dumps({"taken_back": taken_back, "waited": waited, "asked": asked, "first_answers": sorted(order_of_answers[1:4]), "turns": turns, "got_its_turn": got_its_turn, "threads": told["num_threads"], "talk": talk, "processors": processors, "bad": bad, "long": long, "nothing": nothing,  "order": order, "short": short}))
+print(json.dumps({"mono": mono, "unpacked": unpacked, "taken_back": taken_back, "waited": waited, "asked": asked, "first_answers": sorted(order_of_answers[1:4]), "turns": turns, "got_its_turn": got_its_turn, "threads": told["num_threads"], "talk": talk, "processors": processors, "bad": bad, "long": long, "nothing": nothing,  "order": order, "short": short}))
 `;
 
 const Followed = Schema.Struct({
@@ -222,6 +279,7 @@ const Answer = Schema.Struct({
   waited: Schema.Finite,
   bad: Schema.NullOr(Schema.String),
   long: Followed,
+  mono: Schema.Array(Schema.Int),
   nothing: Followed,
   order: Schema.Array(Schema.String),
   processors: Schema.Array(Schema.Boolean),
@@ -232,6 +290,13 @@ const Answer = Schema.Struct({
     free_again: Schema.Boolean,
     left_over: Schema.Int,
     read: Schema.Array(Schema.Int),
+  }),
+  unpacked: Schema.Struct({
+    after: Schema.Array(Schema.String),
+    beside: Schema.Array(Schema.String),
+    held: Schema.Int,
+    inside: Schema.Array(Schema.Int),
+    while_full: Schema.Array(Schema.String),
   }),
 });
 let answer: typeof Answer.Type | undefined;
@@ -317,6 +382,21 @@ test.skipIf(noPython)(
     assert.deepEqual(answer.turns, ["r", "live", "r", "live", "r"]);
     // Five pieces, which would wait 5 seconds each.
     assert.ok(answer.waited >= 0.3 && answer.waited < 5, String(answer.waited));
+  }
+);
+
+test.skipIf(noPython)(
+  "a long recording waits while another is unpacked, a short one and a sentence do not",
+  () => {
+    const beside = ["sentence", "short", "taken back cancelled"];
+    assert.deepEqual(answer?.unpacked, {
+      after: ["long", "second long", ...beside, "too big"],
+      beside,
+      held: 0,
+      inside: [5, 25, 45],
+      while_full: ["sentence"],
+    });
+    assert.deepEqual(answer.mono, [32_767, -100]);
   }
 );
 

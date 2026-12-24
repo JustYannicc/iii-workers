@@ -149,12 +149,53 @@ under_way = set()
 cancelled = set()
 
 
+class Room:
+    """How much sound is unpacked at once: any number of recordings may wait, each for hours of it."""
+
+    def __init__(self):
+        self.changed = threading.Condition()
+        self.held = 0
+
+    @contextmanager
+    def take(self, args, size):
+        # A sentence never waits here. What is too big for the room gets in once it is empty.
+        size = 0 if size <= LONGEST_SENTENCE_BYTES else size
+        with self.changed:
+            self.changed.wait_for(
+                lambda: args.get("id") in cancelled or size == 0 or self.held == 0 or self.held + size <= UNPACKED_BYTES
+            )
+            self.held += size
+        try:
+            still_wanted(args)
+            yield
+        finally:
+            with self.changed:
+                self.held -= size
+                self.changed.notify_all()
+
+
+room = Room()
+
+
+def take_back(ident):
+    """Nobody waits for `ident` any more: what it has not begun is not done."""
+    if ident in under_way:
+        with room.changed:
+            cancelled.add(ident)
+            room.changed.notify_all()
+
+
 def still_wanted(args):
     """Asked once a request has its turn, before the work that takes long."""
     if args.get("id") in cancelled:
         raise Failure("cancelled", "nobody waits for this any more")
 
 MIN_RATE, MAX_RATE = 8_000, 192_000
+# LIVE_PIECE_SECONDS of stereo at 48,000 samples a second, the most a microphone gives.
+LONGEST_SENTENCE_BYTES = LIVE_PIECE_SECONDS * 48_000 * 2 * 2
+# About 50 minutes at 16,000 samples a second: a short recording is read beside a long one, whose
+# reading takes longer than whoever sent the short one waits.
+UNPACKED_BYTES = 100_000_000
 
 
 def write(message):
@@ -251,7 +292,7 @@ def recognizer_for(args):
 
 
 def read_wav(encoded):
-    """A 16-bit WAV as mono samples between -1 and 1, and its sample rate."""
+    """A 16-bit WAV as mono samples of 16 bits, and its sample rate."""
     try:
         with wave.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as audio:
             if audio.getsampwidth() != 2:
@@ -266,8 +307,14 @@ def read_wav(encoded):
         raise Failure("bad_audio", "the audio is not a WAV file") from None
     if samples.size == 0:
         raise Failure("bad_audio", "the WAV has no audio")
-    samples = samples.astype(np.float32) / 32768.0
-    return samples.mean(axis=1), rate
+    # Channels are added up in 32 bits, and only where there are several: a long recording stays small.
+    mono = samples[:, 0] if channels == 1 else (samples.sum(axis=1, dtype=np.int32) // channels).astype(np.int16)
+    return mono, rate
+
+
+def loudness(samples):
+    """16-bit samples as the model takes them, between -1 and 1."""
+    return samples.astype(np.float32) / 32768.0
 
 
 def pieces(samples, rate, seconds=PIECE_SECONDS):
@@ -276,7 +323,7 @@ def pieces(samples, rate, seconds=PIECE_SECONDS):
     window = max(1, int(QUIET_SECONDS * rate))
     while samples.size - start > longest:
         first = start + longest - CUT_SECONDS * rate
-        tail = samples[first : start + longest]
+        tail = loudness(samples[first : start + longest])
         tail = tail[: tail.size // window * window].reshape(-1, window)
         quietest = int(np.argmin(np.square(tail).mean(axis=1)))
         end = first + quietest * window + window // 2
@@ -315,19 +362,27 @@ def words_of(result, offset, end):
 
 
 def read(args, samples, rate, **turn):
-    """The recogniser's result for one piece, and the seconds it took once it had its turn."""
+    """The recogniser's result for one piece of 16-bit samples, and the seconds it took once it had
+    its turn."""
     with hearing.take(**turn):
         still_wanted(args)
         recognizer = recognizer_for(args)
         started = time.perf_counter()
         stream = recognizer.create_stream()
-        stream.accept_waveform(rate, samples)
+        stream.accept_waveform(rate, loudness(samples))
         recognizer.decode_stream(stream)
         return stream.result, time.perf_counter() - started
 
 
 def transcribe(args):
-    samples, rate = read_wav(args["audio"])
+    # Base64 writes three bytes as four characters.
+    with room.take(args, len(args["audio"]) * 3 // 4):
+        return transcribed(args)
+
+
+def transcribed(args):
+    # Taken out of the request, or its text would stay in memory for as long as the reading takes.
+    samples, rate = read_wav(args.pop("audio"))
     segments, seconds = [], 0.0
     sentence = samples.size <= LIVE_PIECE_SECONDS * rate
     patient_until = args.get("came", time.monotonic()) + REQUEST_PATIENCE_SECONDS
@@ -349,7 +404,7 @@ def follow(args):
         samples = np.frombuffer(base64.b64decode(args["pcm16"], validate=True), dtype="<i2")
     except (ValueError, binascii.Error):
         raise Failure("bad_audio", "the audio is not 16-bit PCM") from None
-    samples, rate = samples.astype(np.float32) / 32768.0, int(args["rate"])
+    rate = int(args["rate"])
     texts, words, seconds, open_from = [], [], 0.0, 0
     for start, end in pieces(samples, rate, LIVE_PIECE_SECONDS):
         open_from, words = start, []
@@ -401,7 +456,7 @@ def answer(request):
         op = OPS.get(request.get("op"))
         if op is None:
             raise Failure("bad_request", "unknown op")
-        args = {**(request.get("args") or {}), "id": ident, "came": request.get("came", time.monotonic())}
+        args = {**(request.pop("args", None) or {}), "id": ident, "came": request.get("came", time.monotonic())}
         write({"id": ident, "ok": True, "result": op(args)})
     except Failure as failure:
         write({"id": ident, "ok": False, "failure": {"kind": failure.kind, "message": str(failure)}})
@@ -430,9 +485,10 @@ def main():
             except json.JSONDecodeError:
                 print("provider-sherpa: a request that is not JSON", file=sys.stderr, flush=True)
                 continue
+            finally:
+                line = None  # Or the sound in it stays until the next request.
             if request.get("op") == "cancel":
-                if request.get("id") in under_way:
-                    cancelled.add(request.get("id"))
+                take_back(request.get("id"))
                 continue
             under_way.add(request.get("id"))
             request["came"] = time.monotonic()
