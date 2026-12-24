@@ -4,7 +4,7 @@
 // is at most once, so the plugin also syncs whenever the connection comes back.
 import { registerWorker } from "iii-browser-sdk";
 
-import type { Remote } from "./types.ts";
+import type { Remote, Resolve } from "./types.ts";
 
 /** What the vault answers to the call a `Remote` member makes. */
 type Answer<K extends keyof Remote> = Awaited<ReturnType<Remote[K]>>;
@@ -14,6 +14,8 @@ export interface Engine {
   readonly url: string;
   readonly device: string;
   readonly remote: Remote;
+  /** Settles a conflict as the person chose. */
+  readonly resolve: Resolve;
   /** Stops the connection. */
   readonly close: () => Promise<void>;
 }
@@ -76,6 +78,11 @@ export const connectEngine = (options: {
           payload: input,
         }),
     },
+    resolve: async (input) =>
+      await sdk.call<typeof input, Awaited<ReturnType<Resolve>>>({
+        function_id: "obsidian::conflicts::resolve",
+        payload: input,
+      }),
     url: options.url,
   };
 };

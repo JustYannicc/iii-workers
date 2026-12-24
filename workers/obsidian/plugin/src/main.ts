@@ -4,6 +4,7 @@
 // through which connection is the runner's: one sync at a time, and none while the engine changes.
 import { Notice, Platform, Plugin } from "obsidian";
 
+import { ConflictsModal } from "./conflicts.ts";
 import { connectEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
 import { createRunner } from "./runner.ts";
@@ -12,9 +13,11 @@ import { decodeSaved, savedOrFresh, stateUnder } from "./saved.ts";
 import type { SavedData } from "./saved.ts";
 import { SyncSettings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
+import { connectAsProgram } from "./socket.ts";
 import { createSync } from "./sync.ts";
+import { decodeNoFolder } from "./transfer.ts";
 import { emptyState } from "./types.ts";
-import type { SyncState } from "./types.ts";
+import type { Choices, SyncState } from "./types.ts";
 import { obsidianVault } from "./vault.ts";
 
 const AFTER_TYPING_MS = 5000;
@@ -52,9 +55,10 @@ export default class VaultSync extends Plugin {
   private settling: number | undefined;
   private readonly runner = createRunner<Engine>({
     connect: (identity) => this.connect(identity),
-    sync: async (engine) => {
-      await this.syncOnce(engine);
+    later: (ms) => {
+      this.later(ms);
     },
+    sync: async (engine) => await this.syncOnce(engine),
   });
 
   override async onload() {
@@ -106,6 +110,9 @@ export default class VaultSync extends Plugin {
         this.later(0);
       }
     });
+    if (Platform.isDesktopApp) {
+      await connectAsProgram();
+    }
     await this.runner.moveTo(this.identity());
   }
 
@@ -231,10 +238,14 @@ export default class VaultSync extends Plugin {
     try {
       const report = await sync.run();
       const waiting =
-        report.conflicts.length > 0
-          ? `, ${report.conflicts.length} conflict(s) waiting`
-          : "";
+        report.waiting > 0 ? `, ${report.waiting} waiting for you` : "";
       this.show(`synced${waiting}`);
+      if (report.conflicts.length > 0) {
+        tell(
+          "a note was changed here and elsewhere, and both versions are kept. Run “Show waiting conflicts” to choose which one stays.",
+          NOTICE_MS
+        );
+      }
       if (report.skipped.length > 0) {
         tell(
           `these stay on this device: ${named(report.skipped)}. Each is too large, named like another file but for case, or refused by the vault until it changes.`,
@@ -247,9 +258,15 @@ export default class VaultSync extends Plugin {
           NOTICE_MS
         );
       }
-    } catch {
+      return true;
+    } catch (error) {
       // Offline or the engine is away: the files on disk are the queue, so nothing is lost.
-      this.show("offline, will retry");
+      this.show(
+        decodeNoFolder(error)._tag === "Some"
+          ? "the engine has no vault folder set, will retry"
+          : "offline, will retry"
+      );
+      return false;
     }
   }
 
@@ -259,13 +276,29 @@ export default class VaultSync extends Plugin {
       tell("not connected.");
       return;
     }
-    const { conflicts } = await engine.remote.conflicts();
-    const text =
-      conflicts.length === 0
-        ? "no conflicts wait."
-        : conflicts
-            .map(({ conflict, paths }) => `${conflict}: ${paths.join(", ")}`)
-            .join("\n");
-    tell(text, NOTICE_MS);
+    try {
+      const { conflicts } = await engine.remote.conflicts();
+      new ConflictsModal(this.app, {
+        resolve: async (input) => await this.resolve(input),
+        waiting: conflicts,
+      }).open();
+    } catch {
+      tell("the engine did not answer. Try again once it is synced.");
+    }
+  }
+
+  /** Settles a conflict on the engine, then syncs so this device takes what was chosen. */
+  private async resolve(input: Choices) {
+    try {
+      const engine = this.runner.connection();
+      await engine?.resolve(input);
+      this.runner.syncNow();
+      return engine !== undefined;
+    } catch {
+      tell(
+        "the choice was not taken: the notes may have changed meanwhile. Open the list again."
+      );
+      return false;
+    }
   }
 }

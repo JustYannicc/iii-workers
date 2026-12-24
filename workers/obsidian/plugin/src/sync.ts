@@ -5,6 +5,7 @@
 import { createPull } from "./pull.ts";
 import { createPush } from "./push.ts";
 import { byIdentity, localIndex } from "./spelling.ts";
+import type { LocalIndex } from "./spelling.ts";
 import { MAX_PUSH_FILE } from "./transfer.ts";
 import { emptyState } from "./types.ts";
 import type { Core, SyncOptions, SyncState } from "./types.ts";
@@ -27,7 +28,11 @@ export interface SyncReport {
    * (a failed write, on every sync).
    */
   readonly notTaken: readonly string[];
+  /** How many files here wait for a person to choose, from this sync or an earlier one. */
+  readonly waiting: number;
 }
+
+type Pushed = Pick<SyncReport, "conflicts" | "pushed" | "skipped">;
 
 export const createSync = (options: SyncOptions) => {
   let state: SyncState = emptyState;
@@ -43,6 +48,25 @@ export const createSync = (options: SyncOptions) => {
   const pull = createPull(core);
   const push = createPush(core);
 
+  /**
+   * Pushes, and pushes again after a conflict: a push that conflicts lands nothing, so the files
+   * that were only in it with the ones that clash go again without them. It ends, since each round
+   * leaves more files waiting; when a conflict leaves none waiting here (a note against a folder of
+   * its name, which Git names otherwise), the next sync goes on.
+   */
+  const pushUntilClear = async (
+    here: () => LocalIndex,
+    earlier: readonly string[] = [],
+    already = 0
+  ): Promise<Pushed> => {
+    const waiting = Object.keys(state.frozen).length;
+    const { conflicts, pushed, skipped } = await push.pushAll(here());
+    const all = [...earlier, ...conflicts];
+    return Object.keys(state.frozen).length === waiting
+      ? { conflicts: all, pushed: already + pushed, skipped }
+      : await pushUntilClear(here, all, already + pushed);
+  };
+
   const run = async (): Promise<SyncReport> => {
     state = byIdentity({ ...emptyState, ...(await options.store.load()) });
     await options.remote.hello({
@@ -56,7 +80,7 @@ export const createSync = (options: SyncOptions) => {
     await push.recover(here());
     const thawing = await pull.thaw(here());
     const first = await pull.pullAll();
-    const { conflicts, pushed, skipped } = await push.pushAll(here());
+    const { conflicts, pushed, skipped } = await pushUntilClear(here);
     const second = pushed > 0 ? await pull.pullAll() : { named: [], pulled: 0 };
     return {
       conflicts,
@@ -65,6 +89,7 @@ export const createSync = (options: SyncOptions) => {
       pulled: first.pulled + second.pulled,
       pushed,
       skipped,
+      waiting: Object.keys(state.frozen).length,
     };
   };
 

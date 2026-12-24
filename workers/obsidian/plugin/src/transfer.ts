@@ -154,6 +154,18 @@ export const decodeRefusal = Schema.decodeUnknownOption(Refusal);
 export const refusalTag = (found: ReturnType<typeof decodeRefusal>) =>
   found._tag === "Some" ? found.value.message.failure._tag : null;
 
+const NoFolder = Schema.Struct({
+  message: Schema.fromJsonString(
+    Schema.Struct({
+      failure: Schema.Struct({ _tag: Schema.Literal("FolderNotSet") }),
+      "iii-effect": Schema.Literal(1),
+    })
+  ),
+});
+
+/** Decodes a call that failed because nobody has told the vault's worker which folder it holds. */
+export const decodeNoFolder = Schema.decodeUnknownOption(NoFolder);
+
 /** `list` with each of `paths` in it once. */
 export const including = (list: readonly string[], ...paths: string[]) => [
   ...new Set([...list, ...paths]),
