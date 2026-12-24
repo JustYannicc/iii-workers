@@ -742,3 +742,53 @@ test("whichever write fails or loses its answer, a run that went through leaves 
     ])
   );
 });
+
+test("a provider taken off is put back although the rule fails", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  const pins = { [FIRST]: "skip" as const };
+  await gateway(stub, state, { balance: { pins } }).run(both());
+  await gateway(stub, state, { balance: { pins } }).run(run());
+  assert.deepEqual(stub.weights(), [0, 100]);
+  const broken = gateway(stub, state, {
+    balance: { pins, rule: "fixture::shares" },
+    ruleFailure: { code: "invocation_failed", message: "broken" },
+  });
+  await broken.run(codex());
+  await broken.run(run());
+  assert.deepEqual(stub.weights(), [undefined, 100]);
+});
+
+test("an account missing while its provider is taken off is put back once it is there again", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  await gateway(stub, state).run(both());
+  await gateway(stub, state).run(run());
+  const gone = stub.files.shift();
+  assert.ok(gone !== undefined);
+  await gateway(stub, state).run(codex());
+  const missing = gateway(stub, state, later(90));
+  await missing.run(run());
+  assert.deepEqual(await notesOf(missing), [
+    "claude-aaaaaa is not in the proxy's list right now, so its weight is put back once it is there again.",
+  ]);
+  stub.files.unshift(gone);
+  const back = gateway(stub, state, later(180));
+  await back.run(run());
+  assert.deepEqual(stub.weights(), [undefined, 100]);
+  assert.deepEqual(await notesOf(back), []);
+});
+
+test("undoing a cut switch-on writes the old values also where they still stand", async () => {
+  // A write that was given up on can wait in the proxy: only a later one is sure of the last word.
+  const stub = proxy([0]);
+  const state = memoryState();
+  stub.fail.on = "weighted-round-robin";
+  assert.equal(await tagOf(gateway(stub, state).run(on())), "Failure");
+  stub.fail.on = "";
+  stub.writes.length = 0;
+  await gateway(stub, state).run(run());
+  assert.ok(stub.writes.includes('routing/strategy {"value":"round-robin"}'));
+  assert.deepEqual(stub.weights(), [0, undefined]);
+  assert.equal(stub.has.affinity, undefined);
+});
