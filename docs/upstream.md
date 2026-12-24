@@ -695,9 +695,9 @@ The vault kept every value in its own encrypted file, so people who keep secrets
 
 ### `secrets`: let the backend list the references the vault holds for it
 
-Status: **filed** [iii-hq/workers#2615](https://github.com/iii-hq/workers/pull/2615), open. Follows [#2180](https://github.com/iii-hq/workers/pull/2180).
+Status: **filed** [iii-hq/workers#2615](https://github.com/iii-hq/workers/pull/2615), merged as `af78ab67e`. Follows [#2180](https://github.com/iii-hq/workers/pull/2180).
 
-A backend can finish writing an item after the call timed out, and a failed vault save can leave an item behind. The proposed `secrets::backend-references` gives the configured backend, and no other caller, the references the vault currently holds for it, so it can compare them with its inventory. The answer carries no secret names, values or consumer lists. It is a snapshot: a reference missing from it does not on its own make an item safe to delete.
+A backend can finish writing an item after the call timed out, and a failed vault save can leave an item behind. The `secrets::backend-references` function gives the configured backend, and no other caller, the references the vault currently holds for it, so it can compare them with its inventory. The answer carries no secret names, values or consumer lists. If the vault file is missing at startup, the worker can create an empty vault. An empty list or a missing reference alone never proves that an item is safe to delete.
 
 ### `approval-gate`: ask a policy function, and keep a floor no mode lifts
 
@@ -825,6 +825,12 @@ Status: **filed** [iii-hq/workers#2453](https://github.com/iii-hq/workers/pull/2
 
 An operator can explain why a deployment still uses an older version. The Workers page shows a note from an optional `package-updates` worker when the container, running version and update target match a single report entry. The note leaves version selection and the Update action unchanged.
 
+### `ade`: respect Directory settings when looking for providers
+
+Status: **filed** [iii-hq/workers#2569](https://github.com/iii-hq/workers/pull/2569), merged as `565304253`.
+
+ADE checks the current project's Directory settings before searching the registry for providers. If automatic search is off or the setting cannot be determined, the console explains why and offers a one-time search.
+
 ### `ade`: a form from the schema
 
 Status: **issue** to iii-hq/workers (`ade`).
@@ -833,9 +839,9 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 ### `tailscale`: administer the tailnet through the admin API
 
-Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), merged as `e1fe0cd36`. It carries devices, with the API client and credentials; the access policy and `api::get`/`api::call` are on the fork's `tailscale/admin-api`.
+Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), merged as `e1fe0cd36`. It covers devices, the API client and credentials.
 
-Stock `tailscale` drove one node's CLI, and nothing reached the admin API. `tailscale::devices::*` manages the tailnet's devices through it, with the credential from `auth::get_token` or an OAuth client by `secret://` reference. [Auth keys and OAuth clients](#tailscale-create-auth-keys-and-oauth-clients-by-reference) and [DNS, users and settings](#tailscale-manage-the-tailnets-dns-users-and-settings) have their own pull requests. Still to file are `policy::*`, where `policy::set` validates first, refuses a stale etag and keeps the replaced version for `policy::rollback`, and `api::get`/`api::call`.
+Stock `tailscale` drove one node's CLI, and nothing reached the admin API. `tailscale::devices::*` manages the tailnet's devices through it, with the credential from `auth::get_token` or an OAuth client by `secret://` reference. [Auth keys and OAuth clients](#tailscale-create-auth-keys-and-oauth-clients-by-reference) and [DNS, users and settings](#tailscale-manage-the-tailnets-dns-users-and-settings) have their own pull requests. The separate access policy work covers validation, stale ETag checks and rollback. The generic `api::get` and `api::call` functions remain specific to the fork.
 
 ### `tailscale`: create auth keys and OAuth clients by reference
 
@@ -1017,9 +1023,9 @@ When the operator's guard denies a read with a reason, such as a daily limit and
 
 ### `mcp-server`: say why a restricted search found little
 
-Status: **filed** [iii-hq/workers#2610](https://github.com/iii-hq/workers/pull/2610), open. Follows [#2418](https://github.com/iii-hq/workers/pull/2418).
+Status: **filed** [iii-hq/workers#2610](https://github.com/iii-hq/workers/pull/2610), merged as `95b31f788`. Follows [#2418](https://github.com/iii-hq/workers/pull/2418).
 
-On the restricted endpoint, a search that failed or found nothing the client may read returns a short or empty list with no explanation, so an agent concludes that the function does not exist. The proposed `note` says what was missing and what to try next, and a failed search with no match by name is an error. The note never says whether functions outside the client's grant matched.
+On the restricted endpoint, a `note` explains why a search returned few or no results without revealing whether functions outside the client's grant matched. If ranking fails and no name matches, the search returns an error. With `namespace` set, the complete list of permitted functions for that worker is returned even if ranking fails, without a search note or ranking error.
 
 ### `mcp-client`: keep MCP Apps views and typed results
 
