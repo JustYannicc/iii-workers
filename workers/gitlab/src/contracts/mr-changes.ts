@@ -38,6 +38,7 @@ import {
   FilePath,
   Iid,
   Labels,
+  maybe,
   NamedProject,
   nameNow,
   Note,
@@ -350,7 +351,7 @@ const pushesOn = (squash: boolean | undefined): Phrase =>
 
 export const { contract: mergeMr, describe: describeMergeMr } = asking({
   description:
-    "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds.",
+    "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds. Always give sha, the head that was read. It is merged only when the answer's merged is true, otherwise why_not says what GitLab tells of why not; a refusal says why.",
   error: AskFailure,
   id: "gitlab::mr::merge",
   input: Schema.Struct({
@@ -369,7 +370,7 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
     }),
     sha: optional(
       Sha,
-      "Merge only if this is still the head commit (sha of gitlab::mr::view, whole), so nothing pushed since slips in."
+      "The head commit that was read, whole (sha of gitlab::mr::diff or ::view). Merges only if it is still the head. Without it, whatever was pushed last goes in, read or not."
     ),
     squash: optional(
       Schema.Boolean,
@@ -406,12 +407,26 @@ export const { contract: mergeMr, describe: describeMergeMr } = asking({
       )}${ending(say, ...follows)}`;
     }, as);
   },
-  output: MergeRequest,
+  output: Schema.Struct({
+    ...MergeRequest.fields,
+    merged: Schema.Boolean.annotate({
+      description:
+        "Whether it is merged now. False when GitLab only set it to merge later.",
+    }),
+    sha: maybe(Schema.String).annotate({
+      description:
+        "The head of the source branch. The commit on the target branch is another one after a squash or a merge commit.",
+    }),
+    why_not: optional(
+      Schema.String,
+      "When it is not merged: whether it is set to merge by itself, and what is known of why not, in words."
+    ),
+  }),
 });
 
 export const { contract: approveMr, describe: describeApproveMr } = asking({
   description:
-    "Approves a GitLab merge request as the account, or takes the approval back.",
+    "Approves a GitLab merge request as the account, or takes the approval back. Always give sha, the head that was read; a refusal says why.",
   error: AskFailure,
   id: "gitlab::mr::approve",
   input: Schema.Struct({
@@ -419,7 +434,7 @@ export const { contract: approveMr, describe: describeApproveMr } = asking({
     revoke: optional(Schema.Boolean, "Take back the account's approval."),
     sha: optional(
       Sha,
-      "Approve only if this is still the head commit (sha of gitlab::mr::view, whole). Not with revoke."
+      "The head commit that was read, whole (sha of gitlab::mr::diff or ::view). Approves only if it is still the head and its diff is the same. Leave it out only when the diff changed under the same head, and the person agreed to the current diff. Not with revoke."
     ),
   }),
   line: ({ account: as, revoke, sha, ...which }) =>
@@ -430,7 +445,13 @@ export const { contract: approveMr, describe: describeApproveMr } = asking({
           : `Approve ${mrOf(which, most, say)}${asOf(say, sha)}${ending(say, MERGES, MAY_RUN, told(FOLLOWERS))}`,
       as
     ),
-  output: Schema.Struct({ approved: Schema.Boolean }),
+  output: Schema.Struct({
+    approved: Schema.Boolean,
+    sha: optional(
+      Schema.String,
+      "The head commit that was approved. Missing when an approval is taken back, or when no sha was given and somebody pushed meanwhile."
+    ),
+  }),
   wrong: ({ revoke, sha }) =>
     revoke === true && sha !== undefined
       ? "sha goes with an approval, not with taking one back"

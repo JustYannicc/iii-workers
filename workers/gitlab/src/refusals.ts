@@ -1,0 +1,165 @@
+// Why a merge request is not merged or approved, in words. GitLab refuses with a status alone; the
+// merge request, read once more, says the rest. It also takes a merge it does not make yet.
+import { ServiceRefused } from "connect/service";
+import { Effect, Schema } from "effect";
+
+import { maybe, MergeRequest } from "./contracts.ts";
+import { get, mrAt, reworded } from "./requests.ts";
+import type { Which } from "./requests.ts";
+
+// GitLab's detailed_merge_status, https://docs.gitlab.com/api/merge_requests/#merge-status.
+const STANDS = new Map([
+  ["approvals_syncing", "GitLab is still counting its approvals"],
+  ["checking", "GitLab is still testing whether it merges cleanly"],
+  ["ci_must_pass", "its pipeline has to pass first"],
+  ["ci_still_running", "its pipeline is still running"],
+  ["commits_status", "its source branch is gone or has no commits"],
+  ["conflict", "it conflicts with its target branch"],
+  ["discussions_not_resolved", "it has threads that are not resolved"],
+  ["draft_status", "it is a draft"],
+  ["jira_association_missing", "its title or description names no Jira issue"],
+  ["locked_lfs_files", "somebody else has locked LFS files it changes"],
+  ["locked_paths", "somebody else has locked paths it changes"],
+  ["merge_request_blocked", "another merge request blocks it"],
+  ["merge_time", "it is set to merge only after a later time"],
+  ["need_rebase", "it has to be rebased first"],
+  ["not_approved", "it still needs approvals"],
+  ["preparing", "GitLab is still preparing its diff"],
+  ["requested_changes", "a reviewer asked for changes"],
+  [
+    "security_policy_pipeline_check",
+    "a security policy wants every pipeline of its head to pass",
+  ],
+  ["security_policy_violations", "it breaks a security policy"],
+  ["status_checks_must_pass", "its status checks have to pass first"],
+  ["title_regex", "its title is not written as the project asks"],
+  ["unchecked", "GitLab has not tested yet whether it merges cleanly"],
+]);
+
+const STATES = new Map([
+  ["closed", "it is closed"],
+  ["locked", "GitLab is merging it already"],
+  ["merged", "it is merged already"],
+]);
+
+const Now = Schema.Struct({
+  detailed_merge_status: maybe(Schema.String),
+  sha: maybe(Schema.String),
+  state: Schema.String,
+});
+
+/** What was asked for, and the head that was given. */
+interface Asked {
+  readonly sha: string | undefined;
+  readonly verb: "approve" | "merge";
+}
+
+const whyNot = (
+  status: number,
+  { sha, verb }: Asked,
+  now: typeof Now.Type
+): string => {
+  if (status === 401 || status === 403) {
+    return verb === "merge"
+      ? "this account may not merge it."
+      : "this account may not approve it, or has approved it already.";
+  }
+  const over = STATES.get(now.state);
+  if (over !== undefined) {
+    return `${over}.`;
+  }
+  if (status === 409 && sha !== undefined) {
+    if (now.sha !== sha) {
+      return `its head is now ${now.sha ?? "another one"}, not ${sha}. Read what came since.`;
+    }
+    return verb === "approve"
+      ? "its diff changed though its head did not, as when it gets another target branch, so this sha is refused every time. Read the current diff (gitlab::mr::diff), ask the person, and then approve without sha."
+      : "GitLab found another head than the one given, though it stands at that one now. Read it again.";
+  }
+  if (status === 400 && sha === undefined) {
+    return "this GitLab may ask for the head commit: give sha, the head that was read.";
+  }
+  const stands = STANDS.get(now.detailed_merge_status ?? "");
+  // Only merging waits for these.
+  return stands === undefined || verb === "approve"
+    ? `GitLab gives no reason; its merge status is ${now.detailed_merge_status ?? "not known"}.`
+    : `${stands} (${now.detailed_merge_status}).`;
+};
+
+const EXPLAINED = new Set([400, 401, 403, 405, 409, 422]);
+
+/**
+ * Give a refusal the reason GitLab left out: the same ServiceRefused, its reason in words, as the
+ * merge request stands a moment later. When that can't be read either, the refusal stays as it
+ * came.
+ */
+export const sayingWhy =
+  ({ account, iid, project }: Which, asked: Asked) =>
+  <A, E, R>(act: Effect.Effect<A, E, R>) =>
+    act.pipe(
+      Effect.tapError((failure) =>
+        failure instanceof ServiceRefused && EXPLAINED.has(failure.status)
+          ? get(account, mrAt(project, iid), Now).pipe(
+              Effect.option,
+              Effect.flatMap((now) =>
+                now._tag === "None"
+                  ? Effect.void
+                  : Effect.fail(
+                      reworded(
+                        failure,
+                        `GitLab did not ${asked.verb} it. As it stands now, ${whyNot(failure.status, asked, now.value)}`
+                      )
+                    )
+              )
+            )
+          : Effect.void
+      )
+    );
+
+/** What GitLab answers a merge with, taken or made. */
+export const Merging = Schema.Struct({
+  ...MergeRequest.fields,
+  merge_error: maybe(Schema.String),
+  // Whether it is set to merge by itself, whichever way: GitLab calls it by its first one still.
+  merge_when_pipeline_succeeds: maybe(Schema.Boolean),
+});
+
+const no = (why_not: string) => ({ merged: false, why_not });
+
+/** Whether it is merged, as the answer's state says, and what it waits for when it is not. */
+export const outcomeOf = (
+  { merge_error, merge_when_pipeline_succeeds, state }: typeof Merging.Type,
+  isLater: boolean
+) => {
+  if (state === "merged") {
+    return { merged: true };
+  }
+  if (state === "locked") {
+    return no(
+      "GitLab is merging it right now. Look again with gitlab::mr::view."
+    );
+  }
+  const failed = merge_error ?? "";
+  // Setting it to merge later leaves the error of an earlier try where it was.
+  const beside =
+    failed === ""
+      ? ""
+      : ` GitLab also names an error, which can be from an earlier try: ${failed}`;
+  if (merge_when_pipeline_succeeds === true) {
+    return no(
+      `Nothing is merged yet: it is set to merge by itself once its pipeline succeeds and nothing else holds it up.${beside}`
+    );
+  }
+  if (isLater) {
+    return no(
+      merge_when_pipeline_succeeds === false
+        ? `Nothing is merged, and GitLab did not set it to merge by itself. Look at it with gitlab::mr::view.${beside}`
+        : `Nothing is merged yet: GitLab was asked to merge it by itself later and does not say whether it will. Look at it with gitlab::mr::view.${beside}`
+    );
+  }
+  return no(
+    failed === ""
+      ? `Nothing is merged yet: GitLab took the request, and the merge request is still ${state}. Look again with gitlab::mr::view.`
+      : `Nothing is merged: ${failed}`
+  );
+};
