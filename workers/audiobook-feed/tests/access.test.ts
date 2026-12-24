@@ -179,6 +179,7 @@ const services = (state: MemoryState, privateAddress: string) =>
       account: "",
       checkEveryMinutes: 60,
       copy: "new",
+      importBuckets: ["media"],
       parallelCopies: 2,
       privateAddress,
       title: "Audiobooks",
