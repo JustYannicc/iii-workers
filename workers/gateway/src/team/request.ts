@@ -52,6 +52,18 @@ export interface Inference {
   readonly body: (canonical: string) => Uint8Array;
 }
 
+// Claude Code names its conversation in headers, not in the body. A subagent
+// shares the session's ID but has a prompt cache of its own, so its turns must
+// not move the main conversation. The router only stores a keyed digest.
+export const claudeConversation = ({
+  headers,
+}: Pick<IncomingMessage, "headers">): string | undefined => {
+  const session = headers["x-claude-code-session-id"];
+  return name(session)
+    ? JSON.stringify([session, headers["x-claude-code-agent-id"] ?? null])
+    : undefined;
+};
+
 const invalidGeneration = (
   path: Operation,
   value: typeof Schema.JsonObject.Type
