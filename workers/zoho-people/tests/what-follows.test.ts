@@ -188,7 +188,7 @@ const REACHES = [
           id: ID,
         }))
       ),
-    says: /Payroll may read it; managers may be told\./u,
+    says: /Old notes? may (?:be lost|go)\. Payroll (?:may read it; managers may be told|and managers may see it)\./iu,
   },
   {
     linesFor: async (people: readonly string[]) =>
@@ -249,11 +249,11 @@ test("a short line of a changed entry says its day once, and another day whole",
   ]);
   assert.match(
     noted ?? "",
-    /now in 08:15, out 17:15\): in 08:00, out 17:00, in note .*\. Old notes may go\. Payroll/u
+    /, now 08:15 to 17:15: in 08:00, out 17:00, in note "Forgot to check in"\. Old in note goes, out note may\. Payroll/u
   );
   assert.match(
     late ?? "",
-    /out 17:15\): in 08:00, out 2026-03-06T00:30\. Old notes may go\. Payroll/u
+    /now 08:15 to 17:15: in 08:00, out 2026-03-06T00:30\. Old notes may go\. Payroll/u
   );
 });
 
