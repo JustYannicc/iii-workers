@@ -56,7 +56,9 @@ export const teamLimitSnapshot = Atom.make((get) => {
   const end = Math.min(
     report.expiresAt,
     ...report.rows.flatMap((row) =>
-      row.cadence === "live" ? [row.nextReset, row.validUntil] : []
+      row.cadence === "live"
+        ? [row.nextReset ?? row.validUntil, row.validUntil]
+        : []
     )
   );
   const check = () => {

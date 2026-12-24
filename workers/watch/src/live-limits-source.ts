@@ -46,8 +46,10 @@ export const limitSnapshot = Effect.gen(function* readLimits() {
   const now = yield* Clock.currentTimeMillis;
   const close = boundary(now);
   const lookback = close - DEFAULT_MAX_SAMPLE_GAP_MS;
+  // Reach past the oldest start a window without a reset time can have:
+  // a week before an observation that lags its capture and this read.
   const roster = yield* planningEnrollment({
-    from: close - week - minute,
+    from: close - week - 2 * DEFAULT_MAX_SAMPLE_GAP_MS,
     to: now + 1,
   });
   const since =

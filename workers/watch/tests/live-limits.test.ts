@@ -68,6 +68,7 @@ test("each subscription counts once, even when depleted, with only the first res
     provider: "claude",
     name: "Session",
     measured: 2,
+    without: 0,
     total: 3,
     percent: 50,
     cadence: "live",
@@ -279,7 +280,80 @@ test("five Claude rows fit alongside both Codex rows and Fable keeps its own clo
     name: "Fable",
     total: 1,
     measured: 1,
+    without: 0,
     upper: 20,
     cadence: "quarter",
   });
+});
+
+const weekly = (account: string) => {
+  const a = route(start, [0, 6000], account);
+  return { ...a, windows: a.windows.slice(1) };
+};
+
+test("a plan without a five-hour limit is counted apart from an unread one", () => {
+  const both = route(start, [2000, 4000], "both");
+  const unread: Route = {
+    ...both,
+    account: "unread",
+    healthy: false,
+    windows: [],
+    unavailable: true,
+  };
+  const report = live([both, weekly("one"), weekly("two"), unread]);
+  assert.ok(Schema.is(LiveLimitsView)(report));
+  assert.deepEqual(
+    report.rows.map((r) => [
+      r.name,
+      percent(r),
+      r.measured,
+      r.total,
+      r.without,
+    ]),
+    [
+      ["Session", 80, 1, 2, 2],
+      ["Weekly", 46.67, 3, 4, 0],
+    ]
+  );
+  const shared = {
+    ...weekly("one"),
+    windows: weekly("one").windows.map((w) => ({ ...w, shared: true })),
+  };
+  const keys = live([both, shared, { ...shared, account: "second key" }]);
+  assert.deepEqual(
+    keys?.rows.map((r) => [r.measured, r.total, r.without]),
+    [
+      [1, 1, 1],
+      [2, 2, 0],
+    ]
+  );
+});
+
+const idle = (a: Route): Route => ({
+  ...a,
+  windows: a.windows.map((w) => ({ ...w, resetAt: null })),
+});
+
+test("an unused Claude limit keeps its balance and never invents a reset", () => {
+  const used = route(start, [5000, 5000], "used");
+  const mixed = live([used, idle(route(start, [0, 0], "idle"))]);
+  assert.ok(Schema.is(LiveLimitsView)(mixed));
+  const [first] = mixed.rows;
+  assert.ok(first?.cadence === "live");
+  assert.equal(first.percent, 75);
+  assert.equal(first.nextReset, start + 300 * minute);
+  assert.equal(first.resetTogether, false);
+  const alone = live([idle(route(start, [0, 0]))]);
+  assert.ok(Schema.is(LiveLimitsView)(alone));
+  const [only] = alone.rows;
+  assert.ok(only?.cadence === "live");
+  assert.equal(only.percent, 100);
+  assert.equal(only.nextReset, null);
+  assert.equal(only.resetTogether, false);
+  assert.equal(currentLimits(alone, only.validUntil - 1)?.rows.length, 2);
+  assert.equal(currentLimits(alone, only.validUntil), undefined);
+  assert.deepEqual(
+    live([{ ...idle(route(start, [0, 0])), provider: "codex" }])?.rows,
+    []
+  );
 });

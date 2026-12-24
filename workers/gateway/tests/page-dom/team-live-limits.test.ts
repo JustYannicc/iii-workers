@@ -18,6 +18,7 @@ const band = {
   name: "Weekly",
   total: 1,
   measured: 1,
+  without: 0,
   cadence: "quarter",
   upper: 50,
 } as const;
@@ -26,6 +27,7 @@ const session = {
   name: "Session",
   total: 3,
   measured: 2,
+  without: 0,
   cadence: "live",
   observedAt: at,
   validUntil: at + 2 * minute,
@@ -179,4 +181,23 @@ test("Fable shows its own next reset only in a live row", async () => {
     panel.querySelectorAll('[role="tooltip"]')[1]?.textContent ?? "",
     /Next reset/u
   );
+});
+
+test("a row says which subscriptions lack its limit and when no reset is known", async () => {
+  const { block } = await mount(() =>
+    snapshot(
+      { ...session, total: 2, without: 1, nextReset: null },
+      { ...band, without: 2 }
+    )
+  );
+  const panel = block();
+  assert.ok(panel);
+  assert.match(
+    panel.textContent ?? "",
+    /Session62% left1 without this limitNo reset time yet/u
+  );
+  assert.match(panel.textContent ?? "", /40–50% left2 without this limit/u);
+  assert.doesNotMatch(panel.textContent ?? "", /reset in|2 of 3/iu);
+  const tooltip = panel.querySelector('[role="tooltip"]')?.textContent ?? "";
+  assert.match(tooltip, /No reset time yet$/u);
 });

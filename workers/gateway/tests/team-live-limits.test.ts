@@ -60,6 +60,7 @@ const row = {
   provider: "claude",
   name: "Weekly",
   measured: 2,
+  without: 0,
   total: 3,
   cadence: "quarter",
   upper: 60,
@@ -95,12 +96,15 @@ test("the administrator read keeps unconfigured pools and provider failures priv
   assert.doesNotMatch(JSON.stringify(failure.failure), /planted/u);
 });
 
+const { without: _without, ...uncounted } = row;
+
 test("the relay rejects individual, overprecise and conflicting balances", async () => {
   const invalid = [
     { account: "planted" },
     { asOf: 900_001 },
     { expiresAt: 1_800_001 },
     { rows: [row, row] },
+    { rows: [uncounted] },
     ...[
       { percent: 68.12 },
       { upper: 0 },
@@ -112,6 +116,7 @@ test("the relay rejects individual, overprecise and conflicting balances", async
       { remaining: 1 },
       { resetAt: 123 },
       { measured: 4 },
+      { without: -1 },
       { bucket: "planted" },
       { nextReset: 3_600_001 },
       { provider: "planted" },

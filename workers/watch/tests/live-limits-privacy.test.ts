@@ -32,6 +32,7 @@ test("a known exhausted Opus week cannot distinguish a full second week or eithe
     name: "Opus",
     total: 2,
     measured: 2,
+    without: 0,
     cadence: "quarter",
     upper: 50,
   });
@@ -101,4 +102,34 @@ test("one older subscription keeps a row coarse through the quarter, even if it 
     ),
     initial
   );
+});
+
+test("a band never tells an unused limit from one that has started", () => {
+  const used = route(start, [0, 0]);
+  const idle = {
+    ...used,
+    windows: used.windows.map((w) => ({ ...w, resetAt: null })),
+  };
+  assert.deepEqual(snapshot([idle]), snapshot([used]));
+  assert.deepEqual(snapshot([idle]).rows.length, 2);
+});
+
+test("an unused limit needs a full period of verified enrollment before live figures return", () => {
+  const a = route(start, [0, 0]);
+  const closing = sample(start, [
+    { ...a, windows: a.windows.map((w) => ({ ...w, resetAt: null })) },
+  ]);
+  const cadences = (since: number) =>
+    limitReport({
+      closing,
+      latest: closing,
+      close: start,
+      now: start,
+      since,
+      reserve: 0.2,
+    })?.rows.map((r) => r.cadence);
+  const hours = 5 * 60 * minute;
+  assert.deepEqual(cadences(start - hours + 1), ["quarter", "quarter"]);
+  assert.deepEqual(cadences(start - hours), ["live", "quarter"]);
+  assert.deepEqual(cadences(start - 7 * 24 * 60 * minute), ["live", "live"]);
 });

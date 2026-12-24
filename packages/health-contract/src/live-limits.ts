@@ -9,8 +9,11 @@ const count = Schema.Int.check(Schema.isGreaterThan(0));
 const fields = {
   provider: Schema.Literals(["claude", "codex"]),
   name: Schema.Literals(["Session", "Weekly", "Opus", "Sonnet", "Fable"]),
+  // Subscriptions that have this limit, or could not be read.
   total: count,
   measured: count,
+  // Subscriptions that were read and have no such limit.
+  without: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 };
 
 // Keep reset times, exact expiry and the position within a band off
@@ -29,7 +32,8 @@ const row = Schema.Union([
     ),
     observedAt: time,
     validUntil: time,
-    nextReset: time,
+    // Claude gives no reset time until a limit is first used.
+    nextReset: Schema.NullOr(time),
     resetTogether: Schema.Boolean,
   }),
 ]);
@@ -46,14 +50,19 @@ const validRow = (r: LimitRow, asOf: number) => {
   if (r.cadence === "quarter") {
     return true;
   }
+  const dated =
+    r.nextReset === null
+      ? r.provider === "claude" && !r.resetTogether
+      : (r.measured > 1 || r.resetTogether) &&
+        r.nextReset % minute === 0 &&
+        r.nextReset > Math.max(asOf, r.observedAt) &&
+        r.nextReset - r.observedAt <=
+          (r.name === "Session" ? 300 : 10_080) * minute;
   return (
-    (r.measured > 1 || r.resetTogether) &&
+    dated &&
     r.observedAt < asOf + quarter &&
     r.validUntil > Math.max(asOf, r.observedAt) &&
-    r.validUntil <= r.observedAt + 2 * minute &&
-    r.nextReset % minute === 0 &&
-    r.nextReset > Math.max(asOf, r.observedAt) &&
-    r.nextReset - r.observedAt <= (r.name === "Session" ? 300 : 10_080) * minute
+    r.validUntil <= r.observedAt + 2 * minute
   );
 };
 
@@ -87,7 +96,8 @@ export const currentLimits = (report: LiveReport, now: number) => {
   const rows = report.rows.filter(
     (r) =>
       r.cadence === "quarter" ||
-      (r.observedAt <= now && now < Math.min(r.validUntil, r.nextReset))
+      (r.observedAt <= now &&
+        now < Math.min(r.validUntil, r.nextReset ?? r.validUntil))
   );
   return rows.length === 0 && report.rows.length > 0
     ? undefined

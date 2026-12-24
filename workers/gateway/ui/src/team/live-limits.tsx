@@ -18,6 +18,8 @@ interface Props {
   now: number;
 }
 
+const noReset = "No reset time yet";
+
 // The gaps describe the size of the pool. They never mark individual balances.
 const PoolTrack = ({ row, reserve }: Pick<Props, "row" | "reserve">) => {
   const band = row.cadence === "quarter";
@@ -40,10 +42,17 @@ const PoolTrack = ({ row, reserve }: Pick<Props, "row" | "reserve">) => {
 };
 
 const PooledLimit = ({ row, reserve, now }: Props) => {
-  const coverage = (row.measured < row.total || row.total > 24) && (
-    <span className="pool-caption">
-      {row.measured} of {row.total} accounts
-    </span>
+  const coverage = (
+    <>
+      {(row.measured < row.total || row.total > 24) && (
+        <span className="pool-caption">
+          {row.measured} of {row.total} accounts
+        </span>
+      )}
+      {row.without > 0 && (
+        <span className="pool-caption">{row.without} without this limit</span>
+      )}
+    </>
   );
   const track = <PoolTrack row={row} reserve={reserve} />;
   if (row.cadence === "quarter") {
@@ -60,7 +69,7 @@ const PooledLimit = ({ row, reserve, now }: Props) => {
       </div>
     );
   }
-  const delay = row.nextReset - now;
+  const delay = row.nextReset === null ? undefined : row.nextReset - now;
   const detail = (
     <>
       <span>
@@ -68,7 +77,9 @@ const PooledLimit = ({ row, reserve, now }: Props) => {
         {row.total === 1 ? "account" : "accounts"} · {reserve}% reserve
       </span>
       <span>
-        Next reset {formatMoment(row.nextReset)}
+        {row.nextReset === null
+          ? noReset
+          : `Next reset ${formatMoment(row.nextReset)}`}
         {row.resetTogether &&
           ` · +${Number((100 - row.percent).toFixed(2))} points`}
       </span>
@@ -81,8 +92,11 @@ const PooledLimit = ({ row, reserve, now }: Props) => {
         <strong>{amount(row.percent)} left</strong>
         {coverage}
         <span className="pool-caption pool-live-reset">
-          {row.total > 1 ? "Next reset in" : "Resets in"}{" "}
-          {delay < 60_000 ? "<1m" : durationText(delay)}
+          {delay === undefined
+            ? noReset
+            : `${row.total > 1 ? "Next reset in" : "Resets in"} ${
+                delay < 60_000 ? "<1m" : durationText(delay)
+              }`}
         </span>
       </span>
       {track}
