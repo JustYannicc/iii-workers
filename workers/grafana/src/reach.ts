@@ -38,32 +38,40 @@ const isDots = (part: string) => {
 const ApiPath = Schema.String.check(
   Schema.isPattern(/^\/apis?\/[^?#\s]*$/u),
   Schema.makeFilter((path: string) =>
-    path.split("/").some(isDots)
-      ? "a path may not have . or .. in it"
+    path.split(/\/|%2f/iu).some(isDots) || path.includes("//")
+      ? "a path may not have . or .. in it, nor an empty part"
       : undefined
   )
 ).annotate({
   description:
     "A path of Grafana's HTTP API, such as /api/folders or /api/datasources/proxy/uid/prom/api/v1/labels. Grafana's API reference lists them.",
 });
-/** A path as Grafana's router may read it: decoded, in lowercase. */
-const plain = (path: string) => {
-  try {
-    return decodeURIComponent(path).toLowerCase();
-  } catch {
-    return path.toLowerCase();
-  }
-};
+/** A path as Grafana's router may read it: decoded, in lowercase. Each % by itself, broken or not. */
+const plain = (path: string) =>
+  path
+    .replaceAll(/%[0-9a-f]{2}/giu, (byte) =>
+      String.fromCodePoint(Number.parseInt(byte.slice(1), 16))
+    )
+    .toLowerCase();
 
 // Requests that would hand a credential to the caller: a secret never reaches an agent or a
 // function.
 // Writes that answer with a new credential: a token or API key under /api or /apis, a
 // migration's grafana.com token. Listing tokens is fine: Grafana lists them without their values.
-const MINTS = [/\/(?:tokens?|keys)\/?$/u, /^\/api\/cloudmigration\//u];
+const MINTS = [
+  /\/(?:tokens?|keys)\/?$/u,
+  /^\/api\/cloudmigration\//u,
+  // Grafana ignores what follows a service account's tokens there.
+  /^\/apis\/iam\.grafana\.app\/.*\/tokens(?:\/|$)/su,
+];
 // Reads and writes that hand over a credential, or delete through a link: invitations, whose
 // codes join the org (grafana::invites::* handle them without showing a code), contact points
 // decrypted, a snapshot's delete link.
-const ALWAYS = [/^\/api\/org\/invites(?:\/|$)/u, /^\/api\/snapshots-delete\//u];
+const ALWAYS = [
+  /^\/api\/org\/invites(?:\/|$)/u,
+  /^\/api\/snapshots-delete\//u,
+  /\/snapshots\/[^/]+\/deletekey\/?$/u,
+];
 const refusal = (
   path: string,
   query: Readonly<Record<string, string>> | undefined,
@@ -74,6 +82,12 @@ const refusal = (
   ) || Object.keys(query ?? {}).some((name) => name.toLowerCase() === "decrypt")
     ? "this would hand a credential to the caller, or delete through a link. grafana::invites::* manage invitations without their codes; tokens and decrypted secrets wait for connect to keep them in the secret store"
     : undefined;
+const isApiPath = Schema.is(ApiPath);
+/** Whether a read may go there: apiGet's own rule, for where a redirect leads. */
+export const mayRead = (
+  path: string,
+  query: Readonly<Record<string, string>>
+) => isApiPath(path) && refusal(path, query, false) === undefined;
 const Query = Schema.Record(Schema.String, Schema.String);
 const Answer = Schema.Struct({
   body: Schema.Unknown.annotate({

@@ -28,6 +28,7 @@ export const service = defineService({
       "full_token",
       "refresh_token",
       "access_token",
+      "authenticity_token",
       "client_secret",
       "shared_secret",
       "private_key",

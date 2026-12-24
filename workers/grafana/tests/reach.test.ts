@@ -1,6 +1,7 @@
 // Any endpoint, a dashboard drawn as a picture, and the capabilities that wait for another route.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/contracts";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -38,6 +39,7 @@ test("any API path is read with GET, and its answer passed on as Grafana sent it
       method: "GET",
       path: "/api/folders",
       query: { limit: "5" },
+      redirects: "away",
       service: "grafana",
     },
   ]);
@@ -45,6 +47,84 @@ test("any API path is read with GET, and its answer passed on as Grafana sent it
   assert.deepEqual(result.success.body, [
     { title: "Platform", uid: "platform" },
   ]);
+});
+
+const moved = (location: string, status = 302) => ({
+  body: null,
+  headers: { location },
+  status,
+});
+
+test("a redirect within Grafana is held to the same rules as the first address", async () => {
+  const followed = grafana({
+    "GET /api/folders": moved("/api/teams?limit=5"),
+    "GET /api/teams": ok({ id: 1 }),
+  });
+  const read = await followed.run(call(apiGet, { path: "/api/folders" }));
+  assert.ok(read._tag === "Success");
+  assert.deepEqual(read.success.body, { id: 1 });
+  assert.deepEqual(followed.sent[1]?.query, { limit: "5" });
+  // The account that was redirected is asked again, named or not.
+  assert.deepEqual(
+    followed.sent.map(({ account }) => account),
+    [undefined, "work"]
+  );
+  await Promise.all(
+    [
+      "/api/org/invites",
+      "/api/org/%69nvites/",
+      "/api/snapshots-delete/k",
+      "/api/teams?decrypt=true",
+      "/api/teams?a=1&a=2",
+      "/login",
+      "https://your-stack.grafana.net/d/x",
+    ].map(async (to) => {
+      const { run, sent } = grafana({ "GET /api/folders": moved(to) });
+      const refused = await run(call(apiGet, { path: "/api/folders" }));
+      assert.ok(refused._tag === "Failure", to);
+      assert.ok(refused.failure instanceof ServiceRefused, to);
+      assert.equal(refused.failure.status, 302, to);
+      assert.equal(sent.length, 1, to);
+    })
+  );
+  // One that goes round in a circle ends.
+  const circle = grafana({ "GET /api/folders": moved("/api/folders") });
+  const ended = await circle.run(call(apiGet, { path: "/api/folders" }));
+  assert.equal(ended._tag, "Failure");
+  assert.equal(circle.sent.length, 6);
+});
+
+/** What a POST that is redirected sends, one request after the other. */
+const postRedirected = async (status: number, to: string) => {
+  const { run, sent } = grafana({ "POST /api/folders": moved(to, status) });
+  await run(
+    call(apiSend, {
+      body: { name: "x" },
+      method: "POST",
+      path: "/api/folders",
+    })
+  );
+  return sent.map(({ body, method, path }) => ({ body, method, path }));
+};
+
+test("no write is repeated at an address Grafana redirects it to", async () => {
+  const first = { body: { name: "x" }, method: "POST", path: "/api/folders" };
+  assert.deepEqual(await postRedirected(307, "/api/teams"), [first]);
+  assert.deepEqual(await postRedirected(308, "/api/teams"), [first]);
+  // The others lead to a read of what the write made.
+  assert.deepEqual(await postRedirected(303, "/api/teams"), [
+    first,
+    { body: undefined, method: "GET", path: "/api/teams" },
+  ]);
+});
+
+test("a connect that does not say where an answer is from gives nothing", async () => {
+  // Without a description the stand-in says nothing of redirects, as an older connect does.
+  const { run } = grafana({ "GET /api/folders": ok({ id: 1 }) }, {}, {});
+  const result = await run(call(apiGet, { path: "/api/folders" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceUnavailable
+  );
 });
 
 test("a path outside the API, or one that climbs out of it, is refused before anything is sent", async () => {
@@ -100,11 +180,20 @@ test("a request that would hand over a credential, or delete through a link, is 
     "/api/auth/%6beys",
     "/api/cloudmigration/token",
     "/apis/iam.grafana.app/v0alpha1/namespaces/default/serviceaccounts/sa/tokens",
+    "/apis/iam.grafana.app/v0alpha1/namespaces/default/serviceaccounts/sa/tokens/x",
+    "/apis/iam.grafana.app/v0alpha1/namespaces/default/serviceaccounts/sa/tokens%2Fx",
+    "/apis/iam.grafana.app/v0alpha1/namespaces/default/serviceaccounts/sa%0A/tokens/x",
+    "/apis/iam.grafana.app/v0alpha1/namespaces/default/serviceaccounts/sa/%74okens/%ff",
     "/api/org/invites",
   ];
   const reads: { path: string; query?: Record<string, string> }[] = [
     { path: "/api/org/invites" },
     { path: "/api/snapshots-delete/abc" },
+    {
+      path: "/apis/dashboard.grafana.app/v0alpha1/namespaces/default/snapshots/k/deletekey",
+    },
+    { path: "/api/x/..%2Forg/invites" },
+    { path: "/api//org/invites" },
     {
       path: "/api/v1/provisioning/contact-points/export",
       query: { Decrypt: "true" },

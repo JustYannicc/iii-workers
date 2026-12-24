@@ -147,6 +147,36 @@ export interface AccountCall extends Omit<ServiceCall, "account"> {
   readonly account?: string | ExactAccount | undefined;
 }
 
+/** Where a redirect within the service leads: always a read. */
+export interface RedirectedTo {
+  readonly path: string;
+  readonly query: Readonly<Record<string, string>>;
+}
+
+/** Most redirects within a service one call follows. */
+const MOST_REDIRECTS = 5;
+
+/**
+ * What a redirect asks for. 307 and 308 repeat the request: a write is never repeated at an address
+ * nobody asked for. A name given twice in a query has no place in ours.
+ */
+const redirectedTo = (
+  redirect: string,
+  status: number,
+  method: ServiceCall["method"]
+): RedirectedTo | undefined => {
+  const at = redirect.indexOf("?");
+  const pairs = [
+    ...new URLSearchParams(at === -1 ? "" : redirect.slice(at)).entries(),
+  ];
+  const query = Object.fromEntries(pairs);
+  const repeats = status === 307 || status === 308;
+  return (repeats && method !== "GET") ||
+    Object.keys(query).length !== pairs.length
+    ? undefined
+    : { path: at === -1 ? redirect : redirect.slice(0, at), query };
+};
+
 /** A file or an image as the service answered it. */
 export interface Download {
   readonly base64: string;
@@ -251,11 +281,11 @@ export const defineService = (service: Service) => {
     input: AccountCall,
     account: string | undefined,
     answer: "json" | "base64",
-    reportLimits?: true
+    reportLimits?: true,
+    redirects?: "away"
   ) {
     const log = yield* EvlogLogger;
-    const reporting =
-      reportLimits === true ? { report_limits: true as const } : {};
+    const reporting = given({ redirects, report_limits: reportLimits });
     const sent = {
       ...reporting,
       ...(account === undefined ? {} : { account }),
@@ -323,16 +353,10 @@ export const defineService = (service: Service) => {
     return response;
   });
 
-  // One request through connect; a non-2xx answer is `ServiceRefused`.
-  const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
-    input: AccountCall,
-    answer: "json" | "base64",
-    reportLimits?: true
-  ) {
-    const { account } = input;
-    const response = yield* Predicate.isObject(account)
-      ? exactly(input, account, answer)
-      : asNamed(input, account, answer, reportLimits);
+  /** The answer, or `ServiceRefused` when it is not a 2xx. */
+  const accepted = Effect.fnUntraced(function* accepted<
+    A extends Pick<typeof request.output.Type, "body" | "headers" | "status">,
+  >(response: A, answer: "json" | "base64") {
     if (response.status < 200 || response.status >= 300) {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
@@ -350,6 +374,66 @@ export const defineService = (service: Service) => {
       );
     }
     return response;
+  });
+
+  // One request through connect; a non-2xx answer is `ServiceRefused`.
+  const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
+    input: AccountCall,
+    answer: "json" | "base64",
+    reportLimits?: true
+  ) {
+    const { account } = input;
+    const response = yield* Predicate.isObject(account)
+      ? exactly(input, account, answer)
+      : asNamed(input, account, answer, reportLimits);
+    return yield* accepted(response, answer);
+  });
+
+  /**
+   * Send a request for a path the caller chose, and return the answer's body. `held` is the
+   * worker's own rule for reading a path: a redirect within the service goes through it too, and
+   * is followed only where it answers how to send that one; otherwise the redirect is the answer.
+   * What follows is always a read: no write goes to an address the caller did not name.
+   */
+  const sendHeld = Effect.fn(`${service.id}.sendHeld`)(function* sendHeld(
+    input: Pick<
+      ServiceCall,
+      "account" | "body" | "method" | "params" | "path" | "query"
+    >,
+    held: (to: RedirectedTo) => Pick<ServiceCall, "params" | "path"> | undefined
+  ) {
+    let asked = input;
+    for (let sent = 0; ; sent += 1) {
+      const response = yield* asNamed(
+        asked,
+        asked.account,
+        "json",
+        undefined,
+        "away"
+      );
+      const redirect = "redirect" in response ? response.redirect : undefined;
+      if (redirect === undefined) {
+        return yield* unavailable(service.id, say("kit.redirect-unknown"));
+      }
+      const to =
+        redirect === null || sent === MOST_REDIRECTS
+          ? undefined
+          : redirectedTo(redirect, response.status, asked.method);
+      const where = to === undefined ? undefined : held(to);
+      if (to === undefined || where === undefined) {
+        const { body } = yield* accepted(response, "json");
+        return body;
+      }
+      const log = yield* EvlogLogger;
+      log.set({ [service.id]: { redirects: sent + 1 } });
+      // The account that was redirected, also when the default changes meanwhile.
+      asked = {
+        account: response.account,
+        method: "GET",
+        query: to.query,
+        ...where,
+      };
+    }
   });
 
   /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
@@ -463,6 +547,7 @@ export const defineService = (service: Service) => {
       ),
     download,
     send,
+    sendHeld,
     /** Save observations from this response under its connection, even when the default changes. */
     sendForLimits: (input: ServiceCall) =>
       exchange(input, "json", true).pipe(

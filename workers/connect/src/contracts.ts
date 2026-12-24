@@ -4978,7 +4978,7 @@ export const request = defineFunction({
     redirects: Schema.optionalKey(
       Schema.Literal("away").annotate({
         description:
-          "Follow a redirect only once it leaves the service, where nothing of the credential goes. One within the service is not followed: the answer names it in redirect. For a caller that has its own rules for a path, which hold for that one too. Without it, connect follows both. Not with media, sign or target, nor for a service that lists discovered origins.",
+          "Follow a redirect only once it leaves the service, where nothing of the credential goes, and never with what a write carries. One within the service is not followed: the answer names it in redirect. For a caller that has its own rules for a path, which hold for that one too. Without it, connect follows both. Not with media, sign or target, nor for a service that lists discovered origins.",
       })
     ),
     service: ServiceId,

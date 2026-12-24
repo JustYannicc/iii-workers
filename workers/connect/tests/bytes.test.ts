@@ -199,7 +199,8 @@ test("a caller that holds redirects to its own rules is told of one within the s
 
 /** A server here that answers each path as `answer` says, and what reached it. */
 const serverHere = async (
-  answer: (path: string, token: string) => string | undefined
+  answer: (path: string, token: string) => string | undefined,
+  status = 302
 ) => {
   const seen: { readonly path: string; readonly signed: boolean }[] = [];
   const server = createServer(({ headers, url = "" }, response) => {
@@ -208,7 +209,7 @@ const serverHere = async (
     const location = answer(url, token);
     response.setHeader("content-type", "application/json");
     if (location !== undefined) {
-      response.writeHead(302, { location });
+      response.writeHead(status, { location });
     }
     response.end(JSON.stringify({ email: "ada@example.com", id: "u-1" }));
   }).listen(0, "127.0.0.1");
@@ -255,6 +256,48 @@ test("a redirect that left the service is not named when it comes back, nor a to
     { path: "/api/out", signed: true },
     ...Array.from({ length: 4 }, () => ({ path: "/api/again", signed: false })),
   ]);
+  assert.deepEqual(abroad.seen, [{ path: "/x", signed: false }]);
+});
+
+test("what a write carries does not leave the service with a redirect", async () => {
+  const { close, run } = open(makeWorld());
+  const abroad = await serverHere((path) =>
+    new Map<string, string>().get(path)
+  );
+  const home = await serverHere(
+    (path) => (path === "/api/out" ? `${abroad.origin}/x` : undefined),
+    307
+  );
+  const exit = await run(
+    Effect.gen(function* writes() {
+      yield* connect(provider, "main", {
+        ...provider.service,
+        api: { ...provider.service.api, base_url: home.origin },
+      });
+      const asked = {
+        path: "/api/out",
+        redirects: "away",
+        service: "tasks",
+      } as const;
+      const written = yield* requestLive.handler({
+        ...asked,
+        body: { name: "x" },
+        method: "POST",
+      });
+      const reached = abroad.seen.length;
+      const read = yield* requestLive.handler({ ...asked, method: "GET" });
+      return { reached, read, written };
+    })
+  );
+  await close();
+  home.server.close();
+  abroad.server.close();
+  assert.ok(Exit.isSuccess(exit));
+  const { reached, read, written } = exit.value;
+  assert.equal(written.status, 307);
+  assert.equal(written.redirect, null);
+  assert.equal(reached, 0);
+  assert.equal(read.status, 200);
   assert.deepEqual(abroad.seen, [{ path: "/x", signed: false }]);
 });
 

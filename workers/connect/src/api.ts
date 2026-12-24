@@ -857,6 +857,15 @@ export const redirectWithin = (
 };
 
 /**
+ * Whether a redirect is the answer for a caller that asked for `redirects: "away"`: one within the
+ * service, whose caller has its own rules; and one that would repeat a write, whose body is meant
+ * for this service alone.
+ */
+const staysHere = (request: ApiRequest, within: boolean, repeat: boolean) =>
+  request.redirects === "away" &&
+  (within || (repeat && request.method !== "GET"));
+
+/**
  * Send a request, following redirects here rather than in fetch. A redirect within the
  * service's own origin is followed with the credential; one to anywhere else is followed with
  * nothing of it, as a pre-signed download link expects. A redirect to plain HTTP is not followed.
@@ -889,7 +898,8 @@ const follow = Effect.fnUntraced(function* follow(
       break;
     }
     const next = new URL(location, at);
-    if (request.redirects === "away" && carried && next.origin === own) {
+    const repeat = response.status === 307 || response.status === 308;
+    if (staysHere(request, carried && next.origin === own, repeat)) {
       break;
     }
     // A redirect never crosses between an answer holding key material and an ordinary one: the
@@ -909,7 +919,6 @@ const follow = Effect.fnUntraced(function* follow(
     }
     carried &&= next.origin === own;
     // 307 and 308 repeat the request; the others turn it into a GET without a body.
-    const repeat = response.status === 307 || response.status === 308;
     const plain = HttpClientRequest.make(repeat ? request.method : "GET")(
       next
     ).pipe(accepting(service, request));
