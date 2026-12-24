@@ -135,12 +135,12 @@ const Replies = {
 };
 const BeforeEach = Schema.Array(Before).annotate({
   description:
-    "What each request replaced, in order, in the shape the same kind of request takes: item or info or settings with its updateMask, or the index a moved item had; null for one that added something. A field updateMask names and that is not there had no value. To undo a batch, give them back from the last to the first, each item at the place it has then. Old words are without formatting or links.",
+    "What each request replaced, in order, in the shape the same kind of request takes: item or info or settings with its updateMask, or the index a moved item had; null for one that added something. A field updateMask names and that is not there had no value. To undo a batch, give them back from the last to the first, each item at the place it has then. Old words are without formatting or links, and what this worker does not know in a question cannot be given back.",
 });
 
 export const batchUpdate = defineFunction({
   ...writes,
-  description: `Changes a Google Form with Google's own batchUpdate requests: each one object named after its kind, such as {"createItem": {"item": {…}, "location": {"index": 0}}}, {"updateFormInfo": …}, {"updateSettings": …}, {"updateItem": …} or {"moveItem": …}. All are applied, or none. ${ON_A_DRAFT} So do an image, whose address Google fetches; turning a quiz off, also to undo turning it on; a question that would ask for something of another kind; moving a section that choices lead to; and whatever could not be put back. deleteItem fails too, and ${ASKING.delete} deletes an item. ${HANDS_BACK}`,
+  description: `Changes a Google Form with Google's own batchUpdate requests: each one object named after its kind, such as {"createItem": {"item": {…}, "location": {"index": 0}}}, {"updateFormInfo": …}, {"updateSettings": …}, {"updateItem": …} or {"moveItem": …}. All are applied, or none. ${ON_A_DRAFT} So do an image, whose address Google fetches; turning a quiz off, also to undo turning it on; a question that would be of another kind, checkboxes instead of multiple choice or a long text instead of a short one included; moving a section that choices lead to; and whatever could not be put back. deleteItem fails too, and ${ASKING.delete} deletes an item. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::batch-update",
   input: Schema.Struct({
@@ -176,7 +176,7 @@ export const batchUpdateAny = defineFunction({
   ...writes,
   ...CHANGE,
   approvalDescribe: describeId(CHANGE),
-  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good; a question that asks for something of another kind; a section that choices lead to. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call.`,
+  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call.`,
   error: Schema.Union([SendFailure, CannotChange]),
   input: Schema.Struct({
     account,

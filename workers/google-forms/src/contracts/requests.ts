@@ -7,7 +7,7 @@ import { Option, Schema } from "effect";
 
 import { itemTitle, readNow } from "../asks.ts";
 
-/** The kinds of form item as this worker calls them, and what a question can ask for, as Google does. */
+/** The kinds of form item as this worker calls them. */
 export const ITEM_KINDS = [
   "question",
   "question_group",
@@ -17,18 +17,66 @@ export const ITEM_KINDS = [
   "video",
   "other",
 ] as const;
+/** The kinds of question, by the names google-forms::questions::create has for those it makes. */
 export const ASKED = [
-  "choiceQuestion",
-  "dateQuestion",
-  "fileUploadQuestion",
-  "ratingQuestion",
-  "scaleQuestion",
-  "textQuestion",
-  "timeQuestion",
+  "checkboxes",
+  "date",
+  "dropdown",
+  "duration",
+  "file_upload",
+  "linear_scale",
+  "multiple_choice",
+  "paragraph",
+  "rating",
+  "short_answer",
+  "time",
 ] as const;
 export type Asked = (typeof ASKED)[number];
 
 const optional = Schema.optionalKey;
+
+/** What tells a question's kind, as Google gives it: false and what is not set are left out. */
+export const KindNow = Schema.Struct({
+  choiceQuestion: optional(Schema.Struct({ type: optional(Schema.String) })),
+  dateQuestion: optional(Schema.Unknown),
+  fileUploadQuestion: optional(Schema.Unknown),
+  ratingQuestion: optional(Schema.Unknown),
+  scaleQuestion: optional(Schema.Unknown),
+  textQuestion: optional(
+    Schema.Struct({ paragraph: optional(Schema.Boolean) })
+  ),
+  timeQuestion: optional(Schema.Struct({ duration: optional(Schema.Boolean) })),
+});
+
+const CHOICE_KINDS = new Map<string | undefined, Asked>([
+  ["CHECKBOX", "checkboxes"],
+  ["DROP_DOWN", "dropdown"],
+  ["RADIO", "multiple_choice"],
+]);
+
+/** A question's kind; null when it asks for nothing, or for what this worker has no name for. */
+export const kindAsked = (question: typeof KindNow.Type): Asked | null => {
+  const { choiceQuestion, textQuestion, timeQuestion } = question;
+  if (choiceQuestion !== undefined) {
+    return CHOICE_KINDS.get(choiceQuestion.type) ?? null;
+  }
+  if (textQuestion !== undefined) {
+    return textQuestion.paragraph === true ? "paragraph" : "short_answer";
+  }
+  if (timeQuestion !== undefined) {
+    return timeQuestion.duration === true ? "duration" : "time";
+  }
+  if (question.dateQuestion !== undefined) {
+    return "date";
+  }
+  if (question.fileUploadQuestion !== undefined) {
+    return "file_upload";
+  }
+  if (question.ratingQuestion !== undefined) {
+    return "rating";
+  }
+  return question.scaleQuestion === undefined ? null : "linear_scale";
+};
 const Words = Schema.String;
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const Address = Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u));
@@ -122,7 +170,14 @@ const asked = {
   ),
   timeQuestion: optional(Schema.Struct({ duration: optional(Schema.Boolean) })),
 };
-const Question = Schema.Struct(asked);
+const isKind = (field: string) => field.endsWith("Question");
+const Question = Schema.Struct(asked).check(
+  Schema.makeFilter((question) =>
+    Object.keys(question).filter(isKind).length <= 1
+      ? true
+      : "a question is of one kind: give one of its fields that end in Question"
+  )
+);
 export type Question = typeof Question.Type;
 
 const Row = Schema.Struct({
@@ -268,6 +323,12 @@ const ChangedItem = Schema.Struct({
 });
 export type ChangedItem = typeof ChangedItem.Type;
 
+/** The kind of question an update makes of one that is `now` another; undefined when it stays. */
+export const otherKind = ({ questionItem }: ChangedItem, now: Asked | null) => {
+  const next = questionItem && kindAsked(questionItem.question);
+  return next === null || next === now ? undefined : next;
+};
+
 const updateItem = Schema.Struct({
   item: ChangedItem,
   location: Location,
@@ -347,7 +408,7 @@ export const NamedRequest = Schema.Union([
     ...thatItem,
     asks_now: Schema.NullOr(Schema.Literals(ASKED)).annotate({
       description: readNow(
-        "What the question asks for, as asks in google-forms::forms::get; null for what is no question."
+        "The kind of question it is, as asks in google-forms::forms::get; null for what is no question."
       ),
     }),
     updateItem,

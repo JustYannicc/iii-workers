@@ -18,6 +18,7 @@ import {
   setPublishSettings,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
+import type { PublishSettings } from "../src/google.ts";
 import { allowed, ANYONE, ANYONE_NOW } from "./approvals.ts";
 import { google } from "./harness.ts";
 
@@ -80,7 +81,7 @@ test("a form is read with its publish state and its items by kind", async () => 
     is_quiz: false,
     items: [
       {
-        asks: "textQuestion",
+        asks: "short_answer",
         id: "a1",
         kind: "question",
         question_ids: ["q1"],
@@ -162,31 +163,30 @@ test("publishing sends both fields under the publishState mask, and the state co
   assert.equal(closed.success?.accepting_responses, false);
 });
 
+const answering = async (more: {
+  readonly publishSettings?: PublishSettings;
+}) =>
+  await allowed(
+    setPublishSettings,
+    { ...published, account: "work", id: "f1", title_now: "Party" },
+    {
+      ...there,
+      answer: () => ({
+        body: { formId: "f1", info: { title: "Party" }, ...more },
+        status: 200,
+      }),
+    }
+  );
+
 test("an answer that does not say what became of the form is not taken for a success", async () => {
-  const { failure } = await allowed(
-    setPublishSettings,
-    { ...published, account: "work", id: "f1", title_now: "Party" },
-    {
-      ...there,
-      answer: () => ({
-        body: { formId: "f1", info: { title: "Party" }, publishSettings: {} },
-        status: 200,
-      }),
-    }
-  );
-  assert.equal(failure, undefined);
-  const silent = await allowed(
-    setPublishSettings,
-    { ...published, account: "work", id: "f1", title_now: "Party" },
-    {
-      ...there,
-      answer: () => ({
-        body: { formId: "f1", info: { title: "Party" } },
-        status: 200,
-      }),
-    }
-  );
-  assert.equal(silent.failure?._tag, "UnexpectedAnswer");
+  const { failure } = await answering({});
+  assert.equal(failure?._tag, "UnexpectedAnswer");
+});
+
+test("an answer whose publish settings are empty says the form is not published", async () => {
+  const { success } = await answering({ publishSettings: {} });
+  assert.equal(success?.published, false);
+  assert.equal(success?.accepting_responses, false);
 });
 
 test("unpublishing never asks Google to accept answers, which it would refuse", async () => {

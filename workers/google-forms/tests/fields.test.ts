@@ -9,6 +9,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import type { NamedRequest } from "../src/contracts.ts";
+import { ASKED as KINDS, kindAsked } from "../src/contracts/requests.ts";
 import { ANYONE_NOW, lineOf, linesOf } from "./approvals.ts";
 
 type Json = typeof Schema.Json.Type;
@@ -314,7 +315,7 @@ const updating = (
   updateMask: string,
   item_title_now: string | null = "Food?",
   index = 0,
-  asks_now: Named["asks_now"] = "textQuestion",
+  asks_now: Named["asks_now"] = "short_answer",
   item_kind_now: Named["item_kind_now"] = "question"
 ): Requests => ({
   requests: [
@@ -328,15 +329,7 @@ const updating = (
   ],
 });
 const QUESTION = "questionItem.question.";
-const ASKS_FOR = [
-  "choiceQuestion",
-  "dateQuestion",
-  "fileUploadQuestion",
-  "ratingQuestion",
-  "scaleQuestion",
-  "timeQuestion",
-  null,
-] as const;
+const OTHER_KINDS = [...KINDS.filter((kind) => kind !== "short_answer"), null];
 const updatingQuestion = (question: Question) =>
   updating(
     { questionItem: { question } },
@@ -346,7 +339,7 @@ const updatingQuestion = (question: Question) =>
     "Food?",
     0,
     // What it asks for already, so that only the samples made for it change its kind.
-    ASKS_FOR.find((each) => each !== null && each in question) ?? "textQuestion"
+    kindAsked(question) ?? "short_answer"
   );
 const moving = (
   from: number,
@@ -431,11 +424,11 @@ fields(
     updating({ title: "Drinks?" }, "title"),
     updating({ title: "Drinks?" }, "title", null),
     updating({ title: "Drinks?" }, "title", "Food?", 1),
-    ...ASKS_FOR.map((kind) =>
+    ...OTHER_KINDS.map((kind) =>
       updating({ title: "Drinks?" }, "title", "Food?", 0, kind)
     ),
     updating({ title: "Drinks?" }, "title", "Food?", 0, null, "image"),
-    ...ASKS_FOR.map((kind) =>
+    ...OTHER_KINDS.map((kind) =>
       updating(
         { questionItem: { question: { textQuestion: {} } } },
         `${QUESTION}textQuestion`,
