@@ -36,7 +36,7 @@ const aboutOf = (
     use.knownLimit,
     use.alsoSentBy === undefined
       ? undefined
-      : `Also used by ${namesIn(use.alsoSentBy)}`,
+      : `The ${use.alsoSentBy.length === 1 ? "worker" : "workers"} ${namesIn(use.alsoSentBy)} may use it too`,
     use.untickedBecause,
     use.sendsTo === undefined
       ? undefined
