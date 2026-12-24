@@ -138,6 +138,49 @@ test("a call fills the path, repeats list queries and sends the body as document
   assert.equal(filled(1), "/ex/jira/cloud-1/rest/api/3/issue/PROJ-1");
 });
 
+const keysOf = async (
+  table: OperationTable,
+  name: string,
+  input: Readonly<Record<string, Schema.Json>>
+) => {
+  let given: unknown;
+  const found = apiFunctions({
+    at: (_input, keys) => {
+      given = keys;
+      return at();
+    },
+    failure: Refused,
+    table,
+  }).find((each) => each.spec.id.endsWith(`::${name}`));
+  assert.ok(found, name);
+  const result = await run(found, call(found.spec, input));
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  return given;
+};
+
+test("the ids and keys of a path go on the wide event, however a document spells them, and no name", async () => {
+  assert.deepEqual(
+    await keysOf(tables.confluenceV2, "get-page-content-properties-by-id", {
+      "page-id": 7,
+      "property-id": 8,
+    }),
+    { "page-id": "7", "property-id": "8" }
+  );
+  assert.deepEqual(
+    await keysOf(tables.jira, "get-issue-property", {
+      issueIdOrKey: "PROJ-1",
+      propertyKey: "a.persons.words",
+    }),
+    { issueIdOrKey: "PROJ-1" }
+  );
+  assert.deepEqual(
+    await keysOf(tables.jira, "get-assigned-permission-scheme", {
+      projectKeyOrId: "PROJ",
+    }),
+    { projectKeyOrId: "PROJ" }
+  );
+});
+
 test("a POST that only reads, such as a JQL search, is readOnly", () => {
   assert.equal(
     byName(tables.jira, "search-and-reconsile-issues-using-jql-post").spec

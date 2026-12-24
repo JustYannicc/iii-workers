@@ -58,15 +58,24 @@ const childrenOf = (node: Node): readonly Node[] =>
       )
     : [];
 
-const dayOf = (node: Node) => {
-  const at = Number(attr(node, "timestamp"));
-  return Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : "";
+const MILLISECONDS = /^-?\d+$/u;
+/** A year of four digits; `toISOString` writes any other with a sign, and longer. */
+const DAY = /^\d{4}-\d{2}-\d{2}(?=T)/u;
+
+/** The day a date node stands for; empty when its timestamp is none. */
+export const dayOf = (timestamp: string | undefined): string => {
+  const at = new Date(
+    MILLISECONDS.test(timestamp ?? "") ? Number(timestamp) : Number.NaN
+  );
+  return Number.isNaN(at.getTime())
+    ? ""
+    : (DAY.exec(at.toISOString())?.[0] ?? "");
 };
 
 // Nodes that are text of their own, by what they show.
 const LEAVES: Readonly<Record<string, (node: Node) => string>> = {
   blockCard: (node) => attr(node, "url") ?? "",
-  date: dayOf,
+  date: (node) => dayOf(attr(node, "timestamp")),
   embedCard: (node) => attr(node, "url") ?? "",
   emoji: (node) => attr(node, "text") ?? attr(node, "shortName") ?? "",
   hardBreak: () => "\n",

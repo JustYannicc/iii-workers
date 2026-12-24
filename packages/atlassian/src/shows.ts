@@ -30,14 +30,14 @@ export const words =
     return text === undefined ? undefined : `${label} ${cut(text, most)}`;
   };
 
-/** A formatted text, or a plain one that may mention people. */
+/** A formatted text, or a plain one that may mention people: the line names them at its end. */
 export const richText =
   (label: string): Show =>
-  (value, { most, person }) => {
+  (value, { called, most }) => {
     if (value === null) {
       return `${label} ${NOTHING}`;
     }
-    const text = shownText(value, person);
+    const text = shownText(value, called);
     return text === undefined ? undefined : `${label} ${cut(text, most)}`;
   };
 
