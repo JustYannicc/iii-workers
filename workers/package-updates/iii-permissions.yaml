@@ -1,5 +1,9 @@
 version: 1
 rules:
   - "!package-updates::on-config-change"
+  # The event: observed, never called; only package-updates raises it.
+  - "!package-updates::on-changed"
+  # Told by the state worker and the engine, not by an agent.
+  - "!package-updates::look-again"
   - package-updates::status
   - package-updates::ui-content

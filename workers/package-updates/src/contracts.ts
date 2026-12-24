@@ -1,17 +1,22 @@
 import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
-const Release = Schema.Struct({
+// iii's Workers page drops a whole report over either limit (its README, "Optional registry update
+// notes"), so status.ts holds the report to them.
+export const MAX_REASON = 500;
+export const MAX_PACKAGES = 1000;
+
+export const Release = Schema.Struct({
   current: Schema.NonEmptyString,
   latest: Schema.NullOr(Schema.NonEmptyString),
   name: Schema.NonEmptyString,
-  reason: Schema.NonEmptyString,
+  reason: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_REASON)),
 });
 
 export const Report = Schema.Struct({
   checkedAt: Schema.NonEmptyString,
   message: Schema.String,
-  packages: Schema.Array(Release),
+  packages: Schema.Array(Release).check(Schema.isMaxLength(MAX_PACKAGES)),
 });
 export type UpdateReport = typeof Report.Type;
 
@@ -22,6 +27,40 @@ export const status = defineFunction({
   id: "package-updates::status",
   input: Schema.Struct({}),
   output: Schema.NullOr(Report),
+  readOnly: true,
+});
+
+const Changed = Schema.Struct({
+  cause: Schema.Literals(["report", "observer"]).annotate({
+    description:
+      "report: the report changed. observer: somebody new listens, and the report may be the same.",
+  }),
+});
+
+/** The event iii's Workers page observes. It ignores the payload and reads status again. */
+export const onChanged = defineFunction({
+  description:
+    "Called by package-updates when the report changed, and once when a new observer arrives. Observe it and read package-updates::status again; only package-updates calls it.",
+  id: "package-updates::on-changed",
+  input: Changed,
+  output: Changed,
+  private: true,
+});
+
+/** The target of both observers behind the event (events.ts). */
+export const lookAgain = defineFunction({
+  description:
+    "Told by the state worker that the updater wrote its report, or by the engine that somebody new observes package-updates::on-changed; raises that event when due. Not for agents.",
+  error: CallFailed,
+  id: "package-updates::look-again",
+  input: Schema.Struct({
+    /** What was written; absent when an observer arrived. */
+    input: Schema.optional(
+      Schema.Struct({ new_value: Schema.Unknown, old_value: Schema.Unknown })
+    ),
+  }),
+  internal: true,
+  output: Schema.Struct({}),
   readOnly: true,
 });
 

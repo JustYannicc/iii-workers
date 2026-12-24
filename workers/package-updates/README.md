@@ -33,7 +33,9 @@ Example report
 }
 ```
 
-A missing or invalid report returns null. Use a null latest version for a failed lookup or a standing pin. An empty list and empty message mean the last check found no pending releases.
+iii's Workers page shows a reason beside Update and drops a whole report that breaks its limits, so `status` holds them: a reason over 500 characters is cut and ends in `…`, only the first 1,000 entries are kept, and an entry without a name, a current version or a reason, or with an empty latest version, is left out. The other entries stay. If none can be read, the whole report is null, since an empty list means that nothing is pending.
+
+A missing report, or one whose time has no time zone, returns null. Use a null latest version for a failed lookup or a standing pin. An empty list and empty message mean the last check found no pending releases.
 
 ## Configuration
 
@@ -64,6 +66,16 @@ Report-only checks and release notices are `reported`. Holds during a run and sk
 
 Keep the state writer trusted and the package names and versions suitable for callers. The worker omits raw summaries, notes and failure text. The state worker still receives the full history on a read. Check trace payload handling there before storing sensitive data.
 
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `package-updates::on-changed` | The report `package-updates::status` answers changed, was replaced or was cleared: `cause`, `report` or `observer` |
+
+It says that something changed and not what: read `package-updates::status` again when it comes. Writing the same report again raises nothing; a new check time is a change. When an observer becomes active the event is raised once more with the cause `observer`, for every observer, so a change made while the new one was setting up is not missed. After the engine restarted that is not certain: read `status` again when the connection comes back, as iii's page does.
+
+iii's Workers page observes it to refresh its notes. It is raised only while something observes it, and nothing is kept for an observer that is away. It follows `state::on-changed`, so it stays silent about new reports while the state worker's `events_enabled` is off.
+
 ## Functions
 
 | Function | Does | Fails with |
@@ -73,7 +85,7 @@ Keep the state writer trusted and the package names and versions suitable for ca
 
 ## Permissions
 
-The bundled permissions allow agents to read status. They do not grant history access. The configuration hook is for the configuration worker.
+The bundled permissions allow agents to read status. They do not grant history access. The configuration hook is for the configuration worker, `package-updates::look-again` for the state worker and the engine, and only this worker calls `package-updates::on-changed`.
 
 ## Console page
 
@@ -81,4 +93,4 @@ Updates lists current versions, pending releases and the reason for each wait. R
 
 ## Observability
 
-The wide event records whether a report was available and how many entries it contained. A history read records coverage and the number of returned events.
+The wide event records whether a report was available, how many entries it contained and how many were left out (`updates.left_out`). A history read records coverage and the number of returned events.

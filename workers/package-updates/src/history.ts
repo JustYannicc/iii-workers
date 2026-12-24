@@ -25,7 +25,7 @@ const transition =
   /^(?<name>[a-z0-9][a-z0-9-]{0,127}) (?<previous>\d+\.\d+\.\d+) -> (?<next>\d+\.\d+\.\d+)$/u;
 
 // Date.parse normalizes invalid calendar days and 24:00 into the next day.
-const instant = (time: string) => {
+export const instant = (time: string) => {
   if (!timestamp.test(time)) {
     return null;
   }
