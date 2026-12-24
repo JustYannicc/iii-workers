@@ -18,7 +18,8 @@ export const sessions = defineFunction({
       Schema.Struct({
         session_id: Id,
         updated_at: Millis,
-        status: Schema.Literals(["idle", "working", "done", "error"]),
+        // Text, so a status iii adds shows as an unknown outcome and never fails the whole page.
+        status: Schema.String,
         status_reason: Schema.optionalKey(Schema.String),
       })
     ),

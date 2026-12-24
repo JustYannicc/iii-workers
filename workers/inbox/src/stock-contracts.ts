@@ -4,16 +4,12 @@ import { defineFunction } from "iii-effect/contract";
 const optionalString = Schema.optionalKey(Schema.String);
 const optionalInt = Schema.optionalKey(Schema.Int);
 
+// The harness adds kinds and states between its releases. Those Inbox only shows, or compares with
+// the ones it knows, are text here, so a new one never fails the answer it comes in.
 export const needYouItem = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals([
-    "permission",
-    "question",
-    "trust",
-    "terminal",
-    "relay_failed",
-    "approval",
-  ]),
+  /** "question" and "approval" are read further. Any other is opened in its conversation. */
+  kind: Schema.String,
   session_id: Schema.String,
   root_session_id: Schema.String,
   parent_session_id: optionalString,
@@ -38,7 +34,8 @@ export const needsYouList = defineFunction({
     session_id: optionalString,
   }),
   output: Schema.Struct({
-    items: Schema.Array(needYouItem),
+    // Read one by one as `needYouItem` (stock-lookup.ts): one bad row must not cost the others.
+    items: Schema.Array(Schema.Unknown),
     revision: Schema.Int,
   }),
 });
@@ -62,36 +59,15 @@ export const askEntry = Schema.Struct({
   asked_by: optionalString,
   questions: Schema.Array(askQuestion),
   about: Schema.Struct({
-    class: Schema.Literals([
-      "security",
-      "publish",
-      "external_cost",
-      "data",
-      "scope",
-      "run_health",
-      "routine",
-    ]),
+    class: Schema.String,
     why: optionalString,
   }),
   asked_at: Schema.Int,
   expires_at: optionalInt,
-  state: Schema.Literals([
-    "open",
-    "answering",
-    "answered",
-    "dismissed",
-    "withdrawn",
-    "expired",
-  ]),
-  outcome: Schema.optionalKey(
-    Schema.Literals([
-      "answered",
-      "dismissed",
-      "withdrawn",
-      "expired_default",
-      "not_delivered",
-    ])
-  ),
+  /** Only "open" takes an answer. */
+  state: Schema.String,
+  /** Only "answered" says that an answer arrived. */
+  outcome: optionalString,
   deliver_to: optionalString,
   permission: Schema.optionalKey(Schema.Unknown),
   trust: Schema.optionalKey(Schema.Unknown),

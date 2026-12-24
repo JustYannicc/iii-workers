@@ -74,6 +74,28 @@ test("expired blocking cards still need an answer alongside open questions", asy
   );
 });
 
+test("a session status iii added since is an unknown outcome and costs no other session", async () => {
+  const { items, coverage } = await read({
+    "session::list": () => ({
+      sessions: [
+        { ...session, session_id: "newer", status: "paused" },
+        { ...session, session_id: "older" },
+      ],
+    }),
+  });
+  const outcomes = new Map(
+    items
+      .filter((item) => item.kind === "session")
+      .map((item) => [item.evidence.session_id, item.outcome])
+  );
+  assert.equal(outcomes.get("newer"), "unknown");
+  assert.equal(outcomes.get("older"), "finished");
+  assert.equal(
+    coverage.find((row) => row.source === "sessions")?.reason,
+    "snapshot_only"
+  );
+});
+
 test("a failed expiry query keeps open cards and marks coverage partial", async () => {
   const { items, coverage } = await read({
     "harness::ask::list": ({ state }) =>

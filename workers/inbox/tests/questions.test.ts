@@ -197,6 +197,44 @@ test("questions turned off send no message, a held call still does", async () =>
   assert.equal(notices.length, 2);
 });
 
+test("a held call is told of beside a kind Inbox does not know and a row it cannot read", async () => {
+  const held = {
+    id: "ny_a_1_s.c",
+    kind: "approval",
+    session_id: "s",
+    root_session_id: "s",
+    ref: { function_call_id: "c" },
+    since_ms: 1,
+    harness: "iii",
+    summary: "A call waits",
+  };
+  const { run, notices, logged } = world([
+    {
+      ...held,
+      id: "ny_q_1_s.m",
+      kind: "message",
+      ref: { question_id: "m" },
+      summary: "Message from another conversation",
+    },
+    { ...held, id: "ny_a_1_s.d", since_ms: "private words" },
+    held,
+  ]);
+  await run("harness", reconcile);
+  assert.equal(notices.length, 2);
+  const { items, stockAvailable } = await run(
+    browser,
+    call(list, { scope: "all" })
+  );
+  assert.deepEqual(
+    items.map((item) => item.id),
+    ["ny_q_1_s.m", "ny_a_1_s.c"]
+  );
+  assert.equal(stockAvailable, false);
+  const events = JSON.stringify(logged);
+  assert.match(events, /"unreadable":1/u);
+  assert.ok(!events.includes("private words"));
+});
+
 test("until the stored choice has been read, a question sends no message", async () => {
   const { run, notices, mode } = world();
   mode.settingsUnread = true;

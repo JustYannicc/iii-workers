@@ -1,9 +1,14 @@
-import { Effect, Result } from "effect";
+import { Array as Rows, Effect, Result, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
 import { InboxError } from "./contracts.ts";
-import { askList, getPending } from "./stock-contracts.ts";
+import {
+  askList,
+  getPending,
+  needsYouList,
+  needYouItem,
+} from "./stock-contracts.ts";
 import type {
   AskEntry,
   NeedYouItem,
@@ -12,6 +17,18 @@ import type {
 
 export const read = <A>(effect: Effect.Effect<A, CallFailed, IIIWorker>) =>
   effect.pipe(Effect.mapError(() => new InboxError({ reason: "unavailable" })));
+
+const readRow = Schema.decodeUnknownResult(needYouItem);
+
+/** What waits on a person, and how many rows could not be read. */
+export const waiting = read(call(needsYouList, {})).pipe(
+  Effect.map(({ items }) => {
+    const [sources, unreadable] = Rows.separate(
+      items.map((row) => readRow(row))
+    );
+    return { sources, unreadable: unreadable.length };
+  })
+);
 
 export const asksFor = (
   sessionId: string,

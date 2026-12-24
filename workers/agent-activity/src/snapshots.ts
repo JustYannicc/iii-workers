@@ -84,7 +84,7 @@ const reports = (session_id: string, window: Window, now: number) =>
   );
 
 const sessionOutcome = (
-  status: "done" | "working" | "error" | "idle",
+  status: string,
   reason: string | undefined
 ): Item["outcome"] => {
   if (status === "done") {

@@ -10,7 +10,6 @@ import { raised, refresh, settled } from "../src/contracts.ts";
 import { handlers } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
 import { needsYouList } from "../src/stock-contracts.ts";
-import type { NeedYouItem } from "../src/stock-contracts.ts";
 
 const scopeOf = Schema.decodeUnknownOption(
   Schema.Struct({ scope: Schema.String })
@@ -41,10 +40,12 @@ const tooFast = Schema.decodeUnknownSync(Failure)({
   retry_after_seconds: 9,
 });
 
-export const world = (items: readonly NeedYouItem[] = []) => {
+export const world = (items: readonly unknown[] = []) => {
   const state = memoryState();
   const events: unknown[] = [];
   const notices: string[] = [];
+  /** Every wide event, as the engine would keep it. */
+  const logged: unknown[] = [];
   const calls: string[] = [];
   const mode = {
     lostEvent: false,
@@ -97,6 +98,9 @@ export const world = (items: readonly NeedYouItem[] = []) => {
             Layer.provideMerge(
               testLayer({
                 name: "inbox",
+                onEvent: (event) => {
+                  logged.push(event);
+                },
                 caller: { worker },
                 state: (id, payload) => {
                   const result = state(
@@ -174,7 +178,7 @@ export const world = (items: readonly NeedYouItem[] = []) => {
         )
       )
     );
-  return { events, mode, notices, run, calls };
+  return { events, logged, mode, notices, run, calls };
 };
 
 // Make both writers use the same snapshot, even if one would normally finish first.
