@@ -1,0 +1,190 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+# A stack of nine commits, each on top of the one before; L0 is main.
+env:
+  L0: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
+  L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
+  L2: 81cf964f89623bbf918863d4790d51f9f325ace6
+  L3: 2336d797b7319fdf23d0a1f4fc7706081fdd1df1
+  L4: fd5362c480d489895046ba6b83c3cc801f11df4a
+  L5: 97622ef52760bf7f2ed466f5c035afd6a7db14ff
+  L6: a681b96445ee82e4589bfa235dd9a2934f2d6e26
+  L7: 28ab58013b7d6808d37a9d736f4efe47b03e64d5
+  L8: b5ce21d2b53ee61b977fffdc5cb760964ad89f4e
+  L9: 3f7f57f3423c0fba170c01665c59ed7c8e5ea5e6
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { name: checks, layers: "1 2 3 4 5 6 7 8 9", kind: checks }
+          - { name: web, layers: "2 8", kind: web }
+          - { name: fails-first, layers: "3 4", kind: fails_first, pages: "llm-router provider-openai", engine: true }
+          - { name: llm-router, layers: "1 2 3 4 5 7", kind: router, pages: llm-router, engine: true }
+          - { name: harness, layers: "2 5", kind: harness, pages: harness, engine: true }
+          - { name: provider-openai, layers: "1 2 4 7", kind: crates, crates: provider-openai, pages: "llm-router provider-openai", engine: true }
+          - { name: anthropic-codex, layers: "1 2 3 7 8", kind: crates, crates: "provider-anthropic provider-openai-codex", pages: "llm-router provider-anthropic provider-openai-codex", engine: true }
+          - { name: claude-code-acp, layers: "2 6 7 9", kind: crates, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: providers-a, layers: "2 7", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
+          - { name: providers-b, layers: "2 7", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: contracts-a, layers: "1 2 3 4 5 6 7", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
+          - { name: contracts-b, layers: "1 2 3 4 5 7 8", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LAYERS: ${{ matrix.layers }}
+      KIND: ${{ matrix.kind }}
+      CRATES: ${{ matrix.crates }}
+      PAGES: ${{ matrix.pages }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commits
+        run: |
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
+          git init -q . && git fetch -q --depth 80 https://github.com/JustYannicc/workers.git "$L9"
+          first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
+          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L9"
+      - name: Build the pages the crates carry
+        if: matrix.pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          if [ "$PAGES" = all-providers ]; then PAGES="llm-router $(ls -d provider-*)"; fi
+          for crate in $PAGES; do
+            for pages in "$crate"/ui "$crate"/web "$crate"/native-ui; do
+              if [ -f "$pages/package.json" ]; then pnpm --dir "$pages" build; fi
+            done
+          done
+      - name: The iii engine and the state worker, without which engine tests skip themselves
+        if: matrix.engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors https://install.iii.dev/iii/main/install.sh | sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          iii --version
+          rustup show active-toolchain || rustup toolchain install
+          pnpm --dir state/ui build
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          test -x "$PWD/state/target/debug/state"
+          { echo "III_ENGINE_BIN=$(command -v iii)"; echo "III_STATE_BIN=$PWD/state/target/debug/state"; } >> "$GITHUB_ENV"
+          { echo "$HOME/.local/bin"; echo "$HOME/.iii/bin"; } >> "$GITHUB_PATH"
+      - name: Every layer
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ "$KIND" != harness ]; then export CARGO_TARGET_DIR="$PWD/target/proof"; fi
+          out="$RUNNER_TEMP/out"; failed=0
+          # step NAME COMMAND...: runs it, says how it ended, and goes on.
+          step() {
+            local what="L$n $1"; shift
+            echo "::group::$what"
+            if "$@" 2>&1 | tee "$out"; then ended=ok; else ended=FAILED; failed=1; fi
+            # A test that skips itself proves nothing. The harness has some for other machines.
+            if [[ "$KIND" =~ ^(router|crates|contracts)$ ]] && grep -E "^(skipping|skipped): " "$out"; then ended="FAILED, skipped itself"; failed=1; fi
+            echo "::endgroup::"
+            echo "RESULT $what: $ended; $(grep -E '^test result|Tests  |[0-9]+ passed' "$out" | grep -oE '[0-9]+ passed' | awk '{s+=$1} END {print s+0}') tests passed"
+          }
+          # must_fail NAME TEST COMMAND...: the test has to run and fail, a broken build is no proof.
+          must_fail() {
+            local what="L$n $1" test="$2"; shift 2
+            echo "::group::$what"; git --no-pager diff HEAD --stat; "$@" 2>&1 | tee "$out"; echo "::endgroup::"
+            if grep -E "^test .*$test.* FAILED" "$out"; then echo "RESULT $what: ok, fails without the change"
+            else echo "RESULT $what: FAILED, did not fail as a test"; failed=1; fi
+          }
+          crate() { (cd "$1" && shift && "$@"); }
+          lint() {
+            step "$1 format" crate "$1" cargo fmt --all -- --check
+            step "$1 clippy" crate "$1" cargo clippy --locked --all-targets --all-features -- -D warnings
+          }
+          checks() {
+            step terminology scripts/check-terminology.sh
+            git show "$before:llm-router/model-manifest.json" > "$RUNNER_TEMP/base.json"
+            if [ -f .github/scripts/model_manifest.py ]; then
+              step "model file moves on" python3 .github/scripts/model_manifest.py "$RUNNER_TEMP/base.json" llm-router/model-manifest.json
+            fi
+            : > "$RUNNER_TEMP/found"
+            GITHUB_OUTPUT="$RUNNER_TEMP/found" python3 .github/scripts/discover_changed_workers.py --base "$before"
+            source_changed=$(sed -n 's/^source_changed=//p' "$RUNNER_TEMP/found")
+            for worker in $(sed -n 's/^changed_workers=//p' "$RUNNER_TEMP/found" | jq -r '.[]'); do
+              step "$worker is valid" python3 .github/scripts/validate_worker.py --worker "$worker" --base-ref "$before" --source-changed "$source_changed"
+            done
+            case $n in 3|9)
+              step "script tests" pytest -q -n auto .github/scripts/tests/ ade/web/e2e/test_namespaced_provider_ports.py kits/app-skills/tests/
+              step actionlint /tmp/actionlint ;;
+            esac
+          }
+          web() {
+            step install pnpm install --frozen-lockfile
+            step "design rules" pnpm --filter chat-app lint:design
+            step "chat types" pnpm --filter chat-app typecheck
+            step "chat tests" pnpm --filter chat-app test
+            step "ade/ui" bash -c "pnpm --dir ade/ui build && pnpm --dir ade/ui test"
+            step "iii-directory/ui" bash -c "pnpm --dir iii-directory/ui build && pnpm --dir iii-directory/ui test"
+            step "control-plane/ui" bash -c "pnpm --dir control-plane/ui build && pnpm --dir control-plane/ui test"
+            step "control-plane lint" npx --yes @biomejs/biome@2.4.10 ci control-plane
+            if [ "$n" = 2 ]; then step "every page on the shared types" pnpm --filter '...^@iii-dev/console-ui' --filter '!chat-app' build; fi
+          }
+          router() {
+            lint llm-router
+            step "llm-router tests" crate llm-router cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
+            step "llm-router live" crate llm-router cargo test --locked --no-default-features --no-fail-fast --test integration --test request_retry -- --nocapture --test-threads=1
+          }
+          harness() {
+            lint harness
+            step "harness unit tests" crate harness cargo test --locked --all-features --no-fail-fast --lib --bins
+            step "harness integration" crate harness cargo test --locked --all-features --no-fail-fast --test '*'
+            step "harness docs" crate harness cargo test --locked --all-features --doc
+          }
+          crates() {
+            for name in $CRATES; do
+              # Only what this layer or the shared router under it changed.
+              if git diff --quiet "$before" HEAD -- "$name" llm-router; then echo "RESULT L$n $name: unchanged, not run"; continue; fi
+              if [ "$name" = acp-client ] && [ "$n" != 9 ]; then continue; fi
+              lint "$name"
+              step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
+            done
+          }
+          contracts() {
+            for name in $CRATES; do
+              if git diff --quiet "$before" HEAD -- "$name" llm-router; then echo "RESULT L$n $name contract: unchanged, not run"; continue; fi
+              step "$name contract" cargo test --locked --manifest-path crates/provider-integration-testkit/Cargo.toml --features "$name" tests::provider_contract -- --ignored --exact --nocapture
+              if [ "$name" = provider-openai-codex ] && { [ "$n" = 1 ] || [ "$n" = 8 ]; }; then
+                step "codex login" cargo test --locked --manifest-path crates/provider-integration-testkit/Cargo.toml --features "$name" codex_login -- --ignored --nocapture
+              fi
+            done
+          }
+          fails_first() {
+            if [ "$n" = 3 ]; then
+              sed -i 's/url.filter(due) {/url.filter(due).filter(|_| false) {/' llm-router/src/catalog/manifest_refresh.rs
+              if git diff --quiet; then echo "RESULT L3: FAILED, nothing taken out"; failed=1; fi
+              must_fail "without the download" a_model_only_the_downloaded crate llm-router cargo test --locked --no-default-features --test integration a_model_only_the_downloaded -- --test-threads=1
+            else
+              git checkout -q "$before" -- provider-openai/src llm-router/src llm-router/model-manifest.json
+              must_fail "with the code before it" the_chosen_effort crate provider-openai cargo test --locked --no-fail-fast --test integration the_chosen_effort -- --test-threads=1
+            fi
+            git reset -q --hard
+          }
+          if [ "$KIND" = web ]; then npm install -g pnpm@11.13.1; fi
+          if [ "$KIND" = checks ]; then
+            pip install --quiet pytest pytest-xdist pyyaml
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep zsh
+            curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /tmp actionlint
+          fi
+          for n in $LAYERS; do
+            this="L$n"; prev="L$((n - 1))"; before="${!prev}"
+            git checkout -q -f --detach "${!this}"
+            "$KIND"
+          done
+          exit "$failed"
