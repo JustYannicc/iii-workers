@@ -71,7 +71,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::people::list` | Saved contacts, a page at a time, in an order of choice |
 | `google-contacts::people::create` | Saves a new contact |
 | `google-contacts::people::create-many` | Saves up to 200 new contacts in one request |
-| `google-contacts::people::update` | Changes a saved contact; each field given replaces that whole field |
+| `google-contacts::people::update` | Changes a saved contact; a list given is all of that field, and an entry keeps the parts it is not given |
 | `google-contacts::people::update-many` | Changes up to 200 saved contacts in one request |
 | `google-contacts::people::delete` | Deletes a saved contact |
 | `google-contacts::people::delete-many` | Deletes up to 500 saved contacts in one request |
@@ -129,7 +129,7 @@ pnpm call google-contacts::people::update '{"resource_name":"people/c…","etag"
 
 ### How a change works
 
-- **A field given replaces all of it.** `emails` replaces every email address, `name` the whole name; a field left out is not touched. `birthday: null`, `name: null` and `notes: null` remove them. `google-contacts::people::get` shows the parts only few contacts have, such as an address's second line (`extended`), where there are any: send them along with the parts that should stay.
+- **A list given is all of that field; an entry keeps what it is not given.** `emails` replaces every email address, and a field left out is not touched. An entry given is laid over the one it stands for: a job by its company (and its title, where two are at one company), an address by its street, an email, phone number, website or nickname by its value, a chat by its username, a relation by the person, an event by its date. So a job's start date, an address's flat, a label or the surname stay when the call does not name them, and null takes a part away. Google puts an address's or a name's one text (`formatted`, `unstructured`) together anew when a part of it changes. Where an entry goes and another comes without a word on a part that few contacts have (a job's dates, place, description, cost centre and the like, an address's flat, box or country code, the name beside an email), nobody can tell whether it is the same entry: the call fails with `PartsNotNamed`, naming each part, before anything is written (`src/keeps.ts`). `birthday: null`, `name: null` and `notes: null` remove them. `google-contacts::people::get` shows the parts only few contacts have, such as an address's second line (`extended`), where there are any: send them along with the parts that should stay.
 - **What it replaced comes back.** The answers of `google-contacts::people::update` and `::update-many` hand back what the replaced fields held (`before`), as the function itself takes them: give them again with the `resource_name` to undo the change. Every part Google lets a change write is among them, the dates of a job, HTML notes and the main entry of a field (`main: true`) included. A field that holds something this worker could not write back fails with `PartNotKept`, which names the part, before anything is written; one Google answers in a way the worker can't read fails with `UnexpectedAnswer`, and nothing is changed either. `google-contacts::groups::update` answers the old name. `google-contacts::group-members::modify` answers who of the contacts named was in the group (`were_in`): when Google does not give every member, the worker asks each contact, up to 100, and for more `were_in` is null. An answer of `google-contacts::people::update` that is lost loses `before` too, so read first when it matters.
 - **Several at once.** `google-contacts::people::update-many` reads every contact first: when one is not as its etag says, or can't be changed, nothing is written for any. A contact that changes in the instant after that can be refused alone while the others are written. Google answers for each: one it refused is in `refused` with Google's code and not in `before`; one it does not say of, or had an error of its own with, is in `unknown` and in `before`. When Google refuses the whole request or its answer is lost, `batch_failure` says why, every contact is in `unknown` and in `before`, and some may have been written: read them before trying again.
 - **Out of a group for good.** Of Google's own groups only `contactGroups/myContacts` and `contactGroups/starred` take contacts; the others, such as `contactGroups/friends`, only let them go. Taking a contact out of one of those, by `google-contacts::group-members::modify` or by leaving it out of `labels`, fails with `NoWayBack` and changes nothing.
@@ -169,6 +169,7 @@ A search asks both of Google's searches for each account: `people:searchContacts
 | `Changed` | The contact or group changed since its `etag` was read; nothing was written | Read it again and pass the new `etag` |
 | `AsksFirst` | The change belongs to a function that asks; nothing was changed | Call the function in `function_id`, which asks the person |
 | `NoWayBack` | A contact would leave a group Google puts nobody back into (`group`); nothing was changed | Leave the contact in it |
+| `PartsNotNamed` | An entry would go and another come without a word on parts the contact has (`parts`), or a name or an address held as one text alone would be cut to a part of it; nothing was changed | Read the contact and give each part: as it is, changed, or null to take it away |
 | `PartNotKept` | A field to be replaced holds something this worker could not write back (`parts`); nothing was changed | Leave that field out, or the person changes it in Google Contacts |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was done | Ask again in a way the person can approve |
 | `NotWhatWasApproved` | The contact is called otherwise than the call says; nothing was changed | Read it again and ask with what it says now |
@@ -208,6 +209,7 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/files.ts`, `src/formats.ts` | Export and import, and the vCard and CSV formats |
 | `src/planned.ts` | What Google's API does not offer, failing with the planned route |
 | `src/body.ts` | The Person body a change sends |
+| `src/keeps.ts` | What a change keeps of an entry it does not name every part of |
 | `src/person.ts` | Google's Person as the People API answers it, and how it becomes this worker's person |
 | `src/warm-up.ts` | The memory of which account and source had their warm-up |
 | `src/served.ts` | Every function the worker serves |

@@ -4,7 +4,7 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { PartNotKept } from "./asks.ts";
+import { PartNotKept, PartsNotNamed } from "./asks.ts";
 import { bodyOf, Entry, heldBy } from "./body.ts";
 import {
   Changed,
@@ -18,6 +18,7 @@ import {
 } from "./contracts.ts";
 import { ContactFields } from "./contracts/person.ts";
 import { letBackIn } from "./groups.ts";
+import { keeping, undoing } from "./keeps.ts";
 import { personAt } from "./people.ts";
 import {
   DETAIL_FIELDS,
@@ -55,16 +56,20 @@ export const changedSince =
 
 const Entries = Schema.Array(Entry);
 
+const Words = Schema.Record(Schema.String, Schema.Json);
+
 /**
- * What the fields a change replaces hold now, as the change would give them. Fails with PartNotKept
- * when a change could not put all of it back. Google leaves an empty field out; one it answers in
- * another way fails, so that nothing unread is lost.
+ * What the fields a change names hold now and what they will, both in the words of a write: an entry
+ * keeps the parts the change does not name. Fails with PartNotKept when a change could not put all
+ * of it back, and with PartsNotNamed when nobody could say what becomes of a part. Google leaves an
+ * empty field out; one it answers in another way fails, so that nothing unread is lost.
  */
 const replacedIn = Effect.fnUntraced(function* replacedIn(
-  resourceName: string,
+  change: Change,
   raw: typeof Raw.Type,
   mask: readonly string[]
 ) {
+  const { resource_name } = change;
   const held = yield* Effect.all(
     mask.map((field) =>
       Effect.succeed(raw[field] ?? []).pipe(
@@ -75,11 +80,23 @@ const replacedIn = Effect.fnUntraced(function* replacedIn(
   );
   const parts = held.flatMap(({ lost }) => lost);
   if (parts.length > 0) {
-    return yield* new PartNotKept({ parts, resource_name: resourceName });
+    return yield* new PartNotKept({ parts, resource_name });
   }
-  return yield* Effect.succeed(
-    Object.fromEntries(held.map(({ name, value }) => [name, value]))
-  ).pipe(service.as(ContactFields));
+  const { etag: _, resource_name: __, ...fields } = change;
+  const given = yield* Effect.succeed(fields).pipe(service.as(Words));
+  const laid = held.map(({ name, value }) => {
+    const next = keeping(name, value, given[name] ?? null);
+    return { ...next, before: undoing(name, value, next.value), name };
+  });
+  const open = laid.flatMap((each) => each.open);
+  if (open.length > 0) {
+    return yield* new PartsNotNamed({ parts: open, resource_name });
+  }
+  const fieldsOf = (which: "before" | "value") =>
+    Effect.succeed(
+      Object.fromEntries(laid.map((each) => [each.name, each[which]]))
+    ).pipe(service.as(ContactFields));
+  return { before: yield* fieldsOf("before"), next: yield* fieldsOf("value") };
 });
 
 /** The groups a change takes the contact out of. */
@@ -115,13 +132,14 @@ const prepare = (account: string | undefined, change: Change) =>
     if (change.etag !== undefined && change.etag !== etagOf(current)) {
       return yield* new Changed({ resource_name: change.resource_name });
     }
-    const { body, mask } = bodyOf(change);
+    const { mask } = bodyOf(change);
+    const { before, next } = yield* replacedIn(change, raw, mask);
     return {
-      before: yield* replacedIn(change.resource_name, raw, mask),
+      before,
       current,
       leaves: leftBy(change, current),
       mask,
-      person: { ...raw, ...body },
+      person: { ...raw, ...bodyOf(next).body },
     };
   });
 
