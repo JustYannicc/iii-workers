@@ -4,11 +4,13 @@ import type { Mutable } from "effect/Types";
 import { implement } from "iii-effect";
 
 import { readAccounts, toAccount } from "./accounts.ts";
+import { followShares, putBack } from "./balance-apply.ts";
+import type { Followed } from "./balance-apply.ts";
 import { BalanceFailed, balanceRun } from "./balance-contract.ts";
 import type { VendorOutcome } from "./balance-contract.ts";
 import { askRule, invalidShares, ruleAccount } from "./balance-rule-output.ts";
 import { SHARES_ID, modeOf } from "./balance-settings.ts";
-import { balanceLock, balanceStore } from "./balance-store.ts";
+import { appliedStore, balanceLock, balanceStore } from "./balance-store.ts";
 import { BalanceRules } from "./environment.ts";
 import { open } from "./handlers.ts";
 import { settings } from "./settings.ts";
@@ -151,11 +153,60 @@ export const balanceRunLive = implement(
               workedOutAt,
             })),
           ];
-          yield* store.saveLatest(vendors);
+          const switched = yield* appliedStore(connection.instance);
+          const applied = yield* switched.read;
+          const follow = (): Effect.Effect<Followed, BalanceFailed> => {
+            if (applied === undefined) {
+              return Effect.succeed({ weights: {} });
+            }
+            return applied.providers.length === 0
+              ? putBack(connection, switched, applied).pipe(
+                  Effect.as({ weights: {} })
+                )
+              : followShares({
+                  applied,
+                  connection,
+                  now,
+                  settings: balance,
+                  store: switched,
+                  vendors: answer.success,
+                });
+          };
+          // The shares are kept for the page even when the proxy did not take them.
+          const followed = yield* Effect.result(follow());
+          const written = Result.isSuccess(followed)
+            ? followed.success.weights
+            : {};
+          yield* store.saveLatest(
+            vendors.map((vendor) => ({
+              ...vendor,
+              accounts: vendor.accounts.map((account) => {
+                const proxyWeight = written[account.index];
+                return proxyWeight === undefined
+                  ? account
+                  : { ...account, proxyWeight };
+              }),
+            }))
+          );
+          if (Result.isFailure(followed)) {
+            return yield* followed.failure;
+          }
 
-          const next = nextReset(vendors, now);
+          const reset = nextReset(vendors, now);
+          const { dueAt } = followed.success;
+          const next =
+            dueAt !== undefined &&
+            (reset === undefined || dueAt < Date.parse(reset))
+              ? new Date(dueAt).toISOString()
+              : reset;
           const summary = {
             next: next ?? "none",
+            written: Object.fromEntries(
+              Object.entries(written).map(([index, weight]) => [
+                byIndex.get(index)?.label ?? "unknown",
+                weight,
+              ])
+            ),
             vendors: vendors.map(({ accounts: shares, even, kind, mode }) => ({
               even,
               kind,

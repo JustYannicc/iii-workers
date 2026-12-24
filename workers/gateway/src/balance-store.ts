@@ -1,10 +1,13 @@
 // The latest snapshot and the current rule issue per instance live in iii's state.
+import { createHash } from "node:crypto";
+
 import { Effect, Option, Schema, Semaphore } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import { BalanceFailed, VendorResult } from "./balance-contract.ts";
 import type { VendorOutcome } from "./balance-contract.ts";
+import type { Instance } from "./settings.ts";
 
 export const BALANCE_SCOPE = "gateway.balance";
 
@@ -24,12 +27,40 @@ const failed = (instance: string, step: string) => () =>
 
 const VendorSnapshot = Schema.Array(VendorResult);
 
+/** The switch and what to go back to (balance-apply.ts). No providers: putting back is under way. */
+export const Applied = Schema.Struct({
+  at: Schema.String,
+  /** What the proxy had before; absent when the gateway changed nothing there. */
+  affinity: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  strategy: Schema.optionalKey(Schema.String),
+  /** What a person should know: something changed outside the gateway and was left alone. */
+  notes: Schema.Array(Schema.String),
+  providers: Schema.Array(Schema.String),
+  /**
+   * By account index: the weight before the gateway's first write, and the last it wrote. `from`
+   * is there while a write is under way: what the proxy still has when it never arrived.
+   */
+  weights: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      before: Schema.NullOr(Schema.Int),
+      from: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+      kind: Schema.String,
+      written: Schema.Int,
+    })
+  ),
+  /** By provider: when its weights were last written, in milliseconds. */
+  wroteAt: Schema.Record(Schema.String, Schema.Int),
+});
+export type AppliedRecord = typeof Applied.Type;
+
 /** The balancer's store for one instance. */
 export const balanceStore = (instance: string) =>
   Effect.gen(function* openStore() {
     const kv = yield* KeyValueStore.KeyValueStore;
     const snapshot = KeyValueStore.toSchemaStore(kv, VendorSnapshot);
     const snapshotKey = `snapshot/${instance}`;
+
     const prefix = `latest/${instance}/`;
     const latest = KeyValueStore.toSchemaStore(
       KeyValueStore.prefix(kv, prefix),
@@ -88,3 +119,33 @@ export const balanceStore = (instance: string) =>
         ),
     };
   });
+
+/**
+ * The switch's record for one proxy address. An instance pointed at another proxy starts without
+ * one, so a value never reaches a proxy it was not read from, and the first keeps its way back.
+ */
+export const appliedStore = ({ name, url }: Pick<Instance, "name" | "url">) =>
+  Effect.gen(function* openApplied() {
+    const kv = yield* KeyValueStore.KeyValueStore;
+    const records = KeyValueStore.toSchemaStore(kv, Applied);
+    const address = createHash("sha256")
+      .update(new URL(url).href)
+      .digest("hex");
+    const key = `applied/${name}/${address}`;
+    return {
+      forget: kv
+        .remove(key)
+        .pipe(Effect.mapError(failed(name, "forget what was applied"))),
+      read: records
+        .get(key)
+        .pipe(
+          Effect.map(Option.getOrUndefined),
+          Effect.mapError(failed(name, "read what was applied"))
+        ),
+      save: (record: AppliedRecord) =>
+        records
+          .set(key, record)
+          .pipe(Effect.mapError(failed(name, "keep what is applied"))),
+    };
+  });
+export type AppliedStore = Effect.Success<ReturnType<typeof appliedStore>>;

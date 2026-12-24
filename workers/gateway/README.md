@@ -175,7 +175,8 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::caps::list` | `{}` | daily caps by client label, with measured and estimated spend | `CapReadFailure` |
 | `gateway::turn` | one turn's facts | `{}` | Private. The door calls it for each HTTP request, upstream Responses turn, failed upstream handshake or other relayed WebSocket session. |
 | `gateway::balance::shares` | `{ accounts, now, settings }` | per vendor: `even`, and per account `share`, `weight`, `reason`, `why`, `left?`, `resetsAt?`, `until?` | nothing: pure |
-| `gateway::balance::explain` | `{ "instance"?: string }` | `{ instance, issue?, vendors }`. Each vendor has a mode, account shares, proposed weights, `proxyWeight`, reasons, `workedOutAt` and `trigger` | `UnknownInstance`, `BalanceFailed` |
+| `gateway::balance::explain` | `{ "instance"?: string }` | `{ instance, issue?, applying?, vendors }`. `applying` names the providers whose shares are written and what was left alone. Each vendor has a mode, account shares, proposed weights, `proxyWeight`, reasons, `workedOutAt` and `trigger` | `UnknownInstance`, `BalanceFailed` |
+| `gateway::balance::apply` | `{ "providers": ("claude" \| "codex")[], "instance"?: string }` | `{ providers, notes }`: whose shares are written from now on, and what was left as somebody else changed it. No provider switches it off and puts everything back. Only the Models page can call it. | `UnknownInstance`, `BalanceFailed`, `DestinationNotAllowed` |
 | `gateway::balance::run` | `{ "trigger": string[], "instance"?: string }` | `{ instance, vendors, issue?, nextAt? }` | a read failure or `BalanceFailed`. The balancer's triggers call it. |
 
 `instance` is a name from the settings; without it the first instance is read. An account is named by its `index` from `gateway::accounts::list`; the proxy's file name for it, which holds the email, is looked up there and sent only to the proxy.
@@ -266,7 +267,14 @@ It then records the press in iii's state (scope `gateway.resets`) by compare-and
 
 A weight is the share as a whole number out of 100. Only an account skipped by a pin or held in reserve may have weight 0. The gateway validates the accounts and weights for every vendor before keeping the rule's result.
 
-`watch` works out and displays the proposed shares alongside the weights read from the proxy. It writes nothing to the proxy.
+`watch` works out and displays the proposed shares alongside the weights read from the proxy.
+
+**Applying them.** The mode alone writes nothing. A person switches the writing on per provider (`gateway::balance::apply`, which only the Models page can call; agents, other workers and the balancer itself cannot, and no setting does it). A team or managed gateway does not serve the function. Then:
+
+- The proxy keeps each conversation on its account (`routing.session-affinity`) and spreads new ones by weight (`routing.strategy: weighted-round-robin`). A conversation moves only when its account is used up or fails.
+- After a run, a weight that moved by at least `minChange` points is written, at most once per `minWriteGapSeconds` and provider. 0 means never in the proxy, so only an account a person set to `skip` gets it; every other one keeps at least 1, whatever its reading says.
+- **What somebody else changed stays.** The gateway keeps what the proxy had before and every weight it wrote in iii's state, and saves that before it writes. A weight that is neither is left alone and named on the page. When the strategy was changed, no weight is written until a person switches it on again. This also holds after a crash between two writes.
+- **Switching it off** puts back the strategy, the weights and the stickiness the proxy had before, where they are still the gateway's own. An interrupted one is finished by the next run. Switch it off before you remove the gateway: the weights are in the proxy's account files and outlast it.
 
 **When it runs.** Nothing runs on an interval. The shares are worked out after a model turn through the front door (turns that arrive within 2 seconds of each other are one run, so a burst costs one read of the accounts), after `set-enabled`, `remove` or a sign-in that finished ok, at one timer set for the earliest future reset or cooldown end (replaced on every run), when a request arrives and the last run is older than `staleMinutes` (the request is not held up), when the `balance` settings change, and when the worker starts.
 
@@ -280,6 +288,8 @@ A weight is the share as a whole number out of 100. Only an account skipped by a
 | `planSize` | `false` | Multiply what is left by the plan's size (20 for a Max 20x plan, else 1) |
 | `reservePercent` | `0` | No share for an account with less than this percent left |
 | `pins` | `{}` | Per account index: a fixed share in percent, or `skip` |
+| `minChange` | `5` | Points out of 100 a weight must move before it is written, once a person applies the shares |
+| `minWriteGapSeconds` | `60` | The least time between two writes for one provider, since each one makes the proxy count its requests from zero |
 | `staleMinutes` | `10` | A request after this long without a run starts one |
 
 ```json
@@ -522,9 +532,9 @@ A family with no stock provider of its own that can be pointed here (Gemini, who
 
 ## Which management calls it makes
 
-Reads: `GET /v0/management/auth-files` (every function but the sign-in ones), `/usage-statistics-enabled` and `/routing/strategy` (`gateway::status`), and `/auth-files/models?name=<account>` once per account (`gateway::models::list`). It never calls `usage-queue`, which removes the records it returns and would take them from any other collector, nor `latest-version` or `api-call`, which make the proxy call out.
+Reads: `GET /v0/management/auth-files` (every function but the sign-in ones), `/usage-statistics-enabled` and `/routing/strategy` (`gateway::status`), `/routing/strategy` and `GET /v8/management/config/routing/session-affinity` (applied shares), and `/auth-files/models?name=<account>` once per account (`gateway::models::list`). It never calls `usage-queue`, which removes the records it returns and would take them from any other collector, nor `latest-version` or `api-call`, which make the proxy call out.
 
-Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<one file>` (`remove`; never `all`), `GET /<vendor>-auth-url?is_webui=true` (`sign-in::start`), `POST /oauth-callback` (`sign-in::finish`), `GET /get-auth-status?state=` (`sign-in::finish` and `::status`) and `DELETE /oauth-session?state=` (`sign-in::cancel`).
+Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<one file>` (`remove`; never `all`), `GET /<vendor>-auth-url?is_webui=true` (`sign-in::start`), `POST /oauth-callback` (`sign-in::finish`), `GET /get-auth-status?state=` (`sign-in::finish` and `::status`) and `DELETE /oauth-session?state=` (`sign-in::cancel`). Once a person applies the shares: `PATCH /auth-files/fields` with one account's `weight`, `PUT /routing/strategy`, and `PATCH` or `DELETE /v8/management/config/routing/session-affinity`.
 
 ## Permissions
 

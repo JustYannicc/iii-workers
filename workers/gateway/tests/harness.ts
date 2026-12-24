@@ -30,6 +30,7 @@ import { AccountEmails } from "../src/accounts.ts";
 import { balanceShares } from "../src/balance-contract.ts";
 import type { SharesOfVendor } from "../src/balance-contract.ts";
 import {
+  balanceApplyLive,
   balanceExplainLive,
   balanceSharesLive,
 } from "../src/balance-handlers.ts";
@@ -254,6 +255,7 @@ export const harness = (
             Effect.succeed({ vendors: options.ruleVendors ?? [] })
           ),
         ]),
+    balanceApplyLive,
     balanceExplainLive,
     balanceRunLive,
     historyStatusLive,

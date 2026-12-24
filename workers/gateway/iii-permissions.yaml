@@ -36,6 +36,8 @@ rules:
   # Using a limit reset cannot be undone: only a person at the Models page may, never an agent.
   - "!gateway::resets::list"
   - "!gateway::resets::use"
+  # Whether the shares are written to the proxy is a person's to decide, at the Models page.
+  - "!gateway::balance::apply"
   - "!gateway::balance::run"
   - "!gateway::capacity::sample"
   - "!gateway::ui-content"

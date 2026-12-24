@@ -162,16 +162,43 @@ const DisplayedVendorResult = VendorResult.mapFields((fields) => ({
   ),
 }));
 
+const Applying = Schema.Struct({
+  notes: Schema.Array(Schema.String).annotate({
+    description:
+      "What was changed outside the gateway and so left as it is, in plain words",
+  }),
+  providers: Schema.Array(Schema.String).annotate({
+    description:
+      "The providers whose shares are written to the proxy; empty when none is",
+  }),
+});
+
+export const balanceApply = defineFunction({
+  callers: "app",
+  description:
+    "Writes the shares of the named providers to the proxy from now on and makes conversations stay on their account. Without a provider it stops and puts back what the gateway changed. Only the Models page can call it.",
+  error: Schema.Union([UnknownInstance, BalanceFailed, DestinationNotAllowed]),
+  id: "gateway::balance::apply",
+  input: Schema.Struct({
+    instance: Which,
+    providers: Schema.Array(Schema.Literals(["claude", "codex"])),
+  }),
+  // The operator's own proxy; taken back whole by the same function.
+  onBehalf: "nobody_else",
+  output: Applying,
+});
+
 export const balanceExplain = defineFunction({
   callerBound: {
     no: "Only the gateway's own page sees the accounts' emails; everyone else gets the same answer without them.",
   },
   description:
-    "Shows each vendor's latest proposed shares and the weights read from the proxy. Includes each account's reason, the trigger and the calculation time. Watch mode writes nothing to the proxy.",
+    "Shows each vendor's latest proposed shares, the weights read from the proxy and whether the shares are written to it. Includes each account's reason, the trigger and the calculation time.",
   error: Schema.Union([UnknownInstance, BalanceFailed]),
   id: "gateway::balance::explain",
   input: Schema.Struct({ instance: Which }),
   output: Schema.Struct({
+    applying: Schema.optionalKey(Applying),
     instance: Schema.String,
     issue: Schema.optionalKey(Schema.String),
     vendors: Schema.Array(DisplayedVendorResult),
@@ -192,7 +219,7 @@ export type TriggerKind = typeof Trigger.Type;
 
 export const balanceRun = defineFunction({
   description:
-    "Works out proposed shares from the proxy's accounts and saves them for display. The gateway's own triggers call it. Watch mode writes nothing to the proxy.",
+    "Works out proposed shares from the proxy's accounts and saves them for display. The gateway's own triggers call it. It writes to the proxy only what a person switched on with gateway::balance::apply.",
   error: Schema.Union([UnknownInstance, BalanceFailed, DestinationNotAllowed]),
   id: "gateway::balance::run",
   input: Schema.Struct({
@@ -200,7 +227,7 @@ export const balanceRun = defineFunction({
     trigger: Schema.Array(Trigger),
   }),
   internal: true,
-  // Saves the worker's own result; reads the proxy, writes nothing to it, costs nothing.
+  // The worker's own result, and the weights a person switched on; costs nothing.
   onBehalf: "nobody_else",
   output: Schema.Struct({
     instance: Schema.String,
@@ -208,7 +235,7 @@ export const balanceRun = defineFunction({
     nextAt: Schema.optionalKey(
       Instant.annotate({
         description:
-          "When to run again, at the earliest future reset or cooldown end",
+          "When to run again: the earliest future reset, cooldown end or held write",
       })
     ),
     vendors: Schema.Array(

@@ -28,9 +28,12 @@ import { settings } from "./settings.ts";
 
 const REFUSED_MINUTES = 30;
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+/** The proxy serves its configuration by path under v8, everything else under v0. */
+type Api = "v0" | "v8";
 
 interface RequestOptions {
+  readonly api?: Api;
   readonly query?: Readonly<Record<string, string>>;
   readonly body?: unknown;
   /** How long this one may take, when the proxy itself waits longer than `requestSeconds`. */
@@ -109,8 +112,8 @@ export class ManagementKeys extends Context.Service<
 }
 
 /** The base every path is added to: the configured address, without a management path of its own. */
-const managementBase = (url: string) =>
-  `${new URL(url).href.replace(/\/+$/u, "").replace(/\/v0\/management$/u, "")}/v0/management/`;
+const managementBase = (url: string, api: Api) =>
+  `${new URL(url).href.replace(/\/+$/u, "").replace(/\/v0\/management$/u, "")}/${api}/management/`;
 
 /** A transport failure as its kind and code (ENOTFOUND, a certificate error), never with the address. */
 const transportReason = (reason: {
@@ -173,12 +176,12 @@ export const connect = (name: string | undefined) =>
     const send = (
       method: Method,
       path: string,
-      { body, query = {}, seconds = requestSeconds }: RequestOptions
+      { api = "v0", body, query = {}, seconds = requestSeconds }: RequestOptions
     ) =>
       client
         .execute(
           HttpClientRequest.make(method)(
-            `${managementBase(instance.url)}${path}`
+            `${managementBase(instance.url, api)}${path}`
           ).pipe(
             HttpClientRequest.bearerToken(value),
             HttpClientRequest.setUrlParams(
@@ -266,8 +269,9 @@ export const connect = (name: string | undefined) =>
     const read = <A>(
       path: string,
       schema: Schema.Decoder<A>,
-      query: Readonly<Record<string, string>> = {}
-    ) => request("GET", path, schema, { query });
+      query: Readonly<Record<string, string>> = {},
+      api: Api = "v0"
+    ) => request("GET", path, schema, { api, query });
 
     /**
      * A change to the proxy (an account enabled, removed, signed in). Never retried: a write whose
