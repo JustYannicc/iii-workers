@@ -7,6 +7,7 @@ export {
   createMailbox,
   deleteMailbox,
   describeCreateMailbox,
+  describeDeleteMailbox,
   describeUpdateMailbox,
   domainTrash,
   getAccount,
@@ -28,6 +29,8 @@ export {
   createRandomAlias,
   deleteAlias,
   deleteContact,
+  describeDeleteAlias,
+  describeDeleteContact,
   getAlias,
   listAliases,
   listContacts,
@@ -35,11 +38,13 @@ export {
   setContactBlocked,
   updateAlias,
 } from "./contracts/aliases.ts";
+export { NotWhatWasApproved } from "./contracts/deletions.ts";
 export {
   NotPossible,
   changePassword,
   createApiKey,
   deleteAccount,
+  describeDeleteAccount,
   describeUpgradePlan,
   twoFactor,
   upgradePlan,

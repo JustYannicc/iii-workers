@@ -22,7 +22,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - Put something on Watch Later or a watchlist in the service itself, or take it off: `watching::list-items::add` / `remove` with the list's id.
 - "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself). Say it is done only when `check.holds` is `yes`: `no` means the service has it otherwise, `unknown` that it could not be read back.
 - "What did I watch last week?": `watching::history::list` with `since`, `until`, `service`, `finished`.
-- A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`.
+- A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`, which asks the person.
 - "I didn't mean to watch that": `watching::history::correct` with `intent: "incidental"`. Plays nobody has said it of are `watching::history::list` with `intent: "unknown"`; ask, never guess for the person.
 - An audiobook or an article they finished elsewhere: `watching::history::record` with an item of kind `audiobook` or `article`.
 - Moving from another tracker: `watching::archives::import` takes its plays, ratings and lists under an archive's name; `dry_run` first, and compare the counts. The same call again adds nothing.
@@ -60,7 +60,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::history::list` — the watch history, newest first, by service, item, viewer, time, finished and intent.
 - `watching::history::get` — one play from the watch history.
 - `watching::history::correct` — change a play's times, position, finished state, item, how it began, whether it was meant, or a note.
-- `watching::history::forget` — take a play out of the history for good.
+- `watching::history::forget` — take a play out of the history for good, with `title_now` and `started_at_now` from `watching::history::get`; runs only on the person's approval of exactly that call.
 - `watching::history::import` — read a service's own history into the watch history without doubling plays.
 - `watching::archives::import` — bring another tracker's plays, ratings and lists in, once, or count what that would do.
 - `watching::archives::list` — the archives brought in, and how much each holds.

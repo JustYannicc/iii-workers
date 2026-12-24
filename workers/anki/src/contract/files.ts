@@ -1,9 +1,27 @@
 // Media files, and importing and exporting decks and notes.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract } from "person-approval/contract";
+import {
+  approvalLine,
+  asked,
+  count,
+  exactList,
+  line,
+  own,
+} from "person-approval/line";
 
 import { AnkiFailure } from "./failures.ts";
-import { DeckName, DryRun, NoteTypeName, Paging, Query } from "./shared.ts";
+import {
+  APPROVED,
+  DeckName,
+  DryRun,
+  forGood,
+  NoteTypeName,
+  Paging,
+  previewOf,
+  Query,
+} from "./shared.ts";
 
 const Filename = Schema.NonEmptyString.annotate({
   description: "A file name in the media folder, such as hola.mp3; no folders",
@@ -57,21 +75,76 @@ export const mediaList = defineFunction({
   readOnly: true,
 });
 
-export const mediaDelete = defineFunction({
+const DELETE_MEDIA = "anki::media::delete";
+const Filenames = Schema.Array(Filename)
+  .check(Schema.isMinLength(1), Schema.isUnique())
+  .annotate({
+    description:
+      "The files, each once; as many as the person can read by their whole names in one line, so delete many in several calls",
+  });
+const FilesGone = {
+  files: Schema.Array(Schema.String),
+  still_used: Schema.Array(Schema.String).annotate({
+    description: "Those a note still shows or plays",
+  }),
+};
+
+export const mediaDeletePreview = defineFunction({
+  ...previewOf(DELETE_MEDIA),
   description:
-    "Moves media files to Anki's media trash, on every device after the next sync. The dry run, the default, says which are still used by a note.",
-  error: AnkiFailure,
-  id: "anki::media::delete",
-  input: Schema.Struct({
-    dry_run: DryRun,
-    filenames: Schema.Array(Filename).check(Schema.isMinLength(1)),
-  }),
-  onBehalf: "nobody_else",
+    "Which of these media files a note still uses, before anki::media::delete. It changes nothing; hand the number of still_used, and selection, to that function.",
+  input: Schema.Struct({ filenames: Filenames }),
   output: Schema.Struct({
-    dry_run: Schema.Boolean,
-    files: Schema.Array(Schema.String),
-    still_used: Schema.Array(Schema.String),
+    ...FilesGone,
+    selection: Schema.String.annotate({
+      description:
+        "A fingerprint of what is in each file and which of them are used",
+    }),
   }),
+});
+
+const DeleteMediaInput = Schema.Struct({
+  filenames: Filenames,
+  selection_now: Schema.String.annotate({
+    description:
+      "selection of anki::media::delete::preview. Nothing is deleted when one of the files is another by then.",
+  }),
+  still_used_now: Schema.Int.annotate({
+    description:
+      "How many are in still_used of anki::media::delete::preview. The person approving reads it, and nothing is deleted when it is another number.",
+  }),
+});
+
+const usedThen = (files: number, used: number) => {
+  if (used === 0) {
+    return own(files === 1 ? "No note uses it" : "No note uses them");
+  }
+  return files === 1
+    ? own("Notes still use it")
+    : line`Notes still use ${used} of them`;
+};
+
+const deleteMediaLine = ({
+  filenames,
+  still_used_now,
+}: typeof DeleteMediaInput.Type) =>
+  approvalLine(
+    line`Delete ${count(filenames.length, "media file")} from Anki on every device: ${exactList(filenames)}. ${usedThen(filenames.length, still_used_now)}`
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const mediaDeletion = asked(DeleteMediaInput, deleteMediaLine);
+
+export const mediaDelete = defineFunction({
+  ...forGood(DELETE_MEDIA),
+  description: `Deletes media files on every device after the next sync. They go to the media trash of the Anki that runs here, which this worker cannot bring back from. ${APPROVED}`,
+  input: mediaDeletion.input,
+  output: Schema.Struct(FilesGone),
+});
+
+export const describeMediaDelete = describeContract({
+  ...mediaDelete,
+  input: mediaDeletion.described,
 });
 
 export const mediaCheck = defineFunction({

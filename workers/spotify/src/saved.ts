@@ -3,7 +3,7 @@
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   checkLibrary,
@@ -18,6 +18,7 @@ import {
   saveToLibrary,
   unfollowArtist,
 } from "./contracts.ts";
+import { removal } from "./saved.contracts.ts";
 import { requireScope, service } from "./service.ts";
 import {
   Album,
@@ -28,7 +29,6 @@ import {
   Track,
   uriOf,
 } from "./shapes.ts";
-import { fitted, listed } from "./words.ts";
 
 /** Saves to the library or removes from it: things by their URI, artists among them. */
 const changeLibrary = (
@@ -91,6 +91,7 @@ export const removeFromLibraryLive = implement(
   removeFromLibrary,
   ({ account, items }) =>
     Effect.gen(function* removing() {
+      yield* requirePersonApproval(removeFromLibrary);
       yield* Effect.forEach(
         items,
         ({ name_now, uri }) => isCalled(account, uriOf(uri), name_now),
@@ -102,19 +103,10 @@ export const removeFromLibraryLive = implement(
     })
 );
 
-/** What the person reads where the deployment asks before a removal. */
+/** What the person approving a removal reads. */
 export const describeRemoveFromLibraryLive = implementDescription(
   describeRemoveFromLibrary,
-  ({ account, items }: typeof removeFromLibrary.input.Type) =>
-    fitted((most) => {
-      const names = listed(
-        items.map(({ name_now }) => name_now),
-        most
-      );
-      return items.length === 1
-        ? `Take ${names} out of your Spotify library. When it was saved is lost: saving it again gives it a new date`
-        : `Take ${items.length} things out of your Spotify library: ${names}. When they were saved is lost: saving them again gives them a new date`;
-    }, account)
+  removal.line
 );
 
 const ARTIST = "spotify:artist:";

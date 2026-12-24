@@ -23,6 +23,16 @@ export class NoSuchPlay extends Schema.TaggedError<NoSuchPlay>()("NoSuchPlay", {
   }
 }
 
+/** The play is not the one the person approving read about. Nothing was changed. */
+export class NotThatPlay extends Schema.TaggedError<NotThatPlay>()(
+  "NotThatPlay",
+  { id: Schema.String }
+) {
+  override get message() {
+    return `The play ${this.id} has another title or start than the person read: nothing was changed. Read it again with watching::history::get.`;
+  }
+}
+
 /** The history's database could not be reached or refused the statement. */
 export class HistoryUnavailable extends Schema.TaggedError<HistoryUnavailable>()(
   "HistoryUnavailable",

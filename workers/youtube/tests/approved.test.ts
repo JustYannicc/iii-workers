@@ -7,12 +7,16 @@ import assert from "node:assert/strict";
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
 import type { GateStandIn } from "person-approval/testing";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
+  deletePlaylist,
+  describeDeletePlaylist,
   describeRate,
   describeSubscribe,
   NeedsPersonApproval,
+  NotThatPlaylist,
   NotWhatWasApproved,
   rate,
   subscribe,
@@ -197,5 +201,105 @@ test("the person deciding reads which video or channel, by name, from which acco
       'Like the YouTube video "Mine" (v1) from account personal, as others are shown',
       "Subscribe the default account to the YouTube channel A channel (UCa); its owner sees a new subscriber",
     ]
+  );
+});
+
+const deleting = {
+  id: "PL1",
+  name_now: "Road trip",
+  privacy_now: "public",
+} as const;
+
+/** YouTube with one playlist, called and open to whom this says. */
+const withPlaylist =
+  (title: string, privacyStatus: string) => (request: Sent) =>
+    request.method === "GET"
+      ? ok(page([{ id: "PL1", snippet: { title }, status: { privacyStatus } }]))
+      : noContent;
+
+test("a playlist is deleted only on the person's allow, once its name and who sees it are what they read", async () => {
+  const unasked = standIn(withPlaylist("Road trip", "public"));
+  unasked.approvals.decide("hold", "s_1", deletePlaylist.id, deleting);
+  const held = await unasked.run(call(deletePlaylist, deleting, fromSession));
+  assert.equal(endedAs(held), "not_allowed");
+  assert.deepEqual(unasked.sent, []);
+
+  const others = [
+    ["Another", "public"],
+    ["Road trip", "private"],
+  ] as const;
+  const ended = await Promise.all(
+    others.map(async ([title, privacy]) => {
+      const worker = standIn(withPlaylist(title, privacy));
+      worker.approvals.allow(deletePlaylist, deleting, "s_1");
+      const result = await worker.run(
+        call(deletePlaylist, deleting, fromSession)
+      );
+      return { result, sent: worker.sent };
+    })
+  );
+  for (const { result, sent } of ended) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotThatPlaylist
+    );
+    assert.doesNotMatch(JSON.stringify(result.failure), /Road trip|Another/u);
+    assert.ok(sent.every(({ method }) => method === "GET"));
+  }
+
+  const { approvals, run, sent } = standIn(withPlaylist("Road trip", "public"));
+  approvals.allow(deletePlaylist, deleting, "s_1");
+  assert.equal(
+    endedAs(await run(call(deletePlaylist, deleting, fromSession))),
+    "ran"
+  );
+  assert.deepEqual(
+    sent.map(({ method, query }) => `${method} ${query?.id}`),
+    ["GET PL1", "DELETE PL1"]
+  );
+});
+
+test("the person deciding on a deletion reads who else loses the playlist", async () => {
+  const { run } = standIn(ok({}));
+  const lineOf = async (privacy_now: "private" | "public") => {
+    const line = await run(
+      call(describeDeletePlaylist, { arguments: { ...deleting, privacy_now } })
+    );
+    return line._tag === "Success" ? line.success.summary : line;
+  };
+  assert.equal(
+    await lineOf("public"),
+    'Delete your YouTube playlist "Road trip" for good. Everyone can see it, and whoever saved it loses it. The videos stay. As default account (PL1)'
+  );
+  assert.equal(
+    await lineOf("private"),
+    'Delete your YouTube playlist "Road trip" for good. Only you can see it. The videos stay. As default account (PL1)'
+  );
+});
+
+test("every field a playlist's deletion takes changes its line", async () => {
+  const { run } = standIn(ok({}));
+  assert.deepEqual(
+    await unshownFields({
+      contract: deletePlaylist,
+      crowd: { name_now: "Road trip ".repeat(40) },
+      held: {
+        id: "name_now, which has to be that playlist's; the line has the id when there is room",
+      },
+      lineOf: async (input) => {
+        const line = await run(
+          call(describeDeletePlaylist, { arguments: input })
+        );
+        assert.ok(line._tag === "Success", JSON.stringify(line));
+        return line.success.summary;
+      },
+      plain: { ...deleting, privacy_now: "public" },
+      samples: [
+        { account: "work" },
+        { name_now: "City trip" },
+        { privacy_now: "private" },
+        { privacy_now: "unlisted" },
+      ],
+    }),
+    []
   );
 });

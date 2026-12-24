@@ -70,12 +70,7 @@ import { doorOfferProblems } from "./door-offer.ts";
 import { engineFieldFindings } from "./engine-field.ts";
 import { exitCleanUpProblems } from "./exit-clean-up.ts";
 import { forgetsRemovedProblems } from "./forgets-removed.ts";
-import {
-  keepsPendingAt,
-  keepsProblems,
-  pendingListProblems,
-  readKeepsPending,
-} from "./keeps.ts";
+import { keepsProblems } from "./keeps.ts";
 import {
   keyGuardProblems,
   malformedModes,
@@ -309,8 +304,6 @@ const baseline = readBaseline();
 const pending = readPending(root);
 // The services nothing can prove an account of yet, each with why.
 const pendingChecks = readPendingChecks();
-// The writes that sound like deletions and do not say yet whether anything is lost for good.
-const keepsPending = readKeepsPending(root);
 // The services that do not yet say where a person gets what they ask for.
 const pendingSources = readPendingSources();
 // The files where a call's failure was swallowed inside a loop before the rule, by how many.
@@ -770,7 +763,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       new Set(known.map((fn) => fn.id))
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
-    ...keepsProblems(acts, keepsPending[folder]),
+    ...keepsProblems(acts),
     ...tracePayloadProblems(sources),
     ...traceHeaderProblems(sources),
     ...loggedFailureProblems(sources),
@@ -874,11 +867,6 @@ const grownLists = (): string[] =>
   Result.match(left, {
     onFailure: (problem) => [problem],
     onSuccess: (commit) => [
-      ...pendingListProblems(
-        keepsPending,
-        keepsPendingAt(root, commit),
-        folders
-      ),
       // All of it counts as before where main had no such list yet.
       ...grownAllowed(
         allowed,

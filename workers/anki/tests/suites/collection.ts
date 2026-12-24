@@ -5,7 +5,7 @@
 // python), or ANKI_PYTHON pointing at a Python with the packages of python/requirements.txt.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -22,49 +22,69 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
+import type { FunctionSpec } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
 import manifest from "../../package.json" with { type: "json" };
 import { activityLive } from "../../src/activity.ts";
 import { bridgeLive } from "../../src/bridge.ts";
 import { operationOf } from "../../src/bridged.ts";
+import type { Seen } from "../../src/contract/shared.ts";
 import {
+  backupsList,
+  backupsRestore,
   BadInput,
   cardsBury,
   cardsFind,
+  cardsForget,
+  cardsForgetPreview,
+  cardsReschedule,
+  cardsReschedulePreview,
   cardsUnbury,
+  ChangedSince,
+  decksCreate,
   decksCreateFiltered,
   decksDelete,
+  decksDeletePreview,
   decksStudy,
-  optionsGet,
-  decksCreate,
   DuplicateNote,
-  FullSyncRequired,
-  fullDownload,
-  importDeck,
   exportDeck,
-  NotOffered,
-  noteTypesEdit,
+  fsrsOptimize,
+  fsrsSet,
+  fullDownload,
+  fullDownloadPreview,
+  FullSyncRequired,
+  importDeck,
+  mediaAdd,
+  mediaDelete,
+  mediaDeletePreview,
   notesAdd,
+  notesChangeTypePreview,
+  notesDelete,
+  notesDeletePreview,
   notesFind,
   notesFindReplace,
+  notesFindReplacePreview,
   notesUpdate,
-  ChangedSince,
+  noteTypesDeletePreview,
+  noteTypesEdit,
+  NotOffered,
+  NotWhatWasApproved,
+  optionsGet,
   reviewAnswer,
-  reviewUndo,
-  fsrsSet,
-  fsrsOptimize,
   reviewNext,
   reviewsList,
+  reviewUndo,
   sync,
   syncStatus,
-  tick,
   tagsAdd,
+  tagsRemove,
+  tagsRemovePreview,
+  tagsRename,
+  tick,
   TooLarge,
-  mediaAdd,
   WouldForceFullSync,
-  backupsList,
-  backupsRestore,
 } from "../../src/contracts.ts";
 import { functions } from "../../src/functions.ts";
 import { pidfileOf } from "../../src/held.ts";
@@ -190,8 +210,17 @@ const events: WideEvent[] = [];
 let raisesFail: "TIMEOUT" | "FORBIDDEN" | undefined;
 const raises: { readonly id: string; readonly dispatch: string | undefined }[] =
   [];
+/** approval-gate's receipts, standing in: only a person's allow of a call lets it run. */
+const gate = new GateStandIn();
+const fromSession = { metadata: { __harness_session: "s_1" } };
+/** The person approves exactly this call, and the agent harness makes it. */
+const approvedCall = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) => {
+  gate.allow(contract, input, "s_1");
+  return call(contract, input, fromSession);
+};
+
 const runtime = ManagedRuntime.make(
-  serve(...functions, secrets, ...storage).pipe(
+  serve(...functions, secrets, ...storage, gate.consume).pipe(
     Layer.provide([bridgeLive, syncServerLive]),
     Layer.provideMerge(activityLive),
     Layer.provide(
@@ -205,6 +234,7 @@ const runtime = ManagedRuntime.make(
     ),
     Layer.provideMerge(
       testLayer({
+        caller: { worker: "harness" },
         intercept: (made, proceed) => {
           if (!made.functionId.startsWith("anki::on-")) {
             return proceed;
@@ -339,7 +369,9 @@ test("every function the worker serves is an operation of the bridge", async () 
   for (const served of functions) {
     const { id } = served.spec;
     if (
+      !id.endsWith("::describe") &&
       ![
+        "anki::backups::restore",
         "anki::tick",
         "anki::on-due",
         "anki::on-deck-finished",
@@ -455,13 +487,13 @@ test("bulk writes are dry runs unless told otherwise", async () => {
   );
   assert.equal(done.changed, 3);
   const replaced = await ok(
-    call(notesFindReplace, {
+    call(notesFindReplacePreview, {
       query: "deck:Default",
       replacement: "X",
       search: "o",
     })
   );
-  assert.ok((replaced.changed ?? 0) > 0);
+  assert.ok(replaced.would_change > 0);
   const unchanged = await ok(call(notesFind, { query: "front:*X*" }));
   assert.equal(unchanged.total, 0);
   const bad = await run(call(notesFind, { query: "deck:( secretword" }));
@@ -479,12 +511,199 @@ test("bulk writes are dry runs unless told otherwise", async () => {
   );
   const counted = async (name: string) => {
     await ok(call(decksCreate, { name }));
-    const odd = await ok(call(decksDelete, { deck: name }));
-    await ok(call(decksDelete, { deck: name, dry_run: false }));
-    return odd.cards;
+    const odd = await ok(call(decksDeletePreview, { deck: name }));
+    await ok(
+      approvedCall(decksDelete, {
+        deck: name,
+        seen: odd.seen,
+        subdecks_now: odd.subdecks,
+      })
+    );
+    return odd.seen.matched;
   };
   assert.equal(await counted("a_b"), 0);
   assert.equal(await counted('say "hi"'), 0);
+});
+
+type Ask = <I, O, E extends { readonly _tag: string }>(
+  contract: FunctionSpec<I, O, E>,
+  input: I
+) => Effect.Effect<unknown, { readonly _tag: string }, IIIWorker>;
+
+/** How each call ended, one after the other: there is one collection. */
+const endings = async (calls: readonly ReturnType<Ask>[]) =>
+  await runtime.runPromise(
+    Effect.all(
+      calls.map((each) =>
+        Effect.result(each).pipe(
+          Effect.map((result) =>
+            result._tag === "Success" ? "ran" : result.failure._tag
+          )
+        )
+      )
+    )
+  );
+
+/** Every change of the notes tagged "gone" that asks the person, held to what they read. */
+const changesOf = (
+  ask: Ask,
+  seen: typeof Seen.Type,
+  cardsSeen: typeof Seen.Type
+) => {
+  const query = "tag:gone";
+  return [
+    ask(cardsForget, { query, seen: cardsSeen }),
+    ask(cardsReschedule, { days: "3", query, seen: cardsSeen }),
+    ask(notesFindReplace, {
+      query,
+      replacement: "hasta luego",
+      search: "adiós",
+      seen,
+      would_change_now: 1,
+    }),
+    ask(notesDelete, { cards_now: seen.matched, query, seen }),
+  ];
+};
+
+/** The same call, which nobody approved. */
+const unasked: Ask = (contract, input) => call(contract, input, fromSession);
+
+test("what Anki cannot give back runs only on the person's approval, on exactly what they read about", async () => {
+  await ok(call(decksCreate, { name: "Going::Below" }));
+  const add = async (front: string) =>
+    await ok(
+      call(notesAdd, {
+        deck: "Going",
+        fields: { Back: "bye", Front: front },
+        note_type: "Basic",
+        tags: ["gone"],
+      })
+    );
+  const preview = async () =>
+    await ok(call(notesDeletePreview, { query: "tag:gone" }));
+  const cardsNow = async () => {
+    const read = await ok(call(cardsForgetPreview, { query: "tag:gone" }));
+    return read.seen;
+  };
+  await add("<b>adiós</b>");
+  const { cards, seen } = await preview();
+  const cardsSeen = await cardsNow();
+  assert.deepEqual(seen.examples, ["adiós"]);
+  assert.equal(cards, 1);
+
+  gate.clear();
+  assert.deepEqual(
+    await endings(changesOf(unasked, seen, cardsSeen)),
+    Array.from({ length: 4 }, () => "NeedsPersonApproval")
+  );
+  // Another note got the tag after the person read about the first.
+  await add("ciao");
+  assert.deepEqual(
+    await endings(changesOf(approvedCall, seen, cardsSeen)),
+    Array.from({ length: 4 }, () => "NotWhatWasApproved")
+  );
+  const both = await preview();
+  assert.equal(both.matched, 2);
+  const [forget, reschedule, replace] = changesOf(
+    approvedCall,
+    both.seen,
+    await cardsNow()
+  );
+  assert.ok(forget && reschedule && replace);
+  assert.deepEqual(await endings([forget, reschedule, replace]), [
+    "ran",
+    "ran",
+    "ran",
+  ]);
+  // The notes read otherwise now, so what the person read before no longer covers deleting them.
+  const input = { cards_now: 2, query: "tag:gone", seen: both.seen };
+  const now = await preview();
+  assert.deepEqual(now.seen.examples, ["hasta luego", "ciao"]);
+  assert.deepEqual(
+    await endings([
+      approvedCall(notesDelete, input),
+      approvedCall(notesDelete, { ...input, seen: now.seen }),
+    ]),
+    ["NotWhatWasApproved", "ran"]
+  );
+  const gone = await preview();
+  assert.equal(gone.matched, 0);
+  // The deck: its cards and subdecks are what the person read, or it stays.
+  const { seen: none } = await ok(call(decksDeletePreview, { deck: "Going" }));
+  assert.equal(none.matched, 0);
+  const deck = { deck: "Going", seen: none, subdecks_now: ["Going::Below"] };
+  assert.deepEqual(
+    await endings([
+      approvedCall(decksDelete, { ...deck, subdecks_now: [] }),
+      approvedCall(decksDelete, { ...deck, seen: both.seen }),
+      approvedCall(decksDelete, deck),
+    ]),
+    ["NotWhatWasApproved", "NotWhatWasApproved", "ran"]
+  );
+});
+
+const rename = async (from: string, to: string) =>
+  await run(call(tagsRename, { dry_run: false, from, to }));
+
+test("tags come off the notes the person read about, and a rename never merges two tags", async () => {
+  const tag = async (query: string, name: string) =>
+    await ok(call(tagsAdd, { dry_run: false, query, tags: [name] }));
+  await tag("front:hola", "one");
+  await tag("front:gato", "two");
+  for (const result of [
+    await rename("one", "two"),
+    await rename("one", "TWO"),
+  ]) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof BadInput,
+      JSON.stringify(result)
+    );
+    assert.match(result.failure.reason, /merge the two for good/u);
+  }
+  const moved = await rename("one", "first");
+  assert.ok(moved._tag === "Success", JSON.stringify(moved));
+  const selection = { query: "tag:first", tags: ["first"] };
+  const { seen, tags_going } = await ok(call(tagsRemovePreview, selection));
+  const input = { ...selection, seen, tags_going_now: tags_going };
+  await ok(approvedCall(tagsRemove, input));
+  const left = await ok(call(notesFind, { query: "tag:first" }));
+  assert.equal(left.total, 0);
+});
+
+test("a media file goes only when as many notes use it as the person read", async () => {
+  await ok(
+    call(mediaAdd, {
+      data: Buffer.from("x").toString("base64"),
+      filename: "going.txt",
+    })
+  );
+  const filenames = ["going.txt"];
+  const { selection: selection_now, still_used } = await ok(
+    call(mediaDeletePreview, { filenames })
+  );
+  assert.deepEqual(still_used, []);
+  assert.deepEqual(
+    await endings([
+      approvedCall(mediaDelete, {
+        filenames,
+        selection_now,
+        still_used_now: 1,
+      }),
+      approvedCall(mediaDelete, {
+        filenames,
+        selection_now,
+        still_used_now: 0,
+      }),
+    ]),
+    ["NotWhatWasApproved", "ran"]
+  );
+});
+
+test("restoring a backup refuses, and asks nobody", async () => {
+  gate.clear();
+  const result = await run(call(backupsRestore, { name: "a" }, fromSession));
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.deepEqual(gate.asked, []);
 });
 
 test("studying here: next card, answer, and the deck finished event", async () => {
@@ -613,9 +832,15 @@ test("a buried learning card and a filtered deck read without failing", async ()
   const options = await run(call(optionsGet, { deck: "Cram" }));
   assert.ok(options._tag === "Failure" && options.failure instanceof BadInput);
   // A filtered deck only borrows its cards: deleting it gives them back, so none go.
-  const cram = await ok(call(decksDelete, { deck: "Cram" }));
-  assert.equal(cram.cards, 0);
-  await ok(call(decksDelete, { deck: "Cram", dry_run: false }));
+  const cram = await ok(call(decksDeletePreview, { deck: "Cram" }));
+  assert.equal(cram.seen.matched, 0);
+  await ok(
+    approvedCall(decksDelete, {
+      deck: "Cram",
+      seen: cram.seen,
+      subdecks_now: [],
+    })
+  );
 });
 
 test("a change that would force a full sync is undone and refused", async () => {
@@ -626,6 +851,20 @@ test("a change that would force a full sync is undone and refused", async () => 
     refused._tag === "Failure" && refused.failure instanceof WouldForceFullSync
   );
   assert.equal(refused.failure.undone, true);
+  // Of the two that ask, the preview is refused already: nobody is asked for nothing.
+  const previews = [
+    await run(call(noteTypesDeletePreview, { note_type: "Basic" })),
+    await run(
+      call(notesChangeTypePreview, { note_type: "Cloze", query: "front:hola" })
+    ),
+  ];
+  for (const preview of previews) {
+    assert.ok(
+      preview._tag === "Failure" &&
+        preview.failure instanceof WouldForceFullSync
+    );
+    assert.match(preview.failure.message, /refused and nothing is changed/u);
+  }
   const synced = await ok(call(sync, {}));
   assert.equal(synced.full_sync, null);
 });
@@ -671,6 +910,29 @@ test("backups exist, have a copy in the storage bucket, and are never restored o
   );
 });
 
+test("what a full sync would lose is said without a trace: the last answer can still be taken back", async () => {
+  await computer.must("notes.add", {
+    deck: "Default",
+    fields: { Front: "traza" },
+    note_type: "Basic",
+  });
+  await computer.must("decks.study", { deck: "Default" });
+  const { card } = Schema.decodeUnknownSync(
+    Schema.Struct({ card: Schema.Struct({ id: Schema.Int }) })
+  )(await computer.must("review.next"));
+  await computer.must("review.answer", { card_id: card.id, rating: "good" });
+  // As a sync leaves it that finds the server asking for a full one.
+  const owed = path.join(computerFolder, "full-sync-owed");
+  writeFileSync(owed, "either\n");
+  const said = await computer.ask("sync.full-download.preview");
+  rmSync(owed);
+  assert.ok(said.ok, JSON.stringify(said));
+  assert.equal(said.wrote, false);
+  const undone = await computer.ask("review.undo", { card_id: card.id });
+  assert.ok(undone.ok, JSON.stringify(undone));
+  await computer.must("sync");
+});
+
 test("when the computer forces a full sync, nothing here is overwritten without a person", async () => {
   // Something here the server lacks.
   await ok(
@@ -702,10 +964,38 @@ test("when the computer forces a full sync, nothing here is overwritten without 
   assert.ok(
     held._tag === "Failure" && held.failure instanceof FullSyncRequired
   );
-  const dry = await ok(call(fullDownload, {}));
-  assert.equal(dry.would_discard?.notes, 1);
-  const taken = await ok(call(fullDownload, { dry_run: false }));
-  assert.equal(taken.dry_run, false);
+  // Nor is a person asked about a change that would be refused.
+  const cards = { query: "deck:*" };
+  const previews = [
+    await run(call(cardsForgetPreview, cards)),
+    await run(call(cardsReschedulePreview, cards)),
+    await run(call(decksDeletePreview, { deck: "Default" })),
+    await run(call(mediaDeletePreview, { filenames: ["hola.png"] })),
+    await run(call(noteTypesDeletePreview, { note_type: "Basic" })),
+    await run(call(notesChangeTypePreview, { ...cards, note_type: "Cloze" })),
+    await run(call(notesDeletePreview, cards)),
+    await run(
+      call(notesFindReplacePreview, { ...cards, replacement: "", search: "z" })
+    ),
+    await run(call(tagsRemovePreview, { ...cards, tags: ["x"] })),
+  ];
+  for (const preview of previews) {
+    assert.ok(
+      preview._tag === "Failure" && preview.failure instanceof FullSyncRequired,
+      JSON.stringify(preview)
+    );
+  }
+  const { would_discard } = await ok(call(fullDownloadPreview, {}));
+  assert.equal(would_discard.notes, 1);
+  const discards_now = { ...would_discard, notes: 0 };
+  const other = await run(approvedCall(fullDownload, { discards_now }));
+  assert.ok(
+    other._tag === "Failure" && other.failure instanceof NotWhatWasApproved
+  );
+  const taken = await ok(
+    approvedCall(fullDownload, { discards_now: would_discard })
+  );
+  assert.equal(taken.discarded.notes, 1);
   const lost = await ok(call(notesFind, { query: "front:zorro" }));
   assert.equal(lost.total, 0);
   const synced = await ok(call(sync, {}));

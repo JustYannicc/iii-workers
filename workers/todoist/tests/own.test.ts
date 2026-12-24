@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { refusedWith, wentTo } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Schema } from "effect";
+import type { Result } from "effect";
 import { call } from "iii-effect";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
@@ -30,6 +32,9 @@ import {
   updateReminder,
 } from "../src/contracts.ts";
 import {
+  approvedCall,
+  fromSession,
+  gate,
   LABEL,
   LABEL_KEPT,
   NOTHING,
@@ -218,7 +223,7 @@ const withTask =
 
 test("deleting a reminder checks its task and its time, then hands its id back", async () => {
   const { run, sent } = standIn(withTask(REMINDER));
-  const result = await run(call(deleteReminder, reminder));
+  const result = await run(approvedCall(deleteReminder, reminder));
   assert.deepEqual(sent.map(wentTo), [
     "GET /api/v1/reminders/6XGgmFQrx44wfGHr",
     "GET /api/v1/tasks/6XGgmFVcrG5RRjVr",
@@ -228,13 +233,32 @@ test("deleting a reminder checks its task and its time, then hands its id back",
   assert.deepEqual(result.success, { id: REMINDER.id });
 });
 
+test("a reminder or a filter is not deleted without the person's approval, and nothing is read", async () => {
+  gate.clear();
+  const { run, sent } = standIn(withTask(REMINDER));
+  const results = [
+    await run(call(deleteReminder, reminder, fromSession)),
+    await run(
+      call(deleteFilter, { id: "4638878", name_now: "Important" }, fromSession)
+    ),
+  ];
+  for (const result of results) {
+    assert.ok(result._tag === "Failure");
+    assert.equal(result.failure._tag, "NeedsPersonApproval");
+  }
+  assert.deepEqual(sent, []);
+});
+
 test("a reminder of another task, or at another time, than the call says is kept", async () => {
   const { run, sent } = standIn(withTask(REMINDER));
   const task = await run(
-    call(deleteReminder, { ...reminder, task_now: "Call Ada" })
+    approvedCall(deleteReminder, { ...reminder, task_now: "Call Ada" })
   );
   const time = await run(
-    call(deleteReminder, { ...reminder, when_now: "when the task is due" })
+    approvedCall(deleteReminder, {
+      ...reminder,
+      when_now: "when the task is due",
+    })
   );
   assert.ok(task._tag === "Failure" && time._tag === "Failure");
   assert.equal(task.failure._tag, "NotWhatWasApproved");
@@ -256,7 +280,7 @@ test("a deletion of the person's own carries a line to ask them with", async () 
   assert.ok(ofReminder._tag === "Success" && ofFilter._tag === "Success");
   assert.equal(
     ofReminder.success.summary,
-    'Delete your Todoist reminder of "Water the plants" for good; the task stays. It goes off 30 minutes before the task is due. As default account (6XGgmFQrx44wfGHr)'
+    'Delete your Todoist reminder of "Water the plants" for good; the task stays. It goes off "30 minutes before the task is due". As default account (6XGgmFQrx44wfGHr)'
   );
   assert.equal(
     ofFilter.success.summary,
@@ -281,7 +305,7 @@ test("a reminder that goes to someone else is neither changed nor deleted", asyn
   );
   assert.ok(changed._tag === "Failure");
   assert.equal(changed.failure._tag, "NotTheirReminder");
-  const deleted = await run(call(deleteReminder, reminder));
+  const deleted = await run(approvedCall(deleteReminder, reminder));
   assert.ok(deleted._tag === "Failure");
   assert.equal(deleted.failure._tag, "NotTheirReminder");
   assert.deepEqual(
@@ -549,18 +573,18 @@ test("deleting a filter checks its name first, then hands its id back", async ()
       : ok({ filters: [FILTER], sync_token: SYNC_TOKEN })
   );
   const other = await run(
-    call(deleteFilter, { id: "4638878", name_now: "Someday" })
+    approvedCall(deleteFilter, { id: "4638878", name_now: "Someday" })
   );
   assert.ok(other._tag === "Failure");
   assert.equal(other.failure._tag, "NotWhatWasApproved");
   const gone = await run(
-    call(deleteFilter, { id: "1", name_now: "Important" })
+    approvedCall(deleteFilter, { id: "1", name_now: "Important" })
   );
   assert.ok(gone._tag === "Failure");
   assert.ok(gone.failure._tag === "NotWhatWasApproved");
   assert.equal(gone.failure.reason, "not_there");
   const result = await run(
-    call(deleteFilter, { id: "4638878", name_now: "Important" })
+    approvedCall(deleteFilter, { id: "4638878", name_now: "Important" })
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { id: "4638878" });
@@ -615,4 +639,47 @@ test("who shares a project comes back with names and emails", async () => {
     collaborators: [someone],
     next_cursor: null,
   });
+});
+
+const summary = <E>(result: Result.Result<{ summary: string }, E>) => {
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return result.success.summary;
+};
+
+test("every field deleting a reminder or a filter takes changes its line", async () => {
+  const { run } = standIn(NOTHING);
+  const LONG = "Road trip ".repeat(40);
+  assert.deepEqual(
+    [
+      ...(await unshownFields({
+        contract: deleteReminder,
+        crowd: { task_now: LONG },
+        held: {
+          id: "task_now and when_now, which have to be that reminder's; the line has the id when there is room",
+        },
+        lineOf: async (input) =>
+          summary(
+            await run(call(describeDeleteReminder, { arguments: input }))
+          ),
+        plain: reminder,
+        samples: [
+          { account: "work" },
+          { task_now: "Buy Milk" },
+          { when_now: "when the task is due" },
+        ],
+      })),
+      ...(await unshownFields({
+        contract: deleteFilter,
+        crowd: { name_now: LONG },
+        held: {
+          id: "name_now, which has to be that filter's; the line has the id when there is room",
+        },
+        lineOf: async (input) =>
+          summary(await run(call(describeDeleteFilter, { arguments: input }))),
+        plain: { id: "4638878", name_now: "Important" },
+        samples: [{ account: "work" }, { name_now: "Urgent" }],
+      })),
+    ],
+    []
+  );
 });

@@ -2,7 +2,7 @@
 // the exact method, path and query, through connect's stand-in.
 import assert from "node:assert/strict";
 
-import { wentTo, withConnect } from "connect/testing";
+import { wentTo } from "connect/testing";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -18,7 +18,7 @@ import {
   replacePlaylistItems,
   updatePlaylist,
 } from "../src/contracts.ts";
-import { functions } from "../src/functions.ts";
+import { approvedCall, standIn } from "./change.ts";
 import { changes } from "./changes.ts";
 import { page, playlistAnswer } from "./fixtures.ts";
 
@@ -70,7 +70,7 @@ const cases: readonly (readonly [
   ],
   [
     "replacing a playlist's items",
-    call(replacePlaylistItems, {
+    approvedCall(replacePlaylistItems, {
       id: ID,
       items_now: 3,
       name_now: `Playlist ${ID}`,
@@ -84,7 +84,7 @@ const cases: readonly (readonly [
   ],
   [
     "taking things out of the library",
-    call(removeFromLibrary, {
+    approvedCall(removeFromLibrary, {
       items: ["track", "album", "show", "episode"].map((kind) => ({
         name_now: `Playlist ${ID}`,
         uri: `spotify:${kind}:4iV5W9uYEdYUVa79Axb7Rh`,
@@ -107,7 +107,7 @@ const cases: readonly (readonly [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(functions, ({ path }) => ({
+    const { run, sent } = standIn(({ path }) => ({
       body: path.endsWith("/items")
         ? { ...page([]), snapshot_id: "snap1" }
         : playlistAnswer(ID),

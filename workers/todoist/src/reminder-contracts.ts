@@ -1,11 +1,12 @@
 /* oxlint-disable max-classes-per-file -- the two ways a change of a reminder is refused, one tagged class each. */
 // Reminders the person gets about a task. Todoist can also remind someone else in a shared
 // project: none is made here, and one that goes to someone else is neither changed nor deleted, so
-// nothing here reaches anybody but the person (`onBehalf: "nobody_else"`).
+// nothing here reaches anybody but the person. Deleting one asks them first, since it is for good.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { approvalLine, asked, cut, line } from "person-approval/line";
 
 import {
   account,
@@ -18,8 +19,8 @@ import {
   limit,
   nameNow,
   optional,
-  OwnFailure,
   replaced,
+  SendFailure,
 } from "./fields.ts";
 import { NextCursor, Reminder } from "./shapes.ts";
 
@@ -156,13 +157,9 @@ export const updateReminder = defineFunction({
   }),
 });
 
-export const deleteReminder = defineFunction({
-  approvalDescribe: describeId({ id: "todoist::reminders::delete" }),
-  description:
-    "Deletes one of the person's reminders in a Todoist account for good; the task stays. One that reminds someone else is left alone.",
-  error: Schema.Union([OwnFailure, NotTheirReminder]),
-  id: "todoist::reminders::delete",
-  input: Schema.Struct({
+/** What a deletion takes, and the line the person approving it reads. */
+export const reminderDeletion = asked(
+  Schema.Struct({
     ...ById.fields,
     task_now: nameNow("task"),
     when_now: Schema.NonEmptyString.annotate({
@@ -170,9 +167,26 @@ export const deleteReminder = defineFunction({
         "When it goes off, exactly as when of todoist::reminders::get says it. The person reads it when asked, and nothing changes when it is another time.",
     }),
   }),
-  onBehalf: "nobody_else",
+  ({ account: of, id, task_now, when_now }) =>
+    approvalLine(
+      line`Delete your Todoist reminder of ${cut(task_now)} for good; the task stays. It goes off ${cut(when_now)}`,
+      { account: of, id }
+    )
+);
+
+export const deleteReminder = defineFunction({
+  approvalDescribe: describeId({ id: "todoist::reminders::delete" }),
+  description:
+    "Deletes one of the person's reminders in a Todoist account for good, once they approved exactly this call; the task stays. One that reminds someone else is left alone.",
+  error: Schema.Union([SendFailure, NotTheirReminder]),
+  id: "todoist::reminders::delete",
+  input: reminderDeletion.input,
+  onBehalf: "deletes_for_good",
   output: Done,
 });
 
-/** What the person reads where the deployment asks before a deletion; it changes nothing. */
-export const describeDeleteReminder = describeContract(deleteReminder);
+/** What the person approving a deletion reads; it changes nothing. */
+export const describeDeleteReminder = describeContract({
+  ...deleteReminder,
+  input: reminderDeletion.described,
+});

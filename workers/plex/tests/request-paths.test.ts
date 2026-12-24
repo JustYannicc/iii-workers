@@ -45,6 +45,8 @@ const RATING = {
   year: 1999,
 };
 
+const PLAYLIST = { id: "900", name_now: "Rainy days" };
+
 const film = {
   guid: "plex://movie/5d776be17a53e9001e732ab9",
   ratingKey: "101",
@@ -62,6 +64,12 @@ const routes = new Map([
       MediaContainer: {
         Metadata: [{ ratingKey: "300", title: "A Show", type: "show" }],
       },
+    },
+  ],
+  [
+    "/playlists/900",
+    {
+      MediaContainer: { Metadata: [{ ratingKey: "900", title: "Rainy days" }] },
     },
   ],
   [
@@ -139,8 +147,10 @@ const cases: readonly (readonly [
   ],
   [
     "deleting a playlist",
-    call(deletePlaylist, { id: "900" }),
-    ["DELETE /playlists/900"],
+    call(deletePlaylist, PLAYLIST, {
+      metadata: { __harness_session: SESSION },
+    }),
+    ["GET /playlists/900", "DELETE /playlists/900"],
   ],
   [
     "listing a library's collections",
@@ -209,6 +219,7 @@ for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
     const gate = new GateStandIn();
     gate.allow(rateItem, RATING, SESSION);
+    gate.allow(deletePlaylist, PLAYLIST, SESSION);
     const { run, sent } = withConnect(
       serve(
         listLibraryItemsLive,

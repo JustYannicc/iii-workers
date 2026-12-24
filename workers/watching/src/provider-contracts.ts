@@ -185,6 +185,8 @@ const make = (service: string) => {
         item_id: ItemId,
         list: listId,
       }),
+      keeps:
+        "The item can be put on the list again; a list the service fills itself fills again as the person watches.",
       onBehalf: "nobody_else",
       output: Done,
     }),

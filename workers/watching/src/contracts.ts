@@ -56,12 +56,19 @@ export {
   optional,
 } from "./shapes.ts";
 
-export { HistoryUnavailable, NoProvider, NoSuchPlay } from "./errors.ts";
+export {
+  HistoryUnavailable,
+  NoProvider,
+  NoSuchPlay,
+  NotThatPlay,
+} from "./errors.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
 export { asServiceFailed, providerFailures } from "./failures.ts";
 export {
   Change,
   correct,
   Correctable,
+  describeForget,
   forget,
   getPlay,
   importHistory,
@@ -238,6 +245,8 @@ export const removeFromList = defineFunction({
   error: One,
   id: "watching::list-items::remove",
   input: Schema.Struct(listChange),
+  keeps:
+    "The item can be put on the list again; a list the service fills itself fills again as the person watches.",
   onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });

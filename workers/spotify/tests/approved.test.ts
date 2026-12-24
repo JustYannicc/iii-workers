@@ -186,7 +186,7 @@ for (const [kind, long] of Object.entries(LONG)) {
       assert.ok(summary.length <= SHOWN, `${summary.length}: ${summary}`);
       assert.match(
         summary,
-        /no longer .*\. Spotify playlist ".*…"\. As account "a{32}"/u
+        /no longer .*\. Spotify playlist ".*…" \([\d,]+ characters\)\. As account "a{32}"/u
       );
       assert.doesNotMatch(summary, /[\p{Cc}\u202E]/u);
     });

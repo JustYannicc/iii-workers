@@ -16,6 +16,8 @@ import {
   deleteAccount,
   deletePoints,
   describeCommunity,
+  describeDeleteAccount,
+  describeDeletePoints,
   describeSendToFriends,
   describeSharing,
   editPoint,
@@ -65,7 +67,7 @@ const notOffered = (refusal: Refusal) =>
     route: refusal.route,
   });
 
-/** Whose account a send would have acted for, for the person approving it. */
+/** Whose account a call would have acted for, for the person approving it. */
 const whose = (input: { readonly account?: string | undefined }) =>
   input.account === undefined
     ? "the default Google account"
@@ -134,6 +136,15 @@ export const refusalsLive = [
 
 /** What each send would do, in one line, for the person deciding: which account, to whom. */
 export const describeSendsLive = [
+  implementDescription(
+    describeDeleteAccount,
+    (input) =>
+      `Delete all Google Health data, or the account, of ${whose(input)} for good`
+  ),
+  implementDescription(
+    describeDeletePoints,
+    (input) => `Delete a logged point of ${whose(input)} for good`
+  ),
   implementDescription(
     describeCommunity,
     (input) => `Post in the Google Health community as ${whose(input)}`

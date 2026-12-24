@@ -87,7 +87,9 @@ export const remove = defineFunction({
     "The secrets worker's vault backend: deletes the 1Password item at `reference`. Answers only the secrets worker.",
   id: "onepassword::secrets::delete",
   // An item of the person's own vault this worker created.
-  onBehalf: "nobody_else",
+  calledBy:
+    "The secrets worker, for a secret it was told to delete; it answers no other caller, and agents are denied it",
+  onBehalf: "deletes_for_good",
   input: Schema.Struct({ name, reference, ...stamped }),
   output: Schema.Union([
     Schema.Struct({

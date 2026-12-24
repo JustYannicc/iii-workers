@@ -4,9 +4,11 @@ import { Clock, Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { call, EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   correct,
+  describeForget,
   forget,
   getPlay,
   HistoryUnavailable,
@@ -14,10 +16,12 @@ import {
   listHistory,
   NoProvider,
   NoSuchPlay,
+  NotThatPlay,
   onWatch,
   record,
 } from "./contracts.ts";
 import type { WatchChange } from "./contracts.ts";
+import { forgetting } from "./history.contracts.ts";
 import { providerContracts } from "./provider.ts";
 import { recordPlay } from "./record.ts";
 import { settings } from "./settings.ts";
@@ -156,17 +160,31 @@ export const correctLive = implement(correct, ({ id, ...correction }) =>
   })
 );
 
-export const forgetLive = implement(forget, ({ id }) =>
+export const forgetLive = implement(forget, (input) =>
   Effect.gen(function* forgetHandler() {
+    const { id, started_at_now, title_now } = input;
     const log = yield* EvlogLogger;
     log.set({ watching: { play: id } });
+    yield* requirePersonApproval(forget);
     const sql = yield* SqlClient.SqlClient;
     // Read and write in one transaction, so two forgets of one play raise it once.
     const row = yield* sql
-      .withTransaction(Effect.tap(found(id), () => forgetPlay(id)))
+      .withTransaction(
+        found(id).pipe(
+          Effect.filterOrFail(
+            (play) =>
+              play.item.title === title_now &&
+              Date.parse(play.started_at) === Date.parse(started_at_now),
+            () => new NotThatPlay({ id })
+          ),
+          Effect.tap(() => forgetPlay(id))
+        )
+      )
       .pipe(
         Effect.mapError((error) =>
-          error instanceof NoSuchPlay || error instanceof HistoryUnavailable
+          error instanceof NoSuchPlay ||
+          error instanceof NotThatPlay ||
+          error instanceof HistoryUnavailable
             ? error
             : unavailable(error)
         )
@@ -175,6 +193,11 @@ export const forgetLive = implement(forget, ({ id }) =>
     yield* raise({ change: "forgotten", event });
     return { id };
   })
+);
+
+export const describeForgetLive = implementDescription(
+  describeForget,
+  forgetting.line
 );
 
 export const importHistoryLive = implement(
@@ -286,5 +309,6 @@ export const historyLive = [
   getPlayLive,
   correctLive,
   forgetLive,
+  describeForgetLive,
   importHistoryLive,
 ] as const;

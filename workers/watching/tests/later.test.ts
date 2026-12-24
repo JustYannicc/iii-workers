@@ -9,7 +9,6 @@ import { test } from "vitest";
 
 import {
   addToList,
-  forget,
   importArchive,
   listLater,
   listListItems,
@@ -26,6 +25,7 @@ import {
 import type { Entry, Item, Play } from "../src/contracts.ts";
 import { ownListsLive } from "../src/own-lists.ts";
 import { withWatching } from "../src/testing.ts";
+import { approvedForget, withGate } from "./approved-forget.ts";
 
 const thing = (
   service: string,
@@ -165,7 +165,7 @@ test("the queue keeps the order it is given, whatever joins, moves or leaves", a
 
 test("what is finished since leaves, on whichever service, and comes back when that play is forgotten", async () => {
   const seen = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* finishing() {
       yield* call(record, played(film("plex", "7"), { at: BEFORE }));
       yield* call(saveForLater, { item: film("nebula", "n"), place: 1 });
@@ -174,7 +174,7 @@ test("what is finished since leaves, on whichever service, and comes back when t
       const { event } = yield* call(record, played(film("plex", "7")));
       const gone = yield* call(listLater, {});
       const after = yield* later;
-      yield* call(forget, { id: event.id });
+      yield* approvedForget(event.id);
       return { after, back: yield* later, gone, seenLongAgo };
     })
   );

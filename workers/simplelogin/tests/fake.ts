@@ -234,11 +234,11 @@ export const fakeSimpleLogin = () => {
 
   const aliasContacts = (alias: Alias, sent: Sent, body: Body): Answer => {
     if (sent.method === "GET") {
-      return ok({
-        contacts: contacts.flatMap((one) =>
-          one.alias_id === alias.id ? [serializeContact(one)] : []
-        ),
-      });
+      const page = Number(sent.query?.page_id);
+      const found = contacts.flatMap((one) =>
+        one.alias_id === alias.id ? [serializeContact(one)] : []
+      );
+      return ok({ contacts: found.slice(page * 20, page * 20 + 20) });
     }
     const address = body.contact ?? "";
     if (!/@[^@\s]+\.[^@\s]+>?$/u.test(address)) {
@@ -416,5 +416,5 @@ export const fakeSimpleLogin = () => {
     return refused(`no route ${sent.method} ${sent.path}`, 404);
   };
 
-  return { aliases, answer, make, serialize };
+  return { aliases, answer, contacts, make, serialize };
 };

@@ -7,9 +7,13 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { approvalLine, asked, cutSized, line } from "person-approval/line";
 import { Item } from "watching/backend";
 
+import { NotThatPlaylist } from "./not-that-playlist.ts";
 import { plexTv } from "./service.ts";
+
+export { NotThatPlaylist } from "./not-that-playlist.ts";
 
 const { account, Failure } = plexTv;
 
@@ -132,14 +136,42 @@ export const renamePlaylist = defineFunction({
   output: Done,
 });
 
+const DELETE_PLAYLIST = "plex::playlists::delete";
+
+/** The input of the change, held to the line the person reads. */
+export const playlistDeletion = asked(
+  Schema.Struct({
+    account,
+    id: PlexId,
+    name_now: Schema.NonEmptyString.annotate({
+      description:
+        "The playlist's name as it is now (watching::lists::list): the person approving reads it, and nothing is deleted when it is called otherwise.",
+    }),
+  }),
+  ({ account: named, id, name_now }) =>
+    approvalLine(
+      line`Delete the Plex playlist ${cutSized(name_now)} for good, also for anyone it is shared with. What is in it stays in the library`,
+      { account: named, id }
+    )
+);
+
+// Plex names no way to bring a playlist back, and one can be shared with others, whom the deletion
+// takes it from: a send.
 export const deletePlaylist = defineFunction({
+  approvalDescribe: describeId({ id: DELETE_PLAYLIST }),
   description:
-    "Deletes one of the person's playlists; the items in it stay in the library.",
-  error: Failure,
-  id: "plex::playlists::delete",
-  input: Schema.Struct({ account, id: PlexId }),
-  onBehalf: "nobody_else",
+    "Deletes one of the person's playlists for good, also for anyone it is shared with; the items in it stay in the library. Runs only after the person approves exactly this call, which names the playlist.",
+  error: Schema.Union([Failure, NeedsPersonApproval, NotThatPlaylist]),
+  id: DELETE_PLAYLIST,
+  input: playlistDeletion.input,
+  onBehalf: "sends",
   output: Done,
+});
+
+/** What the person approving a deletion reads; approval-gate calls it. It changes nothing. */
+export const describeDeletePlaylist = describeContract({
+  ...deletePlaylist,
+  input: playlistDeletion.described,
 });
 
 export const Collection = Schema.Struct({
@@ -191,6 +223,8 @@ export const removeFromCollection = defineFunction({
   error: Failure,
   id: "plex::collection-items::remove",
   input: collectionChange,
+  keeps:
+    "The item stays in the library and can be put in the collection again.",
   onBehalf: "nobody_else",
   output: Done,
 });

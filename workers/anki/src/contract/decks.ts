@@ -1,9 +1,30 @@
 // Decks, their option presets, filtered decks, and note types.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract } from "person-approval/contract";
+import {
+  approvalLine,
+  asked,
+  count,
+  exact,
+  exactList,
+  line,
+  nothing,
+} from "person-approval/line";
 
 import { AnkiFailure } from "./failures.ts";
-import { DeckName, DryRun, NoteTypeName, Query } from "./shared.ts";
+import {
+  APPROVED,
+  DeckName,
+  DryRun,
+  forGood,
+  NoteTypeName,
+  previewOf,
+  Query,
+  Seen,
+  these,
+  reviewsAfter,
+} from "./shared.ts";
 
 const Deck = Schema.Struct({
   cards: Schema.Int,
@@ -97,19 +118,64 @@ export const decksRename = defineFunction({
   output: Schema.Struct({ id: Schema.Int, name: Schema.String }),
 });
 
-export const decksDelete = defineFunction({
+const DELETE_DECK = "anki::decks::delete";
+const Subdecks = Schema.Array(Schema.String).annotate({
+  description: "Every deck below it, by its full name",
+});
+
+export const decksDeletePreview = defineFunction({
+  ...previewOf(DELETE_DECK),
   description:
-    "Deletes a deck with its subdecks and every card in them (a filtered deck only returns its cards). The dry run, the default, says how many cards would go.",
-  error: AnkiFailure,
-  id: "anki::decks::delete",
-  input: Schema.Struct({ deck: DeckName, dry_run: DryRun }),
-  onBehalf: "nobody_else",
+    "What anki::decks::delete would delete with a deck: how many cards, and which subdecks. It changes nothing.",
+  input: Schema.Struct({ deck: DeckName }),
+  output: Schema.Struct({
+    deck: Schema.String,
+    seen: Seen.annotate({ description: "The cards that go with it" }),
+    subdecks: Subdecks,
+  }),
+});
+
+const DeleteDeckInput = Schema.Struct({
+  deck: DeckName,
+  seen: Seen,
+  subdecks_now: Subdecks.annotate({
+    description:
+      "subdecks of anki::decks::delete::preview. The person approving reads them, and nothing is deleted when there are others.",
+  }),
+});
+
+/** The decks below one, by what follows its own name. */
+const below = (deck: string, subdecks: readonly string[]) =>
+  subdecks.map((name) =>
+    name.startsWith(`${deck}::`) ? name.slice(deck.length + 2) : name
+  );
+
+const deleteDeckLine = ({
+  deck,
+  seen,
+  subdecks_now,
+}: typeof DeleteDeckInput.Type) =>
+  approvalLine(
+    line`Delete the Anki deck ${exact(deck)} for good${subdecks_now.length === 0 ? nothing : line` with ${count(subdecks_now.length, "deck")} below it (${exactList(below(deck, subdecks_now))})`}${seen.matched === 0 ? line`. No card goes with it` : line`, ${count(seen.matched, "card")}${these(seen)}${reviewsAfter(seen.matched)}`}`
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const deckDeletion = asked(DeleteDeckInput, deleteDeckLine);
+
+export const decksDelete = defineFunction({
+  ...forGood(DELETE_DECK),
+  description: `Deletes a deck with its subdecks and every card in them; their reviews stay in the history, but no longer belong to any card (a filtered deck only returns its cards). Refused when the decks below it are more than the person can read in one line: delete some of those first. ${APPROVED}`,
+  input: deckDeletion.input,
   output: Schema.Struct({
     cards: Schema.Int,
     deck: Schema.String,
-    dry_run: Schema.Boolean,
-    subdecks: Schema.Array(Schema.String),
+    subdecks: Subdecks,
   }),
+});
+
+export const describeDecksDelete = describeContract({
+  ...decksDelete,
+  input: deckDeletion.described,
 });
 
 const Steps = Schema.Array(Schema.Finite).annotate({
@@ -351,16 +417,49 @@ export const noteTypesEdit = defineFunction({
   output: NoteTypeDetail,
 });
 
-export const noteTypesDelete = defineFunction({
+const DELETE_NOTE_TYPE = "anki::note-types::delete";
+
+export const noteTypesDeletePreview = defineFunction({
+  ...previewOf(DELETE_NOTE_TYPE),
   description:
-    "Deletes a note type and all its notes. It forces a full sync in Anki, so while the collection syncs it is refused (WouldForceFullSync); the dry run says how many notes it holds.",
-  error: AnkiFailure,
-  id: "anki::note-types::delete",
-  input: Schema.Struct({ dry_run: DryRun, note_type: NoteTypeName }),
-  onBehalf: "nobody_else",
+    "Which notes anki::note-types::delete would delete with a note type, and how many cards. It changes nothing; hand its seen and cards to that function.",
+  input: Schema.Struct({ note_type: NoteTypeName }),
   output: Schema.Struct({
-    dry_run: Schema.Boolean,
+    cards: Schema.Int,
     note_type: Schema.String,
-    notes: Schema.Int,
+    seen: Seen.annotate({ description: "The notes that go with it" }),
   }),
+});
+
+const DeleteNoteTypeInput = Schema.Struct({
+  cards_now: Schema.Int.annotate({
+    description:
+      "cards of anki::note-types::delete::preview. The person approving reads it, and nothing is deleted when it is another number.",
+  }),
+  note_type: NoteTypeName,
+  seen: Seen,
+});
+
+const deleteNoteTypeLine = ({
+  cards_now,
+  note_type,
+  seen,
+}: typeof DeleteNoteTypeInput.Type) =>
+  approvalLine(
+    line`Delete the Anki note type ${exact(note_type)} for good, with ${count(seen.matched, "note")}, ${count(cards_now, "card")}${these(seen)}${reviewsAfter(cards_now)}`
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const noteTypeDeletion = asked(DeleteNoteTypeInput, deleteNoteTypeLine);
+
+export const noteTypesDelete = defineFunction({
+  ...forGood(DELETE_NOTE_TYPE),
+  description: `Deletes a note type, all its notes and their cards; their reviews stay in the history, but no longer belong to any card. It forces a full sync in Anki, so while the collection syncs it and its preview are refused (WouldForceFullSync). ${APPROVED}`,
+  input: noteTypeDeletion.input,
+  output: Schema.Struct({ note_type: Schema.String, notes: Schema.Int }),
+});
+
+export const describeNoteTypesDelete = describeContract({
+  ...noteTypesDelete,
+  input: noteTypeDeletion.described,
 });

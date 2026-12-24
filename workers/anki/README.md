@@ -68,7 +68,7 @@ The worker reads that secret only inside its sync client and its sync server; no
 
 ## What it covers
 
-Everything a person does in Anki, and the function for it. 57 functions and 3 events: 47 rows through Anki's own library, 6 that need Anki on a computer (the function refuses and says so), 1 not possible.
+Everything a person does in Anki, and the function for it. 67 functions, ten of them previews, and 3 events: 47 rows through Anki's own library, 6 that need Anki on a computer (the function refuses and says so), 1 not possible.
 
 | Through Anki's library (47) | Needs another route (6) | Not possible (1) |
 | --- | --- | --- |
@@ -96,11 +96,11 @@ Everything a person does in Anki, and the function for it. 57 functions and 3 ev
 | Add a note: `anki::notes::add` |  |  |
 | Add many notes: `anki::notes::add-many` |  |  |
 | Edit a note: `anki::notes::update` |  |  |
-| Delete notes: `anki::notes::delete` |  |  |
-| Find and replace: `anki::notes::find-replace` |  |  |
+| Delete notes: `anki::notes::delete` (asks) |  |  |
+| Find and replace: `anki::notes::find-replace` (asks) |  |  |
 | Tags: `anki::tags::list` |  |  |
 | Add tags: `anki::tags::add` |  |  |
-| Remove tags: `anki::tags::remove` |  |  |
+| Remove tags: `anki::tags::remove` (asks) |  |  |
 | Rename a tag: `anki::tags::rename` |  |  |
 | Browse cards with a search: `anki::cards::find` |  |  |
 | Card info, both sides: `anki::cards::get` |  |  |
@@ -110,8 +110,8 @@ Everything a person does in Anki, and the function for it. 57 functions and 3 ev
 | Unbury: `anki::cards::unbury` |  |  |
 | Change deck: `anki::cards::move` |  |  |
 | Flag: `anki::cards::flag` |  |  |
-| Set due date: `anki::cards::reschedule` |  |  |
-| Forget: `anki::cards::forget` |  |  |
+| Set due date: `anki::cards::reschedule` (asks) |  |  |
+| Forget: `anki::cards::forget` (asks) |  |  |
 | Study the next card: `anki::review::next`; choose the deck: `anki::decks::study` |  |  |
 | Answer it: `anki::review::answer` |  |  |
 | Undo the answer: `anki::review::undo` |  |  |
@@ -137,12 +137,16 @@ They are found by comparing with the last check (every `checkEveryMinutes`, afte
 A sync that goes wrong can cost years of reviews, so the worker only makes the syncs that cannot:
 
 - **A normal sync merges both ways** and is the only kind it makes on its own, with one exception: it takes the server's copy (after a backup) when nothing here would be lost, that is when nothing waits to be sent, or when this copy holds no notes, cards, reviews, decks, presets or note types of its own.
-- **Otherwise a full sync waits for a person.** The sync fails with `FullSyncRequired`, the worker keeps a file, `full-sync-owed`, in its folder, and refuses every write until a sync or `anki::sync::full-download` clears it, with sync switched on or off. (With sync switched off for good, delete that file to write again.) The full-download's dry run lists what would be lost.
+- **Otherwise a full sync waits for a person.** The sync fails with `FullSyncRequired`, the worker keeps a file, `full-sync-owed`, in its folder, and refuses every write until a sync or `anki::sync::full-download` clears it, with sync switched on or off; the previews of those that ask are refused too, so nobody is asked about a change that then is. (With sync switched off for good, delete that file to write again.) `anki::sync::full-download::preview` lists what would be lost.
 - **A full upload** goes only to a server that holds no collection, and only when `anki::sync::full-upload` is called.
 - **Before its first sync it writes nothing** (`NotSyncedYet`), so the first sync is never a choice between two collections.
 - **A backup** in Anki's own `.colpkg` format comes before the first write after the worker starts and before every full sync, and is copied to the storage bucket within a minute.
-- **A change that forces a full sync** in Anki (adding a field or a card template, deleting a note type, changing notes' type) is undone at once and refused with `WouldForceFullSync`. Make those in Anki on a computer.
-- **Bulk writes are dry runs** unless `dry_run` is `false`. The dry runs of find-and-replace and import work on a copy of the collection (which takes a few seconds, and the collection's size on disk, for a large one).
+- **A change that forces a full sync** in Anki (adding a field or a card template, deleting a note type, changing notes' type) is undone at once and refused with `WouldForceFullSync`; the previews of the last two are refused already, so nobody is asked about a change that cannot be made. Make those in Anki on a computer.
+- **What Anki cannot give back asks the person.** Anki has no bin, and a backup only comes back as the whole collection, in Anki on a computer. So deleting notes, a deck, a note type or media files, replacing text, taking tags off, changing notes' type, moving or resetting cards' due dates and taking the server's copy are deletions for good (`onBehalf: "deletes_for_good"`): each runs only once the person approved exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and fails with `NeedsPersonApproval` otherwise. Put the ten in its `always_ask`; [the list](#permissions) is below.
+- **Each of them has a `::preview`**, which changes nothing and asks nobody: `anki::notes::delete::preview` says how many notes and cards would go. The change takes back what the preview said, which the person reads, and fails with `NotWhatWasApproved`, changing nothing, when it is another by then. For notes, cards, decks and note types that is `seen`, whose `selection` is a fingerprint of exactly these and of every word in them (not of when a card is due, which changes as the person studies), and for media files `selection`, of what is in each. An id that is not there fails with `NotFound`.
+- **What goes is asked of Anki itself**, on a copy of the collection, as import's dry run does (which takes a few seconds, and the collection's size on disk, for a large one): how many notes find-and-replace changes, every tag that goes with the ones named (`lang` takes `lang::es` along), and how many cards go when notes change type, with the fields that have no place in the new one. A preview leaves the collection as it was: the last answer can still be taken back after it. Notes of several types are not moved at once, since Anki would use the first one's fields for all.
+- **The line the person reads shows the names of the deck, note type, fields, tags and files, and the text to replace, whole.** A call with more than fits is refused: take off fewer tags, or delete fewer files, at once. A deck with more decks below it than fit is refused too: delete some of those first. Only notes' own text is shortened; and when notes change type, as many of the fields that get another name are named as fit, and the rest counted (the preview lists them all). Reviews of cards that go stay in Anki's history, where they no longer belong to any card.
+- **The other bulk writes are dry runs** unless `dry_run` is `false`. `anki::tags::rename` refuses a new name notes already have, which would merge the two tags for good, however the new name is written.
 - **An edit made elsewhere is not overwritten**: `anki::notes::update` with `expected_modified` fails with `ChangedSince`.
 - **What an edit replaces comes back** as `before`: the old text of the fields and all the old tags from `anki::notes::update`, the old values from `anki::decks::options::set`. Hand them back to undo it. An answer that is lost loses them, so read first when they matter. `anki::fsrs::set` hands nothing back, since it cannot hand back everything. What FSRS knows of a card with entries in the review log is dropped and worked out again from them: a card whose entries it cannot work from, such as only a manual reschedule, loses it, and one with only a part of its reviews here gets other values. A card with no entries keeps its values.
 
@@ -184,7 +188,7 @@ A new server holds nothing. Its first collection comes from the device with the 
 
 ## Permissions
 
-Reads (decks, note types, notes, cards, due, history, statistics, media, sync status, backups, export) are allowed for agents without approval; `anki::review::next` changes nothing, and choosing the deck to study is `anki::decks::study`, a write, saved in the collection as clicking a deck in Anki is. Every write needs approval: it changes the collection on every device at the next sync. The events, `anki::tick` and `anki::on-config-change` are the worker's own and denied to agents.
+Reads (decks, note types, notes, cards, due, history, statistics, media, sync status, backups, export) and the `::preview` functions are allowed for agents without approval; `anki::review::next` changes nothing, and choosing the deck to study is `anki::decks::study`, a write, saved in the collection as clicking a deck in Anki is. Every write needs approval: it changes the collection on every device at the next sync. The ten Anki cannot give back the worker itself refuses without the person's approval of exactly that call: `anki::notes::delete`, `anki::notes::change-type`, `anki::notes::find-replace`, `anki::tags::remove`, `anki::cards::reschedule`, `anki::cards::forget`, `anki::decks::delete`, `anki::note-types::delete`, `anki::media::delete` and `anki::sync::full-download`. Keep them in approval-gate's `always_ask`. The events, `anki::tick` and `anki::on-config-change` are the worker's own and denied to agents.
 
 ## Observability
 

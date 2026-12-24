@@ -3,14 +3,19 @@
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   createContact,
   deleteContact,
+  describeDeleteContact,
   listContacts,
+  NotWhatWasApproved,
   setContactBlocked,
 } from "./contracts.ts";
-import { aliasAt as alias, contactsPage } from "./requests.ts";
+import { contactDeletion } from "./contracts/aliases.ts";
+import { aliasAt as alias, contactsPage, readAlias } from "./requests.ts";
+import type { Account } from "./requests.ts";
 import { note, send, service } from "./service.ts";
 import { Contact, nextPage } from "./shapes.ts";
 
@@ -78,6 +83,45 @@ export const setContactBlockedLive = implement(
     })
 );
 
-export const deleteContactLive = implement(deleteContact, ({ account, id }) =>
-  send({ account, method: "DELETE", ...contact(id) }).pipe(Effect.as({ id }))
+/** A contact's address by its id, "" when the alias has none: they are only listed, 20 at a time. */
+const contactOf = (
+  account: Account,
+  aliasId: number,
+  id: number,
+  page = 0
+): Effect.Effect<
+  string,
+  Effect.Error<ReturnType<typeof contactsPage>>,
+  Effect.Services<ReturnType<typeof contactsPage>>
+> =>
+  contactsPage(account, aliasId, page).pipe(
+    Effect.flatMap((contacts) => {
+      const next = nextPage(page, contacts.length);
+      const found = contacts.find((one) => one.id === id);
+      return found === undefined && next !== null
+        ? contactOf(account, aliasId, id, next)
+        : Effect.succeed(found?.contact ?? "");
+    })
+  );
+
+export const deleteContactLive = implement(
+  deleteContact,
+  ({ account, alias_id, alias_now, contact_now, id }) =>
+    Effect.gen(function* deleting() {
+      yield* requirePersonApproval(deleteContact);
+      const { email } = yield* readAlias(account, alias_id);
+      if (email !== alias_now) {
+        return yield* new NotWhatWasApproved({ id: alias_id, what: "alias" });
+      }
+      if ((yield* contactOf(account, alias_id, id)) !== contact_now) {
+        return yield* new NotWhatWasApproved({ id, what: "contact" });
+      }
+      yield* send({ account, method: "DELETE", ...contact(id) });
+      return { id };
+    })
+);
+
+export const describeDeleteContactLive = implementDescription(
+  describeDeleteContact,
+  contactDeletion.line
 );

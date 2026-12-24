@@ -14,7 +14,6 @@ import type { Archived } from "../archives/ryot.ts";
 import {
   addToList,
   correct,
-  forget,
   getPlay,
   importArchive,
   listArchives,
@@ -29,7 +28,8 @@ import {
 import type { Item, Play } from "../src/contracts.ts";
 import { ownListsLive } from "../src/own-lists.ts";
 import { sameThing } from "../src/same-thing.ts";
-import { withWatching } from "../src/testing.ts";
+import type { withWatching } from "../src/testing.ts";
+import { approvedForget, withGate } from "./approved-forget.ts";
 import { exported, exportLines, seen } from "./ryot-export.ts";
 
 const archive = "ryot";
@@ -120,7 +120,7 @@ test("an export of several people, or a line that does not read, is refused with
 });
 
 test("a dry run counts what the import then does, and a second import changes nothing", async () => {
-  const layer = withWatching();
+  const layer = withGate();
   const archived = readRyot(exported());
   const result = await answer(
     layer,
@@ -191,7 +191,7 @@ test("a dry run counts what the import then does, and a second import changes no
 
 test("a play a service already kept is there once, and taking the archive out leaves it as it was", async () => {
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* call(record, { ...plexPlay, source: "import" });
       const before = yield* history;
@@ -244,7 +244,7 @@ test("a play a service already kept is there once, and taking the archive out le
 
 test("a play a service reports after the import takes the archive's place, once", async () => {
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* bring(readRyot(exported()));
       const before = yield* history;
@@ -280,7 +280,7 @@ test("one kept play stands for one play of the archive, never for a rewatch", as
     }),
   ];
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* call(record, { ...plexPlay, source: "import" });
       const counts = yield* bring(readRyot(exported(lines)));
@@ -302,7 +302,7 @@ test("a play left half way months ago is not a service's play from the time betw
   );
   const film = { ...plexEpisode, kind: "movie", title: "Amber Tides" } as const;
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* call(record, {
         at: "2025-09-01T21:00:00Z",
@@ -327,13 +327,13 @@ test("a play left half way months ago is not a service's play from the time betw
 
 test("what the person changed on the archive's plays outlives an import, a service and an undo", async () => {
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* bring(readRyot(exported()));
       const events = yield* history;
       const idOf = (key: string) =>
         events.find((event) => event.key === key)?.id ?? key;
-      yield* call(forget, { id: idOf("ryot:see_5") });
+      yield* approvedForget(idOf("ryot:see_5"));
       yield* call(correct, { id: idOf("ryot:see_1"), note: "in a cinema" });
       // The service's play of the forgotten one stays forgotten too.
       const reported = yield* call(record, { ...plexPlay, source: "import" });
@@ -375,7 +375,7 @@ test("a play that went on in the archive since is updated, not doubled", async (
       : each
   );
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* bring(readRyot(exported()));
       const counts = yield* bring(readRyot(exported(later)));
@@ -396,7 +396,7 @@ test("a play that went on in the archive since is updated, not doubled", async (
 });
 
 test("the archive's lists show beside the services' own, and an item taken off stays off", async () => {
-  const layer = withWatching([...ownListsLive]);
+  const layer = withGate([...ownListsLive]);
   const result = await answer(
     layer,
     Effect.gen(function* result() {
@@ -449,7 +449,7 @@ test("the archive's lists show beside the services' own, and an item taken off s
 test("an entry whose list was not brought in is counted and left out", async () => {
   const { entries } = readRyot(exported());
   const counts = await answer(
-    withWatching(),
+    withGate(),
     call(importArchive, { archive, entries })
   );
   assert.deepEqual(counts.entries, {
@@ -560,7 +560,7 @@ const bothWays = async (
   reports: readonly Effect.Effect<unknown, unknown, IIIWorker>[]
 ) => {
   const first = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* importFirst() {
       yield* importing(archived);
       yield* Effect.all(reports);
@@ -568,7 +568,7 @@ const bothWays = async (
     })
   );
   const last = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* importLast() {
       yield* Effect.all(reports);
       yield* importing(archived);
@@ -594,7 +594,7 @@ test("where a service has several viewers, the archive's plays match only the on
   ];
   const run = async (more: Partial<Play>) =>
     await answer(
-      withWatching(),
+      withGate(),
       Effect.gen(function* result() {
         yield* Effect.all(reports);
         return yield* importing([old("20:00", "a", more)]);
@@ -625,7 +625,7 @@ test("the closest plays pair, and the window is the same from either side", asyn
   ]);
   const short = { ...inArchive, duration_seconds: 1500 };
   const kept = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* plex("20:26", "1");
       yield* importing([
@@ -641,7 +641,7 @@ test("the closest plays pair, and the window is the same from either side", asyn
 test("a play that changed in the archive is matched afresh", async () => {
   const half = { finished: false, position_seconds: 3000 };
   const moved = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* plex("20:00", "1");
       yield* importing([old("20:00", "a", half)]);
@@ -657,7 +657,7 @@ test("a play that changed in the archive is matched afresh", async () => {
   assert.deepEqual(moved.after, ["plex 01T20:00", "tmdb 20T20:00"]);
 
   const onto = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* plex("20:01", "1", { at: on("20:01", "20") });
       yield* importing([old("20:00", "a", half)]);
@@ -668,7 +668,7 @@ test("a play that changed in the archive is matched afresh", async () => {
   assert.deepEqual(onto, ["plex 20T20:01"]);
 
   const noRepeat = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([old("20:00", "a"), old("20:10", "b")]);
       const before = yield* shown;
@@ -692,7 +692,7 @@ test("a play that changed in the archive is matched afresh", async () => {
 
 test("taking one of two archives out brings no double back", async () => {
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([
         old("20:00", "a"),
@@ -718,7 +718,7 @@ test("taking one of two archives out brings no double back", async () => {
 
 test("a corrected play of the archive is still known when a service reports the original", async () => {
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([
         old("20:00", "a"),
@@ -756,12 +756,12 @@ test("a corrected play of the archive is still known when a service reports the 
 const forgetting = (time: string) =>
   Effect.flatMap(
     plex(time, "1", { finished: false, position_seconds: 60 }),
-    ({ event }) => call(forget, { id: event.id })
+    ({ event }) => approvedForget(event.id)
   );
 
 const afterForgetting = async (time: string) =>
   await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* forgetting(time);
       yield* importing([old("20:30", "a", { started_at: on("18:25") })]);
@@ -785,7 +785,7 @@ test("a rating, a list's name and a place on it are brought up to date", async (
       : each;
   });
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       const { entries, ...rest } = readRyot(exported());
       yield* bring({ ...rest, entries });
@@ -856,7 +856,7 @@ test("a finished viewing is not hidden behind a start that cannot have become it
 test("two plays of an item of unknown length at one time are one", async () => {
   const { duration_seconds: _, ...unknown } = inArchive;
   const kept = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([
         old("20:00", "a", { item: unknown }),
@@ -870,7 +870,7 @@ test("two plays of an item of unknown length at one time are one", async () => {
 
 test("a new title or length in the archive undoes no pair", async () => {
   const result = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       const { event } = yield* plex("20:02", "1");
       yield* importing([old("20:00", "a")]);
@@ -889,7 +889,7 @@ test("a new title or length in the archive undoes no pair", async () => {
 
 test("a play that moves in one archive leaves the other archive's to show", async () => {
   const kept = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([old("20:00", "a")]);
       yield* importing([old("20:01", "b")], "trakt");
@@ -902,7 +902,7 @@ test("a play that moves in one archive leaves the other archive's to show", asyn
 
 test("what the archive said is forgotten once it says something else", async () => {
   const kept = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([old("20:00", "a")]);
       const [event] = yield* history;
@@ -951,7 +951,7 @@ test("a service's play that ends only after the import still takes the archive's
     ["plex 01T22:16"]
   );
   const between = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       const [start, end] = reports;
       yield* start ?? Effect.void;
@@ -974,7 +974,7 @@ test("a service's play that ends only after the import still takes the archive's
 
 test("a repeat shows again when its first turns out to be another film, call by call", async () => {
   const kept = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([old("20:00", "a"), old("20:10", "b")]);
       yield* importing([
@@ -991,7 +991,7 @@ test("a repeat shows again when its first turns out to be another film, call by 
 
 test("an end corrected to an earlier day keeps a start before it", async () => {
   const kept = await answer(
-    withWatching(),
+    withGate(),
     Effect.gen(function* result() {
       yield* importing([
         old("20:00", "a", {
@@ -1021,7 +1021,7 @@ test("what the person changed on a service's play outlives the archive's taking 
     ) => Effect.Effect<unknown, unknown, IIIWorker>
   ) =>
     await answer(
-      withWatching(),
+      withGate(),
       Effect.gen(function* result() {
         const { event } = yield* plex("20:00", "1", {
           finished: false,
@@ -1064,7 +1064,7 @@ test("what the person changed on a service's play outlives the archive's taking 
     [[on("19:30"), 77, "the archive's"]]
   );
   // Forgetting the double leaves the play that was kept.
-  const tidied = await run((_, archived) => call(forget, { id: archived }));
+  const tidied = await run((_, archived) => approvedForget(archived));
   assert.deepEqual(
     tidied.map(({ service }) => service),
     ["plex"]
@@ -1087,7 +1087,7 @@ test("one id in two accounts, or of two services, is two items of a list", async
   ];
   const mixed = { list: "ryot:l", service: "watching" };
   const result = await answer(
-    withWatching([...ownListsLive]),
+    withGate([...ownListsLive]),
     Effect.gen(function* result() {
       const read = Effect.map(call(listListItems, mixed), (page) =>
         page.entries.map(({ item }) => [item.title, item.account])
@@ -1165,7 +1165,7 @@ test("an item without an account can be named beside one that has it", async () 
     service: "watching",
   };
   const shownThen = await answer(
-    withWatching([...ownListsLive]),
+    withGate([...ownListsLive]),
     Effect.gen(function* result() {
       yield* call(importArchive, { archive, entries, lists: [list] });
       const read = Effect.map(

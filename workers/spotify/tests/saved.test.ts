@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { refusedWith, withConnect as connectStandIn } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
@@ -28,6 +29,7 @@ import {
 } from "../src/contracts.ts";
 import { functions as served } from "../src/functions.ts";
 import { spotify } from "../src/service.ts";
+import { approvedCall, fromSession, gate, standIn } from "./change.ts";
 import { album, artist, episode, page, show, track } from "./fixtures.ts";
 
 /** Every right a sign-in from today is granted. */
@@ -103,9 +105,9 @@ const karma = ({ method }: Sent) => ({
 });
 
 test("removing looks what each is called first, then sends one deletion", async () => {
-  const { run, sent } = withConnect(functions, karma);
+  const { run, sent } = standIn(karma);
   const result = await run(
-    call(removeFromLibrary, {
+    approvedCall(removeFromLibrary, {
       items: [
         {
           name_now: "Karma Police",
@@ -127,13 +129,23 @@ test("removing looks what each is called first, then sends one deletion", async 
   assert.deepEqual(result.success, { uris: ["spotify:track:t1"] });
 });
 
+test("nothing is removed without the person's approval, and nothing is read", async () => {
+  gate.clear();
+  const { run, sent } = standIn(karma);
+  const items = [{ name_now: "Karma Police", uri: "spotify:track:t1" }];
+  const result = await run(call(removeFromLibrary, { items }, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "NeedsPersonApproval");
+  assert.deepEqual(sent, []);
+});
+
 test("nothing is removed when one of them is called otherwise, or cannot be read", async () => {
   const items = [
     { name_now: "Karma Police", uri: "spotify:track:t1" },
     { name_now: "OK Computer", uri: "spotify:album:al1" },
   ];
-  const named = withConnect(functions, karma);
-  const other = await named.run(call(removeFromLibrary, { items }));
+  const named = standIn(karma);
+  const other = await named.run(approvedCall(removeFromLibrary, { items }));
   assert.ok(
     other._tag === "Failure" && other.failure instanceof NotWhatWasApproved
   );
@@ -143,8 +155,8 @@ test("nothing is removed when one of them is called otherwise, or cannot be read
     `${other.failure.message}${JSON.stringify(other.failure)}`,
     /OK Computer|Karma/u
   );
-  const lost = withConnect(functions, { body: null, status: 404 });
-  const unread = await lost.run(call(removeFromLibrary, { items }));
+  const lost = standIn({ body: null, status: 404 });
+  const unread = await lost.run(approvedCall(removeFromLibrary, { items }));
   assert.equal(unread._tag, "Failure");
   assert.ok(
     [...named.sent, ...lost.sent].every(({ method }) => method === "GET")
@@ -602,4 +614,32 @@ test("exactly the functions that change nothing are read-only, and only those ar
     );
   const reads = contracts.filter(({ readOnly }) => readOnly === true);
   assert.deepEqual(open.toSorted(), reads.map(({ id }) => id).toSorted());
+});
+
+test("every field a removal from the library takes changes its line", async () => {
+  const { run } = withConnect(functions, { body: null, status: 200 });
+  const one = { name_now: "Karma Police", uri: "spotify:track:t1" };
+  assert.deepEqual(
+    await unshownFields({
+      contract: removeFromLibrary,
+      crowd: { items: [{ ...one, name_now: "Road trip ".repeat(40) }] },
+      held: {
+        "items[].uri": "name_now, which has to be what Spotify calls it",
+      },
+      lineOf: async (input) => {
+        const line = await run(
+          call(describeRemoveFromLibrary, { arguments: input })
+        );
+        assert.ok(line._tag === "Success", JSON.stringify(line));
+        return line.success.summary;
+      },
+      plain: { items: [one] },
+      samples: [
+        { account: "work" },
+        { items: [{ ...one, name_now: "Airbag" }] },
+        { items: [one, { ...one, name_now: "Airbag" }] },
+      ],
+    }),
+    []
+  );
 });
