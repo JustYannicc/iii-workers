@@ -144,9 +144,18 @@ const Remove = ({ remove }: { readonly remove: () => void }) => (
   </Button>
 );
 
+/** What ADE hands a form since 1.18.1; the published types do not have it yet. */
+interface FormProps extends ConfigFormProps {
+  /** Closes Settings, asking about unsaved changes first as its Close button does. */
+  readonly requestCloseSettings?: () => void;
+}
+
 const Panels = createContext<Host["panels"]>(undefined);
+const CloseSettings =
+  createContext<FormProps["requestCloseSettings"]>(undefined);
 const ConnectionsButton = ({ worker }: { readonly worker: string }) => {
   const panels = useContext(Panels);
+  const closeSettings = useContext(CloseSettings);
   const [opened, setOpened] = useState(false);
   if (!panels) {
     return <span>Open Connections in the workspace.</span>;
@@ -158,7 +167,9 @@ const ConnectionsButton = ({ worker }: { readonly worker: string }) => {
         size="sm"
         onClick={() => {
           openConnections(panels, worker);
+          // Seen where Settings stays: an older ADE, or a person who keeps their unsaved changes.
           setOpened(true);
+          closeSettings?.();
         }}
       >
         Open Connections
@@ -762,7 +773,7 @@ export const registerSettings = (
     children,
   }: { readonly logo?: Logo; readonly children?: ReactNode } = {}
 ) => {
-  const Form = (props: ConfigFormProps) => {
+  const Form = (props: FormProps) => {
     const { errors, id, schema, value } = props;
     const wantsModels = Object.values(node(schema?.properties)).some((field) =>
       words(node(field)["x-chat-model-empty"])
@@ -775,42 +786,44 @@ export const registerSettings = (
       status.models !== undefined
     );
     return (
-      <Panels value={host.panels}>
-        <SettingsSection
-          ref={root}
-          title="Worker status"
-          description="Saved changes apply without a restart."
-        >
-          <Status
-            {...status}
-            logo={logo}
-            worker={worker}
-            missingFields={missingLabels(schema, value)}
-          />
-          {editable ? (
-            formFields({
-              schema,
-              path: [],
-              readOnly: false,
-              label: worker,
-              models: status.models,
-              worker,
-              overrides: status.state?.overrides,
-              change: (next) => {
-                props.onChange(next);
-              },
-              value,
-              errors,
-            })
-          ) : (
-            <StatusPanel
-              variant="warn"
-              headline="This value needs to be edited at its source."
+      <CloseSettings value={props.requestCloseSettings}>
+        <Panels value={host.panels}>
+          <SettingsSection
+            ref={root}
+            title="Worker status"
+            description="Saved changes apply without a restart."
+          >
+            <Status
+              {...status}
+              logo={logo}
+              worker={worker}
+              missingFields={missingLabels(schema, value)}
             />
-          )}
-        </SettingsSection>
-        {children}
-      </Panels>
+            {editable ? (
+              formFields({
+                schema,
+                path: [],
+                readOnly: false,
+                label: worker,
+                models: status.models,
+                worker,
+                overrides: status.state?.overrides,
+                change: (next) => {
+                  props.onChange(next);
+                },
+                value,
+                errors,
+              })
+            ) : (
+              <StatusPanel
+                variant="warn"
+                headline="This value needs to be edited at its source."
+              />
+            )}
+          </SettingsSection>
+          {children}
+        </Panels>
+      </CloseSettings>
     );
   };
   host.configForms.register(worker, Form);
