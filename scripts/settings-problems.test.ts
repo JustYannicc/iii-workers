@@ -34,6 +34,21 @@ test("every field needs a title and help, including nested list and map members"
   );
 });
 
+test("a field in a tuple or behind a key pattern is checked too", () => {
+  const covered = { title: "Pair", description: "Choose a pair." };
+  const inside = { properties: { port: {} } };
+  const problems = settingsProblems({
+    properties: {
+      pair: { ...covered, prefixItems: [inside] },
+      named: { ...covered, patternProperties: { "^x-": inside } },
+    },
+  });
+  assert.deepEqual(
+    problems.map((problem) => problem.split(" ")[1]),
+    ["pair.*.port", "named.*.port"]
+  );
+});
+
 test("exceptions disappear with the missing help and cannot move to another worker", () => {
   const old = { shop: ["limit", "wait"] };
   assert.deepEqual(addedSettings(old, { shop: ["wait"] }), []);

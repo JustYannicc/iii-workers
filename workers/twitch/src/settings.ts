@@ -25,7 +25,7 @@ export const settings = defineSettings({
       ).annotate({
         title: "Minimum gap between requests (milliseconds)",
         description:
-          "How long to wait between two requests to Twitch for one account.",
+          "How long to wait between two requests to Twitch for one account, with 0 for no wait.",
       }),
       75
     ),
