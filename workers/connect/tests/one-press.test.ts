@@ -1510,6 +1510,51 @@ for (const [what, meanwhile] of [
   });
 }
 
+/** Asks for projects and sleep: projects is declined, and the page for sleep is open. */
+const declinesProjects = Effect.gen(function* declines() {
+  yield* pressAs("u-ada", "ada");
+  const { url } = yield* opens({
+    account: "ada",
+    service: "mail",
+    services: ["projects", "sleep"],
+  });
+  const { next } = yield* (yield* SignIns).finish({
+    error: "access_denied",
+    state: new URL(url).searchParams.get("state") ?? "",
+  });
+  assert.ok(next !== undefined);
+  return next.url;
+});
+
+test("a service taken out is not named at the end though another one has the same name", async () => {
+  await world()(
+    Effect.gen(function* sameName() {
+      const last = yield* declinesProjects;
+      yield* services.set(
+        "apis",
+        member("google-cloud", "apis", { name: "projects" })
+      );
+      yield* adaLeavesOut("projects");
+      const done = yield* (yield* SignIns).finish(provider.consent(last));
+      assert.deepEqual(done.withheld, []);
+    })
+  );
+});
+
+test("a service renamed while a later page is open is named as it is called at the end", async () => {
+  await world()(
+    Effect.gen(function* renamed() {
+      const last = yield* declinesProjects;
+      yield* services.set(
+        "projects",
+        member("google-cloud", "projects", { name: "Cloud projects" })
+      );
+      const done = yield* (yield* SignIns).finish(provider.consent(last));
+      assert.deepEqual(done.withheld, ["Cloud projects"]);
+    })
+  );
+});
+
 test("a service that is on is not called withheld though its worker is stopped", async () => {
   await world()(
     Effect.gen(function* stopped() {

@@ -280,6 +280,37 @@ test("a service that was on when a sign-in began, and is off after a restart, is
   assert.deepEqual(Object.keys(onOf(record)), ["mail"]);
 });
 
+test("what a page did not give is still known by its id after a restart, and not named once taken out", async () => {
+  const after = from(makeWorld({ consoles }));
+  const projects = part("projects", "google-cloud");
+  const last = await after(
+    Effect.gen(function* declined() {
+      yield* setUp;
+      yield* services.set(projects.id, projects);
+      const signIns = yield* SignIns;
+      const { url } = yield* press([projects.id, sleep.id]);
+      const first = yield* signIns.finish(provider.consent(url));
+      assert.ok(first.next !== undefined);
+      const second = yield* signIns.finish({
+        error: "access_denied",
+        state: first.next.state,
+      });
+      assert.ok(second.next !== undefined);
+      return second.next;
+    })
+  );
+  const done = await after(
+    Effect.gen(function* ended() {
+      const signIns = yield* SignIns;
+      yield* services.set(projects.id, { ...projects, name: "Renamed" });
+      yield* leaves(projects.id);
+      yield* signIns.revive(last.state, () => Effect.void);
+      return yield* signIns.finish(provider.consent(last.url));
+    })
+  );
+  assert.deepEqual(done.withheld, []);
+});
+
 test("one that ran out says so and is one press from starting again", async () => {
   const world = makeWorld({ consoles });
   const after = from(world);
