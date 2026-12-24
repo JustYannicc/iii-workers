@@ -246,10 +246,13 @@ const changesSaid = (
   ]);
 };
 
+// https://support.google.com/docs/answer/139706
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#EmailCollectionType
 const COLLECTS = {
   DO_NOT_COLLECT: "collect no email addresses",
-  RESPONDER_INPUT: "ask people for their email address",
-  VERIFIED: "collect the Google address of whoever answers",
+  RESPONDER_INPUT: "nobody can answer without giving an email address",
+  VERIFIED:
+    "collect the Google address of whoever answers, who has to be signed in and agree",
 } as const;
 
 const KINDS = {
@@ -271,6 +274,15 @@ const mayLose = (isGraded: boolean, isAmple: boolean) => {
   }
   return `may lose its ${isGraded ? "" : "points, right answers, feedback and "}answer rule; given answers may not fit`;
 };
+
+/**
+ * What a form without them shows.
+ * https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Info
+ */
+const GONE = {
+  description: "no description",
+  title: "no title, so that people may see its name in Drive",
+} as const;
 
 /** Places are counted from 1 for the person. */
 const nth = (index: number) => `no. ${index + 1}`;
@@ -316,16 +328,18 @@ const requestSaid = (
     const { info, updateMask } = request.updateFormInfo;
     const said = (field: "description" | "title") =>
       namedIn(updateMask).includes(field)
-        ? (text(field, info[field], most) ?? `no ${field}`)
+        ? (text(field, info[field], most) ?? GONE[field])
         : undefined;
     return `the form gets ${joined([said("title"), said("description")])}`;
   }
+  // https://support.google.com/a/users/answer/13344425: grades are released at once by default, and
+  // those given by hand do not come back with the quiz.
   const { emailCollectionType, quizSettings } = request.updateSettings.settings;
   return joined([
     quizSettings &&
       (quizSettings.isQuiz
-        ? "make it a quiz"
-        : "no longer a quiz: all points, right answers and feedback are deleted for good"),
+        ? "make it a quiz: people see their grade at once unless that is set otherwise"
+        : `no longer a quiz: all points, right answers and feedback are deleted for good${isAmple ? ", and grades given by hand are gone from the form" : ", grades given by hand too"}`),
     emailCollectionType && COLLECTS[emailCollectionType],
   ]);
 };

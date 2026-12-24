@@ -71,7 +71,7 @@ export const setPublishSettings = defineFunction({
   ...writes,
   ...PUBLISH,
   approvalDescribe: describeId(PUBLISH),
-  description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever has responder access can then open and answer it, or no longer. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
+  description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever has responder access can then open and answer it, or no longer; on a closed one they are told that it takes no answers. When the form's results summary is on, which Google's API does not show, everybody who can answer sees everybody's answers. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
   error: SendFailure,
   input: Schema.Struct({
     accepting_responses: Schema.optionalKey(
@@ -176,7 +176,7 @@ export const batchUpdateAny = defineFunction({
   ...writes,
   ...CHANGE,
   approvalDescribe: describeId(CHANGE),
-  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call.`,
+  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good, and takes grades given by hand off the form; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call.`,
   error: Schema.Union([SendFailure, CannotChange]),
   input: Schema.Struct({
     account,
