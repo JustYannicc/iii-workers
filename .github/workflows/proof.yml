@@ -1,0 +1,45 @@
+name: How much stack one harness test needs
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  stack:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: main, commit: 45095a78dcace19cdbee12a8b0370c3cc9208e7d }
+          - { name: boxed at the caller, commit: be55ef7450a76a1b54ec6dbc629239c7383b71cf }
+          - { name: boxed by the callee, commit: a76cd3eaefa61247260f97fe57288361c5629055 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir harness/ui build
+      - name: Measure
+        working-directory: harness
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          cargo test --locked --all-features --lib --no-run
+          T=$(cargo test --locked --all-features --lib --no-run --message-format=json 2>/dev/null | jq -r 'select(.executable != null and .target.kind[0] == "lib") | .executable' | tail -1)
+          for test in recall_invoke_only_a_locked_self_send recall_delivery_real_send_invoked a_message_that_cannot_be_written the_persons_next_message_takes_them_along; do
+            for kb in $(seq 1024 64 4096); do
+              if RUST_MIN_STACK=$((kb * 1024)) "$T" "$test" > out 2>&1; then
+                echo "NEED $test: $kb KB ($(grep -oE '[0-9]+ passed' out | head -1))"; break
+              fi
+            done
+          done
