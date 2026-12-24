@@ -422,6 +422,14 @@ test("no connection made means nothing went out", async () => {
   assert.equal(failure.may_have_run, undefined);
 });
 
+test("a lost answer says that the call arrived, not that nobody was reached", async () => {
+  const { exit } = await sending({ answer: () => toolReply.breaks });
+  assert.equal(
+    failureOf(exit).message,
+    "notes gave no clear answer, so it may have been done all the same: Notes got the call, and no whole answer came back. Look before trying again."
+  );
+});
+
 test("one deadline holds the whole call: past it nothing is sent any more", async () => {
   const made = world({ answer: () => toolReply.silent });
   const exit = await Effect.runPromise(
