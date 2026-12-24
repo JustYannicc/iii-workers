@@ -67,9 +67,8 @@ export {
   setValidation,
   shortLink,
 } from "./contracts/routes.ts";
-export { NamedRequest, Request } from "./contracts/requests.ts";
+export { Before, NamedRequest, Request } from "./contracts/requests.ts";
 export {
-  Before,
   Changed,
   Failure,
   Form,

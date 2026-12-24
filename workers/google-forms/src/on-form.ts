@@ -3,11 +3,15 @@
 // it, and Google applies the change only to the revision that was read.
 import { Effect } from "effect";
 
-import { apply, isPublished, readNow } from "./api.ts";
+import { apply, asksOf, isPublished, kindOf, readNow } from "./api.ts";
 import { ASKING, heldTo, leftTo } from "./asks.ts";
-import { asksOnAnyForm, foundBy } from "./change.ts";
-import type { NamedRequest, Request } from "./contracts/requests.ts";
-import type { FormNow } from "./google.ts";
+import { asksOnAnyForm, canBeUndone, foundBy } from "./change.ts";
+import type {
+  NamedRequest,
+  Request,
+  SectionsNow,
+} from "./contracts/requests.ts";
+import type { FormNow, ItemNow } from "./google.ts";
 
 interface OnForm {
   readonly account?: string | undefined;
@@ -41,6 +45,7 @@ export const changeDraft = Effect.fnUntraced(function* changeDraft(
 ) {
   yield* asksOnAnyForm(requests);
   const found = yield* foundBy(form, requests);
+  yield* canBeUndone(found);
   const answer = yield* apply({ account, id, includeForm, requests, revision });
   return { answer, before: found.map((each) => each.before) };
 });
@@ -58,29 +63,51 @@ export const formAsRead = Effect.fnUntraced(function* formAsRead({
   return form;
 });
 
-/** Google's request alone, without the title the person read. */
+/** Google's request alone, without what the person read beside it. */
 const asGoogles = (request: NamedRequest): Request => {
-  if ("item_title_now" in request) {
-    const { item_title_now: _read, ...rest } = request;
-    return rest;
+  if ("moveItem" in request) {
+    return { moveItem: request.moveItem };
   }
-  return request;
+  return "updateItem" in request ? { updateItem: request.updateItem } : request;
 };
 
-/** Applies what the person approved, when every item it names is called what they read. */
+/** Whether the item a request finds is the one the person read: by its id, kind and title. */
+const isAsRead = (request: NamedRequest, item: ItemNow = {}) => {
+  if (!("item_id" in request)) {
+    return true;
+  }
+  return (
+    item.itemId === request.item_id &&
+    kindOf(item) === request.item_kind_now &&
+    (item.title ?? null) === request.item_title_now &&
+    (!("asks_now" in request) || asksOf(item) === request.asks_now)
+  );
+};
+
+/** Applies what the person approved, when every item and section it names is what they read. */
 export const changeAsRead = Effect.fnUntraced(function* changeAsRead(
   { account, id }: OnForm,
   form: Now,
-  requests: readonly NamedRequest[]
+  {
+    requests,
+    sections_now = [],
+  }: {
+    readonly requests: readonly NamedRequest[];
+    readonly sections_now?: typeof SectionsNow.Type | undefined;
+  }
 ) {
   const found = yield* foundBy(form, requests);
   yield* heldTo(
     "other_item",
-    requests.every(
-      (request, at) =>
-        !("item_title_now" in request) ||
-        (found[at]?.item?.title ?? null) === request.item_title_now
-    )
+    requests.every((request, at) => isAsRead(request, found[at]?.item)) &&
+      sections_now.every((section) =>
+        (form.items ?? []).some(
+          (item) =>
+            item.itemId === section.id &&
+            kindOf(item) === "page_break" &&
+            (item.title ?? null) === section.title
+        )
+      )
   );
   const answer = yield* apply({
     account,

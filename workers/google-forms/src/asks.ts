@@ -24,10 +24,15 @@ const WHY = {
     "Google fetches an image from the address given, so whoever runs that address is told",
   legacy:
     "the form is from before Google added publishing, and its copy could take answers with no way here to stop it",
+  leads_there:
+    "choices lead to this section, and Google does not say whether they still would",
+  no_way_back: "Google has something there that this worker could not put back",
   not_own:
     "the form is not the account's own, such as one in a shared drive, and others would lose it or get it back",
   published:
     "the form is published, or Google does not say that it is not, so people who answer it are concerned",
+  other_question:
+    "the question would ask for something of another kind, and its points, right answers and feedback may be lost, or answers already given no longer fit",
   publishes: "a published form can be opened and answered by others",
   quiz_off:
     "turning a quiz off deletes the points, right answers and feedback of every question for good",
@@ -44,8 +49,11 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   reason: Schema.Literals([
     "deletes_item",
     "image_address",
+    "leads_there",
     "legacy",
+    "no_way_back",
     "not_own",
+    "other_question",
     "published",
     "publishes",
     "quiz_off",
@@ -70,7 +78,7 @@ export const leftTo = (
 
 const NOT_SO = {
   other_item:
-    "the form has another item there than this call says, by its title or its kind",
+    "the form has another item there than this call says, or another section by that id",
   other_name: "the form has another name in Drive than this call says",
   other_responders:
     "others can answer the form than may_answer_now says, or Google does not say who can",
@@ -172,7 +180,7 @@ export const ASKS = "It runs only after the person approves exactly this call.";
 
 /** What a change that runs says of what it replaces. */
 export const HANDS_BACK =
-  "What it replaces comes back as before: give that back to undo it. Google Forms keeps no older version, and an answer that is lost loses it too, so read it first when it matters.";
+  "What it replaces comes back as before: give that back to undo it. Old words come back without formatting or links, which Google's API does not show. Google Forms keeps no older version, and an answer that is lost loses before too, so read the form first when it matters.";
 
 /** What a change that runs only on an unpublished form says of the others. */
 export const ON_A_DRAFT = `Only on a form that is not published: on a published one it fails with AsksFirst, changing nothing, and ${ASKING.change} does it once the person approved it.`;
@@ -187,6 +195,7 @@ export const showsWhole = <I>(line: (input: I) => Line) =>
 
 const READ =
   "The person reads it when approving, and nothing changes when it is otherwise.";
+export const readNow = (description: string) => `${description} ${READ}`;
 
 /** What the person knows a form by. */
 export const formTitle = Schema.String.annotate({

@@ -18,10 +18,14 @@ export const formCalled = (
 ) =>
   `the Google Form ${title_now === "" ? "without a title" : quoted(title_now, most)} ${ending(id)}`;
 
-const fileCalled = (
-  { id, name_now }: { readonly id: string; readonly name_now: string },
-  most: number
-) => `the Google Form ${quoted(name_now, most)} ${ending(id)}`;
+/** The same as a file in Drive, whose name is never cut. */
+const fileCalled = ({
+  id,
+  name_now,
+}: {
+  readonly id: string;
+  readonly name_now: string;
+}) => `the Google Form ${whole(name_now)} ${ending(id)}`;
 
 export interface MayAnswer {
   readonly anyone: boolean;
@@ -93,11 +97,11 @@ export const trashLine = ({
   readonly restore?: boolean | undefined;
 }): Line => ({
   account,
-  says: ({ most }) => {
-    const form = `${fileCalled(file, most)}${PUBLISHED[`${published_now}`]}`;
+  says: ({ isAmple }) => {
+    const form = `${fileCalled(file)}${PUBLISHED[`${published_now}`]}`;
     return restore === true
       ? `Take ${form} out of the bin, for everyone who could edit or answer it`
-      : `Move ${form} to the bin, for its editors and those who answer it too: after 30 days it is deleted for good, with its answers`;
+      : `Move ${form} to the bin, for ${isAmple ? "its editors and those who answer it too" : "everyone"}: after 30 days it is deleted for good, with its answers`;
   },
 });
 

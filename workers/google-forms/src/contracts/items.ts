@@ -63,7 +63,7 @@ const EmailCollection = Schema.Literals([
 
 export const setSettings = defineFunction({
   ...writes,
-  description: `Makes a Google Form a quiz, and sets whether it collects responders' addresses. ${ON_A_DRAFT} So does is_quiz false, on any form: it deletes every question's grading for good. ${HANDS_BACK}`,
+  description: `Makes a Google Form a quiz, and sets whether it collects responders' addresses. ${ON_A_DRAFT} So does is_quiz false, on any form, also to undo is_quiz true: it deletes every question's grading for good. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::set-settings",
   input: Schema.Struct({
@@ -90,12 +90,9 @@ export const setSettings = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     before: Schema.Struct({
-      email_collection: Schema.optionalKey(Schema.NullOr(EmailCollection)),
+      email_collection: Schema.optionalKey(EmailCollection),
       is_quiz: Schema.optionalKey(Schema.Boolean),
-    }).annotate({
-      description:
-        "What was replaced; email_collection is null when Google did not say.",
-    }),
+    }).annotate({ description: "What was replaced; empty for none." }),
     ...Changed.fields,
   }),
 });
@@ -189,7 +186,7 @@ export const createQuestion = defineFunction({
 
 export const moveItem = defineFunction({
   ...writes,
-  description: `Moves a question or other item of a Google Form so that it ends up at index, counted from 0 in the list as it is after the move: 0 makes it first, the number of items less one makes it last. ${ON_A_DRAFT} Where it was comes back as before.`,
+  description: `Moves a question or other item of a Google Form so that it ends up at index, counted from 0 in the list as it is after the move: 0 makes it first, the number of items less one makes it last. ${ON_A_DRAFT} So does a section that choices lead to. Where it was comes back as before.`,
   error: Schema.Union([ChangeFailure, ItemNotFound]),
   id: "google-forms::items::move",
   input: Schema.Struct({ account, id: formId, index: Index, item_id: itemId }),

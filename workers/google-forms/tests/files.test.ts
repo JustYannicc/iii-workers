@@ -74,6 +74,20 @@ test("a copy that may take answers is said to exist, by its id", async () => {
   );
 });
 
+const COPY = { formId: "form2", info: {} };
+const PUBLISHED = { publishState: { isPublished: true } };
+
+test("a copy Google does not say it unpublished may take answers", async () => {
+  const { failure } = await runs(copyForm, party("p2"), {
+    answer: ({ method }) => ({
+      body: method === "GET" ? { ...COPY, publishSettings: PUBLISHED } : COPY,
+      status: 200,
+    }),
+  });
+  assert.ok(failure instanceof CopyMayBePublished);
+  assert.equal(failure.id, "form2");
+});
+
 test("a legacy form is not copied, since its copy could not be closed", async () => {
   const { drove, failure } = await runs(copyForm, {
     account: "p3",
