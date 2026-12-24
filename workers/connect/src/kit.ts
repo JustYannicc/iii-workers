@@ -93,6 +93,7 @@ export {
   AccountNotFound,
   AnswerTooLarge,
   Id,
+  RedirectHost,
   serviceContract,
   serviceFailures,
   ServiceRefused,
