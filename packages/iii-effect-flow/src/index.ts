@@ -31,7 +31,14 @@ import { makeStateJournal } from "iii-effect-workflow/journal";
 
 import { answer } from "./ask.ts";
 import { attend } from "./attend.ts";
-import { checkDeclaration, diagram, isAsk, isWait, isWork } from "./declare.ts";
+import {
+  checkDeclaration,
+  diagram,
+  isAsk,
+  isWait,
+  isWork,
+  picture,
+} from "./declare.ts";
 import type { FlowOptions, Stage } from "./declare.ts";
 import { messageOf, move, Outcome, TryInput } from "./runtime.ts";
 import type { Runtime, StageSpec } from "./runtime.ts";
@@ -181,6 +188,13 @@ export const defineFlow = <D, const S extends string, R>(
       "one record, with its history and the stages drawn with its place marked."
     ),
     error: CallFailed,
+    flow: picture({
+      description: options.description,
+      id,
+      stages,
+      start: options.start,
+    }),
+    readOnly: true,
     input: Schema.Struct({ key: Schema.String }),
     output: Schema.Struct({
       diagram: Schema.String,
@@ -194,6 +208,7 @@ export const defineFlow = <D, const S extends string, R>(
       "the records moving now, or those that ended, with what each waits for."
     ),
     error: CallFailed,
+    readOnly: true,
     input: Schema.Struct({
       ended: Schema.optionalKey(Schema.Boolean),
       stage: Schema.optionalKey(Schema.String),

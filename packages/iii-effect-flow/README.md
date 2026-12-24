@@ -369,6 +369,8 @@ export const BriefingLive = job.layer.pipe(Layer.provideMerge(briefing.layer));
 | Wait | `{ label, to, next?, until }` | `until(data, enteredAt)` gives a `Date` (or an Effect of one). At that time the record moves to `to`; a timer does it, and a sweep if the process was down. `next` names where `flow.moveTo` may take it before then, the stage itself included (a reschedule) |
 | End | `"end"` | The record is moved to the ended scope and kept for `keepEnded` (30 days) |
 
+**The declaration as data.** `<id>::get` also carries the declaration on its metadata, as `flow` (`FlowPicture` from `iii-effect-flow/picture`): the start, and each stage's kind, label, next stages and calls. Whatever lists the engine's functions can draw the flow from it without a call; the [`apps`](https://github.com/JustYannicc/iii-workers/tree/main/workers/apps) worker does.
+
 `run` and `answer` return `goto("<stage>", { …fields to change })`. A stage name that does not exist fails the typecheck. A move to a stage the stage's `next` (or `onFail`) does not name, or a patch with a field the data does not have or of the wrong type, is refused at run time: the record gives up at once, since trying again cannot help. Stages may not be named `answer`, `get`, `list`, `release`, `sweep` or `tick`: those are the flow's own functions.
 
 `context` carries `key`, `visit` (one more on every move), `attempt`, and `idempotencyKey`: `<id>/<key>/<stage>/<visit>`, the same on every try of one visit and different on the next visit to the same stage. Pass it to every outside write that takes one.

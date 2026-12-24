@@ -229,3 +229,36 @@ export const cronForInterval = (
     "longer than a day: days in a month do not divide evenly; use a calendar Cron"
   );
 };
+
+const zoneOf = (cron: Cron.Cron) =>
+  Option.match(cron.tz, {
+    onNone: () => "UTC",
+    onSome: DateTime.zoneToString,
+  });
+
+/** A job's description with its Cron after it, as every job's function has it; `declaredCron` reads it. */
+export const withCron = (
+  description: string,
+  cron: Cron.Cron,
+  observed: string
+): string =>
+  `${description} (cron ${Cron.format(cron, { includeSeconds: true })} ${zoneOf(cron)}; observes ${observed} UTC)`;
+
+const DECLARED =
+  /^(?<said>[\s\S]*) \(cron (?<expression>[^;()]+) (?<zone>\S+); observes [^()]+ UTC\)$/u;
+
+/**
+ * The Cron a job's function description names, and the description without it. What the job
+ * observes can fire more often than its Cron (a time in a zone with daylight saving), so a page
+ * that says when a job runs reads it here. Undefined for any other description.
+ */
+export const declaredCron = (
+  description: string
+): { readonly cron: Cron.Cron; readonly said: string } | undefined => {
+  const { expression, said, zone } = DECLARED.exec(description)?.groups ?? {};
+  if (expression === undefined || said === undefined || zone === undefined) {
+    return undefined;
+  }
+  const cron = Result.getOrUndefined(Cron.parse(expression, zone));
+  return cron === undefined ? undefined : { cron, said };
+};

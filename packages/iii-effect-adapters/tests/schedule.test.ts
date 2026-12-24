@@ -24,6 +24,7 @@ import { test } from "vitest";
 
 import {
   cronForInterval,
+  declaredCron,
   isFire,
   schedule,
   toIIIExpression,
@@ -1472,4 +1473,16 @@ test("cronForInterval repeats intervals that divide a minute, an hour or a day",
     "cron counts whole seconds, at least one"
   );
   assert.match(refused("2 days") ?? "", /^longer than a day/u);
+});
+
+test("a job's description names its own Cron, which declaredCron reads back", () => {
+  const cron = Cron.parseUnsafe("30 6 * * MON-FRI", "America/Chicago");
+  const { spec } = schedule(
+    { cron, description: "Starts it (every morning).", id: "job::morning" },
+    () => Effect.void
+  );
+  const declared = declaredCron(spec.description);
+  assert.equal(declared?.said, "Starts it (every morning).");
+  assert.ok(Cron.equals(declared.cron, cron));
+  assert.equal(declaredCron("Starts it (every morning)."), undefined);
 });

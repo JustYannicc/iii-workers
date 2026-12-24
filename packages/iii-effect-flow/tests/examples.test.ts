@@ -13,6 +13,7 @@ import { test } from "vitest";
 
 import * as morning from "../examples/briefing.ts";
 import * as expenses from "../examples/expenses.ts";
+import { FlowPictureSchema } from "../src/picture.ts";
 import { boot, newLedger, stored, until } from "./harness.ts";
 
 const here = import.meta.dirname;
@@ -174,4 +175,26 @@ test("an expense: paid under the limit, asked about over it, an event seen twice
   } finally {
     await app.close();
   }
+});
+
+test("a flow's get carries its declaration as data, read back whole", () => {
+  const { get } = expenses.expenses.functions;
+  const picture = Schema.decodeUnknownSync(FlowPictureSchema)(get.flow);
+  assert.equal(picture.start, "check");
+  assert.deepEqual(
+    picture.stages.map(({ calls, kind, name, next }) => [
+      name,
+      kind,
+      next,
+      calls,
+    ]),
+    [
+      ["check", "work", ["approve", "pay"], []],
+      ["approve", "ask", ["pay", "refused"], ["chat::notify"]],
+      ["pay", "work", ["paid"], ["bank::transfer"]],
+      ["paid", "end", [], []],
+      ["refused", "end", [], []],
+    ]
+  );
+  assert.equal(get.readOnly, true);
 });

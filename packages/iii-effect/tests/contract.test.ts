@@ -198,3 +198,16 @@ test("returnsCredential is kept and goes on the registration; blank is refused",
     /test::codes: returnsCredential needs who the credential is for/u
   );
 });
+
+test("a flow's declaration goes on the registration", () => {
+  const flow = { id: "orders", stages: [] };
+  const spec = defineFunction({
+    description: "x",
+    flow,
+    id: "orders::get",
+    input: Ok,
+    output: Ok,
+    readOnly: true,
+  });
+  assert.deepEqual(viewMetadata(spec, "test"), { flow, read_only: true });
+});

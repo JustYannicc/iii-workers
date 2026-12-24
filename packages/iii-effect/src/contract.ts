@@ -115,6 +115,8 @@ export interface FunctionSpec<I, O, E> {
   readonly returnsCredential?: string | undefined;
   /** Which keys the key guard checks: `"read"`, only those its schemas read. See `defineFunction`. */
   readonly keyGuard?: "read" | "caller" | undefined;
+  /** The flow this function reads, as data (`iii-effect-flow/picture`). See `defineFunction`. */
+  readonly flow?: Schema.Json | undefined;
 }
 
 /**
@@ -425,6 +427,12 @@ export const defineFunction = <I, O, E = never>(spec: {
    * listed there too.
    */
   readonly keyGuard?: "read" | "caller" | undefined;
+  /**
+   * The declaration of the flow this function reads, on `<flow>::get` alone, where
+   * iii-effect-flow puts it: it goes on the function's metadata as `flow`, so a listing of the
+   * engine's functions shows which worker serves a flow, and its stages, without a call.
+   */
+  readonly flow?: Schema.Json | undefined;
   /** How the function meets the guard; see `GuardDeclaration`. Absent: guarded, no facts. */
   readonly guard?: GuardDeclaration<NoInfer<I>>;
   /** The kept declaration of a contract spread into this one; `guard` replaces it. */
@@ -468,6 +476,7 @@ export const defineFunction = <I, O, E = never>(spec: {
       : { approvalDescribe: spec.approvalDescribe }),
     ...(spec.onBehalf === undefined ? {} : { onBehalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
+    ...(spec.flow === undefined ? {} : { flow: spec.flow }),
   };
   // Only a function whose answer carries a credential says who it is for.
   const credential =
