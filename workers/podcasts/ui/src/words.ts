@@ -29,6 +29,8 @@ const REASONS = {
   not_found: "There is no feed at that address.",
   nothing_to_play: "This feed has no episode to listen to or watch.",
   refused: "The podcast's site refused to send the feed.",
+  same_address:
+    "This address leads to a feed you already follow, so iii reads it only once.",
   same_show:
     "This looks like a show you already follow from another address. Choose Follow again to have both.",
   secrets_unavailable: "The private address could not be reached just now.",
@@ -49,21 +51,24 @@ const NEEDS_ADDRESS: ReadonlySet<Reason> = new Set([
   "sign_in_refused",
 ]);
 
+/** Why iii itself stopped following a podcast: it is there twice. */
+const TWICE: ReadonlySet<Reason> = new Set(["same_address", "same_show"]);
+
 /** What is said in full by its reason: trying again changes nothing. */
-const SETTLED: ReadonlySet<Reason> = new Set(["same_show", "too_large"]);
+const SETTLED: ReadonlySet<Reason> = new Set([...TWICE, "too_large"]);
 
 /** What a list says when it could not be read and nothing was read before. */
 export const UNREAD = "This could not be read just now.";
 
 /**
  * What a podcast's row says is wrong, and what happens next. One no longer followed is not read, so
- * all it says is why iii itself stopped following it: the show is there twice.
+ * all it says is why iii itself stopped following it.
  */
 export const problemWords = ({
   followed,
   problem,
 }: Pick<FeedShown, "followed" | "problem">) => {
-  if (problem === undefined || (!followed && problem.reason !== "same_show")) {
+  if (problem === undefined || (!followed && !TWICE.has(problem.reason))) {
     return;
   }
   const { reason } = problem;

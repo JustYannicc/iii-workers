@@ -15,13 +15,13 @@ const PAGE = 50;
 
 const decodeCursor = Schema.decodeOption(
   Schema.fromJsonString(
-    Schema.Struct({ id: Schema.String, sortMs: Schema.Finite })
+    Schema.Struct({ seq: Schema.Finite, sortMs: Schema.Finite })
   )
 );
 
 /** Where a page ends, for the next to start after; one that cannot be read starts over. */
-const cursorAfter = ({ id, sort_ms }: EpisodeRow) =>
-  Buffer.from(JSON.stringify({ id, sortMs: sort_ms })).toString("base64url");
+const cursorAfter = ({ seq, sort_ms }: EpisodeRow) =>
+  Buffer.from(JSON.stringify({ seq, sortMs: sort_ms })).toString("base64url");
 const readCursor = (cursor: string | undefined) =>
   Option.getOrUndefined(
     decodeCursor(Buffer.from(cursor ?? "", "base64url").toString("utf-8"))

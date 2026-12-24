@@ -75,10 +75,13 @@ const BLANK: TypedAddress = {
 };
 export const typed = Atom.make(BLANK);
 
+/** What is said when the person called an address open and it was kept as private all the same. */
+const KEPT_PRIVATE = " Its address holds a key, so it is kept private.";
+
 /** Sends what is typed. It stays in the form when that fails, and is gone once it worked. */
-const sendTyped = <A, E, R>(
+const sendTyped = <E, R>(
   get: Atom.FnContext,
-  send: (given: typeof add.input.Type) => Effect.Effect<A, E, R>
+  send: (given: typeof add.input.Type) => Effect.Effect<typeof Feed.Type, E, R>
 ) =>
   Effect.gen(function* sendingTyped() {
     yield* requireConnected;
@@ -93,9 +96,12 @@ const sendTyped = <A, E, R>(
     if (open && !signsIn) {
       given.public = true;
     }
-    const sent = yield* send(given);
+    const { private: isPrivate, title } = yield* send(given);
     get.set(typed, BLANK);
-    return sent;
+    return {
+      note: given.public === true && isPrivate ? KEPT_PRIVATE : "",
+      title,
+    };
   });
 
 const addShown = Atom.make(false);
@@ -108,10 +114,10 @@ export interface Insisted {
 /** Follows the podcast at the typed address, and closes the sheet. */
 export const addTyped = consoleRuntime.fn<Insisted>()(({ anyway }, get) =>
   Effect.gen(function* adding() {
-    const { title } = yield* sendTyped(get, (given) =>
+    const { note, title } = yield* sendTyped(get, (given) =>
       call(add, anyway ? { ...given, anyway } : given, READING)
     );
-    get.set(said, `You now follow ${title}.`);
+    get.set(said, `You now follow ${title}.${note}`);
     get.set(addShown, false);
   })
 );
@@ -162,10 +168,10 @@ const askedFor = Atom.make<Asked | undefined>(undefined);
 export const moveTyped = consoleRuntime.fn<{ readonly id: string }>()(
   ({ id }, get) =>
     Effect.gen(function* moving() {
-      const { title } = yield* sendTyped(get, (given) =>
+      const { note, title } = yield* sendTyped(get, (given) =>
         call(move, { ...given, id }, READING)
       );
-      get.set(said, `${title} is read from its new address.`);
+      get.set(said, `${title} is read from its new address.${note}`);
       get.set(askedFor, undefined);
     })
 );
@@ -189,11 +195,8 @@ export const asked = Atom.writable(
   (get) => get(askedFor),
   (ctx, next: Asked | undefined) => {
     Atom.batch(() => {
-      // Open as it was: a new address of a free podcast is mostly free too.
-      ctx.set(typed, {
-        ...BLANK,
-        open: next?.what === "move" && !next.feed.private,
-      });
+      // Private until said otherwise, for a free podcast too: its new address may be a paid one.
+      ctx.set(typed, BLANK);
       ctx.set(moveTyped, Atom.Reset);
       ctx.set(deleteFeed, Atom.Reset);
       ctx.set(said, "");

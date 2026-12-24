@@ -143,9 +143,12 @@ export const OpenToAll = ({
 /** The address of a feed, hidden as it is typed, and the sign-in when the person opens it. */
 export const AddressFields = ({
   busy,
+  mayOpen,
   problem,
 }: {
   readonly busy: boolean;
+  /** Whether it can be a free podcast's: a private one stays private when it moves. */
+  readonly mayOpen: boolean;
   readonly problem: string | undefined;
 }) => {
   const id = useId();
@@ -191,7 +194,7 @@ export const AddressFields = ({
         ) : null}
       </Field>
       {/* A feed with a sign-in is always private. */}
-      {signsIn ? null : (
+      {signsIn || !mayOpen ? null : (
         <OpenToAll
           about="Leave this off and the address and the links inside the feed stay hidden."
           busy={busy}

@@ -11,7 +11,7 @@ import { Context, Effect, Layer, Redacted, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
-import { sameDoor, siteOf } from "./addresses.ts";
+import { LONGEST_ADDRESS, sameDoor, siteOf } from "./addresses.ts";
 import { FeedRefused } from "./errors.ts";
 import type { FeedProblem } from "./errors.ts";
 
@@ -25,6 +25,8 @@ export interface Address {
   readonly url: string;
   readonly username?: string | undefined;
   readonly password?: string | undefined;
+  /** Where a private feed was read before it moved. */
+  readonly former?: readonly string[] | undefined;
 }
 
 /** What the host said a copy is, sent back so an unchanged feed is not sent again. */
@@ -40,6 +42,8 @@ export type Fetched =
       readonly text: string;
       /** The address that answered, which the feed's own relative links are read against. */
       readonly at: string;
+      /** Every address asked on the way there, that one included. */
+      readonly asked: readonly string[];
       /** Where the host says the feed lives for good, when every redirect said so. */
       readonly movedTo: string | undefined;
       readonly validators: Validators;
@@ -163,8 +167,14 @@ const make = Effect.gen(function* makeFetcher() {
     Effect.gen(function* following() {
       let url = new URL(address.url);
       let forGood = true;
+      const asked: string[] = [];
       for (let hop = 0; hop <= MAX_HOPS; hop += 1) {
         const host = siteOf(url.href);
+        // One without an end is no feed's, and what could be a key in it is looked for in every text.
+        if (url.href.length > LONGEST_ADDRESS) {
+          return yield* new FeedRefused({ host, reason: "address_unusable" });
+        }
+        asked.push(url.href);
         yield* checkAddress(url, privateAllowed).pipe(
           Effect.mapError(
             ({ reason }) =>
@@ -200,6 +210,7 @@ const make = Effect.gen(function* makeFetcher() {
         const { etag } = response.headers;
         const lastModified = response.headers["last-modified"];
         return {
+          asked,
           at: url.href,
           kind: "read",
           text: decoded(bytes, response.headers["content-type"] ?? ""),

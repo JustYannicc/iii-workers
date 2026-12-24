@@ -78,7 +78,7 @@ interface FoundLink {
 /** What a feed is read with: its address, and what in a private one's could be the key. */
 interface Reading {
   readonly base: string;
-  readonly keys: readonly string[] | undefined;
+  readonly keys: RegExp | undefined;
 }
 
 /** What an item may offer before it is known to be an episode. */
@@ -457,12 +457,12 @@ const fromRdf = (feed: Of<"rdf">, reading: Reading): ReadFeed => ({
 
 /**
  * The feed's text as this worker keeps it. Throws when it is not a feed. `base` is its address, and
- * `keys` what in it could be the listener's key, for a private feed (keysIn).
+ * `keys` finds what could be the listener's key, for a private feed (keysOf).
  */
 export const readFeed = (
   text: string,
   base: string,
-  keys?: readonly string[]
+  keys?: RegExp
 ): ReadFeed => {
   const reading: Reading = { base, keys };
   const parsed = parseFeed(text);

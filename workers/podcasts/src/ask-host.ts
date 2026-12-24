@@ -2,11 +2,12 @@
 // asked, and its answer read as a feed.
 import { Effect, Option, Redacted } from "effect";
 
-import { keptAddress, keysIn, siteOf } from "./addresses.ts";
+import { keptAddress, siteOf } from "./addresses.ts";
 import { FeedRefused } from "./errors.ts";
 import type { FeedRow } from "./feed-store.ts";
 import { Fetcher } from "./fetch-feed.ts";
 import type { Address, Validators } from "./fetch-feed.ts";
+import { keysOf } from "./keys.ts";
 import { readFeed } from "./read-feed.ts";
 import { settings } from "./settings.ts";
 
@@ -40,7 +41,13 @@ export const askHost = (
         readFeed(
           fetched.text,
           fetched.at,
-          isPrivate ? keysIn(Redacted.value(address)) : undefined
+          // A redirect may lead to an address with a key of its own.
+          isPrivate
+            ? keysOf([
+                Redacted.value(address),
+                ...fetched.asked.map((url) => ({ url })),
+              ])
+            : undefined
         ),
     });
     // A host that sends an empty feed for a while must not empty what is kept.

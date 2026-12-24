@@ -54,12 +54,16 @@ export const importFile = consoleRuntime.fn<Picked>()(({ file, open }) =>
   })
 );
 
-/** Whether the import dialog is open; it opens without the last import's answer. */
+/** Whether the person said that none of the podcasts in the file is a paid one. */
+export const allFree = Atom.make(false);
+
+/** Whether the import dialog is open; it opens without what was said of the last file, and without the last import's answer. */
 export const importShown = Atom.writable(
   (get) => get(importing),
   (ctx, open: boolean) => {
     Atom.batch(() => {
       ctx.set(importFile, Atom.Reset);
+      ctx.set(allFree, false);
       ctx.set(said, "");
       ctx.set(importing, open);
     });

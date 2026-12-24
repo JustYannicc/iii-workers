@@ -6,11 +6,12 @@ import { Clock, Effect, Option, Redacted } from "effect";
 import { parseOpml } from "feedsmith";
 import { implement } from "iii-effect";
 
-import { holdsKey, keysIn, readAddress, siteOf } from "./addresses.ts";
+import { readAddress, siteOf } from "./addresses.ts";
 import { importFeeds } from "./contracts.ts";
 import { FeedRefused } from "./errors.ts";
 import { feedAt, insertFeed } from "./feed-store.ts";
 import { said } from "./feeds.ts";
+import { keysOf } from "./keys.ts";
 import { alikesOf, digestOf, knownMarks, markFor } from "./marks.ts";
 import { isPrivateFeed, note, unread, withAddress } from "./take-up.ts";
 import { plain } from "./text.ts";
@@ -48,8 +49,7 @@ export const importFeedsLive = implement(
           onSome: (address) => [
             {
               address,
-              isPrivate:
-                isPrivateFeed(address, open) || holdsKey(new URL(address.url)),
+              isPrivate: isPrivateFeed(address, open),
               title,
             },
           ],
@@ -72,7 +72,7 @@ export const importFeedsLive = implement(
         const shown = plain(
           title,
           200,
-          isPrivate ? keysIn(address) : undefined
+          isPrivate ? keysOf([address]) : undefined
         );
         const row = unread(
           randomUUID(),

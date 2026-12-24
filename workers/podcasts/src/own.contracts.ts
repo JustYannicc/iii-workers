@@ -115,7 +115,7 @@ export const follow = defineFunction({
 
 const open = optional(
   Schema.Boolean,
-  "True when anybody can have this address. It is kept secret, and the links in the feed with it, unless this is true."
+  "True when anybody can have this address. It is kept secret, and the links in the feed with it, unless this is true; and always for a feed that is private already, one with a sign-in, or an address that plainly holds a key."
 );
 
 // The page's own way in, where the person types the address: a call from anywhere else would have

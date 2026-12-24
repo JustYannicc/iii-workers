@@ -1,12 +1,12 @@
 // The functions that manage the followed feeds, and the job that reads those whose turn it is.
-import { Clock, Effect, Redacted, Result } from "effect";
+import { Clock, Effect, Option, Redacted, Result } from "effect";
 import { implement, raise } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 import { implementDescription } from "person-approval";
 
 import {
+  after,
   dropAddress,
-  holdsKey,
   keptAddress,
   ownName,
   siteOf,
@@ -74,7 +74,7 @@ export const followLive = implement(
         return yield* takeUp(kept, { anyway, isPrivate: true, secret: name });
       }
       const address = yield* usable(text ?? "");
-      if (address.username !== undefined || holdsKey(new URL(address.url))) {
+      if (isPrivateFeed(address, true)) {
         return yield* new PrivateAddress({ host: siteOf(address.url) });
       }
       const isPrivate = isPrivateFeed(address, open);
@@ -102,7 +102,7 @@ export const openFeedLive = implement(openFeed, ({ id }) =>
       return yield* answered(id);
     }
     const address = Redacted.value(yield* addressOf(row));
-    if (address.username !== undefined || holdsKey(new URL(address.url))) {
+    if (isPrivateFeed(address, true)) {
       return yield* new PrivateAddress({ host: row.host });
     }
     const opened = yield* openUp(row, address);
@@ -118,14 +118,20 @@ export const moveLive = implement(
     Effect.gen(function* moveHandler() {
       yield* note({ feed: id });
       const row = yield* store.feedById(id);
-      const address = yield* usable(text, signIn);
+      const given = yield* usable(text, signIn);
       const marks = yield* knownMarks;
-      const other = yield* store.feedAt(alikesOf(marks, [address.url]), id);
+      const other = yield* store.feedAt(alikesOf(marks, [given.url]), id);
       if (other !== undefined) {
         return yield* alreadyFollowed(other, true);
       }
+      const own = row.private === 1 || isPrivateFeed(given, open);
+      // One whose address is gone moves all the same: that is how it gets another.
+      const was = own ? yield* Effect.option(addressOf(row)) : Option.none();
+      const address = Option.match(was, {
+        onNone: () => given,
+        onSome: (kept) => after(Redacted.value(kept), given),
+      });
       // Read before anything changes: a wrong address leaves the feed as it was.
-      const own = isPrivateFeed(address, open);
       yield* askHost(Redacted.make(address), own);
       yield* refreshed(yield* readFrom(row, address, own));
       yield* said("moved");
