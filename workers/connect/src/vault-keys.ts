@@ -7,9 +7,16 @@ import { Effect, Option, Redacted } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { listKeys, releaseKey } from "onepassword/contracts";
 
-import { accountsOf, membersOf, onOf, services, suiteOf } from "./accounts.ts";
+import {
+  accountsOf,
+  boundOf,
+  membersOf,
+  onOf,
+  services,
+  suiteOf,
+} from "./accounts.ts";
 import { canConnect } from "./connection-status.ts";
-import { findVaultKeys, useVaultKey } from "./contracts.ts";
+import { findVaultKeys, MOST_KEY_LENGTH, useVaultKey } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { closedSuite } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
@@ -18,10 +25,10 @@ import { endOf, pasteNew } from "./keys.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import { ownPlace } from "./place.ts";
 import { nameOf, say } from "./said.ts";
-import { siteOf } from "./sites.ts";
+import { atSite, siteOf } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { keyName, TokenStore } from "./token-store.ts";
-import { answersTo, isFor } from "./vault-key-match.ts";
+import { answersTo, connectsByKey, isFor } from "./vault-key-match.ts";
 import { changingLinks } from "./web-links.ts";
 
 /** The most names one search answers. */
@@ -31,6 +38,13 @@ export const MOST_FOUND = 20;
 const ASK_WITHIN = "10 seconds";
 
 const unreachable = () => signInFailed("store", say("vault-keys.unreachable"));
+
+/** What passes by itself. Any other refusal of the vault's worker waits for the person. */
+const PASSING: ReadonlySet<string> = new Set([
+  "CALLER_LOOKUP_FAILED",
+  "ONEPASSWORD_UNAVAILABLE",
+  "RATE_LIMITED",
+]);
 
 /** A refusal the vault's worker answered: only its code goes on the wide event. */
 const refusedWith = (code: string) =>
@@ -43,9 +57,12 @@ const refusedWith = (code: string) =>
     if (code === "KEY_NOT_FOUND") {
       return yield* signInFailed("key", say("vault-keys.not-found"));
     }
-    return yield* code === "VALUE_MISSING"
-      ? signInFailed("key", say("vault-keys.empty"))
-      : unreachable();
+    if (code === "VALUE_MISSING") {
+      return yield* signInFailed("key", say("vault-keys.empty"));
+    }
+    return yield* PASSING.has(code)
+      ? unreachable()
+      : signInFailed("store", say("vault-keys.needs-setup"));
   });
 
 const keysInVault = call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
@@ -60,10 +77,7 @@ const keysInVault = call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
 /** Why a key of the vault may not connect a service, or none when it may. */
 const whyNotTaken = Effect.fnUntraced(function* whyNotTaken(service: Service) {
   const suite = suiteOf(service);
-  const takesKey =
-    canConnect(service) &&
-    (service.auth.type === "api_key" ||
-      service.auth.type === "client_credentials");
+  const takesKey = canConnect(service) && connectsByKey(service);
   // A key only its own worker reads is given by the person alone (auth.read_by: owner).
   if (!takesKey || !(yield* mayUseKeyOf(yield* membersOf(suite)))) {
     return "vault-keys.takes-no-key" as const;
@@ -117,7 +131,8 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
       name !== undefined &&
       record.status === "connected" &&
       record.site === site &&
-      service.id in onOf(record)
+      // One linked at an address the service has left is used by nothing until it is linked again.
+      onOf(record)[service.id] === boundOf(atSite(service, site))
     ) {
       const kept = yield* store.read(name).pipe(
         Effect.tapError(() =>
@@ -140,8 +155,41 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
 const notFor = (service: Service) =>
   signInFailed(
     "key",
-    say("vault-keys.not-for-service", { service: nameOf(service) })
+    say(
+      service.site === undefined
+        ? "vault-keys.not-for-service"
+        : "vault-keys.not-for-site",
+      { service: nameOf(service) }
+    )
   );
+
+const anotherKey = (service: Service) =>
+  signInFailed(
+    "already_connected",
+    say("vault-keys.another-key", { service: nameOf(service) })
+  );
+
+/**
+ * Whether an account of a service that cannot say whose a key is waits for a new one. This key may
+ * be meant for it, which only the person can tell: a second account would leave it the default.
+ */
+const waitsForKey = (service: Service, site: string | undefined) =>
+  service.identity === undefined
+    ? Effect.map(accountsOf(suiteOf(service)), (records) =>
+        records.some(
+          (record) =>
+            record.status !== "connected" &&
+            record.site === site &&
+            service.id in onOf(record)
+        )
+      )
+    : Effect.succeed(false);
+
+/** The key as it can be sent, without the space around it a copy leaves; none when it cannot be. */
+const sendable = (value: string) => {
+  const key = value.trim();
+  return key.length > MOST_KEY_LENGTH || /\p{Cc}/u.test(key) ? undefined : key;
+};
 
 /** What pasteNew takes, filled one field at a time. */
 interface Given {
@@ -192,8 +240,9 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
       yield* ownPlace
     );
     const known = yield* services.list;
+    const wanted = input.name.trim();
     const named = (yield* keysInVault).filter(
-      ({ title }) => title === input.name
+      ({ title }) => title.trim() === wanted
     );
     const [only] = named;
     if (only === undefined) {
@@ -212,26 +261,37 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
     }
     // Judged on the item as it was when its key was read, not as it was listed.
     if (
-      released.title !== input.name ||
+      released.title.trim() !== wanted ||
       !isFor(released, service, known, site)
     ) {
       return yield* notFor(service);
     }
+    const key = sendable(released.value);
+    if (key === undefined) {
+      return yield* signInFailed("key", say("vault-keys.not-a-key"));
+    }
     const connected = yield* changingLinks(
       Effect.gen(function* connectOnce() {
-        const same = yield* alreadyWith(
-          service,
-          site,
-          Redacted.make(released.value)
-        );
+        const same = yield* alreadyWith(service, site, Redacted.make(key));
         if (same !== undefined) {
           log.set({ connect: { vault_key_again: true } });
           return same;
         }
+        if (yield* waitsForKey(service, site)) {
+          return yield* anotherKey(service);
+        }
         const { account } = yield* pasteNew(
           service,
-          givenWith(input, released.value, site),
+          givenWith(input, key, site),
           false
+        ).pipe(
+          // Said of a key the page was given: here it is the person who is connected already.
+          Effect.mapError((failure) =>
+            failure._tag === "SignInFailed" &&
+            failure.kind === "already_connected"
+              ? anotherKey(service)
+              : failure
+          )
         );
         return account;
       }),

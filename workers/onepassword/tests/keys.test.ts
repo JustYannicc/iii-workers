@@ -55,6 +55,15 @@ const stored: readonly Stored[] = [
     urls: [{ href: "https://tasks.example.com" }],
   },
   { category: "API_CREDENTIAL", id: "empty", title: "Empty" },
+  {
+    category: "API_CREDENTIAL",
+    fields: [
+      credential,
+      { id: "hostname", type: "STRING", value: "production" },
+    ],
+    id: "env",
+    title: "Notes in production",
+  },
   { category: "LOGIN", fields: [password], id: "login", title: "Shop" },
   { category: "SECURE_NOTE", id: "note", title: "Recovery codes" },
   {
@@ -188,6 +197,7 @@ test("the keys a person put in the vault are listed by name, without opening one
         websites: ["https://tasks.example.com"],
       },
       { id: "empty", title: "Empty", websites: [] },
+      { id: "env", title: "Notes in production", websites: [] },
     ],
   });
   assert.equal(
@@ -208,6 +218,12 @@ test("a released key comes with what the item says of itself, and its other fiel
   });
   assert.equal(api.line.includes(VALUE), false);
   assert.equal(api.line.includes("Notes"), false);
+  const env = await run(release("env"));
+  assert.deepEqual(env.answer, {
+    title: "Notes in production",
+    value: VALUE,
+    websites: [],
+  });
   const pw = await run(release("pw"));
   assert.deepEqual(pw.answer, {
     title: "Tasks token",

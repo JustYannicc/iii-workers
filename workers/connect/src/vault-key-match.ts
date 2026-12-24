@@ -85,13 +85,18 @@ const wordsOf = (text: string) =>
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word !== "");
-const nameIn = (text: string) =>
-  wordsOf(text)
-    .filter((word) => !PLAIN_WORDS.has(word))
-    .join(" ");
+const tellingWords = (text: string) =>
+  wordsOf(text).filter((word) => !PLAIN_WORDS.has(word));
+/** The name a text is, however it is spaced: `SimpleLogin` and `Simple Login API key` alike. */
+const nameIn = (text: string) => tellingWords(text).join("");
+
+/** Whether a service is connected with a key at all, so an item could hold it. */
+export const connectsByKey = ({ auth }: Pick<Service, "auth">) =>
+  auth.type === "api_key" || auth.type === "client_credentials";
 
 /**
- * The suites a title is the name of: nothing may be left of it but one service's or suite's name.
+ * The suites a title is the name of: nothing may be left of it but a service's name, its suite's,
+ * or its id (`Luma API key` for luma-api). Only services with a key count: an item holds one.
  * One more word can be another company ("Cloudflare token for Vercel"), which connect cannot know.
  */
 const suitesNamed = (title: string, known: readonly Service[]) => {
@@ -99,13 +104,15 @@ const suitesNamed = (title: string, known: readonly Service[]) => {
   return new Set(
     said === ""
       ? []
-      : known.flatMap((service) =>
-          [service.name, suiteName(service)].some(
-            (name) => nameIn(name) === said
+      : known
+          .filter(connectsByKey)
+          .flatMap((service) =>
+            [service.name, suiteName(service), service.id].some(
+              (name) => nameIn(name) === said
+            )
+              ? [suiteOf(service)]
+              : []
           )
-            ? [suiteOf(service)]
-            : []
-        )
   );
 };
 
@@ -146,14 +153,22 @@ export const isFor = (
 };
 
 /**
- * Whether every word asked for is in the item's title or the host of one of its websites. The rest
- * of an address may hold a secret, which a search must not help to guess.
+ * Whether every word asked for is in the item's title or the host of one of its websites, spaced
+ * as it may be. Words such as `API key for` ask for nothing, unless there are no others. The rest of
+ * an address may hold a secret, which a search must not help to guess.
  */
 export const answersTo = (key: VaultKey, query: string): boolean => {
   const text = [
     key.title.toLowerCase(),
+    wordsOf(key.title).join(""),
     ...addressesIn(key.websites).map(({ hostname }) => hostname),
   ].join(" ");
-  const words = wordsOf(query);
-  return words.length > 0 && words.every((word) => text.includes(word));
+  const all = wordsOf(query);
+  const telling = tellingWords(query);
+  const words = telling.length > 0 ? telling : all;
+  return (
+    words.length > 0 &&
+    (words.every((word) => text.includes(word)) ||
+      text.includes(words.join("")))
+  );
 };

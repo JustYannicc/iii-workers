@@ -815,14 +815,14 @@ An agent told "the key is in 1Password" finds it with `connect::vault-keys::find
 The agent names the item and the service, so what it was told by a web page or a message could aim a key at the wrong company. **The item decides where its key may go,** judged on the item as it is when the key is read, before anything is sent:
 
 - An item with websites is for a service whose API or identity check is on the same registered domain as one of them, or whose key page or `vendor_site` is on the same host. On a domain many products share (`googleapis.com`, `google.com`, `amazonaws.com`) only the same host counts.
-- An item without a website is for a service when its title is that service's or its suite's name, beside words such as `API`, `key` or `token`. `Notes API key` is for Notes. `Cloudflare token for Notes` is for nobody: whose key it is cannot be told from it.
+- An item without a website is for a service when its title is that service's name, its suite's or its id, however spaced, beside words such as `API`, `key` or `token`. `Notes API key` is for Notes. `Cloudflare token for Notes` is for nobody: whose key it is cannot be told from it.
 - A service at each account's own address (`{site}`) takes only an item that has that exact host among its websites, where its token comes from included, since the caller gives the address.
 
 A search looks at titles and at the hosts of websites, never at the rest of an address, which may hold a secret.
 
 Anything else is refused with what the person can do: add the service's website to the item, or paste the key on Connections. A service whose key only its own worker reads, and a suite with a declared service in it, are always the person's to connect.
 
-From there the key is handled like a pasted one: checked with the service, kept under a name of connect's with connect as its only reader, and bound to that service's origins. It is a copy, so changing the item later changes nothing here. `use` only adds: a key already connected answers its account again, and no account's key is ever replaced. The wide event gets the service, counts and codes, never an item's name.
+From there the key is handled like a pasted one: checked with the service, kept under a name of connect's with connect as its only reader, and bound to that service's origins. It is a copy, so changing the item later changes nothing here. `use` only adds: a key already connected answers its account again, and no account's key is ever replaced. A rotated key is therefore refused, with the account's row on Connections as the place to replace it: when the service says the key is a person's who is connected already, and, for a service that cannot say, while an account of it waits for a new key. The wide event gets the service, counts and codes, never an item's name.
 
 **A key only its own worker can use.** Some keys are not sent with HTTP requests at all: a 1Password service account's token is used only by 1Password's SDK, in the service's own worker. Such a service declares, on its `api_key` auth:
 
