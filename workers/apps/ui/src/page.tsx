@@ -4,18 +4,46 @@
 import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import { Blocks } from "console-blocks/react";
-import { PageScroll, useAtomMount, useAtomValue } from "iii-effect-ui/react";
+import {
+  LastUpdate,
+  PageScroll,
+  useAtomMount,
+  useAtomSet,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { LayoutGrid } from "lucide-react";
 
 import { AppList } from "./app-list.tsx";
 import { AppView } from "./app-view.tsx";
 import type { OpenChat } from "./runs-part.tsx";
-import { apps, opened, saved, search, unfolded } from "./state.ts";
+import {
+  apps,
+  behind,
+  opened,
+  readAgain,
+  saved,
+  search,
+  unfolded,
+} from "./state.ts";
 
 export interface PageProps extends PageRenderProps {
   /** Opens a conversation beside the page, where the console can. */
   readonly openChat: OpenChat;
 }
+
+/** How old the data is, while any of it is from an earlier visit. */
+const Behind = () => {
+  const result = useAtomValue(behind);
+  const again = useAtomSet(readAgain);
+  return result === undefined ? null : (
+    <LastUpdate
+      onRetry={() => {
+        again(undefined);
+      }}
+      result={result}
+    />
+  );
+};
 
 export const Page = ({ onRequestClose, openChat }: PageProps) => {
   const name = useAtomValue(opened);
@@ -34,6 +62,7 @@ export const Page = ({ onRequestClose, openChat }: PageProps) => {
       />
       <PageMain>
         <PageScroll label="Apps">
+          <Behind />
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
               {name === undefined ? (

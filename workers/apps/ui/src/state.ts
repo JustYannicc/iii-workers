@@ -4,7 +4,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { action, consoleRuntime, query, tabReturn } from "iii-effect-ui";
+import {
+  action,
+  consoleRuntime,
+  query,
+  standingOf,
+  tabReturn,
+  visit,
+} from "iii-effect-ui";
 import { call } from "iii-effect/client";
 
 import {
@@ -37,12 +44,18 @@ export const left = Atom.make<string | undefined>(undefined);
 /** Whether the parts of iii are unfolded. */
 export const unfolded = Atom.make(false);
 
+/**
+ * What a person does here outdates what was read before it, also when they leave at once: an
+ * automation they switched off never comes back as on.
+ */
+const outdatedBy = [switchAutomation, runAutomation];
+
 /** Every app, as apps::list has them. */
-export const apps = query(list, {}, [changed]);
+export const apps = query(list, {}, [changed], { outdatedBy });
 
 /** One app's view, by its name. */
 export const appView = Atom.family((app: string) =>
-  query(get, { app }, [changed])
+  query(get, { app }, [changed], { outdatedBy })
 );
 
 /** The list in the parts the page shows, those that match the search. */
@@ -84,8 +97,13 @@ export const names = Atom.make(
     )
 );
 
-/** Read again when the person comes back to the tab too: no event tells that the rules changed. */
-const savedRows = query(listAutomations, {}, [changed, tabReturn]);
+/**
+ * The automations as they were read: only what this visit read may be switched, run or removed. Read
+ * again when the person comes back to the tab too: no event tells that the rules changed.
+ */
+export const savedRows = query(listAutomations, {}, [changed, tabReturn], {
+  outdatedBy,
+});
 
 /** Whether an agent may build one here; undefined until that is known. */
 export const canBuild = Atom.make(
@@ -102,10 +120,37 @@ export const saved = Atom.make((get_): ReadonlyMap<string, SavedRow> => {
 /**
  * One saved automation with its latest runs. Read again when something changed and when one is
  * started from anywhere; how a run goes on is told by no event, so the page has a Refresh for it.
+ * Not kept for the next visit: it holds every step whole, with whom it writes to and what it says.
  */
 export const savedView = Atom.family((id: string) =>
-  query(getAutomation, { id }, [changed, runAutomation])
+  query(getAutomation, { id }, [changed, runAutomation], { remember: false })
 );
+
+type Read = AsyncResult.AsyncResult<unknown, unknown>;
+
+/** The reads behind what is on screen: the list's or the open app's, and the automations'. */
+const shown = Atom.make((get_): readonly Read[] => {
+  const name = get_(opened);
+  return [
+    name === undefined ? get_(apps) : get_(appView(name)),
+    get_(savedRows),
+  ];
+});
+
+/** The one of them that is not from this visit, for the page to say so; none once all are. */
+export const behind = Atom.make((get_) =>
+  get_(shown).find((result) => "at" in standingOf(result, get_(visit)))
+);
+
+/** Reads again what is on screen. */
+export const readAgain = Atom.fnSync<undefined>()((_input, get_) => {
+  const name = get_(opened);
+  get_.refresh(apps);
+  get_.refresh(savedRows);
+  if (name !== undefined) {
+    get_.refresh(appView(name));
+  }
+});
 
 /** Switching one on or off, by its id, so two never share a failure. */
 export const switching = Atom.family((_id: string) => action(switchAutomation));

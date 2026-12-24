@@ -8,6 +8,7 @@ import type * as Schema from "effect/Schema";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
+import apps from "../../../workers/apps/ui/page.tsx";
 import aws from "../../../workers/aws/ui/page.tsx";
 import capture from "../../../workers/capture/ui/page.tsx";
 import dictionary from "../../../workers/dictionary/ui/page.tsx";
@@ -68,7 +69,80 @@ const waiting = example("inbox", inbox, "inbox::list", (title) => ({
   stockAvailable: true,
 }));
 
+const automation = (name: string) => ({
+  "apps::automations::get": {
+    automation: {
+      changedAt: 1,
+      createdAt: 1,
+      description: "",
+      id: "calendar",
+      name,
+      on: true,
+      removed: false,
+      revision: 1,
+      steps: [{ id: "end", kind: "stop", title: "Stop" }],
+      trigger: { kind: "byHand" },
+    },
+    diagram: { edges: [], nodes: [] },
+    runs: [],
+  },
+  "apps::automations::list": {
+    automations: [
+      {
+        description: "",
+        id: "calendar",
+        name,
+        needsEvent: false,
+        on: true,
+        removed: false,
+        startedBy: "by hand",
+      },
+    ],
+    canSave: true,
+  },
+  "apps::get": {
+    app: "calendar",
+    automations: [],
+    description: "",
+    diagrams: [],
+    events: [],
+    kind: "automation",
+    on: true,
+    part_of_iii: false,
+    starts: { events: [], queues: [], schedules: [], web_addresses: [] },
+    title: name,
+    tools: [],
+  },
+  "apps::list": {
+    apps: [
+      {
+        app: "calendar",
+        counts: {
+          events: 0,
+          reactions: 0,
+          schedules: 0,
+          tools: 0,
+          web_addresses: 0,
+        },
+        description: "",
+        kind: "automation",
+        on: true,
+        part_of_iii: false,
+        title: name,
+      },
+    ],
+  },
+});
+const automations: Example = {
+  acts: [],
+  after: automation("Kingfisher"),
+  before: automation("Goldcrest"),
+  name: "apps",
+  setup: apps,
+};
+
 const examples: readonly Example[] = [
+  automations,
   example(
     "aws",
     aws,
@@ -310,6 +384,52 @@ test("an answer can be picked while the Inbox is updating, and sent once it is f
   await expect.poll(() => second.locked(["Send answer"])).toEqual([true]);
   console.release(waiting.after);
   await expect.poll(() => second.locked(["Send answer"])).toEqual([false]);
+});
+
+const CONTROLS = ["Run now", "Remove"];
+/** The automation's row in the list: its title, and that it never ran. */
+const ROW = "GoldcrestHas not run yet";
+
+test("an automation opened from the last list is run or removed only once it is fresh", async () => {
+  const console = await seenOnce(automations);
+  console.hold();
+  const second = console.open();
+  await expect.poll(second.text).toContain("Goldcrest");
+  second.press(ROW);
+  await expect.poll(second.text).toContain("All apps");
+  expect(second.locked(CONTROLS)).toEqual([undefined, undefined]);
+  second.leave();
+
+  // Once its own view was read too, it is there at once, and still nothing acts on it.
+  console.release(automations.before);
+  const third = console.open();
+  await expect.poll(third.text).toContain("Goldcrest");
+  third.press(ROW);
+  await expect.poll(() => third.locked(CONTROLS)).toEqual([false, false]);
+  third.leave();
+  console.hold();
+  const fourth = console.open();
+  await expect.poll(fourth.text).toContain("Goldcrest");
+  fourth.press(ROW);
+  await expect.poll(() => fourth.locked(CONTROLS)).toEqual([true, true]);
+  expect(fourth.text()).toContain("Updating…");
+  console.release(automations.before);
+  await expect.poll(() => fourth.locked(CONTROLS)).toEqual([false, false]);
+  expect(fourth.text()).not.toContain("Updating…");
+});
+
+test("an automation run right before leaving does not come back as it was", async () => {
+  const console = await seenOnce(automations);
+  const second = console.open();
+  await expect.poll(second.text).toContain("Goldcrest");
+  second.press(ROW);
+  await expect.poll(() => second.locked(CONTROLS)).toEqual([false, false]);
+  console.hold();
+  second.press("Run now");
+  second.leave();
+  const third = console.open();
+  await expect.poll(third.text).not.toBe("");
+  expect(third.text()).not.toContain("Goldcrest");
 });
 
 /** The Inbox's own failure, as its worker answers it. */
