@@ -5,6 +5,11 @@ import { test } from "vitest";
 import { addedSettings } from "./settings-pending.ts";
 import { settingsProblems } from "./settings-problems.ts";
 
+/** How many problems a field with this help has. */
+const problemsOf = (description: string) =>
+  settingsProblems({ properties: { wait: { title: "Wait", description } } })
+    .length;
+
 test("every field needs a title and help, including nested list and map members", () => {
   const covered = {
     title: "Servers",
@@ -47,4 +52,13 @@ test("exceptions disappear with the missing help and cannot move to another work
     ).length,
     1
   );
+});
+
+test("help is one sentence, so a second one, a semicolon or a missing full stop fails", () => {
+  assert.equal(problemsOf("How long to wait, such as 1.5 hours."), 0);
+  assert.equal(problemsOf("Fit names such as mail::* or a.b.c."), 0);
+  assert.equal(problemsOf("How long to wait. 0 waits for ever."), 1);
+  assert.equal(problemsOf('Say "yes." Then wait.'), 1);
+  assert.equal(problemsOf("How long to wait; 0 waits for ever."), 1);
+  assert.equal(problemsOf("How long to wait"), 1);
 });
