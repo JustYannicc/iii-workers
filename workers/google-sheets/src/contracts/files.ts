@@ -6,7 +6,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { Base64 } from "google-drive/contracts";
 import { reads } from "google-suite";
-import { change, closed, refused } from "google-suite/asking";
+import { change, closed, refused, IN_TRASH } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
@@ -171,6 +171,7 @@ export const trashSpreadsheet = change({
     ),
     spreadsheet_id,
   }),
+  keeps: IN_TRASH,
   output: Done,
   refuses:
     "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold.",

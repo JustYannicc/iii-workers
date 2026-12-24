@@ -1,7 +1,7 @@
 // A spreadsheet's tabs, which Google calls sheets: the common changes as named functions, each
 // one batchUpdate request, and a copy within the spreadsheet or into another.
 import { Schema } from "effect";
-import { asking, change } from "google-suite/asking";
+import { asking, change, IN_HISTORY } from "google-suite/asking";
 import { fitted, whole } from "google-suite/words";
 
 import {
@@ -73,6 +73,7 @@ export const deleteTab = change({
     sheet_id,
     spreadsheet_id: edited_spreadsheet_id,
   }),
+  keeps: IN_HISTORY,
   output: Schema.Struct({
     sheet_id: Schema.Int,
     spreadsheet_id: Schema.String,
