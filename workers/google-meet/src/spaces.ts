@@ -1,6 +1,6 @@
 // Meeting spaces and the call going on in one. A change sends only what the caller gave, with an
 // update mask naming exactly those fields, so nothing else in the space is reset.
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
@@ -28,8 +28,7 @@ import {
 } from "./google.ts";
 import { below, getOne, note, paths } from "./request.ts";
 import { service } from "./service.ts";
-import { BY_ITSELF, madeWith } from "./shared.ts";
-import type { SpaceConfigInput } from "./shared.ts";
+import { BY_ITSELF, madeWith, SpaceConfigInput } from "./shared.ts";
 import {
   createSpaceLine,
   endConferenceLine,
@@ -169,6 +168,11 @@ export const readMeeting = Effect.fnUntraced(function* readMeeting({
   return now;
 });
 
+const isConfig = Schema.is(SpaceConfigInput);
+/** Whether a call can say this value of a setting: Google may have words this worker does not know. */
+const isKnown = (field: string, value: string | null | undefined) =>
+  isConfig({ [field]: value });
+
 export const updateSpaceLive = implement(updateSpace, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateSpace);
@@ -177,19 +181,27 @@ export const updateSpaceLive = implement(updateSpace, (input) =>
     const space = yield* readMeeting(input);
     const now = new Map(Object.entries(spaceOf(space).config));
     for (const [field, said] of Object.entries(config_now)) {
-      yield* heldTo("other_settings", now.get(field), said);
+      const value = now.get(field) ?? null;
+      yield* heldTo(
+        "other_settings",
+        isKnown(field, value) ? value : null,
+        said
+      );
     }
     // Host controls bring the other limits with them, so one the call leaves out is one that Google
     // does not say either.
-    const isOtherLimit = LIMITS.some(
+    const unread = LIMITS.filter(
       (field) =>
         config.moderation === "ON" &&
         config[field] === undefined &&
         config_now[field] === undefined &&
         now.get(field) !== null
     );
-    if (isOtherLimit) {
-      return yield* new NotWhatWasApproved({ reason: "other_settings" });
+    if (unread.length > 0) {
+      const canBeSaid = unread.every((field) => isKnown(field, now.get(field)));
+      return yield* new NotWhatWasApproved({
+        reason: canBeSaid ? "other_settings" : "not_told",
+      });
     }
     const changes = configOf(config);
     return yield* service

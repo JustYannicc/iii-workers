@@ -166,7 +166,7 @@ const cases: readonly Case[] = [
         artifactConfig: { recordingConfig: { autoRecordingGeneration: "ON" } },
       },
     },
-    'Change the meeting abc-mnop-xyz for all: ANYONE joins (now only invited join), RECORDED. Records ALL; invited may get files. As account "work"'
+    'Change meeting abc-mnop-xyz: ANYONE joins (now only invited), RECORDED. Records ALL; invited may get files. As account "work"'
   ),
   asking(
     endConference,
@@ -685,6 +685,75 @@ test("turning host controls on names the limits that then hold, those Google doe
     ),
     "other_settings"
   );
+});
+
+test("a setting in a word this worker does not know sends the person to Google Meet", async () => {
+  const turnOn = {
+    ...meeting,
+    config: { moderation: "ON" },
+    config_now: { moderation: "OFF" },
+  } as const;
+  const strange = there({
+    space: () => ({
+      ...SPACE,
+      config: {
+        accessType: "SOMETHING_NEW",
+        moderation: "OFF",
+        moderationRestrictions: { chatRestriction: "SOMETHING_NEW" },
+      },
+    }),
+  });
+  assert.equal(await held(allowed(updateSpace, turnOn, strange)), "not_told");
+  assert.equal(await held(allowed(updateSpace, opens, strange)), "not_told");
+});
+
+test("the ordinary calls with many settings fit, with ordinary and long account names", async () => {
+  const limits = {
+    chat_restriction: "HOSTS_ONLY",
+    default_join_as_viewer: "OFF",
+    present_restriction: "HOSTS_ONLY",
+    reaction_restriction: "NO_RESTRICTION",
+  } as const;
+  const update = {
+    ...meeting,
+    config: { access_type: "TRUSTED", auto_recording: "ON", moderation: "ON" },
+    config_now: {
+      ...limits,
+      access_type: "RESTRICTED",
+      auto_recording: "OFF",
+      moderation: "OFF",
+    },
+  } as const;
+  assert.equal(
+    await lineOf(describeUpdateSpace, {
+      ...update,
+      account: "ada-example-com",
+    }),
+    'Change meeting abc-mnop-xyz: organisation/invited/phones join (now only invited), RECORDED, host controls on. Then: only hosts chat/present, all react, join as contributors. Records ALL; invited may get files. As account "ada-example-com"'
+  );
+  const account = "a".repeat(32);
+  const made = await Promise.all(
+    [
+      {
+        auto_transcription: "ON",
+        default_join_as_viewer: "OFF",
+        moderation: "ON",
+      } as const,
+      {
+        ...limits,
+        access_type: "TRUSTED",
+        auto_recording: "ON",
+        moderation: "ON",
+      } as const,
+    ].map(
+      async (config) =>
+        await lineOf(describeCreateAnySpace, { account, config })
+    )
+  );
+  const changed = await lineOf(describeUpdateSpace, { ...update, account });
+  for (const line of [...made, changed]) {
+    assert.ok(line.endsWith(`. As account "${account}"`), line);
+  }
 });
 
 test("a limit set while host controls are left as they are says that it needs them", async () => {

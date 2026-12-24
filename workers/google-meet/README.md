@@ -93,7 +93,7 @@ A change that reaches someone, shows others what they could not see, or gives or
 - **A call that asks carries what the person knows the meeting by**: `meeting_code_now`, the code its link ends with, since a Meet space has no title. A change of settings carries each one as it is now in `config_now`; ending a call its `conference_id` and `started_now`; a change of members their `email_now` and `role_now`. The person reads them in one line, and the worker checks each against Google before it changes anything. `NotWhatWasApproved` says which did not hold.
 - **Turning host controls off** (`moderation: "OFF"`) resets the limits on chat, sharing a screen, reactions and joining as a viewer. `config_now` names those four as they are, so the person reads what is lost. Turning them on brings the limits back into force: `config_now` then names those the call does not change, leaving out what `google-meet::spaces::get` gives as null, and the person reads which hold. A limit set while they are off does nothing yet, and the line says so.
 - **Ending a call** names the call and when it began, and both are checked. Google's own request does not say which call it means, so one that begins in the instant after the check would be ended instead.
-- **What Google leaves out is never read as off or as none.** A setting or an address Google does not say fails with `NotWhatWasApproved` (`not_told`), and the person does it in Google Meet.
+- **What Google leaves out is never read as off or as none.** A setting or an address Google does not say fails with `NotWhatWasApproved` (`not_told`), and the person does it in Google Meet; so does a setting Google answers in a word this worker does not know. The one exception is turning host controls on: a limit Google does not say is left out of `config_now`, and the person reads that Google does not say it.
 - **A member without a role** comes back as `role: null`: Google's pages do not say whether it answers a plain member's role (`ROLE_UNSPECIFIED`) or leaves it out, and no real account has shown which it is, so both read the same. They can be made co-host and removed with `role_now: null`, the person reads that Google names no role for them, and nothing is changed if Google names one by then.
 - **Members changed at once** are as many as the line can name whole, 256 characters; a call with more is refused.
 - **A field a write does not take is refused** by its name (`FieldNotTaken`), never left out in silence.
@@ -118,7 +118,7 @@ What a person does inside a call is not in the Meet REST API, and a recording's 
 
 The browser route needs iii's `browser` worker with a profile in which a person has signed in to the Google account once; Google refuses most automated sign-ins, so a person does it by hand. Nothing here signs in.
 
-Scheduling a meeting with a Meet link is `google-calendar::events::create` with `meet: true`, or `google-calendar::events::create-any` with guests, which asks the person. Not possible for any route: choosing a camera, microphone and speakers, or a background, belongs to the person's own device.
+Scheduling a meeting with a Meet link is `google-calendar::events::create` with `meet: true`. Not possible for any route: choosing a camera, microphone and speakers, or a background, belongs to the person's own device.
 
 ## Failures
 
