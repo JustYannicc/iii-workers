@@ -12,17 +12,22 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "ide tests", os: ubuntu-24.04, commit: 81664b9b1ab8e020283b7d121c42075182795c21, folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide clippy", os: ubuntu-24.04, commit: 81664b9b1ab8e020283b7d121c42075182795c21, folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check" }
-          - { name: "fp tests", os: ubuntu-24.04, commit: 81664b9b1ab8e020283b7d121c42075182795c21, folder: fp, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: 81664b9b1ab8e020283b7d121c42075182795c21, folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
-          - { name: "ide worktrees on a Mac", os: macos-15, commit: 81664b9b1ab8e020283b7d121c42075182795c21, folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
-          - { name: "ide step 1 alone", os: ubuntu-24.04, commit: 70093a84f4943a2cd251170490da54b02a009d9e, folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib worktree::" }
-          - { name: "harness tests", os: ubuntu-24.04, commit: 7093fbc95c0ba7923b7da32542709d3bfa1f9a65, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", os: ubuntu-24.04, commit: 7093fbc95c0ba7923b7da32542709d3bfa1f9a65, folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check" }
-          - { name: "the Stop test on main, 60 times", os: ubuntu-24.04, commit: 45095a78dcace19cdbee12a8b0370c3cc9208e7d, folder: harness, run: "many_times a_stop_during_the_summary_leaves_the_queued_message_its_turn" }
+          - { name: "ide tests", os: ubuntu-24.04, commit: "d1b8711e82dadae73f1a94c589ed3f3ef1682d16", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide clippy", os: ubuntu-24.04, commit: "d1b8711e82dadae73f1a94c589ed3f3ef1682d16", folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check" }
+          - { name: "fp tests", os: ubuntu-24.04, commit: "d1b8711e82dadae73f1a94c589ed3f3ef1682d16", folder: fp, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide worktrees on Btrfs", os: ubuntu-24.04, commit: "d1b8711e82dadae73f1a94c589ed3f3ef1682d16", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- worktree --nocapture" }
+          - { name: "ide worktrees on a Mac", os: macos-15, commit: "d1b8711e82dadae73f1a94c589ed3f3ef1682d16", folder: ide, run: "cargo test --locked --no-fail-fast --lib --test worktree_fast_checkout -- --nocapture --skip pty::" }
+          - { name: "ide step 1 alone", os: ubuntu-24.04, commit: "62019e06ad48094d5a260f9b54ccc0c5482fab05", folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib worktree::" }
+          - { name: "ide step 2 alone", os: ubuntu-24.04, commit: "17808ac212efce805e63a732050e9bba1eec834c", folder: ide, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests", os: ubuntu-24.04, commit: "0adce2115fe2106cd088b735d25a2a57fdcedd94", folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", os: ubuntu-24.04, commit: "0adce2115fe2106cd088b735d25a2a57fdcedd94", folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check" }
+          - { name: "harness steps alone", os: ubuntu-24.04, commit: "7093fbc95c0ba7923b7da32542709d3bfa1f9a65", folder: harness, run: "each_alone 6a899a53261847cc4a74610562fd5979426bb79f 8ad4014f47dc885cf7d509ceb0a469e8377696dc" }
+          - { name: "agents may not change projects", os: ubuntu-24.04, commit: "0adce2115fe2106cd088b735d25a2a57fdcedd94", folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { name: "console types and tests", os: ubuntu-24.04, commit: "0814a90ad62e162338c41416d096a2aff9f49972", folder: ade/web, run: "console_checks" }
+          - { name: "console steps alone", os: ubuntu-24.04, commit: "0814a90ad62e162338c41416d096a2aff9f49972", folder: ade/web, run: "console_steps c309567f197eb972ac88df1eb00fb87044174f40 506486ef86a22633d2d2422e051a00ad139c23da a08c02cbd01f33393aac3cdab163fdbc5755aab7" }
+          - { name: "the Stop test on main, 60 times", os: ubuntu-24.04, commit: "45095a78dcace19cdbee12a8b0370c3cc9208e7d", folder: harness, run: "many_times a_stop_during_the_summary_leaves_the_queued_message_its_turn" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 75
     env:
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -36,6 +41,7 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1 && git --version
       - name: Build the worker's pages, if it has any
+        if: matrix.folder != 'ade/web'
         run: |
           pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
           [ -n "$pages" ] || exit 0
@@ -65,5 +71,16 @@ jobs:
             for i in $(seq 60); do cargo test -q --locked --test autocompact "$1" >"$RUNNER_TEMP/out" 2>&1 || { failed=$((failed+1)); grep -A4 panicked "$RUNNER_TEMP/out" | head -6; }; done
             echo "failed $failed of 60"
           }
-          rustup show active-toolchain || rustup toolchain install
+          get() { git -C "$GITHUB_WORKSPACE" fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$1" && git -C "$GITHUB_WORKSPACE" checkout -qf FETCH_HEAD && git log --oneline -1; }
+          each_alone() {
+            cargo clippy --locked --all-targets --all-features -- -D warnings
+            for c in "$@"; do get "$c"; cargo clippy --locked --all-targets --all-features -- -D warnings; done
+          }
+          console_ready() { npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node scripts/generate-vendor-shims.mjs; }
+          console_checks() { console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; return $red; }
+          console_steps() {
+            console_ready; red=0
+            for c in "$@"; do get "$c"; pnpm typecheck || red=1; pnpm exec vitest run src/components/chat src/components/projects src/pages/Configuration src/lib src/hooks || red=1; done; return $red
+          }
+          case "$FOLDER" in ade/web) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
           ${{ matrix.run }}
