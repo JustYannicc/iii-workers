@@ -18,7 +18,10 @@ export const STATUSES = [301, 302, 303, 307, 308];
 /** What only the failure of a write says. */
 export const UNSURE = /Nobody can tell whether the change was made/u;
 
-/** A server here: `/to/<status>` redirects to `leads`, anything else answers 200 as a page. */
+/**
+ * A server here: `/to/<status>` redirects to `leads`, `/no/<status>` refuses, `/gone` drops the
+ * connection, anything else answers 200 as a page.
+ */
 const serverHere = async (leads: (path: string) => string) => {
   const seen: string[] = [];
   /** Those of them that carried a credential, and those that carried a body, with it. */
@@ -41,11 +44,17 @@ const serverHere = async (leads: (path: string) => string) => {
         bodies.push(`${asked} ${body}`);
       }
       response.setHeader("content-type", "application/json");
-      const status = /^\/to\/(?<status>\d+)/u.exec(url)?.groups?.status;
-      if (status === undefined) {
+      if (url === "/gone") {
+        request.socket.destroy();
+        return;
+      }
+      const { kind, status } =
+        /^\/(?<kind>to|no)\/(?<status>\d+)/u.exec(url)?.groups ?? {};
+      if (kind === undefined) {
         response.end(JSON.stringify({ email: "ada@example.com", id: "u-1" }));
       } else {
-        response.writeHead(Number(status), { location: leads(url) }).end();
+        const location = kind === "to" ? { location: leads(url) } : {};
+        response.writeHead(Number(status), location).end();
       }
     });
   }).listen(0, "127.0.0.1");
@@ -62,7 +71,8 @@ const serverHere = async (leads: (path: string) => string) => {
 /** Connect itself, with the account main at a service here, and another host with a sign-in page. */
 export const signedIn = async () => {
   const leads = { apart: new Map<string, string>(), to: "" };
-  const abroad = await serverHere(() => "");
+  let further = "";
+  const abroad = await serverHere(() => further);
   const home = await serverHere((path) => leads.apart.get(path) ?? leads.to);
   const service = {
     ...provider.service,
@@ -78,7 +88,13 @@ export const signedIn = async () => {
   home.signed.length = 0;
   home.bodies.length = 0;
   return {
-    abroad,
+    abroad: {
+      ...abroad,
+      /** Where the other host's own redirects lead. */
+      leadsTo: (to: string) => {
+        further = to;
+      },
+    },
     home,
     kit: defineService(service),
     /** Where the service's redirects lead from now on; `apart`, by path, those that lead elsewhere. */
