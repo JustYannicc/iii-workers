@@ -72,7 +72,7 @@ The browser worker's profile needs a Zoho sign-in of its own, made once by the p
 
 ## What a person can do in Zoho People, and how
 
-Of the 27 things below, 20 go through Zoho's API, 7 through another route (2 built, 5 that refuse with `NeedsAnotherRoute` naming the route until it is built), and none is impossible.
+Of the 28 things below, 21 go through Zoho's API, 7 through another route (2 built, 5 that refuse with `NeedsAnotherRoute` naming the route until it is built), and none is impossible.
 
 | In Zoho People's web app | Through the API | Through another route | Not possible |
 | --- | --- | --- | --- |
@@ -127,7 +127,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::jobs::list`, `zoho-people::projects::list`, `zoho-people::clients::list` | What time is logged against |
 | `zoho-people::timesheets::list`, `::create` | Timesheets, and sending a period for approval |
 | `zoho-people::timesheets::decide` | Approve or reject a timesheet, whole or per time log |
-| `zoho-people::timesheets::delete` | Delete one timesheet for good, submitted and approved ones too, where Zoho lets the account; once the person approved exactly that, its status among what they read. Zoho's page does not say whether the time in it stays, so `before` hands back every time log it held |
+| `zoho-people::timesheets::delete` | Delete one timesheet for good, the person's own or, where Zoho lets the account, another employee's, submitted and approved ones too; once the person approved exactly that, its status and hours among what they read. Zoho's page does not say whether the time in it stays, so the line says that it may go too and `before` hands back every time log it held, but not when a timer ran. Nor does it say whether the approver gets a notice |
 | `zoho-people::timesheets::withdraw` | Take a timesheet back from approval (refuses until its route is built) |
 | `zoho-people::leave::list`, `::balance` | Leave requests, and what is left of each type |
 | `zoho-people::leave::create`, `::cancel` | Apply for leave, cancel a request |
