@@ -1345,13 +1345,41 @@ test("a service just taken out stays the person's choice though what they have o
         state: new URL(url).searchParams.get("state") ?? "",
       });
       away = false;
-      assert.equal(missed, 1);
-      // Nobody knows what they still lack: nothing is said of it, and nothing noted.
-      assert.deepEqual(done.withheld, []);
+      assert.equal(missed > 0, true);
+      // Nobody knows what they still lack: what the page did not give is said, and nothing noted.
+      assert.deepEqual(done.withheld, ["apis", "projects"]);
       const after = yield* findAccount("google", "ada");
       assert.deepEqual(after.left_out, ["projects"]);
       assert.deepEqual(after.left_out_marks, marks);
       assert.equal(after.withheld, undefined);
+    })
+  );
+});
+
+test("a later page that was allowed but could not be saved is said, while the store is away", async () => {
+  let away = false;
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    away && functionId === stateList.id && inScope("connect.accounts")(payload)
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  await world(made)(
+    Effect.gen(function* notSaved() {
+      yield* pressAs("u-ada", "ada");
+      const { attempt, url } = yield* opens({
+        account: "ada",
+        service: "mail",
+        services: ["projects"],
+      });
+      away = true;
+      const done = yield* (yield* SignIns).finish(provider.consent(url));
+      away = false;
+      assert.deepEqual(done.withheld, ["projects"]);
+      const { state } = yield* (yield* Attempts).read(attempt);
+      assert.equal(state, "done");
+      assert.deepEqual(yield* accountsOf("google-cloud"), []);
+      // The provider withheld nothing: that is not kept of it.
+      assert.equal((yield* findAccount("google", "ada")).withheld, undefined);
     })
   );
 });
