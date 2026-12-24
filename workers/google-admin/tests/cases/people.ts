@@ -128,6 +128,23 @@ export const people: readonly Case[] = [
     },
   },
   {
+    answer: ada,
+    contract: admin.setArchived,
+    input: {
+      admin_now: "no",
+      archived: true,
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
+    output: { ...adaOut, before: { archived: false } },
+    there: { [ADA]: { ...ada, archived: false } },
+    sent: {
+      body: { archived: true },
+      method: "PATCH",
+      path: `${D}/users/1001`,
+    },
+  },
+  {
     contract: admin.deleteUser,
     input: {
       admin_now: "no",
@@ -140,6 +157,7 @@ export const people: readonly Case[] = [
   {
     contract: admin.undeleteUser,
     input: {
+      admin_now: "no",
       org_unit: "/Sales",
       id: "1001",
       name_now: "Ada Lovelace",
@@ -166,8 +184,8 @@ export const people: readonly Case[] = [
       created_at: null,
       email: "guest@example.org",
       id: "1009",
-      is_admin: false,
-      is_delegated_admin: false,
+      is_admin: null,
+      is_delegated_admin: null,
       last_login_at: null,
       name: null,
       org_unit: null,
@@ -356,6 +374,15 @@ export const people: readonly Case[] = [
     input: { user: "1001" },
     output: { codes: ["12345678"] },
     sent: { method: "GET", path: `${D}/users/1001/verificationCodes` },
+  },
+  {
+    contract: admin.invalidateVerificationCodes,
+    input: { name_now: "Ada Lovelace", user: "ada@example.com" },
+    there: { [ADA]: ada },
+    sent: {
+      method: "POST",
+      path: `${D}/users/1001/verificationCodes/invalidate`,
+    },
   },
   {
     answer: { groups: [sales] },

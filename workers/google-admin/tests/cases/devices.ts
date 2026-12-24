@@ -204,6 +204,22 @@ export const devices: readonly Case[] = [
     },
   },
   {
+    contract: admin.wipeMobile,
+    input: {
+      device: "m1",
+      last_sync_now: "2026-12-20T17:30:04.325Z",
+      model_now: "Pixel 9",
+      users_now: ["ada@example.com"],
+      what: "device",
+    },
+    there: { [M1]: { ...phone, lastSync: "2026-12-20T17:30:04.325Z" } },
+    sent: {
+      body: { action: "admin_remote_wipe" },
+      method: "POST",
+      path: `${C}/devices/mobile/m1/action`,
+    },
+  },
+  {
     contract: admin.deleteMobile,
     input: {
       device: "m1",

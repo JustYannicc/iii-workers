@@ -172,10 +172,9 @@ const Groups = Schema.Struct({
 const cannotTell = () => new GroupHoldsRole({ reason: "cannot_tell" });
 
 /**
- * Fails with GroupHoldsRole when a group holds an admin role, or a group it is in does. Google says
- * that a role can be held through a group, and not whether that reaches a group inside it, so every
- * group above counts too, and so does whatever Google does not say.
- * https://developers.google.com/workspace/admin/directory/v1/guides/manage-roles
+ * Fails with GroupHoldsRole when a group holds an admin role, or a group it is in does: Google says
+ * that a role given to a group reaches the groups inside it too. Whatever Google does not say counts
+ * as a role. https://knowledge.workspace.google.com/admin/users/assign-specific-admin-roles
  */
 export const holdsNoRole = (
   account: string | undefined,
@@ -226,9 +225,15 @@ export const holdsNoRole = (
     })
   );
 
-const Nobody = Schema.Struct({ id: Schema.String });
+const ByAddress = Schema.Struct({
+  email: Schema.optionalKey(Schema.String),
+  primaryEmail: Schema.optionalKey(Schema.String),
+});
 
-/** Whether an address is a user's or a group's of the Workspace, or neither that Google shows. */
+/**
+ * Whether an address is a user's or a group's of the Workspace, or neither that Google shows. An
+ * alias finds them too: it is "alias", since the person reads another address than theirs.
+ */
 export const kindOf = Effect.fnUntraced(function* kindOf(
   account: string | undefined,
   key: string
@@ -236,18 +241,27 @@ export const kindOf = Effect.fnUntraced(function* kindOf(
   const isA = (owner: "groups" | "users") =>
     ask(
       { account, params: { key, owner }, path: `${DIRECTORY}/{owner}/{key}` },
-      Nobody
+      ByAddress
     ).pipe(
-      Effect.as(true),
+      Effect.map((found) =>
+        isSame(owner === "users" ? found.primaryEmail : found.email, key)
+          ? ("own" as const)
+          : ("alias" as const)
+      ),
       Effect.catchIf(
         (error) =>
           error._tag === "ServiceRefused" &&
           (error.status === 403 || error.status === 404),
-        () => Effect.succeed(false)
+        () => Effect.succeed(null)
       )
     );
-  if (yield* isA("users")) {
-    return "user" as const;
+  const asUser = yield* isA("users");
+  if (asUser !== null) {
+    return asUser === "own" ? ("user" as const) : asUser;
   }
-  return (yield* isA("groups")) ? ("group" as const) : ("outside" as const);
+  const asGroup = yield* isA("groups");
+  if (asGroup === null) {
+    return "outside" as const;
+  }
+  return asGroup === "own" ? ("group" as const) : asGroup;
 });

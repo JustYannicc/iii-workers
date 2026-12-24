@@ -68,7 +68,7 @@ test("listing users asks for the signed-in admin's own Workspace and shapes each
         email: "ada@example.com",
         id: "1001",
         is_admin: true,
-        is_delegated_admin: false,
+        is_delegated_admin: null,
         last_login_at: null,
         name: "Ada Lovelace",
         org_unit: "/",
@@ -85,7 +85,7 @@ test("a Workspace with no users answers an empty last page", async () => {
   assert.deepEqual(result.success, { next_page_token: null, users: [] });
 });
 
-test("a user named by email address is escaped into the path", async () => {
+test("a user named by email address is escaped into the path, and what Google leaves out is not taken for no", async () => {
   const { run, sent } = withConnect(functions, {
     body: { id: "1001", primaryEmail: "ada+x@example.com" },
     status: 200,
@@ -96,7 +96,7 @@ test("a user named by email address is escaped into the path", async () => {
     "/admin/directory/v1/users/ada%2Bx%40example.com"
   );
   assert.ok(result._tag === "Success");
-  assert.equal(result.success.is_admin, false);
+  assert.equal(result.success.is_admin, null);
 });
 
 test("a key that could leave its path never reaches connect", async () => {

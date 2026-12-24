@@ -23,7 +23,6 @@ rules:
   - "!google-admin::chrome-policies::update"
   - "!google-admin::chromeos::deprovision"
   - "!google-admin::chromeos::take-over"
-  - "!google-admin::customer::update"
   - "!google-admin::data-export::start"
   - "!google-admin::data-migration::start"
   - "!google-admin::domain-aliases::create"
@@ -31,7 +30,6 @@ rules:
   - "!google-admin::domains::create"
   - "!google-admin::domains::delete"
   - "!google-admin::domains::verify"
-  - "!google-admin::mobile-devices::wipe"
   - "!google-admin::org-units::move"
   - "!google-admin::recovery::update"
   - "!google-admin::role-assignments::create"
@@ -47,7 +45,6 @@ rules:
   - "!google-admin::users::make-admin"
   - "!google-admin::users::set-sign-in"
   - "!google-admin::verification-codes::generate"
-  - "!google-admin::verification-codes::invalidate"
   - google-admin::asps::delete::describe
   - google-admin::buildings::create::describe
   - google-admin::buildings::delete::describe
@@ -59,6 +56,7 @@ rules:
   - google-admin::chromeos::issue-command::describe
   - google-admin::chromeos::move::describe
   - google-admin::chromeos::update::describe
+  - google-admin::customer::update::describe
   - google-admin::features::create::describe
   - google-admin::features::delete::describe
   - google-admin::features::rename::describe
@@ -73,29 +71,32 @@ rules:
   - google-admin::members::update::describe
   - google-admin::mobile-devices::act::describe
   - google-admin::mobile-devices::delete::describe
+  - google-admin::mobile-devices::wipe::describe
   - google-admin::org-units::create::describe
   - google-admin::org-units::delete::describe
   - google-admin::org-units::update::describe
-  - google-admin::print-servers::create::describe
   - google-admin::print-servers::create-many::describe
-  - google-admin::print-servers::delete::describe
+  - google-admin::print-servers::create::describe
   - google-admin::print-servers::delete-many::describe
+  - google-admin::print-servers::delete::describe
   - google-admin::print-servers::update::describe
-  - google-admin::printers::create::describe
   - google-admin::printers::create-many::describe
-  - google-admin::printers::delete::describe
+  - google-admin::printers::create::describe
   - google-admin::printers::delete-many::describe
+  - google-admin::printers::delete::describe
   - google-admin::printers::update::describe
   - google-admin::schemas::create::describe
   - google-admin::support::create::describe
   - google-admin::tokens::delete::describe
   - google-admin::users::aliases::add::describe
   - google-admin::users::aliases::remove::describe
-  - google-admin::users::create::describe
   - google-admin::users::create-guest::describe
+  - google-admin::users::create::describe
   - google-admin::users::delete::describe
   - google-admin::users::photos::delete::describe
   - google-admin::users::photos::set::describe
+  - google-admin::users::set-archived::describe
   - google-admin::users::sign-out::describe
   - google-admin::users::undelete::describe
   - google-admin::users::update::describe
+  - google-admin::verification-codes::invalidate::describe

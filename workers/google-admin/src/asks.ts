@@ -17,6 +17,7 @@ const What = Schema.Literals([
   "group",
   "member",
   "org unit",
+  "organization",
   "print server",
   "printer",
   "room",
@@ -37,13 +38,26 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
 export const heldTo = (what: typeof What.Type, holds: boolean) =>
   holds ? Effect.void : Effect.fail(new NotWhatWasApproved({ what }));
 
+/** Fields one would look for in a function, and the function that has them. */
+const ELSEWHERE = new Map([
+  ["google-admin::users::create archived", "google-admin::users::set-archived"],
+  ["google-admin::users::update archived", "google-admin::users::set-archived"],
+]);
+
+/** Where the first of these fields is taken, when another function does. */
+export const takenBy = (function_id: string, fields: readonly string[]) =>
+  fields
+    .map((field) => ELSEWHERE.get(`${function_id} ${field}`))
+    .find((each) => each !== undefined);
+
 /** The call names a field the function does not take. Nothing was changed. */
 export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(
   "FieldNotTaken",
   { fields: Schema.Array(Schema.String), function_id: Schema.String }
 ) {
   override get message() {
-    return `Nothing was changed: ${this.function_id} does not take ${this.fields.join(", ")}. Leave it out, or use the function that takes it.`;
+    const other = takenBy(this.function_id, this.fields);
+    return `Nothing was changed: ${this.function_id} does not take ${this.fields.join(", ")}. ${other === undefined ? "Leave it out, or use the function that takes it" : `${other} does that`}.`;
   }
 }
 

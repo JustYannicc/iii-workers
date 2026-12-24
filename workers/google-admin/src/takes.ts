@@ -5,7 +5,7 @@ import { CurrentInvocation, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import type { describeContract } from "person-approval/contract";
 
-import { FieldNotTaken } from "./asks.ts";
+import { FieldNotTaken, takenBy } from "./asks.ts";
 import { lineFor } from "./words.ts";
 import type { Line } from "./words.ts";
 
@@ -86,11 +86,12 @@ export const describing = <I>(
         (held) => held.arguments
       );
       const fields = droppedFrom(sent, jsonOf(input));
+      const other = takenBy(contract.id.replace(/::describe$/u, ""), fields);
       return {
         summary:
           fields.length === 0
             ? lineFor(line(input))
-            : `This names ${fields.length === 1 ? "a field" : "fields"} the function does not take (${fields.slice(0, 3).join(", ")}): it will be refused`,
+            : `This names ${fields.length === 1 ? "a field" : "fields"} the function does not take (${fields.slice(0, 3).join(", ")}): it will be refused${other === undefined ? "" : `. ${other} does that`}`,
       };
     })
   );

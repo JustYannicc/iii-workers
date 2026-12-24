@@ -135,6 +135,23 @@ export const deleteMobileLine = lineOf(
     `Take ${mobile(on)} off the Workspace's list. On some iPhones that also removes the work apps; it comes back when it syncs again`
 );
 
+// https://knowledge.workspace.google.com/admin/devices/wipe-corporate-data-from-a-device
+export const wipeMobileLine = lineOf(
+  ({
+    last_sync_now,
+    what,
+    ...on
+  }: MobileNow & {
+    readonly last_sync_now: string | null;
+    readonly what: "device" | "work_account";
+  }) => {
+    const which = `${mobile(on)}, last seen ${last_sync_now === null ? "never, for all Google says" : whole(last_sync_now)}`;
+    return what === "device"
+      ? `WIPE ${which}: ERASES EVERYTHING ON IT, PERSONAL TOO, for good`
+      : `Wipe the work account off ${which}. If it is the company's or set up for work only, that ERASES EVERYTHING ON IT, PERSONAL TOO, for good`;
+  }
+);
+
 interface Printing {
   readonly description?: string;
   readonly displayName?: string;

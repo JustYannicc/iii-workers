@@ -2,6 +2,8 @@
 // long text is shortened here, where it can be seen, with its length. Nothing a call sends or loses
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
+import type { Schema } from "effect";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
@@ -11,8 +13,8 @@ const TURNING =
 /** Below this a title says too little: the wording is cut before the texts are. */
 const READABLE = 30;
 
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
+/** A whole text in quotes, or another value as JSON, with what could pass for its end escaped. */
+export const whole = (words: typeof Schema.Json.Type) =>
   JSON.stringify(words).replaceAll(
     TURNING,
     (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`

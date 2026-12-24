@@ -21,6 +21,7 @@ import {
   updateChromeOsLine,
 } from "./lines/devices.ts";
 import { refusedLine } from "./lines/said.ts";
+import { OrgUnitPlace } from "./org-units.ts";
 import {
   account,
   act,
@@ -98,7 +99,7 @@ export const listChromeOs = defineFunction({
         "status",
       ])
     ),
-    org_unit: Schema.optionalKey(Schema.String),
+    org_unit: Schema.optionalKey(OrgUnitPlace),
     page_token: PageToken,
     query: Schema.optionalKey(
       Schema.String.annotate({
@@ -129,7 +130,10 @@ export const updateChromeOs = defineFunction({
   ),
   input: Schema.Struct({
     account,
-    changes: Schema.Struct({ ...Annotations, orgUnitPath: optional }),
+    changes: Schema.Struct({
+      ...Annotations,
+      orgUnitPath: Schema.optionalKey(OrgUnitPlace),
+    }),
     device: DeviceId,
     serial_number_now: SerialNumber,
   }).check(
@@ -148,7 +152,7 @@ export const moveChromeOs = defineFunction({
   input: Schema.Struct({
     account,
     devices: Devices,
-    org_unit: Schema.String,
+    org_unit: OrgUnitPlace,
   }).check(showsWhole(moveChromeOsLine)),
   output: Done,
 });
@@ -215,7 +219,7 @@ export const countChromeOs = defineFunction({
     account,
     filter: Schema.optionalKey(Schema.String),
     include_child_org_units: Schema.optionalKey(Schema.Boolean),
-    org_unit: Schema.optionalKey(Schema.String),
+    org_unit: Schema.optionalKey(OrgUnitPlace),
   }),
   output: Schema.Struct({ count: Schema.Int }),
 });

@@ -58,11 +58,11 @@ export const ending = (id: string) =>
 /** The line of a call as an account, from what it does. */
 export const lineOf =
   <Input extends { readonly account?: string | undefined }>(
-    says: (input: Input, most: number) => string
+    says: (input: Input, most: number, isAmple: boolean) => string
   ) =>
   (input: Input): Line => ({
     account: input.account,
-    says: ({ most }) => says(input, most),
+    says: ({ isAmple, most }) => says(input, most, isAmple),
   });
 
 /** The line of what is never done here, or not yet: nothing would come of a yes. */
