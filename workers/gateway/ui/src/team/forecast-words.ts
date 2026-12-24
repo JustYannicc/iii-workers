@@ -55,6 +55,8 @@ const money = (value: number | null) =>
   value === null ? null : `${usd.format(value)} a month`;
 
 const refused = "Blocked work is not quantified";
+export const missed =
+  "Some requests were refused or may be missing from the record";
 
 const weekly = (row: ForecastProviderView) =>
   row.quality === "review" && row.exactNotComputed === true;
@@ -82,11 +84,11 @@ const reviewReason = (
 ) => {
   if (current.reason === refused) {
     if (current.minimumAccounts !== undefined) {
-      return "Some requests were refused, so this is a minimum.";
+      return `${missed}, so this is a minimum.`;
     }
     return later?.minimumAccounts === undefined
-      ? "Some requests were refused. Weekly usage does not establish a minimum."
-      : "Some requests were refused. Only the larger team has a proven minimum.";
+      ? `${missed}. The measured use does not establish a minimum.`
+      : `${missed}. Only the larger team has a proven minimum.`;
   }
   const partial = weekly(current) ? current : later;
   if (partial && weekly(partial)) {
