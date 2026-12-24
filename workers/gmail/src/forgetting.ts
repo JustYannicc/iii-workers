@@ -7,6 +7,7 @@ import { fromConnect } from "connect/removal-costs";
 import { Effect, Layer, Schedule } from "effect";
 import { EvlogLogger, implement, saidOnce, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { isSameAccount } from "iii-effect-adapters/owner";
 import type { Owner } from "iii-effect-adapters/owner";
 import { History } from "iii-effect-workflow";
 import type { StepNames } from "iii-effect-workflow";
@@ -221,23 +222,33 @@ const expire = Effect.gen(function* expireFinished() {
   }
 });
 
-/**
- * How many of an account's rows are such; undefined when one of them does not say whose it is, since
- * it may be this account's.
- */
-const countOf = <A>(
-  entries: readonly { readonly owner: Owner | undefined; readonly row: A }[],
-  accountId: string,
-  isSuch: (row: A) => boolean
-) => {
-  const such = entries.filter(({ row }) => isSuch(row));
-  return such.some(({ owner }) => owner === undefined)
-    ? undefined
-    : such.filter(({ owner }) => owner?.account_id === accountId).length;
-};
+type Entries<A> = readonly {
+  readonly owner: Owner | undefined;
+  readonly row: A;
+}[];
 
-const isWaiting = ({ status }: { readonly status: string }) =>
-  status === "waiting";
+/** How many of these rows are the account's. */
+const countOf = (
+  entries: Entries<unknown>,
+  account: typeof accountRemovalCosts.input.Type
+) =>
+  entries.filter(
+    ({ owner }) => owner !== undefined && isSameAccount(owner, account)
+  ).length;
+
+/**
+ * How many of an account's rows wait; undefined when a waiting one does not say whose it is, since
+ * it may be this account's, and then ends with it.
+ */
+const countWaiting = (
+  entries: Entries<{ readonly status: string }>,
+  account: typeof accountRemovalCosts.input.Type
+) => {
+  const waiting = entries.filter(({ row }) => row.status === "waiting");
+  return waiting.some(({ owner }) => owner === undefined)
+    ? undefined
+    : countOf(waiting, account);
+};
 
 /** Whether its conversation may still be archived: failed, or stuck and about to be found so. */
 const isNotPutBack = ({ returning_since: since, status }: Snoozed) =>
@@ -246,28 +257,30 @@ const isNotPutBack = ({ returning_since: since, status }: Snoozed) =>
     (since === undefined || olderThan(since, scheduled.STALE_MS)));
 
 /** What `forgetting` would end for an account, before the person removes it. */
-const accountRemovalCostsLive = implement(
-  accountRemovalCosts,
-  ({ account_id }) =>
-    Effect.gen(function* countWhatEnds() {
-      yield* fromConnect;
-      const sends = yield* scheduled.rows.entries;
-      const snoozes = yield* snoozed.rows.entries;
-      // By the kinds the service's description has words for (service.ts); one that cannot be
-      // counted for sure is left out, and the dialog says so.
-      const counted = {
-        conversations: countOf(snoozes, account_id, isWaiting),
-        mails: countOf(sends, account_id, isWaiting),
-        not_put_back: countOf(snoozes, account_id, isNotPutBack),
-      };
-      const counts = Object.fromEntries(
-        Object.entries(counted).flatMap(([kind, count]) =>
-          count === undefined ? [] : [[kind, count]]
-        )
-      );
-      (yield* EvlogLogger).set({ removal_costs: counts });
-      return { counts };
-    })
+const accountRemovalCostsLive = implement(accountRemovalCosts, (account) =>
+  Effect.gen(function* countWhatEnds() {
+    yield* fromConnect;
+    const sends = yield* scheduled.rows.entries;
+    const snoozes = yield* snoozed.rows.entries;
+    // By the kinds the service's description has words for (service.ts); one that cannot be
+    // counted for sure is left out, and the dialog says so.
+    const counted = {
+      conversations: countWaiting(snoozes, account),
+      mails: countWaiting(sends, account),
+      // One that does not say whose it is stays listed whatever is removed, so it is not counted.
+      not_put_back: countOf(
+        snoozes.filter(({ row }) => isNotPutBack(row)),
+        account
+      ),
+    };
+    const counts = Object.fromEntries(
+      Object.entries(counted).flatMap(([kind, count]) =>
+        count === undefined ? [] : [[kind, count]]
+      )
+    );
+    (yield* EvlogLogger).set({ removal_costs: counts });
+    return { counts };
+  })
 );
 
 // The rows need the workflow engine and the watches do not, so what all of it needs is said here.

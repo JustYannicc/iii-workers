@@ -21,6 +21,10 @@ export const removalCosts = (worker: string) =>
         description:
           "The account's own id in connect, which a rename keeps: what the worker's records name it by.",
       }),
+      connected_at: Schema.String.annotate({
+        description:
+          "When it was first connected, which a rename keeps too: a record that has this time is this account's even where connect had to make its id again.",
+      }),
     }),
     internal: true,
     observable: false,

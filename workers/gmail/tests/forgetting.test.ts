@@ -655,8 +655,9 @@ test("connect is told what removing an account would stop, only what waits and o
     status: "returning",
   });
   w.edit("gmail.snoozed", await w.snooze("home", HOUR), { status: "failed" });
-  const { account_id } = w.work;
-  const costs = await w.run(call(accountRemovalCosts, { account_id }));
+  const { account_id, connected_at } = w.work;
+  const about = { account_id, connected_at };
+  const costs = await w.run(call(accountRemovalCosts, about));
   assert.ok(costs._tag === "Success");
   const { counts } = costs.success;
   assert.deepEqual(counts, { conversations: 1, mails: 2, not_put_back: 3 });
@@ -670,10 +671,49 @@ test("connect is told what removing an account would stop, only what waits and o
   await w.dispose();
 
   const other = world({ caller: "harness" });
-  const denied = await other.run(call(accountRemovalCosts, { account_id }));
+  const denied = await other.run(call(accountRemovalCosts, about));
   assert.ok(denied._tag === "Failure");
   assert.ok(denied.failure instanceof NotConnect);
   await other.dispose();
+});
+
+/** What connect asks about the account "work" with. */
+const aboutWork = ({ work }: ReturnType<typeof world>) => ({
+  account_id: work.account_id,
+  connected_at: work.connected_at,
+});
+
+test("an old failed snooze that does not say whose it is hides nothing, since no removal ends it", async () => {
+  const w = world({ caller: "connect" });
+  const old = await w.snooze("home", HOUR);
+  const stuck = await w.snooze("home", HOUR);
+  w.edit("gmail.snoozed", old, { status: "failed" });
+  w.edit("gmail.snoozed", stuck, { status: "returning" });
+  w.drop("gmail.snoozed", old, "owner");
+  w.drop("gmail.snoozed", stuck, "owner");
+  w.edit("gmail.snoozed", await w.snooze("work", HOUR), { status: "failed" });
+  const costs = await w.run(call(accountRemovalCosts, aboutWork(w)));
+  assert.ok(costs._tag === "Success");
+  assert.deepEqual(costs.success.counts, {
+    conversations: 0,
+    mails: 0,
+    not_put_back: 1,
+  });
+  await w.dispose();
+});
+
+test("an account whose id connect had to make again is known by when it was connected", async () => {
+  const w = world({ caller: "connect" });
+  await w.schedule("work", HOUR);
+  const costs = await w.run(
+    call(accountRemovalCosts, {
+      ...aboutWork(w),
+      account_id: "00000000-0000-4000-8000-00000000ffff",
+    })
+  );
+  assert.ok(costs._tag === "Success");
+  assert.equal(costs.success.counts.mails, 1);
+  await w.dispose();
 });
 
 test("a kind with a row that does not say whose it is is not counted, and the others are", async () => {
@@ -682,16 +722,12 @@ test("a kind with a row that does not say whose it is is not counted, and the ot
   await w.schedule("work", HOUR);
   await w.snooze("work", HOUR);
   w.drop("gmail.scheduled", mail, "owner");
-  const costs = await w.run(
-    call(accountRemovalCosts, { account_id: w.work.account_id })
-  );
+  const costs = await w.run(call(accountRemovalCosts, aboutWork(w)));
   assert.ok(costs._tag === "Success");
   assert.deepEqual(costs.success.counts, { conversations: 1, not_put_back: 0 });
   // Once it is over it ends with no account, and hides nothing.
   w.edit("gmail.scheduled", mail, { status: "sent" });
-  const after = await w.run(
-    call(accountRemovalCosts, { account_id: w.work.account_id })
-  );
+  const after = await w.run(call(accountRemovalCosts, aboutWork(w)));
   assert.ok(after._tag === "Success");
   assert.equal(after.success.counts.mails, 1);
   await w.dispose();
