@@ -269,7 +269,7 @@ test("first boot seeds the defaults, reads the entry raw and observes its own en
     {
       source: {
         function_id: "ade::ui::asset",
-        args: { kind: "script", path: "test-worker/settings.js" },
+        args: { kind: "form", path: "test-worker/settings.js" },
       },
       target: "test-worker::settings-content",
     },

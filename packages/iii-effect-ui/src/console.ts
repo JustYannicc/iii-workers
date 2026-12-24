@@ -10,7 +10,12 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { IIIWorker, isRecord } from "iii-effect/client";
-import type { Handler, Request } from "iii-effect/client";
+import type {
+  Handler,
+  ObserveOptions,
+  ObserveSource,
+  Request,
+} from "iii-effect/client";
 import { CallFailed, ObserveFailed } from "iii-effect/contract";
 
 import { memoryOf } from "./remembered.ts";
@@ -90,6 +95,32 @@ const send = (
   }
 };
 
+/** An observer of the tab's for as long as the scope lives. */
+const observer = (
+  iii: ExtensionIii,
+  source: ObserveSource,
+  target: string,
+  options: ObserveOptions
+) =>
+  Effect.acquireRelease(
+    Effect.try({
+      catch: (error) =>
+        new ObserveFailed({
+          code: errorCode(error) ?? "observe_failed",
+          message: errorMessage(error),
+        }),
+      try: () =>
+        iii.observe(
+          source,
+          target.endsWith(`::${iii.browserId}`)
+            ? target
+            : `${target}::${iii.browserId}`,
+          options
+        ),
+    }),
+    (dispose) => Effect.sync(dispose)
+  ).pipe(Effect.asVoid);
+
 /**
  * The console tab's client as an IIIWorker. Functions a page registers are the tab's own
  * (`<id>::<browserId>`, gone with the tab), and an observer whose target is one of them is pointed
@@ -103,24 +134,14 @@ export const consoleWorker = (iii: ExtensionIii): Layer.Layer<IIIWorker> =>
     isObserved: () => false,
     name: `console-${iii.browserId}`,
     observe: (source, target, options) =>
-      Effect.acquireRelease(
-        Effect.try({
-          catch: (error) =>
-            new ObserveFailed({
-              code: errorCode(error) ?? "observe_failed",
-              message: errorMessage(error),
-            }),
-          try: () =>
-            iii.observe(
-              source,
-              target.endsWith(`::${iii.browserId}`)
-                ? target
-                : `${target}::${iii.browserId}`,
-              options
-            ),
-        }),
-        (dispose) => Effect.sync(dispose)
-      ).pipe(Effect.asVoid),
+      observer(iii, source, target, options),
+    // The console client does not say how an observer fares: one it took counts as active.
+    observerStates: (source, target) =>
+      Stream.unwrap(
+        observer(iii, source, target, {}).pipe(
+          Effect.as(Stream.concat(Stream.succeed("active"), Stream.never))
+        )
+      ),
     // The browser SDK hands a new listener its state at once, and then every change of it: back is
     // connected after having been connected and lost. An older console has no listener.
     reconnects: Stream.callback<undefined>((queue) =>
