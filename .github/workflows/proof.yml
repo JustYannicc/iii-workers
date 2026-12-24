@@ -1,0 +1,49 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/linked-items-refused"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: github read tests, commit: e35dedfa105bec2a964e1d01c00ffaff5f48f920, folder: github, pages: github, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: github read clippy, commit: e35dedfa105bec2a964e1d01c00ffaff5f48f920, folder: github, pages: github, run: "cargo fmt --all --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: github find tests, commit: 23af367697e7c89672e002943fb06daacd61d007, folder: github, pages: github, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: github find clippy, commit: 23af367697e7c89672e002943fb06daacd61d007, folder: github, pages: github, run: "cargo fmt --all --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Get the engine
+        if: matrix.engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          if [ "$ENGINE" = rc ]; then sh /tmp/install-iii.sh --rc; else III_RELEASE_TAG="iii/$ENGINE" sh /tmp/install-iii.sh; fi
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV" && iii --version
+      - name: Build the workers' pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.pages }}; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
