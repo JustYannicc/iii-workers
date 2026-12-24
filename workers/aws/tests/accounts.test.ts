@@ -17,7 +17,7 @@ import {
   setProduction,
   SignInRequired,
 } from "../src/contracts.ts";
-import { standIn } from "./stand-in.ts";
+import { standIn, WORK_ID } from "./stand-in.ts";
 
 test("the first listing reads every page of accounts and each account's roles; the next reads nothing", async () => {
   const { run, sent } = standIn({ pageSize: 1 });
@@ -132,7 +132,13 @@ test("a new sign-in under an old name starts over: its accounts read anew, old m
     call(setProduction, { aws_account_id: "123456789012", production: true })
   );
   await run(call(setDefault, { aws_account: "Sandbox", role: "Admin" }));
-  fake.connectedAt = "2026-02-01T00:00:00.000Z";
+  fake.signIns = [
+    {
+      connectedAt: "2026-02-01T00:00:00.000Z",
+      id: "7d9e2f34-1111-4222-8333-944455556666",
+      name: "work",
+    },
+  ];
   fake.accounts = [{ id: "777788889999", name: "Other", roles: ["ReadOnly"] }];
   const after = await run(call(listAccounts, {}));
   assert.ok(after._tag === "Success");
@@ -178,12 +184,12 @@ test("the scheduled check reads again only sign-ins not read for check_every_hou
   // Read seven hours ago, as the state worker would hold it.
   const kept = Schema.decodeUnknownSync(
     Schema.Struct({ value: Schema.String })
-  )(state("state::get", { key: "choices/work", scope: SCOPE }));
+  )(state("state::get", { key: `account/${WORK_ID}`, scope: SCOPE }));
   const saved = Schema.decodeUnknownSync(
     Schema.Record(Schema.String, Schema.Unknown)
   )(JSON.parse(kept.value));
   state("state::set", {
-    key: "choices/work",
+    key: `account/${WORK_ID}`,
     scope: SCOPE,
     value: JSON.stringify({
       ...saved,

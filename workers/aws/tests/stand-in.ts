@@ -8,6 +8,7 @@ import {
   deviceState,
   SignInFailed,
   getAccount,
+  listAccounts as listConnected,
   ServiceUnavailable,
   signIn as connectSignIn,
   SignInRequired,
@@ -44,6 +45,19 @@ export interface FakeAccount {
   readonly roles: readonly string[];
 }
 
+/** A sign-in as connect keeps it: a rename changes its name, never its id or when it connected. */
+export interface FakeSignIn {
+  name: string;
+  /** The account's own id; undefined is a connect from before ids. */
+  id: string | undefined;
+  connectedAt: string;
+  /** What the portal assigns this sign-in, when not `Fake.accounts`. */
+  accounts?: FakeAccount[];
+}
+
+/** The id connect gave the sign-in `work`. */
+export const WORK_ID = "0b6c1d52-3f0e-4c57-9a41-6f2f0c7d1a10";
+
 /** What the fake MCP server answers a tools/call with, by tool name. */
 export type ToolAnswer = (
   args: JsonObject
@@ -77,8 +91,10 @@ export interface Fake {
   listRefused: boolean;
   /** How many of the next aws::on-accounts-changed calls the engine fails. */
   raiseFails: number;
-  /** When the sign-in `work` was connected: a new value is a new sign-in under the same name. */
-  connectedAt: string;
+  /** The sign-ins connect has; the first is the default. */
+  signIns: FakeSignIn[];
+  /** Called before the state worker answers a call; a true answer is the engine failing it. */
+  stateFails: (functionId: string, key: string) => boolean;
 }
 
 const SESSION = "session-7";
@@ -133,13 +149,14 @@ const json = (
 });
 
 /** The access portal, paged as AWS pages it. */
-const portal = (fake: Fake, sent: Sent): Reply => {
+const portal = (fake: Fake, sent: Sent, signIn: FakeSignIn): Reply => {
   const query = sent.query ?? {};
+  const assigned = signIn.accounts ?? fake.accounts;
   if (sent.path === "/assignment/accounts") {
     const start = Number(query.next_token ?? "0");
-    const page = fake.accounts.slice(start, start + fake.pageSize);
+    const page = assigned.slice(start, start + fake.pageSize);
     const next =
-      start + fake.pageSize < fake.accounts.length
+      start + fake.pageSize < assigned.length
         ? String(start + fake.pageSize)
         : undefined;
     const listed = {
@@ -152,7 +169,7 @@ const portal = (fake: Fake, sent: Sent): Reply => {
     return json(next === undefined ? listed : { ...listed, nextToken: next });
   }
   if (sent.path === "/assignment/roles") {
-    const account = fake.accounts.find((each) => each.id === query.account_id);
+    const account = assigned.find((each) => each.id === query.account_id);
     if (account === undefined) {
       return json({ message: "No access" }, 403);
     }
@@ -260,9 +277,16 @@ export const standIn = (
       }),
     },
     unknown: false,
-    connectedAt: "2026-01-01T00:00:00.000Z",
     listRefused: false,
     raiseFails: 0,
+    signIns: [
+      {
+        connectedAt: "2026-01-01T00:00:00.000Z",
+        id: WORK_ID,
+        name: "work",
+      },
+    ],
+    stateFails: () => false,
     unavailableAt: undefined,
     unavailableReason: "aws did not answer in time",
     signInAgain: undefined,
@@ -272,6 +296,41 @@ export const standIn = (
     ...setup,
   };
   const sent: Sent[] = [];
+  const held = (
+    service: string,
+    account: string | undefined
+  ): Effect.Effect<FakeSignIn, AccountNotFound> => {
+    const found = fake.signIns.find(
+      (each) => account === undefined || each.name === account
+    );
+    if (found !== undefined) {
+      return Effect.succeed(found);
+    }
+    const missing = {
+      available: fake.signIns.map((each) => each.name),
+      service,
+      sign_in_url: "http://127.0.0.1:3111/connect/start?service=aws",
+    };
+    return Effect.fail(
+      new AccountNotFound(
+        account === undefined ? missing : { ...missing, account }
+      )
+    );
+  };
+  const shown = (signIn: FakeSignIn) => ({
+    account: signIn.name,
+    connected_at: signIn.connectedAt,
+    default: signIn === fake.signIns[0],
+    identity: { id: "1", name: "someone" },
+    labels: [],
+    scopes: [],
+    service: "aws",
+    services: ["aws"],
+    sign_in_url: "http://127.0.0.1:3111/connect/start?service=aws",
+    status: fake.needsSignIn
+      ? ("needs_sign_in" as const)
+      : ("connected" as const),
+  });
   const devices: (
     | typeof deviceStart.input.Type
     | typeof deviceState.input.Type
@@ -328,8 +387,9 @@ export const standIn = (
             service: "aws",
           });
         }
+        const signIn = yield* held("aws", input.account);
         return input.sign === undefined
-          ? portal(fake, input)
+          ? portal(fake, input, signIn)
           : mcp(fake, input);
       })
     ),
@@ -344,29 +404,23 @@ export const standIn = (
           })
     ),
     implement(getAccount, (input) =>
-      input.account !== undefined && input.account !== "work"
-        ? Effect.fail(
-            new AccountNotFound({
-              account: input.account,
-              available: ["work"],
-              service: "aws",
-              sign_in_url: "http://127.0.0.1:3111/connect/start?service=aws",
-            })
-          )
-        : Effect.succeed({
-            account: "work",
-            connected_at: fake.connectedAt,
-            default: true,
-            identity: { id: "1", name: "someone" },
-            labels: [],
-            scopes: [],
-            service: "aws",
-            services: ["aws"],
-            sign_in_url: "http://127.0.0.1:3111/connect/start?service=aws",
-            status: fake.needsSignIn
-              ? ("needs_sign_in" as const)
-              : ("connected" as const),
-          })
+      held(input.service, input.account).pipe(
+        Effect.map((signIn) =>
+          signIn.id === undefined
+            ? shown(signIn)
+            : { ...shown(signIn), account_id: signIn.id }
+        )
+      )
+    ),
+    // As connect lists them: without the accounts' own ids.
+    implement(listConnected, () =>
+      Effect.succeed({
+        accounts: fake.signIns.map((signIn) => ({
+          ...shown(signIn),
+          display_name: signIn.name,
+          named: false,
+        })),
+      })
     )
   );
   const state = memoryState();
@@ -391,6 +445,19 @@ export const standIn = (
     proceed: Effect.Effect<unknown, CallFailed>
   ): Effect.Effect<unknown, CallFailed> => {
     const { functionId, payload } = made;
+    if (
+      functionId.startsWith("state::") &&
+      Predicate.hasProperty(payload, "key") &&
+      fake.stateFails(functionId, String(payload.key))
+    ) {
+      return Effect.fail(
+        new CallFailed({
+          code: "TIMEOUT",
+          functionId,
+          message: "the state worker is away",
+        })
+      );
+    }
     if (
       options.missingDevice === true &&
       (functionId === deviceStart.id || functionId === deviceState.id)

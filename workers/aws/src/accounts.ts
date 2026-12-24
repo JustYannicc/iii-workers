@@ -3,8 +3,8 @@
 import * as Effect from "effect/Effect";
 import { call } from "iii-effect";
 
-import { EMPTY, load, update } from "./choices.ts";
-import type { Listed, Saved } from "./choices.ts";
+import { load, update } from "./choices.ts";
+import type { Listed, Saved, SignIn } from "./choices.ts";
 import { onAccountsChanged } from "./contracts.ts";
 import { listAccounts, listRoles } from "./portal.ts";
 import { signInOf } from "./send.ts";
@@ -73,34 +73,24 @@ const changes = (
 /**
  * Save a change to the listing and raise aws::on-accounts-changed for what it changed. The change
  * is compared with the value the save was made against (state's compare-and-set), so two looks at
- * once raise it once. A first listing, or one of another sign-in under the name, raises nothing:
- * there is nothing to compare with.
+ * once raise it once. A first listing raises nothing: there is nothing to compare with.
  */
 /** The most changes kept for raising later per sign-in. */
 const MOST_KEPT = 50;
 
-const saveAndTell = (
-  signIn: string,
-  identity: string | undefined,
-  change: (before: Saved) => Saved
-) =>
+const saveAndTell = (signIn: SignIn, change: (before: Saved) => Saved) =>
   Effect.gen(function* savingAndTelling() {
     // The change is worked out against the value the save is made against (compare-and-set), and
     // kept with the listing until it has been raised: at least once, while fewer than MOST_KEPT wait.
     const saved = yield* update(signIn, (before) => {
       const after = change(before);
-      const comparable =
-        before.refreshed_at !== undefined &&
-        (identity === undefined || before.identity === identity);
-      const changed = comparable
-        ? changes(signIn, before.accounts, after.accounts)
-        : undefined;
+      const changed =
+        before.refreshed_at === undefined
+          ? undefined
+          : changes(signIn.name, before.accounts, after.accounts);
       // At most MOST_KEPT, the newest: while raising keeps failing, the oldest give way.
-      // Pending changes stay with their own sign-in's listing, whoever saves.
       const unannounced = [
-        ...(after.identity === before.identity
-          ? (before.unannounced ?? [])
-          : []),
+        ...(before.unannounced ?? []),
         ...(changed === undefined ? [] : [changed]),
       ].slice(-MOST_KEPT);
       const { unannounced: _old, ...rest } = after;
@@ -108,7 +98,11 @@ const saveAndTell = (
     });
     let left = saved;
     for (const event of saved.unannounced ?? []) {
-      const raised = yield* call(onAccountsChanged, event).pipe(
+      // One that waited through a rename is told under the name the sign-in has now.
+      const raised = yield* call(onAccountsChanged, {
+        ...event,
+        sign_in: signIn.name,
+      }).pipe(
         Effect.as(true),
         Effect.catch((error: { readonly message: string }) =>
           Effect.logWarning(
@@ -132,21 +126,11 @@ const saveAndTell = (
     return left;
   });
 
-/** A sign-in: its name at connect, and who it is at AWS. */
-interface Who {
-  readonly name: string;
-  readonly identity: string;
-}
-
-/**
- * Ask the portal again for every account and its roles, and save the listing. When the name now
- * belongs to another sign-in than the one the choices were made for, its marks and default are
- * dropped: they were someone else's choices about other accounts.
- */
 /** How many times a refresh reads again when a newer listing was saved while it read. */
 const MOST_READS = 3;
 
-const refreshAs = (who: Who) =>
+/** Ask the portal again for every account and its roles, and save the listing. */
+const refreshAs = (who: SignIn) =>
   Effect.gen(function* refreshing() {
     for (let read = 1; ; read += 1) {
       const started = new Date().toISOString();
@@ -161,27 +145,21 @@ const refreshAs = (who: Who) =>
       );
       const now = new Date().toISOString();
       let newer = false;
-      const saved = yield* saveAndTell(who.name, who.identity, (before) => {
-        const same =
-          before.identity === undefined || before.identity === who.identity;
+      const saved = yield* saveAndTell(who, (before) => {
         // A listing written after this read began (a role correction, another refresh) is newer
         // than it: keep that one, and read again.
-        newer =
-          same &&
-          before.changed_at !== undefined &&
-          before.changed_at > started;
+        newer = before.changed_at !== undefined && before.changed_at > started;
         return newer
           ? before
           : {
-              ...(same ? before : EMPTY),
+              ...before,
               accounts: listed,
               changed_at: now,
-              identity: who.identity,
               refreshed_at: now,
             };
       });
       if (!newer || read >= MOST_READS) {
-        return { saved, signIn: who.name };
+        return { saved, signIn: who };
       }
     }
   });
@@ -190,18 +168,14 @@ const refreshAs = (who: Who) =>
 export const refresh = (account: string | undefined) =>
   signInOf(account).pipe(Effect.flatMap(refreshAs));
 
-/**
- * What is saved for the sign-in, listed from the portal first when nothing is yet, or when it was
- * saved for another sign-in under the same name.
- */
+/** What is saved for the sign-in, listed from the portal first when nothing is yet. */
 export const current = (account: string | undefined) =>
   Effect.gen(function* currently() {
     const who = yield* signInOf(account);
-    const saved = yield* load(who.name);
-    if (saved.refreshed_at !== undefined && saved.identity === who.identity) {
-      return { identity: who.identity, saved, signIn: who.name };
-    }
-    return { identity: who.identity, ...(yield* refreshAs(who)) };
+    const saved = yield* load(who);
+    return saved.refreshed_at === undefined
+      ? yield* refreshAs(who)
+      : { saved, signIn: who };
   });
 
 const choose = (reason: string) => new ChooseTarget({ reason });
@@ -279,21 +253,20 @@ export const pick = (saved: Saved, words: readonly string[], named: Named) => {
  */
 export const target = (account: string | undefined, named: Named) =>
   Effect.gen(function* targeting() {
-    const { identity, saved, signIn } = yield* current(account);
+    const { saved, signIn } = yield* current(account);
     const { production_words } = yield* settings.get;
     const chosen = yield* pick(saved, production_words, named);
     const readAt = new Date().toISOString();
-    const roles = yield* listRoles(signIn, chosen.account.account_id);
+    const roles = yield* listRoles(signIn.name, chosen.account.account_id);
     // Roles assigned or taken away since the listing: corrected, and told as any change is.
     if (
       roles.length !== chosen.account.roles.length ||
       roles.some((role) => !chosen.account.roles.includes(role))
     ) {
       const now = new Date().toISOString();
-      // Only within the same sign-in, and never over a listing written after this read.
-      yield* saveAndTell(signIn, identity, (before) =>
-        before.identity === identity &&
-        (before.changed_at === undefined || before.changed_at <= readAt)
+      // Never over a listing written after this read.
+      yield* saveAndTell(signIn, (before) =>
+        before.changed_at === undefined || before.changed_at <= readAt
           ? {
               ...before,
               accounts: before.accounts.map((each) =>
@@ -316,7 +289,7 @@ export const target = (account: string | undefined, named: Named) =>
       account_name: chosen.account.account_name,
       production: chosen.account.production,
       role: chosen.role,
-      sign_in: signIn,
+      sign_in: signIn.name,
     };
     return ran;
   });

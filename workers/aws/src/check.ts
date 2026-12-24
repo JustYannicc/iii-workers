@@ -1,20 +1,25 @@
-// The scheduled look: every sign-in whose accounts were last read check_every_hours ago or more is
-// read again (raising aws::on-accounts-changed for what changed), and the approvals an earlier
-// version prepared are dropped, since nothing reads them. A sign-in that cannot be read is skipped, counted with its failure on the wide
-// event; the next look tries again.
+// The scheduled look: every sign-in connect has whose accounts were last read check_every_hours
+// ago or more is read again (raising aws::on-accounts-changed for what changed), and the approvals
+// an earlier version prepared are dropped, since nothing reads them. A sign-in that cannot be read
+// is skipped, counted with its failure on the wide event; the next look tries again.
+import { listAccounts as listSignIns } from "connect/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { KeyValueStore } from "effect/persistence";
-import { EvlogLogger } from "iii-effect";
+import { call, EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { refresh } from "./accounts.ts";
 import { PREFIX } from "./approvals.ts";
 import { Checker } from "./check-contract.ts";
 import { load } from "./choices.ts";
+import { signInOf } from "./send.ts";
 import { settings } from "./settings.ts";
 
-const CHOICES = "choices/";
+/** The sign-ins connect has now, by the names they have now. */
+const signInNames = call(listSignIns, { service: "aws" }).pipe(
+  Effect.map(({ accounts }) => accounts.map((each) => each.account))
+);
 
 const look = Effect.gen(function* looking() {
   const log = yield* EvlogLogger;
@@ -22,20 +27,22 @@ const look = Effect.gen(function* looking() {
   const { check_every_hours: hours } = yield* settings.get;
   const due = Date.now() - hours * 3_600_000;
   const keys: readonly string[] = yield* kv.keys;
-  const signIns = keys.flatMap((key) =>
-    key.startsWith(CHOICES) ? [key.slice(CHOICES.length)] : []
-  );
   let read = 0;
   // Why sign-ins were skipped, by failure; which sign-ins stays off the wide event.
   const skipped: string[] = [];
-  for (const signIn of signIns) {
+  const signIns = yield* Effect.result(signInNames);
+  if (signIns._tag === "Failure") {
+    skipped.push(signIns.failure._tag);
+  }
+  for (const name of signIns._tag === "Success" ? signIns.success : []) {
+    // One never listed waits for its first use: there is nothing to compare it with.
     const outcome = yield* Effect.result(
-      load(signIn).pipe(
-        Effect.flatMap((saved) =>
-          saved.refreshed_at !== undefined &&
-          Date.parse(saved.refreshed_at) > due
+      signInOf(name).pipe(
+        Effect.flatMap(load),
+        Effect.flatMap(({ refreshed_at: at }) =>
+          at === undefined || Date.parse(at) > due
             ? Effect.succeed(false)
-            : refresh(signIn).pipe(Effect.as(true))
+            : refresh(name).pipe(Effect.as(true))
         )
       )
     );
