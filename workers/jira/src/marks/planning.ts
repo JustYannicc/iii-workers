@@ -120,7 +120,7 @@ const version = { project: versionProject, version: versionName("id") };
 const VERSION_CHANGES = { ...VERSION, "body.name": words("named") };
 
 const COMPONENT = {
-  "body.assigneeType": exact("new issues go to"),
+  "body.assigneeType": exact("new issues to"),
   "body.description": words("about"),
   "body.leadAccountId": someone("led by"),
 } satisfies Readonly<Record<string, Show>>;

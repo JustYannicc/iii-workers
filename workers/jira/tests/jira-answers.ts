@@ -39,7 +39,10 @@ const titled = (
   key,
 });
 const planned = { fields: { epic: null, sprint: { id: 7, name: "Sprint 7" } } };
-const ADA = { accountId: "u-1", displayName: "Ada Lovelace" };
+const ADA = {
+  accountId: "5b10ac8d82e05b22cc7d4ef5",
+  displayName: "Ada Lovelace",
+};
 const BENTLEY = { accountId: "u-2", displayName: "Bentley Cook" };
 const VERSION = { id: "10010", name: "2.0", projectId: 10_000 };
 const PROJECT = {

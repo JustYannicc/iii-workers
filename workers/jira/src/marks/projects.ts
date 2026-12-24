@@ -64,8 +64,8 @@ const PROJECT_WITHOUT = {
   "body.permissionScheme": SHARED_SETUP,
 };
 const PROJECT = {
-  "body.assigneeType": exact("new issues go to"),
-  "body.categoryId": calledWithId("in the category", "category"),
+  "body.assigneeType": exact("new issues to"),
+  "body.categoryId": calledWithId("in category", "category"),
   "body.description": words("about"),
   "body.leadAccountId": someone("led by"),
   "body.url": exact("at"),
@@ -116,9 +116,9 @@ const CATEGORY = { "body.description": words("about") };
 const CATEGORY_CHANGES = { ...CATEGORY, "body.name": words("named") };
 const TEAM = {
   "body.capacity": exact("capacity"),
-  "body.memberAccountIds": (value, { given, person }) =>
+  "body.memberAccountIds": (value, { given, holder }) =>
     Array.isArray(value)
-      ? `with ${wholeList(textsAt(given, "body", "memberAccountIds").map(person)) || "nobody"}`
+      ? `with ${textsAt(given, "body", "memberAccountIds").map(holder).join(", ") || "nobody"}`
       : undefined,
   "body.planningStyle": exact("planning by"),
   "body.sprintLength": exact("weeks per sprint"),
@@ -151,9 +151,7 @@ export const projects: JiraMarks = {
       said: ["body.group", "body.user", "id", "projectIdOrKey"],
       says: (call) => {
         const who = [
-          ...textsAt(call.given, "body", "user").map((id) =>
-            whole(call.person(id))
-          ),
+          ...textsAt(call.given, "body", "user").map(call.holder),
           ...textsAt(call.given, "body", "group").map(theGroup),
         ];
         return `Let ${who.join(", ")} into ${theRole(call)}`;
@@ -212,7 +210,7 @@ export const projects: JiraMarks = {
       said: ["body.leadAccountId", "body.name"],
       says: (call) => {
         const lead = call.text("body.leadAccountId");
-        const led = lead === "" ? "" : ` led by ${whole(call.person(lead))}`;
+        const led = lead === "" ? "" : ` led by ${call.holder(lead)}`;
         return `Make the Jira plan ${whole(call.text("body.name"))}${led}, seen by whom Jira's default says`;
       },
     }),
@@ -283,7 +281,7 @@ export const projects: JiraMarks = {
         const user = call.text("user");
         const group = call.text("group");
         const who = [
-          ...(user === "" ? [] : [whole(call.person(user))]),
+          ...(user === "" ? [] : [call.holder(user)]),
           ...(group === "" ? [] : [theGroup(group)]),
         ];
         return `Take ${who.join(" and ")} out of ${theRole(call)}`;

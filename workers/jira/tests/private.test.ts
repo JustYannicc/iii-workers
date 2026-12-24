@@ -33,7 +33,7 @@ const DASHBOARDS = `${API}/dashboard/search`;
 const SAYING = "owner,sharePermissions,editPermissions";
 const SCOPE = `${API}/filter/defaultShareScope`;
 const WATCHERS = `${API}/issue/PROJ-1/watchers`;
-const MINE = { accountId: "u-1" };
+const MINE = { accountId: "5b10ac8d82e05b22cc7d4ef5" };
 const NOBODY = { editPermissions: [], sharePermissions: [] };
 const filter = {
   description: "Drips",
@@ -83,7 +83,7 @@ interface Run {
 const RUNS: readonly Run[] = [
   {
     answer: { before: { watching: false }, key: "PROJ-1", watching: true },
-    body: "u-1",
+    body: "5b10ac8d82e05b22cc7d4ef5",
     call: { key: "PROJ-1" },
     change: `POST ${WATCHERS}`,
     contract: taking(watchIssue),
@@ -405,7 +405,7 @@ test("a dashboard Jira leaves something out of is looked for among the person's 
     made.map(({ result }) => result._tag),
     runs.map(({ ends }) => ends)
   );
-  const asked = `${DASHBOARDS}?accountId=u-1&expand=${SAYING}&maxResults=100&startAt=`;
+  const asked = `${DASHBOARDS}?accountId=5b10ac8d82e05b22cc7d4ef5&expand=${SAYING}&maxResults=100&startAt=`;
   for (const { queries, result, sent } of made) {
     assert.deepEqual(queries, [`${asked}0`, `${asked}1`]);
     assert.equal(changesOf(sent).length, result._tag === "Success" ? 1 : 0);
