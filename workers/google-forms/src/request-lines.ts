@@ -1,6 +1,7 @@
 // The lines a person approves for what changes on a form: every field of every request, with its
 // value. What the line has no words for, the contract does not take.
 import type {
+  Asked,
   ChangedItem,
   Choice,
   ChoiceOption,
@@ -13,12 +14,20 @@ import type {
   Question,
   Video,
 } from "./contracts/requests.ts";
-import { namedIn, QUESTION, VIDEO } from "./contracts/requests.ts";
+import {
+  CHANGEABLE,
+  namedIn,
+  QUESTION,
+  sectionsAdded,
+  VIDEO,
+} from "./contracts/requests.ts";
 import { formCalled } from "./form-lines.ts";
 import { quoted, whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
 type Part = string | undefined;
+/** The sections a call leads to, by id, with their titles. */
+type Sections = ReadonlyMap<string, string | null>;
 
 const joined = (parts: readonly Part[]) =>
   parts.filter((part) => part !== undefined).join(", ");
@@ -60,13 +69,20 @@ const GO_TO = {
   SUBMIT_FORM: "submits the form",
 } as const;
 
-const optionSaid = (option: ChoiceOption, most: number) => {
+const sectionCalled = (sections: Sections, id: string, most: number) => {
+  const title = sections.get(id) ?? null;
+  return title === null
+    ? `without a title (${whole(id)})`
+    : quoted(title, most);
+};
+
+const optionSaid = (option: ChoiceOption, most: number, sections: Sections) => {
   const extra = joined([
     option.isOther === undefined ? undefined : flag("Other", option.isOther),
     option.goToAction === undefined ? undefined : GO_TO[option.goToAction],
     option.goToSectionId === undefined
       ? undefined
-      : `to section ${whole(option.goToSectionId)}`,
+      : `to the section ${sectionCalled(sections, option.goToSectionId, most)}`,
     imageSaid(option.image, most),
   ]);
   const value = option.value === undefined ? "" : quoted(option.value, most);
@@ -82,9 +98,9 @@ const CHOICES = {
   RADIO: "one of",
 } as const;
 
-const choiceSaid = (choice: Choice, most: number) =>
+const choiceSaid = (choice: Choice, most: number, sections: Sections) =>
   joined([
-    `${CHOICES[choice.type]} ${choice.options.length === 0 ? "nothing" : choice.options.map((option) => optionSaid(option, most)).join(" / ")}`,
+    `${CHOICES[choice.type]} ${choice.options.length === 0 ? "nothing" : choice.options.map((option) => optionSaid(option, most, sections)).join(" / ")}`,
     flag("shuffled", choice.shuffle),
   ]);
 
@@ -136,10 +152,11 @@ const scaleSaid = (
 };
 
 /** A question, by each of its fields that is given: a new field has no words until it is here. */
-const questionSaid = (question: Question, most: number) => {
+const questionSaid = (question: Question, most: number, sections: Sections) => {
   const said = {
     choiceQuestion:
-      question.choiceQuestion && choiceSaid(question.choiceQuestion, most),
+      question.choiceQuestion &&
+      choiceSaid(question.choiceQuestion, most, sections),
     dateQuestion: question.dateQuestion && dateSaid(question.dateQuestion),
     grading: question.grading && gradingSaid(question.grading, most),
     ratingQuestion:
@@ -162,7 +179,11 @@ const questionSaid = (question: Question, most: number) => {
   return joined(Object.values(said));
 };
 
-const gridSaid = ({ grid, image, questions }: Grid, most: number) =>
+const gridSaid = (
+  { grid, image, questions }: Grid,
+  most: number,
+  sections: Sections
+) =>
   joined([
     `a grid of ${questions
       .map(({ grading, required, rowQuestion }) => {
@@ -172,21 +193,21 @@ const gridSaid = ({ grid, image, questions }: Grid, most: number) =>
         ]);
         return `${quoted(rowQuestion.title, most)}${extra === "" ? "" : ` (${extra})`}`;
       })
-      .join(" / ")}: ${choiceSaid(grid.columns, most)}`,
+      .join(" / ")}: ${choiceSaid(grid.columns, most, sections)}`,
     flag("rows shuffled", grid.shuffleQuestions),
     imageSaid(image, most),
   ]);
 
-const newItemSaid = (item: NewItem, most: number) => {
+const newItemSaid = (item: NewItem, most: number, sections: Sections) => {
   const { imageItem, questionGroupItem, questionItem, videoItem } = item;
   return joined([
     item.title === undefined ? "untitled" : quoted(item.title, most),
     item.pageBreakItem && "a new section",
     item.textItem && "a text block",
     imageItem && imageSaid(imageItem.image, most),
-    questionItem && questionSaid(questionItem.question, most),
+    questionItem && questionSaid(questionItem.question, most, sections),
     imageSaid(questionItem?.image, most),
-    questionGroupItem && gridSaid(questionGroupItem, most),
+    questionGroupItem && gridSaid(questionGroupItem, most, sections),
     videoItem && videoSaid(videoItem.video),
     text("caption", videoItem?.caption, most),
     text("description", item.description, most),
@@ -195,23 +216,28 @@ const newItemSaid = (item: NewItem, most: number) => {
 };
 
 /** What each field a mask names becomes, in words. */
-const changesSaid = (item: ChangedItem, mask: string, most: number) => {
+const changesSaid = (
+  item: ChangedItem,
+  mask: string,
+  most: number,
+  sections: Sections
+) => {
   const question = item.questionItem?.question ?? {};
   return joined([
-    ...namedIn(mask)
-      .filter((field) => !field.startsWith(QUESTION))
-      .map((field) => {
-        if (field === `${VIDEO}video`) {
-          return item.videoItem?.video && videoSaid(item.videoItem.video);
-        }
-        const name = field.replace(VIDEO, "");
-        const words =
-          field === "title" || field === "description"
-            ? item[field]
-            : item.videoItem?.caption;
-        return text(name, words, most) ?? `no ${name}`;
-      }),
-    questionSaid(question, most) || undefined,
+    ...CHANGEABLE.filter(
+      (field) => namedIn(mask).includes(field) && !field.startsWith(QUESTION)
+    ).map((field) => {
+      if (field === `${VIDEO}video`) {
+        return item.videoItem?.video && videoSaid(item.videoItem.video);
+      }
+      const name = field.replace(VIDEO, "");
+      const words =
+        field === "title" || field === "description"
+          ? item[field]
+          : item.videoItem?.caption;
+      return text(name, words, most) ?? `no ${name}`;
+    }),
+    questionSaid(question, most, sections) || undefined,
     namedIn(mask).includes(`${QUESTION}grading`) &&
     question.grading === undefined
       ? "no points, right answers or feedback"
@@ -225,37 +251,72 @@ const COLLECTS = {
   VERIFIED: "collect the Google address of whoever answers",
 } as const;
 
+const KINDS = {
+  image: "the image",
+  other: "the item",
+  page_break: "the section heading",
+  question: "the question",
+  question_group: "the grid of questions",
+  text: "the text block",
+  video: "the video",
+} as const;
+const ASKS = {
+  choiceQuestion: "the question with choices",
+  dateQuestion: "the question for a date",
+  fileUploadQuestion: "the question for files",
+  ratingQuestion: "the question for a rating",
+  scaleQuestion: "the question with a scale",
+  textQuestion: "the question for a text",
+  timeQuestion: "the question for a time",
+} as const satisfies Record<Asked, string>;
+
+/** What a question may lose when it asks for something else. */
+const OTHER =
+  " (ANOTHER KIND: may lose its points, right answers, feedback and answer rule; given answers may not fit)";
+
 /** Places are counted from 1 for the person. */
 const nth = (index: number) => `no. ${index + 1}`;
 
 const thereCalled = (title: string | null, index: number, most: number) =>
   `${nth(index)} ${title === null ? "(untitled)" : quoted(title, most)}`;
 
-const requestSaid = (request: NamedRequest, most: number): string => {
+const requestSaid = (
+  request: NamedRequest,
+  most: number,
+  sections: Sections
+): string => {
   if ("createItem" in request) {
     const { item, location } = request.createItem;
-    return `add as ${nth(location.index)}: ${newItemSaid(item, most)}`;
+    return `add as ${nth(location.index)}: ${newItemSaid(item, most, sections)}`;
   }
   if ("moveItem" in request) {
     const { newLocation, originalLocation } = request.moveItem;
-    return `move ${thereCalled(request.item_title_now, originalLocation.index, most)} to ${nth(newLocation.index)}`;
+    const { item_kind_now, item_title_now } = request;
+    const after =
+      item_kind_now === "page_break"
+        ? " (choices that lead there may no longer)"
+        : "";
+    return `move ${KINDS[item_kind_now]} ${thereCalled(item_title_now, originalLocation.index, most)} to ${nth(newLocation.index)}${after}`;
   }
   if ("updateItem" in request) {
     const { item, location, updateMask } = request.updateItem;
-    return `change ${thereCalled(request.item_title_now, location.index, most)} to: ${changesSaid(item, updateMask, most)}`;
+    const { asks_now, item_kind_now, item_title_now } = request;
+    const kind = asks_now === null ? KINDS[item_kind_now] : ASKS[asks_now];
+    const isOther = namedIn(updateMask).some(
+      (field) =>
+        field.startsWith(QUESTION) &&
+        field.endsWith("Question") &&
+        field !== `${QUESTION}${asks_now}`
+    );
+    return `change ${kind} ${thereCalled(item_title_now, location.index, most)} to: ${changesSaid(item, updateMask, most, sections)}${isOther ? OTHER : ""}`;
   }
   if ("updateFormInfo" in request) {
     const { info, updateMask } = request.updateFormInfo;
-    return `the form gets ${joined(
-      namedIn(updateMask).map(
-        (field) =>
-          text(
-            field,
-            field === "title" ? info.title : info.description,
-            most
-          ) ?? `no ${field}`
-      )
-    )}`;
+    const said = (field: "description" | "title") =>
+      namedIn(updateMask).includes(field)
+        ? (text(field, info[field], most) ?? `no ${field}`)
+        : undefined;
+    return `the form gets ${joined([said("title"), said("description")])}`;
   }
   const { emailCollectionType, quizSettings } = request.updateSettings.settings;
   return joined([
@@ -286,22 +347,26 @@ export const changeLine = ({
   account,
   published_now,
   requests,
+  sections_now = [],
   ...form
-}: OnForm & { readonly requests: readonly NamedRequest[] }): Line => ({
-  account,
-  says: ({ isAmple, most }) =>
-    `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, most)).join("; ")}`,
-});
-
-const KINDS = {
-  image: "the image",
-  other: "the item",
-  page_break: "the section heading",
-  question: "the question",
-  question_group: "the grid of questions",
-  text: "the text block",
-  video: "the video",
-} as const;
+}: OnForm & {
+  readonly requests: readonly NamedRequest[];
+  readonly sections_now?:
+    | readonly { readonly id: string; readonly title: string | null }[]
+    | undefined;
+}): Line => {
+  const sections = new Map(
+    [...sections_now, ...sectionsAdded(requests)].map(({ id, title }) => [
+      id,
+      title,
+    ])
+  );
+  return {
+    account,
+    says: ({ isAmple, most }) =>
+      `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, most, sections)).join("; ")}`,
+  };
+};
 
 export const deleteItemLine = ({
   account,

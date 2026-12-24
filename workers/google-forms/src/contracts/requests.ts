@@ -3,9 +3,30 @@
 // here, so each can be told to the person where they are asked, and one that is not here is refused
 // by its name. https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Item
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
-import { itemTitle } from "../asks.ts";
+import { itemTitle, readNow } from "../asks.ts";
+
+/** The kinds of form item as this worker calls them, and what a question can ask for, as Google does. */
+export const ITEM_KINDS = [
+  "question",
+  "question_group",
+  "page_break",
+  "text",
+  "image",
+  "video",
+  "other",
+] as const;
+export const ASKED = [
+  "choiceQuestion",
+  "dateQuestion",
+  "fileUploadQuestion",
+  "ratingQuestion",
+  "scaleQuestion",
+  "textQuestion",
+  "timeQuestion",
+] as const;
+export type Asked = (typeof ASKED)[number];
 
 const optional = Schema.optionalKey;
 const Words = Schema.String;
@@ -230,7 +251,7 @@ const REMOVABLE = [
 ];
 // Neither an id nor an image is among them: a question that loses its id loses its answers, and an
 // image cannot be put back.
-const CHANGEABLE = [
+export const CHANGEABLE = [
   ...REMOVABLE,
   ...Object.keys(asked)
     .filter((field) => field !== "grading")
@@ -303,12 +324,132 @@ export const Request = Schema.Union([
 ]);
 export type Request = typeof Request.Type;
 
-/** The same where the person is asked: an item that is there goes by its title too. */
+/** An item that is there, as the person knows it and by what tells it from any other. */
+const thatItem = {
+  item_id: Schema.String.annotate({
+    description:
+      "The id of the item at that place, from google-forms::forms::get.",
+  }),
+  item_kind_now: Schema.Literals(ITEM_KINDS).annotate({
+    description: readNow(
+      "The item's kind, as google-forms::forms::get gives it."
+    ),
+  }),
+  item_title_now: itemTitle,
+};
+
+/** The same where the person is asked: an item that is there is named beside its place. */
 export const NamedRequest = Schema.Union([
   Schema.Struct({ createItem }),
-  Schema.Struct({ item_title_now: itemTitle, moveItem }),
+  Schema.Struct({ ...thatItem, moveItem }),
   Schema.Struct({ updateFormInfo }),
-  Schema.Struct({ item_title_now: itemTitle, updateItem }),
+  Schema.Struct({
+    ...thatItem,
+    asks_now: Schema.NullOr(Schema.Literals(ASKED)).annotate({
+      description: readNow(
+        "What the question asks for, as asks in google-forms::forms::get; null for what is no question."
+      ),
+    }),
+    updateItem,
+  }),
   Schema.Struct({ updateSettings }),
 ]);
 export type NamedRequest = typeof NamedRequest.Type;
+
+/** The sections choices lead to, by title: their ids say nothing to a person. */
+export const SectionsNow = Schema.Array(
+  Schema.Struct({ id: Schema.String, title: Schema.NullOr(Schema.String) })
+).annotate({
+  description: readNow(
+    "Each section a goToSectionId of this call names, but those the call adds itself, with its title in google-forms::forms::get."
+  ),
+});
+
+type Json = typeof Schema.Json.Type;
+const isList = Schema.is(Schema.Array(Schema.Json));
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const isText = Schema.is(Schema.String);
+
+/** Every section that choices in there lead to, by its id. */
+export const sectionsLedTo = (value: Json): readonly string[] => {
+  if (isList(value)) {
+    return value.flatMap(sectionsLedTo);
+  }
+  return isObject(value)
+    ? Object.entries(value).flatMap(([field, each]) =>
+        field === "goToSectionId" && isText(each) ? [each] : sectionsLedTo(each)
+      )
+    : [];
+};
+
+const JSON_OF = Schema.decodeUnknownSync(Schema.Json);
+/** The sections a call adds itself, by id, with their titles. */
+export const sectionsAdded = (requests: readonly NamedRequest[]) =>
+  requests.flatMap((request) =>
+    "createItem" in request && request.createItem.item.itemId !== undefined
+      ? [
+          {
+            id: request.createItem.item.itemId,
+            title: request.createItem.item.title ?? null,
+          },
+        ]
+      : []
+  );
+
+/** Refuses a call that leads to a section the person would not know, or names one it does not lead to. */
+export const namesItsSections = Schema.makeFilter(
+  ({
+    requests,
+    sections_now = [],
+  }: {
+    readonly requests: readonly NamedRequest[];
+    readonly sections_now?: typeof SectionsNow.Type | undefined;
+  }) => {
+    const added = new Set(sectionsAdded(requests).map(({ id }) => id));
+    const led = new Set(
+      requests
+        .flatMap((request) => sectionsLedTo(JSON_OF(request)))
+        .filter((id) => !added.has(id))
+    );
+    const named = sections_now.map(({ id }) => id);
+    return named.length === led.size && named.every((id) => led.has(id))
+      ? true
+      : "sections_now names each section a goToSectionId leads to, once, but those this call adds, and no other";
+  }
+);
+
+/** What a request replaced, in the shape the same kind of request takes. */
+export const Before = Schema.NullOr(
+  Schema.Struct({
+    index: Schema.optionalKey(
+      Schema.Int.annotate({ description: "Where a moved item was." })
+    ),
+    info: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    item: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    item_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    settings: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    updateMask: Schema.optionalKey(Schema.String),
+  })
+);
+export type Before = typeof Before.Type;
+
+const exactly = { onExcessProperty: "error" } as const;
+const isTaken = {
+  item: Schema.decodeUnknownOption(updateItem, exactly),
+  settings: Schema.decodeUnknownOption(updateSettings, exactly),
+};
+
+/** Whether what was replaced can be given back as it is: nothing in it is unknown here or missing. */
+export const canGiveBack = (before: Before) => {
+  if (before?.item !== undefined) {
+    const { item, updateMask } = before;
+    return Option.isSome(
+      isTaken.item({ item, location: { index: 0 }, updateMask })
+    );
+  }
+  if (before?.settings !== undefined) {
+    const { settings, updateMask } = before;
+    return Option.isSome(isTaken.settings({ settings, updateMask }));
+  }
+  return true;
+};

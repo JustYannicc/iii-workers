@@ -73,6 +73,14 @@ const at = (form: Form, index: number, inserting = false) => {
   return index;
 };
 
+const infoOf = Schema.decodeUnknownSync(
+  Schema.Struct({
+    description: Schema.optionalKey(Schema.String),
+    documentTitle: Schema.String,
+    title: Schema.String,
+  })
+);
+
 const applyOne = (form: Form, request: Request): Record<string, unknown> => {
   if ("updateSettings" in request) {
     // Only the fields the mask names change, as Google does.
@@ -91,7 +99,11 @@ const applyOne = (form: Form, request: Request): Record<string, unknown> => {
     return {};
   }
   if ("updateFormInfo" in request) {
-    form.info = { ...form.info, ...request.updateFormInfo.info };
+    const { info, updateMask } = request.updateFormInfo;
+    form.info = infoOf({
+      title: "",
+      ...updated(form.info, info, updateMask),
+    });
     return {};
   }
   if ("createItem" in request) {

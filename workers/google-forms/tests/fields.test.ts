@@ -144,7 +144,7 @@ fields(
   contracts.trashAny,
   contracts.describeTrashAny,
   { id: "f1", name_now: "Party", published_now: true },
-  { name_now: LONG },
+  { name_now: "Road trip ".repeat(8) },
   [
     account,
     id,
@@ -154,6 +154,14 @@ fields(
     { restore: true },
   ]
 );
+
+test("a name in Drive is read whole, or the call is refused", () => {
+  const isTaken = Schema.is(contracts.trashAny.input);
+  const named = (name_now: string) =>
+    isTaken({ id: "f1", name_now, published_now: true });
+  assert.ok(named("Road trip ".repeat(9)));
+  assert.ok(!named(LONG));
+});
 
 const item = {
   id: "f1",
@@ -255,7 +263,6 @@ const OPTIONS = [
   { goToAction: "NEXT_SECTION" },
   { goToAction: "RESTART_FORM" },
   { goToAction: "SUBMIT_FORM" },
-  { goToSectionId: "a1" },
   ...IMAGES.map((image) => ({ image })),
 ] as const;
 const CHOICES = [
@@ -301,30 +308,56 @@ const grid = (
       ...given,
     },
   });
+type Named = Of<"updateItem">;
 const updating = (
   given: Of<"updateItem">["updateItem"]["item"],
   updateMask: string,
   item_title_now: string | null = "Food?",
-  index = 0
+  index = 0,
+  asks_now: Named["asks_now"] = "textQuestion",
+  item_kind_now: Named["item_kind_now"] = "question"
 ): Requests => ({
   requests: [
     {
+      asks_now,
+      item_id: "a1",
+      item_kind_now,
       item_title_now,
       updateItem: { item: given, location: { index }, updateMask },
     },
   ],
 });
 const QUESTION = "questionItem.question.";
+const ASKS_FOR = [
+  "choiceQuestion",
+  "dateQuestion",
+  "fileUploadQuestion",
+  "ratingQuestion",
+  "scaleQuestion",
+  "timeQuestion",
+  null,
+] as const;
 const updatingQuestion = (question: Question) =>
   updating(
     { questionItem: { question } },
     Object.keys(question)
       .map((field) => `${QUESTION}${field}`)
-      .join(",")
+      .join(","),
+    "Food?",
+    0,
+    // What it asks for already, so that only the samples made for it change its kind.
+    ASKS_FOR.find((each) => each !== null && each in question) ?? "textQuestion"
   );
-const moving = (from: number, to: number, title: string | null) => ({
+const moving = (
+  from: number,
+  to: number,
+  title: string | null,
+  item_kind_now: Named["item_kind_now"] = "question"
+) => ({
   requests: [
     {
+      item_id: "a1",
+      item_kind_now,
       item_title_now: title,
       moveItem: {
         newLocation: { index: to },
@@ -393,9 +426,25 @@ fields(
     moving(0, 2, "Food?"),
     moving(1, 2, "Food?"),
     moving(0, 1, null),
+    moving(0, 1, "Food?", "text"),
+    moving(0, 1, "Food?", "page_break"),
     updating({ title: "Drinks?" }, "title"),
     updating({ title: "Drinks?" }, "title", null),
     updating({ title: "Drinks?" }, "title", "Food?", 1),
+    ...ASKS_FOR.map((kind) =>
+      updating({ title: "Drinks?" }, "title", "Food?", 0, kind)
+    ),
+    updating({ title: "Drinks?" }, "title", "Food?", 0, null, "image"),
+    ...ASKS_FOR.map((kind) =>
+      updating(
+        { questionItem: { question: { textQuestion: {} } } },
+        `${QUESTION}textQuestion`,
+        "Drinks?",
+        0,
+        kind
+      )
+    ),
+    updating({ title: "Drinks?" }, "title", "Food?", 0, null, "page_break"),
     updating({ description: "Drinks?" }, "description"),
     updating({}, "title"),
     updating({}, "description"),
@@ -418,9 +467,54 @@ fields(
     settings({ emailCollectionType: "VERIFIED" }, COLLECTION),
     settings({ emailCollectionType: "RESPONDER_INPUT" }, COLLECTION),
     settings({ emailCollectionType: "DO_NOT_COLLECT" }, COLLECTION),
+    ...[
+      { id: "s1", title: "About you" },
+      { id: "s1", title: "About us" },
+      { id: "s1", title: null },
+      { id: "s2", title: null },
+    ].map((section) => ({
+      ...option({ goToSectionId: section.id }),
+      sections_now: [section],
+    })),
+    ...[
+      grid({
+        grid: {
+          columns: { options: [{ goToSectionId: "s1" }], type: "RADIO" },
+        },
+      }),
+      updatingQuestion({
+        choiceQuestion: { options: [{ goToSectionId: "s1" }], type: "RADIO" },
+      }),
+    ].map((leading) => ({
+      ...leading,
+      sections_now: [{ id: "s1", title: "About you" }],
+    })),
     { requests: [...moving(0, 1, "Food?").requests, ...option({}).requests] },
   ]
 );
+
+test("a section is named by its title, one the call adds too, and none it does not lead to", async () => {
+  const base = { id: "f1", published_now: true, title_now: "Party" };
+  const added = {
+    ...base,
+    requests: [
+      ...adding({ itemId: "s9", pageBreakItem: {}, title: "More" }).requests,
+      ...option({ goToSectionId: "s9", value: "Yes" }).requests,
+    ],
+  };
+  assert.match(
+    await lineOf(contracts.describeBatchUpdateAny, added),
+    /"Yes" \(to the section "More"\)/u
+  );
+  const isTaken = Schema.is(contracts.batchUpdateAny.input);
+  const leading = { ...base, ...option({ goToSectionId: "s1" }) };
+  const s1 = { id: "s1", title: "About you" };
+  assert.ok(isTaken({ ...leading, sections_now: [s1] }));
+  assert.ok(!isTaken(leading));
+  assert.ok(!isTaken({ ...leading, sections_now: [s1, s1] }));
+  assert.ok(!isTaken({ ...leading, sections_now: [s1, { ...s1, id: "s2" }] }));
+  assert.ok(!isTaken({ ...added, sections_now: [s1] }));
+});
 
 test("a call too long for its line is refused", () => {
   const input = {

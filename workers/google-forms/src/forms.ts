@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { changed, formOf, formPath, readForm, stateOf } from "./api.ts";
+import { changed, formOf, formPath, readForm } from "./api.ts";
 import { ASKING, heldTo, leftTo } from "./asks.ts";
 import {
   batchUpdate,
@@ -98,7 +98,7 @@ export const batchUpdateAnyLive = implement(batchUpdateAny, (input) =>
     yield* requirePersonApproval(batchUpdateAny);
     yield* takesAll(batchUpdateAny, input);
     const form = yield* formAsRead(input);
-    return answered(input.id, yield* changeAsRead(input, form, input.requests));
+    return answered(input.id, yield* changeAsRead(input, form, input));
   })
 );
 
@@ -131,11 +131,13 @@ export const publish = Effect.fnUntraced(function* publish(
       path: `${formPath(id).path}:setPublishSettings`,
     })
     .pipe(service.as(SetPublishSettingsAnswer));
-  const state = stateOf(answer.publishSettings) ?? {
-    accepting_responses: false,
-    published: false,
+  const { isAcceptingResponses = false, isPublished: now = false } =
+    answer.publishSettings.publishState ?? {};
+  return {
+    accepting_responses: isAcceptingResponses,
+    id: answer.formId,
+    published: now,
   };
-  return { id: answer.formId, ...state };
 });
 
 /** Whether those who can answer are the ones the person read. */

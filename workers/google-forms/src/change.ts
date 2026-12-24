@@ -5,15 +5,21 @@
 import { Effect, Schema } from "effect";
 
 import { AsksFirst, ASKING, CannotChange } from "./asks.ts";
-import type { NamedRequest, Request } from "./contracts/requests.ts";
-import { namedIn, QUESTION } from "./contracts/requests.ts";
-import type { Before } from "./contracts/shared.ts";
+import type { Before, NamedRequest, Request } from "./contracts/requests.ts";
+import {
+  canGiveBack,
+  CHANGEABLE,
+  namedIn,
+  QUESTION,
+  sectionsLedTo,
+} from "./contracts/requests.ts";
 import type { FormNow, ItemNow } from "./google.ts";
 
 type Json = typeof Schema.Json.Type;
 
 const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
 const isList = Schema.is(Schema.Array(Schema.Json));
+const fieldsOf = (value: Json): ItemNow => (isObject(value) ? value : {});
 
 /** The value at a path of field names; null when Google left it out, as it does an empty one. */
 const valueAt = (from: Json, path: string) => {
@@ -30,7 +36,7 @@ const withValue = (
   [field = "", ...rest]: readonly string[],
   value: Json
 ): ItemNow => {
-  const now = isObject(into) ? into : {};
+  const now = fieldsOf(into);
   const next =
     rest.length === 0 ? value : withValue(now[field] ?? null, rest, value);
   return Object.fromEntries([
@@ -39,13 +45,49 @@ const withValue = (
   ]);
 };
 
-/** The values a mask names, by field name. */
-const masked = (from: Json, fields: readonly string[]) =>
-  Object.fromEntries(fields.map((field) => [field, valueAt(from, field)]));
+/** What Google leaves out of an answer because it is zero or empty, and a request has to have. */
+const ZEROS = new Map<string, ItemNow>([
+  [`${QUESTION}choiceQuestion`, { options: [] }],
+  [`${QUESTION}grading`, { pointValue: 0 }],
+  [`${QUESTION}scaleQuestion`, { low: 0 }],
+]);
+const PARTS_OF_GRADING = new Map<string, ItemNow>([
+  ["correctAnswers", { answers: [] }],
+  ["generalFeedback", { text: "" }],
+  ["whenRight", { text: "" }],
+  ["whenWrong", { text: "" }],
+]);
+const NOT_SO = new Set([`${QUESTION}required`, "quizSettings.isQuiz"]);
+
+/** A value as a request takes it, with the zeros Google leaves out; null for one that is not there. */
+const givable = (from: Json, field: string): Json => {
+  const value = valueAt(from, field);
+  if (isObject(value)) {
+    const zeros = field === `${QUESTION}grading` ? PARTS_OF_GRADING : undefined;
+    return Object.fromEntries(
+      Object.entries({ ...ZEROS.get(field), ...fieldsOf(value) }).map(
+        ([part, each]) => [
+          part,
+          isObject(each) ? { ...zeros?.get(part), ...fieldsOf(each) } : each,
+        ]
+      )
+    );
+  }
+  return value === null && NOT_SO.has(field) ? false : value;
+};
+
+/** What these fields are now, in the shape an update of them takes. */
+const masked = (from: Json, fields: readonly string[]) => {
+  let values: ItemNow = {};
+  for (const field of fields) {
+    values = withValue(values, field.split("."), givable(from, field));
+  }
+  return { updateMask: fields.join(","), values };
+};
 
 /** The same thing with every field a mask names as `changes` has it. */
 const changedBy = (from: Json, changes: Json, fields: readonly string[]) => {
-  let next: ItemNow = isObject(from) ? from : {};
+  let next = fieldsOf(from);
   for (const field of fields) {
     next = withValue(next, field.split("."), valueAt(changes, field));
   }
@@ -54,6 +96,8 @@ const changedBy = (from: Json, changes: Json, fields: readonly string[]) => {
 
 /** What a request finds, as the requests before it leave the form. */
 interface Found {
+  /** Why a draft does not get it without the person's approval, if it does not. */
+  readonly asks?: "leads_there" | "other_question" | undefined;
   readonly before: Before;
   /** The item it names, if it names one that is there. */
   readonly item?: ItemNow;
@@ -95,12 +139,23 @@ const idOf = ({ itemId = null }: ItemNow) => (isText(itemId) ? itemId : null);
 /** What an update of an item replaces, and the item after it. */
 const update = (item: ItemNow, changes: Json, mask: string) => {
   const fields = namedIn(mask);
-  // A question asks one thing: what it asked before goes when it asks another, and comes back too.
-  const replaced = fields.some(isAsked) ? askedNow(item) : [];
-  const all = [...new Set([...fields, ...replaced])];
+  const asked = fields.filter(isAsked);
+  const now = asked.length === 0 ? [] : askedNow(item);
+  // What a question asks is one of several fields, and Google does not say what becomes of its
+  // grading when that changes: both come back with it.
+  const grading = `${QUESTION}grading`;
+  const isGraded = now.length > 0 && valueAt(item, grading) !== null;
+  const all = new Set([...fields, ...now, ...(isGraded ? [grading] : [])]);
+  const { updateMask, values } = masked(
+    item,
+    CHANGEABLE.filter((field) => all.has(field))
+  );
   return {
-    after: changedBy(item, changes, all),
-    before: { fields: masked(item, all), item_id: idOf(item) },
+    after: changedBy(item, changes, [...new Set([...fields, ...now])]),
+    asks: asked.every((field) => now.includes(field))
+      ? undefined
+      : ("other_question" as const),
+    before: { item: values, item_id: idOf(item), updateMask },
   };
 };
 
@@ -132,10 +187,19 @@ const findOne = Effect.fnUntraced(function* findOne(
     const { newLocation, originalLocation } = request.moveItem;
     const { index } = originalLocation;
     const item = yield* itemAt(now, index, at);
+    const item_id = idOf(item);
+    // Google does not say whether choices still lead to a section that has moved.
+    const isLedTo = now.items
+      .flatMap(sectionsLedTo)
+      .some((section) => section === item_id);
     now.items = now.items
       .toSpliced(index, 1)
       .toSpliced(newLocation.index, 0, item);
-    return { before: { index, item_id: idOf(item) }, item };
+    return {
+      asks: isLedTo ? ("leads_there" as const) : undefined,
+      before: { index, item_id },
+      item,
+    };
   }
   if ("updateItem" in request) {
     const { item: changes, location, updateMask } = request.updateItem;
@@ -146,23 +210,23 @@ const findOne = Effect.fnUntraced(function* findOne(
     if (reason !== undefined) {
       return yield* new CannotChange({ reason, request: at });
     }
-    const { after, before } = update(item, changes, updateMask);
+    const { after, asks, before } = update(item, changes, updateMask);
     now.items = now.items.with(location.index, after);
-    return { before, item };
+    return { asks, before, item };
   }
   if ("updateFormInfo" in request) {
     const { info, updateMask } = request.updateFormInfo;
     const fields = namedIn(updateMask);
-    const before = { fields: masked(now.info, fields) };
+    const { values, ...mask } = masked(now.info, fields);
     now.info = changedBy(now.info, info, fields);
-    return { before };
+    return { before: { info: values, ...mask } };
   }
   if ("updateSettings" in request) {
     const { settings, updateMask } = request.updateSettings;
     const fields = namedIn(updateMask);
-    const before = { fields: masked(now.settings, fields) };
+    const { values, ...mask } = masked(now.settings, fields);
     now.settings = changedBy(now.settings, settings, fields);
-    return { before };
+    return { before: { settings: values, ...mask } };
   }
   const { index } = request.deleteItem.location;
   const item = yield* itemAt(now, index, at);
@@ -223,4 +287,17 @@ export const asksOnAnyForm = (requests: readonly Request[]) => {
         new AsksFirst({ function_id: ASKING.change, reason: "image_address" })
       )
     : Effect.void;
+};
+
+/** Fails with AsksFirst when a draft would lose something that `before` could not bring back. */
+export const canBeUndone = (found: readonly Found[]) => {
+  const asks = found.find((each) => each.asks !== undefined)?.asks;
+  const reason =
+    asks ??
+    (found.every(({ before }) => canGiveBack(before))
+      ? undefined
+      : ("no_way_back" as const));
+  return reason === undefined
+    ? Effect.void
+    : Effect.fail(new AsksFirst({ function_id: ASKING.change, reason }));
 };
