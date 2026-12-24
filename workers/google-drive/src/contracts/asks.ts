@@ -25,6 +25,14 @@ export const onFile = {
   mime_type: MimeType,
 };
 
+/** Google calls a shared drive a folder. The person reads what it is. */
+export const is_drive = Schema.optionalKey(
+  Schema.Literal(true).annotate({
+    description:
+      "true when file_id is a shared drive itself, whose members are its permissions. Said otherwise than Drive has it, the call is refused.",
+  })
+);
+
 /** A folder by its id, with the name the person reads. */
 export const NamedFolder = Schema.Struct({
   id: Id.annotate({ description: "root is My Drive." }),
@@ -81,3 +89,13 @@ export const Moment = Schema.String.check(
 /** What a change of a folder or a shared drive takes along. */
 export const withAll = (type: string) =>
   isFolder(type) ? " with everything in it" : "";
+
+/** What a permission is on, as a line names it. */
+export const sharedAs = (on: {
+  readonly file_name: string;
+  readonly is_drive?: true;
+  readonly mime_type: string;
+}) =>
+  on.is_drive === true
+    ? `the shared drive ${whole(on.file_name)}`
+    : `${fileOf(on)}${withAll(on.mime_type)}`;

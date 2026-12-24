@@ -122,13 +122,13 @@ export const { contract: copyAnyFile, describe: describeCopyAny } = asking({
           ? []
           : [`made ${INTO[input.convert_to]}`]),
         ...(input.file.mime_type === `${GOOGLE}spreadsheet`
-          ? ["with the form it collects answers from, if any"]
+          ? ["with the form that fills it, if any"]
           : []),
         ...(input.file.mime_type === `${GOOGLE}form`
           ? ["which may take answers at once"]
           : []),
       ].join(", ");
-      return `Copy the Drive file ${whole(input.file.name)} (${kind(input.file)})${along === "" ? "" : `, ${along},`}${input.new_name === undefined ? "" : ` as ${whole(input.new_name)}`} into the folder ${whole(input.folder.name)}, for everyone in that folder`;
+      return `Copy the Drive file ${whole(input.file.name)} (${kind(input.file)})${along === "" ? "" : `, ${along},`}${input.new_name === undefined ? "" : ` as ${whole(input.new_name)}`} into the folder ${whole(input.folder.name)}, for everyone there; in a shared drive, that owns it`;
     }, input.account),
   output: FileDetails,
 });

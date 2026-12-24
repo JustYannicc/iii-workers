@@ -13,6 +13,7 @@ import {
   othersHave,
   seenAt,
   theFolderNow,
+  theOwnerNow,
 } from "./as-read.ts";
 import { updateAnyFile, updateFile } from "./contracts.ts";
 import {
@@ -320,8 +321,17 @@ export const updateFileLive = implement(updateFile, (input) =>
   })
 );
 
+/** A shared drive's name; null when Drive keeps it from the account, which may have only a folder. */
 const nameOfDrive = (account: Account, id: string | undefined) =>
-  id === undefined ? Effect.succeed(id) : driveName(account, id);
+  id === undefined
+    ? Effect.succeed(id)
+    : driveName(account, id).pipe(
+        Effect.catchTag("ServiceRefused", (refused) =>
+          refused.status === 403 || refused.status === 404
+            ? Effect.succeed(null)
+            : Effect.fail(refused)
+        )
+      );
 
 export const updateAnyFileLive = implement(updateAnyFile, (input) =>
   Effect.gen(function* updateAny() {
@@ -350,6 +360,23 @@ export const updateAnyFileLive = implement(updateAnyFile, (input) =>
       "whose it is then: the shared drive it leaves or goes to",
       input.from_drive === leaves && input.to_drive === gets
     );
+    if (was.driveId === undefined && to.driveId !== undefined) {
+      yield* heldTo(
+        "whether it is somebody else's now",
+        (was.ownedByMe !== true) === (input.owner_now !== undefined)
+      );
+      yield* theOwnerNow(input);
+    }
+    if (
+      was.driveId !== undefined &&
+      to.driveId === undefined &&
+      to.ownedByMe !== true
+    ) {
+      return yield* refuse(
+        403,
+        "Google does not say who owns a file that leaves a shared drive for somebody else's folder: move it to a folder of the account's own first"
+      );
+    }
     const parents = was.parents ?? [];
     if (parents.includes(to.id)) {
       return yield* refuse(409, "the file is in that folder already");

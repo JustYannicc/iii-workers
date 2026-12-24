@@ -100,3 +100,33 @@ export const othersHave = (seen: {
   readonly driveId?: string;
   readonly shared?: boolean;
 }) => seen.driveId !== undefined || seen.shared !== false;
+
+/** Holds a file that changes hands to the owner the person read. */
+export const theOwnerNow = Effect.fnUntraced(function* theOwnerNow(input: {
+  readonly account?: string | undefined;
+  readonly file_id: string;
+  readonly owner_now?: string;
+}) {
+  if (input.owner_now === undefined) {
+    return yield* Effect.void;
+  }
+  const { owners = [] } = yield* ask(
+    Schema.Struct({
+      owners: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({ emailAddress: Schema.optionalKey(Schema.String) })
+        )
+      ),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      ...fileAt(input.file_id),
+      query: { fields: "owners(emailAddress)", supportsAllDrives: true },
+    }
+  );
+  return yield* heldTo(
+    "who owns it",
+    owners.length === 1 && owners[0]?.emailAddress === input.owner_now
+  );
+});

@@ -73,13 +73,14 @@ const saying = (message: string | undefined, most: number) =>
   message === undefined ? "" : `, saying ${quoted(message, most)}`;
 const people = (emails: readonly string[]) => emails.map(whole).join(", ");
 
-/** Every step of an approval is emailed. https://developers.google.com/workspace/drive/api/guides/approvals */
-const TOLD = "Who asked and every reviewer get an email";
+/** Every step of an approval is emailed, to whoever has the file: a reviewer without it hears nothing.
+ * https://developers.google.com/workspace/drive/api/guides/approvals */
+const TOLD = "Who asked and every reviewer who can open it get an email";
 
 export const { contract: startApproval, describe: describeStartApproval } =
   asking({
     description:
-      "Asks people to approve a file of a Google Drive account. Drive emails them. Say with lock_file whether the file is locked against edits from the start, and with on_change what an edit does to the answers given; with reset the last approval locks the file.",
+      "Asks people to approve a file of a Google Drive account. Drive emails those who can open the file, so share it with them first. Say with lock_file whether the file is locked against edits from the start, and with on_change what an edit does to the answers given; with reset the last approval locks the file.",
     error: Failure,
     id: "google-drive::approvals::start",
     input: Schema.Struct({
@@ -95,8 +96,8 @@ export const { contract: startApproval, describe: describeStartApproval } =
     }),
     line: (input) =>
       fitted((most) => {
-        const rules = `, ${input.lock_file ? "locked against edits from now on" : "not locked meanwhile"}, ${input.on_change === "keep" ? "an edit keeps approvals given" : "an edit takes back approvals given, locked once all approved"}`;
-        return `Ask ${people(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. They get an email`;
+        const rules = `, ${input.lock_file ? "locked until an editor unlocks it" : "not locked meanwhile"}, ${input.on_change === "keep" ? "an edit keeps approvals given" : "an edit undoes approvals, the last yes locks it"}`;
+        return `Ask ${people(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. Who can open it gets an email`;
       }, input.account),
     output: Approval,
   });
@@ -140,7 +141,7 @@ export const { contract: declineApproval, describe: describeDeclineApproval } =
 export const { contract: cancelApproval, describe: describeCancelApproval } =
   answer(
     "cancel",
-    "Cancels an approval on a file, as the person who started it.",
+    "Cancels an approval on a file, as the person who started it or an editor of the file.",
     "Cancel the approval asked by",
     ""
   );

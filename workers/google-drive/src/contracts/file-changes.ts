@@ -85,7 +85,7 @@ export const { contract: createAnyFile, describe: describeCreateAnyFile } =
     line: (input) =>
       fitted(
         (most) =>
-          `Put ${NEW[input.type]} called ${whole(input.name)}${input.target_name === undefined ? "" : `, to ${whole(input.target_name)},`} into the Drive folder ${whole(input.folder.name)}, for everyone who has that folder${input.description === undefined ? "" : `, described as ${quoted(input.description, most)}`}`,
+          `Put ${NEW[input.type]} called ${whole(input.name)}${input.target_name === undefined ? "" : `, to ${whole(input.target_name)}`}${input.description === undefined ? "" : `, described as ${quoted(input.description, most)}`}, into the Drive folder ${whole(input.folder.name)}, for everyone there; in a shared drive, that owns it`,
         input.account
       ),
     output: FileDetails,
