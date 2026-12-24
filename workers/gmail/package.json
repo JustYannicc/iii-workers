@@ -22,7 +22,8 @@
     "iii-effect-workflow": "workspace:*",
     "iii-sdk": "0.28.0",
     "linkedom": "0.18.15",
-    "person-approval": "workspace:*"
+    "person-approval": "workspace:*",
+    "removed-accounts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

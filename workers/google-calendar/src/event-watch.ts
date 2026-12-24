@@ -9,7 +9,9 @@ import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 import { changes, PollFailed, refusedPoll } from "iii-effect-adapters/changes";
 import type { RestartReason } from "iii-effect-adapters/changes";
+import { forgetsRemoved, ownerOf } from "removed-accounts";
 
+import { onAccountRemoved } from "./contracts.ts";
 import { eventsAt } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -163,9 +165,11 @@ export const pollEvents = (stored: string | undefined, label: string) =>
       });
     }
     const watchCalendar = watched.calendar;
-    const { account } = yield* service
+    const found = yield* service
       .find(watchAccount === "" ? undefined : watchAccount)
       .pipe(Effect.mapError(refusedPoll));
+    const { account } = found;
+    const owner = ownerOf(found);
     const decoded =
       stored === undefined
         ? undefined
@@ -221,18 +225,19 @@ export const pollEvents = (stored: string | undefined, label: string) =>
         changes: [],
         cursor: yield* Schema.encodeEffect(Cursor)(restart).pipe(Effect.orDie),
         more: true,
+        owner,
         restarted: "token_dropped" as const,
       };
     }
     const { page } = asked;
     const items = page.items ?? [];
     // Reading every event only finds the token; following one reports what changed.
-    const { found, unreadable } =
+    const { found: changed, unreadable } =
       at.phase === "sync"
         ? changesIn(items, { account, label, since: at.since })
         : { found: [], unreadable: [] };
     // Oldest first by Google's `updated`, as changes() hands them on.
-    found.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    changed.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const base = {
       account,
       calendar: watchCalendar,
@@ -249,16 +254,17 @@ export const pollEvents = (stored: string | undefined, label: string) =>
     log.set({
       calendar_watch: {
         account,
-        changed: found.map(
+        changed: changed.map(
           ({ calendar_event_id, kind }) => `${calendar_event_id}:${kind}`
         ),
         phase: at.phase,
       },
     });
     return {
-      changes: found,
+      changes: changed,
       cursor: yield* Schema.encodeEffect(Cursor)(next).pipe(Effect.orDie),
       more: page.nextPageToken !== undefined,
+      owner,
       restarted,
       unreadable,
     };
@@ -277,4 +283,11 @@ export const eventWatch = changes({
     Effect.map(({ pollSeconds }) => `${pollSeconds} seconds` as const)
   ),
   poll: pollEvents,
+});
+
+/** The watch's records of an account go when the person removes it on Connections. */
+export const forgetting = forgetsRemoved({
+  contract: onAccountRemoved,
+  kept: [eventWatch.kept],
+  service: service.service,
 });

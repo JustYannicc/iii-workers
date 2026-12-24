@@ -58,7 +58,7 @@ export const createSnoozed = defineFunction({
 export const listSnoozed = defineFunction({
   ...reads,
   description:
-    "Lists snoozed conversations, soonest back first: the ones waiting and failed, or with all every one.",
+    "Lists snoozed conversations, soonest back first: the ones waiting and failed, or with all the finished ones too, for as many days as keepFinishedDays says.",
   error: Failure,
   id: "gmail::snoozed::list",
   input: Schema.Struct({

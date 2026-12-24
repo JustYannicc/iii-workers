@@ -28,4 +28,6 @@ rules:
   # The durable-workflow sweep (iii-effect-workflow): the cron tick and the worker's own clocks
   # call it, never an agent.
   - "!gmail::workflow::sweep"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!gmail::on-account-removed"
   - gmail::spam::report::describe

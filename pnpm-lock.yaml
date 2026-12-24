@@ -1779,6 +1779,9 @@ importers:
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
+      removed-accounts:
+        specifier: workspace:*
+        version: link:../../packages/removed-accounts
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -1835,6 +1838,9 @@ importers:
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
+      removed-accounts:
+        specifier: workspace:*
+        version: link:../../packages/removed-accounts
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

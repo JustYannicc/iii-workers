@@ -114,7 +114,7 @@ export const createScheduled = defineFunction({
 export const listScheduled = defineFunction({
   ...reads,
   description:
-    "Lists scheduled sends, soonest first: the ones waiting, being sent and failed, or with all every one, sent and cancelled too.",
+    "Lists scheduled sends, soonest first: the ones waiting, being sent and failed, or with all the finished ones too, for as many days as keepFinishedDays says.",
   error: Failure,
   id: "gmail::scheduled::list",
   input: Schema.Struct({

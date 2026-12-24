@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 
 import { ServiceUnavailable } from "connect/contracts";
 import { Context, Effect, Layer, Option, Schedule, Schema } from "effect";
+import { Owner } from "iii-effect-adapters/owner";
 import type { Journal } from "iii-effect-workflow/journal";
 import { makeStateJournal } from "iii-effect-workflow/journal";
 import { CallFailed } from "iii-effect/contract";
@@ -49,6 +50,11 @@ export const scheduleJournal = Layer.effect(
   })
 );
 
+// Whose the row is, beside what the lists show: what tells a removed account from a renamed one.
+// Rows from before it was kept have none.
+const Owned = Schema.Struct({ owner: Owner });
+const ownerIn = Schema.decodeUnknownOption(Owned);
+
 /** The rows of one state scope, decoded with `schema`; rows that do not decode are skipped. */
 export const rowsIn = <A extends Row>(
   scope: string,
@@ -85,10 +91,29 @@ export const rowsIn = <A extends Row>(
             )
         )
       ),
-    put: (row: A) =>
+    /** Every row, with whose it is. */
+    entries: ScheduleJournal.pipe(
+      Effect.flatMap((store) => store.list(raw, scope)),
+      Effect.map((values) =>
+        values.flatMap((value) => {
+          const row = Option.getOrUndefined(decode(value));
+          const owner = Option.getOrUndefined(ownerIn(value))?.owner;
+          return row === undefined ? [] : [{ owner, row }];
+        })
+      )
+    ),
+    put: (row: A, owner: Owner | undefined) =>
       Effect.gen(function* putRow() {
         const store = yield* ScheduleJournal;
-        if (Option.isSome(yield* store.create(raw, slot(row.id), row))) {
+        if (
+          Option.isSome(
+            yield* store.create(
+              raw,
+              slot(row.id),
+              owner === undefined ? row : { ...row, owner }
+            )
+          )
+        ) {
           return yield* new CallFailed({
             code: "row_exists",
             functionId: `${manifest.name}::state::compare-and-set`,

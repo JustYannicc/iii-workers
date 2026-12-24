@@ -4,6 +4,7 @@ import { ServiceUnavailable } from "connect/contracts";
 import { Duration, Effect, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
+import { ownerOf } from "removed-accounts";
 
 import { modifyThreads } from "./modify-contracts.ts";
 import {
@@ -17,6 +18,7 @@ import {
   untilTime,
 } from "./rows.ts";
 import { ScheduleNotFound } from "./scheduled-contracts.ts";
+import { service } from "./service.ts";
 import {
   cancelSnoozed,
   createSnoozed,
@@ -25,7 +27,7 @@ import {
 } from "./snooze-contracts.ts";
 
 const SCOPE = "gmail.snoozed";
-const rows = rowsIn(SCOPE, Snoozed);
+export const rows = rowsIn(SCOPE, Snoozed);
 
 // Through the engine, as gmail::threads::modify: the workflow runs outside any one invocation.
 const relabel = (
@@ -118,7 +120,7 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
   })
 );
 
-const payloadOf = (row: Snoozed) => ({
+export const payloadOf = (row: Snoozed) => ({
   account: row.account,
   id: row.id,
   thread_id: row.thread_id,
@@ -146,6 +148,7 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
   Effect.gen(function* create() {
     const log = yield* EvlogLogger;
     const until = yield* timeOf("until", input.until);
+    const owner = ownerOf(yield* service.find(input.account));
     const row: Snoozed = {
       account: input.account,
       id: newId(),
@@ -155,7 +158,7 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
       until,
     };
     // The row first: a conversation is never archived without a snooze to bring it back.
-    yield* rows.put(row).pipe(Effect.mapError(unavailable));
+    yield* rows.put(row, owner).pipe(Effect.mapError(unavailable));
     // No snooze without the conversation archived: a refused archive takes its row back out.
     yield* put(input.account, input.thread_id, { archive: true }).pipe(
       // Refused by Gmail (a 4xx other than 429): nothing was archived, so there is no snooze.
