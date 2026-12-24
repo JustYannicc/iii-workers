@@ -179,6 +179,10 @@ test.each([
     },
   ],
   [
+    "a sum over tabs with spaces in their names",
+    { [SHEET]: cell("SUM('Jan 2026:Dec 2026'!B2)") },
+  ],
+  [
     "a shape's style, and a comment beside formulas",
     {
       [DRAWING]: drawing("<xdr:style/>"),
@@ -410,6 +414,23 @@ test.each([
   [
     "a comment inside a formula",
     { [SHEET]: cell('T("<!-- -->IMAGE(B1)<!-- -->")') },
+  ],
+  [
+    "an instruction inside a formula",
+    {
+      [SHEET]: cell('T("<?mso-contentType a?>IMAGE(B1)<?mso-contentType a?>")'),
+    },
+  ],
+  [
+    "a formula partly in CDATA",
+    { [SHEET]: cell('T(<![CDATA["]]>IMAGE(B1)<![CDATA["]]>)') },
+  ],
+  [
+    "an old drawing's picture as a page has it",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        '<xml><body background="https://example.com/"/></xml>',
+    },
   ],
   [
     "a background cut by a note",
@@ -677,10 +698,23 @@ test("a part that unpacks to more, or to less, than the list says is not read", 
 });
 
 test.each([
-  ["elements within elements", `<worksheet>${"<a>".repeat(3_000_000)}`],
+  ["elements within elements", `<worksheet>${"<a>".repeat(200_000)}`],
   [
     "attributes on one element",
-    `<worksheet><a ${Array.from({ length: 700_000 }, (_, n) => `a${n}=""`).join(" ")}/></worksheet>`,
+    `<worksheet><a ${Array.from({ length: 100_000 }, (_, n) => `a${n}=""`).join(" ")}/></worksheet>`,
+  ],
+  [
+    "lines in one value",
+    `<worksheet><a x="${"\n".repeat(3_000_000)}"/></worksheet>`,
+  ],
+  [
+    "lines in the values of one element",
+    `<worksheet><a ${Array.from({ length: 99 }, (_, n) => `a${n}="${"\n".repeat(30_000)}"`).join(" ")}/></worksheet>`,
+  ],
+  ["lines in one text", `<worksheet>${"\r".repeat(3_000_000)}</worksheet>`],
+  [
+    "pieces of one text",
+    `<worksheet><t>${"<![CDATA[\r\r\r\r]]>".repeat(200_000)}</t></worksheet>`,
   ],
 ])("far too many %s are refused at once", async (_, body) => {
   const huge = workbook({ [SHEET]: xml(body) });
