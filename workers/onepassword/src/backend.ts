@@ -158,10 +158,10 @@ const answer = <A, R>(
     const log = yield* EvlogLogger;
     log.set({ backend: { op } });
     const callers = yield* Callers;
-    const caller = yield* callers
-      .nameOf(callerId)
+    const admitted = yield* callers
+      .isWorker(SECRETS_WORKER, callerId)
       .pipe(Effect.mapError(() => new Refused({ problem: "caller_unknown" })));
-    if (Option.getOrUndefined(caller) !== SECRETS_WORKER) {
+    if (!admitted) {
       return yield* new Refused({ problem: "forbidden" });
     }
     return yield* body;

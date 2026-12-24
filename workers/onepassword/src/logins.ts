@@ -1,7 +1,7 @@
 // The person's website logins, for the browser worker alone: which of them fit the page they are
 // looking at, and the parts of the one they picked. The wide event gets counts and codes, never a
 // site, a title, a username or a value.
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { PersonsLogins } from "./access.ts";
@@ -45,12 +45,12 @@ const answer = <A, R>(
     const { ownToken, store } = yield* PersonsLogins;
     return yield* Effect.gen(function* admitted() {
       const callers = yield* Callers;
-      const caller = yield* callers
-        .nameOf(input._caller_worker_id)
+      const isBrowser = yield* callers
+        .isWorker(BROWSER_WORKER, input._caller_worker_id)
         .pipe(
           Effect.mapError(() => new Refused({ problem: "caller_unknown" }))
         );
-      if (Option.getOrUndefined(caller) !== BROWSER_WORKER) {
+      if (!isBrowser) {
         return yield* new Refused({ problem: "logins_forbidden" });
       }
       const page = pageAt(input.origin);

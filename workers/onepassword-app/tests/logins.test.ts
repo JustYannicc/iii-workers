@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer } from "iii-effect";
+import { call, CallFailed, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { callersLayer } from "onepassword/login-provider";
 import { beforeAll, test } from "vitest";
@@ -66,15 +67,22 @@ const run = async <A, E>(
     Layer.provide(Layer.mergeAll(settings.of({ account }), callersLayer, desk)),
     Layer.provideMerge(
       testLayer({
-        intercept: ({ functionId }, proceed) =>
-          functionId === "engine::workers::list"
+        intercept: ({ functionId, payload }, proceed) => {
+          if (functionId !== "engine::workers::info") {
+            return proceed;
+          }
+          // The engine names a connection for the browser worker of this namespace alone.
+          return isDeepStrictEqual(payload, {
+            name: "browser",
+            namespace: "default",
+          })
             ? Effect.succeed({
-                workers: [
-                  { id: BROWSER, name: "browser", namespace: "default" },
-                  { id: "conn-other", name: "harness", namespace: "default" },
-                ],
+                worker: { id: BROWSER, namespace: "default", pid: 1 },
               })
-            : proceed,
+            : Effect.fail(
+                new CallFailed({ code: "NOT_FOUND", functionId, message: "" })
+              );
+        },
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);

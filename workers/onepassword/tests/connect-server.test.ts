@@ -40,6 +40,7 @@ import {
   VAULT,
 } from "./support/connect-server.ts";
 import type { Instead } from "./support/connect-server.ts";
+import { infoOver, WORKERS_INFO } from "./support/engine-workers.ts";
 
 const VALUE = "s3cr3t-value-canary";
 const SERVICE_TOKEN = "ops_service-token-canary";
@@ -773,12 +774,13 @@ const worker = async <A, E>(
     Layer.provideMerge(
       testLayer({
         caller: { worker: "iii-cli:call" },
-        intercept: ({ functionId }, proceed) => {
-          if (functionId === "engine::workers::list") {
+        intercept: ({ functionId, payload }, proceed) => {
+          if (functionId === WORKERS_INFO) {
             onCallerLookup();
-            return Effect.succeed({
-              workers: [{ id: SECRETS, name: "secrets", namespace: "default" }],
-            });
+            return infoOver(
+              [{ id: SECRETS, name: "secrets", namespace: "default", pid: 1 }],
+              payload
+            );
           }
           return functionId === "secrets::backend-references"
             ? Effect.succeed({ references: [] })

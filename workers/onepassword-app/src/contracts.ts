@@ -16,7 +16,7 @@ const Failed = Schema.Struct({
 });
 
 // The engine writes the calling connection's id into every object payload, over whatever the
-// caller sent; the worker maps it to a worker name with engine::workers::list.
+// caller sent; the worker compares it with the one engine::workers::info names.
 const stamped = {
   _caller_worker_id: Schema.optionalKey(
     Schema.String.annotate({

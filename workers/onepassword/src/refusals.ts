@@ -21,7 +21,7 @@ export const PROBLEMS = {
   ],
   caller_unknown: [
     "CALLER_LOOKUP_FAILED",
-    "Could not identify the calling worker: engine::workers::list failed.",
+    "Could not identify the calling worker: engine::workers::info failed.",
   ],
   connect_server_address_invalid: [
     "ONEPASSWORD_UNAVAILABLE",
