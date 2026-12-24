@@ -1,0 +1,235 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The episodes. A private feed's are kept without any address the feed gave (episode-row.ts).
+import { Array as Arr, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { NoSuchEpisode } from "./errors.ts";
+import { read, run, Text, Whole } from "./tables.ts";
+
+const EpisodeRow = Schema.Struct({
+  chapters: Text,
+  duration_seconds: Whole,
+  feed_id: Schema.String,
+  finished: Schema.Finite,
+  host: Schema.String,
+  id: Schema.String,
+  image: Text,
+  listed: Schema.Finite,
+  media: Schema.String,
+  number: Whole,
+  position_seconds: Whole,
+  private: Schema.Finite,
+  progress_ms: Whole,
+  published_ms: Whole,
+  season: Whole,
+  seq: Schema.Finite,
+  show: Schema.String,
+  sort_ms: Schema.Finite,
+  summary: Schema.String,
+  title: Schema.String,
+  transcripts: Schema.String,
+  type: Text,
+  website: Text,
+});
+export type EpisodeRow = typeof EpisodeRow.Type;
+
+/** What is compared with a feed just read, to tell new from known. */
+const Known = Schema.Struct({
+  digest: Schema.String,
+  guid: Schema.String,
+  id: Schema.String,
+  listed: Schema.Finite,
+  published_ms: Whole,
+  recording: Schema.String,
+  title: Schema.String,
+});
+export type Known = typeof Known.Type;
+
+/** An episode as it is written: what the feed said, and what this worker makes of it. */
+// oxlint-disable-next-line typescript/consistent-type-definitions -- a type has the index signature sql.insert asks for
+export type WrittenEpisode = {
+  readonly id: string;
+  readonly feed_id: string;
+  readonly guid: string;
+  readonly recording: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly published_ms: number | null;
+  readonly sort_ms: number;
+  readonly duration_seconds: number | null;
+  readonly season: number | null;
+  readonly number: number | null;
+  readonly type: string | null;
+  readonly image: string | null;
+  readonly website: string | null;
+  readonly media: string;
+  readonly chapters: string | null;
+  readonly transcripts: string;
+  readonly digest: string;
+  readonly listed: 0 | 1;
+  readonly fresh: 0 | 1;
+};
+
+export const knownEpisodes = (feedId: string) =>
+  Effect.gen(function* known() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* read(
+      Known,
+      sql`SELECT id, guid, recording, title, published_ms, digest, listed
+          FROM podcasts_episodes WHERE feed_id = ${feedId}`
+    );
+  });
+
+/** Rows in one statement: few enough that one message holds them, notes included. */
+const BATCH = 40;
+
+/** The columns a feed read again may change: never whether it was reported, or where the person is. */
+const SAID = [
+  "chapters",
+  "digest",
+  "duration_seconds",
+  "guid",
+  "image",
+  "listed",
+  "media",
+  "number",
+  "published_ms",
+  "recording",
+  "season",
+  "sort_ms",
+  "summary",
+  "title",
+  "transcripts",
+  "type",
+  "website",
+] as const satisfies readonly (keyof WrittenEpisode)[];
+const AGAIN = SAID.map((column) => `${column} = excluded.${column}`).join(", ");
+
+/** Writes new episodes, and what a feed changed in those already kept. */
+export const writeEpisodes = (episodes: readonly WrittenEpisode[]) =>
+  Effect.gen(function* writingAll() {
+    const sql = yield* SqlClient.SqlClient;
+    for (const batch of Arr.chunksOf(episodes, BATCH)) {
+      yield* run(
+        sql`INSERT INTO podcasts_episodes ${sql.insert(batch)}
+            ON CONFLICT (id) DO UPDATE SET ${sql.literal(AGAIN)}`
+      );
+    }
+  });
+
+/** Episodes the feed lists no more: kept, and said to be. */
+export const unlist = (ids: readonly string[]) =>
+  Effect.gen(function* unlisting() {
+    const sql = yield* SqlClient.SqlClient;
+    for (const batch of Arr.chunksOf(ids, 500)) {
+      yield* run(
+        sql`UPDATE podcasts_episodes SET listed = 0 WHERE ${sql.in("id", batch)}`
+      );
+    }
+  });
+
+const EPISODE = `SELECT e.*, f.title AS show, f.private AS private, f.host AS host
+  FROM podcasts_episodes e JOIN podcasts_feeds f ON f.id = e.feed_id`;
+
+export const episodeById = (id: string) =>
+  Effect.gen(function* oneEpisode() {
+    const sql = yield* SqlClient.SqlClient;
+    const [found] = yield* read(
+      EpisodeRow,
+      sql`${sql.literal(EPISODE)} WHERE e.id = ${id}`
+    );
+    return found ?? (yield* new NoSuchEpisode({ id }));
+  });
+
+export const episodesByIds = (ids: readonly string[]) =>
+  Effect.gen(function* someEpisodes() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* read(
+      EpisodeRow,
+      sql`${sql.literal(EPISODE)} WHERE ${sql.in("e.id", ids)}`
+    );
+  });
+
+export interface EpisodeFilter {
+  readonly after?: { readonly id: string; readonly sortMs: number } | undefined;
+  readonly feedId?: string | undefined;
+  readonly followedOnly?: boolean;
+  /** Only those begun and not finished. */
+  readonly begun?: boolean;
+  readonly most: number;
+  readonly search?: string | undefined;
+  readonly sinceMs?: number | undefined;
+}
+
+/** Newest first, one more than asked for, so the caller knows whether there are more. */
+export const listEpisodes = (filter: EpisodeFilter) =>
+  Effect.gen(function* listing() {
+    const sql = yield* SqlClient.SqlClient;
+    const where = [sql`1 = 1`];
+    if (filter.feedId !== undefined) {
+      where.push(sql`e.feed_id = ${filter.feedId}`);
+    }
+    if (filter.followedOnly === true) {
+      where.push(sql`f.followed = 1`);
+    }
+    if (filter.begun === true) {
+      where.push(sql`e.finished = 0 AND e.position_seconds > 0`);
+    }
+    if (filter.sinceMs !== undefined) {
+      where.push(sql`e.published_ms >= ${filter.sinceMs}`);
+    }
+    if (filter.search !== undefined) {
+      const like = `%${filter.search.replaceAll(/[\\%_]/gu, String.raw`\$&`)}%`;
+      where.push(
+        sql`(e.title LIKE ${like} ESCAPE '\\' OR f.title LIKE ${like} ESCAPE '\\' OR e.summary LIKE ${like} ESCAPE '\\')`
+      );
+    }
+    if (filter.after !== undefined) {
+      const { id, sortMs } = filter.after;
+      where.push(
+        sql`(e.sort_ms < ${sortMs} OR (e.sort_ms = ${sortMs} AND e.id < ${id}))`
+      );
+    }
+    return yield* read(
+      EpisodeRow,
+      sql`${sql.literal(EPISODE)} WHERE ${sql.and(where)}
+          ORDER BY e.sort_ms DESC, e.id DESC LIMIT ${filter.most + 1}`
+    );
+  });
+
+const Newest = Schema.Struct({ seq: Whole });
+
+/** The last episode written: where an observer that comes now starts from. */
+export const newestSeq = Effect.gen(function* newest() {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* read(
+    Newest,
+    sql`SELECT MAX(seq) AS seq FROM podcasts_episodes`
+  );
+  return found?.seq ?? 0;
+});
+
+/** The new episodes written after `seq`, in the order they were. */
+export const freshAfter = (seq: number, most: number) =>
+  Effect.gen(function* fresh() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* read(
+      EpisodeRow,
+      sql`${sql.literal(EPISODE)} WHERE e.seq > ${seq} AND e.fresh = 1 ORDER BY e.seq LIMIT ${most}`
+    );
+  });
+
+export const writeProgress = (
+  id: string,
+  fields: {
+    readonly finished: 0 | 1;
+    readonly position_seconds?: number;
+    readonly progress_ms: number;
+  }
+) =>
+  Effect.gen(function* progress() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* run(
+      sql`UPDATE podcasts_episodes SET ${sql.update(fields)} WHERE id = ${id}`
+    );
+  });

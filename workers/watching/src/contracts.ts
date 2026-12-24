@@ -53,7 +53,6 @@ export {
   optional,
 } from "./shapes.ts";
 
-export { FeedRefused, parseFeed } from "./feed.contracts.ts";
 export { HistoryUnavailable, NoProvider, NoSuchPlay } from "./errors.ts";
 export { asServiceFailed, providerFailures } from "./failures.ts";
 export {

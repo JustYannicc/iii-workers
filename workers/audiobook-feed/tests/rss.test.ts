@@ -85,6 +85,7 @@ test("a whole book is one episode with its chapters, escaped, never listed in a 
   );
   assert.match(xml, /<itunes:duration>0:02:30<\/itunes:duration>/u);
   assert.match(xml, /<itunes:block>Yes<\/itunes:block>/u);
+  assert.match(xml, /<podcast:medium>audiobook<\/podcast:medium>/u);
   assert.match(xml, /<itunes:type>serial<\/itunes:type>/u);
   assert.doesNotMatch(
     xml,

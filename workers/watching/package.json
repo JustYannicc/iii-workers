@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./backend": "./src/backend.ts",
+    "./backend-contracts": "./src/backend-contracts.ts",
     "./contracts": "./src/contracts.ts",
     "./testing": "./src/testing.ts"
   },
@@ -18,8 +19,7 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
-    "iii-effect-adapters": "workspace:*",
-    "saxes": "6.0.0"
+    "iii-effect-adapters": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

@@ -1,0 +1,117 @@
+/* oxlint-disable max-classes-per-file, no-redeclare -- the worker's failures, a few lines each, imported from one place; a schema and its type share a name. */
+// Why a feed could not be followed or read. A message names the feed's host and never its address:
+// a private feed's address holds the person's key.
+import * as Schema from "effect/Schema";
+
+export const FeedProblem = Schema.Literals([
+  "address_unusable",
+  "blocked_address",
+  "not_found",
+  "gone",
+  "sign_in_refused",
+  "refused",
+  "busy",
+  "unreachable",
+  "timeout",
+  "too_large",
+  "not_a_feed",
+  "nothing_to_play",
+  "address_missing",
+  "secrets_unavailable",
+]);
+export type FeedProblem = typeof FeedProblem.Type;
+
+const WORDS = {
+  address_missing:
+    "its private address is not kept any more; give the feed its address again",
+  address_unusable: "that is not a web address a feed can be read from",
+  blocked_address: "it is on this host or a private network",
+  busy: "the host asked to be left alone for a while",
+  gone: "the host says the feed is gone for good",
+  not_a_feed: "what the host sent is not a podcast feed",
+  not_found: "there is no feed at that address",
+  nothing_to_play: "the feed has no episode with audio or video",
+  refused: "the host refused the request",
+  secrets_unavailable: "its private address could not be read or kept just now",
+  sign_in_refused: "the host did not accept the address's key or password",
+  timeout: "the host did not answer in time",
+  too_large: "the feed is larger than the largest_feed_megabytes setting",
+  unreachable: "the host could not be reached",
+} satisfies Record<FeedProblem, string>;
+
+/** What a problem means, in words for the person. */
+export const wordsOf = (problem: FeedProblem) => WORDS[problem];
+
+/** The feed could not be read, or its address could not be kept. Nothing was changed. */
+export class FeedRefused extends Schema.TaggedError<FeedRefused>()(
+  "FeedRefused",
+  {
+    host: Schema.optionalKey(Schema.String),
+    reason: FeedProblem,
+    /** How long the host asked to wait, when it said. */
+    retry_after_seconds: Schema.optionalKey(Schema.Int),
+  }
+) {
+  override get message() {
+    return `${this.host ?? "The feed"}: ${WORDS[this.reason]}.`;
+  }
+}
+
+/** The address looks like one a person was given for themselves; an agent does not pass it on. */
+export class PrivateAddress extends Schema.TaggedError<PrivateAddress>()(
+  "PrivateAddress",
+  { host: Schema.String }
+) {
+  override get message() {
+    return `This address on ${this.host} looks private: it carries a key. The person adds it on the Podcasts page of iii's console, or keeps it in iii's secrets for the podcasts worker and it is followed by that name (secret).`;
+  }
+}
+
+/** The show is already followed, perhaps under another address. */
+export class AlreadyFollowed extends Schema.TaggedError<AlreadyFollowed>()(
+  "AlreadyFollowed",
+  { feed_id: Schema.String, title: Schema.String }
+) {
+  override get message() {
+    return `${this.title} is already followed.`;
+  }
+}
+
+export class NoSuchFeed extends Schema.TaggedError<NoSuchFeed>()("NoSuchFeed", {
+  id: Schema.String,
+}) {
+  override get message() {
+    return `No feed is kept under ${this.id}; podcasts::feeds::list has those there are.`;
+  }
+}
+
+export class NoSuchEpisode extends Schema.TaggedError<NoSuchEpisode>()(
+  "NoSuchEpisode",
+  { id: Schema.String }
+) {
+  override get message() {
+    return `No episode is kept under ${this.id}.`;
+  }
+}
+
+/** The engine's database could not be read or written; what it said is not passed on. */
+export class StoreUnavailable extends Schema.TaggedError<StoreUnavailable>()(
+  "StoreUnavailable",
+  { kind: Schema.String }
+) {
+  override get message() {
+    return `The podcasts could not be read or written: the database failed (${this.kind}).`;
+  }
+}
+
+/** The public directory did not answer. */
+export class DirectoryUnavailable extends Schema.TaggedError<DirectoryUnavailable>()(
+  "DirectoryUnavailable",
+  { reason: Schema.Literals(["busy", "no_answer"]) }
+) {
+  override get message() {
+    return this.reason === "busy"
+      ? "Apple's podcast directory asked to be left alone for a minute."
+      : "Apple's podcast directory did not answer.";
+  }
+}
