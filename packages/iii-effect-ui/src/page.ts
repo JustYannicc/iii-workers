@@ -397,6 +397,8 @@ const kept = <A, E>(
   const settling = Atom.make(false);
   /** How many reads in a row are to be made again. */
   const missed = Atom.make(0);
+  /** Rises with each change told: a remembered answer on the page may be from before it. */
+  const told = Atom.make(0);
   const retry = consoleRuntime.atom((get) => {
     const times = get(missed);
     if (times === 0) {
@@ -426,6 +428,7 @@ const kept = <A, E>(
       if (!AsyncResult.isSuccess(signal)) {
         return;
       }
+      get.set(told, signal.value.count);
       if (signal.value.back) {
         get.set(settling, true);
       } else if (get.once(current).waiting) {
@@ -460,6 +463,8 @@ const kept = <A, E>(
       get.mount(keeper);
       // Asked for before any answer, by a read that is not remembered too: it dates the visit.
       get(visit);
+      // Asked of the memory again on a change: a read under way does not begin again for it.
+      get(told);
       const reading = readingOf(get);
       const answered = get(current);
       const result =
