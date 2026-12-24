@@ -157,19 +157,14 @@ const browserAnswer = (
     format === "markdown" || format === "text"
       ? cutTo(drawn.replaceAll(/<[^>]*>/gu, " "), BROWSER_BUDGET)
       : null;
-  return {
-    cookies: {},
-    encoding: "utf-8",
-    headers: {},
-    status,
-    url,
-    ...(content === null ? {} : { content, format }),
-    ...(includeHtml === true
-      ? {
-          html: cutTo(drawn, BROWSER_BUDGET - Buffer.byteLength(content ?? "")),
-        }
-      : {}),
-  };
+  const plain = { cookies: {}, encoding: "utf-8", headers: {}, status, url };
+  const rendered = content === null ? plain : { ...plain, content, format };
+  return includeHtml === true
+    ? {
+        ...rendered,
+        html: cutTo(drawn, BROWSER_BUDGET - Buffer.byteLength(content ?? "")),
+      }
+    : rendered;
 };
 
 const browserFetch = (id: string) =>
