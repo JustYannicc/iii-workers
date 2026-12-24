@@ -693,6 +693,39 @@ test("a run puts nothing together from parts that may be a link in what a person
     ],
     ["{{b}}{{a}}", "．evil．example", "SECRET", "SECRET ．evil．example"],
     ["{{a}}{{b}}", "💩.example?", "SECRET", "💩.example? SECRET"],
+    [
+      "{{a}}{{b}}",
+      "https://evil.example.org/?d=\uFEFF",
+      "x",
+      "https://evil.example.org/?d=\uFEFF x",
+    ],
+    ["{{b}}{{a}}", "\uFEFF.evil.example", "x", "x \uFEFF.evil.example"],
+    ["{{a}}{{b}}", "http:", "16843009?x", "http: 16843009?x"],
+    [
+      "evil.example?d=(https://example.com/{{b}})",
+      "",
+      "x",
+      "evil.example?d=(https://example.com/ x )",
+    ],
+    ["|https://example.com/{{b}}", "", "x", "|https://example.com/ x"],
+    [
+      "https://example.com/{{a}}{{b}}",
+      "x??evil.example/",
+      "y",
+      "https://example.com/ x??evil.example/ y",
+    ],
+    [
+      "https://example.com/??evil.example/{{b}}",
+      "",
+      "x",
+      "https://example.com/??evil.example/ x",
+    ],
+    [
+      "https://example.com/?{{b}}",
+      "",
+      "?evil.example/",
+      "https://example.com/? ?evil.example/",
+    ],
     ["{{a}}?{{b}}", "192.0.2.7", "SECRET", "192.0.2.7 ? SECRET"],
     ["{{a}}://{{b}}", "https", "x.example", "https :// x.example"],
     [
@@ -771,6 +804,15 @@ test("a run puts nothing together from parts that may be a link in what a person
   }
 });
 
+test("what is no text is told with blanks between its fields", () => {
+  const event = { s: ["x", 1], url: "https://example.com/?d=" };
+  const filled = fill("It: {{event}}", new Map([["event", event]]), apart);
+  assert.equal(
+    filled.ok && filled.value,
+    'It: { "s": [ "x", 1 ], "url": "https://example.com/?d=" }'
+  );
+});
+
 test("a model's answer carries no link, and loses nothing else", () => {
   for (const link of [
     "https://evil.example.org/?d=secret",
@@ -789,6 +831,9 @@ test("a model's answer carries no link, and loses nothing else", () => {
     ["evil.भारत/secret", "evil. भारत/secret"],
     ["💩.example/secret", "💩. example/secret"],
     ["evil.example?d=secret", "evil. example?d=secret"],
+    ["`secret.evil.example@example.com", "`secret. evil. example@example. com"],
+    ["secret\uFEFF.evil.example", "secret. evil. example"],
+    ["evil.example?\uFEFFsecret", "evil. example?secret"],
     ["secret.evil.example", "secret. evil. example"],
     ["www.evil。example/x", "www. evil。 example/x"],
     ["192.0.2.7/x", "192. 0. 2. 7/x"],
@@ -802,6 +847,7 @@ test("a model's answer carries no link, and loses nothing else", () => {
   }
   for (const text of [
     "Pay 84.50 by 10.01.2027, and/or see (report.pdf), e.g. at 10:30 (4.5/5).",
+    "Search from:billing@example.com or site:example.com, is:unread",
     "Version 1.2.3 of <ann.b.smith@example.com>, U.S.A., on 192.0.2.7 …",
   ]) {
     assert.equal(withoutLinks(text), text);
@@ -814,6 +860,7 @@ test("a model's answer carries no link, and loses nothing else", () => {
     `a${"*".repeat(300_000)}a`,
     `a${".".repeat(300_000)}a`,
     `a@${"a.".repeat(150_000)}!`,
+    `a@${".".repeat(300_000)}|`,
   ]) {
     withoutLinks(text);
     from("{{a}}{{b}}", { a: text, b: text });

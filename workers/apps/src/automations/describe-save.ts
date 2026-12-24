@@ -144,6 +144,13 @@ const linesOf = (words: string, lead: RegExp): readonly string[] => {
   );
 };
 
+const LINK_STARTS = /(?=https?:\/\/)/iu;
+const WRITTEN_LINK = /^https?:\/\/[^\s"'<>()[\],;|]+/iu;
+
+/** Every link written in a text, from its own scheme on, whatever stands around it. */
+const writtenLinks = (value: string): readonly string[] =>
+  value.split(LINK_STARTS).flatMap((part) => WRITTEN_LINK.exec(part) ?? []);
+
 const addressesInText = (value: string, isWhere: boolean) => {
   const { lead, unmask, words } = masked(value);
   const found = linesOf(words, lead).flatMap((line) => {
@@ -157,7 +164,12 @@ const addressesInText = (value: string, isWhere: boolean) => {
       ? [text, ...inside]
       : inside;
   });
-  return found.map(unmask);
+  const named = found.map(unmask);
+  // A run may go on with any written link, so none is left inside or behind another address.
+  const inside = writtenLinks(value).filter(
+    (link) => !named.some((address) => address.startsWith(link))
+  );
+  return [...named, ...inside];
 };
 
 const addressesIn = (

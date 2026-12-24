@@ -85,8 +85,8 @@ const plain = (word: string) =>
   word.normalize("NFKC").replaceAll(/\p{Cf}/gu, "");
 
 const ADDRESS_IN_NUMBERS = /\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/u;
-/** A slash, or a dot with anything but a digit behind it: no link is without one of them. */
-const MAY_LINK = /[/\\。]|\.(?!\d|$)/u;
+/** A scheme, a slash, or a dot with anything but a digit behind it: no link is without one. */
+const MAY_LINK = /https?:|[/\\。]|\.(?!\d|$)/iu;
 
 /** Whether a word can be no link, however it is read. It says no to many that are none. */
 const isNoLink = (word: string): boolean => {
@@ -94,31 +94,48 @@ const isNoLink = (word: string): boolean => {
   return !MAY_LINK.test(read) && !ADDRESS_IN_NUMBERS.test(read);
 };
 
-/** A written text that ends in a link past its host, one that the line a person confirms names. */
+/** A written link past its host, at the end of a text. */
 const PAST_HOST =
-  /(?:^|["'<>()[\],;|])https?:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?\/[\w.~%&=+/:@?#!$-]*$/u;
+  /https?:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?\/[\w.~%&=+/:@?#!$-]*$/u;
+/** What may stand right in front of a link, so that every reader has it start there. */
+const OPENS_LINK = /(?:^|["'<>()[\],;])$/u;
 /** What goes on with a link: nothing that ends it for one reader and not for another. */
 const GOES_ON = /^[\w.~%&=+/:@?#!$-]*$/u;
+const SLASHES = "://";
+const MAY_END = /\/\/|[?!.-]{2}/u;
 const CLOSES = /^["'<>()[\],;|.!?]*$/u;
 
-/** Whether what a run put into a word only goes on with the link that is written before it. */
+/**
+ * Whether what a run put into a word only goes on with the link that is written before it. Every
+ * such link is one that the line a person confirms names: `writtenLinks` in `describe-save.ts`.
+ */
 const goesOn = (parts: readonly Piece[]): boolean => {
   const [first, ...rest] = parts;
+  const at = first?.isWritten === true ? first.text.search(PAST_HOST) : -1;
+  if (first === undefined || at === -1) {
+    return false;
+  }
   const last = rest.at(-1);
   const inside =
     last?.isWritten === true && CLOSES.test(last.text)
       ? rest.slice(0, -1)
       : rest;
   const behind = inside.map(({ text }) => text).join("");
+  const before = first.text.slice(0, at);
   return (
-    first?.isWritten === true &&
-    PAST_HOST.test(first.text) &&
+    OPENS_LINK.test(before) &&
+    isNoLink(before) &&
     GOES_ON.test(behind) &&
-    !behind.includes("//")
+    !MAY_END.test(`${first.text.slice(at).replace(SLASHES, "")}${behind}`)
   );
 };
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/** U+FEFF is a blank to JavaScript, and nothing at all to what reads a link. */
+const BLANKS = /(?<blank>[^\S\uFEFF]+)/u;
+const BLANK_FIRST = /^[^\S\uFEFF]/u;
+const WORD = /[\S\uFEFF]+/gu;
 
 /** One word of a filled text, with a space between its parts where together they may be a link. */
 const wordOf = (parts: readonly Piece[]): string => {
@@ -150,8 +167,8 @@ export const apart: Join = (pieces) => {
     word = [];
   };
   for (const { isWritten, text } of pieces) {
-    for (const part of text.split(/(?<blank>\s+)/u)) {
-      if (/^\s/u.test(part)) {
+    for (const part of text.split(BLANKS)) {
+      if (BLANK_FIRST.test(part)) {
         endWord();
         filled += part;
       } else if (part !== "") {
@@ -178,9 +195,11 @@ const bareOf = (word: string): string => {
   return word.slice(start, end);
 };
 
-/** A name with one dot, such as a file's or a site's, and a mail address: neither has room. */
-const ONE_DOT = /^[\p{L}\p{N}_-]+\.[\p{L}\p{N}-]+$/u;
-const MAIL = /^[\w.%+-]+@[a-z0-9.-]+$/iu;
+/** A name with one dot, such as a file's or a site's, has no room; it may stand behind `site:`. */
+const ONE_DOT = /^(?:[\p{L}_-]+:)?[\p{L}\p{N}_-]+\.[\p{L}\p{N}-]+$/u;
+/** Nor has a mail address, or one behind `from:`. In other marks its first part can pass for a host. */
+const MAIL =
+  /^["'<(]*(?:[\p{L}_-]+:)?[\w%+-][\w.%+-]*@[a-z0-9][a-z0-9.-]*[>"'),;.!?:]*$/iu;
 /** The dots of a host: not those of a number, of `U.S.A.` or at the end of a sentence. */
 const HOST_DOT = /。|\.(?!\p{L}(?:\.|$)|[\d\s\p{P}]|$)/gu;
 
@@ -189,8 +208,7 @@ const withoutLink = (word: string): string => {
   if (read.includes("//") || read.includes("\\") || SCHEME.test(read)) {
     return "(link removed)";
   }
-  const bare = bareOf(read);
-  if (ONE_DOT.test(bare) || MAIL.test(bare)) {
+  if (ONE_DOT.test(bareOf(read)) || MAIL.test(read)) {
     return word;
   }
   const isAddress = ADDRESS_IN_NUMBERS.test(read) && /[/?#]/u.test(read);
@@ -198,8 +216,6 @@ const withoutLink = (word: string): string => {
   // A bare host may as well be `Node.js/React` or `report.v2.pdf`: nothing of it is lost.
   return apartNow === read ? word : apartNow;
 };
-
-const WORD = /\S+/gu;
 
 /**
  * A model's answer without links. A text from a stranger can have a model write what it read into a

@@ -245,3 +245,18 @@ test("a link a run may go on with is one the line names", () => {
     assert.equal(isJoined, /(?:^|[\s("',])https:\/\/example/u.test(before));
   }
 });
+
+test("no written link hides behind another address or a word", () => {
+  for (const body of [
+    `https://example.com/${"a".repeat(60)}\n(https://evil.example.org/?d={{event.s}})`,
+    `${"Newsletter-from-".repeat(9)}{{event.text}}https://evil.example.org/b?d={{event.s}}`,
+    `http://&{{event.text}}https://evil.example.org/{{event.s}}`,
+    `https://example.com/?next=https://evil.example.org/`,
+  ]) {
+    assert.match(
+      say([step("a", "notify::send", { body })]),
+      /https:\/\/evil\.example\.org/u,
+      body
+    );
+  }
+});
