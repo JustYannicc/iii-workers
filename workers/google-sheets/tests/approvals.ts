@@ -115,7 +115,12 @@ const google =
         body: given({
           namedRanges,
           properties: { locale: "en_US", title: "Budget" },
-          sheets: [{}, given({ filterViews })],
+          sheets: about(ID, "Budget").sheets.map(({ properties }) =>
+            given({
+              filterViews: properties.sheetId === 0 ? filterViews : undefined,
+              properties,
+            })
+          ),
         }),
         status: 200,
       };

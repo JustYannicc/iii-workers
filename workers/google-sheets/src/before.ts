@@ -3,13 +3,14 @@
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 
+import { tabDeleted, tabTaken } from "./contracts/requests.ts";
 import type { GoogleRequest } from "./contracts/requests.ts";
+import { SheetProperties } from "./google-spreadsheet.ts";
 import { SPREADSHEET } from "./google.ts";
 import { service } from "./service.ts";
 
 type Request = typeof GoogleRequest.Type;
 const Thing = Schema.Record(Schema.String, Schema.Json);
-type GoogleThing = typeof Thing.Type;
 const isThing = Schema.is(Thing);
 const Things = Schema.optionalKey(Schema.Array(Thing));
 
@@ -17,11 +18,36 @@ const Was = Schema.Struct({
   namedRanges: Things,
   properties: Thing,
   sheets: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ filterViews: Things }))
+    Schema.Array(
+      Schema.Struct({ filterViews: Things, properties: SheetProperties })
+    )
   ),
 });
 const FIELDS =
-  "namedRanges,properties(title,locale,timeZone,autoRecalc,iterativeCalculationSettings,spreadsheetTheme),sheets(filterViews)";
+  "namedRanges,properties(title,locale,timeZone,autoRecalc,iterativeCalculationSettings,spreadsheetTheme),sheets(filterViews,properties(sheetId,sheetType,title))";
+
+/** The spreadsheet as it is before a change, with what goes back to Google in Google's own form. */
+export const asItIs = (account: string | undefined, spreadsheet: string) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { spreadsheetId: spreadsheet },
+      path: SPREADSHEET,
+      query: { fields: FIELDS, includeGridData: false },
+    })
+    .pipe(service.as(Was));
+
+/** The named ranges and filter views that go with some tabs. */
+export const withTabs = (was: typeof Was.Type, tabs: readonly number[]) => ({
+  filter_views: (was.sheets ?? []).flatMap(({ filterViews, properties }) =>
+    tabs.includes(properties.sheetId ?? 0) ? (filterViews ?? []) : []
+  ),
+  named_ranges: (was.namedRanges ?? []).filter(
+    ({ range }) =>
+      isThing(range) && tabs.some((tab) => (range.sheetId ?? 0) === tab)
+  ),
+});
 
 const Matched = Schema.Struct({
   matchedDeveloperMetadata: Schema.optionalKey(
@@ -58,14 +84,8 @@ const idsOf = (
     ].map(idOf)
   );
 
-const named = (
-  things: readonly GoogleThing[],
-  id: string,
-  ids: ReadonlySet<string>
-) => things.filter((each) => ids.has(idOf(each[id])));
-
 /** The developer metadata the batch's own filters select, found by Google as it will find it. */
-const metadataNow = Effect.fnUntraced(function* metadataNow(
+export const metadataNow = Effect.fnUntraced(function* metadataNow(
   account: string | undefined,
   spreadsheet: string,
   requests: readonly Request[]
@@ -90,12 +110,8 @@ const metadataNow = Effect.fnUntraced(function* metadataNow(
   return matchedDeveloperMetadata.map((each) => each.developerMetadata);
 });
 
-/** What the batch is about to change or delete, read once before it; nothing is asked for nothing. */
-export const beforeBatch = Effect.fnUntraced(function* beforeBatch(
-  account: string | undefined,
-  spreadsheet: string,
-  requests: readonly Request[]
-) {
+/** What a batch names of a spreadsheet, and whether that is to be looked at first. */
+export const namedIn = (requests: readonly Request[]) => {
   const ranges = idsOf(
     requests,
     ["deleteNamedRange", "namedRangeId"],
@@ -111,33 +127,42 @@ export const beforeBatch = Effect.fnUntraced(function* beforeBatch(
   const isRenamed = requests.some(
     (request) => request.updateSpreadsheetProperties !== undefined
   );
-  const developer_metadata = yield* metadataNow(account, spreadsheet, requests);
-  if (ranges.size + views.size === 0 && !isRenamed) {
-    return given({ developer_metadata });
-  }
-  const was = yield* service
-    .send({
-      account,
-      method: "GET",
-      params: { spreadsheetId: spreadsheet },
-      path: SPREADSHEET,
-      query: { fields: FIELDS },
-    })
-    .pipe(service.as(Was));
+  const taken = requests.flatMap((request) => tabTaken(request) ?? []);
+  return {
+    deleted: requests.flatMap((request) => tabDeleted(request) ?? []),
+    isLookedAt: ranges.size + views.size + taken.length > 0 || isRenamed,
+    isRenamed,
+    ranges,
+    taken,
+    views,
+  };
+};
+
+/** What the batch is about to change or delete, of the spreadsheet as it is. */
+export const beforeOf = (
+  was: typeof Was.Type,
+  { deleted, isRenamed, ranges, views }: ReturnType<typeof namedIn>
+) => {
+  const gone = withTabs(was, deleted);
+  const all = (was.sheets ?? []).flatMap((sheet) => sheet.filterViews ?? []);
+  const isGone = deleted.length > 0;
   return given({
-    developer_metadata,
     filter_views:
-      views.size === 0
-        ? undefined
-        : named(
-            (was.sheets ?? []).flatMap((sheet) => sheet.filterViews ?? []),
-            "filterViewId",
-            views
-          ),
+      views.size > 0 || isGone
+        ? all.filter(
+            (view) =>
+              gone.filter_views.includes(view) ||
+              views.has(idOf(view.filterViewId))
+          )
+        : undefined,
     named_ranges:
-      ranges.size === 0
-        ? undefined
-        : named(was.namedRanges ?? [], "namedRangeId", ranges),
+      ranges.size > 0 || isGone
+        ? (was.namedRanges ?? []).filter(
+            (range) =>
+              gone.named_ranges.includes(range) ||
+              ranges.has(idOf(range.namedRangeId))
+          )
+        : undefined,
     properties: isRenamed ? was.properties : undefined,
   });
-});
+};

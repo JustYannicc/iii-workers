@@ -7,7 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { fetchSpreadsheet, theSpreadsheetNow, theTabNow } from "./as-read.ts";
-import { beforeBatch } from "./before.ts";
+import { asItIs, beforeOf, metadataNow, namedIn, withTabs } from "./before.ts";
 import {
   addTab,
   batchUpdateSpreadsheet,
@@ -16,7 +16,6 @@ import {
   deleteTab,
   renameTab,
 } from "./contracts.ts";
-import { tabTaken } from "./contracts/requests.ts";
 import type { GoogleRequest } from "./contracts/requests.ts";
 import {
   aboutOf,
@@ -66,29 +65,25 @@ export const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
  * Refuses when one of these tabs is a connected database's: it takes the connection along when it
  * goes, and whether the version history brings that back is not known.
  */
-const withoutDatabase = Effect.fnUntraced(function* withoutDatabase(
-  account: string | undefined,
-  spreadsheet: string,
+const withoutDatabase = (
+  sheets: readonly { readonly properties: SheetProperties }[],
   sheetIds: readonly number[]
-) {
-  const { tabs } = aboutOf(yield* fetchSpreadsheet(account, spreadsheet));
-  if (
-    tabs.some(
-      (tab) =>
-        sheetIds.includes(tab.sheet_id) &&
-        tab.type !== "GRID" &&
-        tab.type !== "OBJECT"
-    )
-  ) {
-    return yield* new ServiceRefused({
-      reason:
-        "the tab is a connected database's, whose connection a person set up, and nothing was changed: change that tab in Google Sheets",
-      service: service.service.name,
-      status: 403,
-    });
-  }
-  return yield* Effect.void;
-});
+) =>
+  sheets.some(
+    ({ properties: { sheetId = 0, sheetType = "GRID" } }) =>
+      sheetIds.includes(sheetId) &&
+      sheetType !== "GRID" &&
+      sheetType !== "OBJECT"
+  )
+    ? Effect.fail(
+        new ServiceRefused({
+          reason:
+            "the tab is a connected database's, whose connection a person set up, and nothing was changed: change that tab in Google Sheets",
+          service: service.service.name,
+          status: 403,
+        })
+      )
+    : Effect.void;
 
 /** A protected range may be a named range or a table, and then moves with it. */
 const movesAName = (request: typeof GoogleRequest.Type) =>
@@ -124,14 +119,22 @@ export const batchUpdateSpreadsheetLive = implement(
   (input) =>
     Effect.gen(function* batchUpdateHandler() {
       const { account, requests, spreadsheet_id } = input;
-      const tabs = requests.flatMap((request) => tabTaken(request) ?? []);
-      if (tabs.length > 0) {
-        yield* withoutDatabase(account, spreadsheet_id, tabs);
-      }
+      const names = namedIn(requests);
+      const was = names.isLookedAt
+        ? yield* asItIs(account, spreadsheet_id)
+        : undefined;
+      yield* withoutDatabase(was?.sheets ?? [], names.taken);
       if (requests.some(movesAName)) {
         yield* withoutProtection(account, spreadsheet_id);
       }
-      const before = yield* beforeBatch(account, spreadsheet_id, requests);
+      const before = given({
+        ...(was === undefined ? undefined : beforeOf(was, names)),
+        developer_metadata: yield* metadataNow(
+          account,
+          spreadsheet_id,
+          requests
+        ),
+      });
       const answer = yield* batchUpdate(account, spreadsheet_id, requests);
       return {
         before,
@@ -197,11 +200,12 @@ export const renameTabLive = implement(renameTab, (input) =>
 export const deleteTabLive = implement(deleteTab, (input) =>
   Effect.gen(function* remove() {
     const { sheet_id, spreadsheet_id } = input;
-    yield* withoutDatabase(input.account, spreadsheet_id, [sheet_id]);
+    const was = yield* asItIs(input.account, spreadsheet_id);
+    yield* withoutDatabase(was.sheets ?? [], [sheet_id]);
     yield* batchUpdate(input.account, spreadsheet_id, [
       { deleteSheet: { sheetId: sheet_id } },
     ]);
-    return { sheet_id, spreadsheet_id };
+    return { before: withTabs(was, [sheet_id]), sheet_id, spreadsheet_id };
   })
 );
 
@@ -239,7 +243,11 @@ const copyTo = Effect.fnUntraced(function* copyTo(input: {
 export const copyTabLive = implement(copyTab, (input) =>
   Effect.gen(function* copy() {
     const { sheet_id, spreadsheet_id } = input;
-    yield* withoutDatabase(input.account, spreadsheet_id, [sheet_id]);
+    const { sheets = [] } = yield* fetchSpreadsheet(
+      input.account,
+      spreadsheet_id
+    );
+    yield* withoutDatabase(sheets, [sheet_id]);
     return yield* copyTo({ ...input, destination: spreadsheet_id });
   })
 );
