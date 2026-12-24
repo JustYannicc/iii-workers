@@ -94,11 +94,13 @@ const mailtoOf = (link: string) => {
       .split(",")
       .map((each) => decodeURIComponent(each).trim())
       .filter((each) => each !== "");
-    return to.length === 0
+    const subject = url.searchParams.get("subject") ?? "unsubscribe";
+    // The sender wrote it: a control character has no place in what goes into a header.
+    return to.length === 0 || /\p{Cc}/u.test(`${to.join("")}${subject}`)
       ? null
       : {
           body: url.searchParams.get("body") ?? "unsubscribe",
-          subject: url.searchParams.get("subject") ?? "unsubscribe",
+          subject,
           to,
         };
   } catch {

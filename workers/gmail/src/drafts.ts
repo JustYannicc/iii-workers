@@ -220,7 +220,7 @@ export const updateDraftLive = implement(updateDraft, (given) =>
     }
     const { message, threadId } = yield* outgoingOf(input);
     yield* counted(input, message);
-    const written = yield* rawOf(() => redrafted(old, input, message));
+    const written = yield* rawOf(() => redrafted(old, html, input, message));
     const thread = { threadId: threadId ?? before.thread_id };
     // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/update
     const draft = yield* service
@@ -259,8 +259,12 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
       })
       .pipe(Effect.mapError(gone(id)), service.as(Draft));
     const said = sendableOf(draft.message);
+    const html = htmlOf(draft.message.payload);
+    const isTooLong = html !== null && html.length > maxBodyChars;
     return {
       deletable: deletableOf(draft.message),
+      html: isTooLong ? null : html,
+      html_left_out: isTooLong,
       hidden_parts: "hidden" in said ? (said.hidden ?? []) : [],
       id: draft.id,
       message: readOf(draft.message, maxBodyChars),

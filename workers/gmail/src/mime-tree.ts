@@ -10,6 +10,8 @@ interface Field {
 
 export interface Node {
   readonly body: string;
+  /** What stands between its parts; null for one that holds none. */
+  readonly boundary: string | null;
   readonly fields: readonly Field[];
   /** The parts inside; null for one that holds none, or that cannot be taken apart. */
   readonly parts: readonly Node[] | null;
@@ -81,6 +83,7 @@ export const treeOf = (source: string, depth = 0): Node => {
       : null;
   return {
     body,
+    boundary: pieces === null ? null : (named ?? null),
     fields,
     parts: pieces?.map((each) => treeOf(each, depth + 1)) ?? null,
     source,
@@ -88,15 +91,29 @@ export const treeOf = (source: string, depth = 0): Node => {
   };
 };
 
-/** A message's content as a part: what its headers say of it, and its body. */
-export const contentIn = ({ body, fields }: Node) =>
+/** A part made of several with others in the place of its own, its headers `fields` as they are. */
+export const holding = (
+  { boundary }: Node,
+  fields: readonly Field[],
+  parts: readonly string[]
+) =>
   [
-    ...fields
-      .filter(({ name }) => name.startsWith("content-"))
-      .map(({ written }) => written),
+    ...fields.map(({ written }) => written),
     "",
-    body,
+    ...parts.flatMap((part) => [`--${boundary ?? ""}`, part]),
+    `--${boundary ?? ""}--`,
+    "",
   ].join(CRLF);
+
+/** The headers that say what a part's content is. */
+export const contentFields = ({ fields }: Node) =>
+  fields.filter(({ name }) => name.startsWith("content-"));
+
+/** A message's content as a part: what its headers say of it, and its body. */
+export const contentIn = (node: Node) =>
+  [...contentFields(node).map(({ written }) => written), "", node.body].join(
+    CRLF
+  );
 
 /** Whether a part is a file to whoever gets the mail. */
 export const isFile = (node: Node) =>

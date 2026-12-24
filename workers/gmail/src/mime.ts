@@ -38,7 +38,7 @@ export interface Outgoing {
 const CRLF = "\r\n";
 // An address as people write it; anything stranger is refused rather than guessed at.
 const EMAIL =
-  /^[^\s<>()[\]\\,;:"@]+@[^\s<>()[\]\\,;:"@]+\.[^\s<>()[\]\\,;:"@]+$/u;
+  /^[^\s\p{Cc}<>()[\]\\,;:"@]+@[^\s\p{Cc}<>()[\]\\,;:"@]+\.[^\s\p{Cc}<>()[\]\\,;:"@]+$/u;
 const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/u;
 
 /** The longest name, file name or subject written as it is on one header line. */
@@ -51,6 +51,27 @@ const clean = (what: string, value: string): string => {
     throw new UnbuildableError(`${what} may not contain a line break`);
   }
   return value;
+};
+
+/** An id or an address, which goes into a header as it is: without any control character. */
+const plainly = (what: string, value: string): string => {
+  if (/\p{Cc}/u.test(value)) {
+    throw new UnbuildableError(`${what} may not contain a control character`);
+  }
+  return value;
+};
+
+/**
+ * Lines of a header as the bytes that go out, one character for each: UTF-8, since an address or
+ * another mail's id may hold any letter. The bytes are looked at once more for one that could end
+ * the line anywhere but where it is folded here.
+ */
+const asBytes = (header: string): string => {
+  const bytes = Buffer.from(header, "utf-8").toString("latin1");
+  if (/[^\u0020-\u007E\u0080-\u00FF]/u.test(bytes.replaceAll(`${CRLF} `, ""))) {
+    throw new UnbuildableError("a header may not contain a control character");
+  }
+  return bytes;
 };
 
 /** Split a list of addresses at commas outside quotes and angle brackets. */
@@ -186,7 +207,8 @@ const quoted = (value: string) => `"${value.replaceAll(/["\\]/gu, "\\$&")}"`;
 
 /** RFC 2231's percent-encoding: anything but letters, digits and a few marks. */
 const percentEncoded = (text: string) =>
-  encodeURIComponent(text).replaceAll(
+  // Half of a character that needs two, which no text has, as the sign for an unknown one.
+  encodeURIComponent(text.toWellFormed()).replaceAll(
     /['()*]/gu,
     (char) => `%${char.codePointAt(0)?.toString(16).toUpperCase() ?? ""}`
   );
@@ -247,10 +269,10 @@ export const newBoundary = () => `=_${randomBytes(12).toString("hex")}`;
 export const headersOf = (message: Outgoing) => {
   const subject = clean("The subject", message.subject);
   for (const each of [...message.to, ...message.cc, ...message.bcc]) {
-    clean("An address", each.email);
+    plainly("An address", each.email);
   }
   const { from, in_reply_to: replyTo, references = [] } = message;
-  return {
+  const headers = {
     From: from === undefined ? [] : addressHeader("From", [from]),
     To: addressHeader("To", message.to),
     Cc: addressHeader("Cc", message.cc),
@@ -259,13 +281,19 @@ export const headersOf = (message: Outgoing) => {
     "In-Reply-To":
       replyTo === undefined
         ? []
-        : [`In-Reply-To: ${clean("In-Reply-To", replyTo)}`],
+        : [`In-Reply-To: ${plainly("In-Reply-To", replyTo)}`],
     References:
       references.length === 0
         ? []
         : [
-            `References: ${references.map((id) => clean("References", id)).join(`${CRLF} `)}`,
+            `References: ${references.map((id) => plainly("References", id)).join(`${CRLF} `)}`,
           ],
+  };
+  return {
+    ...headers,
+    ...Object.fromEntries(
+      Object.entries(headers).map(([name, lines]) => [name, lines.map(asBytes)])
+    ),
   };
 };
 

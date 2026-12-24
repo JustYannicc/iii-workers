@@ -14,7 +14,7 @@ import { vacationLine } from "./vacation-line.ts";
 const { account } = service;
 
 const KEEPS =
-  "Only the fields given change; the others stay as now says, which the person reads with the rest. What it was comes back as before. A field that neither the call nor now says is refused, since Gmail replaces the whole setting.";
+  "Only the fields given change; the others stay as now says, which the person reads with the rest. What it was comes back as before. Gmail replaces the whole setting, so whether it is on, and every other field that cannot be left empty, has to be said by the call or by now; else it is refused by name.";
 
 const Now = <S extends Schema.Top>(setting: S, get: string) =>
   setting.annotate({
