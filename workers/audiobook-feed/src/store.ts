@@ -36,6 +36,19 @@ export const save = (value: Entry) =>
     return value;
   }).pipe(Effect.orDie);
 
+/**
+ * Changes a book's record in one step, from what it says by then: no write in between is lost.
+ * Undefined for a book without a record, which stays without one.
+ */
+export const change = (asin: string, to: (since: Entry) => Entry) =>
+  Effect.gen(function* changeEntry() {
+    const store = yield* KeyValueStore.KeyValueStore;
+    const value = yield* store.modify(`${PREFIX}${asin}`, (since) =>
+      encode(to(decode(since)))
+    );
+    return value === undefined ? undefined : decode(value);
+  }).pipe(Effect.orDie);
+
 const TOKEN = "token/";
 
 /** The kept hash of a feed's token, if it has one. */
