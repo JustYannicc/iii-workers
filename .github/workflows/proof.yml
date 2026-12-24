@@ -1,5 +1,5 @@
 name: Claude Code, a turn left behind
-on: { push: { branches: ["proof/claude-left-turn-3"] } }
+on: { push: { branches: ["proof/claude-left-turn-4"] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash, working-directory: provider-claude-code } }
 jobs:
@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: fad377e2156c6ed5e1b8496f99cecd30aae5f2c0 }
+        with: { repository: JustYannicc/workers, ref: 34a19daa1e3b2f46713e5d090350ecbe9f51efb4 }
       - run: |
           rustup component add clippy rustfmt
           cargo fmt --check
@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: fad377e2156c6ed5e1b8496f99cecd30aae5f2c0 }
+        with: { repository: JustYannicc/workers, ref: 34a19daa1e3b2f46713e5d090350ecbe9f51efb4 }
       - run: |
           rc=0; cargo test --no-fail-fast > all.txt 2>&1 || rc=$?; tail -5 all.txt; { grep -A6 panicked all.txt || true; } | head -24 | sed "s/^/::error::/"; exit $rc
   without-clear:
@@ -26,20 +26,20 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: fad377e2156c6ed5e1b8496f99cecd30aae5f2c0 }
+        with: { repository: JustYannicc/workers, ref: 34a19daa1e3b2f46713e5d090350ecbe9f51efb4 }
       - run: |
           python3 - <<'E'
           p='src/cli/turns.rs'; s=open(p).read(); a='''                turn.left = false;
           '''; assert s.count(a)==1; open(p,'w').write(s.replace(a,''''''))
           E
           cargo test a_turn_left_behind_runs_again > out.txt 2>&1 && { echo passes without it; exit 1; }
-          grep -E 'panicked|test result: FAILED' out.txt | head -4; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
+          { grep -A4 -E 'panicked' out.txt || tail -5 out.txt; } | head -8 | sed 's/^/::notice::/'; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
   without-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: fad377e2156c6ed5e1b8496f99cecd30aae5f2c0 }
+        with: { repository: JustYannicc/workers, ref: 34a19daa1e3b2f46713e5d090350ecbe9f51efb4 }
       - run: |
           python3 - <<'E'
           p='src/cli/turns.rs'; s=open(p).read(); a='''failed && ends(t) && expected'''; assert s.count(a)==1; b='''                if !ends(turn) {
@@ -48,24 +48,24 @@ jobs:
           '''; assert s.count(b)==1; s=s.replace(b,''); open(p,'w').write(s.replace(a,'''failed && expected'''))
           E
           cargo test a_turn_left_behind_runs_again > out.txt 2>&1 && { echo passes without it; exit 1; }
-          grep -E 'panicked|test result: FAILED' out.txt | head -4; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
+          { grep -A4 -E 'panicked' out.txt || tail -5 out.txt; } | head -8 | sed 's/^/::notice::/'; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
   without-refusal:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: fad377e2156c6ed5e1b8496f99cecd30aae5f2c0 }
+        with: { repository: JustYannicc/workers, ref: 34a19daa1e3b2f46713e5d090350ecbe9f51efb4 }
       - run: |
           python3 - <<'E'
           p='src/cli/turns.rs'; s=open(p).read(); a='s.left_ended.as_deref() == Some(turn_id.as_str())'; assert s.count(a)==1; open(p,'w').write(s.replace(a,'false'))
           E
           cargo test a_message_sent_as_the_worker_starts > out.txt 2>&1 && { echo passes without it; exit 1; }
-          grep -E 'panicked|test result: FAILED' out.txt | head -4; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
+          { grep -A4 -E 'panicked' out.txt || tail -5 out.txt; } | head -8 | sed 's/^/::notice::/'; grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt
   often:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { repository: JustYannicc/workers, ref: fad377e2156c6ed5e1b8496f99cecd30aae5f2c0 }
+        with: { repository: JustYannicc/workers, ref: 34a19daa1e3b2f46713e5d090350ecbe9f51efb4 }
       - run: |
           cargo test --no-run && for i in $(seq 25); do for t in a_turn_left_behind_runs_again a_message_sent_as_the_worker_starts; do cargo test -q $t 2>&1 | grep 'test result' | head -1; done; done | sort | cut -c1-40 | uniq -c | tee n.txt; ! grep -q FAILED n.txt
