@@ -27,6 +27,8 @@ const connected = {
   ...who,
   state: "connected" as const,
   checked_at: "2026-01-01T00:00:00Z",
+  // A sign-in that cannot renew itself still ends when another one is given up.
+  ends_at: "2033-05-18T03:33:20.000Z",
 };
 
 for (const confirmed of [true, false]) {
@@ -221,7 +223,8 @@ test("the previous keeper's interrupted tab stays unavailable until a check veri
         key: "stand-in/personal",
         scope: "web-sessions.accounts",
         value: {
-          ...connected,
+          ...who,
+          checked_at: connected.checked_at,
           state: "signing_in",
           fix: "Sign-in in progress. Reference old-tab",
         },
@@ -233,7 +236,12 @@ test("the previous keeper's interrupted tab stays unavailable until a check veri
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success.before.accounts, [
-    { ...connected, state: "signing_in", active_sign_in: null },
+    {
+      ...who,
+      active_sign_in: null,
+      checked_at: connected.checked_at,
+      state: "signing_in",
+    },
   ]);
   assert.equal(result.success.checked.state, "connected");
 });

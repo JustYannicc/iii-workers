@@ -8,6 +8,7 @@ import { NotAllowed, SiteUnavailable, UnknownSite } from "./contracts.ts";
 import type { NeedsPerson, Site, Why } from "./contracts.ts";
 import { leaveFor } from "./egress.ts";
 import type { RouteUse } from "./egress.ts";
+import { expiryOf } from "./expiry.ts";
 import { authorise } from "./owners.ts";
 import {
   accountKey,
@@ -261,6 +262,20 @@ export const markConnected = (
       rechecked: options.check === true && rec.state === "connected",
     });
   });
+
+/** Takes back the end of a sign-in that a call has renewed after all. */
+export const endPassed = (
+  site: Site,
+  rec: Account,
+  stored: Option.Option<Saved>
+) => {
+  const renewed =
+    rec.state === "connected" &&
+    rec.ends_at !== undefined &&
+    Option.exists(stored, (held) => expiryOf(site, held) !== rec.ends_at);
+  // A failure is swallowed on purpose: the call has its answer, and the next check says the same.
+  return renewed ? Effect.ignore(markConnected(rec)) : Effect.void;
+};
 
 /** The saved session, or NeedsPerson when there is none. */
 export const savedOf = (site: Site, rec: Account) =>

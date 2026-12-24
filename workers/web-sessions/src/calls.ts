@@ -11,6 +11,7 @@ import {
   asUnavailable,
   callerOf,
   GUEST,
+  endPassed,
   markConnected,
   markNeeds,
   routeOf,
@@ -440,6 +441,7 @@ const callSite = (input: Request, kind: Kind) =>
     const after = yield* sessions
       .read(site.id, rec.account)
       .pipe(Effect.orElseSucceed(() => Option.none<Saved>()));
+    yield* endPassed(site, rec, after);
     return {
       account: rec.account,
       answer,

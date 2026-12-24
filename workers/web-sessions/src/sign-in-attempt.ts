@@ -10,6 +10,7 @@ import {
   findAccount,
   saveAccount,
   stillCurrent,
+  stillConnected,
   withoutReason,
 } from "./records.ts";
 import type { Account } from "./records.ts";
@@ -47,18 +48,16 @@ export const beginSignIn = (
     }
     // The account counts for the site from now on: its hosts stay while it is signed in.
     yield* noteAccount(id, account, true);
-    const pending: Account = {
-      ...withoutReason(
-        Option.getOrElse(before, () => ({
-          account,
-          site: id,
-          state: "signing_in" as const,
-        }))
-      ),
-      // A manual retry keeps the last successful check until the tab succeeds.
-      state: login === undefined && connected ? "connected" : "signing_in",
-      attempt,
-    };
+    const previous = Option.getOrElse(before, () => ({
+      account,
+      site: id,
+      state: "signing_in" as const,
+    }));
+    // A manual retry keeps the last successful check until the tab succeeds.
+    const pending: Account =
+      login === undefined && connected
+        ? { ...stillConnected(previous), state: "connected", attempt }
+        : { ...withoutReason(previous), state: "signing_in", attempt };
     const rec = login === undefined ? pending : { ...pending, login };
     // Once the swap succeeds, finish the retired tab before observers read the new state.
     const replaced = Option.getOrUndefined(before)?.attempt;
@@ -118,7 +117,7 @@ export const putBack = (
     } else {
       const previousAccount =
         before.value.state === "connected"
-          ? withoutReason(before.value)
+          ? stillConnected(before.value)
           : before.value;
       yield* saveAccount(previousAccount, Option.some(rec));
     }

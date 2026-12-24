@@ -238,25 +238,35 @@ test("a sign-in on one store drops the old provider cookie if its page stays unr
 test("the event names a login cookie without its value or anything that could name a person", async () => {
   const { events, snapshots } = await collect("redirect", false, [
     "member-4711982_sso.anna%40example.org=private; Path=/api",
+    "user-anna-muster=private; Path=/api",
+    "tel_41-79-12-34=private; Path=/api",
+    "sid_XkqLmPzRtYwBnVcD=private; Path=/api",
+    `${"aspnet".repeat(200)}x=private; Path=/api`,
+    "JSESSIONID=private; Path=/api",
     "login=remembered; Path=/api; Max-Age=3600",
   ]);
-  assert.equal(snapshots[0]?.cookies.length, 3);
+  assert.equal(snapshots[0]?.cookies.length, 8);
   assert.partialDeepStrictEqual(events[0], {
     web: {
       login_cookies: [
         {
           ends: "session",
           host: "login.example.com",
-          name: "member-…_sso.….org",
+          name: "member-…_sso.….…",
           path: "/api",
         },
+        { name: "user-…-…" },
+        { name: "…_…-…-…-…" },
+        { name: "sid_…" },
+        { name: "…" },
+        { name: "JSESSIONID" },
         { host: "login.example.com", name: "login", path: "/api" },
       ],
     },
   });
   assert.doesNotMatch(
     JSON.stringify(events),
-    /4711982|anna|private|remembered/u
+    /4711982|anna|muster|79|Xkq|private|remembered/u
   );
 });
 

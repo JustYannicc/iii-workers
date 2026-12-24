@@ -19,9 +19,20 @@ export type RenewKind = "key" | "sign_in" | "link";
 /** The words on the button that renews it, whatever it takes: one action, one name. */
 export const RENEW = "Sign in again";
 
+const DAY = 86_400_000;
+
+/** The day, with the time once less than a day is left. */
+const whenOf = (at: string, now: Date) => {
+  const day = dayOf(at, now);
+  const end = new Date(at);
+  return end.getTime() - now.getTime() < DAY
+    ? `${day} at ${end.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+    : day;
+};
+
 /** The line under the account's state, while it is time to act. */
 export const endsLine = (ends: AccountEnd, name: string, now = new Date()) => {
-  const day = dayOf(ends.at, now);
+  const day = whenOf(ends.at, now);
   if (ends.open_app === true) {
     return `Open ${name} on your phone before ${day}, or it unlinks this server.`;
   }

@@ -56,6 +56,15 @@ test("a short sign-in is told of in its last quarter, not from the first day", (
   assert.equal(accountEnds(said, [], START + 5.5 * DAY)?.soon, true);
 });
 
+test("a website sign-in of a few hours is told of at once; one that connect may still renew is not", () => {
+  const said = { ...since, refresh_ends_at: day(0.5) };
+  const web = { ...said, web_session_at: "secret://web" };
+  assert.equal(accountEnds(web, [], START)?.soon, true);
+  assert.equal(accountEnds(said, [], START)?.soon, false);
+  const weeks = { ...web, refresh_ends_at: day(28) };
+  assert.equal(accountEnds(weeks, [], START + 20 * DAY)?.soon, false);
+});
+
 test("of several ends the earliest still to come counts", () => {
   const lasts = { at_most: true, days: 90, until: "2027-02-28" } as const;
   const at = accountEnds(since, [{ lasts }], START);

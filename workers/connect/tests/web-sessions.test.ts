@@ -261,6 +261,7 @@ test("a sign-in that cannot renew itself says when it ends, until one that can t
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.said?.status, "connected");
   assert.equal(exit.value.said.ends?.at, "2099-01-01T12:00:00.000Z");
+  assert.equal(exit.value.said.ends.soon, false);
   assert.equal(exit.value.renewed?.status, "connected");
   assert.equal(exit.value.renewed.ends, undefined);
 });

@@ -292,12 +292,17 @@ export const visitOthers = (
       if (cookiesOnly) {
         counts.push({ count: snapshot?.count ?? 0, host: url.host });
       }
-      // Asked only of a new sign-in. One whose page was not read saved nothing of a login there.
+      // Asked only of a new sign-in, whose cookies are here already: no answer never fails it.
       if (loginField !== undefined && mode === "sign-in") {
         logins.push(
           snapshot === undefined
-            ? false
-            : yield* take.pipe(Effect.andThen(saysHeld(tab, url, loginField)))
+            ? undefined
+            : yield* take.pipe(
+                Effect.andThen(saysHeld(tab, url, loginField)),
+                Effect.catchTag("TooFast", () =>
+                  Effect.succeed<undefined>(undefined)
+                )
+              )
         );
       }
     }

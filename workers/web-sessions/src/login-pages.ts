@@ -7,6 +7,7 @@ import { EvlogLogger } from "iii-effect";
 import type { Cookie, Tab } from "./browser.ts";
 import type { Site } from "./contracts.ts";
 import { familyOf } from "./origin.ts";
+import { hostsOf } from "./rules.ts";
 import { bareDomain, visibleOn } from "./saved.ts";
 import type { Saved } from "./store.ts";
 
@@ -55,17 +56,28 @@ export const saysHeld = (tab: Tab, url: URL, field: string) =>
     Effect.catchTag("BrowserFailed", () => Effect.succeed<undefined>(undefined))
   );
 
+/** Words sites build the names and paths of login cookies from. */
+const WORDS =
+  "access|account|affinity|antiforgery|api|app|asp|aspnet|aspnetcore|auth|authentication|authorization|bearer|browser|cf|client|config|connect|cookie|cookies|core|csrf|device|domain|external|gateway|host|http|id|identity|idp|idsrv|jsession|jwt|key|keycloak|lang|language|lax|legacy|locale|login|logout|member|net|nonce|oauth|oidc|openid|php|refresh|remember|same|saml|secure|sess|session|sessions|sid|sig|sign|signature|signin|site|sso|state|status|store|strict|ticket|token|ua|user|useragent|web|xsrf|zitadel";
+
 /**
- * A cookie's name or path as the event may say it. Any part that is not a short plain word is left
- * out: a site can put an id, an address or a token there.
+ * A cookie's name or path as the event may say it: words known here or from the site's own
+ * description, and `…` for anything else. A site can put a name, a number or a token there.
  */
-const plainWords = (text: string) =>
-  text
-    .split(/(?<mark>[._/-])/u)
-    .map((part) =>
-      /^(?:[._/-]|[a-z]{0,24}\d{0,2})$/iu.test(part) ? part : "…"
-    )
-    .join("");
+const knownWords = (site: Site) => {
+  const own = [
+    site.id,
+    ...hostsOf(site).map((origin) => new URL(origin).hostname),
+    ...cookiePages(site).map(({ url }) => url.pathname),
+  ].flatMap((text) => text.toLowerCase().match(/[a-z]+/gu) ?? []);
+  // At most four words: a site picks these names, and an open end could be made to run for ever.
+  const known = new RegExp(`^(?:${[WORDS, ...own].join("|")}){1,4}$`, "iu");
+  return (text: string) =>
+    text
+      .split(/(?<mark>[._/-])/u)
+      .map((part) => (/^[._/-]?$/u.test(part) || known.test(part) ? part : "…"))
+      .join("");
+};
 
 const endOf = ({ expires }: Cookie) =>
   expires === undefined || expires === null || Math.abs(expires) >= 8.64e12
@@ -75,13 +87,14 @@ const endOf = ({ expires }: Cookie) =>
 /** The cookies a session holds for the login hosts, never a value. */
 const loginCookies = (site: Site, { cookies }: Saved) => {
   const hosts = cookiePages(site).map(({ url }) => visibleOn(url.hostname));
+  const said = knownWords(site);
   return cookies
     .filter((cookie) => hosts.some((visible) => visible(cookie)))
     .map((cookie) => ({
       ends: endOf(cookie),
       host: bareDomain(cookie.domain),
-      name: plainWords(cookie.name),
-      path: plainWords(cookie.path ?? "/"),
+      name: said(cookie.name),
+      path: said(cookie.path ?? "/"),
     }));
 };
 
