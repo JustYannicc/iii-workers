@@ -24,6 +24,10 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
+import {
+  managerTokenField,
+  presentManagerToken,
+} from "iii-effect-adapters/secrets-manager";
 
 import manifest from "../package.json" with { type: "json" };
 import { secretsList } from "./callees.ts";
@@ -193,8 +197,9 @@ export const keyName = (reference: string | undefined): string | undefined => {
 /** The reference to a stored name, the inverse of `keyName`. */
 export const secretRef = (name: string): string => `secret://${name}`;
 
-// iii's secrets worker (0.2): reading is `resolveSecret`; these are the two writes, and the
-// change event is `storeChanged` in the contracts.
+// iii's secrets worker (0.2): reading is `resolveSecret`; these are the writes, and the change
+// event is `storeChanged` in the contracts. Each takes the manager token, sent only to a secrets
+// worker that announces one: an older one refuses a compare-and-set with a field it does not know.
 const compareAndSet = defineFunction({
   description: "Replace a secret if its value matches expected.",
   id: "secrets::compare-and-set",
@@ -203,13 +208,14 @@ const compareAndSet = defineFunction({
     expected: Schema.NullOr(Schema.String),
     name: Schema.String,
     value: Schema.String,
+    ...managerTokenField,
   }),
   output: Schema.Struct({ swapped: Schema.Boolean }),
 });
 const remove = defineFunction({
   description: "Delete a secret.",
   id: "secrets::delete",
-  input: Schema.Struct({ name: Schema.String }),
+  input: Schema.Struct({ name: Schema.String, ...managerTokenField }),
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });
 const getSecret = defineFunction({
@@ -227,6 +233,7 @@ const access = defineFunction({
     consumers: Schema.Array(Schema.String),
     name: Schema.String,
     store: Schema.Literal("vault"),
+    ...managerTokenField,
   }),
   output: Schema.Struct({ consumers: Schema.Array(Schema.String) }),
 });
@@ -328,18 +335,23 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             provide
           ),
         remove: (name) =>
-          call(remove, { name }).pipe(
+          presentManagerToken.pipe(
+            Effect.flatMap((token) => call(remove, { name, ...token })),
             Effect.asVoid,
             Effect.mapError(failed("delete a sign-in")),
             provide
           ),
         // iii's secrets worker refuses a name nothing is stored under: that is false here.
         setReaders: (name, readers) =>
-          call(access, {
-            consumers: [WORKER, ...readers],
-            name,
-            store: "vault",
-          }).pipe(
+          presentManagerToken.pipe(
+            Effect.flatMap((token) =>
+              call(access, {
+                consumers: [WORKER, ...readers],
+                name,
+                store: "vault",
+                ...token,
+              })
+            ),
             Effect.as(true),
             Effect.catchIf(
               (failure) => failure.code === "SECRET_NOT_FOUND",
@@ -348,16 +360,26 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("set who may read a secret")),
             provide
           ),
+        // Only a new secret takes the token: it may name other readers, and a secret created
+        // without it is recorded as connect's own, whose readers nobody can add to later.
+        // Replacing a value takes no more than being one of its readers.
         write: (name, value, expected, readers = []) =>
-          call(compareAndSet, {
-            consumers: [WORKER, ...readers],
-            expected: expected.pipe(
-              Option.map(Redacted.value),
-              Option.getOrNull
+          (Option.isNone(expected)
+            ? presentManagerToken
+            : Effect.succeed({})
+          ).pipe(
+            Effect.flatMap((token) =>
+              call(compareAndSet, {
+                consumers: [WORKER, ...readers],
+                expected: expected.pipe(
+                  Option.map(Redacted.value),
+                  Option.getOrNull
+                ),
+                name,
+                value: Redacted.value(value),
+                ...token,
+              })
             ),
-            name,
-            value: Redacted.value(value),
-          }).pipe(
             Effect.map(({ swapped }) => swapped),
             Effect.mapError(failed("save a sign-in")),
             provide

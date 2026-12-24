@@ -3,7 +3,12 @@ import { withSpan } from "@iii-dev/helpers/observability";
 import * as Schema from "effect/Schema";
 import { registerWorker } from "iii-sdk";
 
-import { parseCallArguments, runParsedCall } from "./call-command.ts";
+import { STATUS_FUNCTION } from "../packages/iii-effect-adapters/src/manager-token.ts";
+import {
+  parseCallArguments,
+  runParsedCall,
+  withManagerToken,
+} from "./call-command.ts";
 import { exitUnlessScratch } from "./scratch-engine.ts";
 
 const args = process.argv.slice(2);
@@ -38,7 +43,16 @@ const status = await runParsedCall(parsed.call, {
   call: async (functionId, payload) => {
     const result = await worker.call<unknown, unknown>({
       function_id: functionId,
-      payload,
+      // Added here, after the payload was shown.
+      payload: await withManagerToken(functionId, payload, async () =>
+        Schema.decodeUnknownSync(Schema.Json)(
+          await worker.call<unknown, unknown>({
+            function_id: STATUS_FUNCTION,
+            payload: {},
+            timeoutMs: 3000,
+          })
+        )
+      ),
       timeoutMs: 15_000,
     });
     return result === undefined

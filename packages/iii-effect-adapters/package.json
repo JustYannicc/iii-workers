@@ -27,6 +27,7 @@
     "./rate-limiter-store": "./src/rate-limiter-store.ts",
     "./schedule": "./src/schedule.ts",
     "./secrets": "./src/secrets.ts",
+    "./secrets-manager": "./src/secrets-manager.ts",
     "./sql-client": "./src/sql-client.ts",
     "./stream": "./src/stream.ts",
     "./testing/database": "./tests/support/database.ts",

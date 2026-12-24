@@ -676,7 +676,9 @@ export const authorization = Effect.gen(function* () {
 - Proven only in tests: a missing secrets worker; a malformed reference; a malformed answer kept out of the error; printing, logging and serializing never showing the value.
 - Not done: a boundary between workers; caching.
 
-**iii functions:** `secrets::resolve`. **Live script:** `live/secrets.ts` needs the `secrets` worker; it stores, grants, revokes and deletes a throwaway secret, and leaves nothing.
+**Changing a secret.** From `secrets` 0.2.7 on, `secrets::set`, `access`, `import` and `delete` of a secret that is not the caller's own take the manager token. Add `managerTokenField` to the function's input and spread `yield* presentManagerToken` (`iii-effect-adapters/secrets-manager`) into the payload. It asks `secrets::status` where the token is each time, reads only a small file named `manager.token`, and is empty for a `secrets` worker that announces none. Only a worker that acts for the person should use it; never log or return what it answers. Proven in tests, against stand-ins.
+
+**iii functions:** `secrets::resolve`; `secrets::status` for the manager token. **Live script:** `live/secrets.ts` needs the `secrets` worker; it stores, grants, revokes and deletes a throwaway secret, and leaves nothing.
 
 ### LanguageModel
 
@@ -1042,6 +1044,8 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 | `src/database.ts` | The `database` worker's contracts, its wire forms, its errors as `SqlError` |
 | `src/config.ts` | `layer(settings)`: a `ConfigProvider` over a worker's settings |
 | `src/secrets.ts` | `resolveSecret` and `SecretUnavailable` |
+| `src/secrets-manager.ts` | `presentManagerToken` and `managerTokenField`: the proof that a change to a secret is made for the person |
+| `src/manager-token.ts` | The rules behind it, without Effect: where the token may be read, and which functions take it |
 | `src/tools.ts` | Toolkits from contracts and from the engine; the tool-name mapping |
 | `src/front-door.ts` | `layer`, `frontDoor`, `checkAddress`, `FrontDoorUnavailable`: a provider package's client for the engine's front door, from the worker's environment |
 | `src/tool-gate.ts` | `ToolGate`, `preCallHooks`, `ungated`: the harness's pre-call chain run for a worker's tool calls |
