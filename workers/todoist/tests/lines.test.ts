@@ -107,7 +107,12 @@ for (const [kind, long] of TEXTS) {
       task_now: long,
     });
     isShown(line);
-    assert.ok(line.includes(`to "${name}", "${email}". Todoist tells`), line);
+    assert.ok(line.includes(`to "${name}", "${email}"`), line);
+    // Whoever has it loses it, which the line says in few words too.
+    assert.match(
+      line,
+      /from whoever has it|instead\. Told: them, maybe whoever/u
+    );
   });
 }
 
@@ -122,7 +127,12 @@ test("the longest name and email that are taken are shown whole", async () => {
     task_now: "Road trip ".repeat(20),
   });
   isShown(line);
-  assert.ok(line.includes(`to "${name}", "${email}"`), line);
+  assert.ok(
+    line.includes(
+      `to "${name}", "${email}" instead. Told: them, maybe whoever had or made it. As`
+    ),
+    line
+  );
 });
 
 test("someone whose name and email the line has no room for is refused, and the line says so", async () => {

@@ -9,6 +9,7 @@ import {
   hasSubProjects,
   heldTo,
   isProject,
+  isSeenBy,
   lostInArchive,
   requireScope,
   standsAlone,
@@ -123,12 +124,7 @@ const isSeenAs = Effect.fnUntraced(function* isSeenAs({
 }: typeof unarchiveSharedProject.input.Type) {
   const project = yield* placeAt(account, id);
   yield* heldTo("project", id, project.name === name_now);
-  yield* heldTo(
-    "project",
-    id,
-    (project.access?.visibility ?? "unknown") === visibility_now,
-    "seen_by_others"
-  );
+  yield* isSeenBy(project, visibility_now);
   return project;
 });
 

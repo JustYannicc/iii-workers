@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
+import { isSeenBy } from "./approved.ts";
 import {
   closeSharedTask,
   createSharedComment,
@@ -24,8 +25,8 @@ export const closeSharedTaskLive = implement(
     Effect.gen(function* closeShared() {
       yield* requirePersonApproval(closeSharedTask);
       const approved = { project_name, title };
-      const { due } = yield* sameTask(input.account, input.id, approved);
-      return yield* close(input, due);
+      const { task } = yield* sameTask(input.account, input.id, approved);
+      return yield* close(input, task.due);
     })
 );
 
@@ -41,23 +42,26 @@ export const reopenSharedTaskLive = implement(
 
 export const createSharedCommentLive = implement(
   createSharedComment,
-  ({ project_name, title, ...input }) =>
+  ({ project_name, title, visibility_now, ...input }) =>
     Effect.gen(function* commentShared() {
       yield* requirePersonApproval(createSharedComment);
       const { account, project_id, task_id } = input;
       // The contract takes a title exactly when it takes a task.
-      yield* task_id === undefined || title === undefined
-        ? inProject(account, { project_id }, project_name)
-        : sameTask(account, task_id, { project_name, title });
+      const place =
+        task_id === undefined || title === undefined
+          ? yield* inProject(account, { project_id }, project_name)
+          : (yield* sameTask(account, task_id, { project_name, title })).place;
+      yield* isSeenBy(place, visibility_now);
       return yield* comment(input);
     })
 );
 
 // What Todoist does and whom it tells is in its API reference (https://developer.todoist.com/api/v1):
-// "Close Task" and "Reopen Task" for the tasks and the section that go along, "Live notifications" for
-// the rest. A task completed or reopened is told to whoever assigned it, and maybe to whoever has it;
-// its help adds whoever made it. Of a comment the reference says that everyone in the project is told,
-// the help (https://www.todoist.com/help, "Notify someone about a comment") only those of the task.
+// "Close Task" and "Reopen Task" for the tasks and the section that go along ("Complete a recurring
+// task": those below one that repeats stay as they are), "Live notifications" for the rest. A task
+// completed or reopened is told to whoever assigned it, and maybe to whoever has it; its help adds
+// whoever made it. Of a comment the reference says that everyone in the project is told, the help
+// (https://www.todoist.com/help, "Notify someone about a comment") only those of the task.
 
 /** Where it happens. It comes first, and is shown whatever the texts are. */
 const where = (
@@ -71,7 +75,7 @@ export const describeCloseSharedLive = implementDescription(
   ({ title, ...input }: typeof closeSharedTask.input.Type) =>
     shrunk(
       (most) =>
-        `${where(input, most)}: complete the task ${quoted(title, most)} and all below it; a repeating one moves on. Whoever made, assigned or has them may be told`
+        `${where(input, most)}: complete the task ${quoted(title, most)} with all below it, or move it to its next date if it repeats. Whoever made, assigned or has them may be told`
     )
 );
 
@@ -84,12 +88,30 @@ export const describeReopenSharedLive = implementDescription(
     )
 );
 
+/**
+ * Who can read a comment, and that it may be told to the project's people. Who sees a project is in
+ * the help: a team's visible one is open to everyone in its workspace (`introduction-to-projects`), a
+ * public one to anyone with its link (`create-a-public-project`), which does not say whether that goes
+ * for its comments: so that line says "may".
+ */
+const READERS = {
+  public: "ANYONE with its link may read it; those in it may be told",
+  restricted: "Those in it can read it and may be told",
+  team: "Everyone in its workspace can read it; those in it may be told",
+  unknown: "Whoever sees it can read it; those in it may be told",
+} as const;
+
 export const describeCommentSharedLive = implementDescription(
   describeCommentShared,
-  ({ content, title, ...input }: typeof createSharedComment.input.Type) =>
+  ({
+    content,
+    title,
+    visibility_now,
+    ...input
+  }: typeof createSharedComment.input.Type) =>
     shrunk(
       (most) =>
-        `${where(input, most)}: comment on ${title === undefined ? "the project" : `the task ${quoted(title, most)}`}: ${sized(content, most)}. Everyone in it can read it and may be told`
+        `${where(input, most)}: comment on ${title === undefined ? "the project" : `the task ${quoted(title, most)}`}: ${sized(content, most)}. ${READERS[visibility_now]}`
     )
 );
 

@@ -227,7 +227,7 @@ export const changes: readonly Change[] = [
     describe: describeDeleteLabel,
     expected: {
       answer: { id: LABEL.id },
-      line: 'Delete the Todoist label "Priority" for good and take it off every task, shared ones too. As account "work" (2147509004)',
+      line: 'Delete the Todoist label "Priority" for good and take it off every open task, shared ones too. As account "work" (2147509004)',
       paths: [
         "GET /api/v1/labels/2147509004",
         "DELETE /api/v1/labels/2147509004",
@@ -280,7 +280,7 @@ export const changes: readonly Change[] = [
     describe: describeAssignTask,
     expected: {
       answer: TASK_KEPT,
-      line: 'Assign the Todoist task "Buy Milk" to "Jane Doe", "jane@example.com". Todoist tells them, and maybe whoever made it. As account "work" (6XGgmFVcrG5RRjVr)',
+      line: 'Take the Todoist task "Buy Milk" from whoever has it and assign it to "Jane Doe", "jane@example.com". Todoist tells them, and maybe whoever had or made it. As account "work" (6XGgmFVcrG5RRjVr)',
       body: { assignee_id: 7_654_321 },
       paths: [
         "GET /api/v1/tasks/6XGgmFVcrG5RRjVr",

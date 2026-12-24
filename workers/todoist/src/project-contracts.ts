@@ -24,6 +24,7 @@ import {
   optional,
   replaced,
   SendFailure,
+  visibilityNow,
 } from "./fields.ts";
 import { Collaborator, NextCursor, Project } from "./shapes.ts";
 import { whole } from "./words.ts";
@@ -101,12 +102,6 @@ export const updateProject = defineFunction({
     }),
   }),
 });
-
-/** Who sees a project, as the person reads it; `when` says of which moment. */
-const visibilityNow = (when: string) =>
-  Schema.Literals(["restricted", "team", "public", "unknown"]).annotate({
-    description: `Who sees it ${when}: access.visibility of todoist::projects::get, or unknown when Todoist gives none. The person reads it when approving, and nothing changes when it is another.`,
-  });
 
 const ARCHIVE = "todoist::projects::archive";
 const ARCHIVE_SHARED = "todoist::projects::archive-shared";
