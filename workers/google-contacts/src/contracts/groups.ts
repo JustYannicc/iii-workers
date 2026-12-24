@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
-import { HANDS_BACK, WriteFailure } from "../asks.ts";
+import { HANDS_BACK, NoWayBack, WriteFailure } from "../asks.ts";
 import {
   account,
   Changed,
@@ -163,8 +163,8 @@ export const deleteGroup = defineFunction({
 export const modifyMembers = defineFunction({
   ...writes,
   description:
-    "Adds saved contacts to a contact group and removes others, up to 1000 in all. Of Google's system groups only myContacts and starred take new members.",
-  error: WriteFailure,
+    "Adds saved contacts to a contact group and removes others, up to 1000 in all. Of Google's system groups only myContacts and starred take members; taking a contact out of another one fails with NoWayBack, changing nothing, since it could not be put back.",
+  error: Schema.Union([WriteFailure, NoWayBack]),
   id: "google-contacts::group-members::modify",
   onBehalf: "nobody_else",
   input: Schema.Struct({

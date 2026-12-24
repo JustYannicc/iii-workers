@@ -55,6 +55,20 @@ export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(
   }
 }
 
+/**
+ * A contact would leave a group Google lets nobody into any more, so nothing could put it back.
+ * Nothing was changed.
+ */
+export class NoWayBack extends Schema.TaggedError<NoWayBack>()("NoWayBack", {
+  group: Schema.String.annotate({
+    description: "The group's resource_name, such as contactGroups/friends.",
+  }),
+}) {
+  override get message() {
+    return `Nothing was changed: ${this.group} is an old group of Google's own, or Google does not say what it is, and a contact taken out of such a group cannot be put back. Leave the contact in it; in labels, name it too.`;
+  }
+}
+
 /** What a write can fail with. */
 export const WriteFailure = Schema.Union([service.Failure, FieldNotTaken]);
 
