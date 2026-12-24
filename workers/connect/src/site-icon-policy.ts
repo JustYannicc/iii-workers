@@ -114,6 +114,7 @@ const restricted = Schema.decodeUnknownOption(
     max_transform_bytes: Schema.optionalKey(Schema.Int),
     max_redirects: Schema.optionalKey(Schema.Int),
     page_reader: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    page_reader_allow_query: Schema.optionalKey(Schema.Boolean),
     user_agent: Schema.optionalKey(Schema.String),
     inject_guidance: Schema.optionalKey(Schema.Boolean),
   }),
