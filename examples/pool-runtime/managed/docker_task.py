@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from managed import console_port, supervision, trace_admission
+from managed import console_port, host_control, start_help, supervision, trace_admission
 from managed.check_layout import BindLayoutError, LayoutError, SocketMonitor, volume_holders
 from managed.failure_modes import check_children, label
 from managed.host_schema import FAILURE_CAUSES, PROXY_EXITS, SERVICES, SERVICE_EXITS
@@ -229,15 +229,25 @@ class DockerTask:
                               "watch_config_invalid": "watch", "watch_scope_failed": "watch",
                               "sampling_input_invalid": "pools", "sampler_grant_failed": "pools"}.get(cause))
             print(f"Preflight failed checking {step}.", file=sys.stderr)
+            start_help.say(start_help.REFUSED.get(cause))
+            if cause in ("audit_check_failed", "watch_scope_failed", "sampler_grant_failed") and self.explicit():
+                start_help.say(start_help.database(self.task / "writer.dsn", 3))
             raise
         if self.trace_policy:
             try:
                 self.expected_observability = self.trace_policy.prepare(self.supervision, self.observer)
-            except Exception:
+            except Exception as error:
                 self.fail("input_file_invalid", "engine")
-                print("Engine trace policy refused. Reconcile the stopped host before starting.", file=sys.stderr)
+                start_help.trace_policy(error)
                 raise
+        # From here on this host may have run an engine, even if the next step fails.
+        host_control.engine_starting()
         print("Private inputs, socket declarations and audit table verified.", flush=True)
+
+    def explicit(self):
+        # An automatic replacement has a deadline and nobody at the terminal.
+        return (self.supervision is not None and self.supervision.launch_ordinal == 0
+                and not (self.probe_stop and self.probe_stop.is_set()))
 
     def start(self, name):
         if self.supervision is None:
@@ -250,6 +260,8 @@ class DockerTask:
                     name, timeout=30)
         except (OSError, subprocess.SubprocessError):
             self.fail("service_start_failed", name)
+            if self.explicit():
+                start_help.say(start_help.service(self, name))
             raise
         self.started[name] = self.container(name)
         if name == "engine" and self.release_backend is not None:

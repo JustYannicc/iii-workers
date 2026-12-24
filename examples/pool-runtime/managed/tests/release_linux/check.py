@@ -383,6 +383,7 @@ HOST_MODES = {
     "--build-with-restarts": "--host-restarts",
     "--build-with-gateway": "--host-gateway",
     "--build-with-slack": "--host-slack",
+    "--build-first-start": "--host-first-start",
     "--build-supervised-front": "--host-supervised-front",
     "--build-supervised-front-console": "--host-supervised-front-console",
     "--build-supervised-front-weeks": "--host-supervised-front-weeks",
@@ -411,6 +412,9 @@ def exercise_host(mode, work, host, tasks):
     elif mode == "--host-slack":
         import slack_delivery
         slack_delivery.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
+    elif mode == "--host-first-start":
+        import first_start
+        first_start.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)
     elif mode == "--host-gateway":
         import gateway
         gateway.exercise(work, host, tasks, install, node_trust, supervise, wait_ready)

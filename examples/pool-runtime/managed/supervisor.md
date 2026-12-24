@@ -87,7 +87,7 @@ For the [installed release](release.md#execution-traces), the supervisor checks 
 
 Before admission, `configuration::get` must return the whole value prepared for this launch. `engine::sampling::rules` must report zero trace sampling without rules and full log sampling. `engine::health::check` must confirm healthy log and metric stores, an empty span store and a disabled archive. `engine::traces::spans` must return a complete empty read including internal activity. A failed read blocks admission. In iii 0.28 the live-span switch and log exporter have no separate status fields. Verify them through the registered configuration. The supervisor writes the validated settings in canonical form before every engine start, including replacements.
 
-- `trace_policy_invalid` means preflight could not verify the entry or the upgrade. `trace_policy_unconfirmed` means the effective policy or store could not be confirmed. Keep admission closed. Stop and fence all writers before repairing the verified configuration and reconciling a blocked host. Preserve unrelated settings. Require `enabled: true`, `exporter: memory`, `sampling_ratio: 0`, no `sampling` block, `live_spans: false` and `trace_storage.enabled: false`. Keep `logs_enabled: true`, `logs_exporter: memory` and `logs_sampling_ratio: 1`, preserving log count and retention. Keep memory metrics enabled.
+- `trace_policy_invalid` means preflight could not verify the entry or the upgrade, or that the entry is missing from a used directory. `trace_policy_unconfirmed` means the effective policy or store could not be confirmed. Keep admission closed. Stop and fence all writers before repairing the verified configuration and reconciling a blocked host. Preserve unrelated settings. Require `enabled: true`, `exporter: memory`, `sampling_ratio: 0`, no `sampling` block, `live_spans: false` and `trace_storage.enabled: false`. Keep `logs_enabled: true`, `logs_exporter: memory` and `logs_sampling_ratio: 1`, preserving log count and retention. Keep memory metrics enabled.
 - `trace_policy_migrated` records an explicit upgrade from a predecessor without this policy. If you see `trace_policy_migration_pending` instead, the installer recorded its intent but could not confirm completion. Verify the entry on the stopped host before reconciling. `trace_archive_present` warns once per launch about old storage at `data/observability/traces`. The engine leaves it unattached. Turning tracing off does not erase the archive.
 - Without span trees or stored exceptions, use the host stage, service, registration failure and exit for a failed start. For a database pause, check readiness withdrawal, grace expiry, writer freshness and generation history. For provider refusals, check the client response, usage settlements and quota readings. Do not replay a request. Events still records signed audit deliveries, and Watch still samples quota.
 
@@ -306,7 +306,7 @@ The supervisor records the project as active before preflight. It holds the lock
 python3 -IBS managed/host_control.py --acknowledge-stopped "$PROJECT"
 ```
 
-Expect `Manual reconciliation acknowledged. No task was started.` This takes the same lock, checks the recorded project and refuses remaining managed containers. The operator owns the checks on outstanding operations, stores, deliveries and lease expiry. Start explicitly with a fresh task directory. If the control files are missing, damaged or untrusted, keep the host isolated and restore trusted control state after fencing and reconciliation. Never substitute an empty record.
+Expect `Manual reconciliation acknowledged. No task was started.` This takes the same lock, checks the recorded project and refuses remaining managed containers. The operator owns the checks on outstanding operations, stores, deliveries and lease expiry. Start explicitly with a fresh task directory. If the control files are missing, damaged or untrusted, keep the host isolated and restore trusted control state after fencing and reconciliation. Never substitute an empty record. One case needs no restoring: if the very first start on a host was interrupted under this release before its record existed, the next start continues as the first. The installer recognizes that by itself.
 
 ### Restart by hand after a crash
 
@@ -351,3 +351,24 @@ python3 -IBS managed/host_control.py --acknowledge-stopped "$PROJECT"
 6. Delete the old task directory and its `.restart-N` siblings once the new task serves. After a killed supervisor they still hold private input copies.
 
 After a reboot the containers are stopped and a tmpfs task directory is gone. If the control record says `stopped`, the supervisor finished in time and only step 4 is needed.
+
+### Repeat a failed first start
+
+Correct what the message names, reconcile as above and start with the same engine directory and a new `TASK` path. Never prepare or delete the trace settings by hand.
+
+Two cases need a new engine directory or your word, and only for a pool that has never been ready. If an earlier release was tried on this host in between, the installer can no longer tell that no engine has run. Start with [`--new-engine`](release.md#execution-traces) if the engine directory was never used. If a power loss during the first engine start left `iii-observability.yaml` empty, there is no backup to restore. Prepare a new engine directory from your approved inputs and start it with `--new-engine`.
+
+| Message | Correct |
+| --- | --- |
+| `Managed preflight refused: …` | Release, limits, origin or a file under the engine directory. Nothing was recorded, so start again at once. |
+| `The task directory already exists.` | Choose a new `TASK` path. |
+| `Cannot connect to the database host.` | Address, port or firewall |
+| `The database host answers.` | Login names, passwords, certificate trust, grants, the pool name or `watch-alias.key` |
+| `Preflight failed checking vault.key.` | Exactly 64 lowercase hex digits without a newline |
+| `Docker cannot find the image for …` | Run `managed/installed.py pull` |
+| `Port … is already in use.` | Stop the program that holds the port |
+| `Managed task failed during …` after services started | A `Managed service exit` line below it names the service. Without one, check the passwords in `ledger.dsn` and `tools.dsn`, which preflight does not try, and that `secrets.key` belongs to this `vault.json`. |
+
+The database and Docker messages are a second look after the failure, so treat them as a pointer. Automatic replacements do not print them. If the supervisor was killed, containers can survive it. Follow [the steps after a crash](#restart-by-hand-after-a-crash) first.
+
+The network worker keeps its own copy of `tailscale.yaml` from the first engine start. A later correction of that file alone has no effect. With the pool stopped, move the worker's own entry, the file in `$ENGINE/config` whose name ends in `tailscale.yaml`, out of that directory and start again. It then reads the corrected file. This follows from the worker's source and has not been rehearsed.

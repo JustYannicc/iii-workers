@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from managed.tests.release_linux import check
+import first_start
 import gateway
 import installation
 import inside
@@ -54,7 +55,7 @@ class ReleaseModes(unittest.TestCase):
         modes = {"--host": [1, 2, 1], "--host-restarts": [1, 2, 1],
                  "--host-gateway": [1, 2, 1], "--host-supervised-front": [1, 2, 1],
                  "--host-supervised-front-weeks": [1, 2], "--host-supervised-front-console": [1, 2],
-                 "--host-slack": [1, 2], "--grace": [2]}
+                 "--host-slack": [1, 2], "--grace": [2], "--host-first-start": [2]}
         for code in (81, 82):
             modes[f"--host-watch-before-{code}"] = [1]
             modes[f"--host-watch-after-{code}"] = [2]
@@ -137,6 +138,7 @@ class ReleaseModes(unittest.TestCase):
         supervised = stub(inside, "scenarios", side_effect=scenarios)
         seeded = stub(seeded_weeks, "exercise")
         console = stub(inside_console, "exercise")
+        first = stub(first_start, "scenario")
 
         def ready(child, task, log):
             token = next(tokens)
@@ -189,6 +191,9 @@ class ReleaseModes(unittest.TestCase):
             seeded.assert_not_called()
             supervised.assert_called_once()
             self.assertEqual(launches.call_args.args[1], host / "unpacked-1")
+        elif mode == "--host-first-start":
+            launches.assert_not_called()
+            self.assertEqual(first.call_args.args[:4], (host, tasks, host / "unpacked-1", images(2)))
         elif mode == "--host-gateway":
             self.assertEqual([call.args[1] for call in launches.call_args_list],
                              [host / f"unpacked-{step}" for step in (1, 2, 3)])

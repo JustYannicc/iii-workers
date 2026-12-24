@@ -23,6 +23,10 @@ ADMIN = 0
 ROOT = Path("/var/lib/managed-pool")
 PROJECT = re.compile(r"managed-[0-9a-f]{24}")
 CONTROL = "control.json"
+# No engine has ever started on this host. Holds the run it vouches for, the
+# project of the run before and its own project, until the first engine starts.
+UNUSED = "engine.unused"
+NOTE = re.compile(r"([1-9][0-9]{0,15}) (-|managed-[0-9a-f]{24}) (-|managed-[0-9a-f]{24})")
 MAX_COUNT = 2**53 - 1
 
 
@@ -94,16 +98,20 @@ def read(directory):
 
 def write(directory, record):
     validate(record)
+    replace(directory, CONTROL, json.dumps(record, separators=(",", ":")))
+
+
+def replace(directory, name, text):
     temporary = ".control-" + secrets.token_hex(12)
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                  0o600, dir_fd=directory)
     try:
         with os.fdopen(fd, "w", encoding="ascii") as out:
             private_file(fd)
-            json.dump(record, out, separators=(",", ":"))
+            out.write(text)
             out.flush()
             os.fsync(fd)
-        os.replace(temporary, CONTROL, src_dir_fd=directory, dst_dir_fd=directory)
+        os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
         os.fsync(directory)
     except BaseException:
         try:
@@ -111,6 +119,57 @@ def write(directory, record):
         except FileNotFoundError:
             pass
         raise
+
+
+def unused(directory):
+    """The note's run and two projects, or None. Hosts used by an earlier release have no note."""
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(UNUSED, flags, dir_fd=directory), "rb") as source:
+            private_file(source.fileno())
+            data = source.read(100).decode("ascii")
+    except FileNotFoundError:
+        return None
+    match = NOTE.fullmatch(data)
+    if not match:
+        raise ValueError
+    return int(match[1]), match[2], match[3]
+
+
+def vouches(note, record):
+    """A kill between note and record leaves the note one run ahead. A run of an earlier
+    release in that gap has the same number, but never a project this note names."""
+    if note is None:
+        return False
+    if record is None:
+        return note[0] == 1
+    return note[0] - record["runSequence"] in (0, 1) and record["project"] in note[1:]
+
+
+@contextmanager
+def control():
+    # Only for a caller inside running(), which has checked this directory.
+    directory = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def engine_unused(sequence):
+    with control() as directory:
+        note, record = unused(directory), read(directory)
+        return note is not None and (note[0], note[2]) == (sequence, record["project"])
+
+
+def engine_starting():
+    """Withdraw the note durably. Call under the host lock before any engine can start."""
+    try:
+        with control() as directory:
+            os.unlink(UNUSED, dir_fd=directory)
+            os.fsync(directory)
+    except FileNotFoundError:
+        pass
 
 
 @contextmanager
@@ -137,24 +196,33 @@ def locked(*, initialize=False):
         if info.st_uid != ADMIN or stat.S_IMODE(info.st_mode) != 0o700:
             raise ValueError
         try:
+            # Until this process holds host.lock, no other may look for it and
+            # then write the first note late, over a host already in use.
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Refused("Another managed supervisor holds the host lock.") from None
+        try:
             lock = descriptor("host.lock", os.O_RDWR, directory)
-            first = False
         except FileNotFoundError:
-            if not initialize or CONTROL in os.listdir(directory):
+            if not initialize or {CONTROL, "operator"}.intersection(os.listdir(directory)):
                 raise
+            # A kill or a full disk before the first record must not look
+            # like a lost record. Say so durably before the lock exists.
+            replace(directory, UNUSED, "1 - -")
             lock = descriptor("host.lock", os.O_RDWR | os.O_CREAT | os.O_EXCL, directory)
-            first = True
         private_file(lock)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Refused("Another managed supervisor holds the host lock.") from None
+        fcntl.flock(directory, fcntl.LOCK_UN)
         os.fsync(parent)
         os.fsync(directory)
         try:
             record = read(directory)
         except FileNotFoundError:
-            if not first:
+            # The operator directory appears only after a durable record.
+            if not vouches(unused(directory), None) or "operator" in os.listdir(directory):
                 raise ValueError from None
             record = None
         yield directory, record
@@ -225,8 +293,14 @@ def running(project, *, observe=None):
         if previous and previous["state"] != "stopped":
             raise Refused(f"Managed project {previous['project']} requires shutdown verification "
                           "and reconciliation. See the supervisor guide.")
+        last = previous["runSequence"] if previous else 0
+        # The note first, see vouches().
+        if vouches(unused(directory), previous):
+            replace(directory, UNUSED, f"{last + 1} {previous['project'] if previous else '-'} {project}")
+        else:
+            engine_starting()
         record = {"version": 1, "state": "active", "project": project,
-                  "runSequence": previous["runSequence"] + 1 if previous else 1,
+                  "runSequence": last + 1,
                   "launchOrdinal": 0, "launches": 0,
                   "recovered": previous["recovered"] if previous else 0}
         write(directory, record)

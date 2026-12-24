@@ -36,6 +36,14 @@ The later archive must declare `engineTracePolicy: "off-v1"`. Only the earlier b
 
 On every off launch, including rollback to an older reader, check the registered configuration, live trace and log sampling rates, store health and disabled archive. Twice issue a successful status call, observe the wide event, wait for the writer to retire a signed synthetic outbox delivery and match it in Events. Then require successful detailed and summary reads with zero totals on both managers. These checks also run after each automatic replacement. The retained SQLite file, row count and newest span timestamp must remain unchanged. The independent fresh host in the grace exercise must have no trace database or WAL. This checks the startup policy and live audit delivery. It does not simulate a disconnected recorder.
 
+## Check that a failed first start can be repeated
+
+```sh
+python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-first-start "$EARLIER_SHA" "$LATER_SHA"
+```
+
+Only the later release is installed, on an empty host. Its first start fails with a wrong database password, an unreachable database, a malformed `vault.key`, a busy published port, a missing proxy image and a killed supervisor, in that order. Each failure except the kill must name its reason. All are acknowledged as in the guide. The first three must leave no trace settings. The same engine directory, with a leftover `iii-observability.yaml.tmp` added, must then start with traces off. After that a start without the settings, one with a changed sampling rate and one with empty directories in place of the engine storage must all be refused without writing the file. The kill comes once, when the proxy container appears. Kills at the writes before that are covered by `test_managed_first_start.py`.
+
 ## Check automatic replacement and rollback
 
 ```sh

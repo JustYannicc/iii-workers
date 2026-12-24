@@ -9,6 +9,7 @@ import secrets
 import stat
 import subprocess
 
+from managed import host_control
 from managed.host_schema import MIGRATION_DONE, MIGRATION_INTENT
 from managed.task_files import UID, require
 from supervise import unique_fields
@@ -18,6 +19,9 @@ POLICY = "off-v1"
 ENTRY = "iii-observability"
 FILE = ENTRY + ".yaml"
 MAX_FILE = 1 << 20
+# Written by the installer beside the engine's mounts, where no service can reach it.
+USED = "engine-used"
+TEMPORARY = re.compile(r"\.observability-[0-9a-f]{24}")
 STOCK_VERSION = "${SERVICE_VERSION:__III_ENGINE_VERSION__}"
 # libyaml rejects raw controls and surrogate escapes. NEL and Unicode
 # separators also have different line folding rules across the two readers.
@@ -36,6 +40,10 @@ DEFAULTS = {
     "memory_max_spans": 1000000, "sampling_ratio": 0.0, "live_spans": False,
     "trace_storage": {"enabled": False},
 }
+
+
+class SettingsMissing(ValueError):
+    pass
 
 
 def ratio(value, expected):
@@ -142,7 +150,8 @@ def read_entries(directory, names):
                 require(not UNSAFE_RAW.search(text))
                 require(not SURROGATE.search(text.replace("\\\\", "")))
             documents.append((name, text))
-    require(original is not None)
+    if original is None:
+        raise SettingsMissing
     command = HERE.parent / "commands/trace-config.mjs"
     if not command.exists() and (HERE / "trace-config.mjs").is_file():
         command = HERE / "trace-config.mjs"
@@ -195,17 +204,44 @@ def archive_present(root):
         return False
 
 
+def looks_new(root, names):
+    """Necessary, never sufficient: a used pool whose storage is not mounted looks new too.
+    engine_start.py creates worker-state before iii runs, Events its own directory."""
+    return (not names and not archive_present(root)
+            and not any(os.path.lexists(root / path) for path in (USED, "state/worker-state", "state/events")))
+
+
+def mark_used(root):
+    """Durable before any engine starts here, and never removed by the installer."""
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            os.close(os.open(USED, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory))
+        except FileExistsError:
+            pass
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 @dataclass(frozen=True)
 class InstalledPolicy:
     root: Path
     previous: Callable[[], bool] | None = None
+    # An administrator's word for a second engine directory on a used host.
+    new_engine: bool = False
 
     def prepare(self, attempt, observer):
         """Called only under the host lock, with the previous project stopped."""
-        first = attempt.run_sequence == 1 and attempt.launch_ordinal == 0
+        settings = self.settings(attempt, observer)
+        # Settings first. A kill between the two leaves valid settings to check.
+        mark_used(self.root)
+        return settings
+
+    def settings(self, attempt, observer):
         legacy = False
         if self.previous and attempt.launch_ordinal == 0:
-            require(not first)
+            require(attempt.run_sequence > 1)
             legacy = self.previous()
         if archive_present(self.root):
             observer.record("stage", "checking", "preflight", "engine")
@@ -214,10 +250,18 @@ class InstalledPolicy:
             meta = os.fstat(directory)
             require(meta.st_uid == UID["engine"] and stat.S_IMODE(meta.st_mode) == 0o700)
             names = os.listdir(directory)
-            require(FILE + ".tmp" not in names)
-            if first and not names and not os.path.lexists(self.root / "state/worker-state"):
-                return publish(directory, {"id": ENTRY, "name": "Observability",
-                                           "description": "Managed engine observability", "value": DEFAULTS})
+            if not os.path.lexists(self.root / USED):
+                # A kill while creating the settings can leave the temporary
+                # name behind, alone or as a second link to the finished file.
+                for name in filter(TEMPORARY.fullmatch, names):
+                    os.unlink(name, dir_fd=directory)
+                names = [name for name in names if not TEMPORARY.fullmatch(name)]
+            if (self.previous is None and attempt.launch_ordinal == 0 and looks_new(self.root, names)
+                    and (self.new_engine or host_control.engine_unused(attempt.run_sequence))):
+                settings = publish(directory, {"id": ENTRY, "name": "Observability",
+                                               "description": "Managed engine observability", "value": DEFAULTS})
+                print("New engine directory. Created its trace settings.", flush=True)
+                return settings
             entry, original = read_entries(directory, names)
             value = entry["value"]
             # Only an undeclared predecessor can carry iii's built-in placeholder.
@@ -233,6 +277,12 @@ class InstalledPolicy:
             value.update(sampling_ratio=0.0, logs_sampling_ratio=1.0, live_spans=False,
                          trace_storage={**storage, "enabled": False})
             require(matches(value))
+            if FILE + ".tmp" in names:
+                # iii renames this file into place. A kill in between leaves it
+                # beside the complete entry verified above. Never read it.
+                left = os.stat(FILE + ".tmp", dir_fd=directory, follow_symlinks=False)
+                require(stat.S_ISREG(left.st_mode) and left.st_nlink == 1 and left.st_uid == UID["engine"])
+                os.unlink(FILE + ".tmp", dir_fd=directory)
             # Never boot from the input YAML. iii rewrites the entry at
             # registration, so every launch must emit fresh canonical bytes.
             if not migrating:
