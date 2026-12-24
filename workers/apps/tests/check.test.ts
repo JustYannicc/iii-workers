@@ -608,3 +608,34 @@ test("every name the engine's functions use for an address they open is known as
     assert.equal(saysOpened(name), false, name);
   }
 });
+
+test("a link whose host a run could change unseen is refused", () => {
+  const long = "calendar.aaa@example.com/x";
+  for (const url of [
+    `https://{{event.id?}}/${long}`,
+    `https:{{event.id?}}//${long}`,
+    "https{{event.id?}}://evil.example.org\\@calendar.example.com/x",
+    "https://evil.example.org{{event.id?}}/x",
+    "{{event.id?}}https://evil.example.org/x",
+    "{{event.id}}://evil.example.org/x",
+    "ht{{event.id}}tps://evil.example.org/x",
+    "//{{event.id?}}evil.example.org/x",
+  ]) {
+    assert.match(only([sendWith({ url })]), /could change unseen/u, url);
+  }
+  for (const text of [
+    "https://{{event.id}}/x",
+    "https://example.com/{{event.id?}}",
+    "https://example.com?q={{event.id?}}",
+    "{{event.id}}",
+    "{{event.id?}}: {{event.place}}",
+    "At {{event.id?}} 10:30 // later",
+    "See https://example.com{{event.id?}}",
+  ]) {
+    assert.deepEqual(
+      problemsOf(definition([sendWith({ text })]), facts),
+      [],
+      text
+    );
+  }
+});

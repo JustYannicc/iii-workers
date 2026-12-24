@@ -37,6 +37,7 @@ const cutEnd = (text: string, most: number) => {
 
 /** What a browser or a fetch takes for a link, `https:/host` and `https:\\\\host` among it. */
 const LINK = /^(?:https?:|\/\/|[a-z][a-z0-9+.-]*:\/\/)/iu;
+const SHORT = 24;
 const PLACEHOLDER = /\{\{[^{}]*\}\}/gu;
 
 /**
@@ -54,6 +55,12 @@ const masked = (text: string) => {
   return {
     /** What a run may leave empty before the text itself begins. */
     lead: new RegExp(`^(?:\\s*${mark}\\d+z)+\\s*`, "iu"),
+    /** In a host a long placeholder is cut short, so that it pushes nothing out of sight. */
+    unmaskShort: (part: string) =>
+      part.replaceAll(back, (_word, index: string) => {
+        const placeholder = held[Number(index)] ?? "";
+        return placeholder.length > SHORT ? "{{…}}" : placeholder;
+      }),
     unmask: (part: string) =>
       part.replaceAll(
         back,
@@ -90,14 +97,14 @@ const PHONE = /\+\d[\d ()-]{6,}\d/gu;
 
 /** An address as a person can judge it: a link by the host it really leads to, then what fits. */
 const addressAs = (address: string, most: number) => {
-  const { lead, unmask, words } = masked(address);
+  const { lead, unmask, unmaskShort, words } = masked(address);
   const link = words.replace(lead, "");
   if (!LINK.test(link)) {
     return `"${cut(address, most)}"`;
   }
   const { host, path, scheme } = partsOf(link);
   const before = link === words ? "" : "{{…}}";
-  const start = plain(`${before}${unmask(`${scheme}//${host}`)}`);
+  const start = plain(`${before}${unmaskShort(`${scheme}//${host}`)}`);
   const room = most - start.length;
   return room < 2
     ? `"${cut(start, most)}"`
@@ -119,16 +126,30 @@ const addressesOf = (text: string): readonly string[] => [
   ...[...text.matchAll(PHONE)].map(([found]) => found),
 ];
 
-/** Whoever opens a link drops line breaks from its middle; one with a link after it ends a line. */
-const BETWEEN_LINKS = /[\t\n\r]+(?=\s*(?:https?:|\/\/))/iu;
+/**
+ * The lines of a text, one that begins no link joined to the one before it: whoever opens a link drops
+ * line breaks from its middle, so what follows them belongs to it.
+ */
+const linesOf = (words: string, lead: RegExp): readonly string[] => {
+  const lines: string[][] = [];
+  for (const line of words.split(/[\t\n\r]/u)) {
+    const last = lines.at(-1);
+    if (last === undefined || LINK.test(line.replace(lead, "").trim())) {
+      lines.push([line]);
+    } else if (line !== "") {
+      last.push(line);
+    }
+  }
+  return lines.map((parts) =>
+    parts.join(LINK.test((parts[0] ?? "").replace(lead, "").trim()) ? "" : " ")
+  );
+};
 
 const addressesInText = (value: string, isWhere: boolean) => {
   const { lead, unmask, words } = masked(value);
-  const found = words.split(BETWEEN_LINKS).flatMap((line) => {
-    const bare = line.replace(lead, "").trim();
-    const text = LINK.test(bare)
-      ? line.replaceAll(/[\t\n\r]/gu, "").trim()
-      : line.trim();
+  const found = linesOf(words, lead).flatMap((line) => {
+    const text = line.trim();
+    const bare = text.replace(lead, "");
     if (LINK.test(bare) && (isWhere || !/\s/u.test(text))) {
       return [text];
     }

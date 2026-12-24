@@ -129,6 +129,8 @@ test("a long text is read at once", () => {
     "a".repeat(500_000),
     "a.".repeat(250_000),
     "+1 ".repeat(150_000),
+    `a${"\n".repeat(300_000)}b`,
+    "\n https://example.com/".repeat(20_000),
   ]) {
     say([step("a", "m::send", { text })]);
   }
@@ -192,7 +194,7 @@ test("no placeholder hides the host a link reaches", () => {
       url: `https://calendar.example.com${long}.evil.example.org/x`,
     }),
   ]);
-  assert.match(inHost, /evil\.example\.org"/u);
+  assert.match(inHost, /\.evil\.example\.org\/x"/u);
   for (const page of [
     "{{event.no?}}evil.example.org",
     "evil.example.org:8080/x",
@@ -204,4 +206,15 @@ test("no placeholder hides the host a link reaches", () => {
       page
     );
   }
+});
+
+test("a long placeholder pushes no part of a host out of sight", () => {
+  assert.match(
+    say([
+      step("a", "web::fetch", {
+        url: `https://calendar.example.com.evil.example.org{{event.${"a".repeat(80)}}}/x`,
+      }),
+    ]),
+    /evil\.example\.org\{\{…\}\}/u
+  );
 });
