@@ -6,6 +6,8 @@ import { Schema } from "effect";
 const WHY = {
   below_another:
     "is below another project, and comes back below none: its place there is lost",
+  others_lose_it:
+    "is a workspace's project, or Todoist does not say whose it is, so it would go away for others too",
   others_see_it:
     "is a workspace's project, or Todoist does not say whose it is, so others would see it again",
   projects_below:
@@ -23,12 +25,13 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   id: Schema.String,
   reason: Schema.Literals([
     "below_another",
+    "others_lose_it",
     "others_see_it",
     "projects_below",
     "tasks_open",
   ]).annotate({
     description:
-      "below_another: the project to archive is a sub-project. projects_below: other projects are below the one to archive. tasks_open: the section to archive has open tasks, in a project others may see. others_see_it: the project to unarchive is a workspace's, or may be.",
+      "below_another: the project to archive is a sub-project. projects_below: other projects are below the one to archive. tasks_open: the section to archive has open tasks, in a project others may see. others_lose_it: the project to archive is a workspace's, or may be. others_see_it: the project to unarchive is a workspace's, or may be.",
   }),
 }) {
   override get message() {

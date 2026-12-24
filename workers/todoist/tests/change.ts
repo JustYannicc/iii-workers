@@ -89,8 +89,15 @@ const LONGEST = new Map<string, Json>([
   ["open_tasks", 12_345],
   ["sub_tasks", 12_345],
 ]);
-const longest = <I extends object>(input: I, text: string): I => {
+const longest = <I extends object>(
+  input: I,
+  text: string,
+  shownWhole: readonly string[]
+): I => {
   const longer = Object.keys(input).flatMap((key) => {
+    if (shownWhole.includes(key)) {
+      return [];
+    }
     if (key === "sub_projects") {
       return [[key, Array.from({ length: 300 }, () => text)] as const];
     }
@@ -118,8 +125,11 @@ export const change = <
   readonly input: I;
   /** The same, when the id names something else. */
   readonly other: There;
+  /** The texts that are never shortened: the contract refuses one the line has no room for. */
+  readonly shownWhole?: readonly (keyof I & string)[];
 }): Change => {
   const { answers, contract, describe, expected, found, input, other } = spec;
+  const { shownWhole = [] } = spec;
   const allow = () => {
     gate.clear();
     gate.allow(contract, input, SESSION);
@@ -171,7 +181,7 @@ export const change = <
     expected,
     id: contract.id,
     line: async () => await lineOf(input),
-    longest: async (text) => await lineOf(longest(input, text)),
+    longest: async (text) => await lineOf(longest(input, text, shownWhole)),
     refused: async () => {
       allow();
       const worker = standIn((sent) =>

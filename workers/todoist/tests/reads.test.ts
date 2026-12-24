@@ -202,6 +202,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
     "todoist::labels::delete",
     "todoist::labels::update",
     "todoist::projects::archive",
+    "todoist::projects::archive-shared",
     "todoist::projects::archive-whole",
     "todoist::projects::create",
     "todoist::projects::delete",
@@ -236,7 +237,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
       (line) => /^ {2}- (?<id>todoist::\S+)$/u.exec(line)?.groups?.id ?? []
     );
   const reads = contracts.filter((contract) => !writes.has(contract.id));
-  assert.equal(contracts.length, 66);
+  assert.equal(contracts.length, 68);
   for (const contract of contracts) {
     assert.equal(
       contract.readOnly === true,

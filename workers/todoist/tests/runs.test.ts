@@ -217,8 +217,8 @@ const askedFirst = async (effect: Run, answer: (sent: Sent) => Answer) => {
 };
 
 for (const [name, one, others] of [
-  ["a project of the person's own", PROJECT, []],
-  ["a workspace's, which gives no parent_id", TEAM_PROJECT, []],
+  ["a project of the person's own", OWN_PROJECT, []],
+  ["a personal project others share, who keep it", PROJECT, []],
   ["one beside a workspace's", PROJECT, [{ ...TEAM_PROJECT, id: "p9" }]],
 ] as const) {
   test(`${name} is archived without asking when none is below it`, async () => {
@@ -257,6 +257,33 @@ test("archiving a sub-project, which would lose its place, is left to the functi
   );
 });
 
+const { inbox_project: _personal, ...UNSAID } = PROJECT;
+/** Projects that are not known to be the person's own. */
+const NOT_PERSONAL = [
+  ["a workspace's project", TEAM_PROJECT],
+  [
+    "a workspace's project only its people see",
+    { ...TEAM_PROJECT, access: { visibility: "restricted" }, is_shared: false },
+  ],
+  ["one Todoist does not say whose it is", UNSAID],
+  ["one that names a workspace too", { ...PROJECT, workspace_id: "123456" }],
+] as const;
+for (const [name, found] of NOT_PERSONAL) {
+  test(`${name} is not archived without asking`, async () => {
+    assert.deepEqual(
+      await askedFirst(call(archiveProject, project), () => ok(list(found))),
+      ["todoist::projects::archive-shared", "others_lose_it"]
+    );
+  });
+}
+
+test("a project is not archived when Todoist refuses its list", async () => {
+  const { run, sent } = standIn((one) => (reads(one) ? REFUSED : ok(PROJECT)));
+  const result = await run(call(archiveProject, project));
+  assert.equal(result._tag, "Failure");
+  assert.ok(sent.every(reads));
+});
+
 const { parent_id: _none, ...NOWHERE } = PROJECT;
 for (const [name, projects] of [
   ["the project is not listed", [{ ...PROJECT, id: "p2" }]],
@@ -276,12 +303,7 @@ for (const [name, projects] of [
   });
 }
 
-const { inbox_project: _personal, ...UNSAID } = PROJECT;
-for (const [name, found] of [
-  ["a workspace's project", TEAM_PROJECT],
-  ["one Todoist does not say whose it is", UNSAID],
-  ["one that names a workspace too", { ...PROJECT, workspace_id: "123456" }],
-] as const) {
+for (const [name, found] of NOT_PERSONAL) {
   test(`${name} is not brought back without asking`, async () => {
     assert.deepEqual(
       await askedFirst(call(unarchiveProject, project), () => ok(found)),

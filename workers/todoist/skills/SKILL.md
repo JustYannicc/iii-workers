@@ -30,8 +30,8 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::tasks::delete` removes a task for good. To mark one done, use `todoist::tasks::close`.
 - `todoist::projects::delete`, `todoist::sections::delete`, `todoist::labels::delete`, `todoist::comments::delete`, `todoist::reminders::delete` and `todoist::filters::delete` cannot be undone either. A project takes every project below it along, a section or project its tasks, a task the completed ones below it too: offer archiving first.
 - The functions marked "asks the person" below, and the `-shared` ones, refuse with `NeedsPersonApproval` until the person approves exactly that call. The rest run without asking; `todoist::reminders::delete` and `todoist::filters::delete` still cannot be undone, so ask the person first.
-- Those that ask, and the deletions of a reminder or filter, take the thing's words as they are now, which the person reads: `name_now`, `sub_projects` (every project below it, by name), `sub_tasks` (how many open tasks are below it), `open_tasks` (how many are in the section), `visibility_now` (who will see the project), `starts_with`, `more_characters` and `file_name` as `todoist::comments::get` gives them, `task_now` and `when_now`. `NotWhatWasApproved` says why they did not hold; read the thing again.
-- `AsksFirst` means that nothing was changed and names the function that asks: `todoist::projects::archive` fails with it when projects are below it or it is below another, `todoist::projects::unarchive` for a workspace's project, and `todoist::sections::archive` for a section with open tasks where others may see it.
+- Those that ask, and the deletions of a reminder or filter, take the thing's words as they are now, which the person reads: `name_now`, `sub_projects` (every project below it, by name), `sub_tasks` (how many open tasks are below it), `open_tasks` (how many are in the section), `visibility_now` (who sees the project, or will), `starts_with`, `more_characters` and `file_name` as `todoist::comments::get` gives them, `task_now` and `when_now`. `NotWhatWasApproved` says why they did not hold; read the thing again.
+- `AsksFirst` means that nothing was changed and names the function that asks: `todoist::projects::archive` fails with it for a workspace's project, and when projects are below it or it is below another, `todoist::projects::unarchive` for a workspace's project, and `todoist::sections::archive` for a section with open tasks where others may see it.
 - Archiving a section completes its open tasks, which stay completed when it is unarchived: the answer's `completed_tasks` names them, and `todoist::tasks::reopen` opens each again. `todoist::projects::unarchive` brings back one project alone, below no other.
 - An update that replaces a name, a text, notes, a task's labels or its date hands the old ones back as `before`: give them back to undo it. Read the thing first when they matter, since an answer that is lost loses them.
 - Reminders go to the person alone, never to someone else, and not at a place. It does not invite people to a project or change the order of things.
@@ -54,9 +54,10 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::projects::list`, `todoist::projects::get` and `todoist::projects::list-archived` — the account's projects, one of them, or the archived ones.
 - `todoist::projects::create` — make a project of the person's own.
 - `todoist::projects::update` — rename a project or change its notes, color, view or favorite.
-- `todoist::projects::archive` and `todoist::projects::unarchive` — put away a project with none below it, or bring one back, alone.
+- `todoist::projects::archive` and `todoist::projects::unarchive` — put away a personal project with none below it, or bring one back, alone.
+- `todoist::projects::archive-shared` — put away a workspace's project for everyone who sees it; asks the person.
 - `todoist::projects::unarchive-shared` — bring back a workspace's project, which others see again; asks the person.
-- `todoist::projects::archive-whole` — put away a project with every project below it; asks the person.
+- `todoist::projects::archive-whole` — put away a personal project with every project below it; asks the person.
 - `todoist::projects::delete` — remove a project for good, with every project below it and all their tasks; asks the person.
 - `todoist::collaborators::list` — who a project is shared with.
 - `todoist::sections::list`, `todoist::sections::get` and `todoist::sections::list-archived` — sections of one project or of all, one of them, or a project's archived ones.

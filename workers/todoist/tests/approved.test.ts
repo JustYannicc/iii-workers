@@ -9,8 +9,10 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  archiveSharedProject,
   archiveWholeProject,
   archiveWholeSection,
+  AsksFirst,
   assignTask,
   deleteComment,
   deleteProject,
@@ -165,24 +167,81 @@ for (const [found, said] of [
   ["public", "team"],
   [undefined, "restricted"],
 ] as const) {
-  test(`a project is not brought back when ${found ?? "nobody knows who"} sees it and the person read ${said}`, async () => {
+  for (const contract of [archiveSharedProject, unarchiveSharedProject]) {
+    test(`${contract.id} changes nothing when ${found ?? "nobody knows who"} sees the project and the person read ${said}`, async () => {
+      gate.clear();
+      const input = { ...project, visibility_now: said };
+      gate.allow(contract, input, SESSION);
+      const { run, sent } = standIn(
+        ok({
+          ...TEAM_PROJECT,
+          access: found === undefined ? null : { visibility: found },
+        })
+      );
+      const result = await run(call(contract, input, fromSession));
+      assert.ok(
+        result._tag === "Failure" &&
+          result.failure instanceof NotWhatWasApproved
+      );
+      assert.equal(result.failure.reason, "seen_by_others");
+      assert.ok(sent.every(({ method }) => method === "GET"));
+    });
+  }
+}
+
+test("a personal project is not archived as one that goes away for everyone", async () => {
+  gate.clear();
+  const input = { ...project, visibility_now: "restricted" } as const;
+  gate.allow(archiveSharedProject, input, SESSION);
+  const { run, sent } = standIn(ok(PROJECT));
+  const result = await run(call(archiveSharedProject, input, fromSession));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+  );
+  assert.equal(result.failure.reason, "seen_by_others");
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
+
+const { inbox_project: _personal, ...UNSAID } = PROJECT;
+for (const [name, others, went] of [
+  ["goes when none is below it", [], true],
+  [
+    "stays when one is below it",
+    [{ ...PROJECT, id: "sub1", parent_id: PROJECT.id }],
+    false,
+  ],
+] as const) {
+  test(`a project Todoist does not say whose it is ${name}`, async () => {
     gate.clear();
-    const input = { ...project, visibility_now: said };
-    gate.allow(unarchiveSharedProject, input, SESSION);
-    const { run, sent } = standIn(
-      ok({
-        ...TEAM_PROJECT,
-        access: found === undefined ? null : { visibility: found },
-      })
+    const input = { ...project, visibility_now: "restricted" } as const;
+    gate.allow(archiveSharedProject, input, SESSION);
+    const { run, sent } = standIn(({ path }) =>
+      ok(
+        path === "/api/v1/projects"
+          ? { next_cursor: null, results: [UNSAID, ...others] }
+          : UNSAID
+      )
     );
-    const result = await run(call(unarchiveSharedProject, input, fromSession));
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
+    const result = await run(call(archiveSharedProject, input, fromSession));
+    assert.equal(result._tag === "Success", went, JSON.stringify(result));
+    assert.equal(
+      sent.some(({ method }) => method === "POST"),
+      went
     );
-    assert.equal(result.failure.reason, "seen_by_others");
-    assert.ok(sent.every(({ method }) => method === "GET"));
   });
 }
+
+test("a workspace's project is not archived as one that goes away for the person alone", async () => {
+  gate.clear();
+  const input = { ...project, sub_projects: [] };
+  gate.allow(archiveWholeProject, input, SESSION);
+  const { run, sent } = standIn(ok(TEAM_PROJECT));
+  const result = await run(call(archiveWholeProject, input, fromSession));
+  assert.ok(result._tag === "Failure" && result.failure instanceof AsksFirst);
+  assert.equal(result.failure.function_id, archiveSharedProject.id);
+  assert.equal(result.failure.reason, "others_lose_it");
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
 
 test("a section is archived only with as many open tasks as the person read about", async () => {
   gate.clear();
@@ -474,7 +533,7 @@ test("a project with none below it says so in a sentence", async () => {
   assert.ok(archived._tag === "Success" && deleted._tag === "Success");
   assert.equal(
     archived.success.summary,
-    `Archive the Todoist project "Launch", a workspace's for everyone in it. No project is below it. What comes back comes back alone, below no other. As account "work" (6XGgm6PHrGgMpCFX)`
+    `Archive the Todoist project "Launch" for you alone. No project is below it. What comes back comes back alone, below no other. As account "work" (6XGgm6PHrGgMpCFX)`
   );
   assert.equal(
     deleted.success.summary,

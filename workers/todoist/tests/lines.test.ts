@@ -8,7 +8,10 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
 import {
+  archiveSharedProject,
   assignTask,
+  describeArchiveSharedProject,
+  describeArchiveWholeProject,
   describeAssignTask,
   describeDeleteComment,
   describeDeleteFilter,
@@ -157,3 +160,79 @@ for (const [visibility_now, says] of [
     );
   });
 }
+
+const LOSERS = [
+  ["public", "ANYONE with its link sees it now, and it goes away for everyone"],
+  [
+    "restricted",
+    "The people in it see it now, and it goes away for all of them",
+  ],
+  [
+    "team",
+    "Everyone in its workspace sees it now, and it goes away for all of them",
+  ],
+  [
+    "unknown",
+    "It goes away for everyone; Todoist does not say who sees it now",
+  ],
+] as const;
+
+for (const [visibility_now, says] of LOSERS) {
+  test(`archiving a workspace's project says who loses it, and its longest name whole: ${visibility_now}`, async () => {
+    // 116 characters with its quotes.
+    const name_now = "L".repeat(114);
+    const input = { account, id, name_now, visibility_now };
+    const line = await lineOf(describeArchiveSharedProject, input);
+    isShown(line);
+    assert.ok(
+      line.startsWith(`Archive the Todoist project "${name_now}". ${says}. As`),
+      line
+    );
+  });
+}
+
+test("a workspace's project whose name the line has no room for is refused before anyone is asked", async () => {
+  const { run, sent } = standIn(NOTHING);
+  const input = {
+    id,
+    name_now: "L".repeat(115),
+    visibility_now: "team",
+  } as const;
+  const asked = await run(call(archiveSharedProject, input, fromSession));
+  const said = await run(
+    call(describeArchiveSharedProject, { arguments: input })
+  );
+  assert.equal(asked._tag, "Failure");
+  assert.equal(said._tag, "Failure");
+  assert.deepEqual(sent, []);
+});
+
+/** The line changes with each field of the call, those of `others` being every one it has. */
+const showsEach = async <I extends object>(
+  describe: Parameters<typeof lineOf<I>>[0],
+  input: I,
+  others: Required<I>
+) => {
+  const line = await lineOf(describe, input);
+  await Promise.all(
+    Object.entries(others).map(async ([field, value]) => {
+      const other = await lineOf(describe, { ...input, [field]: value });
+      assert.notEqual(other, line, `${field} is not in the line`);
+    })
+  );
+};
+
+test("archiving a project shows the person every field of the call", async () => {
+  const named = { account: "work", id, name_now: "Launch" };
+  const others = { account: "home", id: "6XGgm6PHrGgMpCFX", name_now: "Trip" };
+  await showsEach(
+    describeArchiveSharedProject,
+    { ...named, visibility_now: "team" },
+    { ...others, visibility_now: "public" }
+  );
+  await showsEach(
+    describeArchiveWholeProject,
+    { ...named, sub_projects: ["Posters"] },
+    { ...others, sub_projects: ["Posters", "Print shop"] }
+  );
+});

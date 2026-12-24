@@ -104,7 +104,7 @@ const projectsOf = (account: Account, where: Where) =>
 export const isPersonal = ({
   inbox_project,
   workspace_id,
-}: typeof Place.Type) =>
+}: Pick<typeof Place.Type, "inbox_project" | "workspace_id">) =>
   inbox_project !== undefined && (workspace_id ?? null) === null;
 
 /**
