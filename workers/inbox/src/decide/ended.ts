@@ -12,10 +12,11 @@ import { linked, recent } from "./links.ts";
 import * as pages from "./page.ts";
 import { DECIDE_PATH } from "./place.ts";
 import type { Place } from "./place.ts";
-import { cut, nameGiven, said, visible } from "./shown.ts";
+import { cut, nameGiven, said } from "./shown.ts";
 
 export const waitingOutcome = defineFunction({
-  description: "Says what became of one held call, and nothing about it.",
+  description:
+    "Says what became of one held call, and of one from outside also what it was, without its values.",
   id: "approval::waiting-outcome",
   input: Schema.Struct({
     function_call_id: Schema.String,
@@ -96,7 +97,7 @@ const line = (name: string, text: string | undefined) =>
 /** What the call was, as far as the gate says it. */
 const whatItWas = ({ account, asked_by: name, function_id: id }: Outcome) => {
   const lines = [
-    line("Function", id === undefined ? undefined : cut(visible(id))),
+    line("Function", id === undefined ? undefined : cut(said(id))),
     line(
       "Name it gave, not checked",
       name === undefined ? undefined : `“${nameGiven(name)}”`
@@ -154,9 +155,10 @@ export const endedPage = (id: string, { folder }: Pick<Place, "folder">) =>
   });
 
 const AT_ONCE = 8;
-/** The most calls asked about for one look at the list. */
-const MOST_ASKED = 100;
-const ASK_TIMEOUT = "3 seconds";
+/** The most calls asked about for one look at the list: more than the gate lets wait, which one restart can end. */
+const MOST_ASKED = 300;
+/** For all of them together, since what waits is shown only after it. */
+const ASKED_FOR = "3 seconds";
 
 const lostEntry = (outcome: Outcome, now: number) =>
   `<li>${whatItWas(outcome) || paragraph("The approval gate does not say what it was.")}${outcome.ended_at === undefined ? "" : paragraph(`That was ${ago(outcome.ended_at, now)}.`)}</li>`;
@@ -168,40 +170,47 @@ const lostEntry = (outcome: Outcome, now: number) =>
 export const lostSection = (folder: string, listed: readonly string[]) =>
   Effect.gen(function* tellLost() {
     const now = yield* Clock.currentTimeMillis;
-    const gone = (yield* recent(folder, now))
-      .filter((each) => isOutside(each) && !listed.includes(each.id))
-      .slice(0, MOST_ASKED);
-    const answers = yield* Effect.forEach(
-      gone,
+    const gone = (yield* recent(folder, now)).filter(
+      (each) => isOutside(each) && !listed.includes(each.id)
+    );
+    const lost: Outcome[] = [];
+    let unanswered = gone.length;
+    yield* Effect.forEach(
+      gone.slice(0, MOST_ASKED),
       ({ function_call_id, session_id }) =>
-        call(
-          waitingOutcome,
-          { function_call_id, session_id },
-          { timeout: ASK_TIMEOUT }
-        ).pipe(
-          Effect.map((outcome) => ({ outcome, silent: false })),
+        call(waitingOutcome, { function_call_id, session_id }).pipe(
+          Effect.tap((outcome) =>
+            Effect.sync(() => {
+              unanswered -= 1;
+              if (outcome.state === "lost") {
+                lost.push(outcome);
+              }
+            })
+          ),
           Effect.catch(({ code, message }) =>
-            Effect.succeed({
-              outcome: undefined,
+            Effect.sync(() => {
               // A gate that has forgotten it, or can't say it at all, leaves nothing to tell.
-              silent:
-                code !== "function_not_found" &&
-                !/approval\/not_found/u.test(`${code} ${message}`),
+              if (
+                code === "function_not_found" ||
+                /approval\/not_found/u.test(`${code} ${message}`)
+              ) {
+                unanswered -= 1;
+              }
             })
           )
         ),
-      { concurrency: AT_ONCE }
-    );
-    const lost = answers.flatMap(({ outcome }) =>
-      outcome?.state === "lost" ? [outcome] : []
-    );
-    const isPartial = answers.some(({ silent }) => silent);
+      { concurrency: AT_ONCE, discard: true }
+    ).pipe(Effect.timeoutOption(ASKED_FOR));
+    const isPartial = unanswered > 0;
     if (lost.length === 0 && !isPartial) {
       return "";
     }
     const told =
       lost.length === 0
         ? ""
-        : `${paragraph("The approval gate restarted while these waited. Nothing ran, and the agent has to ask again.")}<ul>${lost.map((each) => lostEntry(each, now)).join("")}</ul>`;
-    return `<h2>Ended by a restart</h2>${told}${isPartial ? paragraph("Whether a restart ended others can't be read right now.") : ""}`;
+        : `${paragraph("The approval gate restarted while these waited. Nothing ran, and the agent has to ask again.")}<ul>${lost
+            .toSorted((one, other) => other.held_at - one.held_at)
+            .map((each) => lostEntry(each, now))
+            .join("")}</ul>`;
+    return `<h2>Ended by a restart</h2>${told}${isPartial ? paragraph("Not every earlier call could be checked for this.") : ""}`;
   });

@@ -204,14 +204,15 @@ export const heldPage = (
   );
 };
 
+const EITHER = "It may wait for you, or may already have been allowed.";
 const ELSEWHERE =
-  "Decide it from a terminal, or update Inbox to the approval gate's version.";
+  "If it waits, decide it from a terminal, or update Inbox to the approval gate's version.";
 /** A link to a call the gate describes in a way this page can't read. */
 export const notReadable = page(
   200,
-  "It waits, and this page can't show it",
+  "This page can't show it",
   paragraph(
-    `The approval gate says something here that this page does not know, so there is nothing safe to answer. ${ELSEWHERE}`
+    `The approval gate lists a call in a way this page does not know, and this may be it. ${EITHER} There is nothing safe to answer here. ${ELSEWHERE}`
   )
 );
 
@@ -235,7 +236,7 @@ export const listPage = (
   granted: readonly Always[] | undefined,
   now: number,
   more: {
-    /** How many wait that this page can't read. */
+    /** How many the gate lists that this page can't read. */
     readonly unreadable: number;
     /** What a restart ended, as `lostSection` writes it. */
     readonly lost: string;
@@ -266,15 +267,18 @@ export const listPage = (
   const hidden =
     unreadable === 0
       ? ""
-      : `<div class="note">${paragraph(`${unreadable === 1 ? "One more waits" : `${unreadable} more wait`}, and this page can't read what it asks. ${ELSEWHERE}`)}</div>`;
+      : `<div class="note">${paragraph(`${unreadable === 1 ? "The approval gate lists one call" : `The approval gate lists ${unreadable} calls`} that this page can't read. ${unreadable === 1 ? EITHER : "Each may wait for you, or may already have been allowed."} ${ELSEWHERE}`)}</div>`;
   const rest = `${hidden}${lost}${started}${unknown}${running}`;
-  return waiting.length === 0 && unreadable === 0
-    ? page(200, "Nothing is waiting", rest)
-    : page(
-        200,
-        "Waiting for you",
-        `${waiting.length === 0 ? "" : links(waiting)}${rest}`
-      );
+  if (waiting.length > 0) {
+    return page(200, "Waiting for you", `${links(waiting)}${rest}`);
+  }
+  return page(
+    200,
+    unreadable === 0
+      ? "Nothing is waiting"
+      : "Not known whether anything waits",
+    rest
+  );
 };
 
 const notKnownWhetherItRan = (more: string) =>

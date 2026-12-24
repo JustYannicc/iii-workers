@@ -374,7 +374,10 @@ test("only what a restart ended is listed so, and a gate that does not answer is
   gate.outcomes = {};
   assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
   gate.outcomes = { [callId]: { state: 5 } };
-  assert.match(await read("/decide"), /can&#39;t be read right now/u);
+  assert.match(
+    await read("/decide"),
+    /Not every earlier call could be checked/u
+  );
   delete gate.outcomes;
   assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
 });
@@ -388,9 +391,9 @@ test("a row the page can't read hides no other call, is counted, and takes no an
   ];
   const list = await read("/decide");
   assert.match(list, /Send a message to #team/u);
-  assert.match(list, /2 more wait, and this page can&#39;t read/u);
+  assert.match(list, /lists 2 calls that this page can&#39;t read/u);
   const strange = await read(`/decide/${heldId("s_9", "c_9")}`);
-  assert.match(strange, /this page can&#39;t show it/u);
+  assert.match(strange, /This page can&#39;t show it/u);
   assert.ok(!strange.includes("<button"));
   // The call this page showed is one of them by now.
   gate.strange = [
@@ -398,6 +401,94 @@ test("a row the page can't read hides no other call, is counted, and takes no an
   ];
   gate.calls = [];
   assert.doesNotMatch(await read("/decide"), /Nothing is waiting/u);
+  const late = await answer(tokenOf(before.html), "deny");
+  assert.equal(late.status, 503);
+  assert.deepEqual(gate.told, []);
+});
+
+/** Links Inbox made for calls from outside that are gone, the first the newest. */
+const linksTo = (folder: string, ids: readonly string[]) => {
+  writeFileSync(
+    path.join(folder, "links.json"),
+    Schema.encodeSync(Kept)(
+      Object.fromEntries(
+        ids.map((id, index) => [
+          heldId(session, id),
+          {
+            function_call_id: id,
+            seen: Date.now() - index * 1000,
+            session_id: session,
+          },
+        ])
+      )
+    )
+  );
+};
+const callIds = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => `outc_${String(index).padStart(32, "0")}`
+  );
+const all = <A>(ids: readonly string[], outcome: A) =>
+  Object.fromEntries(ids.map((id) => [id, outcome]));
+
+test("a gate that never says what became of them holds the list for one limit in all", async () => {
+  const { folder, gate, read } = await world();
+  const ids = callIds(40);
+  linksTo(folder, ids);
+  gate.outcomes = { ...all(ids, "never" as const), [ids[0] ?? ""]: lostCall };
+  const started = performance.now();
+  const html = await read("/decide");
+  // One limit for each round of eight would be five of them.
+  assert.ok(performance.now() - started < 6000);
+  assert.match(html, /Send a message to #team/u);
+  assert.match(html, /<dd>chat::send<\/dd>/u);
+  assert.match(html, /Not every earlier call could be checked/u);
+});
+
+test("as many as one restart can end are all listed, and more than are asked about is said", async () => {
+  const { folder, gate, read } = await world();
+  const ids = callIds(301);
+  gate.outcomes = all(ids, lostCall);
+  linksTo(folder, ids.slice(0, 200));
+  const every = await read("/decide");
+  assert.equal(every.split("<dd>chat::send</dd>").length - 1, 200);
+  assert.doesNotMatch(every, /could be checked/u);
+  // The oldest is past what one look asks about.
+  gate.outcomes = all(ids, { ...lostCall, state: "done" });
+  linksTo(folder, ids);
+  assert.match(
+    await read("/decide"),
+    /Not every earlier call could be checked/u
+  );
+});
+
+test("a function's name from the gate's state can't look like more lines", async () => {
+  const { folder, gate, read } = await world();
+  const ids = callIds(1);
+  linksTo(folder, ids);
+  gate.outcomes = all(ids, {
+    ...lostCall,
+    function_id: `a::b\nAccount\u202E${"x".repeat(5000)}`,
+  });
+  const html = await read("/decide");
+  assert.doesNotMatch(html, /a::b\n/u);
+  assert.match(html, /\[U\+202E\]/u);
+  assert.match(html, /cut/u);
+  assert.ok(!html.includes("x".repeat(4000)));
+});
+
+test("a row without its ids may be any call, so none that is not listed is called gone or answered", async () => {
+  const { answer, gate, open, read } = await world();
+  const before = await open();
+  gate.calls = [];
+  gate.strange = [{ approved: true, kind: "function" }];
+  const list = await read("/decide");
+  assert.match(list, /Not known whether anything waits/u);
+  assert.match(list, /may already have been allowed/u);
+  const shown = await read(link);
+  assert.match(shown, /This page can&#39;t show it/u);
+  assert.ok(!shown.includes("<button"));
   const late = await answer(tokenOf(before.html), "deny");
   assert.equal(late.status, 503);
   assert.deepEqual(gate.told, []);
