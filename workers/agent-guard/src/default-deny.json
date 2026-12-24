@@ -540,6 +540,22 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
   {
+    "glob": "gitlab::job::terminal",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): any command, with a CI job's rights and secrets. It refuses every call for now."
+  },
+  {
+    "glob": "gitlab::user::password",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): how the person's own GitLab account is signed in to, which only they change, on GitLab's pages. It refuses every call."
+  },
+  {
+    "glob": "gitlab::user::sign-in",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): how the person's own GitLab account is signed in to, which only they change, on GitLab's pages. It refuses every call."
+  },
+  {
+    "glob": "gitlab::user::two-factor",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): how the person's own GitLab account is signed in to, which only they change, on GitLab's pages. It refuses every call."
+  },
+  {
     "glob": "home::backups::restore",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },

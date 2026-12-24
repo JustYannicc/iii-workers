@@ -1,15 +1,13 @@
 # Agent permissions for the gitlab worker. First match wins.
 #
-# Reading changes nothing, so an agent may read merge requests, pipelines, job logs, issues,
-# files and search without approval; gitlab::api::get only sends GET, and fields holding a
-# credential or a CI/CD variable's value come back blanked. Everything that writes to GitLab
-# (create, edit, merge, approve, comment, reply, close, run, retry, cancel, play, upload, commit,
-# branch, to-do done, variable set and delete) acts in the
-# person's name where their colleagues see it, and is left out so it needs approval. gitlab::api
-# can send any request, writes included, and needs approval too. gitlab::project::watch,
-# gitlab::job::terminal and gitlab::token::create refuse today; they will act in the person's name
-# when their routes land, so they need approval already. gitlab::on-config-change is the
-# settings reload hook: the engine calls it, agents may not.
+# Reading changes nothing, so an agent may read merge requests, pipelines, job logs, issues, files
+# and search without approval; gitlab::api::get only sends GET, and what holds a credential or a CI/CD
+# variable's value comes back blanked or is refused. Marking one to-do done changes only what the
+# person sees, and GitLab's Undo puts it back, so it runs too. Every other change tells somebody,
+# shows them something or takes something from them: it is left out, so it needs approval, and its
+# handler runs only on the person's approval of exactly that call (onBehalf "sends").
+# gitlab::project::watch and gitlab::token::create refuse today and would ask once their routes land.
+# gitlab::on-config-change is the settings reload hook: the engine calls it, agents may not.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -17,6 +15,13 @@ version: 1
 
 rules:
   - "!gitlab::on-config-change"
+  # No approval of one call bounds these (onBehalf "administers"), so no agent reaches them, whatever
+  # a person allowed: any command inside a running job, with the job's rights and secrets, and how the
+  # person's own account is signed in to. They refuse every call.
+  - "!gitlab::job::terminal"
+  - "!gitlab::user::password"
+  - "!gitlab::user::sign-in"
+  - "!gitlab::user::two-factor"
   - gitlab::user::view
   - gitlab::repo::list
   - gitlab::repo::view
@@ -50,5 +55,6 @@ rules:
   - gitlab::repo::archive
   - gitlab::job::artifacts
   - gitlab::todo::list
+  - gitlab::todo::done
   - gitlab::event::list
   - gitlab::variable::list

@@ -1,7 +1,7 @@
 ---
 name: gitlab
 description: >-
-  Works in a person's GitLab, on gitlab.com or a company's own instance: merge requests (read, review, comment, approve, merge), pipelines and jobs with their logs, issues, repository files and history, search, and any other GitLab API call. Use it when a person asks about a merge request, a failed pipeline, an issue or code in GitLab.
+  Works in a person's GitLab, on gitlab.com or a company's own instance: merge requests (read, review, comment, approve, merge), pipelines and jobs with their logs, issues, repository files and history, search, and other GitLab API calls. Use it when a person asks about a merge request, a failed pipeline, an issue or code in GitLab.
 ---
 
 # gitlab
@@ -23,17 +23,20 @@ It needs `connect` running on the same engine, with at least one connected accou
 - A pipeline failed: `gitlab::pipeline::view` names the failed job; `gitlab::job::log` shows the end of its log; `gitlab::job::retry` or `gitlab::pipeline::retry` runs it again.
 - A person asks what a file says or what changed: `gitlab::repo::read`, `gitlab::repo::tree`, `gitlab::commit::list`, `gitlab::repo::compare`.
 - A person asks where something is in code: `gitlab::search::code` within a project works on every GitLab; across GitLab only where the instance has advanced search.
-- No function covers it (wikis, snippets, environments, deployments, packages, settings): `gitlab::api::get` reads any REST endpoint; `gitlab::api` sends any request.
+- No function covers it (wikis, labels, milestones, releases, snippets, environments, packages): `gitlab::api::get` reads any REST endpoint, and `gitlab::api` sends one REST write.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
 
 ## Boundaries
 
 - It does not run `git`: no clone or local checkout. Read files with `gitlab::repo::read` or `gitlab::repo::archive`; change them with `gitlab::repo::commit`.
 - It does not hear events as they happen yet (`gitlab::project::watch` refuses); read `gitlab::todo::list` and `gitlab::event::list` when asked.
-- Credentials (runner, trigger, deploy and access tokens, OAuth application secrets) and every CI/CD variable's value come back as `[withheld]`, even through `gitlab::api::get`; everything else, files included, comes back as it is. `gitlab::api::get` takes no GraphQL; neither function reads secure files or Terraform state.
-- A request through `gitlab::api` that would send a credential (a variable's `value` to `/variables`, a `password`, a GraphQL argument or variable with a credential's name) fails with `NotOffered`: a person sets secrets in GitLab.
-- The `path` of `gitlab::api` and `gitlab::api::get` takes no query string (`?` or `#`): put a query in `query`. It goes as it was given; a path that ends in `/`, holds `//`, a `.` or `..` segment, a space, `[`, `]` or a bare `%` is refused: encode them (`%20`, `%5B`, `%5D`, `%25`).
-- `gitlab::api` refuses, with `NotOffered`, a GraphQL query that selects `value` or a field ending in `token`, `secret`, `password`, `apiKey` or another credential's name, whatever alias it is given: select other fields.
+- Credentials (runner, trigger, deploy and access tokens, OAuth application secrets) and every CI/CD variable's value come back as `[withheld]`, even through `gitlab::api::get`; everything else, files included, comes back as it is. No function reads secure files, Terraform state or the support PIN.
+- Every change but `gitlab::todo::done` asks the person first, and runs once for exactly the call they approved. Name things as they are now, or it fails with `NotWhatWasApproved`: `project` by full path (never a number), `title_now`, `into`, `name` and `ref`, people by username, a milestone by title. A merge says `remove_source_branch` either way.
+- A text with a line such as `/merge` or `/assign` is refused, since GitLab would carry it out: call the function the message names. In a fenced block of code it passes.
+- `gitlab::api` takes only the everyday writes its README lists (wikis, labels, milestones, boards, badges, releases, tags, snippets, environments, packages, schedules, switching feature flags, reactions, time, links, drafts, comments). Its message says what is wrong: a field to leave out, another function to use, or that a person does it in GitLab. Name each number in the path in `now`, such as `{"milestone": "Q3"}`. A group's label is changed under the group, never through a project.
+- Every field shows in the person's line. A call with more than fits, or with a field the function does not take, is refused: send less at once.
+- There is no GraphQL. A read that would reach or carry a credential is refused: a person sets secrets in GitLab.
+- Write the `path` of `gitlab::api` and `gitlab::api::get` as `encodeURIComponent` gives each part (`team%2Fengine`, `a%20page`), and nothing encoded that need not be. A query goes in `query`.
 - A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
 - A masked CI/CD variable cannot be set and no variable's value can be read: secrets never pass through a function.
 - Pass a numeric `next_page` back as `page`, keeping `per_page`, filters and ordering unchanged. Follow the next page GitLab names. If GitLab names no next page, read on after a full page and stop at null. The extra request can return an empty page. If an older worker omits the field, report that the list may be incomplete.
@@ -41,8 +44,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - If a nonempty page repeats the previous page's IDs in the same order, stop before adding it and report an incomplete list. Compare stable keys such as file paths when there are no IDs. The worker sees only one page per list call.
 - Only `gitlab::mr::view` gives `changes_count` when available. Keep the trailing `+` on a capped count; a missing count is not zero.
 - If a file has `too_large` or `collapsed` set to true, report its `diff` as incomplete, even if it is empty.
-- Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
-- Anything that changes GitLab acts in the person's name where their colleagues see it, and needs approval. `gitlab::api` can change anything the account can.
+- To read, a project or group goes by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
 - GitHub is iii's `github` worker, not this one.
 
 ## Functions
@@ -71,14 +73,14 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` — search across GitLab, a group or a project.
 - `gitlab::upload::create` — attach a file; returns the Markdown that shows it.
 - `gitlab::repo::commit` — commit file changes without a clone.
-- `gitlab::branch::create`, `gitlab::branch::delete` — make or delete a branch.
+- `gitlab::branch::create`, `gitlab::branch::delete` — make a branch, or delete one for good.
 - `gitlab::repo::archive`, `gitlab::job::artifacts` — a repository or a job's artifacts as one archive.
-- `gitlab::todo::list`, `gitlab::todo::done` — the account's to-dos; mark them done.
+- `gitlab::todo::list`, `gitlab::todo::done` — the account's to-dos; mark one done, without asking.
 - `gitlab::event::list` — the account's or a project's activity.
 - `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` — CI/CD variables, never their values; set only one that is not a secret.
-- `gitlab::project::watch`, `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered` and their planned route.
+- `gitlab::project::watch`, `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered`, saying why.
 - `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
 - `gitlab::api::get` — any REST read no other function covers, but secrets.
-- `gitlab::api` — any REST or GraphQL request.
+- `gitlab::api` — one everyday REST write no other function covers, once approved.
 
 Do not call `gitlab::on-config-change`: the engine calls it when the settings change.

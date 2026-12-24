@@ -2,6 +2,7 @@
 // the exact method, path and query, through connect's stand-in. A project's or group's full path
 // is one segment with its slashes as %2F, as are a branch, tag, commit, variable key and a file's
 // path in the files API; a path inside a job's artifacts keeps its slashes, each part encoded.
+// The changes that ask first are in changes.ts.
 import assert from "node:assert/strict";
 
 import type { Answer, Sent } from "connect/testing";
@@ -10,29 +11,13 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  api,
   apiGet,
-  approveMr,
-  cancelJob,
-  cancelPipeline,
-  closeIssue,
-  commentIssue,
-  commentMr,
-  commitFiles,
   compareRefs,
-  createBranch,
-  createIssue,
-  createMr,
-  createUpload,
-  deleteBranch,
-  deleteVariable,
   diffMr,
   listMrCommits,
   doneTodo,
   downloadArtifacts,
   downloadRepo,
-  editIssue,
-  editMr,
   jobArtifact,
   jobLog,
   listBranches,
@@ -47,19 +32,12 @@ import {
   listRepos,
   listTree,
   listVariables,
-  mergeMr,
-  playJob,
   readFile,
-  replyMr,
-  retryJob,
-  retryPipeline,
-  runPipeline,
   searchCode,
   searchCommits,
   searchIssues,
   searchMrs,
   searchRepos,
-  setVariable,
   viewCommit,
   viewIssue,
   viewJob,
@@ -68,14 +46,7 @@ import {
   viewRelease,
   viewRepo,
 } from "../src/contracts.ts";
-import {
-  discussion,
-  gitlab,
-  mergeRequest,
-  ok,
-  pipeline,
-  project,
-} from "./fixtures.ts";
+import { gitlab, mergeRequest, ok, pipeline, project } from "./fixtures.ts";
 
 // The project's pattern allows letters, digits, _ . - and /; a full path with all of them.
 const PROJECT = "team.x/sub-group/my_project";
@@ -89,14 +60,6 @@ const FILE = "docs/Q3 plan+a@.md";
 
 const empty = ok([]);
 const commit = { author_name: "Ada", id: "c2", short_id: "c2", title: "Fix" };
-const variable = {
-  environment_scope: "*",
-  key: "RELEASE_2",
-  masked: false,
-  protected: false,
-  value: "1.2",
-  variable_type: "env_var",
-};
 const file = {
   blob_id: "b1",
   content: "aGk=",
@@ -218,86 +181,11 @@ const cases: readonly (readonly [
     empty,
   ],
   [
-    "opening a merge request into the default branch",
-    call(createMr, { project: PROJECT, source_branch: BRANCH, title: "Fix" }),
-    [`GET ${P}`, `POST ${P}/merge_requests`],
-    (sent: Sent) => (sent.method === "GET" ? ok(project) : ok(mergeRequest)),
-  ],
-  [
-    "editing a merge request",
-    call(editMr, { iid: 12, project: PROJECT, title: "Q3 plan/draft" }),
-    [`PUT ${P}/merge_requests/12`],
-    ok(mergeRequest),
-  ],
-  [
-    "merging a merge request",
-    call(mergeMr, { iid: 12, project: PROJECT }),
-    [`PUT ${P}/merge_requests/12/merge`],
-    ok(mergeRequest),
-  ],
-  [
     "listing a merge request's threads",
     call(listMrDiscussions, { iid: 12, project: PROJECT }),
     [`GET ${P}/merge_requests/12/discussions?per_page=20`],
     empty,
   ],
-  [
-    "approving a merge request",
-    call(approveMr, { iid: 12, project: PROJECT, sha: "abc123" }),
-    [`POST ${P}/merge_requests/12/approve`],
-    ok({}),
-  ],
-  [
-    "taking back an approval",
-    call(approveMr, { iid: 12, project: PROJECT, revoke: true }),
-    [`POST ${P}/merge_requests/12/unapprove`],
-    ok({}),
-  ],
-  [
-    "commenting on a line of a merge request",
-    call(commentMr, {
-      body: "Why?",
-      iid: 12,
-      line: 3,
-      path: FILE,
-      project: PROJECT,
-    }),
-    [`GET ${P}/merge_requests/12`, `POST ${P}/merge_requests/12/discussions`],
-    (sent: Sent) =>
-      sent.method === "GET"
-        ? ok({ diff_refs: { base_sha: "a", head_sha: "b", start_sha: "c" } })
-        : ok(discussion),
-  ],
-  [
-    "replying to a thread and resolving it",
-    call(replyMr, {
-      body: "Done.",
-      discussion_id: "6a9c17",
-      iid: 12,
-      project: PROJECT,
-      resolve: true,
-    }),
-    [
-      `POST ${P}/merge_requests/12/discussions/6a9c17/notes`,
-      `PUT ${P}/merge_requests/12/discussions/6a9c17`,
-    ],
-    ok(discussion),
-  ],
-  [
-    "replying to a thread",
-    call(replyMr, {
-      body: "Done.",
-      discussion_id: "6a9c17",
-      iid: 12,
-      project: PROJECT,
-    }),
-    [
-      `POST ${P}/merge_requests/12/discussions/6a9c17/notes`,
-      `GET ${P}/merge_requests/12/discussions/6a9c17`,
-    ],
-    ok(discussion),
-  ],
-  // Issues.
   [
     "listing a project's issues",
     call(listIssues, { project: PROJECT }),
@@ -328,28 +216,6 @@ const cases: readonly (readonly [
     empty,
   ],
   [
-    "opening an issue",
-    call(createIssue, { project: PROJECT, title: "Q3 plan/draft" }),
-    [`POST ${P}/issues`],
-  ],
-  [
-    "editing an issue",
-    call(editIssue, { iid: 7, project: PROJECT, title: "Q3 plan/draft" }),
-    [`PUT ${P}/issues/7`],
-  ],
-  [
-    "closing an issue with a comment",
-    call(closeIssue, { comment: "Done.", iid: 7, project: PROJECT }),
-    [`POST ${P}/issues/7/notes`, `PUT ${P}/issues/7`],
-    (sent: Sent) => ok(sent.method === "POST" ? discussion.notes[0] : {}),
-  ],
-  [
-    "commenting on an issue",
-    call(commentIssue, { body: "Done.", iid: 7, project: PROJECT }),
-    [`POST ${P}/issues/7/notes`],
-  ],
-  // Pipelines and jobs.
-  [
     "listing a project's pipelines",
     call(listPipelines, { project: PROJECT, ref: BRANCH }),
     [`GET ${P}/pipelines?per_page=20&ref=fix%2FQ3+plan%2Ba%40b`],
@@ -371,21 +237,6 @@ const cases: readonly (readonly [
     (sent: Sent) => (sent.path.endsWith("/jobs") ? empty : ok(pipeline)),
   ],
   [
-    "running a pipeline",
-    call(runPipeline, { project: PROJECT, ref: BRANCH }),
-    [`POST ${P}/pipeline`],
-  ],
-  [
-    "retrying a pipeline",
-    call(retryPipeline, { pipeline_id: 900, project: PROJECT }),
-    [`POST ${P}/pipelines/900/retry`],
-  ],
-  [
-    "cancelling a pipeline",
-    call(cancelPipeline, { pipeline_id: 900, project: PROJECT }),
-    [`POST ${P}/pipelines/900/cancel`],
-  ],
-  [
     "viewing a job",
     call(viewJob, { job_id: 5001, project: PROJECT }),
     [`GET ${P}/jobs/5001`],
@@ -395,21 +246,6 @@ const cases: readonly (readonly [
     call(jobLog, { job_id: 5001, project: PROJECT }),
     [`GET ${P}/jobs/5001/trace`],
     { body: "ok\n", content_type: "text/plain", status: 200 },
-  ],
-  [
-    "retrying a job",
-    call(retryJob, { job_id: 5001, project: PROJECT }),
-    [`POST ${P}/jobs/5001/retry`],
-  ],
-  [
-    "cancelling a job",
-    call(cancelJob, { job_id: 5001, project: PROJECT }),
-    [`POST ${P}/jobs/5001/cancel`],
-  ],
-  [
-    "playing a job",
-    call(playJob, { job_id: 5001, project: PROJECT }),
-    [`POST ${P}/jobs/5001/play`],
   ],
   [
     "reading a file in a job's artifacts",
@@ -467,59 +303,14 @@ const cases: readonly (readonly [
   [
     "reading any REST path, already encoded",
     call(apiGet, {
-      path: "/api/v4/projects/team%2Fengine/wikis/Q3%20plan%2Bdraft@x",
+      path: "/api/v4/projects/team%2Fengine/wikis/Q3%20plan%2Bdraft%40x",
     }),
-    ["GET /api/v4/projects/team%2Fengine/wikis/Q3%20plan%2Bdraft@x"],
+    ["GET /api/v4/projects/team%2Fengine/wikis/Q3%20plan%2Bdraft%40x"],
   ],
   [
-    "reading a REST path with brackets and a bar, which go out encoded",
-    call(apiGet, { path: "/api/v4/projects/42/wikis/a[1]|b" }),
+    "reading a REST path with brackets and a bar, encoded",
+    call(apiGet, { path: "/api/v4/projects/42/wikis/a%5B1%5D%7Cb" }),
     ["GET /api/v4/projects/42/wikis/a%5B1%5D%7Cb"],
-  ],
-  [
-    "sending a request to a REST path",
-    call(api, { method: "DELETE", path: "/api/v4/projects/42/wikis/a%2Fb" }),
-    ["DELETE /api/v4/projects/42/wikis/a%2Fb"],
-  ],
-  [
-    "sending a GraphQL query",
-    call(api, {
-      body: { query: "{ currentUser { username } }" },
-      method: "POST",
-      path: "/api/graphql",
-    }),
-    ["POST /api/graphql"],
-  ],
-  // Files, branches and downloads.
-  [
-    "uploading a file",
-    call(createUpload, {
-      base64: "AAE=",
-      content_type: "image/png",
-      filename: "Q3 plan+a@.png",
-      project: PROJECT,
-    }),
-    [`POST ${P}/uploads`],
-  ],
-  [
-    "committing files",
-    call(commitFiles, {
-      actions: [{ action: "update", content: "x", file_path: FILE }],
-      branch: BRANCH,
-      message: "Fix",
-      project: PROJECT,
-    }),
-    [`POST ${P}/repository/commits`],
-  ],
-  [
-    "making a branch",
-    call(createBranch, { name: BRANCH, project: PROJECT, ref: "main" }),
-    [`POST ${P}/repository/branches`],
-  ],
-  [
-    "deleting a branch",
-    call(deleteBranch, { name: BRANCH, project: PROJECT }),
-    [`DELETE ${P}/repository/branches/${BRANCH_SEGMENT}`],
   ],
   [
     "downloading a repository as zip",
@@ -560,37 +351,6 @@ const cases: readonly (readonly [
     call(listVariables, { project: PROJECT }),
     [`GET ${P}/variables?per_page=20`],
     empty,
-  ],
-  [
-    "creating a variable",
-    call(setVariable, { key: "RELEASE_2", project: PROJECT, value: "1.2" }),
-    [
-      `GET ${P}/variables/RELEASE_2?filter%5Benvironment_scope%5D=*`,
-      `POST ${P}/variables`,
-    ],
-    (sent: Sent) =>
-      sent.method === "GET"
-        ? { body: { message: "404 Variable Not Found" }, status: 404 }
-        : ok(variable),
-  ],
-  [
-    "changing a variable",
-    call(setVariable, {
-      environment_scope: "review/Q3 plan",
-      key: "RELEASE_2",
-      project: PROJECT,
-      value: "1.3",
-    }),
-    [
-      `GET ${P}/variables/RELEASE_2?filter%5Benvironment_scope%5D=review%2FQ3+plan`,
-      `PUT ${P}/variables/RELEASE_2?filter%5Benvironment_scope%5D=review%2FQ3+plan`,
-    ],
-    ok(variable),
-  ],
-  [
-    "deleting a variable",
-    call(deleteVariable, { key: "RELEASE_2", project: PROJECT }),
-    [`DELETE ${P}/variables/RELEASE_2`],
   ],
 ];
 

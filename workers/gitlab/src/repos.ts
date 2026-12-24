@@ -42,7 +42,7 @@ export const listReposLive = implement(
   listRepos,
   ({ account, archived, group, member, search, starred, ...paging }) =>
     Effect.gen(function* listProjects() {
-      yield* note({ group, search });
+      yield* note({ group });
       const page = yield* pageOf(paging);
       const query = { archived, order_by: "last_activity_at", search, ...page };
       const found = yield* group === undefined
@@ -69,7 +69,7 @@ export const listTreeLive = implement(
   listTree,
   ({ account, path, project, recursive, ref, ...paging }) =>
     Effect.gen(function* listEntries() {
-      yield* note({ path, project, ref });
+      yield* note({ project });
       const page = yield* pageOf(paging);
       const found = yield* getPage(
         account,
@@ -113,7 +113,7 @@ export const readFileLive = implement(
   readFile,
   ({ account, path, project, ref }) =>
     Effect.gen(function* readOne() {
-      yield* note({ path, project, ref });
+      yield* note({ project });
       const at = yield* refOf(account, project, ref);
       const file = yield* get(
         account,
@@ -136,7 +136,7 @@ export const readFileLive = implement(
 export const compareRefsLive = implement(
   compareRefs,
   ({ account, from, project, straight, to }) =>
-    note({ from, project, to }).pipe(
+    note({ project }).pipe(
       Effect.andThen(
         get(
           account,
@@ -156,7 +156,7 @@ export const listBranchesLive = implement(
   listBranches,
   ({ account, project, search, ...paging }) =>
     Effect.gen(function* branches() {
-      yield* note({ project, search });
+      yield* note({ project });
       const page = yield* pageOf(paging);
       const found = yield* getPage(
         account,
@@ -175,7 +175,7 @@ export const listCommitsLive = implement(
   listCommits,
   ({ account, author, path, project, ref, since, until, ...paging }) =>
     Effect.gen(function* commits() {
-      yield* note({ path, project, ref });
+      yield* note({ project });
       const page = yield* pageOf(paging);
       const found = yield* getPage(
         account,
@@ -198,7 +198,7 @@ export const viewCommitLive = implement(
   viewCommit,
   ({ account, project, sha }) =>
     Effect.gen(function* commit() {
-      yield* note({ project, sha });
+      yield* note({ project });
       const at = below(repoAt(project), "/commits/{sha}", { sha });
       const [found, diffs] = yield* Effect.all(
         [

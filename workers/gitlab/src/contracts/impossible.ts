@@ -4,8 +4,10 @@
 // reaches for it learns why and where the person does it, rather than finding nothing; it always
 // fails with NotPossible.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
+import { fitted, quoted } from "../words.ts";
+import { refused } from "./asking.ts";
 import { account, Failure, optional } from "./shapes.ts";
 
 /**
@@ -27,69 +29,87 @@ export interface Impossible {
   readonly reason: string;
 }
 
-const impossible = <C extends object>(
-  does: string,
-  why: Impossible,
-  make: (parts: {
-    description: string;
-    error: Schema.Union<readonly [typeof Failure, typeof NotPossible]>;
-  }) => C
-) =>
-  Object.assign(
-    make({
-      description: `${does} An agent never does this, so it always fails with NotPossible: ${why.reason}`,
-      error: Schema.Union([Failure, NotPossible]),
-    }),
-    { why }
-  );
-
 const IN_GITLAB =
   "it hands over or changes the account itself, which only the person may do, on GitLab's own pages (Edit profile → Password, or Account).";
 
-export const changePassword = impossible(
-  "Changes the GitLab account's password.",
-  { capability: "Changing the account's password", reason: IN_GITLAB },
-  (parts) =>
-    defineFunction({
-      ...parts,
-      id: "gitlab::user::password",
-      input: Schema.Struct({ account }),
-      output: Schema.Struct({ changed: Schema.Boolean }),
-    })
-);
+const never = (does: string, why: Impossible) =>
+  `${does} An agent never does this, so it always fails with NotPossible: ${why.reason}`;
 
-export const twoFactor = impossible(
-  "Turns two-factor sign-in on or off for the GitLab account, or shows its recovery codes.",
-  { capability: "Two-factor sign-in and recovery codes", reason: IN_GITLAB },
-  (parts) =>
-    defineFunction({
-      ...parts,
-      id: "gitlab::user::two-factor",
-      input: Schema.Struct({
-        account,
-        action: Schema.Literals(["enable", "disable", "recovery-codes"]),
-      }),
-      output: Schema.Struct({ done: Schema.Boolean }),
-    })
-);
+/**
+ * How the person's own account is signed in to: whoever changes it holds the account, so no
+ * approval of one call bounds it.
+ */
+const account_itself = {
+  error: Schema.Union([Failure, NeedsPersonApproval, NotPossible]),
+  onBehalf: "administers",
+  refuses:
+    "it changes how the account itself is signed in to, which only the person does, on GitLab's own pages",
+} as const;
 
-export const signIn = impossible(
-  "Signs in to GitLab as the account, or links or unlinks a single sign-on identity.",
-  {
-    capability: "Signing in and single sign-on",
-    reason: `${IN_GITLAB} Connecting the account to this engine is done on connect's page, once, by the person.`,
-  },
-  (parts) =>
-    defineFunction({
-      ...parts,
-      id: "gitlab::user::sign-in",
-      input: Schema.Struct({
-        account,
-        provider: optional(
-          Schema.NonEmptyString,
-          "A single sign-on provider to link or unlink."
-        ),
-      }),
-      output: Schema.Struct({ done: Schema.Boolean }),
-    })
-);
+export const PASSWORD: Impossible = {
+  capability: "Changing the account's password",
+  reason: IN_GITLAB,
+};
+export const { contract: changePassword, describe: describeChangePassword } =
+  refused({
+    ...account_itself,
+    description: never("Changes the GitLab account's password.", PASSWORD),
+    id: "gitlab::user::password",
+    input: Schema.Struct({ account }),
+    line: ({ account: as }) =>
+      fitted(() => "Change the password of the GitLab account itself", as),
+    output: Schema.Struct({ changed: Schema.Boolean }),
+  });
+
+export const TWO_FACTOR: Impossible = {
+  capability: "Two-factor sign-in and recovery codes",
+  reason: IN_GITLAB,
+};
+const TWO_FACTOR_DOES = {
+  disable: "Turn two-factor sign-in off for the GitLab account itself",
+  enable: "Turn two-factor sign-in on for the GitLab account itself",
+  "recovery-codes": "Show the recovery codes of the GitLab account itself",
+} as const;
+export const { contract: twoFactor, describe: describeTwoFactor } = refused({
+  ...account_itself,
+  description: never(
+    "Turns two-factor sign-in on or off for the GitLab account, or shows its recovery codes.",
+    TWO_FACTOR
+  ),
+  id: "gitlab::user::two-factor",
+  input: Schema.Struct({
+    account,
+    action: Schema.Literals(["enable", "disable", "recovery-codes"]),
+  }),
+  line: ({ account: as, action }) => fitted(() => TWO_FACTOR_DOES[action], as),
+  output: Schema.Struct({ done: Schema.Boolean }),
+});
+
+export const SIGN_IN: Impossible = {
+  capability: "Signing in and single sign-on",
+  reason: `${IN_GITLAB} Connecting the account to this engine is done on connect's page, once, by the person.`,
+};
+export const { contract: signIn, describe: describeSignIn } = refused({
+  ...account_itself,
+  description: never(
+    "Signs in to GitLab as the account, or links or unlinks a single sign-on identity.",
+    SIGN_IN
+  ),
+  id: "gitlab::user::sign-in",
+  input: Schema.Struct({
+    account,
+    provider: optional(
+      Schema.NonEmptyString,
+      "A single sign-on provider to link or unlink."
+    ),
+  }),
+  line: ({ account: as, provider }) =>
+    fitted(
+      (most) =>
+        provider === undefined
+          ? "Sign in to GitLab as the account"
+          : `Link or unlink the sign-in ${quoted(provider, most)} of the GitLab account itself`,
+      as
+    ),
+  output: Schema.Struct({ done: Schema.Boolean }),
+});
