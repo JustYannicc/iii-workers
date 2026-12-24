@@ -48,8 +48,7 @@ const hasOpenHost = (marked: string): boolean => {
 
 /** What ends a link in a text, as a chat reads it. */
 const ENDS_LINK = /["'`<>()[\]{}|,;*]/u;
-/** Also of a text message, whose link can hold what it is to say; `SMS:` alone is a word. */
-const SCHEME = /(?:https?|wss?|ftp):|sms(?:to)?:\S/iu;
+const SCHEME = /(?:https?|wss?|ftp):/iu;
 
 const startsHalf = (marked: string): boolean =>
   marked.split(/\s+/u).some((word) =>
@@ -87,12 +86,23 @@ const plain = (word: string) =>
 
 const ADDRESS_IN_NUMBERS = /\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/u;
 /** A scheme, a slash, or a dot with anything but a digit behind it: no link is without one. */
-const MAY_LINK = /https?:|sms(?:to)?:|[/\\。]|\.(?!\d|$)/iu;
+const MAY_LINK = /https?:|[/\\。]|\.(?!\d|$)/iu;
+
+const NAME_FIRST = /[a-z0-9]:/iu;
+const MORE_BEHIND = /[?&;]\S/u;
+
+/** Whether a word can be a link of a message or an app, with room for what to say: `sms:…?body=…`. */
+const mayWrite = (read: string): boolean => {
+  const at = read.search(NAME_FIRST);
+  return at !== -1 && MORE_BEHIND.test(read.slice(at + 2));
+};
 
 /** Whether a word can be no link, however it is read. It says no to many that are none. */
 const isNoLink = (word: string): boolean => {
   const read = plain(word);
-  return !MAY_LINK.test(read) && !ADDRESS_IN_NUMBERS.test(read);
+  return (
+    !MAY_LINK.test(read) && !ADDRESS_IN_NUMBERS.test(read) && !mayWrite(read)
+  );
 };
 
 /** A written link past its host, at the end of a text. */
@@ -126,6 +136,7 @@ const goesOn = (parts: readonly Piece[]): boolean => {
   return (
     OPENS_LINK.test(before) &&
     isNoLink(before) &&
+    !NAME_FIRST.test(before) &&
     GOES_ON.test(behind) &&
     !MAY_END.test(`${first.text.slice(at).replace(SLASHES, "")}${behind}`)
   );
@@ -199,11 +210,11 @@ const bareOf = (word: string): string => {
 /** A name with one dot, such as a file's or a site's, has no room; it may stand behind `site:`. */
 const ONE_DOT = /^(?:[\p{L}_-]+:)?[\p{L}\p{N}_-]+\.[\p{L}\p{N}-]+$/u;
 /**
- * Nor has a mail address, or one behind `from:`, as long as every reader takes it for one: with a dot
- * more in front of the `@`, or no real domain behind it, its first part passes for a host.
+ * Nor has a mail address, or one behind `from:`, with one dot at most on each side: with more, some
+ * reader takes a part of it for a site, as what follows `--` in its domain.
  */
 const MAIL =
-  /^["'<(]*(?:[\p{L}_-]+:)?[a-z0-9](?:[\w+-]*[a-z0-9])?(?:\.[a-z0-9](?:[\w+-]*[a-z0-9])?)?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+[>"'),;.!?:]*$/iu;
+  /^["'<(]*(?:[A-Za-z]+:)?[A-Za-z0-9](?:[\w+-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[\w+-]*[A-Za-z0-9])?)?@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?[>"'),;.!?:]*$/u;
 /** The dots of a host: not those of a number, of `U.S.A.` or at the end of a sentence. */
 const HOST_DOT = /。|\.(?!\p{L}(?:\.|$)|[\d\s\p{P}]|$)/gu;
 
@@ -215,8 +226,9 @@ const withoutLink = (word: string): string => {
   if (ONE_DOT.test(bareOf(read)) || MAIL.test(word)) {
     return word;
   }
+  const spaced = mayWrite(read) ? read.replaceAll(":", ": ") : read;
   const isAddress = ADDRESS_IN_NUMBERS.test(read) && /[/?#]/u.test(read);
-  const apartNow = read.replaceAll(isAddress ? /[.。]/gu : HOST_DOT, "$& ");
+  const apartNow = spaced.replaceAll(isAddress ? /[.。]/gu : HOST_DOT, "$& ");
   // A bare host may as well be `Node.js/React` or `report.v2.pdf`: nothing of it is lost.
   return apartNow === read ? word : apartNow;
 };
