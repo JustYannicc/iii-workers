@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 
 import { NotWhatWasApproved } from "./asking.ts";
+import { listAll } from "./paging.ts";
 import { maybe, RawTicket, ticketAt } from "./raw.ts";
 import { service } from "./service.ts";
 
@@ -163,6 +164,55 @@ export const ticketNow = Effect.fnUntraced(function* ticketNow(
     ticket,
   };
 });
+
+const Incidents = Schema.Struct({
+  next_page: maybe(Schema.String),
+  tickets: Schema.Array(Schema.Struct({ status: Schema.String })),
+});
+const SETTLED: ReadonlySet<string> = new Set(["closed", "solved"]);
+
+/**
+ * How many other tickets Zendesk solves when this one is: those linked to a problem as incidents and
+ * not solved yet. https://support.zendesk.com/hc/en-us/articles/4408835103898
+ */
+export const incidentsOf = Effect.fnUntraced(function* incidentsOf(
+  account: string | undefined,
+  ticket: typeof RawTicket.Type,
+  isSolving: boolean
+) {
+  const hasSome = ticket.has_incidents ?? ticket.type === "problem";
+  if (!isSolving || !hasSome || SETTLED.has(ticket.status)) {
+    return 0;
+  }
+  const { complete, items } = yield* listAll(
+    {
+      account,
+      params: { ticket_id: ticket.id },
+      path: "/api/v2/tickets/{ticket_id}/incidents.json",
+      send: exactly,
+    },
+    Incidents,
+    (page) => page.tickets
+  );
+  return complete
+    ? items.filter(({ status }) => !SETTLED.has(status)).length
+    : yield* notFound("ticket");
+});
+
+/** The incidents solved along with a ticket are as many as the person read. */
+export const areIncidents = (
+  input: {
+    readonly account?: string | undefined;
+    readonly incidents_now?: number | undefined;
+  },
+  ticket: typeof RawTicket.Type,
+  isSolving: boolean
+) =>
+  incidentsOf(input.account, ticket, isSolving).pipe(
+    Effect.flatMap((count) =>
+      heldTo("ticket", count === (input.incidents_now ?? 0))
+    )
+  );
 
 /**
  * The ticket is about what the person read, and for whom, with nobody else copied in or following: they are whom

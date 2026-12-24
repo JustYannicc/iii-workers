@@ -22,6 +22,10 @@ export const onTicket = {
     Schema.Array(Said),
     `Every agent who follows the ticket now, by email address; Zendesk mails them too. Leave out when nobody does. ${READS}`
   ),
+  incidents_now: optional(
+    Schema.Int.check(Schema.isGreaterThan(0)),
+    `When the call solves a problem ticket: how many tickets linked to it as incidents are not solved yet (/api/v2/tickets/{id}/incidents). Zendesk solves them all too, and puts the comment on each. Leave out when none. ${READS}`
+  ),
   requester_now: Said.annotate({
     description: `Whom the ticket is for, by email address (zendesk::users::get), or by name when Zendesk has none. ${READS}`,
   }),
@@ -53,6 +57,27 @@ export const copied = (on: {
       people.length === 0 ? "" : `, ${how} ${named(people)}`
     )
     .join("");
+
+/**
+ * What solving a problem ticket does to the tickets linked to it:
+ * https://support.zendesk.com/hc/en-us/articles/4408835103898
+ */
+export const solvesToo = (
+  incidents: number | undefined,
+  hasText: boolean,
+  isBrief = false
+) =>
+  incidents === undefined
+    ? ""
+    : `SOLVES ITS ${incidents} OPEN INCIDENT${incidents === 1 ? "" : "S"} TOO${hasText && !isBrief ? ", with this text on each" : ""}. `;
+/** What is wrong with a call that names incidents and solves nothing. */
+export const solvesNone = (input: {
+  readonly incidents_now?: number | undefined;
+  readonly status?: string | undefined;
+}) =>
+  input.incidents_now !== undefined && input.status !== "solved"
+    ? "incidents_now goes with status solved"
+    : undefined;
 
 /** `@name`, which copies an agent in; not the end of an email address. */
 const MENTION = /(?<![\w.%+-])@\w[\w.-]*/gu;

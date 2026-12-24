@@ -85,8 +85,10 @@ export interface Named {
 }
 
 export interface Entry {
-  /** What follows, in Zendesk's own documented words, for the person. */
+  /** What follows, as Zendesk documents it, for the person. */
   readonly effect: string;
+  /** The same in the fewest words, for a line that has no room for all of it. */
+  readonly brief?: string;
   readonly fields: Readonly<Record<string, Kind>>;
   readonly method: "DELETE" | "POST" | "PUT";
   readonly named: readonly Named[];
@@ -94,10 +96,17 @@ export interface Entry {
   /** Under /api/v2. */
   readonly path: string;
   readonly required: readonly string[];
+  /** A text the write needs where a flag is true: without one Zendesk puts words of its own. */
+  readonly words?: Readonly<Record<string, string>>;
   /** What it does, `{now:<thing>}` and the path's placeholders filled in. */
   readonly says: string;
   /** The fields in words, where one means nothing without another; each by its own name when left out. */
-  readonly told?: (fields: Fields, most: number) => string;
+  readonly told?: (
+    fields: Fields,
+    most: number,
+    params: Readonly<Record<string, string>>,
+    isBrief: boolean
+  ) => string;
   /** The request's body, from the fields given; left out when it sends none. */
   readonly body?: (fields: Fields) => Json;
 }
@@ -128,15 +137,18 @@ const named = (thing: string, plural: string, by: string): Named => ({
   path: `/${plural}/{${thing}_id}`,
   thing: thing.replaceAll("_", " "),
 });
-/** A comment of a merge and who sees it; without one Zendesk may still write its own. */
+/** A comment of a merge, and who sees it. */
 const mergeComment = (
-  where: string,
   words: Json | undefined,
   isPublic: Json | undefined,
-  most: number
+  most: number,
+  isBrief: boolean
 ) =>
-  `${where} ${isPublic === true ? "PUBLIC" : "private"}${words === undefined ? "" : ` ${saying(plain(words), most)}`}`;
-const MAILED = "They are mailed; triggers may mail others";
+  `(${isPublic === true ? "PUBLIC" : "private"}${isBrief ? "" : " comment"}${words === undefined ? "" : ` ${saying(plain(words), most)}`})`;
+// https://support.zendesk.com/hc/en-us/articles/4408822451482 (users added by email)
+const MAILED =
+  "They are mailed, and added as users if new; triggers may mail others";
+const MAILED_BRIEF = "They are mailed; triggers may mail others";
 const GONE = "It is gone for good, for everyone";
 
 /** A message as a side conversation takes one: its people as objects. */
@@ -196,7 +208,9 @@ export const TABLE: readonly Entry[] = [
       ids: [merged],
       ...rest,
     }),
-    effect: "They see both; no undo",
+    // The merged ticket is closed, and its requester and CCs become CCs of the other:
+    // https://support.zendesk.com/hc/en-us/articles/4408882445594
+    effect: "No undo",
     fields: {
       merged_ticket_id: id,
       source_comment: said,
@@ -225,24 +239,28 @@ export const TABLE: readonly Entry[] = [
       "target_comment_is_public",
     ],
     says: "Merge {now:merged ticket} into {now:ticket}",
-    told: (fields, most) =>
-      `comments ${[
-        mergeComment(
-          "merged",
-          fields.source_comment,
-          fields.source_comment_is_public,
-          most
-        ),
-        mergeComment(
-          "other",
-          fields.target_comment,
-          fields.target_comment_is_public,
-          most
-        ),
-      ].join("; ")}`,
+    // Without one the merged ticket's last public comment may stand there:
+    // https://support.zendesk.com/hc/en-us/articles/4408882445594
+    words: {
+      source_comment_is_public: "source_comment",
+      target_comment_is_public: "target_comment",
+    },
+    told: (fields, most, { ticket_id: ticket = "" }, isBrief) =>
+      `closes ${plain(fields.merged_ticket_id ?? "")} ${mergeComment(
+        fields.source_comment,
+        fields.source_comment_is_public,
+        most,
+        isBrief
+      )}, CCs its people on ${ticket} ${mergeComment(
+        fields.target_comment,
+        fields.target_comment_is_public,
+        most,
+        isBrief
+      )}`,
   },
   {
-    effect: "It can be brought back for 30 days",
+    // https://support.zendesk.com/hc/en-us/articles/4408883872538
+    effect: "It can be brought back for 30 days, then it is gone for good",
     fields: {},
     method: "DELETE",
     named: [TICKET],
@@ -271,6 +289,7 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: message,
+    brief: MAILED_BRIEF,
     effect: MAILED,
     fields: { body: said, subject: said, to: addresses },
     method: "POST",
@@ -282,6 +301,7 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: message,
+    brief: MAILED_BRIEF,
     effect: MAILED,
     fields: { body: said, to: addresses },
     method: "POST",
@@ -293,7 +313,11 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: under("side_conversation"),
-    effect: "Agents see it; triggers run and may mail the customer",
+    // https://support.zendesk.com/hc/en-us/articles/4604333207578 and
+    // https://support.zendesk.com/hc/en-us/articles/1260804207369
+    effect:
+      "Agents see it. Closing it mails none of its people, who can still reply; triggers may mail others",
+    brief: "Its people are not mailed; triggers may mail others",
     fields: { state, subject: said },
     method: "PUT",
     named: [TICKET, SIDE],
@@ -326,7 +350,8 @@ export const TABLE: readonly Entry[] = [
     "groups",
     "name",
     "groups/groups/#update-group",
-    "All agents see it",
+    // https://support.zendesk.com/hc/en-us/articles/4408821199258
+    "All agents see it; with a new name, Explore reports that filter by the old one find nothing",
     { description: text, name }
   ),
   renamed(
@@ -348,8 +373,9 @@ export const TABLE: readonly Entry[] = [
   ),
   deleted("view", "views", "title", "business-rules/views/#delete-view"),
   {
+    // https://developer.zendesk.com/api-reference/ticketing/tickets/suspended_tickets/#recover-suspended-ticket
     effect:
-      "It becomes a ticket, or part of the one it was sent for, with this account as requester; agents may be mailed",
+      "It becomes a ticket, or part of the one it was sent for, with this account as requester, NOT the sender; agents may be mailed",
     fields: {},
     method: "PUT",
     named: SUSPENDED,

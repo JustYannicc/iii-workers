@@ -6,10 +6,12 @@ import { requirePersonApproval } from "person-approval";
 
 import { applyMacro, listMacros, previewMacro } from "./contracts.ts";
 import {
+  areIncidents,
   exactly,
   fieldTitle,
   groupName,
   heldTo,
+  incidentsOf,
   isTicket,
   notFound,
   peopleOf,
@@ -421,6 +423,7 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
       ]),
     ],
     macro_name: macro.title,
+    solves: then.status === "solved",
     stamp,
     // custom_fields and fields are two names of the same values.
     words: [...new Set(words.flat())],
@@ -431,13 +434,12 @@ export const previewMacroLive = implement(previewMacro, (input) =>
   Effect.gen(function* previewMacroHandler() {
     const log = yield* EvlogLogger;
     log.set({ zendesk: { macro: input.id, ticket: input.ticket_id } });
-    const { ticket: _ticket, ...on } = yield* ticketNow(
-      input.account,
-      input.ticket_id
-    );
+    const { ticket, ...on } = yield* ticketNow(input.account, input.ticket_id);
     const plan = yield* planOf(input);
+    const incidents = yield* incidentsOf(input.account, ticket, plan.solves);
     return {
       ...on,
+      ...given({ incidents_now: incidents === 0 ? undefined : incidents }),
       changes: plan.words,
       comment: plan.comment.read,
       left_out: plan.left_out,
@@ -459,6 +461,7 @@ export const applyMacroLive = implement(applyMacro, (input) =>
     log.set({ zendesk: { macro: input.id, ticket: input.ticket_id } });
     const now = yield* isTicket(input.ticket_id, input);
     const plan = yield* planOf(input);
+    yield* areIncidents(input, now, plan.solves);
     yield* heldTo(
       "macro",
       plan.stamp === now.updated_at &&

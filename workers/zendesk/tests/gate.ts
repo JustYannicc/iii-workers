@@ -127,6 +127,26 @@ export const lineOf = async <I>(describe: Describe<I>, input: I) => {
   return line;
 };
 
+/** The lines of inputs of any shape, without those the contract refuses before there is a line. */
+export const linesOfAny = async <I>(
+  describe: Describe<I>,
+  inputs: readonly (typeof Schema.Json.Type)[]
+) => {
+  const { run } = answering(() => ok({}), gated);
+  const result = await run(
+    Effect.all(
+      inputs.map((input) =>
+        call(untyped(describe), { arguments: input }).pipe(
+          Effect.map(({ summary }) => [summary]),
+          Effect.orElseSucceed((): string[] => [])
+        )
+      )
+    )
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return result.success.flat();
+};
+
 /** The same for a call an agent made with whatever fields. */
 export const lineOfUntyped = async <I>(
   describe: Describe<I>,

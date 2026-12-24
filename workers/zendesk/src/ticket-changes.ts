@@ -5,7 +5,14 @@ import { Clock, Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { areNamed, heldTo, isTicket, notFound, peopleOf } from "./held.ts";
+import {
+  areIncidents,
+  areNamed,
+  heldTo,
+  isTicket,
+  notFound,
+  peopleOf,
+} from "./held.ts";
 import {
   attachmentOf,
   OneTicket,
@@ -84,6 +91,7 @@ export const updateTicketLive = implement(updateTicket, (input) =>
       "ticket",
       input.updated_at === undefined || input.updated_at === before.updated_at
     );
+    yield* areIncidents(input, before, input.status === "solved");
     yield* areNamed(input);
     const { ticket } = yield* service
       .send({
@@ -141,6 +149,7 @@ export const createCommentLive = implement(createComment, (input) =>
       { discard: true }
     );
     const now = yield* isTicket(input.ticket_id, input);
+    yield* areIncidents(input, now, input.status === "solved");
     const { ticket } = yield* service
       .send({
         account: input.account,

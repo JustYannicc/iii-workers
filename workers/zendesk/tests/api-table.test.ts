@@ -4,62 +4,17 @@
 import assert from "node:assert/strict";
 
 import { wentTo } from "connect/testing";
-import type { Schema } from "effect";
 import { test } from "vitest";
 
 import { plain, TABLE } from "../src/api-table.ts";
 import type { Entry } from "../src/api-table.ts";
-import { asksOf } from "../src/api-writes.ts";
 import { apiWrite, describeApiWrite } from "../src/contracts.ts";
+import { callOf } from "./calls.ts";
 import { allowed, lineOf, linesOf } from "./gate.ts";
 import { ok, rawTicket } from "./harness.ts";
-import { comment, SIDE, world } from "./there.ts";
+import { comment, world } from "./there.ts";
 
 type Call = typeof apiWrite.input.Type;
-
-/** An id Zendesk has a record of in there.ts, by placeholder or field, and what it is called. */
-const IDS = new Map([
-  ["group_id", "360"],
-  ["macro_id", "3"],
-  ["merged_ticket_id", "8"],
-  ["organization_id", "12"],
-  ["side_conversation_id", SIDE],
-  ["suspended_ticket_id", "5"],
-  ["ticket_id", "7"],
-  ["view_id", "50"],
-]);
-const CALLED = new Map([
-  ["copied in", "nobody"],
-  ["merged copied in", "agent77@example.com"],
-  ["merged requester", "agent905@example.com"],
-  ["merged ticket", "Again"],
-  ["requester", "ada@example.com"],
-  ["sender", "ada@example.com"],
-  ["suspended ticket", "Printer jam"],
-  ["ticket", "Printer jam"],
-]);
-
-const VALUES = new Map<string, typeof Schema.Json.Type>([
-  ["a list of email addresses", ["di@example.com", "cy@example.com"]],
-  ["an id", 8],
-  ["open or closed", "closed"],
-  ["true or false", false],
-]);
-
-/** The fullest call of an entry; each text holds its field's name, so it is found in the line. */
-const callOf = (entry: Entry): Call => ({
-  fields: Object.fromEntries(
-    Object.entries(entry.fields).map(([name, kind]) => [
-      name,
-      VALUES.get(kind.takes) ?? `x-${name}`,
-    ])
-  ),
-  method: entry.method,
-  now: Object.fromEntries(
-    asksOf(entry).map(({ thing }) => [thing, CALLED.get(thing) ?? "Support"])
-  ),
-  path: `/api/v2${entry.path.replaceAll(/\{(?<name>\w+)\}/gu, (_, name: string) => IDS.get(name) ?? "")}`,
-});
 
 const changing = async (entry: Entry, call: Call, otherwise = {}) => {
   const there = world(otherwise);
@@ -75,7 +30,12 @@ for (const entry of TABLE) {
   test(`${name}: the person reads every field, what each id stands for, and what follows`, async () => {
     const line = await lineOf(describeApiWrite, call);
     assert.doesNotMatch(line, /refused/u, line);
-    assert.ok(line.includes(entry.effect), line);
+    assert.ok(
+      [entry.effect, entry.brief ?? entry.effect].some((said) =>
+        line.includes(said)
+      ),
+      line
+    );
     for (const [field, value] of Object.entries(call.fields ?? {})) {
       // A merge says a comment's flag as who sees it.
       const flag = value === true ? "PUBLIC" : "private";
@@ -152,7 +112,7 @@ test("each comment of a merge is said with whether it is public, whatever order 
   });
   assert.match(
     line,
-    /comments merged PUBLIC "Customer is a pain"; other private "Same jam"/u
+    /closes 8 \(PUBLIC(?: comment)? "Customer is a pain"\), CCs its people on 7 \(private(?: comment)? "Same jam"\)\. No undo/u
   );
 });
 
@@ -189,11 +149,12 @@ const PUBLIC_MERGE = {
   fields: {
     merged_ticket_id: 8,
     source_comment_is_public: false,
+    target_comment: "Same jam",
     target_comment_is_public: true,
   },
   now: {
     ...callOf(MERGE).now,
-    "merged files": "jam.png, prices.pdf (internal)",
+    "merged files": "a.png, a.pdf (internal)",
   },
 };
 const COMMENTS = "/api/v2/tickets/8/comments.json";
@@ -237,8 +198,8 @@ test("a merge whose comment is public names every file of the merged ticket, or 
       });
     });
   const known = [
-    comment(1, true, [{ file_name: "jam.png", id: 31 }]),
-    comment(2, false, [{ file_name: "prices.pdf", id: 32 }]),
+    comment(1, true, [{ file_name: "a.png", id: 31 }]),
+    comment(2, false, [{ file_name: "a.pdf", id: 32 }]),
   ];
   const right = await merged(known.slice(0, 1), known.slice(1));
   assert.equal(right.failure, undefined, right.said);
@@ -281,6 +242,27 @@ test("a list of files Zendesk does not say is whole refuses the merge", async ()
   assert.deepEqual(
     ran.map(({ changes, failure }) => [failure, changes.length]),
     answers.map(() => ["not_found", 0])
+  );
+});
+
+test("a public comment of a merge has words of the call's own, or is refused", async () => {
+  const lines = await linesOf(
+    describeApiWrite,
+    [
+      { source_comment_is_public: false, target_comment_is_public: true },
+      { source_comment_is_public: true, target_comment_is_public: false },
+    ].map((flags) => ({
+      ...PUBLIC_MERGE,
+      fields: { merged_ticket_id: 8, ...flags },
+    }))
+  );
+  assert.match(
+    lines[0] ?? "",
+    /^This will be refused: it needs the field target_comment when/u
+  );
+  assert.match(
+    lines[1] ?? "",
+    /^This will be refused: it needs the field source_comment when/u
   );
 });
 

@@ -140,8 +140,13 @@ const isDone = (action: Action, outcome: Outcome, comment: Comment) => {
       isMade(value, fieldIn(outcome.before, Number(custom))?.value, there.value)
     );
   }
-  return (
-    DONE.get(field)?.some((key) => isShownIn(action, key, outcome)) ?? false
+  const keys = DONE.get(field) ?? [];
+  // Collaborators are both CCs and followers: they say who is one only where nothing else does.
+  const people = keys.find(
+    (key) => key.endsWith("_ids") && Object.hasOwn(outcome.after, key)
+  );
+  return (people === undefined ? keys : [people]).some((key) =>
+    isShownIn(action, key, outcome)
   );
 };
 
@@ -187,17 +192,42 @@ export const commentIn = (comment: Comment, second: Comment): Comment => {
 
 /** Where a tag leads or what it shows: the one thing in it that is no formatting. */
 const LEADS = /\b(?:href|src)\s*=\s*(?:"[^"]*"|'[^']*')/giu;
+/** Tags that stand between words, and those that stand in them; `<Ada>` is neither. */
+const BLOCKS =
+  /<\/?(?:blockquote|br|div|h[1-6]|hr|li|ol|p|pre|table|tbody|td|th|thead|tr|ul)\b[^>]*>/giu;
+const INLINE =
+  /<\/?(?:a|b|code|del|em|font|i|img|ins|s|small|span|strike|strong|sub|sup|u)\b[^>]*>/giu;
 
 /** Words without what formats them: each channel may have them written its own way. */
-const bare = (words: string | null | undefined) =>
+const bare = (
+  words: string | null | undefined,
+  kept = (tag: string) => (tag.match(LEADS) ?? []).join("")
+) =>
   (words ?? "")
-    .replaceAll(/<[^>]*>/gu, (tag) => (tag.match(LEADS) ?? []).join(""))
-    .replaceAll(/&nbsp;|\s/gu, "")
+    .replaceAll(BLOCKS, " ")
+    .replaceAll(INLINE, kept)
+    .replaceAll("&nbsp;", " ")
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
-    .replaceAll("&amp;", "&");
+    .replaceAll("&amp;", "&")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+
+/** Its letters and digits alone, since plain text marks links, lists and bold in its own way. */
+const lettersOf = (words: string) =>
+  bare(words, () => "")
+    .replaceAll(/\]\([^)\s]*\)/gu, "")
+    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+/** The number plain text gives each entry of a list. */
+const NUMBERS = /^\s*\d+\.\s/gmu;
+
+/** A comment's plain text says what its formatted one does. */
+const saysTheSame = (plain: string, html: string) =>
+  lettersOf(html) ===
+  lettersOf(/<ol\b/iu.test(html) ? plain.replaceAll(NUMBERS, "") : plain);
 
 /** The words of a macro's comment that would not be sent: another comment, or a channel's own. */
 export const wordsLeft = (comment: Comment, second: Comment) => {
@@ -215,6 +245,11 @@ export const wordsLeft = (comment: Comment, second: Comment) => {
   const sent = new Set([bare(body), bare(html)]);
   return [
     ...(isOne ? [] : ["a second comment"]),
+    ...((body ?? "") === "" ||
+    (html ?? "") === "" ||
+    saysTheSame(body ?? "", html ?? "")
+      ? []
+      : ["other words as plain text"]),
     ...(scoped ?? [])
       .filter(([, words]) => !sent.has(bare(words)))
       .map(([channel = ""]) => `other words for ${whole(channel)}`),
