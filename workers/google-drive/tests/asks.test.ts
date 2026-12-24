@@ -486,7 +486,12 @@ const stays = {
   from_folder: undefined,
   to_folder: undefined,
 };
-const DETAILS = new URLSearchParams({ fields: DETAIL_FIELDS }).toString();
+const DETAILS = new URLSearchParams({
+  fields: DETAIL_FIELDS.replace(
+    "(readOnly)",
+    "(ownerRestricted,readOnly,reason)"
+  ),
+}).toString();
 const NAMED = {
   id: "file1",
   mime_type: PDF,
@@ -1475,6 +1480,8 @@ test("the owner's lock stays theirs when it is written anew, and the answer says
     copyRequiresWriterPermission: false,
   });
   assert.ok(anew.result._tag === "Success");
+  // As Drive has it by then, and not only as it was asked for.
+  assert.equal(anew.result.success.lock_owner_only, false);
   assert.deepEqual(anew.result.success.before, {
     editors_can_copy: false,
     lock_owner_only: true,
@@ -1492,6 +1499,37 @@ test("the owner's lock stays theirs when it is written anew, and the answer says
   });
   assert.ok(unsaid.result._tag === "Success");
   assert.equal(unsaid.result.success.before.lock_owner_only, null);
+});
+
+test("a file locked again keeps the reason it has, unless another is given", async () => {
+  const there = lockedBy({ ownerRestricted: true, reason: "Final" });
+  for (const [reworded, reason] of [
+    [{}, "Final"],
+    [{ lock_reason: "Signed" }, "Signed"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { changes, result } = await asked(
+      contracts.updateAnyFile,
+      { ...onFile, ...reworded, locked: true },
+      there
+    );
+    assert.deepEqual(changes[0]?.body, {
+      contentRestrictions: [{ ownerRestricted: true, readOnly: true, reason }],
+    });
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.before.lock_reason, "Final");
+  }
+});
+
+test("a file is not locked again where Drive does not say whose lock it has, and a new lock is", async () => {
+  const locking = { ...onFile, locked: true };
+  const unsaid = await asked(contracts.updateAnyFile, locking, lockedBy({}));
+  assert.match(String(unsaid.failure), /the person does it in Google Drive/u);
+  assert.equal(unsaid.changes.length, 0);
+  const made = await asked(contracts.updateAnyFile, locking);
+  assert.deepEqual(made.changes[0]?.body, {
+    contentRestrictions: [{ readOnly: true }],
+  });
 });
 
 test("a file already in the folder is not moved out of it", async () => {
