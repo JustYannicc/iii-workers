@@ -9,7 +9,7 @@ const optional = Schema.optionalKey;
 const at = Schema.Struct({ ...Location.fields, account, language });
 
 export const currentWeather = defineFunction({
-  description: `The weather at a point now: conditions, temperature and how it feels, rain, wind, humidity and UV, in the units setting. ${costs("about $0.001")}`,
+  description: `The weather at a point now: conditions, temperature and how it feels, rain, wind, humidity and UV, in the units setting. ${costs("about $0.00015")}`,
   error: Failure,
   id: "google-maps::weather::current",
   input: at,

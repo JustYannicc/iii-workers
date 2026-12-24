@@ -158,12 +158,13 @@ Google charges the key's project for each call beyond a free amount every month.
 | --- | --- |
 | `google-maps::routes::matrix`, for each trip | $0.005; $0.01 with traffic; $0.015 by motorbike. 100 trips: $0.50 to $1.50 |
 | `google-maps::routes::compute` | $0.005 to $0.015 |
-| `google-maps::places::search`, `google-maps::places::nearby` | $0.03, at most $0.04 |
-| `google-maps::places::get`, `google-maps::places::reviews` | $0.02 to $0.03 |
+| `google-maps::places::search`, `google-maps::places::nearby` | $0.03 |
+| `google-maps::places::get` | $0.02; $0.025 with `energy` |
+| `google-maps::places::reviews` | $0.025 |
 | `google-maps::places::photos`, for each photo | $0.01 |
 | `google-maps::addresses::geocode`, `google-maps::addresses::reverse`, `google-maps::air-quality::current` | $0.005 |
 | `google-maps::places::autocomplete` | $0.003 |
-| `google-maps::weather::current` | $0.001 |
+| `google-maps::weather::current` | $0.00015 |
 
 ## Failures
 
