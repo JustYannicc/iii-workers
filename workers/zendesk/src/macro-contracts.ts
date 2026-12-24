@@ -102,7 +102,7 @@ export const { contract: applyMacro, describe: describeApplyMacro } = asking({
   line: (input) =>
     fittedOrBrief(
       (most, isBrief) =>
-        `Apply macro ${whole(input.macro_name)} (${input.id}) to ${about(input.ticket_id, input, most)}${copied(input)}: ${listing(
+        `Apply macro ${whole(input.macro_name)} (${input.id}) to ${about(input.ticket_id, input, most, isBrief)}${copied(input)}: ${listing(
           input.comment === null ? undefined : commentLine(input.comment, most),
           ...input.changes
         )}. ${solvesToo(input.incidents_now, input.comment !== null, isBrief)}It may mail them`,

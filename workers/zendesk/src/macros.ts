@@ -206,6 +206,12 @@ interface Kind {
   readonly under: string;
 }
 
+const CUSTOM_STATUS: Kind = {
+  by: "agent_label",
+  called: "custom status",
+  path: "/api/v2/custom_statuses/{id}.json",
+  under: "custom_status",
+};
 /** What Zendesk gives by number only, and where it says what that is called. */
 const NAMED = new Map<string, Kind>([
   [
@@ -217,15 +223,7 @@ const NAMED = new Map<string, Kind>([
       under: "brand",
     },
   ],
-  [
-    "custom_status_id",
-    {
-      by: "agent_label",
-      called: "custom status",
-      path: "/api/v2/custom_statuses/{id}.json",
-      under: "custom_status",
-    },
-  ],
+  ["custom_status_id", CUSTOM_STATUS],
   [
     "ticket_form_id",
     {
@@ -237,8 +235,8 @@ const NAMED = new Map<string, Kind>([
   ],
 ]);
 
-/** What one of them is called. */
-const calledAt = Effect.fnUntraced(function* calledAt(
+/** What Zendesk says of one of them in a field: its name, unless told another. */
+const saidOf = Effect.fnUntraced(function* saidOf(
   account: string | undefined,
   { by, path, under }: Kind,
   id: number
@@ -249,8 +247,25 @@ const calledAt = Effect.fnUntraced(function* calledAt(
     params: { id },
     path,
   }).pipe(service.as(Schema.Record(Schema.String, Fields)));
-  const name = answer[under]?.[by];
-  return isText(name) ? name : yield* notFound("macro");
+  const said = answer[under]?.[by];
+  return isText(said) ? said : yield* notFound("macro");
+});
+
+/**
+ * Whether a ticket is solved with this outcome. Zendesk may give a new custom status alone, whose
+ * category is the status it stands for:
+ * https://developer.zendesk.com/api-reference/ticketing/tickets/custom_ticket_statuses/
+ */
+const isSolvedBy = Effect.fnUntraced(function* isSolvedBy(
+  account: string | undefined,
+  { custom_status_id: custom, status }: typeof Fields.Type,
+  before: Value
+) {
+  if (status === "solved" || !isId(custom) || custom === before) {
+    return status === "solved";
+  }
+  const category = { ...CUSTOM_STATUS, by: "status_category" };
+  return (yield* saidOf(account, category, custom)) === "solved";
 });
 
 const tagWords = (had: readonly string[], then: readonly string[]) => {
@@ -287,7 +302,7 @@ const wordsOf = Effect.fnUntraced(function* wordsOf(
   }
   const kind = NAMED.get(key);
   if (kind !== undefined && isId(then)) {
-    const name = yield* calledAt(account, kind, then);
+    const name = yield* saidOf(account, kind, then);
     return [`${kind.called} ${whole(name)} (${then})`];
   }
   if (key === "tags" && isTexts(then)) {
@@ -423,7 +438,7 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
       ]),
     ],
     macro_name: macro.title,
-    solves: then.status === "solved",
+    solves: yield* isSolvedBy(account, then, now.custom_status_id),
     stamp,
     // custom_fields and fields are two names of the same values.
     words: [...new Set(words.flat())],

@@ -536,7 +536,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeUpdateApiToken,
     expected: {
       body: { api_token: { active: false } },
-      line: 'Change the Zendesk API token "Support" (4): turn it OFF, so whatever uses it is cut off. As account "work"',
+      line: 'Change the Zendesk API token "Support" (4): turn it OFF, so whatever uses it is cut off. Off for 60 days, Zendesk deletes it for good. As account "work"',
       paths: [TOKENS, "PUT /api/v2/api_tokens/4.json"],
     },
     fields: {
