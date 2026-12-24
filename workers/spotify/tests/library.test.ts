@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { wentTo, withConnect } from "connect/testing";
 import { Result } from "effect";
 import { call } from "iii-effect";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
@@ -23,6 +24,7 @@ import {
   search,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
+import { approvedCall, fromSession, gate, standIn } from "./change.ts";
 import { episode, page, playlistAnswer, track } from "./fixtures.ts";
 
 const success = <A, E>(result: Result.Result<A, E>): A => {
@@ -346,7 +348,7 @@ test("reordering moves a range, against the version it was planned on", async ()
 
 /** Spotify with a playlist of three items, taking a change of them. */
 const withThree = () =>
-  withConnect(functions, ({ method }) => ({
+  standIn(({ method }) => ({
     body: method === "GET" ? playlistAnswer("p1") : { snapshot_id: "snap4" },
     status: 200,
   }));
@@ -357,9 +359,22 @@ const three = {
   snapshot_id: "snap1",
 };
 
+test("nothing is replaced without the person's approval, and nothing is read", async () => {
+  gate.clear();
+  const { run, sent } = withThree();
+  const result = await run(
+    call(replacePlaylistItems, { ...three, uris: [] }, fromSession)
+  );
+  assert.ok(Result.isFailure(result));
+  assert.equal(result.failure._tag, "NeedsPersonApproval");
+  assert.deepEqual(sent, []);
+});
+
 test("replacing with an empty list empties the playlist the call names", async () => {
   const { run, sent } = withThree();
-  success(await run(call(replacePlaylistItems, { ...three, uris: [] })));
+  success(
+    await run(approvedCall(replacePlaylistItems, { ...three, uris: [] }))
+  );
   assert.deepEqual(sent.map(wentTo), [
     "GET /v1/playlists/p1",
     "PUT /v1/playlists/p1/items",
@@ -376,7 +391,7 @@ for (const [what, wrong] of [
   test(`nothing is replaced in a playlist the call gives ${what}`, async () => {
     const { run, sent } = withThree();
     const result = await run(
-      call(replacePlaylistItems, { ...three, ...wrong, uris: [] })
+      approvedCall(replacePlaylistItems, { ...three, ...wrong, uris: [] })
     );
     assert.ok(
       Result.isFailure(result) && result.failure instanceof NotWhatWasApproved
@@ -483,4 +498,41 @@ test("a playlist Spotify gives no count for has items_total null, not 0", async 
   });
   const read = success(await run(call(getPlaylist, { id: "p9" })));
   assert.equal(read.items_total, null);
+});
+
+test("every field a replacement of a playlist's items takes changes its line", async () => {
+  const { run } = withConnect(functions, { body: null, status: 200 });
+  assert.deepEqual(
+    await unshownFields({
+      contract: replacePlaylistItems,
+      crowd: { name_now: "Road trip ".repeat(40) },
+      held: {
+        id: "name_now, which has to be that playlist's; the line has the id when there is room",
+        snapshot_id: "it is the version itself: at another one nothing changes",
+      },
+      lineOf: async (input) =>
+        success(
+          await run(call(describeReplacePlaylistItems, { arguments: input }))
+        ).summary,
+      plain: {
+        id: "p1",
+        items_now: 12,
+        name_now: "Home",
+        snapshot_id: "snap1",
+        uris: [URI],
+      },
+      samples: [
+        { account: "work" },
+        { items_now: 13 },
+        { items_now: 1 },
+        { items_now: 0 },
+        { items_now: null },
+        { name_now: "Work" },
+        // What comes in can be taken out again, so the line counts it.
+        { uris: [] },
+        { uris: [URI, URI] },
+      ],
+    }),
+    []
+  );
 });

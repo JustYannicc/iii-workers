@@ -5,21 +5,30 @@ import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
   correct,
+  describeForget,
   forget,
   getPlay,
   importHistory,
   listHistory,
   NoSuchPlay,
+  NotThatPlay,
   providerContracts,
   record,
   versionLive,
 } from "../src/contracts.ts";
 import type { Item, Play } from "../src/contracts.ts";
 import { untilSettled, withWatching } from "../src/testing.ts";
+import {
+  approvedForget,
+  fromSession,
+  gate,
+  withGate,
+} from "./approved-forget.ts";
 
 const film: Item = {
   duration_seconds: 6000,
@@ -33,7 +42,7 @@ const film: Item = {
 };
 
 test("a play is kept, moves on under its key, and finishes past nine tenths", async () => {
-  const { raised, run } = withWatching();
+  const { raised, run } = withGate();
   const result = await run(
     Effect.gen(function* result() {
       const first = yield* call(record, {
@@ -75,7 +84,7 @@ test("a play is kept, moves on under its key, and finishes past nine tenths", as
 });
 
 test("a finished report from the service's history joins the play its session already kept", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* result() {
       yield* call(record, {
@@ -107,7 +116,7 @@ test("a finished report from the service's history joins the play its session al
 });
 
 test("corrections stick, forgotten plays stay forgotten, and the list pages newest first", async () => {
-  const { raised, run } = withWatching();
+  const { raised, run } = withGate();
   const result = await run(
     Effect.gen(function* result() {
       const plays = [];
@@ -132,7 +141,7 @@ test("corrections stick, forgotten plays stay forgotten, and the list pages newe
         item: { ...film, id: "201" },
         position_seconds: 120,
       });
-      yield* call(forget, { id: oldest ?? "" });
+      yield* approvedForget(oldest);
       const gone = yield* Effect.flip(call(getPlay, { id: oldest ?? "" }));
       const first = yield* call(listHistory, { limit: 1 });
       const second = yield* call(listHistory, {
@@ -177,12 +186,12 @@ test("importing a service's history pages through it once, and leaves forgotten 
       };
     })
   );
-  const { run } = withWatching([history, versionLive("plex")]);
+  const { run } = withGate([history, versionLive("plex")]);
   const result = await run(
     Effect.gen(function* result() {
       const once = yield* call(importHistory, { service: "plex" });
       const listed = yield* call(listHistory, { service: "plex" });
-      yield* call(forget, { id: listed.events[0]?.id ?? "" });
+      yield* approvedForget(listed.events[0]?.id);
       const twice = yield* call(importHistory, { service: "plex" });
       return { once, twice };
     })
@@ -204,7 +213,7 @@ test("importing a service's history pages through it once, and leaves forgotten 
 });
 
 test("importing from a service no worker serves names the function that is missing", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(call(importHistory, { service: "gamma" }));
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "NoProvider");
@@ -218,7 +227,7 @@ const episode = (id: string): Item => ({
 });
 
 test("a key reused for the next item starts a new play instead of rewriting the last", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* result() {
       yield* call(record, {
@@ -244,7 +253,7 @@ test("a key reused for the next item starts a new play instead of rewriting the 
 });
 
 test("forgetting an accidental start does not swallow the real play that follows", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* result() {
       const accident = yield* call(record, {
@@ -253,7 +262,7 @@ test("forgetting an accidental start does not swallow the real play that follows
         key: "session:a",
         position_seconds: 20,
       });
-      yield* call(forget, { id: accident.event.id });
+      yield* approvedForget(accident.event.id);
       const real = yield* call(record, {
         at: "2026-12-11T20:30:00Z",
         item: film,
@@ -286,7 +295,7 @@ test("forgetting an accidental start does not swallow the real play that follows
 });
 
 test("two history entries of one item are two plays, even within the merge window", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   // A history entry often comes without the item's length.
   const { duration_seconds: _length, ...short } = film;
   const result = await run(
@@ -311,7 +320,7 @@ test("two history entries of one item are two plays, even within the merge windo
 });
 
 test("two viewers of one film on one server keep two plays", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* result() {
       yield* call(record, {
@@ -341,7 +350,7 @@ test("two viewers of one film on one server keep two plays", async () => {
 });
 
 test("two reports of one new play arriving together make one play", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const report = {
     at: "2026-12-11T20:10:00Z",
     item: film,
@@ -367,14 +376,14 @@ test("two reports of one new play arriving together make one play", async () => 
 });
 
 test("a cursor that no page gave is refused as invalid input, not as a broken database", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(call(listHistory, { cursor: "not-a-cursor" }));
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "CallFailed");
 });
 
 test("a forgotten play stays forgotten when its history entry arrives after it ended", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* forgottenThenEnded() {
       const start = yield* call(record, {
@@ -384,7 +393,7 @@ test("a forgotten play stays forgotten when its history entry arrives after it e
         position_seconds: 600,
         started_at: "2026-12-11T20:00:00Z",
       });
-      yield* call(forget, { id: start.event.id });
+      yield* approvedForget(start.event.id);
       // The session keeps reporting until the end, then the server's history names the play.
       yield* call(record, {
         at: "2026-12-11T21:40:00Z",
@@ -418,11 +427,11 @@ const seenAt = (time: string, key: string, position: number) =>
   });
 
 test("a forgotten film stays forgotten when it ran near its end and goes on earlier elsewhere", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* goesOnElsewhere() {
       const { event } = yield* seenAt("20:10", "session:s", 600);
-      yield* call(forget, { id: event.id });
+      yield* approvedForget(event.id);
       yield* seenAt("21:32", "session:s", 5520);
       // Nobody said that it ended, so another device a little earlier in it is the same viewing.
       yield* seenAt("21:35", "session:t", 4800);
@@ -434,7 +443,7 @@ test("a forgotten film stays forgotten when it ran near its end and goes on earl
 });
 
 test("restarting a film after finishing it is a new play, not progress on the old one", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* rewatch() {
       const first = yield* call(record, {
@@ -460,7 +469,7 @@ test("restarting a film after finishing it is a new play, not progress on the ol
 });
 
 test("a play moved to another item still takes the reports its service sends for the first", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* moved() {
       const play = yield* call(record, {
@@ -489,7 +498,7 @@ test("a play moved to another item still takes the reports its service sends for
 });
 
 test("a history entry without the item's length keeps the length an earlier report gave", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const { duration_seconds: _length, ...short } = film;
   const result = await run(
     Effect.gen(function* richer() {
@@ -512,7 +521,7 @@ test("a history entry without the item's length keeps the length an earlier repo
 });
 
 test("a play followed under one account name and imported under another stays one play", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* twoNames() {
       yield* call(record, {
@@ -537,7 +546,7 @@ test("a play followed under one account name and imported under another stays on
 });
 
 test("a forgotten play last seen long before its end still absorbs its history entry", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* missedLooks() {
       const play = yield* call(record, {
@@ -547,7 +556,7 @@ test("a forgotten play last seen long before its end still absorbs its history e
         position_seconds: 4500,
         started_at: "2026-12-11T20:00:00Z",
       });
-      yield* call(forget, { id: play.event.id });
+      yield* approvedForget(play.event.id);
       const ended = yield* call(record, {
         at: "2026-12-11T21:28:00Z",
         finished: true,
@@ -563,7 +572,7 @@ test("a forgotten play last seen long before its end still absorbs its history e
 });
 
 test("a play first seen in its credits joins the play its history entry already kept", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* lateLook() {
       yield* call(record, {
@@ -588,7 +597,7 @@ test("a play first seen in its credits joins the play its history entry already 
 });
 
 test("a film stopped and resumed in a new session within the hour is one play", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* resumed() {
       yield* call(record, {
@@ -621,7 +630,7 @@ test("a film stopped and resumed in a new session within the hour is one play", 
 });
 
 test("a forgotten play's own history entry is not credited to an older play nearby", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const { duration_seconds: _length, ...short } = film;
   const result = await run(
     Effect.gen(function* nearerForgotten() {
@@ -646,7 +655,7 @@ test("a forgotten play's own history entry is not credited to an older play near
         position_seconds: 3000,
         started_at: "2026-12-11T19:50:00Z",
       });
-      yield* call(forget, { id: hidden.event.id });
+      yield* approvedForget(hidden.event.id);
       yield* call(record, {
         at: "2026-12-11T20:44:00Z",
         finished: true,
@@ -661,7 +670,7 @@ test("a forgotten play's own history entry is not credited to an older play near
 });
 
 test("a film resumed in its credits after it counted as finished is still one play, finished once", async () => {
-  const { raised, run } = withWatching();
+  const { raised, run } = withGate();
   const result = await run(
     Effect.gen(function* credits() {
       yield* call(record, {
@@ -694,7 +703,7 @@ test("a film resumed in its credits after it counted as finished is still one pl
 });
 
 test("a rewatch from part way in after a finished play is its own play", async () => {
-  const { run } = withWatching();
+  const { run } = withGate();
   const result = await run(
     Effect.gen(function* partwayRewatch() {
       yield* call(record, {
@@ -770,7 +779,7 @@ test("an import with no account named keeps the plays under the account the serv
       ],
     })
   );
-  const { run } = withWatching([history, versionLive("plex")]);
+  const { run } = withGate([history, versionLive("plex")]);
   const result = await run(
     Effect.gen(function* importing() {
       yield* call(importHistory, { service: "plex" });
@@ -783,7 +792,7 @@ test("an import with no account named keeps the plays under the account the serv
 });
 
 test("two forgets of one play at once raise it forgotten once; the other finds no play", async () => {
-  const { raised, run } = withWatching();
+  const { raised, run } = withGate();
   const result = await run(
     Effect.gen(function* twice() {
       const play = yield* call(record, {
@@ -794,8 +803,8 @@ test("two forgets of one play at once raise it forgotten once; the other finds n
       });
       return yield* Effect.all(
         [
-          Effect.exit(call(forget, { id: play.event.id })),
-          Effect.exit(call(forget, { id: play.event.id })),
+          Effect.exit(approvedForget(play.event.id)),
+          Effect.exit(approvedForget(play.event.id)),
         ],
         { concurrency: "unbounded" }
       );
@@ -814,7 +823,7 @@ test("two forgets of one play at once raise it forgotten once; the other finds n
 });
 
 test("the same correction twice at once is raised once; a correction that changes nothing is not raised", async () => {
-  const { raised, run } = withWatching();
+  const { raised, run } = withGate();
   const result = await run(
     Effect.gen(function* sameTwice() {
       const play = yield* call(record, {
@@ -934,10 +943,10 @@ test("two people who hear one book at the same time have a play each, whoever is
 });
 
 test("a book forgotten half way shows again once it was finished and begun anew", async () => {
-  const result = await withWatching().run(
+  const result = await withGate().run(
     Effect.gen(function* hearing() {
       const { event } = yield* heard("2026-01-01T00:00:00Z", false, 5);
-      yield* call(forget, { id: event.id });
+      yield* approvedForget(event.id);
       yield* heard("2026-01-02T00:00:00Z", true, 10);
       const hidden = yield* kept;
       yield* heard("2026-03-01T00:00:00Z", false, 1);
@@ -949,4 +958,82 @@ test("a book forgotten half way shows again once it was finished and begun anew"
     [],
     [[undefined, "2026-03-01T00:00:00Z", false, 1]],
   ]);
+});
+
+test("a play is forgotten only on the person's approval, and only the one they read about", async () => {
+  const { run } = withGate();
+  gate.clear();
+  const result = await run(
+    Effect.gen(function* asking() {
+      const { event } = yield* call(record, {
+        at: "2026-12-11T20:00:00Z",
+        item: film,
+        position_seconds: 60,
+      });
+      const input = {
+        id: event.id,
+        started_at_now: event.started_at,
+        title_now: event.item.title,
+      };
+      const unasked = yield* Effect.flip(call(forget, input, fromSession));
+      const others = [];
+      for (const other of [
+        { ...input, title_now: "Another Film" },
+        { ...input, started_at_now: "2026-12-10T20:00:00Z" },
+      ]) {
+        gate.allow(forget, other, "s_1");
+        others.push(yield* Effect.flip(call(forget, other, fromSession)));
+      }
+      const still = yield* call(getPlay, { id: event.id });
+      const line = yield* call(describeForget, { arguments: input });
+      return { input, line, others, still, unasked };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { input, line, others, still, unasked } = result.success;
+  assert.equal(unasked._tag, "NeedsPersonApproval");
+  assert.ok(others.every((failure) => failure instanceof NotThatPlay));
+  // A failure ends up in traces: it never holds what was played.
+  assert.doesNotMatch(JSON.stringify(others), /Film/u);
+  assert.equal(still.id, input.id);
+  assert.equal(
+    line.summary,
+    'Take "A Film", begun 2026-12-11 20:00 UTC, out of your watch history for good; reading the service\'s history again does not bring it back'
+  );
+});
+
+test("every field forgetting a play takes changes its line, and its moment is said in UTC", async () => {
+  const { run } = withGate();
+  const lineOf = async (input: typeof forget.input.Type) => {
+    const line = await run(call(describeForget, { arguments: input }));
+    assert.ok(line._tag === "Success", JSON.stringify(line));
+    return line.success.summary;
+  };
+  const plain = {
+    id: "play-1",
+    started_at_now: "2026-12-11T20:15:00Z",
+    title_now: "A Film",
+  };
+  assert.deepEqual(
+    await unshownFields({
+      contract: forget,
+      crowd: { title_now: "A long title ".repeat(40) },
+      held: {
+        id: "title_now and started_at_now, which have to be that play's; an id says nothing to a person",
+      },
+      lineOf,
+      plain,
+      samples: [
+        { started_at_now: "2026-12-11T20:16:00Z" },
+        { started_at_now: "2026-12-12T20:15:00Z" },
+        { title_now: "Another Film" },
+      ],
+    }),
+    []
+  );
+  // The same moment in another zone, where it is the next day already.
+  assert.equal(
+    await lineOf({ ...plain, started_at_now: "2026-12-12T10:15:00+14:00" }),
+    await lineOf(plain)
+  );
 });

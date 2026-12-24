@@ -8,6 +8,7 @@ import { call, serve, testLayer } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import { CallFailed } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
@@ -29,6 +30,9 @@ import {
 import { settings } from "../src/settings.ts";
 import { migrate } from "../src/store.ts";
 
+/** approval-gate's receipts, standing in. */
+const gate = new GateStandIn();
+
 /** The history's functions on a test worker whose every watching::on-watch fails with `code`. */
 const failingRaises = (code: "TIMEOUT" | "FORBIDDEN") => {
   const raises: { readonly dispatch: string | undefined }[] = [];
@@ -39,7 +43,8 @@ const failingRaises = (code: "TIMEOUT" | "FORBIDDEN") => {
     correctLive,
     forgetLive,
     getPlayLive,
-    onWatchLive
+    onWatchLive,
+    gate.consume
   ).pipe(
     Layer.provide(
       Layer.effectDiscard(migrate).pipe(Layer.provideMerge(sqlClient({})))
@@ -55,6 +60,7 @@ const failingRaises = (code: "TIMEOUT" | "FORBIDDEN") => {
     Layer.provideMerge(database.layer),
     Layer.provideMerge(
       testLayer({
+        caller: { worker: "harness" },
         intercept: (made, proceed) => {
           if (made.functionId !== onWatch.id) {
             return proceed;
@@ -102,7 +108,15 @@ const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
           finished: true,
           id: started.event.id,
         });
-        const forgotten = yield* call(forget, { id: started.event.id });
+        const forgetting = {
+          id: started.event.id,
+          started_at_now: started.event.started_at,
+          title_now: started.event.item.title,
+        };
+        gate.allow(forget, forgetting, "s_1");
+        const forgotten = yield* call(forget, forgetting, {
+          metadata: { __harness_session: "s_1" },
+        });
         const gone = yield* Effect.flip(
           call(getPlay, { id: started.event.id })
         );

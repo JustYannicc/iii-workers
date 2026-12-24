@@ -213,9 +213,11 @@ export const approve = defineFunction({
 export const remove = defineFunction({
   callerBound: true,
   description:
-    "Removes a word (its active and suggested entries, or only the one status given), or one replacement phrase from every entry that has it. Give word or replace. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
+    "Removes a word (its active and suggested entries, or only the one status given), or one replacement phrase from every entry that has it. Give word or replace. What it takes comes back whole in entries; adding it again gives it a new date and starts its count of uses anew. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
   error: DictionaryRefused,
   id: "dictionary::remove",
+  keeps:
+    "The answer hands back whole every entry it removed or took a phrase out of, so the person can add it again.",
   input: Schema.Struct({
     replace: Schema.optionalKey(
       Schema.String.annotate({
@@ -227,6 +229,10 @@ export const remove = defineFunction({
   }),
   onBehalf: "nobody_else",
   output: Schema.Struct({
+    entries: Schema.Array(EntrySchema).annotate({
+      description:
+        "Those entries as they were just before, uses included: what to add again to take the removal back.",
+    }),
     removed: Schema.Array(Schema.String).annotate({
       description: "The words whose entries were removed or changed.",
     }),

@@ -64,6 +64,16 @@ const FUNCTIONS: Registry = new Map([
     onBehalf: undefined,
     readOnly: false,
   }),
+  fn("tasks::purge", "tasks", {
+    calledBy: false,
+    onBehalf: "deletes_for_good",
+    readOnly: false,
+  }),
+  fn("tasks::sweep", "tasks", {
+    calledBy: true,
+    onBehalf: "deletes_for_good",
+    readOnly: false,
+  }),
   fn("stock::read", "stock", {
     calledBy: false,
     onBehalf: undefined,
@@ -101,7 +111,10 @@ const GATE_ANSWERS = [
     }),
     () =>
       Effect.succeed({
-        value: { always_ask: ["tasks::share", "stock::ask"], never: [] },
+        value: {
+          always_ask: ["tasks::share", "tasks::purge", "stock::ask"],
+          never: [],
+        },
       })
   ),
   implement(
@@ -249,6 +262,28 @@ test("while the gate is away, what asks is refused, and changes too where the de
     ["continue", "continue", "away", "away", "away", "away", "deny", "deny"]
   );
 });
+
+for (const [mode, off] of [
+  ["default_deny", "away"],
+  // Mode list knows no mark but who calls it: only the setting holds the rest there.
+  ["list", "continue"],
+] as const) {
+  test(`while the gate is away, what deletes for good is refused, and what no agent calls is denied as ever: ${mode}`, async () => {
+    const names = ["tasks::purge", "tasks::sweep"];
+    const [without, needed, there] = await Promise.all([
+      run(hooksOf(), { changesNeedGate: false, mode }, answers(names)),
+      run(hooksOf(), { changesNeedGate: true, mode }, answers(names)),
+      run(
+        hooksOf(hookOf(MINUTE)),
+        { changesNeedGate: true, mode },
+        answers(names)
+      ),
+    ]);
+    assert.deepEqual(without, [off, "deny"]);
+    assert.deepEqual(needed, ["away", "deny"]);
+    assert.deepEqual(there, ["continue", "deny"]);
+  });
+}
 
 test("in mode list the guard cannot tell a read, so every call needs the gate where changes do", async () => {
   const deployment = { changesNeedGate: true, mode: "list" } as const;

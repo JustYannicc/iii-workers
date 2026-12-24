@@ -8,6 +8,7 @@ import { implementDescription, refusing } from "person-approval";
 
 import {
   clearHistory,
+  describeClearHistory,
   deleteVideo,
   describeComment,
   describeDelete,
@@ -31,6 +32,10 @@ import {
   uploadVideo,
 } from "./elsewhere.contracts.ts";
 import { notOffered, refuse, WEB_SESSION } from "./failures.ts";
+
+/** The account a call acts for, as the person approving it reads it. */
+export const accountWords = (account: string | undefined) =>
+  account === undefined ? "the default account" : `account ${account}`;
 
 // Under a person's sign-in the Data API reads and posts comments only with this scope. YouTube
 // (changes) asks for it; the calls themselves are not built.
@@ -142,6 +147,12 @@ export const clearHistoryLive = implement(
   )
 );
 
+export const describeClearHistoryLive = implementDescription(
+  describeClearHistory,
+  ({ account }: typeof clearHistory.input.Type) =>
+    `Clear the whole YouTube watch history of ${accountWords(account)} for good`
+);
+
 export const savePlaylistLive = implement(
   savePlaylist,
   refusing(savePlaylist, () =>
@@ -206,14 +217,10 @@ export const describeDeleteLive = implementDescription(
     `Delete YouTube video ${id} from the channel of ${accountWords(account)}`
 );
 
-// Held: no route reaches them, so each refuses before any approval is asked for or used.
+// Held: no route reaches them, so each refuses, with its route, and uses no approval.
 
-/** The account a call acts for, as the person approving it reads it. */
-export const accountWords = (account: string | undefined) =>
-  account === undefined ? "the default account" : `account ${account}`;
-
-// Each call that sends or spends refuses first, with its route, before anything is asked of
-// approval-gate: no approval is requested or spent on a call that cannot run.
+// Each call that sends or spends only refuses and asks approval-gate nothing itself. The gate can
+// still have asked the person about it first; their yes then changes nothing.
 const COMMENTING = {
   capability: "posting a comment",
   reason:
@@ -293,6 +300,7 @@ export const elsewhere = [
   listCommentsLive,
   pauseHistoryLive,
   clearHistoryLive,
+  describeClearHistoryLive,
   savePlaylistLive,
 ] as const;
 

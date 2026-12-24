@@ -7,17 +7,21 @@ import assert from "node:assert/strict";
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Layer } from "effect";
+import type { Schema } from "effect";
 import { call, serve } from "iii-effect";
-import { GateStandIn } from "person-approval/testing";
+import { GateStandIn, unshownFields } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
 import { test } from "vitest";
 import { NotOffered } from "watching/backend";
 
 import {
+  deletePlaylist,
+  describeDeletePlaylist,
   describeRating,
   describeShare,
   NeedsPersonApproval,
   NotThatItem,
+  NotThatPlaylist,
   rateItem,
   shareLibrary,
 } from "../src/contracts.ts";
@@ -44,14 +48,16 @@ const EPISODE = {
   show: "A Show",
   title: "Pilot",
 };
+const PLAYLIST = { account: "home", id: "900", name_now: "Rainy days" };
 const SHARE = {
   account: "home",
   libraries: ["Films"],
   with: "a.friend@example.com",
 };
 
-/** What the server knows of items 101 (a film) and 202 (an episode). */
-const items = new Map([
+/** What the server knows of items 101 (a film) and 202 (an episode), and of playlist 900. */
+const items = new Map<string, Schema.Json>([
+  ["/playlists/900", { ratingKey: "900", title: "Rainy days" }],
   [
     "/library/metadata/101",
     { ratingKey: "101", title: "A Film", type: "movie", year: 1999 },
@@ -247,4 +253,58 @@ test("the person deciding reads the item by title, the stars and the account", a
     summary:
       'Share "Films" on your Plex server with a.friend@example.com, from the home account',
   });
+});
+
+test("a playlist is deleted only on the person's approval, once it is called what they read", async () => {
+  const gate = new GateStandIn();
+  const { run, sent } = standIn(gate);
+  const unasked = await run(call(deletePlaylist, PLAYLIST, FROM_SESSION));
+  assert.ok(
+    unasked._tag === "Failure" && unasked.failure instanceof NeedsPersonApproval
+  );
+  assert.deepEqual(sent, []);
+  const wrong = { ...PLAYLIST, name_now: "Sunny days" };
+  gate.allow(deletePlaylist, wrong, SESSION);
+  const other = await run(call(deletePlaylist, wrong, FROM_SESSION));
+  assert.ok(
+    other._tag === "Failure" && other.failure instanceof NotThatPlaylist
+  );
+  // A failure ends up in traces: it never holds the playlist's name.
+  assert.doesNotMatch(JSON.stringify(other.failure), /days/u);
+  gate.allow(deletePlaylist, PLAYLIST, SESSION);
+  const gone = await run(call(deletePlaylist, PLAYLIST, FROM_SESSION));
+  assert.equal(gone._tag, "Success");
+  assert.deepEqual(
+    onServer(sent).map(({ method, path }) => `${method} ${path}`),
+    ["GET /playlists/900", "GET /playlists/900", "DELETE /playlists/900"]
+  );
+  const line = await run(call(describeDeletePlaylist, { arguments: PLAYLIST }));
+  assert.ok(line._tag === "Success");
+  assert.equal(
+    line.success.summary,
+    'Delete the Plex playlist "Rainy days" for good, also for anyone it is shared with. What is in it stays in the library. As account "home" (900)'
+  );
+});
+
+test("every field a playlist's deletion takes changes its line", async () => {
+  const { run } = standIn(new GateStandIn());
+  assert.deepEqual(
+    await unshownFields({
+      contract: deletePlaylist,
+      crowd: { name_now: "Rainy days ".repeat(40) },
+      held: {
+        id: "name_now, which has to be that playlist's; the line has the id when there is room",
+      },
+      lineOf: async (input) => {
+        const line = await run(
+          call(describeDeletePlaylist, { arguments: input })
+        );
+        assert.ok(line._tag === "Success", JSON.stringify(line));
+        return line.success.summary;
+      },
+      plain: { id: "900", name_now: "Rainy days" },
+      samples: [{ account: "work" }, { name_now: "Sunny days" }],
+    }),
+    []
+  );
 });

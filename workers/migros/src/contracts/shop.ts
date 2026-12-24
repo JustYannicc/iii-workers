@@ -203,6 +203,7 @@ export const setInCart = defineFunction({
 });
 
 export const removeFromCart = defineFunction({
+  keeps: "The product can be put in the cart again.",
   onBehalf: "nobody_else",
   ...writes,
   description: unconfirmed(

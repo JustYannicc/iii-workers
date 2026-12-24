@@ -343,6 +343,8 @@ export const endSignIn = defineFunction({
 export const discard = defineFunction({
   callerBound: true,
   // Drops the person's own unfinished sign-in; it reaches nobody else.
+  keeps:
+    "Only a sign-in the site never confirmed goes; the account's own session stays.",
   onBehalf: "nobody_else",
   description:
     "Discards the sign-in kept for an account because the site's check could not confirm it. The account's own session, where it has one, stays: the site is opened to see whether it still works. For an account manager's page only.",
@@ -360,7 +362,9 @@ export const discard = defineFunction({
 export const signOut = defineFunction({
   callerBound: true,
   // Forgets the person's own session; the site is not told.
-  onBehalf: "nobody_else",
+  calledBy:
+    "Connect, once the person removed the account on its page; agents are denied it",
+  onBehalf: "deletes_for_good",
   description:
     "Forgets an account's saved session. The site itself is not told.",
   error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),

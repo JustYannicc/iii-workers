@@ -3,7 +3,7 @@ import { given } from "connect/service";
 // shapes this worker stands behind.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { accessOf, AsksFirst, fieldsOf, SET_ACCESS } from "./access.ts";
 import {
@@ -11,6 +11,7 @@ import {
   createPlaylist,
   describeReplacePlaylistItems,
   getPlaylist,
+  itemsSwap,
   listPlaylistItems,
   listPlaylists,
   NotWhatWasApproved,
@@ -38,7 +39,6 @@ import {
   uriOf,
 } from "./shapes.ts";
 import type { Playlist } from "./shapes.ts";
-import { fitted, quoted } from "./words.ts";
 
 /** A playlist, by its id. */
 const playlist = (id: string) => ({
@@ -309,6 +309,7 @@ export const replacePlaylistItemsLive = implement(
   replacePlaylistItems,
   ({ account, id, items_now, name_now, snapshot_id, uris }) =>
     Effect.gen(function* replacing() {
+      yield* requirePersonApproval(replacePlaylistItems);
       const now = yield* readPlaylist(account, id);
       // The version too: the items can change while the person decides, and their number stay.
       if (
@@ -322,40 +323,10 @@ export const replacePlaylistItemsLive = implement(
     })
 );
 
-/** What becomes of a playlist whose items are replaced. */
-const swapped = (items: number | null, coming: number, named: string) => {
-  if (items === 0) {
-    return coming === 0
-      ? `Leave ${named} empty, as it is now`
-      : `Put ${coming} in ${named}, which is empty now`;
-  }
-  const all =
-    items === null
-      ? "every song and episode, however many,"
-      : `all ${items} songs and episodes`;
-  return `Take ${items === 1 ? "the one song or episode" : all} out of ${named} and ${coming === 0 ? "leave it empty" : `put ${coming} in`}. For 30 days you can bring back what was in it from its History in Spotify's phone app`;
-};
-
-/** What the person reads where the deployment asks before the items are replaced. */
+/** What the person approving a replacement reads. */
 export const describeReplacePlaylistItemsLive = implementDescription(
   describeReplacePlaylistItems,
-  ({
-    account,
-    id,
-    items_now,
-    name_now,
-    uris,
-  }: typeof replacePlaylistItems.input.Type) =>
-    fitted(
-      (most) =>
-        swapped(
-          items_now,
-          uris.length,
-          `the Spotify playlist ${quoted(name_now, most)}`
-        ),
-      account,
-      id
-    )
+  itemsSwap.line
 );
 
 export const removePlaylistItemsLive = implement(

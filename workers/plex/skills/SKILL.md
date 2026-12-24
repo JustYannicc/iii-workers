@@ -40,7 +40,8 @@ It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, w
 - `plex::plays::check` — look at the server now: record plays in the watch history and raise `plex::on-play`.
 - `plex::on-play` — raised when a followed play starts, pauses, resumes or stops; observe it, never call it.
 - `plex::items::rate` — rate an item 0 to 10 (half stars), named by `title`; null clears it. Runs only on the person's approval of exactly that call; `NotThatItem` when the title is not the item's.
-- `plex::playlists::create` / `plex::playlists::rename` / `plex::playlists::delete` — make, retitle or delete a video playlist.
+- `plex::playlists::create` / `plex::playlists::rename` — make or retitle a video playlist.
+- `plex::playlists::delete` — delete a playlist for good, named by `name_now` (from `watching::lists::list`). Runs only on the person's approval of exactly that call; `NotThatPlaylist` when it is called otherwise.
 - `plex::collections::list` / `plex::collection-items::list` — a library's collections; what one holds.
 - `plex::collection-items::add` / `plex::collection-items::remove` — put an item into a collection or take it out.
 - `plex::players::list` — the players the server can reach now, for playback.

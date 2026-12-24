@@ -67,6 +67,19 @@ export class QuotaBudgetSpent extends Schema.TaggedError<QuotaBudgetSpent>()(
 }
 
 /**
+ * The playlist is not called, or not open to, what the person approving its deletion read. Nothing
+ * was deleted. It holds no name, since a failure ends up in traces.
+ */
+export class NotThatPlaylist extends Schema.TaggedError<NotThatPlaylist>()(
+  "NotThatPlaylist",
+  { id: Schema.String }
+) {
+  override get message() {
+    return `The playlist ${this.id} has another name or privacy than the person read, or is gone: nothing was deleted. Read it again with youtube::playlists::get.`;
+  }
+}
+
+/**
  * A call approved by the person names something other than what it does: the video or channel the
  * id points to is called otherwise than the person read when approving. Nothing was changed.
  */

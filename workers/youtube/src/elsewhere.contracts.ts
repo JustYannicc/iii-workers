@@ -224,17 +224,23 @@ export const pauseHistory = defineFunction({
   output: Done,
 });
 
+const CLEAR_HISTORY = "youtube::history::clear";
+
 export const clearHistory = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: CLEAR_HISTORY }),
   description:
     "Clears the person's whole watch history. YouTube's API has no history, so it refuses with NotOffered, naming the signed-in web sessions route.",
-  error: NotOffered,
-  id: "youtube::history::clear",
-  onBehalf: "nobody_else",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: CLEAR_HISTORY,
+  onBehalf: "deletes_for_good",
   refuses: "YouTube's API cannot read or change the watch history.",
   input: Schema.Struct({ account }),
   output: Done,
 });
+
+/** What the person approving it would read; approval-gate calls it. It changes nothing. */
+export const describeClearHistory = describeContract(clearHistory);
 
 export const dontRecommend = defineFunction({
   ...writes,

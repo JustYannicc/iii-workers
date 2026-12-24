@@ -56,6 +56,7 @@ export const ActsSchema = Schema.Literals([
   "spends",
   "sends",
   "acts_physically",
+  "deletes_for_good",
   "administers",
   "sends_to_person",
   "nobody_else",

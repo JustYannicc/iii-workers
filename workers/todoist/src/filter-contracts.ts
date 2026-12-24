@@ -5,6 +5,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { approvalLine, asked, cut, line } from "person-approval/line";
 
 import {
   account,
@@ -18,6 +19,7 @@ import {
   optional,
   OwnFailure,
   replaced,
+  SendFailure,
 } from "./fields.ts";
 
 export const Filter = Schema.Struct({
@@ -95,16 +97,29 @@ export const updateFilter = defineFunction({
   }),
 });
 
+/** What a deletion takes, and the line the person approving it reads. */
+export const filterDeletion = asked(
+  Schema.Struct({ ...ById.fields, name_now: nameNow("filter") }),
+  ({ account: of, id, name_now }) =>
+    approvalLine(
+      line`Delete your saved Todoist filter ${cut(name_now)} for good; the tasks it showed stay`,
+      { account: of, id }
+    )
+);
+
 export const deleteFilter = defineFunction({
   approvalDescribe: describeId({ id: "todoist::filters::delete" }),
   description:
-    "Deletes one saved filter of a Todoist account for good; the tasks it showed stay.",
-  error: OwnFailure,
+    "Deletes one saved filter of a Todoist account for good, once the person approved exactly this call; the tasks it showed stay.",
+  error: SendFailure,
   id: "todoist::filters::delete",
-  input: Schema.Struct({ ...ById.fields, name_now: nameNow("filter") }),
-  onBehalf: "nobody_else",
+  input: filterDeletion.input,
+  onBehalf: "deletes_for_good",
   output: Done,
 });
 
-/** What the person reads where the deployment asks before a deletion; it changes nothing. */
-export const describeDeleteFilter = describeContract(deleteFilter);
+/** What the person approving a deletion reads; it changes nothing. */
+export const describeDeleteFilter = describeContract({
+  ...deleteFilter,
+  input: filterDeletion.described,
+});

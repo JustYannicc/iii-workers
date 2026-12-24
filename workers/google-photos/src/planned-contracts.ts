@@ -98,6 +98,8 @@ export const trashLibrary = defineFunction({
     "Moves photos and videos of a person's library to the trash, or restores them from it."
   ),
   id: "google-photos::library::trash",
+  keeps:
+    "Google Photos keeps what is in its trash for 60 days, or 30 when it was not backed up.",
   input: takesOnly(
     Schema.Struct({
       account,
