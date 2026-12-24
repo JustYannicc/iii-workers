@@ -14,7 +14,6 @@ import {
   BlockStateProvider,
   BlockStateRows,
 } from "console-blocks/blocks/block-state";
-import { OptionSelect } from "console-blocks/blocks/option-select";
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
 import {
@@ -110,12 +109,25 @@ const Books = ({ library }: { readonly library: Library }) => {
           type="search"
           value={text}
         />
-        <OptionSelect
+        {/* Two buttons, not a menu: what a menu brings along makes the page a fifth heavier. */}
+        <fieldset
           aria-label="Order of the books"
-          onValueChange={setBy}
-          options={ORDERS}
-          value={by}
-        />
+          className="m-0 flex min-w-0 gap-1 border-0 p-0"
+        >
+          {ORDERS.map(({ label, value }) => (
+            <Button
+              aria-pressed={value === by}
+              key={value}
+              onClick={() => {
+                setBy(value);
+              }}
+              size="sm"
+              variant={value === by ? "secondary" : "ghost"}
+            >
+              {label}
+            </Button>
+          ))}
+        </fieldset>
       </div>
       <output className="text-muted-foreground mt-3 block text-sm">
         {shown.length === all.length
