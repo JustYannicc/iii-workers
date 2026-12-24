@@ -2,6 +2,7 @@ export { apiFunctions, multipart } from "./api.ts";
 export { scopeRefusal } from "./scopes.ts";
 export type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
 export { fromAdf, toAdf } from "./adf.ts";
+export { askedByHand, namesField, openInput } from "./by-hand.ts";
 export {
   CATALOG_END,
   CATALOG_START,
@@ -24,7 +25,7 @@ export { listAt, textAt, textsAt, valueAt } from "./given.ts";
 export type { Given } from "./given.ts";
 export { markedFunctions } from "./marked.ts";
 export { asking } from "./marks.ts";
-export type { LineOf, Mark, Marks } from "./marks.ts";
+export type { Asks, LineOf, Mark, Marks } from "./marks.ts";
 export { NotWhatWasApproved, one, several } from "./names.ts";
 export type { Name, Names } from "./names.ts";
 export {

@@ -168,6 +168,7 @@ const open = (schema: InputSchema): InputSchema => {
       additionalProperties: isClosed ? true : rest.additionalProperties,
       allOf: Array.isArray(allOf) ? allOf.map(open) : undefined,
       items: Predicate.isObject(items) ? open(items) : items,
+      required: rest.required === undefined ? undefined : requiredOf(schema),
       properties:
         properties &&
         Object.fromEntries(

@@ -98,10 +98,27 @@ An id says nothing to a person. A call carries what the things it names are call
 4. Serve `functions.served` (the reads, what runs, the describe functions) and `generatedHandlers`.
 5. `administers` ids go into agent-guard's `default-deny.json` and, denied, into the worker's `iii-permissions.yaml`.
 
+### Functions written by hand
+
+One that asks keeps to the same rules with `askedByHand(spec, mark)`: `mark` is an entry as in the table, and the input is made with `openInput({ …, names: namesField(mark) })`, so that a field nobody takes is refused by name. It gives the `contract`, the describe function (`line`, its contract; `describe`, served) and `heldTo`. The worker writes the handler, in this order:
+
+```ts
+implement(createComment, (input) =>
+  Effect.gen(function* () {
+    yield* requirePersonApproval(createComment);
+    const at = yield* siteOf(input);
+    yield* createCommentAsked.heldTo(input, at);
+    // …then the change
+  })
+);
+```
+
+One that always refuses says `refuses` in its contract and is served by person-approval's `refusing`; its `approvalDescribe` can be `<worker>::refused::describe`, which `markedFunctions` serves.
+
 ### What holds it
 
 - `markedFunctions` throws, naming each, for a write without an entry, an entry for no write, one that acts though the service's scopes never let it, a field the operation does not have, and a required one the entry does not take. The contracts are built of it, so the worker's tests and `pnpm check:worker` fail there, not only its start.
-- `unshownFields(functions, examples)` from `atlassian/testing` belongs in every worker's tests. It takes one full call per function that asks, changes it field by field and reports each field that does not change the line, each that has no example, and each place where an unknown field would pass unseen. `others` gives a second value for a field that takes only some.
+- `unshownFields(functions, examples)` from `atlassian/testing` belongs in every worker's tests. It takes one full call per function that asks, changes it field by field and reports each field that does not change the line, each that has no example, and each place where an unknown field would pass unseen. `others` gives a second value for a field that takes only some, `instead` a whole other call where a field cannot change alone. Give several examples where one call with every field does not fit a line. For functions written by hand, hand it their contracts, marks and `shown`.
 - `act` takes only person-approval's proof, and sends the arguments that were approved.
 
 What it does not hold: between reading a name and sending the change somebody can still rename the thing, since Atlassian has no way to make one depend on the other. Whether a line says the right thing about an operation is for a reader, with Atlassian's page beside it.

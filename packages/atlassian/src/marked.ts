@@ -36,6 +36,7 @@ import { markKey, marksProblems, takenBy } from "./marks.ts";
 import type { Acts, Mark, Marks } from "./marks.ts";
 import { heldToNames, namesSchema, NotWhatWasApproved } from "./names.ts";
 import { narrowed, openDefinitions } from "./narrow.ts";
+import { dotSegment } from "./request.ts";
 import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
 import { schemasOf } from "./schemas.ts";
 import type { WithSchemas } from "./schemas.ts";
@@ -173,7 +174,8 @@ export const markedFunctions = <
     }
     const checked = input.check(
       Schema.makeFilter(
-        (given: Given) => problemOf(mark, operation, given) ?? true
+        (given: Given) =>
+          problemOf(mark, given, dotSegment(operation, given)?.reason) ?? true
       )
     );
     if (mark.mark === "nobody_else") {
@@ -205,7 +207,8 @@ export const markedFunctions = <
     const line = (given: Given) =>
       Option.match(read(given), {
         onNone: () => refusedBecause("it does not fit what the function takes"),
-        onSome: (fits) => shownFor(mark, operation, fits),
+        onSome: (fits) =>
+          shownFor(mark, fits, dotSegment(operation, fits)?.reason),
       });
     shows.set(id, line);
     const says = implementDescription(

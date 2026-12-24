@@ -28,11 +28,13 @@ export const valueAt = (given: Value, ...path: readonly string[]): Value => {
 };
 
 const asText = (value: Value): string | undefined =>
-  Predicate.isString(value) || Predicate.isNumber(value)
+  Predicate.isString(value) ||
+  Predicate.isNumber(value) ||
+  Predicate.isBoolean(value)
     ? String(value)
     : undefined;
 
-/** The text or number at `path`, as text. */
+/** The text, number or yes/no at `path`, as text: `false` is not the same as not given. */
 export const textAt = (given: Value, ...path: readonly string[]) =>
   asText(valueAt(given, ...path));
 
@@ -45,6 +47,6 @@ export const listAt = (
   return isList(value) ? value : [];
 };
 
-/** The texts and numbers of the list at `path`, as text. */
+/** The texts, numbers and yes/nos of the list at `path`, as text. */
 export const textsAt = (given: Value, ...path: readonly string[]): string[] =>
   listAt(given, ...path).flatMap((each) => asText(each) ?? []);
