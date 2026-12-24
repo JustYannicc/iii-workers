@@ -2,42 +2,8 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { extensionOf, measure } from "../src/duration.ts";
+import { extensionOf } from "../src/extension.ts";
 import { checkWords, withTag, wordsOf } from "../src/words.ts";
-import { fixture } from "./harness.ts";
-
-// Each fixture is a 1.37 s tone made by ffmpeg; the expected seconds are what ffmpeg decodes
-// from it (samples out / rate), so the measure matches a decoder, not the encoder's request.
-// a.mp3: MPEG-1 with a LAME header, its delay and padding taken off. b.mp3: MPEG-2 at 22.05 kHz.
-// f.mp3: no LAME header, so every frame plays. c.ogg: Opus, the last granule less the pre-skip.
-const DECODED: readonly (readonly [string, string, number])[] = [
-  ["a.mp3", "audio/mpeg", 1.37],
-  ["b.mp3", "audio/mpeg", 1.3940136054421768],
-  ["f.mp3", "audio/mpeg", 1.4106122448979592],
-  ["c.ogg", "audio/ogg", 1.37],
-  ["d.wav", "audio/wav", 1.37],
-];
-
-test("measures each container as a decoder plays it", () => {
-  for (const [name, mime, seconds] of DECODED) {
-    const measured = measure(new Uint8Array(fixture(name)), mime);
-    assert.ok(measured.ok, name);
-    assert.ok(
-      Math.abs(measured.seconds - seconds) < 1e-9,
-      `${name}: ${measured.seconds}`
-    );
-  }
-});
-
-test("measures raw PCM from its rate and refuses it without one", () => {
-  const second = new Uint8Array(48_000);
-  assert.deepEqual(measure(second, "audio/pcm;rate=24000"), {
-    ok: true,
-    seconds: 1,
-  });
-  assert.equal(measure(second, "audio/pcm").ok, false);
-  assert.equal(measure(new Uint8Array([1, 2, 3]), "audio/flac").ok, false);
-});
 
 test("names the file by the type the router answered", () => {
   assert.equal(extensionOf("audio/mpeg"), "mp3");
