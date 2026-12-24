@@ -264,9 +264,16 @@ export const Role = Schema.Literals(["COHOST", "ROLE_UNSPECIFIED"]).annotate({
     "COHOST makes the member a co-host; ROLE_UNSPECIFIED takes that away and keeps them a member.",
 });
 
+/** The role a member has before a change: Google names only one, or none. */
+export const RoleNow = Schema.NullOr(Schema.Literals(["COHOST"]));
+export type RoleNow = typeof RoleNow.Type;
+
 export const Member = Schema.Struct({
   email: Schema.NullOr(Schema.String),
   id: Schema.String,
-  role: Schema.NullOr(Schema.String),
+  role: Schema.NullOr(Schema.String).annotate({
+    description:
+      "COHOST for a co-host; null when Google names no role for them, as with a plain member.",
+  }),
   user_id: Schema.NullOr(Schema.String),
 });
