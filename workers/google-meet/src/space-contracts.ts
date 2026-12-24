@@ -59,7 +59,7 @@ export const createAnySpace = defineFunction({
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
-  description: `${MAKES} It may record, transcribe or take notes by itself, which google-meet::spaces::create refuses: everyone who joins is recorded, and invited people may get the files without another question. ${ASKS}`,
+  description: `${MAKES} It may record, transcribe or take notes by itself, which google-meet::spaces::create refuses: it captures everyone who joins, and invited people may get the files without another question. ${ASKS}`,
   error: Schema.Union([SendFailure, RecordsByItself]),
   input: CreateInput.check(showsWhole(createSpaceLine)),
   onBehalf: "sends",

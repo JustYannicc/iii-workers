@@ -121,7 +121,7 @@ export const removeParticipant = defineFunction({
   ...writes,
   ...asksLater(
     "google-meet::participants::remove",
-    "Removes someone from a call the account hosts."
+    "Removes someone from a call the account hosts, without blocking them: they may come back."
   ),
   input: Schema.Struct({
     account,
@@ -151,7 +151,7 @@ export const sendChat = defineFunction({
   ...writes,
   ...asksLater(
     "google-meet::chat::send",
-    "Writes a message in a call's chat as the account."
+    "Writes a message in a call's chat as the account. With continuous meeting chat, invited people of the organisation read it without being in the call."
   ),
   input: Schema.Struct({
     account,
@@ -210,7 +210,7 @@ export const stopRecording = defineFunction({
   ...writes,
   ...asksLater(
     "google-meet::recordings::stop",
-    "Stops a recording, a transcript or Gemini's notes in a call."
+    "Stops a recording, a transcript or Gemini's notes in a call: the one named, and no other going on beside it."
   ),
   input: Schema.Struct({
     account,
@@ -245,7 +245,7 @@ export const createPoll = defineFunction({
   ...writes,
   ...asksLater(
     "google-meet::polls::create",
-    "Runs a poll in a call the account hosts."
+    "Runs a poll in a call the account hosts, and in its live stream. The host gets a report with names and answers."
   ),
   input: Schema.Struct({
     account,
@@ -263,7 +263,7 @@ export const setBreakoutRooms = defineFunction({
   ...writes,
   ...asksLater(
     "google-meet::breakout-rooms::set",
-    "Sets up breakout rooms in a call the account hosts, with who goes where."
+    "Sets up breakout rooms in a call the account hosts, with who is asked to go where: each may stay in the main room."
   ),
   input: Schema.Struct({
     account,
@@ -287,7 +287,7 @@ export const startLiveStream = defineFunction({
   ...writes,
   ...asksLater(
     "google-meet::live-streams::start",
-    "Starts live streaming a call the account hosts."
+    "Starts live streaming a call the account hosts. Viewers may read its chat and write in it, unless the host turned that off."
   ),
   input: Schema.Struct({ account, conference_id: ConferenceId }),
   output: Schema.Struct({

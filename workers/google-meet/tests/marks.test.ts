@@ -166,7 +166,7 @@ const cases: readonly Case[] = [
         artifactConfig: { recordingConfig: { autoRecordingGeneration: "ON" } },
       },
     },
-    'Change meeting abc-mnop-xyz: ANYONE joins (now only invited), RECORDED. Records ALL; invited may get files. As account "work"'
+    'Change meeting abc-mnop-xyz: ANYONE joins (now only invited), RECORDED. Records ALL; guests may get files. As account "work"'
   ),
   asking(
     endConference,
@@ -182,7 +182,7 @@ const cases: readonly Case[] = [
     { ...meeting, email: "di@example.com", role: "COHOST" },
     "POST /v2/spaces/s1/members",
     { email: "di@example.com", role: "COHOST" },
-    'Make "di@example.com" CO-HOST of the meeting abc-mnop-xyz: they join without knocking, may mute and remove people and end the call, and may get its recordings, transcripts and notes. As account "work"'
+    'Make "di@example.com" CO-HOST of the meeting abc-mnop-xyz: they join without knocking, may record, mute and remove people, turn host controls off and end the call, and may get its recordings, transcripts and notes. As account "work"'
   ),
   asking(
     updateMember,
@@ -190,7 +190,7 @@ const cases: readonly Case[] = [
     { ...meeting, ...cy, role: "ROLE_UNSPECIFIED" },
     "PATCH /v2/spaces/s1/members/m2",
     { role: "ROLE_UNSPECIFIED" },
-    'In the meeting abc-mnop-xyz: take co-host from "cy@example.com". As account "work"'
+    'In the meeting abc-mnop-xyz: take co-host from "cy@example.com". Whoever loses it may still get the files of a call going on now. As account "work"'
   ),
   asking(
     batchUpdateMembers,
@@ -210,7 +210,7 @@ const cases: readonly Case[] = [
       ],
       updateMask: "role",
     },
-    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST, take co-host from "cy@example.com". Google names no role now for new co-hosts. A co-host may mute, remove, end the call, get recordings, transcripts and notes. As account "work"'
+    'Meeting abc-mnop-xyz: make "bo@example.com" CO-HOST, take co-host from "cy@example.com". Google names no role for some now. A co-host may record/mute/remove/end the call/turn controls off/get its files. Former ones may still get files. As account "work"'
   ),
   asking(
     deleteMember,
@@ -218,7 +218,7 @@ const cases: readonly Case[] = [
     { ...meeting, ...cy },
     "DELETE /v2/spaces/s1/members/m2",
     undefined,
-    'Take "cy@example.com", CO-HOST, off the meeting abc-mnop-xyz: they have to knock from then on, unless its settings let them in. As account "work"'
+    'Take "cy@example.com", CO-HOST, off the meeting abc-mnop-xyz: they have to knock from then on, unless its settings let them in. They may still get the files of a call going on now. As account "work"'
   ),
 ];
 
@@ -279,7 +279,7 @@ test("a meeting that records itself is made only once the person approved it", a
   );
   assert.equal(
     await lineOf(describeCreateAnySpace, input),
-    "Make a Google Meet meeting: ANYONE with the link joins without knocking, RECORDED by itself, no notes by Gemini by itself, not transcribed by itself. Everyone who joins is recorded, and invited people may get the files by themselves. As default account"
+    "Make a Google Meet meeting: ANYONE with link or phone number joins without knocking, RECORDED by itself, no Gemini notes by itself, not transcribed by itself. Whoever joins is recorded, and invited people may get the files by themselves. As default account"
   );
 });
 
@@ -564,7 +564,7 @@ test("a member Google names no role for can be made co-host and removed, until i
   }
   assert.equal(
     await lineOf(describeUpdateMember, change),
-    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST. Google names no role for them now. A co-host may mute and remove people and end the call, and may get its recordings, transcripts and notes. As account "work"'
+    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST. Google names no role for them now. A co-host may record, mute and remove people, turn host controls off and end the call, and may get its recordings, transcripts and notes. As account "work"'
   );
   assert.equal(
     await lineOf(describeDeleteMember, gone),
@@ -593,7 +593,7 @@ test("turning host controls off says and checks the limits that resets", async (
   } as const;
   assert.equal(
     await lineOf(describeUpdateSpace, input),
-    'Change the meeting abc-mnop-xyz for everyone who has its link: host controls OFF. That resets only hosts chat, people join as contributors, only hosts show their screen, everyone may react. As account "work"'
+    'Change meeting abc-mnop-xyz: host controls OFF (organisation may record/mute/remove). That resets only hosts chat/present, all react, join as contributors. As account "work"'
   );
   const { changes } = await allowed(updateSpace, input, there());
   assert.equal(changes.length, 1);
@@ -740,7 +740,7 @@ test("the ordinary calls with many settings fit, with ordinary and long account 
       ...update,
       account: "ada-example-com",
     }),
-    'Change meeting abc-mnop-xyz: organisation/invited/phones join (now only invited), RECORDED, host controls on. Then: only hosts chat/present, all react, join as contributors. Records ALL; invited may get files. As account "ada-example-com"'
+    'Change meeting abc-mnop-xyz: organisation/invited/phones join (now only invited), RECORDED, host controls on. Then: only hosts chat/present, all react, join as contributors. Records ALL; guests may get files. As account "ada-example-com"'
   );
   const account = "a".repeat(32);
   const made = await Promise.all(
