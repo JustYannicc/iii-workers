@@ -95,7 +95,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good, when it still holds what the preview said. Asks first |
 | `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
 | `google-drive::files::cse-key-service` | Which key service holds a file's client-side encryption keys, for Workspace accounts that use it; never the key service's token, a credential connect withholds before it leaves connect |
-| `google-drive::labels::modify` | Add, change or remove labels, all or none. What a label sets off is the organisation's own rule, which Drive does not say. Asks first |
+| `google-drive::labels::modify` | Add, change or remove labels, all or none. What is given for a field [replaces](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/modifyLabels) all it says, so the call names in `goes` each value that goes, of a label taken off too; `before` has the labels as they were. What a label sets off is the organisation's own rule, which Drive does not say. Asks first |
 
 **Files as bytes** (base64 both ways. A download is as large as connect passes on: its `most_answer_megabytes` setting, 10 MB unless changed; larger fails with `AnswerTooLarge`. An upload is one multipart request, which Google means for files of 5 MB or less; resumable upload is not used)
 
