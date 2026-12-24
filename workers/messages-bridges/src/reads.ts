@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { displayName, Refused } from "messages/backend";
+import { displayName, hasMedia, Refused } from "messages/backend";
 import type { Chat, Message, Person } from "messages/backend";
 import { fromHub } from "messages/hub-only";
 
@@ -276,6 +276,7 @@ export const searchLive = implement(search, (input) =>
       );
       const { after, before } = input;
       return sentBy(each, input.from) &&
+        hasMedia(each, input.media) &&
         (after === undefined || each.sent_at > after) &&
         (before === undefined || each.sent_at < before)
         ? [each]
