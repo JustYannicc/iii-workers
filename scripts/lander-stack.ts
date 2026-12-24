@@ -41,14 +41,21 @@ export const dissolveFailure = (message: string): Dissolved => {
     : { kind: "wait" };
 };
 
-/** What GitHub says once a dissolve seemed to work: the stack the pull request is in, if any. */
-export const afterDissolve = (stackNow: string): Dissolved =>
-  stackNow === ""
-    ? { kind: "gone" }
-    : {
+/**
+ * What GitHub says once a dissolve seemed to work: the stack the pull request is in, if any. In
+ * another one, it was put there since the queue was read, and the next run dissolves that.
+ */
+export const afterDissolve = (stack: number, stackNow: string): Dissolved => {
+  if (stackNow === "") {
+    return { kind: "gone" };
+  }
+  return stackNow === String(stack)
+    ? {
         kind: "refused",
         reason: `GitHub still has it in stack ${stackNow} after the lander dissolved that, and merges no pull request of a stack the way the lander does: unstack it on its page, then queue it again`,
-      };
+      }
+    : { kind: "wait" };
+};
 
 /**
  * Takes a pull request out of its stack; the stack's open pull requests keep their heads and bases.
@@ -69,6 +76,7 @@ export const dissolve = (number: number, stack: number): Dissolved => {
   }
   try {
     return afterDissolve(
+      stack,
       api([`repos/${repo()}/pulls/${number}`, "--jq", '.stack.number // ""'])
     );
   } catch {
@@ -96,20 +104,29 @@ export const mayHaveAbove = (landed: Landed, repository: string): boolean =>
 /** A pull request on the branch of one that landed. */
 export interface Above {
   readonly number: number;
-  /** Whether it holds the very head that landed; false too when GitHub did not say. */
-  readonly holdsLanded: boolean;
+  /** Whether it holds the very head that landed; undefined when GitHub did not say. */
+  readonly holdsLanded: boolean | undefined;
 }
 
 const rebase = (from: string): string =>
   `\`git fetch origin && git rebase --onto origin/main ${from}\``;
 
+/** The rebase that leaves the one above only its own commits, as far as GitHub said what it holds. */
+const rebaseAdvice = (landed: Landed, holds: Above["holdsLanded"]): string => {
+  const earlier = `naming the last commit in it that is not its own: ${rebase("<that commit>")}`;
+  if (holds === undefined) {
+    return `It may still carry the commits of #${landed.number}. Rebase it to keep only its own: ${rebase(landed.head)}, or, if it was built on an earlier push of #${landed.number}, ${earlier}.`;
+  }
+  return holds
+    ? `It still carries the commits of #${landed.number}. Rebase it to keep only its own: ${rebase(landed.head)}.`
+    : `It carries commits of an earlier push of #${landed.number}, not the head that landed. Rebase it to keep only its own, ${earlier}.`;
+};
+
 /** What the one above is told. Its rebase is its owner's: a push from here would start no CI. */
 export const aboveComment = (landed: Landed, above: Above): string =>
   [
     `#${landed.number}, which this was opened on, landed as ${landed.sha}, so the lander gives this \`main\` as its base. If it still shows another, unstack it on its page and run \`gh pr edit ${above.number} --base main\`.`,
-    above.holdsLanded
-      ? `It still carries the commits of #${landed.number}. Rebase it to keep only its own: ${rebase(landed.head)}.`
-      : `It carries commits of an earlier push of #${landed.number}, not the head that landed. Rebase it to keep only its own, naming the last commit in it that is not its own: ${rebase("<that commit>")}.`,
+    rebaseAdvice(landed, above.holdsLanded),
     `Then push, and run \`pnpm land ${above.number}\` once its checks pass.`,
   ].join(" ");
 
@@ -129,7 +146,7 @@ const decodeAbove = Schema.decodeUnknownSync(
   Schema.fromJsonString(AboveSchema)
 );
 
-const holdsLanded = (landed: Landed, head: string): boolean => {
+const holdsLanded = (landed: Landed, head: string): boolean | undefined => {
   try {
     return (
       api([
@@ -140,7 +157,7 @@ const holdsLanded = (landed: Landed, head: string): boolean => {
     );
   } catch {
     throwIfRateLimited();
-    return false;
+    return undefined;
   }
 };
 
