@@ -378,7 +378,7 @@ Where an operator does want one, the route is an app credential through connect 
 | `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew |
 | `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
-| `AsksFirst` | A filter or dashboard is not the person's alone, or Jira does not say so; `reason` says which. Nothing was changed | Call the function `function_id` names, which asks the person |
+| `AsksFirst` | A filter or dashboard is not the person's alone, or Jira does not say so; `reason` says which, `what` and `id` about which filter or dashboard. Nothing was changed | Call the function `function_id` names, which asks the person |
 | `MadeNotPrivate` | The filter or dashboard was made, and Jira says that others can see or edit it | Do not make it again; tell the person to look at its sharing |
 | `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 

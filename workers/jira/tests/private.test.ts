@@ -2,13 +2,15 @@
 // says that nobody else can see or change the thing, and never when it does not say.
 import assert from "node:assert/strict";
 
+import { textAt } from "atlassian";
 import type { Given } from "atlassian";
-import { Schema } from "effect";
+import type { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
 import {
   addOwnGadget,
+  AsksFirst,
   copyToOwnDashboard,
   createOwnDashboard,
   createOwnFilter,
@@ -274,13 +276,17 @@ test("what is not the person's alone is left as it is, naming the function that 
     const { looks = "" } = each;
     const found = lookedAt.get(looks);
     const inSearch = looks === FILTER ? NOT_ALONE : [];
+    // Two can have one name: a refusal says which it is, but for what is only being made.
+    const about = looks === SCOPE ? undefined : textAt(each.call, "id");
     return [
       ...(found?.cases ?? []).map(([reason, said]) => ({
+        about,
         asks: each.asks,
         reason,
         run: calling(each, saying(looks, said)),
       })),
       ...inSearch.map(([reason, said]) => ({
+        about,
         asks: each.asks,
         reason,
         run: calling(each, {
@@ -292,6 +298,7 @@ test("what is not the person's alone is left as it is, naming the function that 
       ...(looks === FILTER
         ? [
             {
+              about,
               asks: each.asks,
               reason: "cannot_tell",
               run: calling(each, {
@@ -306,14 +313,23 @@ test("what is not the person's alone is left as it is, naming the function that 
   });
   const made = await make(calls.map(({ run }) => run));
   assert.equal(made.length, 3 * SCOPES.length + 2 * 14 + 3 * 8);
-  for (const [at, { asks, reason, run }] of calls.entries()) {
+  for (const [at, { about, asks, reason, run }] of calls.entries()) {
     const { result, sent } = made[at] ?? assert.fail(run.contract.id);
     const what = `${run.contract.id} ${JSON.stringify(run.there)}`;
     assert.ok(result._tag === "Failure", what);
-    const failure = Schema.decodeUnknownSync(
-      Schema.Struct({ function_id: Schema.String, reason: Schema.String })
-    )(result.failure);
-    assert.deepEqual(failure, { function_id: asks, reason }, what);
+    assert.ok(result.failure instanceof AsksFirst, what);
+    const { function_id, id, message, reason: why } = result.failure;
+    assert.deepEqual(
+      { function_id, why },
+      { function_id: asks, why: reason },
+      what
+    );
+    assert.equal(id, about, what);
+    assert.equal(
+      message.includes(` (id ${about ?? ""}): `),
+      about !== undefined,
+      message
+    );
     assert.deepEqual(changesOf(sent), [], what);
   }
 });
@@ -355,7 +371,7 @@ test("something made that Jira does not call private is said, not passed over", 
   );
   for (const { result } of made) {
     assert.ok(result._tag === "Failure");
-    assert.match(String(result.failure), /7 was made and exists now/u);
+    assert.match(String(result.failure), /\(id 7\) was made and exists now/u);
   }
 });
 
@@ -434,7 +450,7 @@ test("of something made Jira is asked once more, and what it leaves out then is 
   );
   for (const { result } of shared) {
     assert.ok(result._tag === "Failure");
-    assert.match(String(result.failure), /7 was made and exists now/u);
+    assert.match(String(result.failure), /\(id 7\) was made and exists now/u);
   }
 });
 
