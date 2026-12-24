@@ -38,7 +38,7 @@ import {
 import type { Entry, Kept, StoredFile } from "./contracts.ts";
 import { copy, copyAsked, now, withFeed } from "./copy.ts";
 import type { Asked } from "./copy.ts";
-import { hadOf, keeping } from "./kept.ts";
+import { hadOf, haveSame, keeping } from "./kept.ts";
 import { reachOf } from "./reach.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
@@ -50,7 +50,6 @@ import {
   feedsWithToken,
   forgetToken,
   keepToken,
-  save,
 } from "./store.ts";
 import { accountOf, isFor, startedFor } from "./whose.ts";
 
@@ -142,10 +141,10 @@ const putBack = (known: Entry, had: Kept, asked: Asked) =>
         ? yield* new CopyFailed({ asin, reason: FILES_AWAY })
         : undefined;
     }
-    // Unless it is in the feeds since, or being copied: that is the later word.
-    return yield* change(asin, (since) =>
-      isIn(since)
-        ? since
+    // Only over the record this read: whatever the book is since, that is the later word.
+    const { after } = yield* change(asin, (since) =>
+      isIn(since) || !haveSame(since, known)
+        ? (since ?? known)
         : {
             ...had,
             asin,
@@ -154,6 +153,7 @@ const putBack = (known: Entry, had: Kept, asked: Asked) =>
             tried_at: now(),
           }
     );
+    return after;
   });
 
 export const addBookLive = implement(
@@ -181,10 +181,10 @@ export const removeBookLive = implement(removeBook, ({ asin }) =>
       return yield* new NotInFeed({ asin });
     }
     // The book stays on the record, as its own account's: the feeds serve only what is ready.
-    const { feed: _feed, kept: _kept, ...rest } = known;
-    const had = hadOf(known);
-    return yield* save(
-      had === undefined
+    const { after } = yield* change(asin, (since = known) => {
+      const { feed: _feed, kept: _kept, ...rest } = since;
+      const had = hadOf(since);
+      return had === undefined
         ? { ...rest, status: "skipped", tried_at: now() }
         : {
             ...had,
@@ -192,8 +192,9 @@ export const removeBookLive = implement(removeBook, ({ asin }) =>
             status: "skipped",
             title: had.book.title,
             tried_at: now(),
-          }
-    );
+          };
+    });
+    return after;
   })
 );
 
@@ -255,34 +256,37 @@ export const importBookLive = implement(importBook, (input) =>
         }))
       )
     );
-    // Read again: storage took a while, and a copy may have begun meanwhile.
-    const known = yield* entry(input.asin);
-    if (isIn(known)) {
+    // From the record as it is now: storage took a while, and a copy may have begun meanwhile.
+    const { after, before } = yield* change(input.asin, (since) =>
+      since !== undefined && isIn(since)
+        ? since
+        : {
+            asin: input.asin,
+            book: {
+              // One that was taken out keeps its place among the others.
+              added_at: input.added_at ?? hadOf(since)?.book.added_at ?? now(),
+              asin: input.asin,
+              authors: input.authors ?? [],
+              chapters: input.chapters ?? [],
+              files,
+              narrators: input.narrators ?? [],
+              title: input.title,
+              ...(input.cover ? { cover: input.cover } : {}),
+              ...(input.summary !== undefined && input.summary !== ""
+                ? { summary: input.summary }
+                : {}),
+            },
+            status: "ready",
+            title: input.title,
+            tried_at: now(),
+          }
+    );
+    if (isIn(before)) {
       return yield* new AlreadyInFeed({ asin: input.asin });
     }
-    const before = hadOf(known)?.book;
-    const saved = yield* save({
-      asin: input.asin,
-      book: {
-        // One that was taken out keeps its place among the others.
-        added_at: input.added_at ?? before?.added_at ?? now(),
-        asin: input.asin,
-        authors: input.authors ?? [],
-        chapters: input.chapters ?? [],
-        files,
-        narrators: input.narrators ?? [],
-        title: input.title,
-        ...(input.cover ? { cover: input.cover } : {}),
-        ...(input.summary !== undefined && input.summary !== ""
-          ? { summary: input.summary }
-          : {}),
-      },
-      status: "ready",
-      title: input.title,
-      tried_at: now(),
-    });
-    const placed = withFeed(saved, privateAddress);
-    return before === undefined ? placed : { ...placed, before };
+    const placed = withFeed(after, privateAddress);
+    const replaced = hadOf(before)?.book;
+    return replaced === undefined ? placed : { ...placed, before: replaced };
   })
 );
 
@@ -320,33 +324,37 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
       buyer === undefined
         ? undefined
         : { ...buyer, marketplace: input.marketplace };
-    // Read last, so a book the person takes out meanwhile stays out.
-    const known = yield* entry(input.asin);
-    if (known?.status === "skipped") {
+    if (whose === undefined) {
+      log.set({ new_book: { buyer_known: false } });
       return { started: false };
     }
-    // A book taken out stays out; its copy for this account and marketplace, ready or under way,
-    // is left as it is, and so is another account's copy still under way or being tried.
-    if (
-      whose === undefined ||
-      (known !== undefined &&
-        (isFor(known, whose)
-          ? known.status !== "failed"
-          : known.status !== "ready" && startedFor(known) !== undefined))
-    ) {
-      log.set({ new_book: { buyer_known: whose !== undefined } });
+    // A book taken out stays out, one taken out meanwhile too; its copy for this account and
+    // marketplace, ready or under way, is left as it is, and so is another account's copy still
+    // under way or being tried.
+    const isLeft = (since: Entry | undefined) =>
+      since !== undefined &&
+      (since.status === "skipped" ||
+        (isFor(since, whose)
+          ? since.status !== "failed"
+          : since.status !== "ready" && startedFor(since) !== undefined));
+    const { before } = yield* change(input.asin, (since) =>
+      since !== undefined && isLeft(since)
+        ? since
+        : {
+            account: whose.account,
+            account_id: whose.accountId,
+            asin: input.asin,
+            ...keeping(since),
+            marketplace: input.marketplace,
+            status: "copying",
+            title: input.title,
+            tried_at: now(),
+          }
+    );
+    if (isLeft(before)) {
+      log.set({ new_book: { buyer_known: true } });
       return { started: false };
     }
-    yield* save({
-      account: whose.account,
-      account_id: whose.accountId,
-      asin: input.asin,
-      ...keeping(known),
-      marketplace: input.marketplace,
-      status: "copying",
-      title: input.title,
-      tried_at: now(),
-    });
     // A failure is on the book's record (copy() keeps it there) and said on this event's wide
     // event; a sync an hour later tries the book again.
     yield* copy(input.asin, 0, whose).pipe(

@@ -1,8 +1,11 @@
 // What the feeds hold: one key per book in iii's state, `book/<asin>`. Only this worker writes
-// them, and one book is only ever changed by the one copy under way for it (src/copy.ts). The
+// them, each in one step from what the record says by then (`change`), since calls overlap. The
 // state worker failing is the engine's trouble, not a caller's, so it is a defect here.
 import { Effect, Schema, Semaphore } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 
 import { Entry } from "./contracts.ts";
 
@@ -29,24 +32,43 @@ export const entry = (asin: string) =>
     return value === undefined ? undefined : decode(value);
   }).pipe(Effect.orDie);
 
-export const save = (value: Entry) =>
-  Effect.gen(function* saveEntry() {
-    const store = yield* KeyValueStore.KeyValueStore;
-    yield* store.set(`${PREFIX}${value.asin}`, encode(value));
-    return value;
-  }).pipe(Effect.orDie);
+/** A record as it was, undefined for none, and as it is after `change`. */
+export interface Changed {
+  readonly before: Entry | undefined;
+  readonly after: Entry;
+}
 
 /**
- * Changes a book's record in one step, from what it says by then: no write in between is lost.
- * Undefined for a book without a record, which stays without one.
+ * Changes a book's record in one step, from what it says by then, or makes its first one: no write
+ * in between is lost. `to` answers `since` itself to leave a record as it is; it may run more than
+ * once.
  */
-export const change = (asin: string, to: (since: Entry) => Entry) =>
+export const change = (
+  asin: string,
+  to: (since: Entry | undefined) => Entry
+): Effect.Effect<Changed, never, IIIWorker | KeyValueStore.KeyValueStore> =>
   Effect.gen(function* changeEntry() {
     const store = yield* KeyValueStore.KeyValueStore;
-    const value = yield* store.modify(`${PREFIX}${asin}`, (since) =>
-      encode(to(decode(since)))
-    );
-    return value === undefined ? undefined : decode(value);
+    const key = `${PREFIX}${asin}`;
+    let before: Entry | undefined;
+    const modified = yield* store.modify(key, (stored) => {
+      before = decode(stored);
+      return encode(to(before));
+    });
+    if (modified !== undefined) {
+      return { after: decode(modified), before };
+    }
+    // The store changes only what is there. State itself writes a first record only while there is
+    // none; no record ever goes, so a lost race leaves one to change.
+    const first = to(undefined);
+    const { swapped } = yield* call(stateSwap, {
+      key,
+      scope: SCOPE,
+      value: encode(first),
+    });
+    return swapped
+      ? { after: first, before: undefined }
+      : yield* change(asin, to);
   }).pipe(Effect.orDie);
 
 const TOKEN = "token/";

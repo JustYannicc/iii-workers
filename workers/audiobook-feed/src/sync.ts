@@ -10,7 +10,7 @@ import type { BookMarketplace, Entry } from "./contracts.ts";
 import { copy, now, resume } from "./copy.ts";
 import { keeping } from "./kept.ts";
 import { settings } from "./settings.ts";
-import { entries, entry, save } from "./store.ts";
+import { change, entries } from "./store.ts";
 import { accountOf, isFor, startedFor } from "./whose.ts";
 
 /** Every book in the account's library, page by page. */
@@ -124,22 +124,25 @@ export const syncLive = implement(sync, () =>
     const begun: typeof fresh = [];
     for (const each of fresh) {
       const { book, whose } = each;
-      // Read again: the library took a while, and a book may have been taken out meanwhile.
-      const since = yield* entry(book.asin);
-      if (!needsCopy(since, whose, whose.marketplace)) {
-        continue;
+      // From the record as it is now: the library took a while, and a book may have been taken out
+      // meanwhile.
+      const { before } = yield* change(book.asin, (since) =>
+        since !== undefined && !needsCopy(since, whose, whose.marketplace)
+          ? since
+          : {
+              account: whose.account,
+              account_id: whose.accountId,
+              asin: book.asin,
+              ...keeping(since),
+              marketplace: whose.marketplace,
+              status: "copying",
+              title: book.title,
+              tried_at: now(),
+            }
+      );
+      if (needsCopy(before, whose, whose.marketplace)) {
+        begun.push(each);
       }
-      begun.push(each);
-      yield* save({
-        account: whose.account,
-        account_id: whose.accountId,
-        asin: book.asin,
-        ...keeping(since),
-        marketplace: whose.marketplace,
-        status: "copying",
-        title: book.title,
-        tried_at: now(),
-      });
     }
     const started = [
       ...[...copying, ...retried].map((each) => each.asin),
