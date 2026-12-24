@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { act } from "react";
 import { test } from "vitest";
 
+import { sample } from "../../ui/fixtures/sample.ts";
 import { accountTitle } from "../../ui/src/look.ts";
 import type { AccountRow, SuiteRow } from "../../ui/src/suites.ts";
 import {
@@ -185,6 +186,35 @@ test("a key that was taken is said to be saved where only the server's setup kee
   assert.match(shown.textContent, /Key saved/u);
   assert.match(shown.textContent, /needs to remove it first/u);
   assert.doesNotMatch(shown.textContent, /didn't work|Try again/u);
+});
+
+test("a key its service refuses did not work, whatever else its account waits for", () => {
+  const [ada] = suite("todoist").accounts;
+  const service = sample.services.find(({ id }) => id === "todoist");
+  const account = sample.accounts.find((each) => each.service === "todoist");
+  assert.ok(ada && service && account);
+  const shown = taken({
+    proof: "refused",
+    review: { url: "https://engine.example.com/connect/allow" },
+    told: {
+      account: { ...account, status: "connected", trouble: "key_refused" },
+      service,
+    },
+  });
+  assert.match(shown.textContent, /That didn't work/u);
+  assert.match(shown.textContent, /refuse|accept/u);
+  assert.doesNotMatch(shown.textContent, /Key saved|until you allow it/u);
+});
+
+test("while one key of a service is on its way, another cannot be sent and be lost", () => {
+  const row = suite("notes");
+  const { container, give, render } = draw({ ...row, accounts: [] });
+  press(container, "Add account for Notes");
+  assert.equal(buttonIn(dialog(), "Connect").disabled, false);
+  render({ give: { ...give, pending: () => true } });
+  assert.equal(buttonIn(dialog(), "Connect").disabled, true);
+  render({ give });
+  assert.equal(buttonIn(dialog(), "Connect").disabled, false);
 });
 
 test("a key its service refuses still did not work", () => {

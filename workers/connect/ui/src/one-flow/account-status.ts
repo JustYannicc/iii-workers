@@ -21,11 +21,24 @@ const GIVE_SECRET: Fix = { does: "app" };
 const errorOf = (said: string, fix?: Fix): Status =>
   fix === undefined ? { said, state: "error" } : { fix, said, state: "error" };
 
-/** An error of an account that was taken all the same: a new key or sign-in changes nothing. */
-const savedBut = (said: string, fix?: Fix): Status => ({
-  ...errorOf(said, fix),
-  saved: true,
-});
+/**
+ * An error of an account that was taken all the same: a new key or sign-in changes nothing, unless
+ * its service refuses it besides.
+ */
+const savedBut = (
+  suite: SuiteRow,
+  row: AccountRow,
+  said: string,
+  fix?: Fix
+): Status => {
+  if (!failsUntilFixed(row)) {
+    return { ...errorOf(said, fix), saved: true };
+  }
+  const refused = noteOf(suite, row);
+  return refused === undefined
+    ? errorOf(said, fix)
+    : { ...errorOf(said, fix), refused };
+};
 
 /**
  * Whether it can be signed in again; a site that is not ready now, or an app that is gone, says so
@@ -47,6 +60,8 @@ const heldBack = (suite: SuiteRow, row: AccountRow): Status | undefined => {
   if (row.review !== undefined) {
     const { url } = row.review;
     return savedBut(
+      suite,
+      row,
       said,
       url === undefined ? undefined : { does: "allow", url }
     );
@@ -56,7 +71,12 @@ const heldBack = (suite: SuiteRow, row: AccountRow): Status | undefined => {
       ? { fix: SIGN_IN, state: "needs_sign_in" }
       : errorOf(said);
   }
-  return savedBut(said, row.deliveryPending === true ? CHECK : undefined);
+  return savedBut(
+    suite,
+    row,
+    said,
+    row.deliveryPending === true ? CHECK : undefined
+  );
 };
 
 const lastWorked = ({ seenAt }: AccountRow): Pick<Status, "workedAt"> =>
@@ -207,7 +227,7 @@ export const statusFrom = (suite: SuiteRow, row: AccountRow): Status => {
   }
   const wanted = row.inputs.find(wantedNow);
   if (wanted !== undefined) {
-    return savedBut(whyAsked(wanted), { does: "give" });
+    return savedBut(suite, row, whyAsked(wanted), { does: "give" });
   }
   // Its row says why nothing can be told of it, or its own line does.
   return (

@@ -116,7 +116,10 @@ const isReplacing = (
   flow?.step.at === "ask" &&
   replacedBy(suite, row, givenNow(at, flow)) !== undefined;
 
-/** The dialog's step now, and whether the account it is for is gone, such as removed elsewhere. */
+/**
+ * The dialog's step now, whether the account it is for is gone, such as removed elsewhere, and
+ * whether its form waits for what was given before.
+ */
 const stepNow = (
   give: Give,
   entrance: Entrance,
@@ -125,7 +128,7 @@ const stepNow = (
 ) => {
   const { page, problem, suite, wait } = entrance;
   if (open?.own !== undefined && rowIn(suite, open.own) === undefined) {
-    return { ...goneFrom(open), isGone: true };
+    return { flow: goneFrom(open).flow, isGone: true, isInert: false };
   }
   const now = flowNow({
     apps,
@@ -136,7 +139,12 @@ const stepNow = (
     suite,
     wait,
   });
-  return { ...now, isGone: false };
+  return {
+    flow: now.flow,
+    isGone: false,
+    // One of a service goes at a time: a second would be dropped with nothing said.
+    isInert: now.savingApp || isSending(give, entrance),
+  };
 };
 
 /** The way on once the account the dialog is for is gone: another one. */
@@ -174,7 +182,7 @@ export const SuiteFlow = ({
   const suites = entrances.map((each) => each.suite);
   const service = serviceFor(entrance, suites, own, open?.adds);
   const at = { apps, open, service };
-  const { flow, isGone, savingApp } = stepNow(give, entrance, apps, open);
+  const { flow, isGone, isInert } = stepNow(give, entrance, apps, open);
   /** Whether the dialog started a sign-in: only that one is its own to show and to stop. */
   const started = open?.before !== undefined;
   const beside = waitsBeside(entrance, flow);
@@ -411,7 +419,7 @@ export const SuiteFlow = ({
           retry={afterGone(isGone, () => {
             begin(entrance);
           })}
-          saving={savingApp}
+          saving={isInert}
           service={service}
           signsInNext={signsInNext}
         />
