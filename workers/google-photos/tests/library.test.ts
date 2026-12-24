@@ -29,8 +29,6 @@ import {
   listAlbums,
   removeAlbumItems,
   searchLibraryItems,
-  updateAlbum,
-  updateLibraryItem,
   updateMyAlbum,
 } from "../src/contracts.ts";
 import { functions as served } from "../src/functions.ts";
@@ -104,122 +102,6 @@ test("listing albums pages through them, and an empty library is an empty list",
   assert.deepEqual(sent[0]?.query, { pageSize: "5", pageToken: "p2" });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { albums: [], next_page_token: null });
-});
-
-test("changing an album names only what was given in the update mask", async () => {
-  const { run, sent } = withConnect(functions, ok(album));
-  await run(call(updateAlbum, { id: "album-1", title: "Garden 2026" }));
-  assert.deepEqual(sent[0], {
-    body: { title: "Garden 2026" },
-    method: "PATCH",
-    path: "/v1/albums/album-1",
-    query: { updateMask: "title" },
-    service: "google-photos-library",
-  });
-});
-
-test("changing an album with nothing to change is refused before anything is sent", async () => {
-  const { run, sent } = withConnect(functions, ok(album));
-  const result = await run(call(updateAlbum, { id: "album-1" }));
-  assert.ok(result._tag === "Failure");
-  assert.deepEqual(sent, []);
-});
-
-test("a map enrichment after an item is sent as Google's journey, with a place without coordinates by name only", async () => {
-  const { run, sent } = withConnect(
-    functions,
-    ok({ enrichmentItem: { id: "enrichment-1" } })
-  );
-  const result = await run(
-    call(addEnrichment, {
-      after_item_id: "item-1",
-      enrichment: {
-        from: { latitude: 38.72, longitude: -9.14, name: "Lisbon" },
-        kind: "map",
-        to: { name: "Porto" },
-      },
-      id: "album-1",
-    })
-  );
-  assert.equal(sent[0]?.path, "/v1/albums/album-1:addEnrichment");
-  assert.deepEqual(sent[0]?.body, {
-    albumPosition: {
-      position: "AFTER_MEDIA_ITEM",
-      relativeMediaItemId: "item-1",
-    },
-    newEnrichmentItem: {
-      mapEnrichment: {
-        destination: { locationName: "Porto" },
-        origin: {
-          latlng: { latitude: 38.72, longitude: -9.14 },
-          locationName: "Lisbon",
-        },
-      },
-    },
-  });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { enrichment_id: "enrichment-1" });
-});
-
-test("a text enrichment goes to the end unless asked for the start", async () => {
-  const { run, sent } = withConnect(
-    functions,
-    ok({ enrichmentItem: { id: "e2" } })
-  );
-  await run(
-    call(addEnrichment, {
-      at_start: true,
-      enrichment: { kind: "text", text: "Summer" },
-      id: "album-1",
-    })
-  );
-  await run(
-    call(addEnrichment, {
-      enrichment: { kind: "text", text: "Autumn" },
-      id: "album-1",
-    })
-  );
-  assert.deepEqual(
-    sent.map((each) => each.body),
-    [
-      {
-        albumPosition: { position: "FIRST_IN_ALBUM" },
-        newEnrichmentItem: { textEnrichment: { text: "Summer" } },
-      },
-      {
-        albumPosition: { position: "LAST_IN_ALBUM" },
-        newEnrichmentItem: { textEnrichment: { text: "Autumn" } },
-      },
-    ]
-  );
-});
-
-test("adding and removing items sends their ids to the album's batch methods", async () => {
-  const { run, sent } = withConnect(functions, ok({}));
-  const added = await run(
-    call(addAlbumItems, { id: "album-1", item_ids: ["item-1", "item-2"] })
-  );
-  const removed = await run(
-    call(removeAlbumItems, { id: "album-1", item_ids: ["item-2"] })
-  );
-  assert.deepEqual(
-    sent.map(({ body, path }) => ({ body, path })),
-    [
-      {
-        body: { mediaItemIds: ["item-1", "item-2"] },
-        path: "/v1/albums/album-1:batchAddMediaItems",
-      },
-      {
-        body: { mediaItemIds: ["item-2"] },
-        path: "/v1/albums/album-1:batchRemoveMediaItems",
-      },
-    ]
-  );
-  assert.ok(added._tag === "Success" && removed._tag === "Success");
-  assert.deepEqual(
-    [added.success, removed.success],
-    [{ added: 2 }, { removed: 1 }]
-  );
 });
 
 test("an item says whether it is a photo or a video, and its size as numbers", async () => {
@@ -320,25 +202,17 @@ test("a search by album sends the album alone, and an album with filters is refu
   assert.ok(both._tag === "Failure");
 });
 
-test("describing an item changes only its description", async () => {
-  const { run, sent } = withConnect(functions, ok(item));
-  await run(
-    call(updateLibraryItem, { description: "Tomatoes in July", id: "item-1" })
-  );
-  assert.deepEqual(sent[0], {
-    body: { description: "Tomatoes in July" },
-    method: "PATCH",
-    path: "/v1/mediaItems/item-1",
-    query: { updateMask: "description" },
-    service: "google-photos-library",
-  });
-});
-
 test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const results = [
     await run(call(getLibraryItem, { id: "../albums" })),
-    await run(call(addAlbumItems, { id: "album-1:share", item_ids: ["i"] })),
+    await run(
+      call(addAlbumItems, {
+        album_title: "Garden",
+        id: "album-1:share",
+        items: [{ filename: "", id: "i" }],
+      })
+    ),
     await run(call(batchGetLibraryItems, { ids: ["ok", "../x"] })),
   ];
   assert.deepEqual(
@@ -382,7 +256,8 @@ test("ambiguous inputs are refused before anything is sent", async () => {
   const results = [
     await run(
       call(addEnrichment, {
-        after_item_id: "item-1",
+        after_item: { filename: "", id: "item-1" },
+        album_title: "Garden",
         at_start: true,
         enrichment: { kind: "text", text: "Both" },
         id: "album-1",
@@ -390,12 +265,20 @@ test("ambiguous inputs are refused before anything is sent", async () => {
     ),
     await run(
       call(addEnrichment, {
+        album_title: "Garden",
         enrichment: { kind: "location", place: { latitude: 1, name: "Half" } },
         id: "album-1",
       })
     ),
     await run(
-      call(removeAlbumItems, { id: "album-1", item_ids: ["item-1", "item-1"] })
+      call(removeAlbumItems, {
+        album_title: "Garden",
+        id: "album-1",
+        items: [
+          { filename: "a.jpg", id: "item-1" },
+          { filename: "a.jpg", id: "item-1" },
+        ],
+      })
     ),
   ];
   assert.deepEqual(

@@ -41,12 +41,12 @@ Each function acts in one Google account connected through `connect`; the worker
 - `google-photos::media::download` — copy one picked or app-created photo or video into storage.
 - `google-photos::sessions::delete` — end a session and access to what was picked in it.
 - `google-photos::albums::create` / `google-photos::albums::get` / `google-photos::albums::list` — albums this app made.
-- `google-photos::albums::update` — rename an album or set its cover.
-- `google-photos::albums::add-enrichment` — add text, a place or a map of a journey to an album.
-- `google-photos::albums::add-items` / `google-photos::albums::remove-items` — put items this app uploaded into an album, or take them out.
+- `google-photos::albums::update` — rename an album or set its cover; asks the person.
+- `google-photos::albums::add-enrichment` — add text, a place or a map of a journey to an album; asks the person.
+- `google-photos::albums::add-items` / `google-photos::albums::remove-items` — put items this app uploaded into an album, or take them out; asks the person.
 - `google-photos::library-items::get` / `google-photos::library-items::batch-get` / `google-photos::library-items::list` — items this app uploaded.
 - `google-photos::library-items::search` — items this app uploaded, by album, type, days or content.
-- `google-photos::library-items::update` — set an item's description.
+- `google-photos::library-items::update` — set an item's description; asks the person. Google never says whether an album or item is shared, so each of these names what it changes as it is called now, and fails with `NotAsApproved` when it is called otherwise.
 - `google-photos::library::trash` / `google-photos::library::update` / `google-photos::library::edit` — not built yet: fail with `NotOffered`.
 - `google-photos::my-albums::list` / `google-photos::my-albums::update` / `google-photos::albums::delete` / `google-photos::sharing::share` / `google-photos::shared-albums::join` / `google-photos::shared-albums::leave` / `google-photos::people::list` / `google-photos::memories::list` / `google-photos::creations::create` / `google-photos::prints::order` / `google-photos::settings::update` — not built yet: fail with `NotOffered`.
 - `google-photos::exports::read` — inside one Takeout archive, read in byte ranges; a `.tgz` archive fails with `UnreadableArchive` (choose `.zip` in Takeout).

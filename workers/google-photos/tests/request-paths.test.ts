@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { wentTo, withConnect } from "connect/testing";
 import { Layer } from "effect";
 import type { Effect } from "effect";
-import { call } from "iii-effect";
+import { call, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
@@ -27,7 +29,8 @@ import {
 import { functions as served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
 
-const functions = served.pipe(
+const gate = new GateStandIn();
+const functions = Layer.merge(served, serve(gate.consume)).pipe(
   Layer.provide(
     settings.of({
       batchConcurrency: 1,
@@ -43,7 +46,17 @@ const ALBUM = "Album_1-a";
 const ITEM = "Item_2-b";
 const SESSION = "4e0c8a2e-1b2d-4c3a";
 
+// What the stand-in answers has no title and no file name.
+const IN_ALBUM = { account: "personal", album_title: "", id: ALBUM };
+const UNNAMED = { filename: "", id: ITEM };
+
 type Call = Effect.Effect<unknown, unknown, IIIWorker>;
+
+/** A call the person approved, as the agent harness makes it. */
+const approved = <I, O, E>(spec: FunctionSpec<I, O, E>, input: I) => {
+  gate.allow(spec, input, "s_1");
+  return call(spec, input, { metadata: { __harness_session: "s_1" } });
+};
 
 const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   [
@@ -53,45 +66,50 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "renaming an album",
-    call(updateAlbum, {
-      account: "personal",
-      id: ALBUM,
+    approved(updateAlbum, {
+      ...IN_ALBUM,
       title: "Q3 plan/draft",
     }),
-    ["PATCH /v1/albums/Album_1-a?updateMask=title"],
+    ["GET /v1/albums/Album_1-a", "PATCH /v1/albums/Album_1-a?updateMask=title"],
   ],
   [
     "changing an album's title and cover",
-    call(updateAlbum, {
-      account: "personal",
-      cover_item_id: ITEM,
-      id: ALBUM,
+    approved(updateAlbum, {
+      ...IN_ALBUM,
+      cover: UNNAMED,
       title: "Q3 plan/draft",
     }),
-    ["PATCH /v1/albums/Album_1-a?updateMask=title%2CcoverPhotoMediaItemId"],
+    [
+      "GET /v1/albums/Album_1-a",
+      "GET /v1/mediaItems/Item_2-b",
+      "PATCH /v1/albums/Album_1-a?updateMask=title%2CcoverPhotoMediaItemId",
+    ],
   ],
   [
     "adding an enrichment to an album",
-    call(addEnrichment, {
-      account: "personal",
+    approved(addEnrichment, {
+      ...IN_ALBUM,
       enrichment: { kind: "text", text: "a b+c@d/e" },
-      id: ALBUM,
     }),
-    ["POST /v1/albums/Album_1-a:addEnrichment"],
+    ["GET /v1/albums/Album_1-a", "POST /v1/albums/Album_1-a:addEnrichment"],
   ],
   [
     "adding items to an album",
-    call(addAlbumItems, { account: "personal", id: ALBUM, item_ids: [ITEM] }),
-    ["POST /v1/albums/Album_1-a:batchAddMediaItems"],
+    approved(addAlbumItems, { ...IN_ALBUM, items: [UNNAMED] }),
+    [
+      "GET /v1/albums/Album_1-a",
+      "GET /v1/mediaItems/Item_2-b",
+      "POST /v1/albums/Album_1-a:batchAddMediaItems",
+    ],
   ],
   [
     "removing items from an album",
-    call(removeAlbumItems, {
-      account: "personal",
-      id: ALBUM,
-      item_ids: [ITEM],
-    }),
-    ["POST /v1/albums/Album_1-a:batchRemoveMediaItems"],
+    approved(removeAlbumItems, { ...IN_ALBUM, items: [UNNAMED] }),
+    [
+      "GET /v1/albums/Album_1-a",
+      "GET /v1/mediaItems/Item_2-b",
+      "POST /v1/albums/Album_1-a:batchRemoveMediaItems",
+    ],
   ],
   [
     "getting a library item",
@@ -105,12 +123,16 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "describing a library item",
-    call(updateLibraryItem, {
+    approved(updateLibraryItem, {
       account: "personal",
       description: "Q3 plan/draft",
-      id: ITEM,
+      description_now: "",
+      ...UNNAMED,
     }),
-    ["PATCH /v1/mediaItems/Item_2-b?updateMask=description"],
+    [
+      "GET /v1/mediaItems/Item_2-b",
+      "PATCH /v1/mediaItems/Item_2-b?updateMask=description",
+    ],
   ],
   [
     "getting a picking session",
@@ -141,11 +163,12 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(functions, {
+    const { run, sent } = withConnect(
+      functions,
       // An item, so a batch reads on to its next id.
-      body: { id: ITEM },
-      status: 200,
-    });
+      { body: { id: ITEM }, status: 200 },
+      { caller: { worker: "harness" } }
+    );
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });

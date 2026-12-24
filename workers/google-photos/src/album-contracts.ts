@@ -5,7 +5,19 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import { takesOnly, asked } from "person-approval/line";
 
+import {
+  addEnrichmentLine,
+  addItemsLine,
+  removeItemsLine,
+  updateAlbumLine,
+} from "./change-lines.ts";
 import {
   Album,
   AlbumId,
@@ -13,22 +25,47 @@ import {
   LibraryFailure as Failure,
   NextPage,
   PageToken,
+  NotAsApproved,
+  theItem,
 } from "./library-shapes.ts";
 
-const ItemIds = Schema.Array(Id)
+const Items = Schema.Array(theItem)
   .check(
     Schema.isMinLength(1),
     Schema.isMaxLength(50),
     // Google refuses a list that names an item twice.
     Schema.makeFilter(
-      (ids: readonly string[]) => new Set(ids).size === ids.length,
+      (items: readonly { readonly id: string }[]) =>
+        new Set(items.map(({ id }) => id)).size === items.length,
       { expected: "each item once" }
     )
   )
   .annotate({
     description:
-      "Up to 50 media items this app uploaded, by the ids google-photos::library-items answers.",
+      "Up to 50 media items this app uploaded, by the ids and file names google-photos::library-items answers.",
   });
+
+/**
+ * What an album change says of the album, so the person reads which it is. Google does not tell an
+ * app whether an album is shared, so every change asks first.
+ */
+const theAlbum = {
+  account,
+  album_title: Schema.String.annotate({
+    description:
+      "The album's title now, from google-photos::albums::get; empty when it has none.",
+  }),
+  id: AlbumId,
+};
+const asks = (id: string) => ({
+  ...writes,
+  approvalDescribe: describeId({ id }),
+  error: Schema.Union([...Failure.members, NeedsPersonApproval, NotAsApproved]),
+  id,
+  onBehalf: "sends" as const,
+});
+const ASKS =
+  "Google does not say whether the album is shared, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the album or an item is called otherwise now (NotAsApproved).";
 
 const Place = Schema.Struct({
   latitude: Schema.optionalKey(
@@ -62,10 +99,13 @@ export const createAlbum = defineFunction({
     "Makes an album in a person's Google Photos, owned by this app, for items it uploads and for enrichments.",
   error: Failure,
   id: "google-photos::albums::create",
-  input: Schema.Struct({
-    account,
-    title: Schema.String.check(Schema.isMaxLength(500)),
-  }),
+  onBehalf: "nobody_else",
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      title: Schema.String.check(Schema.isMaxLength(500)),
+    })
+  ),
   output: Album,
 });
 
@@ -99,87 +139,116 @@ export const listAlbums = defineFunction({
   }),
 });
 
-export const updateAlbum = defineFunction({
-  ...writes,
-  description:
-    "Renames an album this app made, or sets its cover to one of its items. Only what is given changes.",
-  error: Failure,
-  id: "google-photos::albums::update",
-  input: Schema.Struct({
-    account,
-    cover_item_id: Schema.optionalKey(Id),
-    id: AlbumId,
+/** The input of updateAlbum, and the line the person reads. */
+export const albumChange = asked(
+  Schema.Struct({
+    ...theAlbum,
+    cover: Schema.optionalKey(
+      theItem.annotate({ description: "The item to make its cover." })
+    ),
     title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
-  }).check(
+  }),
+  updateAlbumLine
+);
+
+export const updateAlbum = defineFunction({
+  ...asks("google-photos::albums::update"),
+  description: `Renames an album this app made, or sets its cover to one of its items. Only what is given changes. ${ASKS}`,
+  input: albumChange.input.check(
     Schema.makeFilter(
-      (input: { readonly title?: string; readonly cover_item_id?: string }) =>
-        input.title !== undefined || input.cover_item_id !== undefined,
+      (input: { readonly cover?: unknown; readonly title?: string }) =>
+        input.title !== undefined || input.cover !== undefined,
       {
-        description: "A title or a cover_item_id to change, or both.",
-        expected: "a title or a cover_item_id to change",
+        description: "A title or a cover to change, or both.",
+        expected: "a title or a cover to change",
       }
     )
   ),
   output: Album,
 });
 
-export const addEnrichment = defineFunction({
-  ...writes,
-  description:
-    "Adds a line of text, a place or a map of a journey to an album this app made, at the start, the end, or after an item or enrichment.",
-  error: Failure,
-  id: "google-photos::albums::add-enrichment",
-  input: Schema.Struct({
-    account,
+/** The input of addEnrichment, and the line the person reads. */
+export const newEnrichment = asked(
+  Schema.Struct({
+    ...theAlbum,
     after_enrichment_id: Schema.optionalKey(
       Id.annotate({ description: "Put it after this enrichment." })
     ),
-    after_item_id: Schema.optionalKey(
-      Id.annotate({ description: "Put it after this media item." })
+    after_item: Schema.optionalKey(
+      theItem.annotate({ description: "Put it after this media item." })
     ),
     enrichment: Enrichment,
-    id: AlbumId,
     at_start: Schema.optionalKey(
       Schema.Boolean.annotate({
         description: "Put it first; the end of the album unless given.",
       })
     ),
-  }).check(
+  }),
+  addEnrichmentLine
+);
+
+export const addEnrichment = defineFunction({
+  ...asks("google-photos::albums::add-enrichment"),
+  description: `Adds a line of text, a place or a map of a journey to an album this app made, at the start, the end, or after an item or enrichment. This worker cannot take it out again. ${ASKS}`,
+  input: newEnrichment.input.check(
     Schema.makeFilter(
       (input: {
         readonly after_enrichment_id?: string;
-        readonly after_item_id?: string;
+        readonly after_item?: unknown;
         readonly at_start?: boolean;
       }) =>
         [
           input.after_enrichment_id !== undefined,
-          input.after_item_id !== undefined,
+          input.after_item !== undefined,
           input.at_start === true,
         ].filter(Boolean).length <= 1,
       {
-        expected: "at most one of after_item_id, after_enrichment_id, at_start",
+        expected: "at most one of after_item, after_enrichment_id, at_start",
       }
     )
   ),
   output: Schema.Struct({ enrichment_id: Schema.String }),
 });
 
+/** The input of addAlbumItems, and the line the person reads. */
+export const addition = asked(
+  Schema.Struct({ ...theAlbum, items: Items }),
+  addItemsLine
+);
+
 export const addAlbumItems = defineFunction({
-  ...writes,
-  description:
-    "Adds media items this app uploaded to an album this app made. A person's own photos cannot be added: Google allows only the app's own.",
-  error: Failure,
-  id: "google-photos::albums::add-items",
-  input: Schema.Struct({ account, id: AlbumId, item_ids: ItemIds }),
+  ...asks("google-photos::albums::add-items"),
+  description: `Adds media items this app uploaded to an album this app made. A person's own photos cannot be added: Google allows only the app's own. ${ASKS}`,
+  input: addition.input,
   output: Schema.Struct({ added: Schema.Int }),
 });
 
+/** The input of removeAlbumItems, and the line the person reads. */
+export const removal = asked(
+  Schema.Struct({ ...theAlbum, items: Items }),
+  removeItemsLine
+);
+
 export const removeAlbumItems = defineFunction({
-  ...writes,
-  description:
-    "Takes media items out of an album this app made. The items stay in the person's library.",
-  error: Failure,
-  id: "google-photos::albums::remove-items",
-  input: Schema.Struct({ account, id: AlbumId, item_ids: ItemIds }),
+  ...asks("google-photos::albums::remove-items"),
+  description: `Takes media items out of an album this app made. The items stay in the person's library. ${ASKS}`,
+  input: removal.input,
   output: Schema.Struct({ removed: Schema.Int }),
+});
+
+export const describeUpdateAlbum = describeContract({
+  ...updateAlbum,
+  input: albumChange.described,
+});
+export const describeAddEnrichment = describeContract({
+  ...addEnrichment,
+  input: newEnrichment.described,
+});
+export const describeAddAlbumItems = describeContract({
+  ...addAlbumItems,
+  input: addition.described,
+});
+export const describeRemoveAlbumItems = describeContract({
+  ...removeAlbumItems,
+  input: removal.described,
 });
