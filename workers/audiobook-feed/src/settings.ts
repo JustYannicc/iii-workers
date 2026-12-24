@@ -35,7 +35,7 @@ export const settings = defineSettings({
     importBuckets: withDefault(
       Schema.Array(Schema.NonEmptyString).annotate({
         description:
-          "The storage buckets audiobook-feed::books::import may take a book's files from; any other is refused. media is the one audible::book::download puts copies into, unless its own setting names another.",
+          "The storage buckets audiobook-feed::books::import may take a book's files from; any other is refused. Empty: nothing can be imported. media is the one audible::book::download puts copies into, unless its own setting names another.",
         title: "Buckets books are imported from",
       }),
       ["media"]

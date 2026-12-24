@@ -291,15 +291,6 @@ export const removeBook = defineFunction({
   input: takesOnly(
     Schema.Struct({
       asin: Asin,
-      delete_files: Schema.optionalKey(
-        Schema.Boolean.check(
-          Schema.makeFilter(
-            (asked: boolean) =>
-              !asked ||
-              "this function deletes no files: leave delete_files out, and delete them in storage if they are to go"
-          )
-        ).annotate({ description: "Only false: the files stay in storage." })
-      ),
     })
   ),
   output: Entry,
@@ -307,7 +298,7 @@ export const removeBook = defineFunction({
 
 export const importBook = defineFunction({
   description:
-    "Puts a book whose audio is already in storage into the feeds, without Audible: for files brought over from another server, one file per book or one per chapter. Takes audio of any type, video/mp4, and a file stored without a type whose name ends as audio does (.mp3, .m4b, …); the cover is an image. Refuses a book that is in the feeds already or being copied, any other file, and any bucket but those the importBuckets setting names. A book that was taken out is replaced, and handed back as before.",
+    "Puts a book whose audio is already in storage into the feeds, without Audible: for files brought over from another server, one file per book or one per chapter. Takes audio of any type, video/mp4, and a file stored without a type whose name ends as audio does (.mp3, .m4b, …); the cover is an image. Refuses a book that is in the feeds already or being copied, any other file, and any bucket but those the importBuckets setting names. A book that was taken out, or kept beside a copy that failed, is replaced, and handed back as before.",
   error: Schema.Union([
     AlreadyInFeed,
     MissingFile,
@@ -323,7 +314,9 @@ export const importBook = defineFunction({
       added_at: Schema.optionalKey(
         Schema.String.check(
           Schema.isPattern(
-            /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/u
+            // Days that exist, 29 February in leap years only: what reads a date turns any other
+            // into another day, or into none.
+            /^(?:\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|02-(?:0[1-9]|1\d|2[0-8]))|(?:\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/u
           )
         ).annotate({
           description:
@@ -351,7 +344,7 @@ export const importBook = defineFunction({
     before: Schema.optionalKey(
       Book.annotate({
         description:
-          "The book that was taken out before under this ASIN, which this one replaces.",
+          "The book as the feeds had it before under this ASIN, taken out or kept beside a copy that failed, which this one replaces. To import it again, leave out bytes and content_type of each file.",
       })
     ),
   }),

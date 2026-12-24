@@ -72,6 +72,12 @@ const chaptersOf = ({ book }: Listed) =>
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
+/** When a book joined, in words; nothing for a date that cannot be read, which would throw. */
+const addedText = (added: string) => {
+  const at = Date.parse(added);
+  return Number.isNaN(at) ? "" : `Added ${day.format(at)}`;
+};
+
 /** What is known of a book besides its title, in one line. */
 export const detailsOf = (each: Listed): string => {
   const chapters = chaptersOf(each);
@@ -82,9 +88,7 @@ export const detailsOf = (each: Listed): string => {
       ? ""
       : `${chapters} ${chapters === 1 ? "chapter" : "chapters"}`,
     length === undefined ? "" : lengthText(length),
-    each.book === undefined
-      ? ""
-      : `Added ${day.format(new Date(each.book.added_at))}`,
+    each.book === undefined ? "" : addedText(each.book.added_at),
   ]
     .filter(Boolean)
     .join(" · ");
