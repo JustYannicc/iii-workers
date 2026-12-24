@@ -113,6 +113,8 @@ export const deleteSession = defineFunction({
     "Ends a picking session, and with it access to what was picked in it. Google asks apps to end each session once they have read it.",
   error: Failure,
   id: "google-photos::sessions::delete",
+  keeps:
+    "The person's photos stay as they are, and they can pick them again in a new session.",
   onBehalf: "nobody_else",
   input: takesOnly(Schema.Struct({ account, id: SessionId })),
   output: Schema.Struct({ id: Schema.String }),
