@@ -36,5 +36,10 @@ export const presentManagerToken: Effect.Effect<
     const token = managerToken(said);
     return token === undefined ? {} : { manager_token: token };
   }),
-  Effect.catchCause(() => Effect.succeed({}))
+  Effect.catchCause((cause) =>
+    Effect.logWarning(
+      "secrets::status did not answer, so the change goes without the manager token",
+      cause
+    ).pipe(Effect.as({}))
+  )
 );
