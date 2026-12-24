@@ -23,10 +23,10 @@ Inbox saves automation questions and shows them beside the harness's questions a
 ## Functions
 
 - `inbox::raise` — ask with a title and stable requestId. Omit choices for text. Optional expiresAt is Unix milliseconds. A changed request with the same id fails.
-- `inbox::list` — list your own questions, with includeClosed for outcomes. Only queue readers can request scope "all". In that scope stockAvailable false means the list may be incomplete.
+- `inbox::list` — list your own questions, with includeClosed for outcomes. Only queue readers and the console page can request scope "all", and the page without a grant gets session items alone (onlyChats). In that scope stockAvailable false means the list may be incomplete.
 - `inbox::get` — read your own item by id, even after it closes. Other workers’ ids return missing.
 - `inbox::take` — claim one outcome as the asking worker. A repeated claim fails.
-- `inbox::answer` — authorized app connection with both reader and answer grants. A second or late answer fails.
+- `inbox::answer` — the console page only. A question from an automation needs both reader and answer grants. A second or late answer fails.
 - `inbox::refresh` — internal observer of the harness index.
 - `inbox::on-raised` — observe new automation questions.
 - `inbox::on-settled` — observe answered or expired automation questions.

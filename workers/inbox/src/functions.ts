@@ -9,7 +9,7 @@ import {
 } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
-import { authorize } from "./access.ts";
+import { authorize, reachOf } from "./access.ts";
 import {
   answer,
   ask,
@@ -41,8 +41,10 @@ const stock = stockItems().pipe(
 const listLive = implement(list, ({ includeClosed, scope }) =>
   Effect.gen(function* pending() {
     const all = scope === "all";
-    const caller = yield* authorize(all ? "readers" : "owners");
-    const local = yield* questions;
+    const caller = all ? undefined : yield* authorize("owners");
+    const reach = all ? yield* reachOf("readers") : "everything";
+    // Saved questions are not even read for a caller they are not for.
+    const local = reach === "everything" ? yield* questions : [];
     const native = all ? yield* stock : noStock;
     const now = yield* Clock.currentTimeMillis;
     const items = local
@@ -56,6 +58,7 @@ const listLive = implement(list, ({ includeClosed, scope }) =>
     (yield* EvlogLogger).set({
       inbox: {
         count: selected.length,
+        reach: all ? reach : "own",
         stockAvailable: native.stockAvailable,
         unreadable: native.unreadable,
       },
@@ -63,6 +66,7 @@ const listLive = implement(list, ({ includeClosed, scope }) =>
     return {
       items: selected.toSorted((a, b) => a.raisedAt - b.raisedAt),
       stockAvailable: native.stockAvailable,
+      ...(reach === "chats" && { onlyChats: true }),
     };
   })
 );
@@ -74,11 +78,16 @@ const getLive = implement(get, ({ id }) =>
 );
 
 const answerLive = implement(answer, (input) =>
-  authorize("answerers").pipe(
-    Effect.andThen(() =>
-      input.id.startsWith("q-") ? respond(input) : answerStock(input)
-    )
-  )
+  Effect.gen(function* answerQuestion() {
+    const reach = yield* reachOf("answerers");
+    if (!input.id.startsWith("q-")) {
+      return yield* answerStock(input);
+    }
+    if (reach === "chats") {
+      return yield* new InboxError({ reason: "forbidden" });
+    }
+    return yield* respond(input);
+  })
 );
 
 export const reconcile = Effect.gen(function* reconcileItems() {

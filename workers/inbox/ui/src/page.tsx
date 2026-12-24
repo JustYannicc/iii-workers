@@ -52,15 +52,18 @@ export const Page = ({
   useAtomMount(drafts);
   const result = useAtomValue(queue);
   const refresh = useAtomRefresh(queue);
-  const [history, setHistory] = useAtom(showHistory);
+  const [wantsHistory, setHistory] = useAtom(showHistory);
 
   const last = Option.getOrUndefined(AsyncResult.value(result));
   let body;
   if (last !== undefined) {
     const openItems = last.items.filter((item) => item.status === "open");
     const closedItems = last.items.filter((item) => item.status !== "open");
+    const onlyChats = last.onlyChats === true;
+    // There is no history of chats, and no way back from it without the button.
+    const history = wantsHistory && !onlyChats;
     const items = history ? closedItems : openItems;
-    const empty = emptyStateFor(last.stockAvailable, history);
+    const empty = emptyStateFor(last.stockAvailable, history, onlyChats);
     body = (
       <>
         <StockWarning available={last.stockAvailable} />
@@ -73,18 +76,24 @@ export const Page = ({
               {countLabel(history, items.length)}
             </p>
           </div>
-          <Button
-            onClick={() => {
-              setHistory(!history);
-            }}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {history
-              ? "Back to waiting"
-              : `View history (${closedItems.length})`}
-          </Button>
+          {onlyChats ? (
+            <p className="text-muted-foreground text-sm">
+              Questions from automations are not shown here.
+            </p>
+          ) : (
+            <Button
+              onClick={() => {
+                setHistory(!history);
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {history
+                ? "Back to waiting"
+                : `View history (${closedItems.length})`}
+            </Button>
+          )}
         </div>
         <section aria-label={history ? "Saved outcomes" : "Waiting on you"}>
           <ItemList

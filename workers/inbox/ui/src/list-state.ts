@@ -1,7 +1,11 @@
 import { InboxError } from "../../src/contracts.ts";
 
 /** The empty view must say when a stock read failed instead of claiming the queue is clear. */
-export const emptyStateFor = (stockAvailable: boolean, history: boolean) => {
+export const emptyStateFor = (
+  stockAvailable: boolean,
+  history: boolean,
+  onlyChats = false
+) => {
   if (!stockAvailable) {
     return {
       description:
@@ -17,7 +21,7 @@ export const emptyStateFor = (stockAvailable: boolean, history: boolean) => {
   }
   return {
     description: "Questions and held calls will appear here.",
-    title: "All clear",
+    title: onlyChats ? "Nothing waits in chats" : "All clear",
   };
 };
 
