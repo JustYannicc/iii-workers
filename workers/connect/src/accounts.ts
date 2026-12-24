@@ -1723,6 +1723,15 @@ export const noteRefusal = (record: AccountRecord) => {
 export const wasRefusedLately = (record: AccountRecord) =>
   refusedLately.has(lately(record));
 
+/**
+ * Whether its service said no to the account alone (a 403): it knows the key then, so a request that
+ * works takes that back wherever it went. After a 401 it may not know the key at all.
+ */
+const onlyAccountRefused = (record: AccountRecord) =>
+  isDoubted(record) &&
+  record.first_no?.of !== "credential" &&
+  record.first_no?.key_at === undefined;
+
 /** What a record keeps of checks that did not go through: nothing, once one or a request did. */
 export const MISSES = [
   "check_retry",
@@ -1769,7 +1778,7 @@ export const keyWorked = (
   record: AccountRecord,
   /**
    * Whether it went where the key is looked at. Any other address may answer without looking, so
-   * for a key nothing ever showed to work it neither shows that nor takes a refusal back.
+   * for a key nothing ever showed to work it neither shows that nor takes a 401 back.
    */
   looked = true
 ) =>
@@ -1803,7 +1812,7 @@ const noteWorked = (
       current.status === "connected" &&
       sameKey(current, record) &&
       credentialOf(current) === credentialOf(record) &&
-      (looked || !neverShown(current)) &&
+      (looked || !neverShown(current) || onlyAccountRefused(current)) &&
       saysMore(service, current, at)
         ? Option.some(
             // For a check that did not go through, it stands in: the next is a whole round away.

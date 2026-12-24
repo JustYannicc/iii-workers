@@ -870,6 +870,57 @@ test("a key that never worked is not shown to work by a public address after a 4
   );
 });
 
+test("a new key its own check refused with a 403 is connected by a request that works elsewhere", async () => {
+  const { answers, run } = stage();
+  const service: Service = {
+    ...search,
+    api: { ...search.api, key_check: { paths: ["/v1/credits"] } },
+  };
+  await run(
+    Effect.gen(function* refusedThenWorks() {
+      yield* TestClock.adjust(START);
+      answers.checks = { status: 503 };
+      yield* paste(service);
+      const { account } = yield* row;
+      answers.checks = ANSWERS["403"];
+      yield* checkNow(yield* findAccount(service.id, account));
+      const refused = yield* findAccount(service.id, account);
+      assert.equal(refused.first_no?.of, "account");
+      yield* routeOf(service, "/v1/scrape");
+      const after = yield* findAccount(service.id, account);
+      assert.ok(after.proved_at !== undefined);
+      assert.equal(after.first_no, undefined);
+    })
+  );
+});
+
+test("a new key refused with a 403 and then a 401 is not, unless the request went where the key is looked at", async () => {
+  const { answers, run, world } = stage();
+  await run(
+    Effect.gen(function* refusedTwice() {
+      yield* TestClock.adjust(START);
+      yield* paste(ALONE);
+      const { account } = yield* row;
+      world.changeAccount(ALONE.id, account, (stored) => ({
+        ...stored,
+        first_no: { at: when(0), of: "account" },
+      }));
+      answers.reply = ANSWERS["401"];
+      yield* routeOf(ALONE, "/v1/other");
+      const { first_no: noted } = yield* findAccount(ALONE.id, account);
+      assert.equal(noted?.of, "account");
+      assert.ok(noted?.key_at !== undefined);
+      answers.reply = {};
+      yield* routeOf(ALONE, "/v1/public");
+      const after = yield* findAccount(ALONE.id, account);
+      assert.equal(after.proved_at, undefined);
+      assert.deepEqual(after.first_no, noted);
+      yield* routeOf(ALONE);
+      assert.equal((yield* row).proof, "proved");
+    })
+  );
+});
+
 /** What became of a request sent when the account was still `read`, whose answer comes only now. */
 const answeredLate = (read: AccountRecord, path = "/v1/route") =>
   sendAs(ALONE, read, { method: "GET", path }).pipe(Effect.exit);
