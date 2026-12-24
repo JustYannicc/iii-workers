@@ -13,8 +13,14 @@ export const MacroAction = Schema.Struct({
   value: maybe(Schema.Json),
 });
 type Action = typeof MacroAction.Type;
-/** The ticket as Zendesk says the macro would leave it. */
-type Outcome = Readonly<Record<string, typeof Schema.Json.Type | undefined>>;
+type Json = typeof Schema.Json.Type | undefined;
+type Ticket = Readonly<Record<string, Json>>;
+/** A ticket as it is, as Zendesk says the macro would leave it, and who the account is. */
+interface Outcome {
+  readonly me?: number | undefined;
+  readonly after: Ticket;
+  readonly before: Ticket;
+}
 
 /** A macro's comment as the outcome gives it; `scoped_body` is its words for each channel. */
 export const MacroComment = Schema.Struct({
@@ -43,7 +49,7 @@ const DONE = new Map<string, readonly string[]>([
   ["ticket_form_id", ["ticket_form_id"]],
   ["type", ["type"]],
 ]);
-const FIELD = /^custom_fields_\d+$/u;
+const FIELD = /^custom_fields_(?<id>\d+)$/u;
 const WORDS: ReadonlySet<string> = new Set([
   "comment_value",
   "comment_value_html",
@@ -53,8 +59,71 @@ const MODE = "comment_mode_is_public";
 const EVERYWHERE = "channel:all";
 
 const isTexts = Schema.is(Schema.Array(Schema.String));
+const isIds = Schema.is(Schema.Array(Schema.Int));
+const isValues = Schema.is(
+  Schema.Array(Schema.Struct({ id: Schema.Int, value: Schema.Json }))
+);
+/** Whoever applies the macro. */
+const ME = "current_user";
+/** Zendesk works such a value out itself: what it comes to cannot be told from the action. */
+const WORKED_OUT = /\{\{|\{%|^current_/u;
 
-const isDone = ({ field, value }: Action, then: Outcome, comment: Comment) => {
+const isText = Schema.is(Schema.String);
+
+/** A value as the macro and the ticket may each write it: 360 and "360", nothing and "". */
+const written = (value: Json) => {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  return isText(value) ? value : JSON.stringify(value);
+};
+const isSame = (one: Json, other: Json) => written(one) === written(other);
+
+/** The change is one: the value differs from before, or is the one the action asks for already. */
+const isMade = (value: Json, now: Json, then: Json) =>
+  !isSame(now, then) ||
+  isSame(value, then) ||
+  (isTexts(then) && then.length === 1 && isSame(value, then[0])) ||
+  WORKED_OUT.test(written(value));
+
+const tagsIn = (value: Json) =>
+  written(value)
+    .toLowerCase()
+    .split(/[\s,]+/u)
+    .filter((tag) => tag !== "");
+
+const fieldIn = (ticket: Ticket, id: number) => {
+  const held = ticket.fields ?? ticket.custom_fields;
+  return isValues(held) ? held.find((one) => one.id === id) : undefined;
+};
+
+/** Whether the outcome shows what the action does to this part of the ticket. */
+const isShownIn = (
+  { field, value }: Action,
+  key: string,
+  { after, before, me }: Outcome
+) => {
+  const there = after[key];
+  if (key.endsWith("_ids")) {
+    const id = value === ME ? me : Number(written(value));
+    return isIds(there) && there.some((one) => one === id);
+  }
+  if (key === "tags") {
+    const has = new Set(
+      isTexts(there) ? there.map((tag) => tag.toLowerCase()) : []
+    );
+    return tagsIn(value).every(
+      (tag) => has.has(tag) !== (field === "remove_tags")
+    );
+  }
+  return (
+    Object.hasOwn(after, key) &&
+    isMade(value === ME ? me : value, before[key], there)
+  );
+};
+
+const isDone = (action: Action, outcome: Outcome, comment: Comment) => {
+  const { field, value } = action;
   if (field === MODE) {
     return true;
   }
@@ -63,11 +132,22 @@ const isDone = ({ field, value }: Action, then: Outcome, comment: Comment) => {
     const isForAll = !isTexts(value) || value[0] === EVERYWHERE;
     return isForAll && (comment ?? null) !== null;
   }
-  const shownIn = FIELD.test(field)
-    ? ["custom_fields", "fields"]
-    : DONE.get(field);
-  return shownIn?.some((key) => Object.hasOwn(then, key)) ?? false;
+  const custom = FIELD.exec(field)?.groups?.id;
+  if (custom !== undefined) {
+    const there = fieldIn(outcome.after, Number(custom));
+    return (
+      there !== undefined &&
+      isMade(value, fieldIn(outcome.before, Number(custom))?.value, there.value)
+    );
+  }
+  return (
+    DONE.get(field)?.some((key) => isShownIn(action, key, outcome)) ?? false
+  );
 };
+
+/** Whether what the macro does depends on who applies it. */
+export const isAboutMe = (actions: readonly Action[]) =>
+  actions.some(({ value }) => value === ME);
 
 const kindOf = ({ field, value }: Action) => {
   const kind = field.replaceAll("_", " ");
@@ -80,11 +160,11 @@ const kindOf = ({ field, value }: Action) => {
 /** Each action the worker does not do, or that the outcome says nothing of, by its kind. */
 export const actionsLeft = (
   actions: readonly Action[],
-  then: Outcome,
+  outcome: Outcome,
   comment: Comment
 ) =>
   actions.flatMap((action) =>
-    isDone(action, then, comment) ? [] : [kindOf(action)]
+    isDone(action, outcome, comment) ? [] : [kindOf(action)]
   );
 
 const PARTS = [
@@ -95,19 +175,48 @@ const PARTS = [
   "uploads",
 ] as const;
 
+/** The one comment of an answer that gives it twice: what one leaves out, the other has. */
+export const commentIn = (comment: Comment, second: Comment): Comment => {
+  const given = Object.entries(comment ?? {}).filter(
+    ([, value]) => value !== null
+  );
+  return (comment ?? null) === null
+    ? second
+    : { ...second, ...Object.fromEntries(given) };
+};
+
+/** Where a tag leads or what it shows: the one thing in it that is no formatting. */
+const LEADS = /\b(?:href|src)\s*=\s*(?:"[^"]*"|'[^']*')/giu;
+
+/** Words without what formats them: each channel may have them written its own way. */
+const bare = (words: string | null | undefined) =>
+  (words ?? "")
+    .replaceAll(/<[^>]*>/gu, (tag) => (tag.match(LEADS) ?? []).join(""))
+    .replaceAll(/&nbsp;|\s/gu, "")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&amp;", "&");
+
 /** The words of a macro's comment that would not be sent: another comment, or a channel's own. */
 export const wordsLeft = (comment: Comment, second: Comment) => {
-  const isSame = PARTS.every(
+  const isOne = PARTS.every(
     (part) =>
       (second?.[part] ?? null) === null ||
+      (comment?.[part] ?? null) === null ||
       JSON.stringify(second?.[part]) === JSON.stringify(comment?.[part])
   );
+  const {
+    body,
+    html_body: html,
+    scoped_body: scoped,
+  } = commentIn(comment, second) ?? {};
+  const sent = new Set([bare(body), bare(html)]);
   return [
-    ...(isSame ? [] : ["a second comment"]),
-    ...(comment?.scoped_body ?? [])
-      .filter(
-        ([, words]) => words !== comment?.body && words !== comment?.html_body
-      )
+    ...(isOne ? [] : ["a second comment"]),
+    ...(scoped ?? [])
+      .filter(([, words]) => !sent.has(bare(words)))
       .map(([channel = ""]) => `other words for ${whole(channel)}`),
   ];
 };

@@ -102,7 +102,7 @@ const wrongFields = (
 };
 
 const FILES =
-  'files, the oldest first, as "a.png, b.pdf (internal)" with (internal) after one on an internal note, or none (zendesk::api::read of its /comments with include_inline_images true gives them)';
+  'files, the oldest first, as "a.png, b.pdf (internal)" with (internal) after one on an internal note, none (a file) for one called none, or none (zendesk::api::read of its /comments with include_inline_images true gives them)';
 
 /** What `now` calls a ticket's files, when this call shows them to others. */
 export const filesOf = ({ files }: Named, fields: Fields) =>

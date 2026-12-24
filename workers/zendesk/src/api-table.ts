@@ -196,7 +196,7 @@ export const TABLE: readonly Entry[] = [
       ids: [merged],
       ...rest,
     }),
-    effect: "Its people see both; no undo",
+    effect: "They see both; no undo",
     fields: {
       merged_ticket_id: id,
       source_comment: said,
@@ -226,7 +226,7 @@ export const TABLE: readonly Entry[] = [
     ],
     says: "Merge {now:merged ticket} into {now:ticket}",
     told: (fields, most) =>
-      [
+      `comments ${[
         mergeComment(
           "merged",
           fields.source_comment,
@@ -239,7 +239,7 @@ export const TABLE: readonly Entry[] = [
           fields.target_comment_is_public,
           most
         ),
-      ].join("; "),
+      ].join("; ")}`,
   },
   {
     effect: "It can be brought back for 30 days",
