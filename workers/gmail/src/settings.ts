@@ -14,17 +14,17 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 3600, minimum: 10 })
       ).annotate({
-        title: "Check for new mail every (seconds)",
+        title: "Check interval (seconds)",
         description:
-          "How often each mailbox is checked while something is listening for new or changed mail.",
+          "How often to check Gmail for new and changed mail while something is listening for it.",
       }),
       30
     ),
     eventAccounts: withDefault(
       Schema.Array(Schema.String.check(Schema.isMinLength(1))).annotate({
-        title: "Mailboxes to report",
+        title: "Accounts to watch",
         description:
-          "Report new and changed mail only from these accounts, by the names they have on the Connections page. Empty reports every connected Gmail account.",
+          "The accounts whose new and changed mail is reported, or empty for every connected Gmail account.",
       }),
       []
     ),
@@ -32,9 +32,9 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 100_000, minimum: 1 })
       ).annotate({
-        title: "Waiting mail events",
+        title: "Waiting changes",
         description:
-          "Pause a mailbox's checks when this many of its events are waiting for delivery.",
+          "Hold back new changes while this many are waiting for delivery.",
       }),
       1000
     ),
@@ -43,7 +43,7 @@ export const settings = defineSettings({
         {
           title: "Delivery attempts",
           description:
-            "Stop retrying a mail event after this many attempts with an uncertain result.",
+            "Stop retrying a change after this many attempts with an uncertain result.",
         }
       ),
       5
