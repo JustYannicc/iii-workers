@@ -65,11 +65,30 @@ Codex buckets end in `-primary` and `-secondary`. A week alone or beside a short
 
 For both providers, if a session was exhausted before it disappears from the answers, the running proxy keeps refusing until that session’s reset, or for its full period after the observation when no usable reset was reported. A Codex refusal counts against every window unless one of them is full.
 
-The proxy does not guess what an unusable answer meant. If it mentions a session in any form, the session counts as empty for five hours from then, even if the answer showed room. The same holds for an answer that cannot be read or does not mention the session, until a clean answer has shown a plan without one. Only an answer that lists the session as null, with nothing to the contrary, leaves no trace. This can keep an account without a five-hour limit closed for up to five hours after a single odd answer. It never affects an account whose answers report the session.
+The proxy does not guess what an unusable answer meant. The session counts as empty for five hours from then, even if the answer showed room, if the answer lists the session, holds a top-level balance or a `limits` row under a name that mentions a session or hours, holds an unknown object or list in the Codex `rate_limit`, or repeats the name of a limit field. The same holds for a complete answer that cannot be parsed or does not mention the session, until a clean answer has shown a plan without one. HTTP errors and interrupted transfers do not count. An answer that lists the session as null, with none of these signs, leaves no trace. Accounts whose answers report the session are not affected.
+
+Known limits: one odd answer can keep an account without a five-hour limit closed for up to five hours. A new field with such a name in every answer keeps it closed until a new proxy release knows the field, even if the field is harmless. In the other direction, an empty session listed only under a name that mentions neither a session nor hours, deeper in the answer, as a bare switch or with the length of a week is not remembered. A later clean answer then opens the account, and the provider answers the next requests with a 429.
 
 A later active reading of the same account that reports the session again ends this early. A reading of another account on the same subscription does not, nor does a new sign-in, since it can be the same subscription.
 
 This evidence is local to the proxy process. After a restart, requests can reach a provider whose five-hour limit is still empty but no longer reported. Each gets a 429, and Gateway pauses the account for as long as the provider asks, or for a minute. Without that hint the attempts repeat until the session resets.
+
+#### Check the first real answer
+
+The accepted answers were built from made-up data. Check each new account without a five-hour limit after its sign-in. The scheduled inventory runs once a minute, so look after two minutes:
+
+- The account’s inventory rows have `connected: true`, `healthy: true` and `noSession: true`. The windows include one ending in `-seven_day` for Claude, or exactly one ending in `-secondary` for Codex. None ends in `-five_hour` or `-primary`. `remaining` matches the provider’s usage page and `resetAt` is at most seven days away.
+- `usageShape` in the [private operator report](../pool-runtime/managed/supervisor.md#monitor-the-task-and-stop-it) lists the provider under `checked` and no code for it.
+
+If the rows show a five-hour window, the plan has that limit and needs the usual declaration. If the account stays closed, its rows have `healthy: false` and no windows. Read `codes`:
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `claude_invalid_usage` or `codex_invalid_usage`, gone within five hours | One answer was not usable. The account is not known to be empty. | Wait. The code ends together with the hold. |
+| The same code for longer than five hours | The provider sends something the proxy does not accept, such as a missing name instead of null or a new field that mentions a session or hours. | Leave the account out of the pool until a new proxy release accepts the answer. A restart does not help. |
+| No code | The proxy saw the five-hour limit empty before it disappeared. | Wait for its reset. |
+
+The codes cover all accounts of a provider together, so check a new account before you add the next one. They do not name the field. The proxy never puts provider text into a header, and showing a field name safely needs a change in the proxy, Gateway and the report.
 
 A missing or null `resets_at` on a reported limit keeps its percentage. If no duplicate supplies a reset, the proxy reports `resetAt: null` and never assigns a date. The router gives an undated balance a conservative full-window score. A zero without a reset does not expire until a later active provider reading reports a balance. Enabled extra usage disqualifies the subscription. The proxy also reads session, all-model week and model weeks from `limits`. Duplicate readings use the higher usage and the earlier reset within one minute. Larger reset differences keep the mandatory window’s clock or block the affected family. A Fable week appears once as `seven_day_fable` in inventory and history, with its own balance and reset. Like Opus and Sonnet, an empty Fable week allows a last resort only for other known model families on an unshared subscription. An unlabelled overage week never identifies a model.
 
