@@ -17,6 +17,7 @@ import {
 import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept, keptOf } from "../before.ts";
+import { sameTurns } from "../filled.ts";
 import { changesNothing, lacks, notNumbers } from "../lacks.ts";
 import {
   notifyDropped,
@@ -520,6 +521,7 @@ export const onCall: DeskMarks = {
       { escalation: "id", team: "teamId" },
       ["description", "enabled", "name", "repeat", "rules"]
     ),
+    filled: sameTurns,
     mark: "sends",
     refusedFor: (given) =>
       valueAt(given, "body", "rules") !== undefined &&
@@ -649,6 +651,7 @@ export const onCall: DeskMarks = {
         "type",
       ]
     ),
+    filled: sameTurns,
     mark: "sends",
     refusedFor: (given) =>
       changesNothing(rotation)(given) ??

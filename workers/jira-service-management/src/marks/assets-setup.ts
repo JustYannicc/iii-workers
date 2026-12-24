@@ -6,6 +6,7 @@ import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 
 import { idOf, kept } from "../before.ts";
+import { sameSetup, sameType } from "../filled.ts";
 import { changesNothing, lacks } from "../lacks.ts";
 import {
   EVERY_SCHEMA,
@@ -179,11 +180,14 @@ export const assetsSetup: DeskMarks = {
         `Change the object type ${withId(call, "type", "id")} for everybody who sees its objects${renamed(call, "type")}`,
     }),
     before: now("/objecttype/{id}", [
+      "abstractObjectType",
       "description",
       "displayName",
       "icon",
+      "inherited",
       "name",
     ]),
+    filled: sameType,
     mark: "sends",
     refusedFor: changesNothing(TYPE_CHANGES),
     why: SEEN,
@@ -228,6 +232,7 @@ export const assetsSetup: DeskMarks = {
       "name",
       "objectSchemaKey",
     ]),
+    filled: sameSetup,
     mark: "sends",
     refusedFor: changesNothing(SCHEMA_CHANGES),
     why: SEEN,
@@ -258,6 +263,7 @@ export const assetsSetup: DeskMarks = {
       "name",
       "objectSchemaId",
     ]),
+    filled: sameSetup,
     mark: "sends",
     refusedFor: (given) =>
       ofNone(given) === (valueAt(given, "names", "now") === EVERY_SCHEMA)
