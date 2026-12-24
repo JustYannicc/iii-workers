@@ -46,6 +46,10 @@ export const ask = (request: Ask) =>
     })
     .pipe(Effect.flatMap(readAnswer));
 
+/** Whether two addresses are the same one, however either is written. */
+export const sameEmail = (one: string, other: string) =>
+  one.trim().toLowerCase() === other.trim().toLowerCase();
+
 /** The email the account signed in with: whose attendance, time and leave "mine" is. */
 export const emailOf = Effect.fn("zoho-people.emailOf")(function* emailOf(
   account: string | undefined,

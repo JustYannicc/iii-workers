@@ -10,7 +10,8 @@
 # cancelling every kind of request, timesheets, and another employee's time.
 #
 # What touches only the person's own time runs without asking: zoho-people::time-logs::create and
-# ::update, zoho-people::timers::start, ::pause and ::resume. Each refuses anybody else's.
+# ::update, zoho-people::timers::start, ::pause and ::resume. Each refuses anybody else's, and all
+# but the first refuse time that is submitted or approved.
 #
 # Keep zoho-people::time-logs::delete and zoho-people::attendance-entries::delete in approval-gate's
 # always_ask: the worker does not hold them to an approval yet, and Zoho documents no way back.

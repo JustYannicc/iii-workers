@@ -11,21 +11,25 @@ export const { Failure, account } = service;
 
 const NOT_THEIRS = {
   not_a_timer: "was not made by a timer",
+  not_paused: "has its timer running already, or Zoho did not say",
+  other_employee: "is under another address than the employee's named",
   owner_not_said: "was not found, or Zoho did not say whose it is",
-  somebody_else: "belongs to somebody else",
+  somebody_else: "is under another address than this account's",
   unreadable:
     "could not be read whole, so what it was could not have been handed back",
 } as const;
 
-/** The time log is not the employee's it was taken for, or that could not be told. */
+/** The time log is not the one it was taken for (whose, a timer's, paused), or that could not be told. */
 export class NotTheirTime extends Schema.TaggedError<NotTheirTime>()(
   "NotTheirTime",
   {
     time_log_id: Schema.String,
     why: Schema.Literals([
       "somebody_else",
+      "other_employee",
       "owner_not_said",
       "not_a_timer",
+      "not_paused",
       "unreadable",
     ]),
   }
@@ -37,7 +41,6 @@ export class NotTheirTime extends Schema.TaggedError<NotTheirTime>()(
 
 /** What a function fails with that reads whose a time log is before it changes it. */
 export const OwnedFailure = Schema.Union([Failure, NotTheirTime]);
-
 export const optional = <S extends Schema.Top>(
   schema: S,
   description: string
@@ -47,9 +50,20 @@ export const optional = <S extends Schema.Top>(
 export const text = (description: string) =>
   optional(Schema.String, description);
 
+/** The day a text starts with is one the calendar has: 2026-02-31 would count on into March. */
+const isOnCalendar = Schema.makeFilter((written: string) => {
+  const day = written.slice(0, 10);
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return (
+    (!Number.isNaN(at) && new Date(at).toISOString().startsWith(day)) ||
+    "that day does not exist"
+  );
+});
+
 /** A calendar day, as 2026-03-05. */
 export const Day = Schema.String.check(
-  Schema.isPattern(/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u)
+  Schema.isPattern(/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u),
+  isOnCalendar
 ).annotate({ description: "A day, as YYYY-MM-DD." });
 
 /** A time of day on the clock where the person works, as 09:30. */
@@ -61,7 +75,8 @@ export const Clock = Schema.String.check(
 export const LocalTime = Schema.String.check(
   Schema.isPattern(
     /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/u
-  )
+  ),
+  isOnCalendar
 ).annotate({
   description:
     "A local date and time, as YYYY-MM-DDTHH:MM, in the person's own time zone in Zoho People.",

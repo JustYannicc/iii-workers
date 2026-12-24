@@ -17,7 +17,13 @@ import {
   writes,
 } from "../shapes.ts";
 import { fitted, listing, whole } from "../words.ts";
-import { AskFailure, asking, changesNothing } from "./asking.ts";
+import {
+  AskFailure,
+  NotWhatWasApproved,
+  asking,
+  changesNothing,
+  closed,
+} from "./asking.ts";
 import { WebFailure } from "./pages.ts";
 import { forWhom, said, saying, whose } from "./said.ts";
 
@@ -146,10 +152,11 @@ export const {
 
 export const deleteAttendance = defineFunction({
   ...writes,
-  description: "Deletes one attendance entry.",
-  error: Failure,
+  description:
+    "Deletes one attendance entry of the person's own, for good. The worker first reads whose it is and its day, and deletes nothing when either is otherwise (NotWhatWasApproved).",
+  error: Schema.Union([Failure, NotWhatWasApproved]),
   id: "zoho-people::attendance-entries::delete",
-  input: Schema.Struct({ account, ...EntryRef }),
+  input: closed(Schema.Struct({ account, ...EntryRef })),
   output: Changed,
 });
 

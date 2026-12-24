@@ -22,6 +22,7 @@ import {
   writes,
 } from "../shapes.ts";
 import { closed } from "./asking.ts";
+import { CREATE_FOR, OwnOpenFailure, UPDATE_FOR } from "./submitted.ts";
 
 export const TimeLog = Schema.Struct({
   approval: text(
@@ -143,8 +144,6 @@ const employeeOnlyIn = (id: string) => ({
     `Not taken here: another employee's time goes through ${id}, which needs the person's approval.`
   ),
 });
-export const CREATE_FOR = "zoho-people::time-logs::create-for";
-export const UPDATE_FOR = "zoho-people::time-logs::update-for";
 const createElsewhere = employeeOnlyIn(CREATE_FOR);
 const updateElsewhere = employeeOnlyIn(UPDATE_FOR);
 export const logged = {
@@ -199,8 +198,8 @@ export const relogged = {
 
 export const updateTimeLog = defineFunction({
   description:
-    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. What it was comes back in before, to set it back. The worker first reads whose the time log is, and refuses anybody else's with NotTheirTime.",
-  error: OwnedFailure,
+    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. What it was comes back in before, to set it back. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted: zoho-people::time-logs::update-for changes that once the person approves it.",
+  error: OwnOpenFailure,
   id: "zoho-people::time-logs::update",
   input: closed(
     Schema.Struct({ ...relogged, employee: updateElsewhere.field }).check(
@@ -226,14 +225,16 @@ export const deleteTimeLogs = defineFunction({
     "Deletes time logs of the person's own, for good. The worker first reads whose each one is, and deletes none when one is anybody else's (NotTheirTime).",
   error: OwnedFailure,
   id: "zoho-people::time-logs::delete",
-  input: Schema.Struct({
-    account,
-    ids: Schema.NonEmptyArray(Id)
-      .check(Schema.isMaxLength(MOST_DELETED))
-      .annotate({
-        description: `The time logs to delete, at most ${MOST_DELETED} at a time.`,
-      }),
-  }),
+  input: closed(
+    Schema.Struct({
+      account,
+      ids: Schema.NonEmptyArray(Id)
+        .check(Schema.isMaxLength(MOST_DELETED))
+        .annotate({
+          description: `The time logs to delete, at most ${MOST_DELETED} at a time.`,
+        }),
+    })
+  ),
   output: Schema.Struct({ deleted: Schema.Int }),
 });
 

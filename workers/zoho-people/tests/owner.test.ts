@@ -137,10 +137,10 @@ test("the person's own time log is changed", async () => {
   // What it was comes back, so that it can be set back.
   assert.deepEqual(result.success.before, {
     approval: "notsubmitted",
-    billable: false,
+    billable: true,
     date: "2026-03-05",
     employee: "ada@example.com",
-    hours: 0,
+    hours: 1.5,
     id: MINE,
     job: { id: "900000000000000002", name: "Release" },
     running: false,
@@ -189,17 +189,26 @@ test("an approved change to one employee's time does not reach another's", async
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotTheirTime
   );
+  assert.equal(result.failure.why, "other_employee");
   assert.ok(sent.every((each) => each.path === DETAILS));
 });
 
-test("a time log that cannot be read whole is not changed, since what it was could not be handed back", async () => {
-  const { run, sent } = details((request) =>
-    timeLogDetails(request, "ada@example.com", { workDate: "someday" })
-  );
-  const result = await run(call(updateTimeLog, { hours: 2, id: MINE }));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof NotTheirTime
-  );
-  assert.equal(result.failure.why, "unreadable");
-  assert.ok(sent.every((each) => each.path === DETAILS));
-});
+for (const [which, more] of [
+  ["its day is unreadable", { workDate: "someday" }],
+  // Taken for 0 hours and not billable, either would be set back wrong.
+  ["Zoho does not say how long it is", { hours: undefined }],
+  ["Zoho does not say whether it is billable", { billingStatus: undefined }],
+  ["it is a range without its times", { type: "1" }],
+] as const) {
+  test(`a time log is not changed when ${which}, since what it was could not be handed back`, async () => {
+    const { run, sent } = details((request) =>
+      timeLogDetails(request, "ada@example.com", more)
+    );
+    const result = await run(call(updateTimeLog, { hours: 2, id: MINE }));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotTheirTime
+    );
+    assert.equal(result.failure.why, "unreadable");
+    assert.ok(sent.every((each) => each.path === DETAILS));
+  });
+}

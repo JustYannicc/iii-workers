@@ -19,7 +19,7 @@ import {
 } from "./contracts/timers.ts";
 import type { RunningTimer } from "./contracts/timers.ts";
 import { dayOf } from "./dates.ts";
-import { ownTimer } from "./owner.ts";
+import { dayNotSubmitted, ownTimer } from "./owner.ts";
 import { ask, emailOf } from "./people.ts";
 import { service } from "./service.ts";
 
@@ -82,7 +82,9 @@ export const getTimerLive = implement(getTimer, (input) =>
 
 export const startTimerLive = implement(startTimer, (input) =>
   Effect.gen(function* start() {
-    const user = yield* emailOf(input.account, undefined);
+    const { account, date } = input;
+    const user = yield* emailOf(account, undefined);
+    yield* dayNotSubmitted({ account, date, user });
     const body = yield* ask({
       account: input.account,
       method: "POST",
@@ -108,12 +110,14 @@ export const startTimerLive = implement(startTimer, (input) =>
   })
 );
 
-// Zoho's own words: stop pauses a timer, start resumes it. Zoho takes any time log's id here, so
-// whose it is is read first.
+// Zoho's own words: stop pauses a timer, start resumes it. Its page lists "Logged-in user alone can
+// start timer" for both, so it may refuse a colleague's; whose the timer is, and that its time is
+// not with the approver, is read first all the same.
+// https://www.zoho.com/people/api/timesheet/pause-resume-timer.html
 const toggle =
   (timer: "start" | "stop") =>
   (input: { account?: string; time_log_id: string }) =>
-    ownTimer(input).pipe(
+    ownTimer(input, timer === "start").pipe(
       Effect.andThen(
         ask({
           account: input.account,
