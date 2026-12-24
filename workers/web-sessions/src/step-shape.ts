@@ -83,7 +83,7 @@ const Commits = {
   prepares: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "This step acts before the commit, and so before the person approves: it builds what the commit acts on (a cart, a form) and changes only what the person alone sees. It never spends, sends, or holds anything another person sees (a seat, a message, a reservation). Every acting step before the commit says so",
+        "This step acts before the commit, and so before the person approves: it builds what the commit acts on (a cart, a form) and changes only what the person alone sees. It never spends, sends, deletes for good, or holds anything another person sees (a seat, a message, a reservation). Every acting step before the commit says so",
     })
   ),
 };

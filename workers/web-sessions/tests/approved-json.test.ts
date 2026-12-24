@@ -421,6 +421,33 @@ test("a json deletion for good sends only what the person approved, and tells th
   assert.equal(lessonsSent("800001") - before, 1);
 });
 
+test("a deletion writes no query into its path, and an object's keys are what the person approved", async () => {
+  const before = lessonsSent("800001");
+  const picks = async (sel: Schema.Json) =>
+    await forgetAs({
+      binds: { "/sel": sel, "{lesson}": "800001" },
+      body: { sel },
+    });
+  const [inPath, strayKey, deepKey, approvedKey] = await Promise.all([
+    forgetAs({ path: "/api/lessons/{lesson}/enrollment?all=true" }),
+    // The id that goes stands as a key: nobody approved this one.
+    picks({ "ZZ-never-approved": "800001" }),
+    picks([{ title: { "ZZ-never-approved": "800001" } }]),
+    // An approved id as the key, or a name the arguments have themselves.
+    picks({ "800001": "800001", title: "Boxing, 3 May" }),
+  ]);
+  assert.deepEqual(
+    { approvedKey, deepKey, inPath, strayKey },
+    {
+      approvedKey: "ok",
+      deepKey: "NotAllowed",
+      inPath: "NotAllowed",
+      strayKey: "NotAllowed",
+    }
+  );
+  assert.equal(lessonsSent("800001") - before, 1);
+});
+
 test("what a deletion sends is bound or fixed, wherever it is, and nothing empty counts as bound", () => {
   const binds = { "/item": "Milk", "{lesson}": "800001" };
   const params = { lesson: "800001" };
@@ -445,13 +472,30 @@ test("what a deletion sends is bound or fixed, wherever it is, and nothing empty
 });
 
 test("what tells a person what goes: a name or a date, never an id or something unseen", () => {
-  for (const name of ["1984", "report-2024", "2024-12-24", "Milk", "🥛"]) {
+  for (const name of [
+    "1984",
+    "report-2024",
+    "2024-12-24",
+    "Milk",
+    "🥛 1",
+    "牛乳",
+  ]) {
     assert.ok(tellsWhat(name), name);
   }
   for (const nothing of [
     "800001",
     "  ",
     "\u200B",
+    // Letters and symbols that show nothing: two Hangul fillers and the empty Braille pattern.
+    "\u3164",
+    "\uFFA0",
+    "\u2800",
+    // Nothing a person could name it by.
+    "-",
+    "—",
+    "🥛",
+    "\u3164800001",
+    "01ARZ3NDEKTSV4RRFFQ69G5FAV",
     "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
     "507f1f77bcf86cd799439011",
     "PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",

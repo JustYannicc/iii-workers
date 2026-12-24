@@ -34,6 +34,8 @@ export interface Hub {
   readonly id: string;
   readonly onBehalf: OnBehalf | undefined;
   readonly approvedBy: string | undefined;
+  /** Who calls it, when it asks nobody because no agent can. */
+  readonly calledBy: string | undefined;
   readonly problems: readonly string[];
 }
 
@@ -52,6 +54,11 @@ const hubProblems = (fn: Backend, hub: Hub | undefined): string[] => {
   if (hub.approvedBy !== undefined) {
     return [
       `${named}, which is itself approvedBy ${hub.approvedBy}, so nobody asks the person. Fix: name the function that calls requirePersonApproval`,
+    ];
+  }
+  if (hub.calledBy !== undefined) {
+    return [
+      `${named}, which says calledBy and so asks nobody, so there is no approval to take over. Fix: name a function that calls requirePersonApproval; a backend no agent can call either says calledBy itself instead of approvedBy`,
     ];
   }
   if (hub.onBehalf !== fn.onBehalf) {
