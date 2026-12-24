@@ -84,7 +84,7 @@ const Volume = optional(
 
 export const play = defineFunction({
   description:
-    'Plays something on players: a name to look up ("Daft Punk", through Music Assistant where it drives the player), a URI (spotify:…, a library id), or an http(s) address of a file or stream. announce plays a clip over what is playing and goes back to it.',
+    'Plays something on players: a name to look up ("Daft Punk", through Music Assistant where it drives the player), a URI (spotify:…, a library id), or an http(s) address of a file or stream. announce plays a clip over what is playing and goes back to it. Playback and volume changes need approval by default.',
   error: Schema.Union([
     Unavailable,
     NotFound,
@@ -135,7 +135,7 @@ const ObjectName = Schema.NonEmptyString.check(
 
 export const playFromStorage = defineFunction({
   description:
-    "Plays a file from the person's own iii storage (a bucket and a key, never an address) on media players, without a person each time, but only where the rule plays-from-own-storage lists those players and that bucket. home asks storage for a signed link itself and plays it. A guard refusal stops the call. Without this rule's continue the handler refuses with NotAllowed.",
+    "Plays a file from the person's own iii storage (a bucket and a key, never an address) only on exempt players when the rule plays-from-own-storage lists those players and that bucket. home asks storage for a signed link itself and plays it. A guard refusal stops the call. Without this rule's continue the handler refuses with NotAllowed.",
   error: Schema.Union([
     NotAllowed,
     Unavailable,
@@ -183,7 +183,7 @@ export const playFromStorage = defineFunction({
 
 export const control = defineFunction({
   description:
-    "Controls players: play, pause, stop, next, previous, volume, mute, seek, shuffle, repeat, group with others or leave a group.",
+    "Controls players: play, pause, stop, next, previous, volume, mute, seek, shuffle, repeat, group with others or leave a group. Changes need approval by default.",
   error: Schema.Union([
     Unavailable,
     NotFound,

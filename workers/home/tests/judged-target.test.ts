@@ -17,7 +17,9 @@ const inSession = { metadata: { __harness_session: SESSION } };
 
 test("an area is sent to act as the entities judged in it, never as the area", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["light"] } },
+  });
   const result = await run(
     call(callAction, {
       action: "light.turn_on",
@@ -34,7 +36,9 @@ test("an area is sent to act as the entities judged in it, never as the area", a
 
 test("an entity named is sent as named", async () => {
   const { fake, live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["light"] } },
+  });
   const result = await run(
     call(callAction, {
       action: "light.turn_on",

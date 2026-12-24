@@ -19,8 +19,8 @@ import type { State } from "../contracts/shapes.ts";
 import { countsOf, kindOfId, setWhenPresent, text } from "../model.ts";
 import { keptCall, offerCall, store, TOTAL } from "../quotes.ts";
 import { pageOf } from "../router.ts";
-import type { Judged } from "../sensitive.ts";
 import { refuseWithheld } from "../withheld.ts";
+import { approvalWords } from "./approval-words.ts";
 import {
   everyState,
   guardSensitive,
@@ -113,42 +113,6 @@ const refuseCodes = (input: ActionInput) =>
       )
     : Effect.void;
 
-/** An entity as the person knows it: its name and area beside its id, which stays the binding part. */
-const known = (reached: readonly Judged[]) => (id: string) => {
-  const entity = reached.find((each) => each.id === id);
-  if (entity === undefined) {
-    return id;
-  }
-  const facts = [
-    ...(entity.name !== null && entity.name !== entity.entity
-      ? [entity.name]
-      : []),
-    ...(entity.area === null ? [] : [`in ${entity.area}`]),
-  ];
-  return facts.length === 0 ? id : `${id} (${facts.join(", ")})`;
-};
-
-/**
- * What a call does, in the words a person allows: the action, what it acts on (with each entity's
- * name and area, as its backend reported them when asked), and the data.
- */
-const wordsOf = (input: ActionInput, reached: readonly Judged[]) => {
-  const on = [
-    ...(input.target?.entities ?? []).map(known(reached)),
-    ...(input.target?.devices ?? []).map((id) => `device ${id}`),
-    ...(input.target?.areas ?? []).map((id) => `everything in ${id}`),
-  ];
-  const data = Object.entries(input.data ?? {}).map(
-    ([key, value]) => `${key} ${JSON.stringify(value)}`
-  );
-  return [
-    input.action,
-    on.length === 0 ? "" : ` on ${on.join(", ")}`,
-    input.backend === undefined ? "" : ` (backend ${input.backend})`,
-    data.length === 0 ? "" : `, with ${data.join(", ")}`,
-  ].join("");
-};
-
 export const askActionLive = implement(askAction, (input) =>
   Effect.gen(function* ask() {
     yield* logAction(input, true);
@@ -168,7 +132,7 @@ export const askActionLive = implement(askAction, (input) =>
     const { expires, quote, words } = yield* offerCall(
       callSensitive,
       kept,
-      wordsOf(input, reached)
+      yield* approvalWords(input, reached)
     );
     return { expires, matched, quote, words };
   })
@@ -254,11 +218,17 @@ export const activateSceneLive = implement(
       yield* requireKind(scene, ["scene"]);
       // A scene is as sensitive as itself and what it sets.
       const target = { entities: [scene] };
-      const reached = yield* guardSensitive("scene.turn_on", target);
+      const data = transition === undefined ? {} : { transition };
+      const reached = yield* guardSensitive(
+        "scene.turn_on",
+        target,
+        undefined,
+        data
+      );
       yield* runAction(
         {
           action: "scene.turn_on",
-          data: transition === undefined ? {} : { transition },
+          data,
           target,
         },
         reached

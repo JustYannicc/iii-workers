@@ -42,7 +42,7 @@ export class Sensitive extends Schema.TaggedError<Sensitive>()("Sensitive", {
   }),
 }) {
   override get message() {
-    return `${this.matched.length} thing(s) in this call could do harm (matched says which); call ${this.use}, which the rules can hold for a person`;
+    return `${this.matched.length} item(s) need approval. Use ${this.use} and pass its quote and words to home::actions::call-sensitive`;
   }
 }
 
