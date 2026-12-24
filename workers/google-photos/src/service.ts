@@ -23,6 +23,10 @@ const photosDescription = (input: Parameters<typeof suites.google>[0]) => {
 export const service = defineService(
   photosDescription({
     base_url: "https://photospicker.googleapis.com",
+    limits: {
+      headers: [],
+      published: "allows 100,000 requests a minute for all accounts together",
+    },
     about: "Use the photos you pick",
     id: "google-photos",
     name: "Google Photos",
@@ -35,6 +39,10 @@ export const service = defineService(
 
 const libraryDescription = photosDescription({
   base_url: "https://photoslibrary.googleapis.com",
+  limits: {
+    headers: [],
+    published: "allows 10,000 requests a day for all accounts together",
+  },
   about: "Add photos and albums, and manage the ones added here",
   id: "google-photos-library",
   name: "Google Photos Library",

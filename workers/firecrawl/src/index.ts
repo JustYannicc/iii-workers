@@ -5,7 +5,6 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { cancelCrawlLive, getCrawlLive, startCrawlLive } from "./crawls.ts";
-import { limitsLive } from "./credit-reading.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { extractLive, getCreditsLive, mapLive, searchLive } from "./web.ts";
@@ -25,7 +24,7 @@ runMain(
     serve(searchLive, mapLive, startCrawlLive, getCrawlLive).pipe(
       Layer.provide(settings.layer)
     ),
-    serve(extractLive, getCreditsLive, limitsLive, cancelCrawlLive),
+    serve(extractLive, getCreditsLive, cancelCrawlLive),
     service.registered
   ).pipe(Layer.provide(worker))
 );

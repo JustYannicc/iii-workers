@@ -17,6 +17,11 @@ const apart = "google-cloud";
 
 export const projects = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published:
+        "allows 240 project lists and 600 other requests a minute for each project",
+    },
     base_url: RESOURCE_MANAGER,
     about: "List projects",
     id: "google-cloud",
@@ -28,6 +33,11 @@ export const projects = defineService(
 );
 export const creation = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published:
+        "allows 240 project lists and 600 other requests a minute for each project",
+    },
     base_url: RESOURCE_MANAGER,
     about: "Create projects",
     id: "google-cloud-create",
@@ -39,6 +49,11 @@ export const creation = defineService(
 );
 export const services = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published:
+        "allows 600 lists of enabled APIs and 120 changes a minute for each project",
+    },
     base_url: SERVICE_USAGE,
     about: "See which APIs a project uses",
     id: "google-cloud-services",
@@ -50,6 +65,11 @@ export const services = defineService(
 );
 export const enabling = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published:
+        "allows 600 lists of enabled APIs and 120 changes a minute for each project",
+    },
     base_url: SERVICE_USAGE,
     about: "Turn on APIs in a project",
     id: "google-cloud-enable",

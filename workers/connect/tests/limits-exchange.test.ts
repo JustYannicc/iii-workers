@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Deferred, Effect, Exit, Layer, Schema } from "effect";
+import { Deferred, Effect, Exit, Layer, Option, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { CallFailed, CurrentInvocation, testLayer } from "iii-effect";
+import { CurrentInvocation, testLayer } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import { findAccount, services } from "../src/accounts.ts";
 import { MOST_ANSWER_DEPTH } from "../src/answer-json.ts";
+import { sendAs } from "../src/api.ts";
 import { limitsChanged } from "../src/contracts.ts";
+import type { Service } from "../src/contracts.ts";
 import {
   listAccountsLive,
   requestLive,
@@ -16,7 +19,9 @@ import {
 } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import {
+  beginObservation,
   forgetKeyLimits,
+  limitObserver,
   limitUpdates,
   listLimitsLive,
   observeRefusal,
@@ -33,19 +38,24 @@ const asWorker = (worker: string, functionId: string) =>
     within: undefined,
   });
 
+const RETRY = { "Retry-After": "90" };
+
 const setup = async (
   status: number,
   intercept?: Intercept,
-  body = JSON.stringify({ message: "private response" })
+  body = JSON.stringify({ message: "private response" }),
+  sent: Readonly<Record<string, string>> = RETRY
 ) => {
   let requests = 0;
+  /** What the service answers, for a test to change. */
+  const reply = { body, sent, status };
   const server = createServer((_, response) => {
     requests += 1;
-    response.writeHead(status, {
+    response.writeHead(reply.status, {
       "content-type": "application/json",
-      "Retry-After": "90",
+      ...reply.sent,
     });
-    response.end(body);
+    response.end(reply.body);
   });
   server.listen(0, "127.0.0.1");
   onTestFinished(() => {
@@ -55,12 +65,12 @@ const setup = async (
   const { port } = Schema.decodeUnknownSync(
     Schema.Struct({ port: Schema.Int })
   )(server.address());
-  // Another worker that may send for search, and still reports no limits of it.
-  const world = makeWorld({ senders: { search: ["other"] } }, intercept);
+  const world = makeWorld({}, intercept);
   const { run, close } = open(world);
   onTestFinished(close);
-  const register = (id: string) =>
+  const register = (id: string, limits?: Service["api"]["limits"]) =>
     Effect.gen(function* registerSearchService() {
+      const declared = limits === undefined ? undefined : { limits };
       yield* registerServiceLive
         .handler({
           id,
@@ -68,6 +78,7 @@ const setup = async (
           api: {
             base_url: `http://127.0.0.1:${port}`,
             secret_answers: ["/protected"],
+            ...declared,
           },
           auth: { in: "header", name: "x-api-key", type: "api_key" },
           connecting: { key_from: { url: "https://search.example.com/keys" } },
@@ -78,7 +89,7 @@ const setup = async (
         key: `synthetic-${id}-key`,
       });
     });
-  return { register, run, world, requests: () => requests };
+  return { register, reply, run, world, requests: () => requests };
 };
 
 const ask = (service: string, worker: string, secret: boolean) => {
@@ -88,7 +99,6 @@ const ask = (service: string, worker: string, secret: boolean) => {
       service,
       method: "GET",
       path: secret ? "/protected" : "/find",
-      report_limits: true,
     })
     .pipe(
       asWorker(worker, secret ? "connect::request-secret" : "connect::request")
@@ -154,62 +164,118 @@ test("a rejected response body still leaves the retry time from the headers", as
   assert.equal(requests(), 1);
 });
 
-test("only the owner, no other sender, gets a cache label on an ordinary response and one failed read leaves the others intact", async () => {
-  const calls: unknown[] = [];
-  const reading = { unit: "credits", observed_at: Date.now(), remaining: 42 };
+test("an ordinary answer leaves what it says is left, with nothing asked for it", async () => {
   const { run, register, world, requests } = await setup(
     200,
-    ({ functionId, payload }, proceed) => {
-      if (functionId === "broken::limits") {
-        return Effect.fail(
-          new CallFailed({
-            code: "TIMEOUT",
-            functionId,
-            message: "Unavailable",
-          })
-        );
-      }
-      if (functionId === "search::limits") {
-        calls.push(payload);
-        return Effect.succeed({ readings: [reading] });
-      }
-      return proceed;
+    undefined,
+    JSON.stringify({
+      data: { left: 42, plan: 100, words: "private response" },
+    }),
+    {
+      "x-ratelimit-limit": "5000",
+      "x-ratelimit-remaining": "4999",
+      "x-ratelimit-reset": "60",
     }
   );
   const exit = await run(
-    Effect.gen(function* join() {
-      yield* register("search");
-      yield* register("broken");
-      const owner = yield* ask("search", "search", false);
-      assert.ok(owner.limit_scope !== undefined);
-      const sibling = yield* ask("broken", "broken", false);
-      assert.ok(sibling.limit_scope !== undefined);
-      assert.notEqual(owner.limit_scope, sibling.limit_scope);
-      assert.equal(
-        (yield* ask("search", "other", false)).limit_scope,
-        undefined
-      );
-      assert.equal(
-        (yield* ask("search", "search", true)).limit_scope,
-        undefined
-      );
+    Effect.gen(function* answers() {
+      yield* register("search", {
+        answers: [
+          {
+            included: "/data/plan",
+            name: "credits",
+            path: "/find",
+            remaining: "/data/left",
+            unit: "credits",
+          },
+        ],
+      });
+      yield* register("quiet", "none");
+      yield* register("fixed", {
+        headers: [],
+        published: "allows 100 requests a minute",
+      });
+      for (const id of ["search", "quiet", "fixed"]) {
+        yield* ask(id, id, false);
+      }
+      const asked = requests();
       const { reads } = world;
-      world.readsDown = true;
-      const result = yield* listLimitsLive.handler({});
-      assert.deepEqual(result.accounts, [
-        {
-          suite: "search",
-          service: "search",
-          account: owner.account,
-          readings: [reading],
-        },
-      ]);
-      assert.deepEqual(calls, [{ scope: owner.limit_scope }]);
+      const first = yield* listLimitsLive.handler({});
+      assert.deepEqual(yield* listLimitsLive.handler({}), first);
       assert.equal(world.reads, reads);
+      assert.equal(requests(), asked);
+      return first;
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(requests(), 4);
+  const { accounts, low_percent: low, services: silent } = exit.value;
+  assert.equal(low, 10);
+  assert.deepEqual(
+    silent.toSorted((a, b) => a.service.localeCompare(b.service)),
+    [
+      { published: "allows 100 requests a minute", service: "fixed" },
+      { published: null, service: "quiet" },
+    ]
+  );
+  assert.deepEqual(
+    accounts.map(({ readings, service }) => [
+      service,
+      readings.map(({ limit, name, remaining }) => [name, remaining, limit]),
+    ]),
+    [
+      [
+        "search",
+        [
+          ["credits", 42, undefined],
+          ["requests", 4999, 5000],
+        ],
+      ],
+    ]
+  );
+  assert.doesNotMatch(JSON.stringify(exit.value), /private/u);
+});
+
+test("the figures of another address are nobody's: one a redirect ends at, one that says who it is", async () => {
+  const elsewhere = createServer((_, response) => {
+    response.writeHead(200, {
+      "content-type": "application/json",
+      "x-ratelimit-limit": "100",
+      "x-ratelimit-remaining": "1",
+    });
+    response.end(JSON.stringify({ id: "person", name: "Person" }));
+  });
+  elsewhere.listen(0, "127.0.0.1");
+  onTestFinished(() => {
+    elsewhere.close();
+  });
+  await once(elsewhere, "listening");
+  const { port } = Schema.decodeUnknownSync(
+    Schema.Struct({ port: Schema.Int })
+  )(elsewhere.address());
+  const at = `http://127.0.0.1:${port}/me`;
+  const { run, register } = await setup(302, undefined, "{}", { Location: at });
+  const exit = await run(
+    Effect.gen(function* story() {
+      yield* register("search");
+      const answer = yield* ask("search", "search", false);
+      const service = yield* services.get("search");
+      const record = yield* findAccount("search", answer.account);
+      assert.ok(Option.isSome(service));
+      const who = yield* sendAs(
+        { ...service.value, identity: { id: "id", name: "name", url: at } },
+        yield* beginObservation(record),
+        { method: "GET", path: "/", url: at },
+        undefined,
+        [],
+        undefined,
+        "identity-check"
+      );
+      assert.equal(who.status, 200);
+      return (yield* listLimitsLive.handler({})).accounts;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, []);
 });
 
 test("a change to a stored key clears its warning without reading the key", async () => {
@@ -225,12 +291,149 @@ test("a change to a stored key clears its warning without reading the key", asyn
       yield* forgetKeyLimits("UNRELATED");
       assert.equal((yield* listLimitsLive.handler({})).accounts.length, 1);
       yield* forgetKeyLimits(name);
-      assert.deepEqual(yield* listLimitsLive.handler({}), { accounts: [] });
+      assert.deepEqual((yield* listLimitsLive.handler({})).accounts, []);
       assert.equal(world.reads, reads);
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(requests(), 1);
+});
+
+test.each([
+  [500, '{"message":"later"}', "application/json"],
+  [502, "<h1>Bad gateway</h1>", "text/html"],
+  [503, "", "application/json"],
+])(
+  "a failure (%s) takes no figure back, and its headers still count",
+  async (status, body, type) => {
+    const { reply, run, register } = await setup(
+      200,
+      undefined,
+      '{"left":42}',
+      {
+        "x-ratelimit-limit": "100",
+        "x-ratelimit-remaining": "9",
+      }
+    );
+    const exit = await run(
+      Effect.gen(function* story() {
+        yield* register("search", {
+          answers: [
+            {
+              name: "credits",
+              path: "/find",
+              remaining: "/left",
+              unit: "credits",
+            },
+          ],
+        });
+        yield* ask("search", "search", false);
+        reply.status = status;
+        reply.body = body;
+        reply.sent = {
+          "content-type": type,
+          "x-ratelimit-limit": "100",
+          "x-ratelimit-remaining": "8",
+        };
+        assert.equal((yield* ask("search", "search", false)).status, status);
+        return (yield* listLimitsLive.handler({})).accounts;
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const left = exit.value.flatMap(({ readings }) =>
+      readings.map(({ name, remaining }) => [name, remaining] as const)
+    );
+    assert.deepEqual(
+      new Map(left),
+      new Map([
+        ["credits", 42],
+        ["requests", 8],
+      ])
+    );
+  }
+);
+
+test("an open page hears of every credit spent, and of requests by whole percents", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* told() {
+      const heard = yield* Queue.unbounded<string>();
+      const engine = testLayer({
+        name: "connect",
+        observed: (id) => id === limitsChanged.id,
+        intercept: ({ functionId }, proceed) =>
+          functionId === limitsChanged.id
+            ? Queue.offer(heard, functionId).pipe(Effect.as({}))
+            : proceed,
+      });
+      const service: Service = {
+        api: {
+          base_url: "https://api.example.com",
+          limits: {
+            answers: [
+              {
+                included: "/plan",
+                name: "credits",
+                path: "/usage",
+                period_end: "/end",
+                remaining: "/left",
+                unit: "credits",
+              },
+            ],
+          },
+        },
+        auth: { in: "header", name: "x-api-key", type: "api_key" },
+        id: "search",
+        name: "Search",
+      };
+      /** An answer with these figures, and whether the page was told within the next second. */
+      const answer = (
+        credits: number,
+        requests: number,
+        end = "2027-01-01T00:00:00Z",
+        plan = 3000
+      ) =>
+        Effect.gen(function* answered() {
+          const { answered: tell } = yield* limitObserver(
+            {
+              account: "main",
+              connected_at: new Date(0).toISOString(),
+              identity: { id: "1", name: "one" },
+              scopes: [],
+              service: "search",
+              status: "connected",
+            },
+            service,
+            true
+          );
+          yield* (
+            tell?.({
+              body: { end, left: credits, plan },
+              headers: {
+                "x-ratelimit-limit": "5000",
+                "x-ratelimit-remaining": String(requests),
+              },
+              path: "/usage",
+              status: 200,
+            }) ?? Effect.void
+          );
+          yield* TestClock.adjust("2 seconds");
+          return (yield* Queue.clear(heard)).length;
+        });
+      yield* Effect.gen(function* story() {
+        yield* TestClock.setTime(Date.UTC(2026, 11, 1));
+        assert.equal(yield* answer(300, 5000), 1);
+        assert.equal(yield* answer(299, 5000), 1);
+        assert.equal(yield* answer(299, 4999), 0);
+        assert.equal(yield* answer(299, 4940), 1);
+        // The period and the plan are shown too; a second more or less is not.
+        const later = "2027-02-01T00:00:00Z";
+        assert.equal(yield* answer(299, 4940, later), 1);
+        assert.equal(yield* answer(299, 4940, "2027-01-31T23:59:59Z"), 0);
+        assert.equal(yield* answer(299, 4940, "2027-02-01T00:00:01Z"), 0);
+        assert.equal(yield* answer(299, 4940, later, 5000), 1);
+      }).pipe(Effect.provide(limitUpdates.pipe(Layer.provideMerge(engine))));
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
 });
 
 test("a stalled refresh cannot delay a reply and a burst only queues one more refresh", async () => {

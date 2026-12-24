@@ -35,7 +35,28 @@ export const atlassian = (product: {
   readonly scopes: readonly string[];
 }): Service => ({
   about: product.about,
-  api: { base_url: api },
+  api: {
+    base_url: api,
+    // Points an hour, of the OAuth app everybody here signs in through. Atlassian leaves out what is
+    // left while there is plenty, and names its bursts of a second beside them, which are not read.
+    // https://developer.atlassian.com/cloud/jira/platform/rate-limiting/
+    limits: {
+      headers: [
+        {
+          counts: "all_accounts",
+          field: "ratelimit",
+          policy: "ratelimit-policy",
+          unit: "points",
+        },
+        {
+          counts: "all_accounts",
+          field: "beta-ratelimit",
+          policy: "beta-ratelimit-policy",
+          unit: "points",
+        },
+      ],
+    },
+  },
   auth: {
     authorization_endpoint: `${auth}/authorize`,
     // audience names the API the token is for; prompt=consent is how Atlassian's consent page

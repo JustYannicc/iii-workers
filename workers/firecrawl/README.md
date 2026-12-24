@@ -4,7 +4,7 @@
 
 The worker holds no key. It tells connect how Firecrawl is reached and sends every request through `connect::request`, which adds the account's key.
 
-The Connections page shows the balance last read by `firecrawl::credits` and when it was checked. Its internal `firecrawl::limits` read uses that cached answer without contacting Firecrawl. The included allowance excludes additional credits, so the page never subtracts the balance to estimate usage. The billing period end is shown only when reported.
+The Connections page shows the balance Firecrawl last said and when it was checked. Connect reads it from the answer of that call and of its own check of the key (`api.limits` in `src/service.ts`), and never asks for it alone. The included allowance excludes additional credits, so the page never subtracts the balance to estimate usage. The billing period end is shown only when reported.
 
 ## Install
 

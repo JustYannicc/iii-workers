@@ -3,6 +3,21 @@
 import { defineService, suites } from "connect/service";
 
 const google = suites.google({
+  limits: {
+    // The account's storage, which Drive shares with Gmail and Photos: the one figure a Google
+    // answer holds. https://developers.google.com/workspace/drive/api/reference/rest/v3/about
+    answers: [
+      {
+        limit: "/storageQuota/limit",
+        name: "storage",
+        path: "/drive/v3/about",
+        unit: "bytes",
+        used: "/storageQuota/usage",
+      },
+    ],
+    headers: [],
+    published: "allows 325,000 units a minute for each person",
+  },
   about: "Find, read, change and share files",
   base_url: "https://www.googleapis.com",
   id: "google-drive",

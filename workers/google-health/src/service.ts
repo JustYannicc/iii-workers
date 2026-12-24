@@ -29,6 +29,10 @@ const written = (areas: readonly string[]) =>
 
 export const service = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published: "allows 300 requests a minute for each person",
+    },
     base_url: BASE_URL,
     apart,
     about: "Read activity, sleep and body measurements",
@@ -66,6 +70,10 @@ const optIn = (
 ) =>
   defineService(
     suites.google({
+      limits: {
+        headers: [],
+        published: "allows 300 requests a minute for each person",
+      },
       about,
       base_url: BASE_URL,
       apart,

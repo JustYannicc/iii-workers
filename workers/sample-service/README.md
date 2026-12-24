@@ -131,6 +131,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | The logo its row wears on the Connections page: the vendor's mark in `service-logos`, or its public home page (`vendor_site`), which connect fetches the icon from; `check:worker` fails for a service with neither | `src/service.ts` (`vendor_site`) |
 | A secret by reference: a person picks the key's `secret://` place on connect's page; no key is ever pasted or held here | `src/service.ts`, Configuration above |
 | Where a person gets what the sign-in asks for, for the Connections page: the key's page and what to do there (`connecting.key_from`); `not_yet` for a service that cannot be connected yet | `src/service.ts` (`connecting`) |
+| What the service publishes of its limits (`api.limits`), read by connect from answers the worker gets anyway and shown under **Limits** on the Connections page; `check:worker` fails for a service that does not say | `src/service.ts` (`limits`) |
 | A refusal is branched on by its status and the service's machine code, which the description declares (`errors`), never by the service's words; tests assert `refusedWith(failure)` from `connect/testing` | `src/service.ts` (`errors`), `tests/functions.test.ts` |
 | One request through connect per function, decoded with the contract's schema | `src/functions.ts` |
 | Numbers as `Schema.Int` with bounds, an optional `account` that defaults | `src/contracts.ts` |

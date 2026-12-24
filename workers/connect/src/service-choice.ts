@@ -232,6 +232,7 @@ export const whyNotWords = (service: Service): Said | undefined => {
     service.known_limit,
     service.lasts?.instead,
     service.unticked_because,
+    service.api.limits === "none" ? undefined : service.api.limits?.published,
   ];
   if (!words.every((each) => each === undefined || isPlain(each))) {
     return say("services.words");

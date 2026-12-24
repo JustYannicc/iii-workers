@@ -14,7 +14,6 @@ import {
   urlOf,
 } from "./answers.ts";
 import { extract, getCredits, map, search } from "./contracts.ts";
-import { rememberCredits } from "./credit-reading.ts";
 import { atMost, FIRECRAWL_TIMEOUT_MS, MARKDOWN } from "./limits.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -152,15 +151,9 @@ export const mapLive = implement(map, (input) =>
 export const getCreditsLive = implement(getCredits, ({ account }) =>
   Effect.gen(function* getCreditsHandler() {
     const log = yield* EvlogLogger;
-    const { body, scope } = yield* service.sendForLimits({
-      account,
-      method: "GET",
-      path: "/v2/team/credit-usage",
-    });
-    const { data } = yield* Effect.succeed(body).pipe(
-      service.as(CreditsAnswer)
-    );
-    yield* rememberCredits(scope, data);
+    const { data } = yield* service
+      .send({ account, method: "GET", path: "/v2/team/credit-usage" })
+      .pipe(service.as(CreditsAnswer));
     log.set({ firecrawl: { remaining: data.remainingCredits } });
     return {
       period_end: orNull(data.billingPeriodEnd),

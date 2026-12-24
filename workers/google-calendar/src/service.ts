@@ -4,6 +4,10 @@
 import { defineService, suites } from "connect/service";
 
 const google = suites.google({
+  limits: {
+    headers: [],
+    published: "allows 600 requests a minute for each person",
+  },
   // Calendar v3 lives under /calendar/v3 on this origin.
   about: "See and change events and calendars",
   base_url: "https://www.googleapis.com",

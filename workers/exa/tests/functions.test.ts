@@ -318,9 +318,15 @@ test("the description connect keeps sends the key in x-api-key to Exa's API only
         status: 400,
       },
       key_check: { paths: ["/search", "/answer", "/contents"] },
+      limits: {
+        headers: [],
+        published:
+          "allows 10 searches a second on its Starter plan, and more on others",
+      },
     },
     auth: { in: "header", name: "x-api-key", type: "api_key" },
     connecting: {
+      plans_url: "https://exa.ai/pricing",
       key_from: {
         how: "In Exa's dashboard, API Keys, then Create key.",
         url: "https://dashboard.exa.ai/api-keys",

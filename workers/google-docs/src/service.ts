@@ -5,6 +5,10 @@ import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published: "allows 300 reads and 60 changes a minute for each person",
+    },
     about: "Read and write documents",
     base_url: "https://docs.googleapis.com",
     id: "google-docs",

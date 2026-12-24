@@ -13,6 +13,11 @@ export const cloakbrowser = defineService({
   api: {
     // check-public: allow CloakHQ's public download host
     base_url: "https://cloakbrowser.dev",
+    limits: {
+      headers: [],
+      published:
+        "allows as many browsers at once as the plan gives, one without a plan",
+    },
   },
   // CloakHQ takes the key as a bearer token on its downloads. No request of connect's can tell a
   // working key from a refused one without spending a download, so a key is linked untested; the

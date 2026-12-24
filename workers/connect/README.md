@@ -196,13 +196,32 @@ Run `image-resize` for icons to appear. It re-encodes each image as a PNG within
 
 ## Limits on Connections
 
-The account row shows HTTP 429 refusals from service requests, identity checks, discovery lists and AWS role requests. Connect reads the retry time from the headers even if it has to discard the body. Recording a refusal leaves the sign-in unchanged.
+**Limits** in an account's **…** menu says what each of its services last said is left, of how much, and when that renews. Connect takes the figures from answers it gets anyway: the requests workers send, and its own check of the account. It never asks a service for them, and reading them (`connect::limits`) reaches no service, reads no credential and spends nothing.
 
-A Retry-After delay or HTTP date in the next 31 days keeps the warning visible until that time, shown in the browser's time zone. A newer valid retry replaces it. A missing, past, immediate or more distant retry leaves any existing deadline in place. Without a deadline, the warning clears after a successful service request or one day.
+**What is read.** Without a word in a service's description, the headers most services share: `x-ratelimit-*`, `ratelimit-*` and `x-rate-limit-*` (a limit and what is left of it, from the same family), and the `ratelimit` field with its `ratelimit-policy`. A reset may be seconds from now, Unix seconds or milliseconds, or a date with its zone. `api.limits` in a description says otherwise:
 
-A service that hasn't reported a limit is not mentioned. The limits display reads cached observations through `connect::limits`. It does not ask the vendor, retrieve a credential or spend a credit. A restart, replacement key or eviction can leave the reading unknown. When the store reports a change to a linked key, Connect drops its readings and ignores replies to requests started before the change. A change outside Connect that the store does not announce can leave an old reading visible. The private `connect::limits::on-changed` event tells an open page to refresh after a refusal and carries no request data.
+```ts
+limits: {
+  // Figures in the body of an answer a worker or the check asks for already, by JSON pointer.
+  answers: [
+    { name: "credits", path: "/v2/team/credit-usage", remaining: "/data/remainingCredits", included: "/data/planCredits", period_end: "/data/billingPeriodEnd", unit: "credits" },
+  ],
+  // The service's own headers, in place of the common ones; [] reads none.
+  headers: [{ name: "calls", limit: "x-quota", used: "x-quota-used", resets: "x-quota-reset", every_seconds: 86400 }],
+  // What it publishes when no answer says what is left. It follows the service's name.
+  published: "allows 1,000 requests every 15 minutes",
+}
+```
 
-A service worker named for its service can use `sendForLimits` on a request it already makes. Save only the decoded numbers and times under the returned opaque scope. Answer `limitsContract(worker)` from that cache for Connect alone. A missing scope is normal with older versions of Connect. Set `connecting.plans_url` to a public HTTPS page comparing plans.
+A limit that renews within a minute is not read from the `ratelimit` field: it is over before anyone reads of it. `counts` says of a declared limit what it counts, where that is not the account's requests as a whole: `"all_accounts"` for one shared by everything asked through the same app or project, `"one_kind"` for a service that has a limit for each kind of request and does not name which, of which the scarcest stands until it renews: a raised plan shows once the old window ended, and where the service gives no renewal time the latest stands. The page says so beside the figure. What was used in one answer and the most there can be in another, under one `name`, are put together, as fresh as the older of the two. `only_if` names a field of the answer that has to hold: when it does not, or the figure is no longer there, what that answer said before is taken back. Only an answer that succeeded is read this way: a failure takes no figure back.
+
+`limits: "none"` is for a service that publishes none, and the page says so. `included` is what a plan gives, which is no cap: more can be left than that. `period_end` is the end of a period the service does not say it renews at. Set `connecting.plans_url` to a public HTTPS page comparing plans, and the line links to it.
+
+**What is kept.** The latest numbers and times of each limit, in memory, by account and service: never a header, a URL or an answer. A reading goes when its limit renews, when the service refuses a payment (402), and with the sign-in or key it was read for. When the store reports a change to a linked key, Connect drops its readings and ignores answers to requests started before the change. A change outside Connect that the store does not announce can leave an old reading visible. After a restart there is none until the next answer: a worker's request, or connect's own check of the account within `check_every_hours`. Connect makes no call sooner to fill it in. An answer that came by a redirect, from a media origin, from another store of the service or from an identity address outside `base_url` says nothing of the account's limits.
+
+**Refusals.** An HTTP 429 from a service request, an identity check, a discovery list or an AWS role request is shown with the time it works again. Connect reads that time from the headers even if it has to discard the body. Recording a refusal leaves the sign-in unchanged. A Retry-After delay or HTTP date in the next 31 days keeps the refusal visible until that time, shown in the browser's time zone. A newer valid retry replaces it. A missing, past, immediate or more distant retry leaves any existing deadline in place. Without a deadline, it clears after a successful request or one day.
+
+A refusal, and a limit with no more left than the setting `limit_warning_percent`, are marked and come first. The private `connect::limits::on-changed` event tells an open page to read again when what it shows changed, and carries no account or figure.
 
 ## Functions
 

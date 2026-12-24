@@ -62,6 +62,8 @@ export const zoho = (product: {
   readonly about: string;
   /** A small read of the product's own API that shows an account works: connect's `api.check`. */
   readonly check: NonNullable<Service["api"]["check"]>;
+  /** What the product publishes of its limits: connect's `api.limits`. */
+  readonly limits: NonNullable<Service["api"]["limits"]>;
   /** A product few accounts need: an import turns it on only when it names it. */
   readonly opt_in?: boolean;
 }): Service => ({
@@ -69,6 +71,7 @@ export const zoho = (product: {
   api: {
     base_url: `https://${product.host}.{site}`,
     check: product.check,
+    limits: product.limits,
   },
   auth: {
     authorization_endpoint: "https://accounts.{site}/oauth/v2/auth",

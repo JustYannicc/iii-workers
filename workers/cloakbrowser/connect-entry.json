@@ -2,7 +2,13 @@
   "owner": "cloakbrowser",
   "kind": "one_time",
   "description": {
-    "api": { "base_url": "https://cloakbrowser.dev" },
+    "api": {
+      "base_url": "https://cloakbrowser.dev",
+      "limits": {
+        "headers": [],
+        "published": "allows as many browsers at once as the plan gives, one without a plan"
+      }
+    },
     "auth": {
       "in": "header",
       "name": "Authorization",

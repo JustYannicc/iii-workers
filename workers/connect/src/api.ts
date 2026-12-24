@@ -50,8 +50,9 @@ import { asksFor, REDIRECTS } from "./http-redirects.ts";
 import type { Asks } from "./http-redirects.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
-import { rateLimitObserver } from "./limits.ts";
-import type { RateLimitObserver } from "./limits.ts";
+import type { Answered as LimitAnswer } from "./limit-readings.ts";
+import { limitObserver } from "./limits.ts";
+import type { LimitObserver } from "./limits.ts";
 import { allowsMediaOrigin, atMediaOrigin } from "./media.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import {
@@ -1528,6 +1529,27 @@ export const bodyOf = (
   return handedOn.equals(came) ? { body } : { blanked: true, body };
 };
 
+/** A 429 is kept as soon as its headers are there, whatever becomes of its body. */
+const tellRefused = (
+  limits: LimitObserver | undefined,
+  status: number,
+  retryAfter: string | undefined
+) =>
+  status === 429 && limits !== undefined
+    ? limits.refused(retryAfter)
+    : Effect.void;
+
+/**
+ * What an answer says is left. Another address's answer says nothing of the account's limits: one a
+ * redirect ended at, or the one that says who is signed in, where that is not the API's own.
+ */
+const tellAnswered = (
+  limits: LimitObserver | undefined,
+  own: boolean,
+  answer: LimitAnswer
+) =>
+  own && limits?.answered !== undefined ? limits.answered(answer) : Effect.void;
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -1544,7 +1566,7 @@ export const send = Effect.fn("connect.send")(function* send(
    * type: "request" for a caller, "identity-check" for Connect, "confirmation" for HTTP status alone.
    */
   from: "request" | "identity-check" | "confirmation" = "request",
-  onRateLimit?: RateLimitObserver
+  limits?: LimitObserver
 ) {
   const secrets = [token];
   const client = yield* HttpClient.HttpClient;
@@ -1604,9 +1626,7 @@ export const send = Effect.fn("connect.send")(function* send(
     const within = toldWithin(request, carried, () =>
       redirectTold(service, at, request, response.status, headers.location)
     );
-    if (response.status === 429 && onRateLimit !== undefined) {
-      yield* onRateLimit(headers["retry-after"]);
-    }
+    yield* tellRefused(limits, response.status, headers["retry-after"]);
     const type = contentTypeOf(response.headers["content-type"]);
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
@@ -1637,6 +1657,13 @@ export const send = Effect.fn("connect.send")(function* send(
     // What a caller fetched that is not the API's own JSON is never read as the token refused.
     const judgedAs = from === "request" ? judgeRequest(request, type) : from;
     const status = statusOf(service, read.judged, response.status, judgedAs);
+    const own = url.origin === new URL(service.api.base_url).origin;
+    yield* tellAnswered(limits, direct && own, {
+      body: read.judged,
+      headers: response.headers,
+      path: request.path,
+      status,
+    });
     // Only the identity check also needs to distinguish a plain HTTP 401 for the link message.
     const refusedInBody =
       status === 401 &&
@@ -1969,7 +1996,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // refusal of this key. Where the service has an identity endpoint, only that endpoint refusing
   // the very same credential confirms it; a healthy or unreadable answer there leaves the account
   // as it was and hands the caller the original refusal.
-  const onRateLimit = yield* rateLimitObserver(record, service.id);
+  // A media origin is another address, which counts apart.
+  const limits = yield* limitObserver(
+    record,
+    service,
+    media === undefined && store === undefined
+  );
   const attempt = Effect.fnUntraced(function* attempt(used: Redacted.Redacted) {
     const response = yield* send(
       target,
@@ -1979,7 +2011,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       following,
       destination,
       from,
-      onRateLimit
+      limits
     );
     const keyRefused = response.keyCheck === "refused";
     const tokenRefused = response.status === 401 && response.credentialed;
@@ -2032,7 +2064,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       undefined,
       destination,
       service.identity?.from === "id_token" ? "confirmation" : "identity-check",
-      onRateLimit
+      limits
     ).pipe(
       // Swallowed on purpose: a failed identity check cannot confirm a refusal. The caller still gets the original response.
       Effect.option

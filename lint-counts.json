@@ -129,7 +129,7 @@
     "workers/connect/src/import-check.ts": 1,
     "workers/connect/src/importer.ts": 1,
     "workers/connect/src/keys.ts": 4,
-    "workers/connect/src/kit.ts": 9,
+    "workers/connect/src/kit.ts": 8,
     "workers/connect/src/oauth.ts": 1,
     "workers/connect/src/sign-in.ts": 2,
     "workers/connect/src/sites.ts": 1,

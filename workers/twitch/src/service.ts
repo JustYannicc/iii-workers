@@ -7,7 +7,23 @@ export const twitch = {
   // Helix lives under /helix on this origin; every path a function sends starts with it. Every
   // Helix request also needs a Client-Id header equal to the OAuth app's client id, the app the
   // operator gives connect (connect::clients::set): connect sends it.
-  api: { base_url: "https://api.twitch.tv", client_id_header: "Client-Id" },
+  api: {
+    base_url: "https://api.twitch.tv",
+    client_id_header: "Client-Id",
+    // https://dev.twitch.tv/docs/api/guide/#twitch-rate-limits
+    limits: {
+      headers: [
+        {
+          every_seconds: 60,
+          limit: "ratelimit-limit",
+          name: "points",
+          remaining: "ratelimit-remaining",
+          resets: "ratelimit-reset",
+          unit: "points",
+        },
+      ],
+    },
+  },
   auth: {
     // The endpoints are given, so nothing is discovered. Twitch lets no app register itself:
     // whoever runs the engine registers one in Twitch's developer console and gives it to

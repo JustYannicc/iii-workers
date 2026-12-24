@@ -16,7 +16,7 @@ import {
 import type { ExactAccount, Service } from "./contracts.ts";
 import { requestRefused } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
-import { observeAnswer } from "./limits.ts";
+import { beginObservation, observeAnswer } from "./limits.ts";
 import { shownTemplate } from "./path-template.ts";
 import { wrongDoor } from "./secret-answers.ts";
 import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
@@ -87,7 +87,8 @@ export const requestExactLive = implement(requestExact, (input) =>
     if (Result.isFailure(held)) {
       return yield* refuse(held.failure);
     }
-    const { record, service } = held.success;
+    const { service } = held.success;
+    const record = yield* beginObservation(held.success.record);
     const response = yield* sendAs(
       service,
       record,
@@ -104,7 +105,7 @@ export const requestExactLive = implement(requestExact, (input) =>
     if (response.status >= 300 && response.status < 400) {
       return yield* refuse("redirect");
     }
-    yield* observeAnswer(record, service.id, response, false);
+    yield* observeAnswer(record, service.id, response);
     log.set({ connect: { status: response.status } });
     return {
       ...saidBlanked(response),

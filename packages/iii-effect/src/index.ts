@@ -80,7 +80,6 @@ export {
   Need,
   connectionsContract,
 } from "./connections-contract.ts";
-export { LimitReading, limitsContract } from "./limits-contract.ts";
 export { servedConnections } from "./connections.ts";
 export {
   VIEW_MIME,

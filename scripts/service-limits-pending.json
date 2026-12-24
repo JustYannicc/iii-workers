@@ -1,0 +1,24 @@
+{
+  "asvz": {
+    "asvz": "its pages are drawn by script and showed no text to read, and nothing about a limit was found"
+  },
+  "audible": {
+    "audible-app": "the API its apps use has no public documentation"
+  },
+  "dropout": {
+    "dropout": "its help and terms showed no text to read, and nothing about a limit was found"
+  },
+  "luma": {
+    "luma": "only the hosting API documents its limits, and the website is not that",
+    "luma-feed": "only the hosting API documents its limits, and the personal feed is not that"
+  },
+  "migros": {
+    "migros": "its shop pages are drawn by script and showed no text to read"
+  },
+  "nebula": {
+    "nebula": "a post of theirs says that there is a limit without a figure, and its help showed no text to read"
+  },
+  "sbb": {
+    "sbb": "its pages showed no text to read, and only the partner APIs, which are not used, are known to have quotas"
+  }
+}

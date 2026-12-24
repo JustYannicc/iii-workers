@@ -10,6 +10,26 @@ const kit = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://app.simplelogin.io",
+    // How many aliases there are, and how many a free account may have. A paid one has no such cap,
+    // though the answer names it there too.
+    limits: {
+      answers: [
+        {
+          name: "aliases",
+          path: "/api/stats",
+          unit: "aliases",
+          used: "/nb_alias",
+        },
+        {
+          limit: "/max_alias_free_plan",
+          name: "aliases",
+          only_if: { at: "/is_premium", is: false },
+          path: "/api/user_info",
+          unit: "aliases",
+        },
+      ],
+      headers: [],
+    },
     // SimpleLogin hands out credentials of its own on a few endpoints this worker never calls
     // (signing in, making a key, a web-session token); were one reached, connect blanks them.
     withhold: [
@@ -22,6 +42,7 @@ const kit = defineService({
   auth: { in: "header", name: "Authentication", type: "api_key" },
   // Where a person gets the key, for connect's Connections page.
   connecting: {
+    plans_url: "https://simplelogin.io/pricing/",
     key_from: {
       how: "Sign in to SimpleLogin, then API Keys, then Create, with a name such as iii.",
       url: "https://app.simplelogin.io/dashboard/api_key",

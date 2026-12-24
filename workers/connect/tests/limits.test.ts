@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { observations, retryTime } from "../src/limit-observations.ts";
-import { limitWords } from "../ui/src/limit-words.ts";
+import type { Said } from "../src/limit-readings.ts";
 
 const now = Date.UTC(2026, 0, 1);
 const record = {
@@ -42,20 +42,18 @@ test("a past, immediate or implausible retry keeps the refusal without a deadlin
       record,
       "mail",
       { status: 429, headers: { "retry-after": value } },
-      now,
-      false
+      now
     );
     assert.deepEqual(cache.read(record, "mail", now)?.refusal, {
       refused_at: now,
     });
   }
-  cache.recordAnswer(record, "mail", refusal, now, false);
+  cache.recordAnswer(record, "mail", refusal, now);
   cache.recordAnswer(
     record,
     "mail",
     { status: 429, headers: { "retry-after": "5" } },
-    now + 1,
-    false
+    now + 1
   );
   assert.equal(
     cache.read(record, "mail", now + 1)?.refusal?.retry_at,
@@ -65,7 +63,7 @@ test("a past, immediate or implausible retry keeps the refusal without a deadlin
 
 test("refusals follow the account through a rename but stay off sibling services and replacement keys", () => {
   const cache = observations();
-  cache.recordAnswer(record, "mail", refusal, now, false);
+  cache.recordAnswer(record, "mail", refusal, now);
   assert.equal(cache.read(record, "drive", now), undefined);
   assert.equal(
     cache.read({ ...record, account_id: "second" }, "mail", now),
@@ -75,7 +73,7 @@ test("refusals follow the account through a rename but stay off sibling services
     cache.read({ ...record, key_revision: "new" }, "mail", now),
     undefined
   );
-  cache.recordAnswer(record, "mail", ok, now + 1, false);
+  cache.recordAnswer(record, "mail", ok, now + 1);
   assert.deepEqual(
     cache.read({ ...record, account: "renamed" }, "mail", now + 1)?.refusal,
     { refused_at: now, retry_at: now + 90_000 }
@@ -85,108 +83,167 @@ test("refusals follow the account through a rename but stay off sibling services
 
 test("a rate refusal without a time clears on success and a 503 is not a rate refusal", () => {
   const cache = observations();
-  cache.recordAnswer(record, "mail", { ...refusal, status: 503 }, now, false);
+  cache.recordAnswer(record, "mail", { ...refusal, status: 503 }, now);
   assert.equal(cache.read(record, "mail", now), undefined);
-  cache.recordAnswer(record, "mail", { status: 429, headers: {} }, now, false);
+  cache.recordAnswer(record, "mail", { status: 429, headers: {} }, now);
   assert.deepEqual(cache.read(record, "mail", now)?.refusal, {
     refused_at: now,
   });
-  cache.recordAnswer(record, "mail", ok, now + 1, false);
+  cache.recordAnswer(record, "mail", ok, now + 1);
   assert.equal(cache.read(record, "mail", now + 1)?.refusal, undefined);
 });
+
+/** What an answer's headers say. */
+const said = (...readings: readonly Said["readings"][number][]) => [
+  { from: "headers", readings },
+];
+
+const reading = (remaining: number, observed_at: number) =>
+  ({
+    limit: 100,
+    name: "core",
+    observed_at,
+    remaining,
+    unit: "requests",
+  }) as const;
 
 test("a re-linked key cannot pick up a late reading of the previous key", () => {
   const cache = observations();
   const changed = { ...record, key_revision: "new" };
-  const current = cache.recordAnswer(changed, "search", ok, now, true);
-  const old = cache.recordAnswer(record, "search", ok, now + 1, true);
-  assert.ok(current !== undefined && old !== undefined && current !== old);
-  assert.equal(cache.read(changed, "search", now + 2)?.scope, current);
+  cache.recordReadings(changed, "search", said(reading(90, now)), now);
+  cache.recordReadings(record, "search", said(reading(5, now + 1)), now + 1);
+  assert.deepEqual(cache.read(changed, "search", now + 2)?.readings, [
+    reading(90, now),
+  ]);
 });
 
 test("a store replacement retires the balance and refusal even for late replies", () => {
   const cache = observations();
   const linked = { ...record, secret: "secret://SEARCH" };
   const old = cache.begin(linked);
-  const balance = cache.recordAnswer(old, "search", ok, now, true);
-  assert.ok(balance !== undefined);
-  cache.recordAnswer(old, "search", refusal, now + 1, false);
+  cache.recordReadings(old, "search", said(reading(9, now)), now);
+  cache.recordAnswer(old, "search", refusal, now + 1);
   assert.equal(cache.forget("secret://OTHER"), false);
-  assert.equal(cache.read(linked, "search", now + 2)?.scope, balance);
+  assert.equal(cache.read(linked, "search", now + 2)?.readings.length, 1);
   assert.ok(cache.read(linked, "search", now + 2)?.refusal !== undefined);
 
   assert.equal(cache.forget(linked.secret), true);
   assert.equal(cache.read(linked, "search", now + 3), undefined);
   const fresh = cache.begin(linked);
-  const next = cache.recordAnswer(fresh, "search", ok, now + 4, true);
-  assert.ok(next !== undefined && next !== balance);
-  assert.equal(cache.recordAnswer(old, "search", ok, now + 5, true), undefined);
-  cache.recordAnswer(old, "search", refusal, now + 6, false);
-  cache.recordAnswer(
-    old,
-    "search",
-    { status: 402, headers: {} },
-    now + 7,
-    false
-  );
-  const current = cache.read(linked, "search", now + 8);
-  assert.equal(current?.scope, next);
-  assert.equal(current?.refusal, undefined);
+  cache.recordReadings(fresh, "search", said(reading(80, now + 4)), now + 4);
+  cache.recordReadings(old, "search", said(reading(1, now + 5)), now + 5);
+  cache.recordAnswer(old, "search", refusal, now + 6);
+  cache.recordAnswer(old, "search", { status: 402, headers: {} }, now + 7);
+  assert.deepEqual(cache.read(linked, "search", now + 8), {
+    readings: [reading(80, now + 4)],
+    refusal: undefined,
+  });
 });
 
-test("only the latest credit reply is visible and a payment refusal retires it", () => {
+test("each limit keeps its latest reading, until it renews or a payment refusal retires them", () => {
   const cache = observations();
-  const first = cache.recordAnswer(record, "search", ok, now, true);
-  const second = cache.recordAnswer(record, "search", ok, now + 1, true);
-  assert.notEqual(first, second);
-  assert.equal(cache.read(record, "search", now + 1)?.scope, second);
-  cache.recordAnswer(record, "search", refusal, now + 2, false);
+  const search = {
+    ...reading(3, now),
+    name: "search",
+    resets_at: now + 60_000,
+  };
+  const minute = { ...search, every_seconds: 60, name: "minute" };
+  cache.recordReadings(
+    record,
+    "code",
+    said(reading(50, now), search, minute),
+    now
+  );
+  cache.recordReadings(record, "code", said(reading(49, now + 1)), now + 1);
+  assert.deepEqual(cache.read(record, "code", now + 2)?.readings, [
+    reading(49, now + 1),
+    search,
+    minute,
+  ]);
+  // What is left is unknown once a limit renewed; what it is stays true where its window is known.
+  assert.deepEqual(cache.read(record, "code", now + 60_000)?.readings, [
+    reading(49, now + 1),
+    {
+      every_seconds: 60,
+      limit: 100,
+      name: "minute",
+      observed_at: now,
+      unit: "requests",
+    },
+  ]);
+  cache.recordAnswer(record, "code", refusal, now + 60_000);
   cache.recordAnswer(
     record,
-    "search",
+    "code",
     { status: 402, headers: {} },
-    now + 3,
-    false
+    now + 60_001
   );
-  const after = cache.read(record, "search", now + 4);
-  assert.equal(after?.scope, undefined);
-  assert.equal(after?.refusal?.retry_at, now + 90_002);
+  const after = cache.read(record, "code", now + 60_002);
+  assert.deepEqual(after?.readings, []);
+  assert.equal(after?.refusal?.retry_at, now + 150_000);
 });
 
-test("extra credits, unknown limits, a retry and a period ending while the page is open", () => {
-  const base = {
-    account: "main",
-    service: "firecrawl",
-    suite: "firecrawl",
-    readings: [],
-  };
-  assert.equal(limitWords(base, now), undefined);
-  const reading = {
-    unit: "credits",
-    remaining: 420,
-    included: 3000,
+test("what was used in one answer and the most there can be in another make what is left", () => {
+  const cache = observations();
+  const base = { name: "aliases", unit: "aliases" } as const;
+  const used = (count: number, at: number) => ({
+    from: "/stats aliases",
+    readings: [{ ...base, observed_at: at, used: count }],
+  });
+  const cap = (at: number, limit?: number) => ({
+    from: "/me aliases",
+    readings: limit === undefined ? [] : [{ ...base, limit, observed_at: at }],
+  });
+  const now_ = (at: number) => cache.read(record, "mail", at)?.readings[0];
+  cache.recordReadings(record, "mail", [used(9, now)], now);
+  cache.recordReadings(record, "mail", [cap(now + 5, 10)], now + 5);
+  // As fresh as the older half.
+  assert.deepEqual(now_(now + 6), {
+    ...base,
+    limit: 10,
     observed_at: now,
-    period_end: now + 120_000,
+    remaining: 1,
+    used: 9,
+  });
+  // A paid plan has no cap: the answer that named it takes it back.
+  cache.recordReadings(record, "mail", [cap(now + 7)], now + 7);
+  cache.recordReadings(record, "mail", [used(312, now + 8)], now + 8);
+  assert.deepEqual(now_(now + 9), { ...base, observed_at: now + 8, used: 312 });
+});
+
+test("a limit that renewed still says what it counts", () => {
+  const cache = observations();
+  const shared = {
+    counts: "all_accounts",
+    every_seconds: 60,
+    limit: 100,
+    name: "requests",
+    observed_at: now,
+    unit: "requests",
   } as const;
-  const entry = { ...base, readings: [reading] };
-  const normal = limitWords(entry, now)?.text ?? "";
-  assert.match(normal, /^420 of .* credits left/u);
-  assert.match(normal, /Period ends/u);
-  assert.doesNotMatch(normal, /resets/iu);
-  assert.doesNotMatch(
-    limitWords({ ...base, readings: [{ ...reading, remaining: 4000 }] }, now)
-      ?.text ?? "",
-    / of /u
-  );
-  assert.equal(limitWords(entry, now + 120_000), undefined);
-  const held = { ...entry, refused_at: now, retry_at: now + 60_000 };
-  assert.match(
-    limitWords(held, now)?.text ?? "",
-    /Too many requests.*Try again/u
-  );
-  assert.equal(limitWords(held, now + 60_000)?.text, normal);
-  assert.match(
-    limitWords({ ...base, refused_at: now }, now)?.text ?? "",
-    /Retry time unknown/u
-  );
+  cache.recordReadings(record, "host", said({ ...shared, remaining: 3 }), now);
+  assert.deepEqual(cache.read(record, "host", now + 60_001)?.readings, [
+    shared,
+  ]);
+});
+
+test("of several limits under one name the scarcest stands until it renews", () => {
+  const cache = observations();
+  const kind = (limit: number, remaining: number, resets_at: number) =>
+    ({
+      counts: "one_kind",
+      limit,
+      name: "requests",
+      observed_at: now,
+      remaining,
+      resets_at,
+      unit: "requests",
+    }) as const;
+  const narrow = kind(100, 1, now + 60_000);
+  const wide = kind(500, 499, now + 900_000);
+  cache.recordReadings(record, "host", said(narrow), now);
+  cache.recordReadings(record, "host", said(wide), now + 1);
+  assert.deepEqual(cache.read(record, "host", now + 2)?.readings, [narrow]);
+  cache.recordReadings(record, "host", said(wide), now + 60_000);
+  assert.deepEqual(cache.read(record, "host", now + 60_001)?.readings, [wide]);
 });

@@ -13,6 +13,7 @@ const people = zoho({
   about: "Attendance, time logs and leave",
   check: { path: "/people/api/views" },
   host: "people",
+  limits: "none",
   id: "zoho-people",
   name: "Zoho People",
   scopes: ["ZOHOPEOPLE.attendance.ALL"],

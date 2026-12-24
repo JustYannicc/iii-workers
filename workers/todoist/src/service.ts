@@ -5,6 +5,10 @@ import { defineService } from "connect/service";
 export const todoist = defineService({
   api: {
     base_url: "https://api.todoist.com",
+    limits: {
+      headers: [],
+      published: "allows 1,000 partial and 100 full syncs in 15 minutes",
+    },
     // Todoist's profile carries the person's permanent API token, and an address for live updates
     // with a token of its own in it; neither is ever passed on.
     withhold: ["token", "device_token", "websocket_url"],

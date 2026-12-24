@@ -15,6 +15,11 @@ export const API = "/youtube/v3";
 
 export const service = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published:
+        "allows 10,000 units a day for all accounts together, and renews them at midnight Pacific time",
+    },
     base_url: "https://youtube.googleapis.com",
     about: "See subscriptions, playlists and likes",
     id: "youtube",
@@ -26,6 +31,11 @@ export const service = defineService(
 
 export const manage = defineService(
   suites.google({
+    limits: {
+      headers: [],
+      published:
+        "allows 10,000 units a day for all accounts together, and renews them at midnight Pacific time",
+    },
     base_url: "https://youtube.googleapis.com",
     about: "Change playlists, likes and subscriptions",
     id: "youtube-manage",

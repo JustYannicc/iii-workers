@@ -43,6 +43,7 @@ test("the worker registers npm and its identity check with Connect", async () =>
   assert.equal(description.id, "npm");
   assert.deepEqual(description.api, {
     base_url: "https://registry.npmjs.org",
+    limits: "none",
   });
   assert.deepEqual(description.auth, {
     in: "header",

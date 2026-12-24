@@ -10,6 +10,20 @@ export const service = defineService({
     // https://docs.firecrawl.dev/api-reference/endpoint/credit-usage
     check: { path: "/v2/team/credit-usage" },
     key_check: { paths: ["/v2/team/credit-usage"] },
+    // What that read says of the balance. The plan's credits are no cap: a team can hold more, bought
+    // or given, and the end of the period is not said to renew them.
+    limits: {
+      answers: [
+        {
+          included: "/data/planCredits",
+          name: "credits",
+          path: "/v2/team/credit-usage",
+          period_end: "/data/billingPeriodEnd",
+          remaining: "/data/remainingCredits",
+          unit: "credits",
+        },
+      ],
+    },
   },
   auth: {
     in: "header",

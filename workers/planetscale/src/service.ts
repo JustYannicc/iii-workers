@@ -51,6 +51,7 @@ const moreScopes = [
 export const planetscale = defineService({
   api: {
     base_url: "https://api.planetscale.com",
+    limits: { headers: [], published: "allows 600 requests a minute" },
     // A role's or password's plain-text secret and connection strings are credentials; none of
     // them ever reaches a function, whichever answer carries them.
     withhold: ["password", "plain_text", "connection_strings", "database_url"],

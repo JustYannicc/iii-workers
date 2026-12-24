@@ -8,6 +8,10 @@ import { defineService, suites } from "connect/service";
 const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 
 const google = suites.google({
+  limits: {
+    headers: [],
+    published: "allows 2,400 requests a minute for each person",
+  },
   about: "Manage the users, groups and devices of a Workspace",
   limited_to: "Only for Workspace administrators",
   workspace_only: true,

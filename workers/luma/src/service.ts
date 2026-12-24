@@ -16,7 +16,21 @@ import { defineService } from "connect/service";
 import manifest from "../package.json" with { type: "json" };
 
 export const service = defineService({
-  api: { base_url: "https://public-api.luma.com" },
+  api: {
+    base_url: "https://public-api.luma.com",
+    // https://docs.luma.com/reference/rate-limits
+    limits: {
+      headers: [
+        {
+          every_seconds: 60,
+          limit: "x-ratelimit-limit",
+          name: "requests",
+          remaining: "x-ratelimit-remaining",
+          resets: "x-ratelimit-reset",
+        },
+      ],
+    },
+  },
   auth: { in: "header", name: "x-luma-api-key", type: "api_key" },
   // Lead with the website: anyone can join events and cancel their own place there.
   // The Plus key manages one hosted calendar and the personal feed only reports changes.

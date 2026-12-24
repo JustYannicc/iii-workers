@@ -112,6 +112,7 @@ import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
 import { requestPathProblems } from "./request-paths.ts";
 import { secretAnswerProblems, secretDoorProblems } from "./secret-answers.ts";
 import { readPendingChecks, serviceCheckProblems } from "./service-checks.ts";
+import { pendingLimitsOf, serviceLimitProblems } from "./service-limits.ts";
 import pendingSettings from "./settings-pending.json" with { type: "json" };
 import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
@@ -731,6 +732,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       services: [...services, ...(await byHandOf(dir))],
     }),
     ...serviceCheckProblems(services, pendingChecks[folder] ?? {}),
+    ...serviceLimitProblems(services, pendingLimitsOf(folder)),
     ...connectionsProblems({
       declared: pkg.connections,
       dependencies: isRecord(pkg.dependencies)
