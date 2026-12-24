@@ -1,6 +1,6 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
-import { Effect, Option, Predicate, Redacted, Stream } from "effect";
+import { Effect, Equal, Option, Predicate, Redacted, Stream } from "effect";
 import type { Types } from "effect";
 import {
   FetchHttpClient,
@@ -24,7 +24,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
-import { firstNo, offline, secondLookMs } from "./check-retry.ts";
+import { nextNo, offline } from "./check-retry.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { RequestRefused, Service, Withheld } from "./contracts.ts";
 import { credentialOf } from "./credential-parts.ts";
@@ -1617,7 +1617,7 @@ const canPass = (
 
 /**
  * Notes such a 401, and answers whether it counts: only a second one does, minutes after the first
- * (secondLookMs), with nothing that worked in between. A check of its suite, where one is free, is
+ * (nextNo), with nothing that worked in between. A check of its suite, where one is free, is
  * made by then. Judged on the record as it is written, as check.ts's saidNo is.
  */
 const saidNoTo = Effect.fnUntraced(function* saidNoTo(
@@ -1641,12 +1641,10 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     ) {
       return Option.none();
     }
-    const before = firstNo(stored.first_no, Date.parse(at));
-    const first =
-      before?.of === "credential" ? before : { at, of: "credential" as const };
-    const second = Date.parse(first.at) + secondLookMs(service);
-    counts = Date.parse(at) >= second;
-    if (counts || first === before) {
+    const no = nextNo(stored.first_no, "credential", at, service);
+    const { first, second } = no;
+    ({ counts } = no);
+    if (counts || Equal.equals(first, stored.first_no)) {
       return Option.none();
     }
     const noted: Types.Mutable<AccountRecord> = {

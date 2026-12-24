@@ -250,11 +250,13 @@ const RecordFields = {
   // (proof.ts): one no can pass, so only a second, minutes later, counts. `account` when it refused
   // the account, `credential` when it said it does not know the key, `renewal_403` when the token
   // endpoint answered a renewal with a 403 that names no error that ends it, `renewal` when it
-  // refused one in another way, which counts only once it does after a day. An older connect
-  // ignores it, and starts over.
+  // refused one in another way, which counts only once it does after a day. `key_at` is when it first
+  // refused the key itself, where it had refused the account before. An older connect ignores
+  // either, and starts over.
   first_no: Schema.optionalKey(
     Schema.Struct({
       at: Schema.String,
+      key_at: Schema.optionalKey(Schema.String),
       of: Schema.Literals(["account", "credential", "renewal", "renewal_403"]),
     })
   ),

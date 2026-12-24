@@ -45,17 +45,16 @@ import {
 import type { SentAnswer } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import {
-  firstNo,
   CheckingAccount,
   limitsCallers,
   missedCheck,
   MOST_PAID_AGAIN,
+  nextNo,
   OWNER_READ_FLOOR_HOURS,
   OWNER_READ_WAITS,
   paidMiss,
   RED_AGAIN_MS,
   retryDue,
-  secondLookMs,
   SERVICE_WAITS,
 } from "./check-retry.ts";
 import type { Waits, Wake } from "./check-retry.ts";
@@ -304,9 +303,9 @@ const credentialAlone = Effect.fnUntraced(function* credentialAlone(
 
 /**
  * The service said no to a check. One no can pass, so the first only sets a second look, minutes
- * later, and one that says the same then counts: the account shows as refused, or its credential
- * is over. The time runs from the first, whatever came in between, unless something worked: then the
- * next no is a first again. Both are judged on the record as it is written, so a request that worked
+ * later, and the second counts (nextNo): the account shows as refused, or its credential is over. The
+ * time runs from the first, whatever came in between, unless something worked: then the next no is a
+ * first again. Both are judged on the record as it is written, so a request that worked
  * meanwhile is not passed over.
  */
 const saidNo = Effect.fnUntraced(function* saidNo(
@@ -318,10 +317,9 @@ const saidNo = Effect.fnUntraced(function* saidNo(
   let counts = false;
   yield* saveCheck(record, (stored) => {
     const current = { ...stored, ...proofKept(stored, service) };
-    const before = firstNo(current.first_no, Date.parse(at));
-    const first = before?.of === of ? before : { at, of };
-    const second = Date.parse(first.at) + secondLookMs(service);
-    counts = Date.parse(at) >= second;
+    const no = nextNo(current.first_no, of, at, service);
+    const { first, second } = no;
+    ({ counts } = no);
     const { last_error: failed, ...rest } = current;
     const noticed = {
       ...Struct.omit(rest, ["check_retry"]),
@@ -463,7 +461,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     }
     // Nothing was asked of the service, so a first no it gave a request stands (api.ts's saidNoTo).
     const { first_no: first } = current;
-    return first?.of === "credential"
+    return first?.of === "account" || first?.of === "credential"
       ? { ...checked, first_no: first, last_error: refusedOnce(service) }
       : checked;
   });
