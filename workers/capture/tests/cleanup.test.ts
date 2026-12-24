@@ -9,6 +9,7 @@ import { onTestFinished, test } from "vitest";
 import { fillCleanups } from "../src/cleanup-worker.ts";
 import { dictionary } from "../src/cleanup.ts";
 import { rememberTranscript } from "../src/enrichment.ts";
+import { keepMarks } from "../src/marks.ts";
 import { savePolicy, settings } from "../src/settings.ts";
 import { detail, save } from "../src/store.ts";
 import { heardWords, wordsIn } from "../src/words.ts";
@@ -161,4 +162,16 @@ test("nothing goes to a model while clean-up is off, also not later", async () =
   await switchedOff.clean("");
   assert.equal(switchedOff.asked().length, 0);
   assert.equal(switchedOff.record().cleanup?.failures, 0);
+});
+
+test("a note whose word times are gone is still shown, with its marks", async () => {
+  const { record, run, storage, stored } = await setup(() => CLEAN);
+  await run(keepMarks(id, [3]));
+  const withTimes = await run(detail(id));
+  assert.match(withTimes.marked?.[0]?.text ?? "", /garage/u);
+  assert.notEqual(stored(record().words?.key), undefined);
+  storage.objects.delete(record().words?.key ?? "");
+  const without = await run(detail(id));
+  assert.equal(without.transcript, HEARD);
+  assert.deepEqual(without.marked, [{ at: 3, text: "" }]);
 });

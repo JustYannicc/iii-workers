@@ -28,8 +28,12 @@ const setup = async () => {
         undefined
       )
     );
-  const find = async (query: string, limit?: number) =>
-    await run(call(search, limit === undefined ? { query } : { limit, query }));
+  const find = async (query: string, limit?: number) => {
+    const { items } = await run(
+      call(search, limit === undefined ? { query } : { limit, query })
+    );
+    return items;
+  };
   return { find, note, run, storage };
 };
 
@@ -70,6 +74,31 @@ test("the excerpt shows the words found deep inside a long note", async () => {
   assert.match(found?.text ?? "", /needle/u);
   assert.ok((found?.text.length ?? 0) <= 280);
   assert.equal(found?.truncated, true);
+});
+
+test("one call looks through 400 captures and says that older ones weren't searched", async () => {
+  const { note, run, storage } = await setup();
+  await Promise.all(
+    Array.from(
+      { length: 405 },
+      async (_, at) => await note(at + 1, at === 0 ? "the needle" : `n ${at}`)
+    )
+  );
+  const first = await run(call(search, { query: "needle" }));
+  assert.deepEqual(first.items, []);
+  assert.ok(first.next !== null);
+  const second = await run(
+    call(search, { before: first.next, query: "needle" })
+  );
+  assert.deepEqual(
+    second.items.map((found) => found.id),
+    [idOf(1)]
+  );
+  assert.equal(second.next, null);
+  await assert.rejects(run(call(search, { before: "x", query: "needle" })), {
+    reason: "invalid",
+  });
+  assert.equal(storage.objects.size, 405);
 });
 
 test("the newest matches win, reading stops there, and unreadable storage is a failure", async () => {

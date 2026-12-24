@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import { implement, isObserved, raise } from "iii-effect";
 
 import {
@@ -12,7 +12,8 @@ import {
 } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { WakeTitles } from "./enrichment.ts";
-import { search } from "./search.ts";
+import { isCursor, page } from "./pages.ts";
+import { wordsOf } from "./search.ts";
 import type { Recording } from "./spool.ts";
 import { detail, recent, save } from "./store.ts";
 import { voice, WakeTranscription } from "./transcription.ts";
@@ -83,8 +84,17 @@ export const listLive = implement(list, () =>
   recent().pipe(Effect.mapError(storageFailure))
 );
 
-export const searchLive = implement(searchContract, ({ limit, query }) =>
-  search(query, limit ?? 20).pipe(Effect.mapError(storageFailure))
+// Each one can read hundreds of notes, and several agents may search at once.
+const searching = Semaphore.makeUnsafe(2);
+
+export const searchLive = implement(
+  searchContract,
+  ({ before = "", limit = 20, query }) =>
+    before === "" || isCursor(before)
+      ? searching
+          .withPermit(page({ before, limit, words: wordsOf(query) }))
+          .pipe(Effect.mapError(storageFailure))
+      : Effect.fail(invalid())
 );
 
 export const statusLive = implement(status, () =>

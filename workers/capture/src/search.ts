@@ -1,5 +1,5 @@
-// Search reads the notes themselves, newest first, so there is no second copy of a person's words
-// to keep in step. It stops as soon as it has enough.
+// Search reads the notes themselves, so there is no second copy of a person's words to keep in
+// step. pages.ts decides how many it looks through.
 import { Effect } from "effect";
 
 import type { Preview } from "./contracts.ts";
@@ -7,9 +7,7 @@ import { displayTitle, readText, readTitle } from "./history.ts";
 import { graphemePrefix } from "./sample.ts";
 import { getSample } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
-import { newestRefs, orUnavailable, StoreBucket } from "./store.ts";
 
-const READS = 8;
 const EXCERPT_LENGTH = 280;
 const LEAD = 80;
 /** A longer text is searched only at its beginning and end. */
@@ -78,21 +76,3 @@ export const find = (
     };
     return found;
   });
-
-/** Notes whose title, text or transcript hold every word of `query`, newest first. */
-export const search = (query: string, limit: number) =>
-  Effect.gen(function* searchCaptures() {
-    const words = wordsOf(query);
-    const bucket = yield* StoreBucket;
-    const records = yield* newestRefs;
-    const found: Preview[] = [];
-    for (let at = 0; at < records.length && found.length < limit; at += READS) {
-      const batch = yield* Effect.forEach(
-        records.slice(at, at + READS),
-        (record) => find(bucket, record, words),
-        { concurrency: READS }
-      );
-      found.push(...batch.filter((one) => one !== undefined));
-    }
-    return found.slice(0, limit);
-  }).pipe(orUnavailable);

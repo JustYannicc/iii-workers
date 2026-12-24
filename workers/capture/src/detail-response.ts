@@ -8,7 +8,7 @@ import type { IIIWorker } from "iii-effect";
 import { CaptureError } from "./contracts.ts";
 import { beginResponse, sendBytes } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
-import { displayTitle, readTitle } from "./history.ts";
+import { displayTitle, readTitle, wordTimes } from "./history.ts";
 import { openPrivateFile, responseDirectory } from "./response-store.ts";
 import { prefix } from "./sample.ts";
 import { writeVerifiedText } from "./store-objects.ts";
@@ -216,12 +216,9 @@ export const sendDetail = (
         yield* appendObjectText(spool, bucket, heard);
         yield* append(spool, '"');
       }
-      if (words !== undefined) {
-        // Kept as JSON by this worker, and checked against its digest on the way.
-        yield* append(spool, ',"words":');
-        yield* writeVerifiedText(bucket, words, async (chunk) => {
-          await spool.append(chunk);
-        }).pipe(Effect.mapError(mapUnavailable));
+      const times = yield* wordTimes(bucket, words);
+      if (times.length > 0) {
+        yield* append(spool, `,"words":${JSON.stringify(times)}`);
       }
       const status =
         record.transcript === undefined ? transcription?.status : undefined;

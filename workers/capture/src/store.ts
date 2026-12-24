@@ -15,6 +15,7 @@ import {
   putDerived,
   readText,
   readTitle,
+  wordTimes,
 } from "./history.ts";
 import { markedPassages } from "./marks.ts";
 import { sampleText, SAMPLE_LIMIT } from "./sample.ts";
@@ -30,7 +31,6 @@ import {
 import { keysOf, requested, sameRecord } from "./store-record.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { createRef, getRef, listRefs } from "./store-state.ts";
-import { TimedWords } from "./words.ts";
 
 /** The largest WAV kept: 256 MiB. */
 export const MAX_WAV_BYTES = 256 * 1024 * 1024;
@@ -281,7 +281,6 @@ export const detail = (
         ? ""
         : yield* readText(bucket, found.value.transcript);
     const { marks, seconds, words } = found.value;
-    // Not the words' times: thousands of numbers no reader of a note needs.
     const original: DetailDraft = {
       ...item,
       title: title || displayTitle(item.text || transcript, item.audio),
@@ -291,13 +290,7 @@ export const detail = (
     }
     if (marks !== undefined) {
       // Not the words' times: thousands of numbers no reader of a note needs.
-      const times =
-        words === undefined
-          ? []
-          : yield* Schema.decodeUnknownEffect(TimedWords)(
-              yield* readText(bucket, words)
-            ).pipe(Effect.mapError(() => unavailable));
-      original.marked = markedPassages(marks, times);
+      original.marked = markedPassages(marks, yield* wordTimes(bucket, words));
     }
     if (transcript) {
       return { ...original, transcript };
