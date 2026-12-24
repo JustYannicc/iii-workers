@@ -17,6 +17,10 @@ import {
 
 export type Installation =
   (typeof listConnections.output.Type)["workers"][number];
+/** A command-line tool that uses a connected account. */
+export type ToolInUse = NonNullable<
+  (typeof listConnections.output.Type)["tools"]
+>[number];
 
 // Read only the optional fields beside the contract: names, when an account was last checked, and
 // which reason it is. Keep the contract's

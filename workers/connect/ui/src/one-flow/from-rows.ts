@@ -1,5 +1,6 @@
 // What connect says of a service and its accounts, as the data the one flow draws. Every rule here
 // asks what a service has or how it signs in, never which one it is.
+import { toolLines } from "../account-tools.ts";
 import {
   dayOf,
   declaredAccountLine,
@@ -403,6 +404,7 @@ const aboutOf = (
     suite.readBy === undefined
       ? undefined
       : "Only the part of this server it belongs to can use it.",
+    ...toolLines(row),
     state === "needs_sign_in"
       ? (noteOf(suite, row) ?? declaredAccountLine(suite, row))
       : undefined,

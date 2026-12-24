@@ -19,6 +19,7 @@ import { test } from "vitest";
 import { configurationList, workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
+import { operatorLayer } from "../src/operator.ts";
 import { connectionsListPhrases } from "../src/phrases/connections-list.ts";
 import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
@@ -57,6 +58,7 @@ test("each installed worker's declaration is listed, and a worker that serves no
           engine,
           stockConnectionsLayer,
           sharedAnswersLayer,
+          operatorLayer({}),
           Layer.sync(EvlogLogger, () => createLogger())
         )
       )
@@ -93,7 +95,11 @@ const listed = async (
   const inputs: unknown[] = [];
   const worker = Layer.mergeAll(
     serve(listConnectionsLive).pipe(
-      Layer.provide([stockConnectionsLayer, sharedAnswersLayer])
+      Layer.provide([
+        stockConnectionsLayer,
+        sharedAnswersLayer,
+        operatorLayer({}),
+      ])
     ),
     serve(
       implement(workersList, () =>

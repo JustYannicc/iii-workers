@@ -249,7 +249,7 @@ const Body = ({
 }): ReactNode => {
   const { inventory, mcpFailed, refreshMcp, checkingMcp, mcpProblems } =
     useMcpInventory();
-  const { apps, failed, keeper } = useInstallations();
+  const { apps, failed, keeper, tools } = useInstallations();
   const opening = useAtomValue(openingNow);
   const readingAccounts = useAtomValue(snapshot).waiting;
   const sitesRead = useAtomValue(webReadiness);
@@ -267,9 +267,10 @@ const Body = ({
             keeper,
             sites,
             inventory?.services,
-            inventory?.manual_status === "ready" ? inventory.manual : []
+            inventory?.manual_status === "ready" ? inventory.manual : [],
+            tools
           ),
-    [data, steps.rows, apps, keeper, sites, inventory]
+    [data, steps.rows, apps, keeper, sites, inventory, tools]
   );
   const reading = useReading();
   const stepPhases = useAtomValue(phases);

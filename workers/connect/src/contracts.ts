@@ -33,6 +33,7 @@ import {
   TabId,
   Text,
 } from "./step-shapes.ts";
+import { ToolInUse } from "./tool-shapes.ts";
 
 export {
   AccountLabel,
@@ -2163,11 +2164,17 @@ export const STOCK_READ_TIMEOUT_MS = 3000;
 export const listConnections = defineFunction({
   callers: "app",
   description:
-    "What each installed worker needs to be connected: an account through connect, a sign-in by hand, a key of its own, or nothing. For connect's Connections page.",
+    "What each installed worker needs to be connected: an account through connect, a sign-in by hand, a key of its own, or nothing; and the command-line tools that use a connected account. For connect's Connections page.",
   id: "connect::connections::list",
   input: Schema.Struct({}),
   internal: true,
   output: Schema.Struct({
+    tools: Schema.optionalKey(
+      Schema.Array(ToolInUse).annotate({
+        description:
+          "The command-line tools that use a connected account, as the workers in CONNECT_SENDERS that run them say (connect/worker-tools). Missing when none does.",
+      })
+    ),
     workers: Schema.Array(
       Schema.Struct({
         ...ConnectionDeclaration.fields,

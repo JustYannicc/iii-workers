@@ -3,14 +3,16 @@
 // every worker: callers at the same moment share one call, and a yes holds for a minute.
 // What a worker needs to be connected is fixed when it starts, so it is asked once per connection.
 import { Cache, Clock, Context, Effect, Exit, Layer, Option } from "effect";
-import { call, connectionsContract } from "iii-effect";
+import { call, connectionsContract, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import type { webAccountsList } from "./callees.ts";
 import { webCanSignIn } from "./callees.ts";
+import type { Tool } from "./tool-shapes.ts";
 import { askListing } from "./web-homes.ts";
 import { workerSteps } from "./worker-steps.ts";
+import { workerTools } from "./worker-tools.ts";
 
 /** How long the page's list waits for a worker to say whether a sign-in can start. */
 const AVAILABLE_TIMEOUT = "3 seconds";
@@ -27,6 +29,8 @@ const SETTLED_MS = 60_000;
  * together, so a site that never answers costs only its own row.
  */
 const SITE_WITHIN = "4 seconds";
+/** How long a worker has to say which command-line tools use an account. */
+const TOOLS_WITHIN = "3 seconds";
 /** More rows, sites or workers than one engine has. */
 const CAPACITY = 500;
 
@@ -63,6 +67,10 @@ interface Answers {
   readonly declared: (
     worker: Connected
   ) => Effect.Effect<Option.Option<Declaration>, never, IIIWorker>;
+  /** The command-line tools a running worker says use an account; none when it did not say. */
+  readonly tools: (
+    worker: string
+  ) => Effect.Effect<Option.Option<readonly Tool[]>, never, IIIWorker>;
 }
 
 export class SharedAnswers extends Context.Service<SharedAnswers, Answers>()(
@@ -70,6 +78,24 @@ export class SharedAnswers extends Context.Service<SharedAnswers, Answers>()(
 ) {}
 
 const rowKey = (worker: string, service: string) => `${worker} ${service}`;
+
+const NO_TOOLS: readonly Tool[] = [];
+
+/** A worker's tools. One that serves no such list runs none, which is no failure to speak of. */
+const askTools = (worker: string) =>
+  Effect.suspend(() =>
+    call(workerTools(worker), {}, { timeout: TOOLS_WITHIN })
+  ).pipe(
+    Effect.map(({ tools }) => tools),
+    Effect.catchIf(
+      (failure) =>
+        failure._tag === "CallFailed" && failure.code === "function_not_found",
+      () => Effect.succeed(NO_TOOLS)
+    ),
+    saidOnce(`Asking ${worker} which command-line tools use an account`, {
+      say: "kind",
+    })
+  );
 
 /** Answers to one question by what it is asked about, each a yes, a no or none at all. */
 const kept = <A>(
@@ -135,6 +161,9 @@ export const sharedAnswersLayer = Layer.effect(
       (site) => askListing(site, SITE_WITHIN),
       Option.isNone
     );
+    // Shared by the pages that ask together, and never older than a no may be: a tool that just
+    // worked shows at the next read.
+    const tools = yield* kept(askTools, () => true);
     const said = new Map<
       string,
       { readonly id: string; readonly declared: Option.Option<Declaration> }
@@ -171,9 +200,13 @@ export const sharedAnswersLayer = Layer.effect(
           }
           return answer.given;
         }),
-      forgetRefusals: Effect.andThen(rows.forgetRefusals, sites.forgetRefusals),
+      forgetRefusals: Effect.all(
+        [rows.forgetRefusals, sites.forgetRefusals, tools.forgetRefusals],
+        { discard: true }
+      ),
       listing: listings.of,
       site: sites.of,
+      tools: tools.of,
     });
   })
 );

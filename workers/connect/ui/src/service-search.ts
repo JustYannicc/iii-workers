@@ -12,7 +12,12 @@ const suiteMatches = (suite: SuiteRow, matches: (text?: string) => boolean) =>
   suite.services.some((service) => matches(service.name)) ||
   suite.accounts.some((account) => {
     const { title, who } = accountTitle(account);
-    return matches(title) || matches(who) || account.labels.some(matches);
+    return (
+      matches(title) ||
+      matches(who) ||
+      account.labels.some(matches) ||
+      account.tools?.some(({ name }) => matches(name)) === true
+    );
   });
 
 export const searchServices = (
