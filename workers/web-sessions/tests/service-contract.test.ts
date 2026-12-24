@@ -826,26 +826,6 @@ test("a json call that is not a GET, answered as signed out, is never renewed an
   });
 });
 
-test("a committing json step refused before it sends anything did nothing, and is not MaybeDone", async () => {
-  const h = harness({ vault });
-  const result = await h.run(
-    Effect.gen(function* flow() {
-      yield* signedIn;
-      return yield* approvedRun(
-        renameSteps({
-          as: "saved",
-          commits: true,
-          do: "json",
-          method: "POST",
-          path: "/api/not-declared",
-        })
-      );
-    })
-  );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(result.success, "NotAllowed");
-});
-
 test("an approval's digest is the same whether an unset key is left out or set to undefined", () => {
   // As the steps reach web-sessions once they have been through JSON.
   assert.equal(
@@ -1166,40 +1146,11 @@ test("a deletion for good names what goes, and commits only when the page reads 
     commit,
   ];
   const approved = { name: "bob", seen: "Ada" };
-  const wipe = {
-    as: "wiped",
-    body: { all: true },
-    do: "json",
-    method: "POST",
-    path: "/api/cart",
-  } as const;
-  const upTo = naming.slice(0, 3);
   const result = await h.run(
     Effect.gen(function* flow() {
       yield* signedIn;
       return {
         approved: yield* forgetRun(naming, "bob", approved),
-        // A request of its own is not the page the person's facts were read from.
-        byJson: yield* forgetRun(
-          [...upTo, { ...wipe, commits: true }],
-          "bob",
-          approved
-        ),
-        byAddress: yield* forgetRun(
-          [...upTo, { commits: true, do: "go", path: "/account?forget=all" }],
-          "bob",
-          approved
-        ),
-        jsonAfter: yield* forgetRun([...naming, wipe], "bob", approved),
-        // Reading back afterwards sends nothing.
-        readBack: yield* forgetRun(
-          [
-            ...naming,
-            { as: "now", do: "json", method: "GET", path: "/api/cart" },
-          ],
-          "bob",
-          approved
-        ),
         // The page names another thing than the approved one: nothing goes.
         otherThing: yield* forgetRun(naming, "bobby", {
           ...approved,
@@ -1232,13 +1183,93 @@ test("a deletion for good names what goes, and commits only when the page reads 
     audience: "NotAllowed",
     bareId: "NotAllowed",
     blank: "NotAllowed",
-    byAddress: "NotAllowed",
-    byJson: "NotAllowed",
-    jsonAfter: "NotAllowed",
     notApproved: "NotAllowed",
     otherThing: "NotAsAgreed",
     published: "NotAllowed",
-    readBack: "ok",
     unnamed: "NotAllowed",
   });
 });
+
+// ---- From the commit on, nothing the person did not see ------------------------------------------
+
+/** What the preview of each mark's write names of the nickname's page. */
+const NAMED = {
+  acts_physically: { recipient: "seen" },
+  deletes_for_good: { removed: ["text"] },
+  sends: { recipient: "seen" },
+  spends: { total: { amount: "text", currency: "seen" } },
+} as const;
+
+const postedToCart = () =>
+  site.requests.filter((r) => r === "POST /api/cart").length;
+
+const unreadAt = (step: number) =>
+  `step ${step} sends a request nothing compares with what the person approved`;
+
+test.each(["acts_physically", "deletes_for_good", "sends", "spends"] as const)(
+  "from its commit on, a write that %s sends no request of its own",
+  async (onBehalf) => {
+    const h = harness({ vault });
+    const [go, fill, reads, commit] = nickSteps("bob");
+    const { published: _published, ...bare } = reads;
+    const upTo: readonly Step[] = [go, fill, { ...bare, ...NAMED[onBehalf] }];
+    const post = {
+      as: "sent",
+      body: { all: true },
+      do: "json",
+      method: "POST",
+      path: "/api/cart",
+    } as const;
+    const facts = { seen: "Ada", text: "bob" };
+    const run = (steps: readonly Step[]) =>
+      Effect.result(
+        approvedIntent(
+          shop.site.id,
+          {
+            arguments: facts,
+            contract: { id: "stand-in-shop::profile::change", onBehalf },
+            decidedAt: undefined,
+          },
+          { account, shows: { post: facts }, steps, write: "Change bob" }
+        ).pipe(Effect.flatMap((intent) => shop.run({ account, intent, steps })))
+      ).pipe(
+        Effect.map((r) => {
+          if (r._tag === "Success") {
+            return "ok";
+          }
+          return r.failure._tag === "NotAllowed"
+            ? r.failure.reason.split(":")[0]
+            : r.failure._tag;
+        })
+      );
+    const result = await h.run(
+      Effect.gen(function* flow() {
+        yield* signedIn;
+        const before = postedToCart();
+        return {
+          byAddress: yield* run([
+            ...upTo,
+            { commits: true, do: "go", path: "/account?change=all" },
+          ]),
+          byJson: yield* run([...upTo, { ...post, commits: true }]),
+          jsonAfter: yield* run([...upTo, commit, post]),
+          // The page's own button, and reading back what it did.
+          onThePage: yield* run([
+            ...upTo,
+            commit,
+            { as: "now", do: "json", method: "GET", path: "/api/cart" },
+          ]),
+          sent: postedToCart() - before,
+        };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success, {
+      byAddress: unreadAt(4),
+      byJson: unreadAt(4),
+      jsonAfter: unreadAt(5),
+      onThePage: "ok",
+      sent: 0,
+    });
+  }
+);

@@ -4,9 +4,6 @@
 // an empty list of ids).
 import { Option, Schema } from "effect";
 
-import { commitsAt } from "./step-shape.ts";
-import type { Step } from "./step-shape.ts";
-
 /**
  * What shows nothing, though some of it counts as a letter (the Hangul fillers) or as a symbol (the
  * empty Braille pattern).
@@ -130,20 +127,4 @@ export const unapprovedPlaces = ({
   return held.flatMap((value) =>
     isBound(value) || fixed.includes(value.place) ? [] : [value.place]
   );
-};
-
-/**
- * The first step of a deletion, from its commit on, that sends a request of its own instead of
- * acting on the page the person's facts were read from: nothing compares what it sends with what
- * they approved. A json call that is not a GET, or an address whose opening is the commit.
- */
-export const unreadRequest = (steps: readonly Step[]): number | undefined => {
-  const [commit = steps.length] = commitsAt(steps);
-  const at = steps.findIndex(
-    (step, index) =>
-      index >= commit &&
-      ((step.do === "json" && step.method !== "GET") ||
-        (step.do === "go" && step.commits === true))
-  );
-  return at === -1 ? undefined : at;
 };
