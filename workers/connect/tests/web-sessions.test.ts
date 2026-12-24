@@ -2316,6 +2316,57 @@ test("Cancel on a first sign-in ends it with its account, closes it at web-sessi
   );
 });
 
+for (const [how, startsAgain] of [
+  [
+    "on the page",
+    webSignInLive
+      .handler({ account: "me", again: true, service: "network" })
+      .pipe(Effect.asVoid),
+  ],
+  [
+    "by a keeper",
+    webClaimLive
+      .handler({ account: "me", site: "network" })
+      .pipe(asWorker("web-sessions"), Effect.asVoid),
+  ],
+] as const) {
+  test(`Cancel keeps an account that was there before its sign-in was started again ${how}, though it never had a session`, async () => {
+    const forgotten: unknown[] = [];
+    const world = makeWorld();
+    const { close, run } = open(world);
+    const exit = await run(
+      Effect.gen(function* oldAccount() {
+        yield* firstSignIn;
+        // Nobody finished that one: it ended by itself, days ago.
+        const known = openBeforeRead(yield* accountsOf());
+        yield* saysOpen({ active_sign_in: null }, known);
+        yield* startsAgain;
+        yield* saysOpen({ active_sign_in: "two", active_tab: "tab-two" });
+        // As the page reads it, also after a reload: nothing there offers to end it with the account.
+        const shown = yield* openFor("browser:tab");
+        const answer = yield* cancel("two");
+        const { accounts } = yield* listAccountsLive.handler({});
+        return { answer, kept: accounts.map(({ account }) => account), shown };
+      }).pipe(
+        Effect.provide(
+          keeperAs("web-sessions", {
+            forgotten,
+            opened: () => ({ sign_in_id: "two", tab: "tab-two" }),
+          })
+        )
+      )
+    );
+    await close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(exit.value.shown?.id, "two");
+    assert.equal(exit.value.shown.first, undefined);
+    assert.deepEqual(exit.value.answer, { cancelled: false });
+    assert.deepEqual(exit.value.kept, ["me"]);
+    assert.deepEqual(forgotten, []);
+    assert.deepEqual(world.events, []);
+  });
+}
+
 test("Cancel leaves an account that connected before it arrived, with its session", async () => {
   const forgotten: unknown[] = [];
   const world = makeWorld();

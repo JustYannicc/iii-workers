@@ -1,6 +1,7 @@
 // Cancel on a web account's first sign-in, from its row on connect's page. The page cannot know
 // whether the sign-in finished as the person pressed it, so connect decides, on the stored record:
-// the account goes only while that very sign-in is open and no session was ever placed for it.
+// the account goes only while the very sign-in that made it is open and no session was ever placed
+// for it. One that was here before stays, whatever became of its sign-ins.
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -17,7 +18,7 @@ import { announceRemoved } from "./functions.ts";
 import { forgetInputs } from "./inputs.ts";
 import { moveTold } from "./notices.ts";
 import { changingAccount } from "./web-links.ts";
-import { neverSignedIn } from "./web-open.ts";
+import { madeByOpen } from "./web-open.ts";
 import {
   deleteLeftSessions,
   forgetAtWebSessions,
@@ -30,7 +31,7 @@ export const webCancelLive = implement(webCancelFn, (input) =>
     const { service, suite } = yield* suiteOfAccounts(input.service);
     log.set({ connect: { account: input.account, service: suite } });
     const isStillOpen = (stored: AccountRecord) =>
-      neverSignedIn(stored) && stored.web_open?.id === input.sign_in;
+      madeByOpen(stored) && stored.web_open?.id === input.sign_in;
     const kept = yield* storedAccount({
       account: input.account,
       service: suite,

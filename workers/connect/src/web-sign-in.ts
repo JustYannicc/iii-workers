@@ -45,7 +45,7 @@ import {
   linkFor,
   websiteName,
 } from "./web-links.ts";
-import { keepOpened } from "./web-open.ts";
+import { keepOpened, startedAgain } from "./web-open.ts";
 import type { WebOpen } from "./web-open.ts";
 import type { WebOpening } from "./web-openings.ts";
 import { readOnHint } from "./web-reconcile.ts";
@@ -199,7 +199,10 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
         say("web-sign-in.not-kept", { suite, why: made.why })
       );
     }
-    const kept = made.kept.value;
+    // Before anything opens: from here on, Cancel leaves an account that was here already.
+    const kept = made.created
+      ? made.kept.value
+      : yield* startedAgain(made.kept.value);
     if (!isDeepStrictEqual(kept.web_app, app)) {
       return yield* signInFailed("service", say("web-sign-in.wrong-app"));
     }

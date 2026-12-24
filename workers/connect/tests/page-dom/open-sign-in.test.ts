@@ -33,7 +33,7 @@ const opened = async ({
   works = false,
 }: {
   readonly checking?: boolean;
-  /** Whether the account never had a session. */
+  /** Whether this sign-in made the account. */
   readonly first?: boolean;
   readonly tab?: string;
   /** Whether the account's session from before still works. */
@@ -272,6 +272,13 @@ test("Cancel on a row whose account connected meanwhile leaves it, shown as Conn
   assert.deepEqual(removed, []);
   assert.doesNotMatch(text(), /in the tab that opened|Error|couldn't/u);
   assert.equal(page.container.querySelector("[role=alert]") === null, true);
+});
+
+test("an account that was here before its sign-in is never ended with it, though it never worked", async () => {
+  const { cancelled, page, removed, text } = await opened({ tab: "tab-1" });
+  assert.match(text(), /To give up, leave it: it ends by itself/u);
+  assert.throws(() => page.button(CANCEL));
+  assert.deepEqual([cancelled, removed], [[], []]);
 });
 
 test("an account with a session is never removed to end its new sign-in, and says it works", async () => {
