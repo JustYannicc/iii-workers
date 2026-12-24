@@ -16,6 +16,7 @@
 // Webhooks would tell sooner, but Luma sends them only to a public address; the engine has none.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { ApprovalStatus, EventId, PublicFeedId } from "./shapes.ts";
 
@@ -103,6 +104,7 @@ export const alert = defineFunction({
   internal: true,
   observable: false,
   onBehalf: "sends_to_person",
+  // An observer's delivery is the engine's to shape: open to other fields.
   input: Schema.Struct({ input: Change }),
   output: Schema.Struct({}),
 });
@@ -133,14 +135,16 @@ export const addWatch = defineFunction({
   error: LookUnavailable,
   id: "luma::watch::add",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    id: WatchId,
-    note: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Why it is watched, kept with it.",
-      })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      id: WatchId,
+      note: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Why it is watched, kept with it.",
+        })
+      ),
+    })
+  ),
   output: Schema.Struct({ watch: Watch }),
 });
 
@@ -152,7 +156,7 @@ export const removeWatch = defineFunction({
   keeps:
     "The answer has the watch with its note, and luma::watch::add watches it again.",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ id: WatchId }),
+  input: takesOnly(Schema.Struct({ id: WatchId })),
   output: Schema.Struct({
     removed: Schema.Boolean,
     watch: Schema.NullOr(Watch).annotate({
@@ -202,6 +206,6 @@ export const check = defineFunction({
   error: LookUnavailable,
   id: "luma::watch::check",
   onBehalf: "nobody_else",
-  input: Schema.Struct({}),
+  input: takesOnly(Schema.Struct({})),
   output: CheckReport,
 });

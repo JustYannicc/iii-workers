@@ -5,10 +5,19 @@ export {
   FeedEvent,
   FeedUnavailable,
 } from "./contracts/guest.ts";
-export { addGuests, cancelEvent } from "./contracts/host.ts";
+export {
+  addGuests,
+  cancelEvent,
+  describeAddGuests,
+  describeCancelEvent,
+  EventChanged,
+  previewCancel,
+} from "./contracts/host.ts";
 export { invitations, myTicket, registrationForm } from "./contracts/reads.ts";
 export {
   accountSettings,
+  describeAccountSettings,
+  settingsChange,
   Action,
   buy,
   cancelRegistration,

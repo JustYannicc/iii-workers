@@ -1,11 +1,4 @@
 {
-  "sendsOrSpends": {
-    "luma::events::cancel": "cancels an event; every guest is told",
-    "luma::guests::add": "puts people on an event's guest list"
-  },
-  "backlog": [
-    "luma::account::change"
-  ],
   "exits": [
     {"id":"luma::watch::add","to":"nobody_else","why":"adds a calendar, page or event to the worker's own watch list; nothing is sent to its host"},
     {"id":"luma::watch::remove","to":"nobody_else","why":"takes a watch off the worker's own list and hands it back; it can be added again"},
