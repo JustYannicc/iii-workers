@@ -382,6 +382,17 @@ test("a change heard right before leaving is not undone by the answer from befor
   assert.deepEqual(visit(engine, Page).first, NOTHING);
 });
 
+test("a change heard while the last answer is shown takes it away at once", async () => {
+  const { engine, Page } = await withAdd();
+  engine.answers(waits);
+  const back = visit(engine, Page);
+  assert.equal(back.first.words, "one");
+  await act(async () => {
+    await engine.host.fire(add.id);
+  });
+  await back.until(NOTHING);
+});
+
 test("a call that points the worker elsewhere clears everything, with the page closed too", async () => {
   const options = { forgetOn: [pointedElsewhere] };
   const { engine, Page } = await readOnce(query(list, {}), options);
