@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import {
   AccountRecord,
@@ -558,6 +558,90 @@ test("not now stops asking and deletes nothing that is given", async () => {
   assert.ok(made.secrets.has(name), "what was given is still kept");
 });
 
+const forget = (input: string) =>
+  removeInputLive.handler({ account: "main", input, service: "tasks" });
+
+test("deleting an input deletes connect's own copy, whoever may read it by then, and no secret of the person's own", async () => {
+  const { made, run } = world();
+  const name = inputSecret("tasks", "main", "certificate");
+  await run(
+    Effect.gen(function* sharedSince() {
+      yield* give("certificate", "the-certificate-0123456789");
+      made.readersOf.set(name, ["someone-else"]);
+      made.secrets.set("MY_CERTIFICATE", "the-certificate-0123456789");
+      yield* forget("certificate");
+    })
+  );
+  assert.equal(made.secrets.has(name), false);
+  assert.equal(made.secrets.has("MY_CERTIFICATE"), true);
+});
+
+test("deleting one input leaves the others and other accounts alone, and a request asks for it again", async () => {
+  const { made, run, told } = world();
+  const { person } = provider;
+  onTestFinished(() => {
+    provider.person = person;
+  });
+  const kept = (account: string, input: string) =>
+    made.secrets.has(inputSecret("tasks", account, input));
+  const seen = await run(
+    Effect.gen(function* deleted() {
+      provider.person = { email: "bo@example.com", id: "u-2" };
+      yield* connect(provider, "work", tasks);
+      yield* give("certificate", "the-certificate-0123456789");
+      yield* give("password", "the-password-0123456789");
+      yield* setInputLive.handler({
+        account: "work",
+        input: "certificate",
+        service: "tasks",
+        text: "another-certificate-0123456789",
+      });
+      yield* forget("certificate");
+      const left = yield* record;
+      yield* send({ certificate: CERTIFICATE });
+      return { asked: yield* asked, left };
+    })
+  );
+  assert.deepEqual(seen.left.inputs, ["tasks:password"]);
+  assert.equal(kept("main", "certificate"), false);
+  assert.equal(kept("main", "password"), true);
+  assert.equal(kept("work", "certificate"), true);
+  assert.deepEqual(seen.asked, [
+    { doing: "add a certificate", input: "tasks:certificate" },
+  ]);
+  assert.deepEqual(
+    told.filter(({ status }) => status === "not_given"),
+    [
+      {
+        account: "main",
+        input: "certificate",
+        service: "tasks",
+        status: "not_given",
+      },
+    ]
+  );
+});
+
+test("an input the store does not delete stays on the account, and nobody is told it went", async () => {
+  const { made, run, told } = world();
+  const name = inputSecret("tasks", "main", "certificate");
+  const seen = await run(
+    Effect.gen(function* undeletable() {
+      yield* give("certificate", "the-certificate-0123456789");
+      made.refuseRemoves.add(name);
+      const exit = yield* forget("certificate").pipe(Effect.exit);
+      return { exit, left: yield* record };
+    })
+  );
+  assert.ok(Exit.isFailure(seen.exit));
+  assert.deepEqual(seen.left.inputs, ["tasks:certificate"]);
+  assert.ok(made.secrets.has(name));
+  assert.deepEqual(
+    told.map(({ status }) => status),
+    ["given"]
+  );
+});
+
 test("a secret store that does not answer is no reason to ask the person again", async () => {
   const { made, run } = world();
   const seen = await run(
@@ -590,11 +674,12 @@ test("signing the account in again keeps what was given and what was asked for",
   ]);
 });
 
-test("the list says which input is needed always and what each is for, and no path", async () => {
+test("the list says which input is needed always, what each is for and does, and no path", async () => {
   const { run } = world();
   const { services: listed } = await run(listServicesLive.handler({}));
   assert.deepEqual(listed.find(({ id }) => id === "tasks")?.inputs, [
     {
+      does: ["add a certificate"],
       kind: "text",
       label: "Your certificate",
       name: "certificate",

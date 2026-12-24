@@ -2601,6 +2601,50 @@ export const putAwayInputs = consoleRuntime.fn<InputsPutAway>()(
   { concurrent: true }
 );
 
+/** One saved input of an account, to delete. */
+export type InputAt = Omit<InputGiven, "fileBase64" | "text">;
+
+/**
+ * Deletes one saved input of an account (connect::inputs::remove) and reads the lists again. Its
+ * dialog stays open until then, so it answers why when it did not go: the row says nothing of it.
+ */
+export const deleteInput = consoleRuntime.fn<InputAt>()(
+  ({ account, input, label, service, suite, who }) =>
+    inWords(
+      connectedFirst.pipe(
+        Effect.andThen(
+          call(
+            removeInput,
+            { account, input, service },
+            { timeout: WRITE_TIMEOUT }
+          )
+        )
+      ),
+      suite.name
+    ).pipe(
+      Effect.tap(() =>
+        Effect.gen(function* readAgain() {
+          const registry = yield* AtomRegistry;
+          registry.set(
+            announcement,
+            nextAnnouncement(
+              registry.get(announcement),
+              `${label} is deleted for ${personOf(suite, who)}.`
+            )
+          );
+          registry.refresh(snapshot);
+          // It is deleted, whether or not the lists can be read: the page says that itself.
+          yield* getResult(registry, snapshot, { suspendOnWaiting: true }).pipe(
+            Effect.exit
+          );
+        })
+      ),
+      Effect.as<string | undefined>(undefined),
+      Effect.catch(({ message }) => Effect.succeed(message))
+    ),
+  { concurrent: true }
+);
+
 /** One account of a suite, as the page acts on it. */
 export interface AccountAt {
   readonly suite: SuiteRow;

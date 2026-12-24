@@ -14,6 +14,7 @@ import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
 import { MENU_WORDS } from "./flow.ts";
 import { ReviewLines, useReview } from "./review.tsx";
 import type { Reviewed } from "./review.tsx";
+import { SavedInputs, useDeleteInput } from "./saved-inputs.tsx";
 import type { App, Given, Use } from "./service.ts";
 import { signInFrom } from "./to-connect.ts";
 import { UsesList } from "./uses-list.tsx";
@@ -88,6 +89,10 @@ export const UsesDialog = ({
     suite,
     adds ? signInFrom(suite, row, given).input : undefined
   );
+  const { onDelete, question } = useDeleteInput({ logo, manage, row, suite });
+  if (question !== undefined) {
+    return question;
+  }
   return (
     <Dialog
       description={nameOnRow(row)}
@@ -147,6 +152,9 @@ export const UsesDialog = ({
         uses={uses}
       />
       <TakenOut none={none} off={off} service={suite.name} />
+      {row.saved !== undefined && (
+        <SavedInputs inputs={row.saved} onDelete={onDelete} suite={suite} />
+      )}
     </Dialog>
   );
 };

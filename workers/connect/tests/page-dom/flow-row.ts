@@ -96,6 +96,7 @@ export const drawFlow = (
   const manage: Manage = {
     cancelSignIn: () => assert.fail("no sign-in is cancelled"),
     checkAgain: settled,
+    deleteInput: () => assert.fail("no input is deleted"),
     discard: settled,
     finishSignIn: settled,
     leaveOut: () => assert.fail("nothing is left out"),

@@ -226,6 +226,8 @@ export interface AccountRow {
   readonly turnOn: readonly TurnOn[];
   /** The inputs its services may ask of the person, and whether each is given or wanted now. */
   readonly inputs: readonly InputRow[];
+  /** Those that are saved, of the services it has turned off too; absent when none is. */
+  readonly saved?: readonly InputRow[];
   /**
    * For a declared service: a key connect did not write is kept where this account's copy goes,
    * so nothing uses its credential yet. Signing it in again, saying replace, writes it.
@@ -276,6 +278,8 @@ export interface InputRow {
   readonly given: boolean;
   /** What it is for and who needs it, when its service says. */
   readonly purpose?: string;
+  /** What the requests that carry it do ("create a user"), when its service says. */
+  readonly does?: readonly string[];
   /** Its service cannot work without it: asked for from the start. */
   readonly always?: true;
   /**
@@ -601,6 +605,9 @@ const inputRow = (
   if (input.purpose !== undefined) {
     row.purpose = input.purpose;
   }
+  if (input.does !== undefined) {
+    row.does = input.does;
+  }
   if (input.needed === "always") {
     row.always = true;
   }
@@ -610,6 +617,14 @@ const inputRow = (
   }
   return row;
 };
+
+const inputRows = (
+  account: Account,
+  members: readonly ServiceEntry[]
+): readonly InputRow[] =>
+  members.flatMap((member) =>
+    (member.inputs ?? []).map((input) => inputRow(account, member, input))
+  );
 
 /** An account whose website sign-in is open: nothing beside it starts another or speaks of before. */
 const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
@@ -741,10 +756,12 @@ const accountRow = (
         service: member.id,
       })),
     ...givenWithKey(account, members),
-    inputs: on.flatMap((member) =>
-      (member.inputs ?? []).map((input) => inputRow(account, member, input))
-    ),
+    inputs: inputRows(account, on),
   };
+  const saved = inputRows(account, members).filter(({ given }) => given);
+  if (saved.length > 0) {
+    row.saved = saved;
+  }
   if (first !== undefined) {
     row.told = {
       account,
