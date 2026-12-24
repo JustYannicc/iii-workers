@@ -54,10 +54,13 @@ const SAID = { copied: "Copied", failed: "Select it to copy" } as const;
 
 export const CopyButton = ({
   label = "Copy",
+  onCopied,
   value,
 }: {
   /** What it copies, for a screen reader: "Copy the redirect address". */
   readonly label?: string;
+  /** Called once the text is on the clipboard, for a page that says more about it than this does. */
+  readonly onCopied?: () => void;
   readonly value: string;
 }) => {
   const [said, setSaid] = useState<keyof typeof SAID>();
@@ -71,6 +74,9 @@ export const CopyButton = ({
   const copy = async (beside: HTMLElement) => {
     const copied = await copyText(value, beside);
     setSaid(copied ? "copied" : "failed");
+    if (copied) {
+      onCopied?.();
+    }
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       setSaid(undefined);
