@@ -60,7 +60,6 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import {
   createTimeLogLive,
-  deleteTimeLogsLive,
   listClientsLive,
   listJobsLive,
   listProjectsLive,
@@ -78,6 +77,7 @@ import {
   createTimeLogForLive,
   createTimesheetLive,
   decideTimesheetLive,
+  deleteTimeLogsLive,
   updateTimeLogForLive,
 } from "./timesheets.ts";
 

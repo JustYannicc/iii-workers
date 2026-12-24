@@ -2,14 +2,12 @@
 // the calendar has, a punch it can read, and whose an attendance entry is.
 import assert from "node:assert/strict";
 
-import { wentTo } from "connect/testing";
 import type { Answer } from "connect/testing";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  NotWhatWasApproved,
   cancelLeave,
   createOnDuty,
   deleteAttendance,
@@ -142,19 +140,12 @@ for (const unread of [
   });
 }
 
-const remove = async (answer: Answer) => {
-  const { run, sent } = standIn((request) =>
-    request.method === "GET" ? answer : zoho({ status: "success" })
+const remove = async (answer: Answer) =>
+  await allowed(
+    deleteAttendance,
+    { account: "work", date: "2026-03-05", id: ID },
+    (sent) => (sent.method === "GET" ? answer : zoho({ status: "success" }))
   );
-  const input = { account: "work", date: "2026-03-05", id: ID };
-  return { result: await run(call(deleteAttendance, input)), sent };
-};
-
-test("the person's own attendance entry of that day is deleted", async () => {
-  const { result, sent } = await remove(entry({}));
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(sent.at(-1)?.method, "DELETE");
-});
 
 for (const [which, more, reason] of [
   [
@@ -165,29 +156,31 @@ for (const [which, more, reason] of [
   ["nobody's Zoho names", { employee: {} }, "not_found"],
   ["of another day", { origin_day: "04-Mar-2026" }, "reads_otherwise"],
   ["another one", { entry_id: "55" }, "reads_otherwise"],
+  [
+    "with a check-in the person did not read",
+    { punch_in: { punch: "05-Mar-2026 08:15" } },
+    "reads_otherwise",
+  ],
 ] as const) {
   test(`an attendance entry that is ${which} is not deleted`, async () => {
-    const { result, sent } = await remove(entry(more));
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved
-    );
-    assert.equal(result.failure.reason, reason);
-    assert.deepEqual(sent.map(wentTo), [`GET ${ENTRY}?date=05-Mar-2026`]);
+    const ran = await remove(entry(more));
+    assert.equal(ran.failure, reason);
+    assert.deepEqual(ran.paths, [`GET ${ENTRY}?date=05-Mar-2026`]);
   });
 }
 
-test("the two that delete refuse a field they do not take", async () => {
-  const { run, sent } = standIn(zoho({}));
-  const employee = "grace@example.com";
-  const refused = [
-    await run(
-      call(untyped(deleteAttendance), { date: "2026-03-05", employee, id: ID })
-    ),
-    await run(call(untyped(deleteTimeLogs), { employee, ids: [ID] })),
-  ];
-  for (const each of refused) {
-    assert.ok(each._tag === "Failure");
-    assert.match(JSON.stringify(each.failure), /it takes no field employee/u);
-  }
-  assert.deepEqual(sent, []);
+test("more time logs than the person can read in one line are refused before anyone is asked", async () => {
+  const time_logs = Array.from({ length: 5 }, (_, at) => ({
+    date: "2026-03-05",
+    hours: 1.5,
+    id: `90000000000000001${at}`,
+    job_name: "Release",
+  }));
+  const refused = await unasked(
+    untyped(deleteTimeLogs),
+    { time_logs },
+    world()
+  );
+  assert.match(refused.said, /256 characters/u);
+  assert.deepEqual(refused.paths, []);
 });

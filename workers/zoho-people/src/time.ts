@@ -15,7 +15,6 @@ import {
 } from "./answers.ts";
 import {
   createTimeLog,
-  deleteTimeLogs,
   listClients,
   listJobs,
   listProjects,
@@ -25,7 +24,7 @@ import {
 } from "./contracts/time.ts";
 import type { Job, Project, TimeLog, Timesheet } from "./contracts/time.ts";
 import { clockOf, clockOfMinutes, dayOf, hoursOf } from "./dates.ts";
-import { ownOpenTimeLog, timeLogOwnedBy } from "./owner.ts";
+import { ownOpenTimeLog } from "./owner.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
 import { service } from "./service.ts";
 import { NotTheirTime } from "./shapes.ts";
@@ -186,7 +185,10 @@ const isWhole = (row: typeof Row.Type, read: TimeLog) =>
 
 /** The time log as it is before a change, to hand back; fails when it could not be set back. */
 export const asItWas = Effect.fnUntraced(function* asItWas(
-  { account, id }: { readonly account?: string; readonly id: string },
+  {
+    account,
+    id,
+  }: { readonly account?: string | undefined; readonly id: string },
   row: typeof Row.Type
 ) {
   const before = timeLogOf(row, yield* formatFor(account));
@@ -232,24 +234,6 @@ export const updateTimeLogLive = implement(updateTimeLog, (input) =>
     const row = yield* ownOpenTimeLog(input.account, input.id);
     const before = yield* asItWas(input, row);
     return { before, id: yield* change(input, undefined) };
-  })
-);
-
-export const deleteTimeLogsLive = implement(deleteTimeLogs, (input) =>
-  Effect.gen(function* deleteOwn() {
-    const ids = [...new Set(input.ids)];
-    yield* Effect.forEach(
-      ids,
-      (id) => timeLogOwnedBy({ account: input.account, id }),
-      { concurrency: 5, discard: true }
-    );
-    yield* ask({
-      account: input.account,
-      method: "POST",
-      path: "/people/api/timetracker/deletetimelog",
-      query: { timeLogId: ids.join(",") },
-    });
-    return { deleted: ids.length };
   })
 );
 

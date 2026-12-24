@@ -36,7 +36,6 @@ export {
   TimeLog,
   Timesheet,
   createTimeLog,
-  deleteTimeLogs,
   listClients,
   listJobs,
   listProjects,
@@ -67,6 +66,7 @@ export {
 } from "./contracts/requests.ts";
 export {
   deleteAttendance,
+  describeDeleteAttendance,
   addAttendance,
   checkIn,
   checkOut,
@@ -125,10 +125,12 @@ export {
   createTimeLogFor,
   createTimesheet,
   decideTimesheet,
+  deleteTimeLogs,
   updateTimeLogFor,
   describeCreateFor,
   describeCreateTimesheet,
   describeDecideTimesheet,
+  describeDeleteTimeLogs,
   describeUpdateFor,
 } from "./contracts/timesheets.ts";
 export { AlreadySubmitted } from "./contracts/submitted.ts";

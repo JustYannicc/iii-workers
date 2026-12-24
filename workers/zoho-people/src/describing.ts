@@ -88,6 +88,14 @@ export const describeDecideTimesheetLive = implementDescription(
   contracts.describeDecideTimesheet,
   contracts.describeDecideTimesheet.line
 );
+export const describeDeleteAttendanceLive = implementDescription(
+  contracts.describeDeleteAttendance,
+  contracts.describeDeleteAttendance.line
+);
+export const describeDeleteTimeLogsLive = implementDescription(
+  contracts.describeDeleteTimeLogs,
+  contracts.describeDeleteTimeLogs.line
+);
 export const describeEndBreakLive = implementDescription(
   contracts.describeEndBreak,
   contracts.describeEndBreak.line
