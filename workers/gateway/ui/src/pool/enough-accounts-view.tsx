@@ -58,6 +58,7 @@ const Meter = function Meter({
     <div className="pool-capacity-meter gateway-meter">
       <meter
         aria-label={label}
+        aria-valuetext={leftText(share * 100)}
         min={0}
         max={100}
         value={wholeLeft(share * 100)}
@@ -194,7 +195,9 @@ export const Verdict = function Verdict({
           <span className="pool-strong-label">{verdict.title}</span>
         )}
       </div>
-      <p className="pool-caption-pretty">{verdict.text}</p>
+      {verdict.text !== "" && (
+        <p className="pool-caption-pretty">{verdict.text}</p>
+      )}
     </div>
   );
 };

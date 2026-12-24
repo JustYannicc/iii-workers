@@ -270,6 +270,143 @@ test("used-up and refused accounts are named too, and never age the others", asy
   const text = usedUp.section()?.textContent ?? "";
   assert.match(text, /1 of 2 used up, last read 4d 23h ago/u);
   assert.equal(text.match(/oldest/gu), null);
+
+  const refused = await start(() => [
+    account("a", win("7d", 60)),
+    ...readBefore(30, account("b", win("7d", 40))).map((row) => ({
+      ...row,
+      available: false,
+    })),
+  ]);
+  assert.match(
+    refused.section()?.textContent ?? "",
+    /1 of 2 refused right now, last read 1d 6h ago/u
+  );
+  assert.match(
+    refused.container.querySelector(".pool-capacity-row")?.textContent ?? "",
+    /1 of 2 refused right now, last read 1d 6h ago/u
+  );
+});
+
+test("a model week that was not read for days gives its own age and leaves the lab's alone", async () => {
+  const { container, section } = await start(() => [
+    {
+      ...account("a", win("5h", 80), win("7d", 60)),
+      modelLimits: {
+        "claude-fable-5-2": {
+          ...limits(win("7d_oi", 0, 2 * 24 * 60 * minute)),
+          observedAt: stamp(-72 * 60 * minute),
+        },
+      },
+    },
+  ]);
+  const block = section();
+  assert.doesNotMatch(block?.querySelector("h3")?.textContent ?? "", /ago/u);
+  const notes = [...(block?.querySelectorAll("button") ?? [])].map(
+    (row) => /read \d.*ago/u.exec(row.textContent ?? "")?.[0]
+  );
+  assert.deepEqual(notes, [undefined, undefined, "read 3d ago"]);
+  assert.doesNotMatch(
+    container.querySelector("[data-weekly-gauges]")?.textContent ?? "",
+    /3d ago/u
+  );
+});
+
+/** An account whose Fable week was read some hours ago, apart from its other limits. */
+const withFable = (row: Account, hours: number, left = 0, delay = 48 * 60) => ({
+  ...row,
+  modelLimits: {
+    "claude-fable-5-2": {
+      ...limits(win("7d_oi", left, delay * minute)),
+      observedAt: stamp(-hours * 60 * minute),
+    },
+  },
+});
+const fableRow = (section: Element | null) =>
+  [...(section?.querySelectorAll(".pool-live-row") ?? [])]
+    .find((row) => (row.textContent ?? "").startsWith("Fable"))
+    ?.querySelector("button")?.textContent ?? "";
+
+test("a model week of an account that is cooling down gives its age too", async () => {
+  const { section } = await start(() => [
+    {
+      ...withFable(account("a", win("5h", 80), win("7d", 60)), 72),
+      available: false,
+      nextRetryAt: stamp(60 * minute),
+    },
+  ]);
+  assert.match(fableRow(section()), /1 of 1 cooling down, last read 3d ago/u);
+});
+
+test("a model week read together with the lab's other limits does not repeat their age", async () => {
+  const { section } = await start(() => [
+    account("a", win("7d", 60)),
+    ...readBefore(26, withFable(account("b", win("7d", 40)), 26, 50)),
+  ]);
+  assert.match(
+    section()?.querySelector("h3")?.textContent ?? "",
+    /oldest read 1d 2h ago/u
+  );
+  assert.doesNotMatch(fableRow(section()), /ago/u);
+});
+
+test("a cooling account's model week read with its other limits does not repeat their age", async () => {
+  const { section } = await start(() =>
+    resting(72, withFable(account("a", win("7d", 60)), 72, 50))
+  );
+  assert.match(
+    section()?.textContent ?? "",
+    /1 of 1 cooling down, last read 3d ago/u
+  );
+  assert.doesNotMatch(fableRow(section()), /ago/u);
+});
+
+test("a subscription whose session and week were read apart gives the older age", async () => {
+  const { section } = await start(() => [
+    ...readBefore(3, {
+      ...account("a", win("5h", 80, 60 * minute)),
+      email: "same@example.com",
+    }),
+    { ...account("b", win("7d", 60)), email: "same@example.com" },
+  ]);
+  assert.match(
+    section()?.querySelector("h3")?.textContent ?? "",
+    /read 3h ago/u
+  );
+});
+
+test("a model row with a refilled week says how many, beside the age of the others", async () => {
+  const { section } = await start(() => [
+    withFable(account("a", win("7d", 60)), 100, 10, -60),
+    withFable(account("b", win("7d", 40)), 72, 50),
+  ]);
+  assert.match(fableRow(section()), /1 refilled, not read yet · read 3d ago/u);
+});
+
+test("a sliver is announced as less than one percent, never as nothing", async () => {
+  const { container } = await start(() => [account("a", win("7d", 0.6))]);
+  const spoken = [
+    ".gateway-ui-account [role=meter]",
+    ".pool-capacity-row meter",
+  ].map((meter) =>
+    container.querySelector(meter)?.getAttribute("aria-valuetext")
+  );
+  assert.deepEqual(spoken, ["<1%", "<1%"]);
+});
+
+const rests = (...rows: Account[]) =>
+  personalLimits(rows, SAMPLE_NOW)[0]?.readings.map((each) => each.rest);
+
+test("subscriptions that share an allowance rest only when none of them can use it", () => {
+  const rest = { available: false, nextRetryAt: stamp(60 * minute) };
+  const one = { ...account("a", win("7d", 0)), email: "same@example.com" };
+  const two = { ...one, index: "b" };
+  assert.deepEqual(rests({ ...one, ...rest }, { ...two, ...rest }), [
+    "cooling",
+  ]);
+  const usable = { ...two, limits: limits(win("7d", 30)) };
+  assert.deepEqual(rests({ ...one, ...rest }, usable), [null]);
+  assert.deepEqual(rests(usable, { ...one, ...rest }), [null]);
 });
 
 test("an account that is cooling down counts even when it was never read", async () => {
@@ -321,7 +458,9 @@ test("the dial, the bars and the table show one figure, never more than is left"
     container.querySelector(".pool-weekly-percent")?.textContent,
     "39%"
   );
-  assert.doesNotMatch(container.textContent ?? "", /40%/u);
+  // The bars' detail too, which a screen reader hears with the row.
+  assert.match(section()?.textContent ?? "", /39% left · 2 of 2 read/u);
+  assert.doesNotMatch(container.textContent ?? "", /40%|39\.5/u);
 });
 
 test("an account says how long until its limits reset, without a weekday", async () => {

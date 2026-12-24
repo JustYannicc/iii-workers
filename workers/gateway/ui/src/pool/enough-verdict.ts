@@ -205,7 +205,7 @@ export const labVerdict = function labVerdict(input: {
       chip: "No forecast",
       tone: "muted",
       title:
-        weekly === null
+        weekly === null || unreadable > 0
           ? null
           : `${leftText(weekly.share * 100)} of the weekly limit left.`,
       text: withHistory(weekly === null ? "No weekly reading yet." : ""),

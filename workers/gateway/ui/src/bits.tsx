@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { Mark } from "service-logos/mark";
 
 import type { Tone } from "./account-state.ts";
-import { wholeLeft } from "./format.ts";
+import { leftText, wholeLeft } from "./format.ts";
 import { labLogos } from "./lab-logos.ts";
 import { meterLevel } from "./limits.ts";
 
@@ -36,6 +36,7 @@ export const Meter = ({ share, label }: { share: number; label: string }) => {
       aria-valuemax={100}
       aria-valuemin={0}
       aria-valuenow={percent}
+      aria-valuetext={leftText(share * 100)}
       className="gateway-ui-meter"
       role="meter"
     >

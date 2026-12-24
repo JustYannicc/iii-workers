@@ -2,7 +2,13 @@ import { useAtomValue } from "iii-effect-ui/react";
 
 import { providerName } from "../format.ts";
 import { LIMITS_NOT_READ, READING_OLD_MS } from "../limits.ts";
-import { ageText, detailAgeText, restingText } from "../reading-age.ts";
+import type { Reading } from "../limits.ts";
+import {
+  ageText,
+  detailAgeText,
+  modelAgeText,
+  restingText,
+} from "../reading-age.ts";
 import { dateText, untilText } from "../when.ts";
 import {
   amount,
@@ -63,8 +69,8 @@ const Detail = ({ row, now, reserve }: BarProps) => {
   return (
     <>
       <span>
-        {Number(balance.percent.toFixed(2))}% left · {measured} of{" "}
-        {segments.length} read{age !== null && ` · ${age}`}
+        {amount(balance.percent)} left · {measured} of {segments.length} read
+        {age !== null && ` · ${age}`}
       </span>
       <span>
         Next reset {dateText(balance.reset)} · +
@@ -91,11 +97,23 @@ const Detail = ({ row, now, reserve }: BarProps) => {
   );
 };
 
-const LimitBar = ({ row, now, reserve }: BarProps) => {
+const LimitBar = ({
+  row,
+  now,
+  reserve,
+  lab,
+}: BarProps & { lab: readonly Reading[] }) => {
   const { balance, name, segments, measured } = row;
-  const refilled = segments.includes("reset");
+  const refilled = segments.filter((part) => part === "reset").length;
+  const age = row.model ? modelAgeText(row.readings, lab, now) : null;
+  const note = [
+    balance && refilled > 0 ? `${refilled} refilled, not read yet` : null,
+    age,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
   const prefix = segments.length > 1 ? "Next reset in" : "Resets in";
-  const missing = refilled ? "Refilled, not read yet" : "No reading";
+  const missing = refilled > 0 ? "Refilled, not read yet" : "No reading";
   return (
     <LimitButton detail={<Detail row={row} now={now} reserve={reserve} />}>
       <span className="pool-live-caption">
@@ -111,9 +129,7 @@ const LimitBar = ({ row, now, reserve }: BarProps) => {
         </span>
       </span>
       <Track row={row} reserve={reserve} now={now} />
-      {balance && refilled && (
-        <span className="pool-caption">Refilled, not read yet</span>
-      )}
+      {note !== "" && <span className="pool-caption">{note}</span>}
     </LimitButton>
   );
 };
@@ -145,16 +161,19 @@ export const LiveBars = ({
         if (!read) {
           return null;
         }
-        const age = ageText(
-          rows.flatMap((row) => row.readings),
-          at
-        );
+        const age = ageText(readings, at);
         const resting = restingText(readings, at);
         return (
           <ProviderLimits key={provider} provider={provider} age={age}>
             {rows.length === 0 && <p className="pool-caption">No reading</p>}
             {rows.map((row) => (
-              <LimitBar key={row.name} row={row} now={at} reserve={reserve} />
+              <LimitBar
+                key={row.name}
+                lab={readings}
+                row={row}
+                now={at}
+                reserve={reserve}
+              />
             ))}
             {resting !== null && <p className="pool-caption">{resting}</p>}
           </ProviderLimits>

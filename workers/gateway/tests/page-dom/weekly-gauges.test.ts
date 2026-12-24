@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "vitest";
 
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
+import { Verdict } from "../../ui/src/pool/enough-accounts-view.tsx";
 import { enoughRows } from "../../ui/src/pool/enough-accounts.ts";
 import { GaugeCard } from "../../ui/src/pool/gauge.tsx";
 import { WeeklyGauges } from "../../ui/src/pool/weekly-gauges.tsx";
@@ -291,5 +292,18 @@ test("an empty week takes precedence over a projected empty five-hour limit", ()
   assert.match(
     projectedEmpty(1),
     /aria-valuetext="Empty\. 3× faster than usual"/u
+  );
+});
+
+test("a verdict without a sentence leaves no empty line", () => {
+  const verdict = {
+    chip: "No forecast",
+    text: "",
+    title: "51% of the weekly limit left.",
+    tone: "muted",
+  } as const;
+  assert.doesNotMatch(
+    renderToStaticMarkup(createElement(Verdict, { verdict })),
+    /<p/u
   );
 });

@@ -7,6 +7,7 @@ import {
   enoughRows,
   missingFiveHourText,
   missingWeeklyText,
+  uncountedText,
 } from "../ui/src/pool/enough-accounts.ts";
 import { account } from "./ui-enough-fixtures.ts";
 
@@ -94,4 +95,24 @@ test("a gateway that has no forecast to give says so, not that one failed", () =
   assert.equal(row?.verdict?.chip, "No forecast");
   assert.equal(row.verdict.title, "51% of the weekly limit left.");
   assert.equal(row.verdict.text, "");
+});
+
+test("without a forecast the row names an unread account, and an unreadable one hides the lab's share", () => {
+  const read = account("claude-work");
+  const rowWith = (limits: typeof read.limits) => {
+    const [row] = enoughRows(
+      { accounts: [read, { ...read, index: "other", limits }], providers: [] },
+      { ok: true, value: null },
+      undefined,
+      SAMPLE_NOW
+    );
+    assert.ok(row);
+    return row;
+  };
+  const unread = rowWith({ signals: {}, windows: [] });
+  assert.equal(unread.verdict?.chip, "No forecast");
+  assert.equal(uncountedText(unread), "1 has no weekly reading");
+  const unreadable = rowWith({ signals: {}, status: "error", windows: [] });
+  assert.equal(unreadable.verdict?.title, null);
+  assert.match(unreadable.verdict.text, /1 account couldn't be read/u);
 });

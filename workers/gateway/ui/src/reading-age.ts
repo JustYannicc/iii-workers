@@ -41,6 +41,7 @@ const restingSpan = (readings: readonly Reading[], now: number) => {
   return (
     span && {
       old: span.old,
+      since: span.since,
       text: `${rests.length} of ${readings.length} ${restWords(rests)}, ${span.mixed ? "oldest" : "last"} read ${span.since}`,
     }
   );
@@ -50,6 +51,23 @@ const restingSpan = (readings: readonly Reading[], now: number) => {
 export const restingText = (readings: readonly Reading[], now: number) => {
   const span = restingSpan(readings, now);
   return span?.old === true ? span.text : null;
+};
+
+/** What a model's row adds to its lab's lines: its own old ages, unless those lines give the same. */
+export const modelAgeText = (
+  readings: readonly Reading[],
+  lab: readonly Reading[],
+  now: number
+) => {
+  const parts = [
+    activeSpan(readings, now)?.since === activeSpan(lab, now)?.since
+      ? null
+      : ageText(readings, now),
+    restingSpan(readings, now)?.since === restingSpan(lab, now)?.since
+      ? null
+      : restingText(readings, now),
+  ].filter((part) => part !== null);
+  return parts.length === 0 ? null : parts.join(" · ");
 };
 
 /** Both ages however fresh: "1m ago · 1 of 9 cooling down, last read 4d 23h ago". */
