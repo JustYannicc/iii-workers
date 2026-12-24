@@ -90,6 +90,7 @@ An id says nothing to a person. A call carries what the things it names are call
 - `one({ description, of, read, when })` is one name, `several({ description, of, read, count })` a list in the order of the call. Without `count` only Atlassian knows how many there are (everyone in a role now), and the order does not matter. `of` lists the fields that hold the ids.
 - `read` answers undefined when it cannot tell: a field that is missing, a refusal, a page that says more follow. An empty list means that there is nobody.
 - People need no entry. Everyone named by account id is found by itself, in fields called `accountId` and in mentions, and has to stand in `names.people`; `asking({ people })` reads them. List a field that holds an account id under another name (`body.leadAccountId`) in `people`.
+- A text in a format of its own (Confluence's storage format, a document as a JSON string) is a plain string here, and whoever it mentions is not found. Give `asking({ mentions, people })` a `mentions(call)` that answers their account ids: they are then counted, held to their names after the approval and named in the line like everyone else. Show such a field with a `Show` of your own, which writes a mention with `called(id)` and refuses what it cannot read. For a document as a JSON string, parse it and hand it to `peopleWithin(document)` and `shownText(document, called)`.
 
 ### Wiring a worker
 
