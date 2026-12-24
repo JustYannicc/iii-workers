@@ -168,5 +168,6 @@ test("the runway goes by a Codex account's own week, whatever order the headers 
     ]),
     [10, 10]
   );
-  assert.notEqual(await leftOf(models), 95);
+  // An account without a reading of its own counts as used up here, so the runway errs early.
+  assert.equal(await leftOf(models), 0);
 });
