@@ -71,7 +71,7 @@ const withoutFiles = (node: Node): string | null => {
 };
 
 /** Whether an HTML shows a part of its mail, by the part's Content-ID. */
-const shows = (html: string | undefined, node: Node) => {
+const shows = (html: string | null | undefined, node: Node) => {
   const id = fieldOf(node, "content-id")?.replaceAll(/^<|>$/gu, "");
   return id !== undefined && id !== "" && html?.includes(`cid:${id}`) === true;
 };
@@ -101,8 +101,16 @@ interface Said {
   readonly to: string | null;
 }
 
-/** The fields a call has to give, since what the draft has there cannot be taken over. */
-export const openIn = (raw: string, said: Said, input: Compose) => {
+/**
+ * The fields a call has to give, since what the draft has there cannot be taken over. The pictures
+ * `dropped`, an HTML the caller lets go, shows go with it.
+ */
+export const openIn = (
+  raw: string,
+  said: Said,
+  input: Compose,
+  dropped: string | null
+) => {
   const tree = treeOf(raw);
   const { beside, inside, isWhole } = filesIn(tree);
   const isTextGiven = input.body !== undefined || input.html !== undefined;
@@ -116,7 +124,12 @@ export const openIn = (raw: string, said: Said, input: Compose) => {
     files:
       isTextGiven &&
       !isGiven &&
-      !(isAllThere && inside.every((node) => shows(input.html, node))),
+      !(
+        isAllThere &&
+        inside.every((node) =>
+          [input.html, dropped].some((html) => shows(html, node))
+        )
+      ),
     text: isGiven && !isTextGiven && !isWhole,
   };
   return [

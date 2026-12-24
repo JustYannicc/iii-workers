@@ -7,10 +7,10 @@ import type { DefaultTreeAdapterTypes } from "parse5";
 
 import { placesOf, UNREADABLE } from "./links.ts";
 
-type HtmlNode = DefaultTreeAdapterTypes.Node;
-type HtmlElement = DefaultTreeAdapterTypes.Element;
+export type HtmlNode = DefaultTreeAdapterTypes.Node;
+export type HtmlElement = DefaultTreeAdapterTypes.Element;
 
-const { isCommentNode, isElementNode, isTextNode } = {
+export const { isCommentNode, isElementNode, isTextNode } = {
   isCommentNode: (
     node: HtmlNode
   ): node is DefaultTreeAdapterTypes.CommentNode =>
@@ -21,7 +21,7 @@ const { isCommentNode, isElementNode, isTextNode } = {
     defaultTreeAdapter.isTextNode(node),
 };
 
-const childrenOf = (node: HtmlNode): readonly HtmlNode[] =>
+export const childrenOf = (node: HtmlNode): readonly HtmlNode[] =>
   "childNodes" in node ? node.childNodes : [];
 
 /** Tags whose text is not the mail's: plain only without any. */
@@ -34,7 +34,7 @@ const isAside = (node: HtmlNode) =>
 const MOST_IN_A_LINK = 1000;
 
 /** The text inside a node, without what is not the mail's; null when there is a lot in it. */
-const textIn = (node: HtmlNode) => {
+export const textIn = (node: HtmlNode) => {
   const out: string[] = [];
   const pending: HtmlNode[] = [node];
   let seen = 0;
@@ -168,9 +168,9 @@ const DEEPEST = 512;
 const MOST_TAGS = 250_000;
 
 /** The document of an HTML; null when its tags are too deep or too many to be read at once. */
-const documentOf = (
+export const documentOf = (
   html: string,
-  onMistake: (code: ErrorCodes) => void
+  onMistake?: (code: ErrorCodes) => void
 ): HtmlNode | null => {
   let depth = 0;
   let count = 0;
@@ -192,7 +192,7 @@ const documentOf = (
     Result.try(() =>
       parse(html, {
         onParseError: ({ code }) => {
-          onMistake(code);
+          onMistake?.(code);
         },
         // Mail programs run no scripts, so what is for those without them shows.
         scriptingEnabled: false,

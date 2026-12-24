@@ -6,11 +6,12 @@ import { requirePersonApproval } from "person-approval";
 
 import { filesOf, htmlOf, isReadWhole, textAsWritten } from "./body.ts";
 import type { Compose } from "./compose-contracts.ts";
-import { counted, outgoingOf, prepare, rawOf } from "./compose.ts";
+import { counted, linesAsHtml, outgoingOf, prepare, rawOf } from "./compose.ts";
 import {
   createDraft,
   describeSendDraft,
   DraftNotFound,
+  FormattingGoes,
   getDraft,
   HasHiddenParts,
   listDrafts,
@@ -21,6 +22,7 @@ import {
 } from "./contracts.ts";
 import { deletableOf } from "./deletable.ts";
 import { sendLine } from "./draft-send-contracts.ts";
+import { formattingIn } from "./formatting.ts";
 import { AT_ONCE, Draft, DraftList, header, ME } from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
 import { readHtml } from "./html-text.ts";
@@ -197,11 +199,22 @@ const writtenOf = Effect.fnUntraced(function* writtenOf(
 export const updateDraftLive = implement(updateDraft, (given) =>
   Effect.gen(function* update() {
     yield* takesAll(updateDraft, given);
-    const { id, ...input } = given;
-    yield* withoutHidden(input);
-    const before = yield* beforeOf(input.account, id);
+    const { drop_formatting = false, id, ...asked } = given;
+    yield* withoutHidden(asked);
+    const before = yield* beforeOf(asked.account, id);
+    const { html } = before;
+    const isTextAlone = asked.body !== undefined && asked.html === undefined;
+    const goes = isTextAlone && html !== null ? formattingIn(html) : [];
+    if (goes.length > 0 && !drop_formatting) {
+      return yield* new FormattingGoes({ goes, id });
+    }
+    // A draft with HTML keeps one, made of the new text.
+    const input =
+      isTextAlone && html !== null
+        ? { ...asked, html: linesAsHtml(asked.body ?? "") }
+        : asked;
     const old = yield* writtenOf(input.account, id);
-    const open = openIn(old, before, input);
+    const open = openIn(old, before, input, goes.length > 0 ? html : null);
     if (open.length > 0) {
       return yield* new NotKept({ fields: open, id });
     }

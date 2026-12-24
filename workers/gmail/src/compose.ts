@@ -198,6 +198,10 @@ const asHtml = (text: string) =>
     .replaceAll(/^ | (?= )/gmu, "&nbsp;")
     .replaceAll(/\r?\n/gu, "<br>");
 
+/** A text as the HTML Gmail makes of one by itself: its lines, and nothing else. */
+export const linesAsHtml = (text: string) =>
+  `<div dir="ltr">${asHtml(text)}</div>`;
+
 /** The message's text and files: the caller's, and a forwarded message's below them. */
 const contentOf = (input: Compose) =>
   Effect.gen(function* content() {

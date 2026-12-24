@@ -25,6 +25,7 @@ export {
   InvalidMessage,
   MessageSent,
   MOST_RAW_BYTES,
+  FormattingGoes,
   NotHandedBack,
   NotKept,
   TooLarge,

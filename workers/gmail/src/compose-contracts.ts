@@ -85,6 +85,24 @@ export class NotKept extends Schema.TaggedError<NotKept>()("NotKept", {
 }
 
 /**
+ * A new text alone would take formatting out of the draft that a text cannot make again. Nothing was
+ * changed.
+ */
+export class FormattingGoes extends Schema.TaggedError<FormattingGoes>()(
+  "FormattingGoes",
+  {
+    goes: Schema.Array(Schema.String).annotate({
+      description: "What the draft has, such as a signature or 2 links.",
+    }),
+    id: Schema.String,
+  }
+) {
+  override get message() {
+    return `Nothing was changed: body alone would take this out of draft ${this.id}: ${this.goes.join(", ")}. Give html too, with what should stay, or drop_formatting: true when it may go.`;
+  }
+}
+
+/**
  * No such draft: it was sent or deleted, in Gmail or by another call. A caller that kept a draft
  * to send later reads this as "nothing left to do".
  */
@@ -191,17 +209,27 @@ export const createDraft = defineFunction({
 
 export const updateDraft = defineFunction({
   ...writes,
-  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files, other headers and conversation stay as they are otherwise. A list given is all of that field: attachments, given, are all its files, and [] takes them away. body or html, given, is all of its text: body alone leaves no HTML, so with a signature or a quoted mail give html. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
+  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files, other headers and conversation stay as they are otherwise. A list given is all of that field: attachments, given, are all its files, and [] takes them away. body or html, given, is all of its text. body alone takes the place of a draft's plain lines; where the draft has more, such as a signature, a quoted mail, links or pictures in the text, it fails with FormattingGoes, which names them and changes nothing: give html too, with what should stay (before the change, gmail::messages::original has it), or drop_formatting: true. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
   error: Schema.Union([
     ComposeFailure,
     HasHiddenParts,
     DraftNotFound,
+    FormattingGoes,
     NotHandedBack,
     NotKept,
   ]),
   id: "gmail::drafts::update",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ ...Compose.fields, id: Id }),
+  input: Schema.Struct({
+    ...Compose.fields,
+    drop_formatting: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "With body and no html: true lets the formatting of the text there now go, its signature, quoted mail and pictures included.",
+      })
+    ),
+    id: Id,
+  }),
   output: Schema.Struct({
     before: Schema.Struct({
       bcc: Schema.NullOr(Schema.String),
