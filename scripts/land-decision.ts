@@ -23,6 +23,8 @@ const CheckSchema = Schema.Struct({
 export type Check = typeof CheckSchema.Type;
 
 const PullRequestSchema = Schema.Struct({
+  /** How many files it changes; absent when not asked for. */
+  changedFiles: Schema.optional(Schema.Int),
   /** The branch it merges into; absent when not asked for. */
   baseRefName: Schema.optional(Schema.String),
   /** The branch its head is on; absent when not asked for. */
@@ -139,6 +141,43 @@ export const checkState = (all: readonly Check[]): CheckState => {
     pending: checks
       .filter((check) => outcomeOf(check) === "pending")
       .map(nameOf),
+  };
+};
+
+/** Where GitHub's list of a pull request's files ends, whatever else it changes. */
+export const MOST_LISTED_FILES = 3000;
+
+const ListedFileSchema = Schema.Struct({
+  filename: Schema.String,
+  /** What a renamed file was called before. */
+  previous: Schema.NullOr(Schema.String),
+});
+const decodeListedFile = Schema.decodeUnknownSync(
+  Schema.fromJsonString(ListedFileSchema)
+);
+
+export interface ChangedFiles {
+  readonly files: readonly string[];
+  /** Why the list may lack some: it ends at MOST_LISTED_FILES, or it is not as long as the count. */
+  readonly lacks: "ended" | "disagrees" | undefined;
+}
+
+/**
+ * The files a pull request changes, from GitHub's list of them, a JSON line each; a renamed one
+ * under both names, so moving a workflow or the pins away counts as changing it. While the list may
+ * lack some, nobody can say what the pull request does not change.
+ */
+export const changedFiles = (
+  listed: readonly string[],
+  total: number | undefined
+): ChangedFiles => {
+  const files = listed.map((line) => decodeListedFile(line));
+  const disagrees = files.length === total ? undefined : "disagrees";
+  return {
+    files: files.flatMap(({ filename, previous }) =>
+      previous === null ? [filename] : [filename, previous]
+    ),
+    lacks: files.length >= MOST_LISTED_FILES ? "ended" : disagrees,
   };
 };
 
