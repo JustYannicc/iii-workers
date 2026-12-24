@@ -5,7 +5,7 @@ import { consolePage, layer, runMain } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { configuredAccess } from "./access.ts";
 import { decisionListener } from "./decide/listener.ts";
-import { PageOrigin, pagePlace } from "./decide/place.ts";
+import { OpenPage, pagePlace } from "./decide/place.ts";
 import { inbox } from "./functions.ts";
 import { runPasskeyCommand } from "./passkey-command.ts";
 import { settings } from "./settings.ts";
@@ -26,9 +26,7 @@ const decisions = Layer.unwrap(
         ? inbox
         : Layer.merge(inbox, Layer.effectDiscard(decisionListener(place)))
       ).pipe(
-        Layer.provide(
-          Layer.succeed(PageOrigin, Option.fromNullishOr(place?.origin))
-        )
+        Layer.provide(Layer.succeed(OpenPage, Option.fromNullishOr(place)))
       )
     )
   )

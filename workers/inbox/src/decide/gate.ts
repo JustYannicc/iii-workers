@@ -13,6 +13,8 @@ import { sshSignature } from "./signature.ts";
 const optionalString = Schema.optionalKey(Schema.String);
 
 const Held = Schema.Struct({
+  /** What is asked of the person; missing for the call itself. */
+  about: optionalString,
   /** What a folder request asks for. */
   access_request: Schema.optionalKey(
     Schema.Struct({
@@ -25,18 +27,36 @@ const Held = Schema.Struct({
   /** The whole arguments, values under credentials' names hidden by the gate. */
   arguments: Schema.optionalKey(Schema.Json),
   asked_by: optionalString,
+  /** For a call from outside: the key it came with, as whoever handed it in says. */
+  asked_by_id: optionalString,
   expires_at: Schema.optionalKey(Schema.Int),
   function_call_id: Schema.String,
   function_id: Schema.String,
+  /** The worker that handed the call to the gate, as the engine names it. */
+  held_by: optionalString,
   held_by_gate: Schema.optionalKey(Schema.Boolean),
   implicit_namespace: optionalString,
   kind: Schema.Literals(["function", "filesystem_access"]),
+  /** When whoever asked from outside last asked about it. */
+  last_heard_at: Schema.optionalKey(Schema.Int),
   namespace: optionalString,
+  /** Asked from outside iii's chats. Missing for a call from a chat. */
+  outside_chat: Schema.optionalKey(Schema.Boolean),
   pending_at: Schema.Int,
   session_id: Schema.String,
   summary: optionalString,
 });
 export type HeldCall = typeof Held.Type;
+
+/** The gate's ids for calls from outside, which no chat has. */
+const OUTSIDE_SESSION = /^out_[\da-f]{32}$/u;
+
+/** Whether a call came from outside iii's chats. Either sign is enough. */
+export const isOutside = ({
+  outside_chat: outside,
+  session_id: session,
+}: Pick<HeldCall, "outside_chat" | "session_id">) =>
+  outside === true || OUTSIDE_SESSION.test(session);
 
 export const listPending = defineFunction({
   description: "Lists the calls approval-gate holds.",

@@ -31,11 +31,10 @@ export interface Place {
   readonly key: KeyObject;
 }
 
-/** The page's public origin, for a message's link; none while the page is off. */
-export const PageOrigin = Context.Reference<Option.Option<string>>(
-  "inbox/PageOrigin",
-  { defaultValue: Option.none }
-);
+/** Where the page is and what it remembers its links in, for a message's link; none while it is off. */
+export const OpenPage = Context.Reference<
+  Option.Option<Pick<Place, "folder" | "origin">>
+>("inbox/OpenPage", { defaultValue: Option.none });
 
 export const DECIDE_PATH = "/decide";
 /** Where a "Take back" is posted. */

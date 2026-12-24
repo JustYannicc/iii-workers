@@ -221,6 +221,54 @@ test("a question in a state Inbox does not know is shown and takes no answer", a
   assert.ok(result.tag === "failure" && result.error.reason === "conflict");
 });
 
+test("a held call from outside shows the name it gave as unchecked, no empty values and no chat to open", async () => {
+  const session = `out_${"0a".repeat(16)}`;
+  const layer = live((request) =>
+    request.functionId === "harness::needs-you::list"
+      ? {
+          items: [
+            {
+              ...questionSource,
+              id: "ny_a_outside",
+              kind: "approval",
+              ref: { function_call_id: "outc_1" },
+              session_id: session,
+              summary: "iii: your chat Plan the week",
+              title: "Plan the week",
+            },
+          ],
+          revision: 1,
+        }
+      : {
+          pending: {
+            arguments_excerpt: {},
+            asked_by: "iii",
+            depth: 0,
+            function_call_id: "outc_1",
+            function_id: "todoist::tasks::create",
+            held_by: "mcp-server",
+            kind: "function",
+            outside_chat: true,
+            pending_at: 5,
+            session_id: session,
+            turn_id: "outc_1",
+          },
+        }
+  );
+  const { items, stockAvailable } = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(stockAvailable, true);
+  const [item] = items;
+  assert.equal(item?.kind, "approval");
+  assert.equal(item?.outsideChat, true);
+  assert.equal(item?.title, "todoist::tasks::create");
+  assert.equal(item?.asker, "“iii”, a name nobody checked");
+  assert.match(item?.body ?? "", /came in through mcp-server/u);
+  assert.ok(!JSON.stringify(item).includes("Plan the week"));
+  assert.ok(!(item?.body ?? "").includes("{}"));
+});
+
 test("a failed pending lookup marks stock partial without hiding healthy rows", async () => {
   const missingApproval = {
     ...questionSource,

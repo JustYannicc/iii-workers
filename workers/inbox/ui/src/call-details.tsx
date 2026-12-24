@@ -84,8 +84,8 @@ export const CallDetails = ({
         </dl>
         <p className="mt-3 text-sm text-pretty">
           Use your command-line approval helper to match the session and call
-          ID. Check the full request there before deciding. Open chat for
-          context.
+          ID. Check the full request there before deciding.
+          {item.outsideChat === true ? "" : " Open chat for context."}
         </p>
       </>
     ) : (
@@ -94,6 +94,8 @@ export const CallDetails = ({
         answer it.
       </p>
     )}
-    <ChatAction host={host} sessionId={item.sessionId} />
+    {item.outsideChat === true ? null : (
+      <ChatAction host={host} sessionId={item.sessionId} />
+    )}
   </div>
 );

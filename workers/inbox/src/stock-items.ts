@@ -1,4 +1,6 @@
 import type { Item } from "./contracts.ts";
+import { isOutside } from "./decide/gate.ts";
+import { nameGiven, said } from "./decide/shown.ts";
 import type {
   AskEntry,
   NeedYouItem,
@@ -33,6 +35,25 @@ export const approvalItem = (
       : function_id;
   const target = namespace === undefined ? {} : { namespace };
   const args = JSON.stringify(arguments_excerpt, null, 2) ?? "{}";
+  if (isOutside(pending)) {
+    const { asked_by: name, held_by: through } = pending;
+    return {
+      ...itemBase(source),
+      // The harness's own words for it could hold a name whoever asks chose.
+      asker: `${name === undefined ? "No name" : `“${nameGiven(name)}”`}, a name nobody checked`,
+      body: `Another program asks with a key, not iii's own agent. It came in through ${through === undefined ? "a worker that is not stated" : said(through)}. The page where you decide shows every value.`,
+      functionCallId: pending.function_call_id,
+      functionId: function_id,
+      kind: "approval",
+      outsideChat: true,
+      prompts: [],
+      raisedAt: pending_at,
+      reason: "The approval gate did not report which rule applied or why.",
+      status: "open",
+      title: callLabel,
+      ...target,
+    };
+  }
   return {
     ...itemBase(source),
     kind: "approval",

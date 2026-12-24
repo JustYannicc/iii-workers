@@ -16,33 +16,36 @@ const UNITS = [
   ["minute", MINUTE],
 ] as const;
 
-/** How long ago, in its largest whole unit: the person's own clock is not known here. */
+/** A length of time in its largest whole unit. Empty when it is under a minute. */
+export const lasting = (milliseconds: number) => {
+  for (const [unit, size] of UNITS) {
+    const count = Math.floor(milliseconds / size);
+    if (count >= 1) {
+      return `${count} ${unit}${count === 1 ? "" : "s"}`;
+    }
+  }
+  return "";
+};
+
+/** How long ago: the person's own clock is not known here. */
 export const ago = (since: number, now: number) => {
-  for (const [unit, size] of UNITS) {
-    const count = Math.floor((now - since) / size);
-    if (count >= 1) {
-      return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
-    }
-  }
-  return "just now";
+  const time = lasting(now - since);
+  return time === "" ? "just now" : `${time} ago`;
 };
 
-/** How long from now, in its largest whole unit. */
+/** How long from now. */
 const ahead = (until: number, now: number) => {
-  for (const [unit, size] of UNITS) {
-    const count = Math.floor((until - now) / size);
-    if (count >= 1) {
-      return `in ${count} ${unit}${count === 1 ? "" : "s"}`;
-    }
-  }
-  return "in a moment";
+  const time = lasting(until - now);
+  return time === "" ? "in a moment" : `in ${time}`;
 };
 
-/** When one given at this time ends. The page's script writes it in the person's own time. */
-export const endOf = (given: number, now: number) => {
-  const until = given + ALWAYS_MS;
-  return `<time datetime="${new Date(until).toISOString()}">${ahead(until, now)}</time>`;
-};
+/** A time to come. The page's script writes it in the person's own time. */
+export const timeOf = (until: number, now: number) =>
+  `<time datetime="${new Date(until).toISOString()}">${ahead(until, now)}</time>`;
+
+/** When one given at this time ends. */
+export const endOf = (given: number, now: number) =>
+  timeOf(given + ALWAYS_MS, now);
 
 /** iii's own name for the namespace calls run in when nobody names another. */
 const USUAL = "default";

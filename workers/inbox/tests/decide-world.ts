@@ -24,6 +24,7 @@ import { argumentsDigest, canonicalJson } from "person-approval/canonical";
 
 import { listAlways, sessionTitle } from "../src/decide/always.ts";
 import type { Always } from "../src/decide/always.ts";
+import { waitingOutcome } from "../src/decide/ended.ts";
 import {
   challenge,
   listPending,
@@ -111,6 +112,8 @@ interface GateState {
   answersAfter?: Promise<unknown>;
   /** How it ends a decision it took; as the gate does when undefined. */
   ends?: "lost" | "refused" | "refused_late";
+  /** What became of calls that are gone, by their call id. A gate that can't say it when undefined. */
+  outcomes?: Readonly<Record<string, typeof waitingOutcome.output.Type>>;
   /** The outcome it names instead of its own. */
   says?: string;
   readonly released: string[];
@@ -307,7 +310,28 @@ export const decideWorld = async (
       standin.pipe(
         Layer.provideMerge(
           testLayer({
-            intercept: ({ functionId }, proceed) => {
+            intercept: ({ functionId, payload }, proceed) => {
+              if (functionId === waitingOutcome.id && gate.down !== true) {
+                const { function_call_id: id } = Schema.decodeUnknownSync(
+                  waitingOutcome.input
+                )(payload);
+                const outcome = gate.outcomes?.[id];
+                return outcome === undefined
+                  ? Effect.fail(
+                      new CallFailed({
+                        code:
+                          gate.outcomes === undefined
+                            ? "function_not_found"
+                            : "invocation_failed",
+                        functionId,
+                        message:
+                          gate.outcomes === undefined
+                            ? "no such function"
+                            : "handler error: approval/not_found: not known",
+                      })
+                    )
+                  : Effect.succeed(outcome);
+              }
               if (gate.down === true || gate.silent.has(functionId)) {
                 return Effect.fail(
                   new CallFailed({

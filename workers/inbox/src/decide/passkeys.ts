@@ -55,7 +55,7 @@ const counterFile = (folder: string, name: string) =>
 const inviteFile = (folder: string) => path.join(folder, "invite.json");
 
 /** Puts the whole file there at once, so nobody reads half of it. */
-const replace = (file: string, content: string) => {
+export const replace = (file: string, content: string) => {
   const written = `${file}.${randomBytes(4).toString("hex")}`;
   writeFileSync(written, content, { flag: "wx", mode: OWNER_ONLY.file });
   renameSync(written, file);
