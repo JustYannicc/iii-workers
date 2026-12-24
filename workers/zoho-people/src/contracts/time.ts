@@ -20,11 +20,16 @@ import {
   text,
 } from "../shapes.ts";
 import { closed } from "./asking.ts";
-import { CREATE_FOR, OwnOpenFailure, UPDATE_FOR } from "./submitted.ts";
+import {
+  AlreadySubmitted,
+  CREATE_FOR,
+  OwnOpenFailure,
+  UPDATE_FOR,
+} from "./submitted.ts";
 
 export const TimeLog = Schema.Struct({
   approval: text(
-    "Zoho's approval state: notsubmitted, pending, approved, rejected."
+    "Zoho's approval state: notsubmitted, draft, pending, approved or rejected."
   ),
   billable: Schema.Boolean,
   client: optional(Named, "The client the job is for."),
@@ -99,7 +104,10 @@ const howLong = {
     Clock,
     "When the work started, as HH:MM; give to with it, in place of hours."
   ),
-  hours: optional(Hours, "How long, in place of from and to."),
+  hours: optional(
+    Hours,
+    "How long, in place of from and to, to the nearest minute: 1.33 is an hour and 20 minutes."
+  ),
   to: optional(Clock, "When the work ended, as HH:MM."),
 };
 
@@ -110,6 +118,9 @@ export const oneWay = (input: {
   readonly to?: string;
 }) => {
   const range = input.from !== undefined || input.to !== undefined;
+  if (input.hours !== undefined && (input.hours < 0 || input.hours > 24)) {
+    return "hours are from 0 to 24";
+  }
   if (input.hours !== undefined && range) {
     return "give hours, or from and to, not both";
   }
@@ -167,8 +178,8 @@ const someTime = Schema.makeFilter(
 
 export const createTimeLog = defineFunction({
   description:
-    "Logs the person's own time against a job in Zoho People's time tracker, as hours or as a range of the day. Zoho may refuse by its own rules: a future day, a weekend or holiday, more than the attendance hours.",
-  error: Failure,
+    "Logs the person's own time against a job in Zoho People's time tracker, as hours or as a range of the day. Zoho may refuse by its own rules: a future day, a weekend or holiday, more than the attendance hours. The worker refuses a day in a timesheet that is waiting for approval or approved (AlreadySubmitted).",
+  error: Schema.Union([Failure, AlreadySubmitted]),
   id: "zoho-people::time-logs::create",
   input: closed(
     Schema.Struct({ ...logged, employee: createElsewhere.field }).check(
@@ -196,7 +207,7 @@ export const relogged = {
 
 export const updateTimeLog = defineFunction({
   description:
-    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. What it was comes back in before, to set it back. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted: zoho-people::time-logs::update-for changes that once the person approves it.",
+    "Changes a time log of the person's own: its day, job, hours or range, billing, work item or description. Its day, job, hours or range, billing, work item and description as they were come back in before, to set them back. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted: zoho-people::time-logs::update-for changes that once the person approves it. It moves none onto a day in such a timesheet, and leaves the day and length of one a timer made alone.",
   error: OwnOpenFailure,
   id: "zoho-people::time-logs::update",
   input: closed(

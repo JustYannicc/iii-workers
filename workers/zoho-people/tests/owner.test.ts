@@ -17,7 +17,7 @@ import {
   updateTimeLogFor,
 } from "../src/contracts.ts";
 import { gated, once } from "./gate.ts";
-import { DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
+import { BY_HAND, DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
 
 const MINE = "900000000000000007";
 const THEIRS = "900000000000000009";
@@ -129,7 +129,7 @@ test("only a time log a timer made is paused or resumed", async () => {
 
 test("the person's own time log is changed", async () => {
   const { run, sent } = details((request) =>
-    timeLogDetails(request, "ada@example.com")
+    timeLogDetails(request, "ada@example.com", BY_HAND)
   );
   const result = await run(call(updateTimeLog, { hours: 2, id: MINE }));
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -146,13 +146,14 @@ test("the person's own time log is changed", async () => {
   });
   assert.deepEqual(sent.at(-1)?.query, {
     dateFormat: "yyyy-MM-dd",
-    hours: "2",
+    hours: "2:00",
     timeLogId: MINE,
     user: "ada@example.com",
   });
 });
 
 const logged = (id: string) => ({
+  approval_now: "notsubmitted" as const,
   date: "2026-03-05",
   hours: 1.5,
   id,
@@ -192,6 +193,7 @@ test("an approved change to one employee's time does not reach another's", async
   );
   const result = await run(
     once(updateTimeLogFor, {
+      approval_now: "notsubmitted",
       date_now: "2026-03-05",
       employee: "grace@example.com",
       hours: 2,
@@ -212,10 +214,13 @@ for (const [which, more] of [
   ["Zoho does not say how long it is", { hours: undefined }],
   ["Zoho does not say whether it is billable", { billingStatus: undefined }],
   ["it is a range without its times", { type: "1" }],
+  // Read as a number, either would be midnight.
+  ["a time of its range is empty", { fromTime: "", toTime: 600, type: "1" }],
+  ["a time of its range is null", { fromTime: null, toTime: 600, type: "1" }],
 ] as const) {
   test(`a time log is not changed when ${which}, since what it was could not be handed back`, async () => {
     const { run, sent } = details((request) =>
-      timeLogDetails(request, "ada@example.com", more)
+      timeLogDetails(request, "ada@example.com", { ...BY_HAND, ...more })
     );
     const result = await run(call(updateTimeLog, { hours: 2, id: MINE }));
     assert.ok(

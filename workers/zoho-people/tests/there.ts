@@ -3,7 +3,7 @@
 import type { Sent } from "connect/testing";
 
 import type { Has } from "./gate.ts";
-import { timeLogDetails, zoho } from "./stand-in.ts";
+import { BY_HAND, timeLogDetails, zoho } from "./stand-in.ts";
 
 export const ME = "900000000000000001";
 const GRACE = "900000000000000099";
@@ -150,7 +150,7 @@ const routes = ({ day, mine, minutes, name }: World) => {
       timeLogDetails(
         sent,
         sent.query?.timelogId === LOG ? "grace@example.com" : mail,
-        { jobName: name, workDate: `2026-03-${day}` }
+        { ...BY_HAND, jobName: name, workDate: `2026-03-${day}` }
       ),
     // https://www.zoho.com/people/api/timesheet/get-timesheets-details.html
     "/people/api/timetracker/gettimesheetdetails": () =>

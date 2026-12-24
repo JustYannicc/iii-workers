@@ -187,6 +187,9 @@ const routes: Record<string, Route> = {
         uri: "/api/views",
       },
     }),
+  // Nobody here has sent a timesheet.
+  "GET /api/timetracker/gettimesheet": () =>
+    json({ response: { result: [], status: 0 } }),
   "POST /api/timetracker/addtimelog": (query) => {
     const job = query.get("jobId") ?? "";
     if (!jobs.some((known) => known.id === job)) {
@@ -198,11 +201,13 @@ const routes: Record<string, Route> = {
       });
     }
     nextLog += 1n;
-    const hours = Number(query.get("hours") ?? "0");
+    const [hours = 0, rest = 0] = (query.get("hours") ?? "0:00")
+      .split(":")
+      .map(Number);
     timeLogs.push({
       date: query.get("workDate") ?? "",
       description: query.get("description") ?? "",
-      hours: hhmm(Math.round(hours * 60)),
+      hours: hhmm(hours * 60 + rest),
       id: String(nextLog),
       job,
     });

@@ -9,14 +9,19 @@ import { test } from "vitest";
 import {
   AlreadySubmitted,
   NotTheirTime,
+  NotWhatWasApproved,
+  createTimeLog,
+  deleteTimeLogs,
+  describeUpdateFor,
   pauseTimer,
   resumeTimer,
   startTimer,
   updateTimeLog,
   updateTimeLogFor,
 } from "../src/contracts.ts";
-import { gated, once } from "./gate.ts";
+import { gated, lineOf, once } from "./gate.ts";
 import {
+  BY_HAND,
   DETAILS,
   TIMESHEETS,
   standIn,
@@ -29,7 +34,7 @@ const ME = "ada@example.com";
 const DONE = zoho({ response: { result: [{ timeLogId: LOG }], status: 0 } });
 
 const changesTo = [
-  Effect.asVoid(call(updateTimeLog, { hours: 2, id: LOG })),
+  Effect.asVoid(call(updateTimeLog, { description: "Audit", id: LOG })),
   Effect.asVoid(call(pauseTimer, { time_log_id: LOG })),
   Effect.asVoid(call(resumeTimer, { time_log_id: LOG })),
 ];
@@ -70,26 +75,38 @@ for (const [state, approval] of [
         result._tag === "Failure" && result.failure instanceof AlreadySubmitted
       );
       assert.equal(result.failure.approval, approval);
-      assert.match(
-        result.failure.message,
-        /zoho-people::time-logs::update-for changes it/u
-      );
+    }
+    const said = results.map(({ _tag, ...result }) =>
+      "failure" in result ? String(result.failure) : _tag
+    );
+    assert.match(
+      said[0] ?? "",
+      /zoho-people::time-logs::update-for changes it/u
+    );
+    // That one can pause and resume nothing.
+    for (const timer of said.slice(1)) {
+      assert.match(timer, /withdraws the timesheet in Zoho People first/u);
+      assert.doesNotMatch(timer, /update-for/u);
     }
     assert.equal(sent.length, 3);
     assert.ok(sent.every(({ path }) => path === DETAILS));
   });
 }
 
-test("submitted time of the person's own is changed once they approved the call", async () => {
+const approvedCall = async (
+  approvalStatus: string | undefined,
+  approval_now: "approved" | "notsubmitted" | "pending"
+) => {
   const { run, sent } = standIn(
     (request) =>
       request.path === DETAILS
-        ? timeLogDetails(request, ME, { approvalStatus: "pending" })
+        ? timeLogDetails(request, ME, { ...BY_HAND, approvalStatus })
         : DONE,
     gated
   );
-  const result = await run(
+  const changed = await run(
     once(updateTimeLogFor, {
+      approval_now,
       date_now: "2026-03-05",
       employee: ME,
       hours: 2,
@@ -97,10 +114,103 @@ test("submitted time of the person's own is changed once they approved the call"
       job_name_now: "Release",
     })
   );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(result.success.before.approval, "pending");
-  assert.equal(sent.at(-1)?.path, "/people/api/timetracker/edittimelog");
+  const deleted = await run(
+    once(deleteTimeLogs, {
+      time_logs: [
+        {
+          approval_now,
+          date: "2026-03-05",
+          hours: 1.5,
+          id: LOG,
+          job_name: "Release",
+        },
+      ],
+    })
+  );
+  return {
+    failures: [changed, deleted].flatMap((result) =>
+      result._tag === "Failure" ? [result.failure] : []
+    ),
+    posts: sent.flatMap(({ method, path }) =>
+      method === "POST" ? [path] : []
+    ),
+  };
+};
+
+test("submitted time is changed or deleted once the person read that it is submitted", async () => {
+  for (const { failures, posts } of await Promise.all([
+    approvedCall("pending", "pending"),
+    approvedCall("Approved", "approved"),
+  ])) {
+    assert.deepEqual(failures, []);
+    assert.deepEqual(posts, [
+      "/people/api/timetracker/edittimelog",
+      "/people/api/timetracker/deletetimelog",
+    ]);
+  }
+  const cases = [
+    ["pending", "reads_otherwise"],
+    ["approved", "reads_otherwise"],
+    [undefined, "not_found"],
+  ] as const;
+  const refused = await Promise.all(
+    cases.map(async ([there]) => await approvedCall(there, "notsubmitted"))
+  );
+  for (const [at, { failures, posts }] of refused.entries()) {
+    assert.deepEqual(posts, []);
+    assert.equal(failures.length, 2);
+    for (const failure of failures) {
+      assert.ok(failure instanceof NotWhatWasApproved);
+      assert.equal(failure.reason, cases[at]?.[1]);
+    }
+  }
 });
+
+const lineFor = async (approval_now: "approved" | "draft" | "pending") =>
+  await lineOf(describeUpdateFor, {
+    approval_now,
+    date_now: "2026-03-05",
+    employee: ME,
+    hours: 1.33,
+    id: LOG,
+    job_name_now: "Release",
+  });
+
+test("the person reads that time is submitted or approved", async () => {
+  const [approved, draft, pending] = await Promise.all([
+    lineFor("approved"),
+    lineFor("draft"),
+    lineFor("pending"),
+  ]);
+  assert.match(approved, /'s APPROVED time log of .*: 1:20 hours/u);
+  assert.match(pending, /'s SUBMITTED time log of/u);
+  assert.match(draft, /'s time log of/u);
+});
+
+for (const [what, more, isKept] of [
+  ["length", { hours: 2 }, false],
+  ["range", { from: "08:00", to: "09:00" }, false],
+  ["day", { date: "2026-03-06" }, false],
+  [
+    "job and words",
+    { description: "Audit", job_id: "900000000000000002" },
+    true,
+  ],
+] as const) {
+  test(`the ${what} of a time log a timer made ${isKept ? "may change" : "stays"}`, async () => {
+    const { run, sent } = inState("notsubmitted");
+    const result = await run(call(updateTimeLog, { id: LOG, ...more }));
+    if (isKept) {
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      return;
+    }
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotTheirTime
+    );
+    assert.equal(result.failure.why, "made_by_a_timer");
+    assert.ok(sent.every(({ path }) => path === DETAILS));
+  });
+}
 
 test("a timer that runs already is not resumed, and can be paused", async () => {
   const { run, sent } = standIn((request) =>
@@ -130,19 +240,35 @@ const week = (
   toDate,
 });
 
-const startAmong = async (result: readonly unknown[]) => {
-  const { run, sent } = standIn((request) =>
-    request.path === TIMESHEETS
-      ? zoho({ response: { result, status: 0 } })
-      : DONE
+/** Each thing that puts time on a day, with these timesheets there. */
+const onDayAmong = async (sheets: readonly unknown[]) =>
+  await Promise.all(
+    [
+      Effect.asVoid(
+        call(startTimer, { date: "2026-03-05", job_id: "900000000000000002" })
+      ),
+      Effect.asVoid(
+        call(createTimeLog, { date: "2026-03-05", hours: 1, job_id: "1" })
+      ),
+      Effect.asVoid(call(updateTimeLog, { date: "2026-03-05", id: LOG })),
+    ].map(async (each) => {
+      const { run, sent } = standIn((request) => {
+        if (request.path === DETAILS) {
+          return timeLogDetails(request, ME, {
+            ...BY_HAND,
+            workDate: "2026-04-20",
+          });
+        }
+        return request.path === TIMESHEETS
+          ? zoho({ response: { result: sheets, status: 0 } })
+          : DONE;
+      });
+      return {
+        posts: sent,
+        result: await run(each),
+      };
+    })
   );
-  return {
-    result: await run(
-      call(startTimer, { date: "2026-03-05", job_id: "900000000000000002" })
-    ),
-    sent,
-  };
-};
 
 for (const [which, sheets] of [
   ["there is none", []],
@@ -155,10 +281,11 @@ for (const [which, sheets] of [
     ],
   ],
 ] as const) {
-  test(`a timer starts on a day no submitted timesheet holds: ${which}`, async () => {
-    const { result, sent } = await startAmong(sheets);
-    assert.ok(result._tag === "Success", JSON.stringify(result));
-    assert.equal(sent.length, 2);
+  test(`time goes on a day no submitted timesheet holds: ${which}`, async () => {
+    for (const { posts, result } of await onDayAmong(sheets)) {
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      assert.equal(posts.at(-1)?.method, "POST");
+    }
   });
 }
 
@@ -177,19 +304,17 @@ for (const [which, sheets, approval] of [
     "not_said",
   ],
 ] as const) {
-  test(`no timer starts when ${which}`, async () => {
-    const { result, sent } = await startAmong(sheets);
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof AlreadySubmitted
-    );
-    assert.equal(result.failure.approval, approval);
-    assert.match(
-      result.failure.message,
-      /over 2026-03-05 .*zoho-people::time-logs::create-for/u
-    );
-    assert.deepEqual(
-      sent.map(({ path }) => path),
-      [TIMESHEETS]
-    );
+  test(`no timer starts and no time goes on a day when ${which}`, async () => {
+    for (const { posts, result } of await onDayAmong(sheets)) {
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof AlreadySubmitted
+      );
+      assert.equal(result.failure.approval, approval);
+      assert.match(
+        result.failure.message,
+        /over 2026-03-05 .*zoho-people::time-logs::create-for/u
+      );
+      assert.ok(posts.every(({ method }) => method === "GET"));
+    }
   });
 }

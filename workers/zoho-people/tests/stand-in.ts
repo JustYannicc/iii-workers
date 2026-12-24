@@ -60,10 +60,12 @@ export const timeLogDetails = (
     readonly approvalStatus?: string | undefined;
     readonly billingStatus?: string | undefined;
     readonly hours?: string | undefined;
+    readonly fromTime?: string | null;
     readonly isCurrentlyRunning?: boolean;
     readonly jobName?: string;
     readonly timelogId?: string;
     readonly timerLog?: boolean;
+    readonly toTime?: number;
     readonly type?: string;
     readonly workDate?: string;
   } = {}
@@ -93,6 +95,12 @@ export const timeLogDetails = (
     },
   });
 
+/** A time log somebody wrote, not a timer. */
+export const BY_HAND = { timerLog: false, type: "0" };
+/** Zoho's answer when the person has no timesheet. */
+export const NO_TIMESHEET = zoho({
+  response: { message: "No records", status: 0 },
+});
 export const DETAILS = "/people/api/timetracker/gettimelogdetails";
 export const TIMESHEETS = "/people/api/timetracker/gettimesheet";
 
