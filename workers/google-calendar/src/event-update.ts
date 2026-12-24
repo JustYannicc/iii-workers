@@ -9,7 +9,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { heldTo, leftTo } from "./asks.ts";
-import { BadTimes, SENT_TO } from "./common.ts";
+import { BadTimes, ChangedMeanwhile, SENT_TO } from "./common.ts";
 import { describeUpdateAny, updateAnyEvent } from "./event-asks-contracts.ts";
 import { replaced, visibilityNow } from "./event-before.ts";
 import { updateLine } from "./event-change-lines.ts";
@@ -17,12 +17,13 @@ import { updateEvent } from "./event-contracts.ts";
 import { extrasBody, extrasQuery } from "./event-extras.ts";
 import type { guestsElsewhere } from "./event-extras.ts";
 import { guestsThen, lostBy } from "./event-guests.ts";
-import type { Guests } from "./event-guests.ts";
+import type { GuestChanges } from "./event-guests.ts";
 import {
   isTheirOwnWhole,
   isWholeAsRead,
   readToChange,
-  sendIfStillAs,
+  sendFor,
+  stillAs,
 } from "./event-now.ts";
 import { remindersOf } from "./events.ts";
 import {
@@ -145,13 +146,16 @@ const addsMeet = (input: Input, current: GoogleEvent) =>
   current.hangoutLink === undefined &&
   (current.conferenceData?.entryPoints ?? []).length === 0;
 
-/** Sends the change, `attendees` in place of the event's when given. */
+/**
+ * Sends the change after a last look at the event, and hands back what Google answers. Guests come
+ * from that look, so an answer given since the first one is not sent back as it was.
+ */
 const patch = Effect.fnUntraced(function* patch(
   input: Input,
   current: GoogleEvent,
   sendUpdates: string,
   isNamed: boolean,
-  attendees?: Guests
+  guests: GuestChanges = {}
 ) {
   const calendarId = input.calendar_id ?? PRIMARY;
   // The event's own rules count, so a repeating event made timed gets a zone.
@@ -170,7 +174,13 @@ const patch = Effect.fnUntraced(function* patch(
   );
   const zones = yield* zonesAlone(input, current, isNamed);
   const meet = addsMeet(input, current);
-  return yield* sendIfStillAs(input, current, {
+  const now = yield* stillAs(input, current);
+  const attendees = guestsThen(now, guests);
+  if (attendees === null) {
+    // Who is invited is in the version, so this is another event than the one judged.
+    return yield* new ChangedMeanwhile({ event_id: input.id });
+  }
+  const changed = yield* sendFor(now, {
     account: input.account,
     body: given({
       ...extrasBody(input),
@@ -194,6 +204,10 @@ const patch = Effect.fnUntraced(function* patch(
       sendUpdates,
     },
   }).pipe(service.as(GoogleEvent));
+  // Google replaces the whole list, so what it answers is held against who was to stay.
+  const lost =
+    attendees === undefined ? undefined : lostBy(now, attendees, changed);
+  return { event: toEvent(calendarId, changed), lost };
 });
 
 const OPENNESS = { default: 1, private: 0, public: 2 } as const;
@@ -253,10 +267,7 @@ export const updateEventLive = implement(updateEvent, (asked) =>
     if (!changesOnly(input, NOT_SEEN)) {
       yield* reachesNobody(input, current);
     }
-    const changed = toEvent(
-      calendarId,
-      yield* patch(input, current, "none", false)
-    );
+    const { event: changed } = yield* patch(input, current, "none", false);
     const before = replaced(current, input, needsZone(input, current));
     return Object.keys(before).length === 0 ? changed : { ...changed, before };
   })
@@ -286,20 +297,15 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
         current.recurringEventId !== undefined) ===
         (input.whole_series ?? false)
     );
-    const attendees = guestsThen(current, input);
-    yield* heldTo("event", "other_guests", attendees !== null);
-    const changed = yield* patch(
+    yield* heldTo("event", "other_guests", guestsThen(current, input) !== null);
+    const { event, lost } = yield* patch(
       input,
       current,
       input.send_updates ?? SENT_TO,
       true,
-      attendees ?? undefined
+      input
     );
-    const event = toEvent(calendarId, changed);
-    // Google replaces the whole list, so what it answers is held against who was to stay.
-    return attendees === undefined || attendees === null
-      ? event
-      : { ...event, lost: lostBy(current, attendees, changed) };
+    return lost === undefined ? event : { ...event, lost };
   })
 );
 

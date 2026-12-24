@@ -51,15 +51,18 @@ export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
   }
 }
 
+/** A version as this worker gives it; anything else is refused before anybody is asked. */
+export const Version = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u));
+
 /** The version of an event a change that runs is meant for, when the caller read it. */
 export const version = Schema.optionalKey(
-  Schema.String.annotate({
+  Version.annotate({
     description:
-      "The version of the event that was read, as google-calendar::events::get gives it: with it nothing is done once somebody changed the event since. Without it only a change after this call's own look is seen.",
+      "The version of the event that was read, as google-calendar::events::get gives it: with it nothing is done once somebody changed the event since, a guest's answer aside. Without it only a change after this call's own look is seen.",
   })
 );
 
-/** Google did not say which version of the event it has, so nobody could tell a change of it. */
+/** Google did not say its own version of the event, so a change in the last instant could not show. */
 export class CannotTellVersion extends Schema.TaggedError<CannotTellVersion>()(
   "CannotTellVersion",
   {

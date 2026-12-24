@@ -197,9 +197,9 @@ export const Event = Schema.Struct({
   summary: Schema.NullOr(Schema.String).annotate({
     description: "The title; null when the calendar shows only busy times.",
   }),
-  version: Schema.NullOr(Schema.String).annotate({
+  version: Schema.String.annotate({
     description:
-      "Which version of the event this is; another after any change of it, a guest's answer too. Give it with a change of the event, so that nothing is done once it has another. null when Google does not say.",
+      "Which version of the event this is, made by this worker from all that Google answers of it, but for guests' answers and their comments, the account's own reminders and Google's counters. Give it with a change of the event, so that nothing is done once the event is another.",
   }),
   visibility: Schema.String.annotate({
     description: "default, public, private or confidential.",

@@ -130,7 +130,7 @@ const event = {
   organizer_now: null,
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
-  version: '"1"',
+  version: "0123456789abcdef0123456789abcdef",
   summary_now: "Plants",
 };
 const when = {

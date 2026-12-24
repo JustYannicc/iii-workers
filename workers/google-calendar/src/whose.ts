@@ -1,6 +1,8 @@
 // Whose a calendar is, as far as its address says, and how a line names it.
-import { PRIMARY } from "./google.ts";
 import { whole } from "./words.ts";
+
+/** Google's word for the account's own calendar. */
+export const PRIMARY = "primary";
 
 /**
  * How the address of a calendar somebody made beside their own ends
