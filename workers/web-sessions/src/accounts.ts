@@ -263,6 +263,8 @@ export const saveSignIn = (
 /** What a sign-in leaves behind besides its session. */
 interface SignedIn {
   readonly finished?: SignInFinished | undefined;
+  /** When it ends, for a sign-in the site's login pages do not hold. */
+  readonly endsAt?: string | undefined;
   /** The kept sign-in this session comes from: one discarded or replaced meanwhile connects nothing. */
   readonly kept?: string;
 }
@@ -302,6 +304,7 @@ const saveIfCurrent = (
       yield* markConnected(rec, {
         expected: current.value,
         finished: signedIn.finished,
+        endsAt: signedIn.endsAt,
       });
     }
     return next;

@@ -492,6 +492,8 @@ export const WebAccountState = Schema.Struct({
   check_status: Schema.optionalKey(Schema.Int),
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
+  // Only for a connected account whose sign-in cannot renew itself.
+  ends_at: Schema.optionalKey(Schema.String),
   fix: Schema.optionalKey(
     Schema.String.annotate({
       description:

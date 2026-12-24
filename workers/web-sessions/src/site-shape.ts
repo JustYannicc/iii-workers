@@ -134,6 +134,12 @@ export const Api = Schema.Struct({
         "A safe GET path on this API origin where the browser can read its cookies after sign-in and checks. No query, fragment or wildcard.",
     })
   ),
+  login_field: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        "For a cookie_path that answers JSON: the true or false field saying whether the browser holds a login there. Read right after a sign-in, so an account that cannot renew says so then",
+    })
+  ),
   headers: Schema.optionalKey(
     // Any name decodes, so registration refuses a wrong one rather than dropping it unseen.
     Schema.Record(Schema.String, Schema.String).annotate({

@@ -9,9 +9,10 @@ import { turnOf } from "./account-of.ts";
 import { finishSignIn } from "./accounts.ts";
 import type { RenewalWindow } from "./app-check.ts";
 import type { Tab } from "./browser.ts";
+import { captureLogin } from "./capture.ts";
 import { savedOnceClosed } from "./closed-tab.ts";
 import type { RouteUnavailable, Site } from "./contracts.ts";
-import { noteExpiry } from "./expiry.ts";
+import { expiryOf, noteExpiry } from "./expiry.ts";
 import { openTab } from "./gate.ts";
 import { keepSignIn, onceMore } from "./keep-sign-in.ts";
 import { attemptFailed } from "./marking.ts";
@@ -19,7 +20,6 @@ import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { empty } from "./saved.ts";
-import { capture } from "./session.ts";
 import { settings } from "./settings.ts";
 import {
   AGAIN,
@@ -48,7 +48,7 @@ const saveSignIn = (
   tab: Tab,
   site: Site,
   rec: Account,
-  take: Parameters<typeof capture>[4],
+  take: Parameters<typeof captureLogin>[4],
   renewal: RenewalWindow,
   finished: SignInFinished
 ) =>
@@ -57,7 +57,7 @@ const saveSignIn = (
     // A site whose origins sign in on their own keeps the others' sessions beside this one.
     const stored = yield* sessions.read(site.id, rec.account).pipe(onceMore);
     const base = signInBase(site, Option.getOrUndefined(stored), empty);
-    const captured = yield* capture(
+    const captured = yield* captureLogin(
       tab,
       base,
       site,
@@ -72,12 +72,14 @@ const saveSignIn = (
     if (Option.isNone(captured)) {
       return false;
     }
+    const { held, saved } = captured.value;
+    const endsAt = held === false ? expiryOf(site, saved) : undefined;
     const written = yield* finishSignIn(
       site,
       rec,
       Option.getOrElse(stored, () => empty),
-      signedInHere(site, base, captured.value),
-      { finished }
+      signedInHere(site, base, saved),
+      { finished, endsAt }
     ).pipe(onceMore);
     yield* noteExpiry(site, written);
     return true;

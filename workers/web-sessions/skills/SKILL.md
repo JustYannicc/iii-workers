@@ -70,7 +70,7 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 - `web-sessions::download` — for service workers: a file the site's pages offer, as base64.
 - `web-sessions::sites::hosts` — only browser-hints may read registered page hosts.
 - `web-sessions::sites::register` — for service workers: declare a site; the first worker to register an id owns it.
-- `web-sessions::accounts::list` — for Connect and service workers: accounts with their state (`connected`, `needs_person` with `why`, `signing_in`) and each site's `origins`; never a session.
+- `web-sessions::accounts::list` — for Connect and service workers: accounts with their state (`connected`, `needs_person` with `why`, `signing_in`; `ends_at` on a connected one whose sign-in cannot renew itself) and each site's `origins`; never a session.
 - `web-sessions::accounts::sign-in` — for Connect and service workers: sign an account in, from the vault when a login reference is given, else in a private tab the person finishes in iii's Browser app. The account connects by itself once they are in; “I'm signed in”, beside the account in Connections, is there in case it does not. `origin` picks which of the site's origins it is for.
 - `web-sessions::accounts::can-sign-in` — for Connect: whether a sign-in to a site can start now; when not, `why` (`unknown_site`, `route_unavailable`, `browser_unavailable`), a reason in words, and for a route that is not available a `route_state` code and the `route`'s name.
 - `web-sessions::accounts::continue` — for Connect: presses “I'm signed in” on the account's waiting sign-in tab, as the tab's own button does; `continued: false` when none waits, with `checking: true` while the sign-in still goes on.
