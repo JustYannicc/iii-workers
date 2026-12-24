@@ -220,6 +220,10 @@ export const abandoning = <A, E, R>(
     return flow.pipe(Effect.ensuring(Effect.sync(() => ending.delete(id))));
   });
 
+/** How long the sign-in's network has what is on its way answered before a stop, in seconds. */
+export const answersFirst = ({ bridge }: SignIn) =>
+  bridge === undefined ? 0 : networkOf(bridge.network).answersFirst;
+
 /**
  * Lets go of what a sign-in has going at the bridge: its browser sign-in at web-sessions, its login
  * process, then its background wait. The browser sign-in is cancelled first, which closes its tab,
@@ -229,12 +233,20 @@ export const abandoning = <A, E, R>(
  * switched to a code, cancelled, or closed the page) is seen with its id. A wait the bridge does
  * not answer within LET_GO_SECONDS is interrupted. Every login the sign-in made is then ended by
  * its id (endOwn). A login the bridge finished without this worker seeing its id is found.
+ * A network whose bridge would lose the session that way (`answersFirst`) has what is on its way
+ * answered first, for up to `most` seconds, and its login stopped after.
  */
-export const letGo = (sign: SignIn) =>
+export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
   Effect.gen(function* lettingGo() {
     const { bridge, waiting } = sign;
     sign.waiting = undefined;
     yield* letGoOfHandOver(sign);
+    const first = Math.min(most, answersFirst(sign));
+    if (waiting !== undefined && first > 0) {
+      yield* Fiber.await(waiting).pipe(
+        Effect.timeoutOption(`${first} seconds`)
+      );
+    }
     const stopped = yield* Effect.result(
       bridge !== undefined && sign.step !== undefined
         ? stopProcess(bridge, sign.step.login_id)
