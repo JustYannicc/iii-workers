@@ -48,6 +48,19 @@ const customSaid = (values: CustomValues) =>
     )
     .join(", ");
 
+/** The values a list leaves out of the one a field has. */
+const valuesGoneSaid = (
+  gone: Readonly<Record<string, Readonly<Record<string, readonly Json[]>>>>
+) =>
+  Object.entries(gone)
+    .flatMap(([schema, fields]) =>
+      Object.entries(fields).map(
+        ([field, values]) =>
+          `; ${whole(`${schema}.${field}`)} LOSES ${values.map(whole).join(", ")}`
+      )
+    )
+    .join("");
+
 /**
  * How each field of an account that is there is said; the short wording says the same.
  * https://knowledge.workspace.google.com/admin/billing/about-automatic-licensing-for-organizational-units
@@ -166,8 +179,12 @@ export const updateUserLine = lineOf(
     {
       admin_now,
       changes,
+      values_gone = {},
       ...user
     }: OnUser & {
+      readonly values_gone?:
+        | Readonly<Record<string, Readonly<Record<string, readonly Json[]>>>>
+        | undefined;
       readonly admin_now: Admin;
       readonly changes: UserFields & {
         readonly name?: Name;
@@ -188,7 +205,7 @@ export const updateUserLine = lineOf(
       },
       changes,
       most
-    )}${lossSaid(changes, isAmple)}`
+    )}${valuesGoneSaid(values_gone)}${lossSaid(changes, isAmple)}`
 );
 
 // https://knowledge.workspace.google.com/admin/billing/add-archived-user-licenses

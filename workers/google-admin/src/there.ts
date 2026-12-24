@@ -34,6 +34,31 @@ export const asRead = Effect.fnUntraced(function* asRead<A>(
 export const replaced = (raw: Raw, fields: readonly string[]) =>
   Object.fromEntries(fields.map((field) => [field, raw[field] ?? null]));
 
+const holdsAll = (some: readonly string[], all: readonly string[]) =>
+  all.every((each) => some.includes(each));
+
+/**
+ * Fails with NotWhatWasApproved unless `gone` is exactly what goes when `given` takes the place of
+ * the list there is now: Google replaces a list, and keeps nothing a call forgot.
+ * https://developers.google.com/workspace/admin/directory/v1/guides/performance
+ */
+export const onlyGoes = (
+  what: NotWhatWasApproved["what"],
+  {
+    given,
+    gone = [],
+    now = [],
+  }: {
+    readonly given: readonly string[] | undefined;
+    readonly gone?: readonly string[] | undefined;
+    readonly now?: readonly string[] | undefined;
+  }
+) => {
+  const goes =
+    given === undefined ? [] : now.filter((each) => !given.includes(each));
+  return heldTo(what, holdsAll(gone, goes) && holdsAll(goes, gone));
+};
+
 /** Addresses are the same in any case. */
 export const isSame = (one: string | undefined, other: string) =>
   one?.toLowerCase() === other.toLowerCase();

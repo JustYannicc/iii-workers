@@ -9,8 +9,10 @@ import {
   asks,
   Before,
   changesSomething,
+  goneFrom,
   HANDS_BACK,
   now,
+  saysWhatGoes,
   showsWhole,
 } from "./asks.ts";
 import {
@@ -34,7 +36,7 @@ import {
   Segment,
 } from "./shared.ts";
 import { describing, takesAll } from "./takes.ts";
-import { asRead, replaced } from "./there.ts";
+import { asRead, onlyGoes, replaced } from "./there.ts";
 
 const fields = {
   buildingId: optional,
@@ -133,14 +135,26 @@ export const describeCreateCalendarResource = describeContract(
 export const updateCalendarResource = defineFunction({
   ...asks(
     "google-admin::calendar-resources::update",
-    `Changes a bookable resource's name, building, floor, capacity, features or descriptions. Fields left out stay as they are. ${HANDS_BACK}`
+    `Changes a bookable resource's name, building, floor, capacity, features or descriptions. Fields left out stay as they are. featureInstances is the whole list: every feature that stays is in it, and features_gone names the others. ${HANDS_BACK}`
   ),
   input: Schema.Struct({
     account,
     changes: Schema.Struct(fields),
+    features_gone: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: goneFrom("featureInstances", "the names of its features"),
+      })
+    ),
     ...onResource,
   }).check(
     showsWhole(updateRoomLine),
+    saysWhatGoes(
+      ({ changes, features_gone }) => ({
+        given: changes.featureInstances,
+        gone: features_gone,
+      }),
+      "changes.featureInstances and features_gone"
+    ),
     changesSomething(({ changes }) => changes)
   ),
   output: Schema.Struct({ ...CalendarResource.fields, before: Before }),
@@ -183,6 +197,10 @@ const theResource = (input: {
       resourceId === input.resource &&
       (resourceName ?? null) === input.resource_name_now
   );
+
+const namesOf = (
+  instances: (typeof CalendarResource.Type)["featureInstances"]
+) => instances?.map(({ feature }) => feature.name);
 
 export const calendarResources = serve(
   implement(listCalendarResources, (input) =>
@@ -236,7 +254,12 @@ export const calendarResources = serve(
     Effect.gen(function* update() {
       yield* requirePersonApproval(updateCalendarResource);
       yield* takesAll(updateCalendarResource, input);
-      const { raw } = yield* theResource(input);
+      const { found, raw } = yield* theResource(input);
+      yield* onlyGoes("list of features", {
+        given: namesOf(input.changes.featureInstances),
+        gone: input.features_gone,
+        now: namesOf(found.featureInstances),
+      });
       const updated = yield* ask(
         {
           account: input.account,
