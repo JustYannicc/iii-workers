@@ -1,5 +1,5 @@
 {
   "exits": [
-    {"id":"mcp-apps::mcp","to":"nobody_else","why":"the door itself changes nothing and answers iii's http worker alone; each function it runs for an MCP host is put to the guard and the approval gate first"}
+    {"id":"mcp-apps::mcp","to":"nobody_else","why":"the door itself changes nothing and answers iii's http worker alone; each app function or view reader it calls is put to the guard and the approval gate first"}
   ]
 }

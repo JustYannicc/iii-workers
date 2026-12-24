@@ -520,6 +520,14 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
   {
+    "glob": "health::ingest",
+    "why": "A source's worker hands in a person's health records with it: an agent could write invented ones, and change or delete those handed in under its name."
+  },
+  {
+    "glob": "mcp-apps::mcp",
+    "why": "The door MCP hosts come in by, for iii's http worker alone: called directly, a caller writes the whole request itself. The door refuses every other caller too."
+  },
+  {
     "glob": "home::backups::restore",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },

@@ -33,11 +33,17 @@ export const listFollows = defineFunction({
 
 export const unfollow = defineFunction({
   description:
-    "Stops following a lesson, or the class followed from it. No more events are raised for it.",
+    "Stops following a lesson, or the class followed from it, and hands back what was followed. No more events are raised for it. asvz::follows::add follows it again while ASVZ still has the lesson.",
   id: "asvz::follows::remove",
   onBehalf: "nobody_else",
   input: Schema.Struct({ lesson_id: LessonId }),
-  output: Schema.Struct({ removed: Schema.Boolean }),
+  output: Schema.Struct({
+    follow: Schema.NullOr(Follow).annotate({
+      description:
+        "What was followed, a lesson or its whole class; null when nothing was.",
+    }),
+    removed: Schema.Boolean,
+  }),
 });
 
 /** What asvz::follows::check says about itself; the job in follows.ts registers it. */

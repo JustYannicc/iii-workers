@@ -18,8 +18,8 @@ export const mcp = defineFunction({
       "It forwards an MCP host's requests; each function it calls asks the rules itself.",
   },
   id: "mcp-apps::mcp",
-  // It changes nothing itself: the guard and the approval gate are asked first about each function
-  // it runs for an MCP host (src/admit.ts).
+  // It changes nothing itself: the guard and the approval gate are asked first about each app
+  // function or view reader it calls (src/admit.ts).
   onBehalf: "nobody_else",
   // The http worker's route target: default listings leave it out.
   internal: true,
