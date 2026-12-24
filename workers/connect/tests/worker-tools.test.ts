@@ -143,9 +143,13 @@ test("a silent worker holds the list three seconds and no longer", async () => {
       yield* TestClock.adjust("200 millis");
       return yield* Fiber.join(reading);
     }).pipe(
-      Effect.provide(TestClock.layer()),
-      Effect.provide(Layer.sync(EvlogLogger, () => createLogger())),
-      Effect.provide(parts)
+      Effect.provide(
+        Layer.mergeAll(
+          TestClock.layer(),
+          Layer.sync(EvlogLogger, () => createLogger()),
+          parts
+        )
+      )
     )
   );
   assert.deepEqual(answer, { workers: [] });
