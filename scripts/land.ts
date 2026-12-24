@@ -1,12 +1,14 @@
 // Queue a pull request for the lander (.github/workflows/land.yml, scripts/lander.ts), which lands
-// queued pull requests in trains of up to three: it stacks them onto main's tip, runs all of CI on
-// each prefix of the stack, and merges each whose prefix passed with GitHub's rebase pinned to the
+// queued pull requests in trains: it stacks them onto main's tip, runs all of CI once on the whole
+// stack (on each prefix after a red one), and merges what passed with GitHub's rebase pinned to the
 // head it proved; or it comments its verdict, `Not landed at <head>: …`, which ends that queueing.
 // Nothing runs on this machine but a few calls to GitHub, and nothing here waits: watch the pull
 // request for the lander's comment. After a verdict, a push, or QUEUE_WINDOW_DAYS days, `pnpm land`
 // queues it again.
 //   pnpm land <number>            check it can be queued, comment `Queued to land at <head>.`
 //                                 naming its exact head, add the `land` label, start the lander
+//                                 (one opened on another's branch is refused, naming the one that
+//                                 has to land first)
 //   pnpm land <number> --cancel   comment a verdict on its head, which takes it out of the queue
 // Nothing here takes the `land` label off: a removal that lands after someone queued the same head
 // again would hide a current approval from every pick, with no verdict saying why.
@@ -151,6 +153,48 @@ const queued = (run: LandIo["run"]): readonly number[] =>
     ])
   ).map((pull) => pull.number);
 
+const decodeBelow = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        isCrossRepository: Schema.Boolean,
+        number: Schema.Int,
+        state: Schema.String,
+      })
+    )
+  )
+);
+
+/**
+ * Why a pull request on another's branch is not queued: the one below has to land first. The lander
+ * gives this one `main` then, and its head changes with the rebase that takes, so queueing both now
+ * would approve a head that never lands.
+ */
+const notOnMain = (
+  run: LandIo["run"],
+  number: string,
+  base: string
+): string => {
+  const below = decodeBelow(
+    run("gh", [
+      "pr",
+      "list",
+      "--head",
+      base,
+      "--state",
+      "all",
+      "--json",
+      "number,state,isCrossRepository",
+    ])
+  ).filter((pull) => !pull.isCrossRepository);
+  const open = below.find((pull) => pull.state === "OPEN");
+  if (open !== undefined) {
+    return `it merges into ${base}, the branch of #${open.number}, which has to land first: pnpm land ${open.number}. Once that landed, the lander gives this one main as its base and comments the rebase it needs; then run pnpm land ${number} again`;
+  }
+  const merged = below.find((pull) => pull.state === "MERGED");
+  return `it merges into ${base}, ${merged === undefined ? "which no open pull request is on" : `the branch of #${merged.number}, which has landed`}: give it main as its base (gh pr edit ${number} --base main; unstack it on its page first if GitHub refuses that), rebase it on main so it keeps only its own commits, push, and run pnpm land ${number} again`;
+};
+
 interface RefusalInput {
   readonly number: string;
   readonly pull: ReturnType<typeof decodePullRequest>;
@@ -276,6 +320,9 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
     pins: pinState.pins,
     pinErrors: pinState.errors,
   });
+  if (pull.baseRefName !== undefined && pull.baseRefName !== "main") {
+    refusals.push(notOnMain(run, number, pull.baseRefName));
+  }
   const { failed, pending } = checkState(pull.statusCheckRollup);
   // Only a failed by-hand check refuses here, whatever failed it. A missing one (a head older than
   // the job, or a run renamed or deleted) does not: the lander's own run on the rebased tree runs

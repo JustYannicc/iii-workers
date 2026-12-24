@@ -338,20 +338,36 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
     joined.includes("actions/workflows/ci.yml/dispatches")
   ) {
     limited();
-  } else if (args[0] === "pr" && joined.includes("baseRefName,headRefOid,state")) {
-    success(JSON.stringify({ baseRefName: "main", headRefOid: process.env.FAKE_HEAD, state: "OPEN" }));
+  } else if (joined.includes("pulls/7 --jq .stack.number")) {
+    success("");
+  } else if (args[0] === "pr" && joined.includes("baseRefName,headRefOid,isDraft,state")) {
+    success(JSON.stringify({ baseRefName: "main", headRefOid: process.env.FAKE_HEAD, isDraft: false, state: "OPEN" }));
+  } else if (joined.includes("repos/owner/repo/pulls/7 --jq")) {
+    success(JSON.stringify({ baseRefName: "main", headRefName: "topic", headRefOid: process.env.FAKE_HEAD, headRepository: "owner/repo", stack: process.env.FAKE_GH_MODE.startsWith("finish-stacked") ? 5 : null, state: "open" }));
+  } else if (joined.includes("/unstack") && process.env.FAKE_GH_MODE === "finish-stacked-refused") {
+    process.stderr.write("gh: Validation Failed (HTTP 422)\n");
+    process.exitCode = 1;
+  } else if (joined.includes("/compare/")) {
+    success("ahead");
+  } else if (joined.includes("pulls?state=open&base=topic")) {
+    success(process.env.FAKE_GH_MODE === "finish-stacked" ? JSON.stringify({ number: 8, head: process.env.FAKE_BASE }) + "\n" : "");
   } else if (joined.includes("git/ref/heads/main")) {
     success(process.env.FAKE_BASE);
   } else if (joined.includes("git/commits/" + process.env.FAKE_MERGE_SHA)) {
     success(process.env.FAKE_GH_MODE === "finish-unmatched-comment-again-read" ? "f".repeat(40) : process.env.FAKE_MERGE_TREE);
   } else if (joined.includes("pulls/7/merge")) {
-    if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
+    const log = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8");
+    if (process.env.FAKE_GH_MODE === "finish-stacked" && !log.includes("stacks/5/unstack")) {
+      process.stderr.write("gh: Merging stacked PRs via this endpoint is not supported. (HTTP 403)\n");
+      process.exitCode = 1;
+    } else if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
       unavailable();
     } else if (
       [
         "finish-again-read",
         "finish-again-dispatch",
         "finish-comment-zero",
+        "finish-stacked",
         "finish-success",
         "finish-tree-zero",
         "finish-unmatched-comment-again-read",
@@ -442,6 +458,8 @@ type Scenario =
   | "finish-again-dispatch"
   | "finish-comment-zero"
   | "finish-tree-zero"
+  | "finish-stacked"
+  | "finish-stacked-refused"
   | "finish-unmatched-comment-again-read"
   | "finish-success";
 
@@ -913,8 +931,20 @@ const scenarioSetups: readonly ScenarioSetup[] = [
   { name: "finish-tree-zero", step: "finish", mode: "finish-tree-zero" },
 ];
 
-const setupBatch = async (offset: number): Promise<void> => {
-  const batch = scenarioSetups.slice(offset, offset + 3);
+const stackSetups: readonly ScenarioSetup[] = [
+  { name: "finish-stacked", step: "finish", mode: "finish-stacked" },
+  {
+    name: "finish-stacked-refused",
+    step: "finish",
+    mode: "finish-stacked-refused",
+  },
+];
+
+const setupBatch = async (
+  offset: number,
+  setups = scenarioSetups
+): Promise<void> => {
+  const batch = setups.slice(offset, offset + 3);
   if (batch.length === 0) {
     return;
   }
@@ -925,12 +955,17 @@ const setupBatch = async (offset: number): Promise<void> => {
       scenarios.set(setup.name, fixture);
     })
   );
-  await setupBatch(offset + batch.length);
+  await setupBatch(offset + batch.length, setups);
 };
 
 beforeAll(async () => {
   await setupBatch(0);
 }, 30_000);
+
+// Apart from the rest, so the hook above keeps its time.
+beforeAll(async () => {
+  await setupBatch(0, stackSetups);
+});
 
 afterAll(() => {
   for (const fixture of scenarios.values()) {
@@ -1607,7 +1642,7 @@ test("a rate-limited CI dispatch after an uncertain merge reports both unresolve
   assert.match(summary, /start CI with.*ci.yml --ref main/u);
 });
 
-test("a confirmed merge with a rate-limited CI dispatch stays out of the README job", () => {
+test("a confirmed merge with a rate-limited CI dispatch writes no README", () => {
   const { directory, run } = scenario("finish-merge-confirmed-ci-limit");
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
@@ -1659,7 +1694,7 @@ test("a one pull request finish measures its complete API path", () => {
     .trim()
     .split("\n")
     .map(parseArguments);
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, 11);
   assert.equal(
     calls.some((args) =>
       args.some((argument) => argument.includes("pulls/7/merge"))
@@ -1672,4 +1707,40 @@ test("a one pull request finish measures its complete API path", () => {
     ),
     true
   );
+});
+
+test("finish dissolves a stack made since the pick, merges the proved head, and gives what was above main", () => {
+  const { directory, run } = scenario("finish-stacked");
+  assert.equal(run.status, 0, run.stderr);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map((line) => parseArguments(line).join(" "));
+  const at = (part: string): number =>
+    calls.findIndex((call) => call.includes(part));
+  assert.ok(at("stacks/5/unstack") !== -1);
+  // Main's tip is read after the dissolve, right before the merge: nothing slow in between.
+  assert.ok(at("stacks/5/unstack") < at("git/ref/heads/main"));
+  assert.ok(at("git/ref/heads/main") < at("pulls/7/merge"));
+  assert.ok((calls[at("pulls/7/merge")] ?? "").includes(`sha=${HEAD}`));
+  assert.ok(at("issues/7/comments -f body=Landed as") !== -1);
+  assert.ok(at("PATCH repos/owner/repo/pulls/8 -f base=main") !== -1);
+  assert.ok(
+    (calls[at("issues/8/comments")] ?? "").includes(
+      `git rebase --onto origin/main ${HEAD}`
+    )
+  );
+  assert.ok(at(`/compare/${HEAD}...${BASE}?`) !== -1);
+  assert.ok(
+    at("issues/8/comments") < at("PATCH repos/owner/repo/pulls/8 -f base=main")
+  );
+  assert.ok(at("pulls/8 -f base=main") < at("issues?labels=land"));
+});
+
+test("finish merges nothing when GitHub will not dissolve a stack made since the pick", () => {
+  const { directory } = scenario("finish-stacked-refused");
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.ok(calls.includes("stacks/5/unstack"));
+  assert.ok(calls.includes(`Not landed at ${HEAD}: it is in a stack`));
+  assert.ok(!calls.includes("pulls/7/merge"));
 });

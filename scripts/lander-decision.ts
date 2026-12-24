@@ -5,8 +5,14 @@
 import { BY_HAND_CHECK, short } from "./land-decision.ts";
 import { quoted } from "./lander-queue.ts";
 
-/** How many queued pull requests one run proves together, each prefix of them in parallel. */
-export const TRAIN_SIZE = 3;
+/** How many queued pull requests one run proves at most, with one CI run on all of them together. */
+export const BATCH_SIZE = 5;
+
+/**
+ * How many the run after a red batch takes, with a CI run on each prefix of them in parallel: that
+ * tells which pull request broke it, and lands those ahead of it.
+ */
+export const SPLIT_SIZE = 3;
 
 /** Where every branch the lander pushes lives; a run clears what an earlier one left behind. */
 export const QUEUE_BRANCHES = "land-queue/";
@@ -38,7 +44,7 @@ export const ALL_GREEN = "all-green";
 export const takeTrain = <T, R>(
   ordered: readonly T[],
   join: (each: T, taken: readonly R[]) => R | undefined,
-  size: number = TRAIN_SIZE
+  size: number = BATCH_SIZE
 ): R[] => {
   const taken: R[] = [];
   for (const each of ordered) {
@@ -199,10 +205,6 @@ const HTTP_STATUS = /HTTP (?<status>\d{3})/u;
 export const refusalPasses = (message: string): boolean =>
   PASSING_REFUSAL.test(message) || !HTTP_STATUS.test(message);
 
-/** The verdict on a pull request in a GitHub stack, with the call that dissolves the stack. */
-export const stackRefusal = (repository: string, stack: number): string =>
-  `it is in GitHub's stack ${stack}, and GitHub refuses the lander's merge of anything in a stack: dissolve it (\`gh api -X POST repos/${repository}/stacks/${stack}/unstack\`, which changes no head and no base), then queue it again`;
-
 /** A refused merge as a verdict says it: a fixed phrase and GitHub's status, nothing it quoted. */
 export const mergeRefusal = (message: string): string => {
   const status = HTTP_STATUS.exec(message)?.groups?.status;
@@ -221,7 +223,7 @@ export type MergeAnswer =
   | { readonly kind: "uncertain" };
 
 /**
- * Whether the run says `landed`, which starts the README job: only for a merge GitHub confirmed.
+ * Whether the run says `landed`, which has the README written: only for a merge GitHub confirmed.
  * An uncertain one is said on the pull request, and CI is started on main instead.
  */
 export const confirmsLanding = (answer: MergeAnswer): boolean =>
@@ -322,14 +324,18 @@ const MATRIX_RESULT = new Map<string, PrefixOutcome>([
   ["success", "passed"],
 ]);
 
-const onlyPrefix = (jobs: readonly Job[], proved: string): PrefixReading => {
-  const { green, own } = ofPrefix(jobs, 1);
-  const hand = byHandSays(own, 1);
+const onlyPrefix = (
+  jobs: readonly Job[],
+  proved: string,
+  prefix = 1
+): PrefixReading => {
+  const { green, own } = ofPrefix(jobs, prefix);
+  const hand = byHandSays(own, prefix);
   if (hand === "unknown") {
     return {
       outcomes: ["unknown"],
       unknown: [
-        `${prefixLabel(1)} / ${BY_HAND_CHECK} is missing or unfinished`,
+        `${prefixLabel(prefix)} / ${BY_HAND_CHECK} is missing or unfinished`,
       ],
     };
   }
@@ -354,7 +360,7 @@ const onlyPrefix = (jobs: readonly Job[], proved: string): PrefixReading => {
     ? {
         outcomes: ["unknown"],
         unknown: [
-          `${prefixLabel(1)}: ${ALL_GREEN} is not listed and the matrix's result is ${quoted(proved)}`,
+          `${prefixLabel(prefix)}: ${ALL_GREEN} is not listed and the matrix's result is ${quoted(proved)}`,
         ],
       }
     : { outcomes: [outcome], unknown: [] };
@@ -411,6 +417,13 @@ export const prefixOutcomes = (
   );
 };
 
+/** What CI said about a batch, its one outcome: one run on all `count`, called `prefix-<count>`. */
+export const batchOutcome = (
+  jobs: readonly Job[],
+  count: number,
+  proved: string
+): PrefixReading => onlyPrefix(jobs, proved, count);
+
 /**
  * The train the run after one with an unknown prefix takes, and the one taken when it is not known
  * whether the last train had one: a train of one can be settled from the matrix's result alone.
@@ -419,13 +432,14 @@ export const TRAIN_WHEN_UNREADABLE = 1;
 
 /**
  * How many pull requests a run's train takes when nothing says otherwise: what its dispatch asked
- * for (`train`), else TRAIN_SIZE. Anything but a whole number from 1 to TRAIN_SIZE is TRAIN_SIZE.
+ * for (`train`), else `most`, which it never passes.
  */
-export const trainSize = (asked: string | undefined): number => {
+export const trainSize = (
+  asked: string | undefined,
+  most: number = BATCH_SIZE
+): number => {
   const size = Number(asked);
-  return Number.isInteger(size) && size >= 1 && size <= TRAIN_SIZE
-    ? size
-    : TRAIN_SIZE;
+  return Number.isInteger(size) && size >= 1 && size <= most ? size : most;
 };
 
 /**
@@ -434,6 +448,12 @@ export const trainSize = (asked: string | undefined): number => {
  * command's title holds no `:` or `,`.
  */
 export const SMALL_TRAIN = "Lander next train of one";
+
+/** The title of the annotation that says main may hold what CI never ran on, and none was started. */
+export const UNPROVED_MAIN_TITLE = "Lander left main unproved";
+
+/** The title of the annotation a finish leaves when its batch was red: the next run splits. */
+export const SPLIT_TRAIN = "Lander next train split";
 
 /** Whether the next train is one pull request: a prefix of this one was unknown. */
 export const wantsSmallTrain = (outcomes: readonly PrefixOutcome[]): boolean =>
@@ -448,11 +468,11 @@ export const finishSettled = (conclusion: string | null | undefined): boolean =>
   conclusion === "success" || conclusion === "failure";
 
 /**
- * What the latest earlier finish that settled asked of the next train: `small` when it left the
- * annotation, `default` when it did not, `unread` when GitHub did not answer or no finish among
+ * What the latest earlier finish that settled asked of the next train: `small` or `split` when it
+ * left that annotation, `default` when it left neither, `unread` when GitHub did not answer or no finish among
  * the runs read back settled.
  */
-export type PreviousTrain = "small" | "default" | "unread";
+export type PreviousTrain = "small" | "split" | "default" | "unread";
 
 export const previousTrain = (
   titles: readonly string[] | undefined
@@ -460,18 +480,54 @@ export const previousTrain = (
   if (titles === undefined) {
     return "unread";
   }
-  return titles.includes(SMALL_TRAIN) ? "small" : "default";
+  if (titles.includes(SMALL_TRAIN)) {
+    return "small";
+  }
+  return titles.includes(SPLIT_TRAIN) ? "split" : "default";
 };
 
 /**
  * The size of this run's train: one after a train with an unknown prefix, or when that is not
- * known (a smaller train is never less safe, only slower), else what the dispatch asked for.
+ * known (a smaller train is never less safe, only slower), at most SPLIT_SIZE after a red batch,
+ * else what the dispatch asked for.
  */
 export const nextTrainSize = (
   asked: string | undefined,
   previous: PreviousTrain
-): number =>
-  previous === "default" ? trainSize(asked) : TRAIN_WHEN_UNREADABLE;
+): number => {
+  if (previous === "small" || previous === "unread") {
+    return TRAIN_WHEN_UNREADABLE;
+  }
+  return trainSize(asked, previous === "split" ? SPLIT_SIZE : BATCH_SIZE);
+};
+
+/** What CI runs on for one entry of the matrix: `ref`, holding the changes made since `onto`. */
+export interface ToProve {
+  readonly base: string;
+  readonly onto: string;
+  readonly prefix: number;
+  readonly ref: string;
+}
+
+/**
+ * What a train has CI run on: the whole batch once, or, to split one, each prefix. `tops` are the
+ * top commits of its prefixes, in order.
+ */
+export const toProve = (
+  base: string,
+  tops: readonly string[],
+  split: boolean
+): readonly ToProve[] => {
+  const each = tops.map((ref, index) => ({
+    base,
+    onto: tops[index - 1] ?? base,
+    prefix: index + 1,
+    ref,
+  }));
+  return split
+    ? each
+    : each.slice(-1).map((whole) => ({ ...whole, onto: base }));
+};
 
 export interface TrainVerdict {
   /** How many of the train merge, in order: the longest prefix that passed with every shorter one. */
@@ -495,6 +551,15 @@ export const trainVerdict = (
     ? { merge }
     : { merge, next: { index: merge, outcome } };
 };
+
+/**
+ * What becomes of a batch of `count` that CI ran on once: all of it lands or none, and a red one
+ * names no pull request, since which of them broke it is not known.
+ */
+export const batchVerdict = (
+  outcome: PrefixOutcome | undefined,
+  count: number
+): TrainVerdict => ({ merge: outcome === "passed" ? count : 0 });
 
 /**
  * The pull request (0-based in the train) that leaves the queue for breaking its prefix: the one
@@ -521,16 +586,21 @@ export const breaker = (
 //   after the merges 10 calls: the one after them, read as for a merge (4), its verdict re-read
 //                              (pull request, comments, access: 3) and said (comment or not: 1),
 //                              then is anything queued, and start the lander again (2)
-// The job's timeout is 45 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
-// limit, so two merges even when every call hangs, and 1 to spare for the job's own end; when
+// Not counted: dissolving a GitHub stack made since the pick, after which the time left is asked
+// again before that merge; and giving `main` to what was on a landed branch (lander-stack.ts), which
+// comes last and only while the time left covers it. A batch is read whole before its first merge, up
+// to four calls each; when calls hang, the check before each merge still stops it in time, and CI is
+// started on main when that is halfway.
+// The job's timeout is 50 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
+// limit, so two merges even when every call hangs, and 6 to spare for the README and the job's end; when
 // calls answer as they do, in seconds, the whole train fits. The time is measured from the job's
 // start: before each merge, one starts only when it and what comes after the merges still fit.
 // Those it does not reach are not landed this run, with no verdict: the next run takes them.
 /** finish's `timeout-minutes` in land.yml (a test holds them equal). */
-export const FINISH_TIMEOUT_MINUTES = 45;
+export const FINISH_TIMEOUT_MINUTES = 50;
 /** What checkout, pnpm and install before the script may take, and what the job's end needs. */
 export const SETUP_MINUTES = 5;
-export const SPARE_MINUTES = 1;
+export const SPARE_MINUTES = 6;
 export const GH_TIMEOUT_MS = 60 * 1000;
 export const CALLS_BEFORE_MERGES = 4;
 export const CALLS_PER_MERGE = 12;

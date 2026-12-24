@@ -1,15 +1,16 @@
 name: Land
 run-name: Land ${{ github.event.workflow_run.id || github.run_id }} attempt ${{ github.event.workflow_run.run_attempt || github.run_attempt }}
-# The lander: lands queued pull requests in trains, oldest first. Each run takes up to three ready
-# ones (TRAIN_SIZE), stacks them onto main's tip in queue order, each rebased onto the one before,
-# and runs all of CI on every prefix of that stack at once: the first alone, the first two, all
-# three. It then merges, in order, the pull requests of the longest prefix that passed with every
-# shorter one, each with GitHub's rebase pinned to the head it proved, only while main is the
-# commit the one before left it on and while the job's time left covers one more merge; the pull
-# request whose prefix failed after that gets its verdict with the run's link, and those after it
-# stay queued. One that conflicts only with a pull request ahead of it waits for the next train; one
-# that conflicts with main, or whose push GitHub declines, gets its verdict alone, and the train
-# goes on without it. scripts/lander.ts does the work.
+# The lander: lands queued pull requests in trains, oldest first. Each run takes up to five ready ones
+# (BATCH_SIZE), stacks them onto main's tip in queue order, each rebased onto the one before, and runs
+# all of CI once on all of them together. When that passed they land together, in order, each with
+# GitHub's rebase pinned to the head it proved, only while main is the commit the one before left it
+# on and while the job's time left covers one more merge. When it was red nothing lands and nobody
+# gets a verdict: the next run takes at most three (SPLIT_SIZE) and runs CI on every prefix of them at
+# once, the first alone, the first two, all three. It lands the longest prefix that passed with every
+# shorter one; the pull request whose prefix failed after that gets its verdict with the run's link,
+# and those after it stay queued. One that conflicts only with a pull request ahead of it waits for
+# the next train; one that conflicts with main, or whose push GitHub declines, gets its verdict alone,
+# and the train goes on without it. scripts/lander.ts does the work.
 #
 # Who runs what with which token: pick and finish run main's own code (pick refuses to run from any
 # other branch) and are the only jobs that can write; the pull request's code runs only in CI's
@@ -27,7 +28,7 @@ run-name: Land ${{ github.event.workflow_run.id || github.run_id }} attempt ${{ 
 # landed is not the tree CI passed, when it cannot be posted.
 #
 # The proof runs main's ci.yml (`uses: ./` resolves to this workflow's own commit), never the pull
-# request's, once per prefix. A pull request that changes a workflow is not landed here at all: this
+# request's, once per train or, to split a red one, per prefix. A pull request that changes a workflow is not landed here at all: this
 # job's token can neither push nor merge one, so the lander says so and the maintainer merges it.
 #
 # The proof's checks are reported on the Land run, whose commit is main's tip: a red mark there
@@ -41,9 +42,9 @@ on:
   workflow_dispatch:
     inputs:
       train:
-        description: At most how many queued pull requests this run's train takes, 1 to 3. One after a train CI gave no complete answer on, or when that is not known, whatever this says.
+        description: At most how many queued pull requests this run's train takes, 1 to 5; empty for the most. One after a train CI gave no complete answer on, or when that is not known, and at most three after a red one, whatever this says.
         type: string
-        default: "3"
+        default: ""
   # A pull request's checks finishing can make a queued one ready.
   # A fork's workflow_run carries no pull_requests; the schedule or a dispatch picks its PR up.
   workflow_run:
@@ -81,7 +82,7 @@ jobs:
     outputs:
       # The train for finish: main's tip, and each pull request's head, prefix commit and tree.
       train: ${{ steps.pick.outputs.train }}
-      # The matrix: [{prefix, ref, onto, base}], one entry per prefix.
+      # The matrix: [{prefix, ref, onto, base}], one entry for a batch, one per prefix to split one.
       prefixes: ${{ steps.pick.outputs.prefixes }}
       # `true` when a verdict could only be left as an annotation.
       unsaid: ${{ steps.pick.outputs.unsaid }}
@@ -132,11 +133,11 @@ jobs:
     if: ${{ !cancelled() && needs.pick.outputs.train != '' }}
     runs-on: ubuntu-latest
     # Every call is bounded too; a stuck job must not hold the queue. finish calls GitHub's API only,
-    # each call ended after 60 s. 45 minutes: 5 for setup, 38 calls at their limit (4 before the
-    # merges, 12 for each of two merges, 10 after them), 1 to spare; FINISH_TIMEOUT_MINUTES in
+    # each call ended after 60 s. 50 minutes: 5 for setup, 38 calls at their limit (4 before the
+    # merges, 12 for each of two merges, 10 after them), 6 to spare for the README; FINISH_TIMEOUT_MINUTES in
     # scripts/lander-decision.ts counts them, a test holds the two equal, and finish merges another
     # only while the time left since the clock step covers it.
-    timeout-minutes: 45
+    timeout-minutes: 50
     cache-mode: none
     permissions:
       # Merge, and delete the queue branches.
@@ -151,8 +152,6 @@ jobs:
       # lander again.
       actions: write
     outputs:
-      # `true` only for a merge GitHub confirmed.
-      landed: ${{ steps.finish.outputs.landed }}
       unsaid: ${{ steps.finish.outputs.unsaid }}
     steps:
       # When the job started, so finish knows the time it has left.
@@ -178,9 +177,27 @@ jobs:
           LAND_PROVED: ${{ needs.prove.result }}
           LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/lander.ts finish
+      # Main's code, once merged: the README's tables. Here, on the runner this job has, since a job of
+      # its own waits for one while no other train can start. After a merge GitHub confirmed, also when
+      # finish failed after one. What landed is in either way, so a failure only warns; the next landing
+      # writes the tables again.
+      - if: ${{ !cancelled() && steps.finish.outputs.landed == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+          git switch --quiet --detach origin/main
+          node scripts/readme.ts
+          if ! git diff --quiet README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Regenerate the README's tables" README.md
+            git pull --quiet --rebase origin main
+            git push --quiet origin HEAD:main
+          fi
 
   # A verdict, or a note that what landed is not what CI passed, that could not be posted is an
-  # annotation of pick or finish: this fails the run, so it shows, and so the next runs, which read
+  # annotation of pick or finish, and so is that main holds what CI never ran on: this fails the run, so it shows, and so the next runs, which read
   # verdicts' annotations only from runs that did not succeed, find it.
   unsaid:
     needs: [pick, finish]
@@ -190,17 +207,5 @@ jobs:
     permissions: {}
     steps:
       - run: |
-          echo "::error::Something the lander had to say could not be posted on its pull request; it is an annotation of this run's pick or finish."
+          echo "::error::The lander left something to act on: a word it could not post on a pull request, or that main has to be checked. It is an annotation of this run's pick or finish."
           exit 1
-
-  # Main's code, once merged: the README's tables. Only after a merge GitHub confirmed, also when
-  # finish failed after one, since it says `landed` the moment GitHub confirms.
-  readme:
-    needs: finish
-    if: ${{ !cancelled() && needs.finish.outputs.landed == 'true' }}
-    permissions:
-      contents: write
-    cache-mode: none
-    uses: ./.github/workflows/readme.yml
-    with:
-      landed: true

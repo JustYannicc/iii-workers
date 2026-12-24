@@ -9,6 +9,12 @@ import { BY_HAND_CHECK } from "./land-decision.ts";
 import type { Job, Proof } from "./lander-decision.ts";
 import {
   afterConflict,
+  BATCH_SIZE,
+  batchOutcome,
+  batchVerdict,
+  SPLIT_SIZE,
+  SPLIT_TRAIN,
+  toProve,
   afterProof,
   ALL_GREEN,
   breaker,
@@ -33,7 +39,6 @@ import {
   SETUP_MINUTES,
   SMALL_TRAIN,
   SPARE_MINUTES,
-  TRAIN_SIZE,
   TRAIN_WHEN_UNREADABLE,
   takeTrain,
   trainBranch,
@@ -188,13 +193,13 @@ test("a refusal is said in a fixed phrase with GitHub's codes, never the remote'
 
 test("a train takes the oldest ready pull requests in queue order, and reads no further once full", () => {
   const read: number[] = [];
-  const train = takeTrain([1, 2, 3, 4, 5], (number: number) => {
+  const train = takeTrain([1, 2, 3, 4, 5, 6, 7], (number: number) => {
     read.push(number);
     return number === 2 ? undefined : number;
   });
-  assert.equal(TRAIN_SIZE, 3);
-  assert.deepEqual(train, [1, 3, 4]);
-  assert.deepEqual(read, [1, 2, 3, 4]);
+  assert.equal(BATCH_SIZE, 5);
+  assert.deepEqual(train, [1, 3, 4, 5, 6]);
+  assert.deepEqual(read, [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(
     takeTrain([1, 2], () => {}),
     []
@@ -362,6 +367,12 @@ test("a release rehearsal that was skipped is told apart from one that passed", 
   ];
   assert.equal(rehearsalSkipped(rehearse("skipped"), 1), true);
   assert.equal(rehearsalSkipped(rehearse("success"), 1), false);
+  // The names are the workflows' own.
+  assert.ok(ciJobs()["arm-release"] !== undefined);
+  assert.match(
+    readFileSync(".github/workflows/release-linux.yml", "utf-8"),
+    /^ {2}rehearse:$/mu
+  );
   // Another prefix's says nothing about this one, and one that asked for none has no such job.
   assert.equal(rehearsalSkipped(rehearse("skipped"), 2), false);
   assert.equal(rehearsalSkipped(prefixJobs(1), 1), false);
@@ -408,6 +419,18 @@ const landJobs = () =>
       }),
     })
   )(parse(readFileSync(".github/workflows/land.yml", "utf-8")));
+
+// A job after finish waits for a runner of its own while no other train can start.
+test("nothing runs after finish on every landing, the README included", () => {
+  const { jobs } = Schema.decodeUnknownSync(
+    Schema.Struct({ jobs: Schema.Record(Schema.String, CiJob) })
+  )(parse(readFileSync(".github/workflows/land.yml", "utf-8")));
+  assert.deepEqual(Object.keys(jobs), ["pick", "prove", "finish", "unsaid"]);
+  assert.match(
+    jobs.finish?.steps?.at(-1)?.if ?? "",
+    /steps\.finish\.outputs\.landed == 'true'/u
+  );
+});
 
 // Reproduction: finish read a pull request's checks again before its verdict without the
 // permission to, so the read failed and a failed prefix's verdict was never said.
@@ -471,7 +494,7 @@ test("finish's timeout covers two merges at every call's limit, and it stops mer
   assert.equal(mayMergeAnother(deadline, deadline), false);
 });
 
-test("only a merge GitHub confirmed says landed; an uncertain one does not start the README job", () => {
+test("only a merge GitHub confirmed says landed; an uncertain one writes no README", () => {
   assert.equal(confirmsLanding({ kind: "merged", sha: HEAD }), true);
   assert.equal(confirmsLanding({ kind: "uncertain" }), false);
   assert.equal(
@@ -479,7 +502,7 @@ test("only a merge GitHub confirmed says landed; an uncertain one does not start
     false
   );
   const land = readFileSync(".github/workflows/land.yml", "utf-8");
-  assert.match(land, /needs\.finish\.outputs\.landed == 'true'/u);
+  assert.match(land, /steps\.finish\.outputs\.landed == 'true'/u);
 });
 
 test("the lander documents when old landing notes can be seen", () => {
@@ -505,7 +528,7 @@ test("a train with an unknown prefix, or none known, makes the next run's train 
     TRAIN_WHEN_UNREADABLE
   );
   assert.equal(nextTrainSize(undefined, "small"), TRAIN_WHEN_UNREADABLE);
-  assert.equal(nextTrainSize(undefined, "default"), TRAIN_SIZE);
+  assert.equal(nextTrainSize(undefined, "default"), BATCH_SIZE);
   assert.equal(nextTrainSize("2", "default"), 2);
   assert.equal(finishSettled("success"), true);
   assert.equal(finishSettled("failure"), true);
@@ -516,12 +539,44 @@ test("a train with an unknown prefix, or none known, makes the next run's train 
   assert.doesNotMatch(VERDICT_TITLE, /[:,]/u);
 });
 
+test("CI runs once on a batch, and on each prefix only to split a red one", () => {
+  const tops = ["a", "b", "c"];
+  assert.deepEqual(toProve("m", tops, false), [
+    { base: "m", onto: "m", prefix: 3, ref: "c" },
+  ]);
+  assert.deepEqual(toProve("m", tops, true), [
+    { base: "m", onto: "m", prefix: 1, ref: "a" },
+    { base: "m", onto: "a", prefix: 2, ref: "b" },
+    { base: "m", onto: "b", prefix: 3, ref: "c" },
+  ]);
+  assert.equal(previousTrain([SPLIT_TRAIN]), "split");
+  assert.equal(previousTrain([SPLIT_TRAIN, SMALL_TRAIN]), "small");
+  assert.equal(nextTrainSize(undefined, "split"), SPLIT_SIZE);
+  assert.equal(nextTrainSize("5", "split"), SPLIT_SIZE);
+  assert.equal(nextTrainSize("2", "split"), 2);
+  assert.doesNotMatch(SPLIT_TRAIN, /[:,]/u);
+});
+
+test("a batch lands whole when its one run passed, and names nobody when it did not", () => {
+  const passed = batchOutcome(prefixJobs(5), 5, "success").outcomes;
+  assert.deepEqual(passed, ["passed"]);
+  assert.deepEqual(batchVerdict(passed[0], 5), { merge: 5 });
+  const red = batchOutcome(prefixJobs(5, "failure"), 5, "failure").outcomes;
+  assert.deepEqual(red, ["failed"]);
+  assert.deepEqual(batchVerdict(red[0], 5), { merge: 0 });
+  // Another run's jobs, or none, say nothing about it.
+  assert.deepEqual(batchOutcome(prefixJobs(1), 5, "success").outcomes, [
+    "unknown",
+  ]);
+  assert.deepEqual(batchVerdict("unknown", 5), { merge: 0 });
+});
+
 test("a run takes the train its dispatch asked for, else the default", () => {
   assert.equal(trainSize("1"), 1);
   assert.equal(trainSize("2"), 2);
-  assert.equal(trainSize(undefined), TRAIN_SIZE);
-  for (const asked of ["0", "-1", "4", "1.5", "one", " 1x"]) {
-    assert.equal(trainSize(asked), TRAIN_SIZE, asked);
+  assert.equal(trainSize(undefined), BATCH_SIZE);
+  for (const asked of ["0", "-1", "6", "1.5", "one", " 1x"]) {
+    assert.equal(trainSize(asked), BATCH_SIZE, asked);
   }
 });
 
