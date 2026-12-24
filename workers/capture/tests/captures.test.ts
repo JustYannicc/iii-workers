@@ -225,6 +225,25 @@ test("a checksum comes from storage, and damage or loss there never answers one"
   assert.equal(await status(id), 503);
 });
 
+test("while the index can't be saved to disk, no upload is confirmed and no checksum answers", async () => {
+  const { listener, recording, send } = await setup();
+  const id = idOf(1);
+  const status = async () => {
+    const answer = await send("GET", `/v1/items/${id}/checksum`);
+    await answer.arrayBuffer();
+    return answer.status;
+  };
+  listener.disk.full = true;
+  await assert.rejects(recording(1, 1), /503/u);
+  // The record is in the state worker's memory now, and only there.
+  assert.ok(listener.records.has(id));
+  await assert.rejects(recording(1, 1), /503/u);
+  assert.equal(await status(), 503);
+  listener.disk.full = false;
+  assert.equal(await status(), 200);
+  await assert.rejects(recording(1, 1), /200/u);
+});
+
 test("one unreadable capture is named and never hides the older ones", async () => {
   const { list, listener, note } = await setup();
   await note(1, "garage first");
