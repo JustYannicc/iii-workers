@@ -7,10 +7,11 @@ import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { fillCleanups } from "../src/cleanup-worker.ts";
-import { dictionary } from "../src/cleanup.ts";
-import { rememberTranscript } from "../src/enrichment.ts";
+import { cleanUp, dictionary } from "../src/cleanup.ts";
+import { rememberTranscript, titleOne } from "../src/enrichment.ts";
 import { keepMarks } from "../src/marks.ts";
 import { savePolicy, settings } from "../src/settings.ts";
+import { keysOf } from "../src/store-record.ts";
 import { detail, save } from "../src/store.ts";
 import { heardWords, wordsIn } from "../src/words.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
@@ -18,6 +19,8 @@ import { storageServer, storeWorld } from "./store-stand-ins.ts";
 const id = "12345678-aaaa-4321-8000-000000000000";
 const HEARD = "um call the garage about the motor cycle no wait about the clip";
 const CLEAN = "Call the garage about the Clip.";
+
+const nobody = () => "";
 
 const setup = async (
   chat: (sent: string) => string,
@@ -98,8 +101,23 @@ const setup = async (
   };
   const stored = (key: string | undefined) =>
     storage.objects.get(key ?? "")?.toString("utf-8");
-  const { failures } = world;
-  return { asked, clean, failures, record, run, storage, stored };
+  const { failures, records, stop } = world;
+  const missing = () =>
+    [...records.values()]
+      .flatMap(keysOf)
+      .filter((key) => !storage.objects.has(key));
+  return {
+    asked,
+    clean,
+    failures,
+    missing,
+    record,
+    records,
+    run,
+    stop,
+    storage,
+    stored,
+  };
 };
 
 test("a transcript is cleaned with the person's instructions and words, and what was heard stays", async () => {
@@ -174,4 +192,86 @@ test("a note whose word times are gone is still shown, with its marks", async ()
   const without = await run(detail(id));
   assert.equal(without.transcript, HEARD);
   assert.deepEqual(without.marked, [{ at: 3, text: "" }]);
+});
+
+test("two workers cleaning at once ask once and never remove what the note uses", async () => {
+  const { asked, clean, missing, run } = await setup(() => CLEAN);
+  await Promise.all([clean(), clean()]);
+  assert.equal(asked().length, 1);
+  assert.deepEqual(missing(), []);
+  const shown = await run(detail(id));
+  assert.equal(shown.transcript, CLEAN);
+});
+
+test("a try that comes too late removes its own files and nothing else", async () => {
+  let arrive = nobody;
+  const { clean, missing, record, records, storage } = await setup(() => {
+    arrive();
+    return CLEAN;
+  });
+  // While the model answers, another worker finishes with the very same words.
+  const count = storage.objects.size;
+  arrive = () => {
+    const key = "captures/other/text-done";
+    storage.objects.set(key, Buffer.from(CLEAN));
+    const { cleanup: _job, ...done } = record();
+    assert.ok(done.transcript);
+    records.set(id, {
+      ...done,
+      heard: done.transcript,
+      transcript: { ...done.transcript, key },
+    });
+    return key;
+  };
+  await clean();
+  assert.deepEqual(missing(), []);
+  assert.equal(record().transcript?.key, "captures/other/text-done");
+  assert.equal(storage.objects.size, count + 1);
+});
+
+test("an answer that was cut off is not used", async () => {
+  const { clean, run, stop } = await setup(() => CLEAN);
+  stop.reason = "length";
+  await clean();
+  const shown = await run(detail(id));
+  assert.equal(shown.transcript, HEARD);
+});
+
+test("switching clean-up off stops the stretches that haven't gone out", async () => {
+  const { asked, run } = await setup(() => CLEAN);
+  let left = 2;
+  const cleaned = await run(
+    cleanUp(
+      "test",
+      "",
+      Array.from({ length: 3000 }, (_, at) => `word${at}`).join(" "),
+      [],
+      Effect.sync(() => {
+        left -= 1;
+        return left >= 0;
+      })
+    )
+  );
+  assert.equal(cleaned, undefined);
+  assert.equal(asked().length, 2);
+});
+
+test("a title made while clean-up and marks land is kept", async () => {
+  const { clean, record, run } = await setup(() => CLEAN);
+  const before = record();
+  await run(
+    titleOne(before, () =>
+      Effect.promise(async () => {
+        await clean();
+        await run(keepMarks(id, [2]));
+        return "Garage";
+      })
+    )
+  );
+  assert.ok(record().title);
+  assert.equal(record().titleLeaseUntil, undefined);
+  assert.deepEqual(record().marks, [2]);
+  const shown = await run(detail(id));
+  assert.equal(shown.title, "Garage");
+  assert.equal(shown.transcript, CLEAN);
 });

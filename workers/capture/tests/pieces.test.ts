@@ -25,7 +25,7 @@ test.each([1, 2])(
   "a long recording of %i channels is cut where it is quiet, and its pieces are playable and whole",
   async (channels) => {
     const pcm = recording(70, [24, 50], channels);
-    const files = pieces(pcm, 30 * RATE * pcm.frame + 44);
+    const files = [...pieces(pcm, 30 * RATE * pcm.frame + 44)];
     assert.equal(files.length, 3);
     const playable = await Promise.all(files.map(validAudio));
     assert.deepEqual(playable, [true, true, true]);
@@ -43,7 +43,7 @@ test.each([1, 2])(
 test("a short recording stays one piece, and metadata before the samples is skipped", () => {
   const pcm = recording(2, []);
   const plain = wav(pcm, 0, pcm.samples.length);
-  assert.equal(pieces(pcm, plain.length).length, 1);
+  assert.equal([...pieces(pcm, plain.length)].length, 1);
   const note = Buffer.concat([Buffer.from("LIST\u0003\0\0\0abc\0", "latin1")]);
   const tagged = Buffer.concat([
     plain.subarray(0, 12),

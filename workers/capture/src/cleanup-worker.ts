@@ -1,6 +1,9 @@
 // Cleans transcripts up in the background, one at a time. The transcript is shown as it was heard
 // until then, and what was heard is kept beside the cleaned text. A record waits for this as long
 // as it has `cleanup`; each try is written down before it starts, so a crash can't repeat forever.
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 
 import { cleanUp } from "./cleanup.ts";
@@ -33,7 +36,7 @@ const withoutJob = ({ cleanup: _job, ...record }: CaptureRecord) => record;
 const update = (
   id: string,
   transcript: string,
-  change: (record: CaptureRecord) => CaptureRecord
+  change: (record: CaptureRecord) => CaptureRecord | undefined
 ) =>
   Effect.gen(function* updateRecord() {
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -41,12 +44,21 @@ const update = (
       if (current?.transcript?.key !== transcript) {
         return false;
       }
-      if (yield* enrich(current, change(current))) {
+      const next = change(current);
+      if (next === undefined) {
+        return false;
+      }
+      if (yield* enrich(current, next)) {
         return true;
       }
     }
     return false;
   });
+
+/** Whether the person still wants transcripts cleaned. Asked before every request to the model. */
+const stillOn = settings.get.pipe(
+  Effect.map(({ cleanupModel }) => cleanupModel.trim() !== "")
+);
 
 const cleanOne = (record: CaptureRecord, model: string, instructions: string) =>
   Effect.gen(function* cleanRecord() {
@@ -60,10 +72,15 @@ const cleanOne = (record: CaptureRecord, model: string, instructions: string) =>
     }
     const now = yield* Clock.currentTimeMillis;
     const wait = Math.min(FIRST_WAIT_MS * 3 ** cleanup.failures, LAST_WAIT_MS);
-    const reserved = yield* update(id, transcript.key, (current) => ({
-      ...current,
-      cleanup: { failures: cleanup.failures + 1, nextAt: now + wait },
-    }));
+    const reserved = yield* update(id, transcript.key, (current) =>
+      // Another worker may have taken this try since the list was read.
+      isDeepStrictEqual(current.cleanup, cleanup)
+        ? {
+            ...current,
+            cleanup: { failures: cleanup.failures + 1, nextAt: now + wait },
+          }
+        : undefined
+    );
     if (!reserved) {
       return;
     }
@@ -75,16 +92,27 @@ const cleanOne = (record: CaptureRecord, model: string, instructions: string) =>
         : yield* Schema.decodeUnknownEffect(TimedWords)(
             yield* readText(bucket, record.words)
           );
-    const cleaned = yield* cleanUp(model, instructions, heard, times);
+    const cleaned = yield* cleanUp(model, instructions, heard, times, stillOn);
+    if (cleaned === undefined) {
+      return;
+    }
     if (cleaned.text === heard) {
       yield* update(id, transcript.key, withoutJob);
       return;
     }
-    const text = yield* putDerived(bucket, id, "transcript", cleaned.text);
+    // Each try owns its files. Another one with the same answer must never share them, since a
+    // try that loses removes what it wrote.
+    const owner = `${id}/${randomUUID()}`;
+    const text = yield* putDerived(bucket, owner, "transcript", cleaned.text);
     const words =
       cleaned.words.length === 0
         ? undefined
-        : yield* putDerived(bucket, id, "words", JSON.stringify(cleaned.words));
+        : yield* putDerived(
+            bucket,
+            owner,
+            "words",
+            JSON.stringify(cleaned.words)
+          );
     const kept = yield* update(id, transcript.key, (current) => {
       const { words: _heardWords, ...rest } = withoutJob(current);
       const next = { ...rest, heard: transcript, transcript: text };

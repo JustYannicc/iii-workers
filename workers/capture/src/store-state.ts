@@ -139,25 +139,45 @@ export const enrich = (expected: CaptureRecord, value: CaptureRecord) =>
     )
   ).pipe(Effect.map((answer) => answer.swapped));
 
-// Transcription progress does not change the text being titled. A completed
-// transcript, another title lease or a different source still invalidates it.
+/** The fields of a record that belong to its title. */
+const titleOf = (record: CaptureRecord) =>
+  Object.fromEntries(
+    Object.entries(record).filter(([name]) => name.startsWith("title"))
+  );
+
+/** What a title was made from, and its own state: the same after progress, marks or clean-up. */
+const titledBy = (record: CaptureRecord) => ({
+  heard: record.heard ?? record.transcript,
+  sample: record.sample,
+  text: record.text,
+  title: titleOf(record),
+});
+
+const withoutTitle = (record: CaptureRecord) =>
+  Schema.decodeUnknownSync(StoredCapture)(
+    Object.fromEntries(
+      Object.entries(record).filter(
+        ([name]) => name === "titleEnabledAtSave" || !name.startsWith("title")
+      )
+    )
+  );
+
+// A new transcript or another title lease invalidates a title. Transcription progress, marks and
+// clean-up of the same words don't.
 export const updateTitle = (reserved: CaptureRecord, value: CaptureRecord) =>
   Effect.gen(function* publishTitle() {
     if (yield* enrich(reserved, value)) {
       return true;
     }
-    const { transcription: _old, ...source } = reserved;
-    const { transcription: _ignored, ...title } = value;
     for (let retry = 0; retry < 3; retry += 1) {
       const found = yield* getRef(reserved.id);
-      if (Option.isNone(found)) {
+      if (
+        Option.isNone(found) ||
+        !isDeepStrictEqual(titledBy(found.value), titledBy(reserved))
+      ) {
         return false;
       }
-      const { transcription, ...current } = found.value;
-      if (!isDeepStrictEqual(current, source)) {
-        return false;
-      }
-      const next = transcription ? { ...title, transcription } : title;
+      const next = { ...withoutTitle(found.value), ...titleOf(value) };
       if (yield* enrich(found.value, next)) {
         return true;
       }

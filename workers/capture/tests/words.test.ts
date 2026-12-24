@@ -78,6 +78,8 @@ test("an answer that isn't a rewrite is recognised", () => {
     true
   );
   assert.equal(isRewrite("ok so yes", "Yes."), true);
+  const sorry = "I'm sorry, I can't check the weather for you right now.";
+  assert.equal(isRewrite("weather in Bern", sorry), false);
 });
 
 test("a mark comes with the words around it", () => {

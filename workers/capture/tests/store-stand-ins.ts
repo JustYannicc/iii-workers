@@ -81,6 +81,11 @@ const notFound = (functionId: string) =>
     })
   );
 
+interface TranscriptWrite {
+  landed: () => void;
+  timeout: string;
+}
+
 /** A test worker named `capture` whose state and storage calls these stand-ins answer. */
 export const storeWorld = (
   base: string,
@@ -91,9 +96,17 @@ export const storeWorld = (
 ) => {
   const modelled = title !== undefined || chat !== undefined;
   const failures = new Map<string, string>();
+  /** Why the chat model ended its answer. */
+  const stop = { reason: "end" };
   /** What a function refuses with, as the message a stock worker answers. */
   const refusals = new Map<string, string>();
-  const transcriptWrite = { timeout: "none" };
+  /** Loses the answer to a transcript's write, which `landed` can use before the caller knows. */
+  const transcriptWrite: TranscriptWrite = {
+    landed: () => {
+      // Nothing happens in between unless a test says so.
+    },
+    timeout: "none",
+  };
   const claims = new Set<string>();
   const records = new Map<string, CaptureRecord>();
   const sent: Sent[] = [];
@@ -153,7 +166,12 @@ export const storeWorld = (
                 message: "index timed out",
               })
             );
-            return lostReply ? proceed.pipe(Effect.andThen(timeout)) : timeout;
+            return lostReply
+              ? proceed.pipe(
+                  Effect.andThen(Effect.sync(transcriptWrite.landed)),
+                  Effect.andThen(timeout)
+                )
+              : timeout;
           }
           const refusal = refusals.get(functionId);
           if (refusal !== undefined) {
@@ -197,7 +215,7 @@ export const storeWorld = (
                 model: "test",
                 provider: "p",
                 role: "assistant",
-                stop_reason: "end",
+                stop_reason: stop.reason,
                 timestamp: 0,
                 usage: { cache_read: 0, cost_usd: 0, input: 10, output: 5 },
               },
@@ -220,6 +238,7 @@ export const storeWorld = (
     records,
     refusals,
     sent,
+    stop,
     transcriptWrite,
   };
 };

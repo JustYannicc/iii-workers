@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import { onTestFinished, test } from "vitest";
 
+import * as contracts from "../src/contracts.ts";
+import { refOf } from "../src/store-objects.ts";
 import { wav } from "../src/wav.ts";
 import { LOGIN, startListener } from "./wire-harness.ts";
 
@@ -221,4 +223,64 @@ test("a checksum comes from storage, and damage or loss there never answers one"
   }
   listener.storage.objects.delete(key);
   assert.equal(await status(id), 503);
+});
+
+test("one unreadable capture is named and never hides the older ones", async () => {
+  const { list, listener, note } = await setup();
+  await note(1, "garage first");
+  await note(2, "garage second");
+  await note(3, "garage third");
+  const key = listener.records.get(idOf(2))?.text?.key ?? "";
+  listener.storage.objects.delete(key);
+  for (const query of ["", "?q=garage"]) {
+    // eslint-disable-next-line no-await-in-loop -- one request at a time
+    const { items } = await list(query);
+    assert.deepEqual(
+      items.map((item) => item.title),
+      ["garage third", "Unreadable capture", "garage first"]
+    );
+  }
+});
+
+test("a detail holds the shown words, what was heard and the times", async () => {
+  const { json, listener, recording } = await setup();
+  const id = await recording(1, 1);
+  const store = (kind: string, value: string) => {
+    const bytes = Buffer.from(value);
+    const ref = refOf(id, "text", bytes);
+    const kept = { ...ref, key: `${ref.key}-${kind}` };
+    listener.storage.objects.set(kept.key, bytes);
+    return kept;
+  };
+  const words = [{ end: 1, start: 0, text: "Milk." }];
+  const record = listener.records.get(id);
+  assert.ok(record);
+  listener.records.set(id, {
+    ...record,
+    heard: store("heard", "um milk"),
+    transcript: store("transcript", "Milk."),
+    words: store("words", JSON.stringify(words)),
+  });
+  const shown = await json(`/v1/items/${id}`);
+  assert.equal(shown.transcript, "Milk.");
+  assert.equal(shown.heard, "um milk");
+  assert.deepEqual(shown.words, words);
+});
+
+test("agents get the three reads and nothing that writes", () => {
+  assert.deepEqual(
+    [contracts.get, contracts.list, contracts.search].map((spec) => [
+      spec.callers,
+      spec.readOnly,
+    ]),
+    [
+      ["any", true],
+      ["any", true],
+      ["any", true],
+    ]
+  );
+  assert.deepEqual(
+    [contracts.put.callers, contracts.transcribe.callers],
+    ["app", "app"]
+  );
 });

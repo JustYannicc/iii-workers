@@ -34,7 +34,7 @@ const setup = async () => {
     );
     return items;
   };
-  return { find, note, run, storage };
+  return { failures: world.failures, find, note, run, storage };
 };
 
 test("every word has to be there, in any order and case, in the text or the transcript", async () => {
@@ -101,8 +101,8 @@ test("one call looks through 400 captures and says that older ones weren't searc
   assert.equal(storage.objects.size, 405);
 });
 
-test("the newest matches win, reading stops there, and unreadable storage is a failure", async () => {
-  const { find, note, storage } = await setup();
+test("the newest matches win, reading stops there, a damaged note is named and storage that is down is a failure", async () => {
+  const { failures, find, note, storage } = await setup();
   await Promise.all(
     Array.from(
       { length: 20 },
@@ -115,6 +115,9 @@ test("the newest matches win, reading stops there, and unreadable storage is a f
     [idOf(20), idOf(19)]
   );
   storage.objects.clear();
+  const [damaged] = await find("idea", 1);
+  assert.equal(damaged?.title, "Unreadable capture");
+  failures.set("storage::presignUrl", "TIMEOUT");
   await assert.rejects(find("idea"), { reason: "unavailable" });
   await assert.rejects(find("   "));
 });
