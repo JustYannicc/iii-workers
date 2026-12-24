@@ -35,6 +35,8 @@ export interface Options {
   readonly accounts?: readonly Account[];
   readonly maxBodyChars?: number;
   readonly keepFinishedDays?: number;
+  /** As a worker is before the configuration worker answered it: on the defaults. */
+  readonly settingsUnread?: boolean;
   /** Holds Gmail's answer to a request until this is over, as a slow Gmail does. */
   readonly holding?: (sent: Sent) => Effect.Effect<void>;
   /** connect with accounts a test renames and removes, instead of `accounts`. */
@@ -76,21 +78,27 @@ export const gmail = (
         })
       )
     );
+  // Without a configuration worker here, the settings' own layer stays on the defaults, unread.
+  const configured: Layer.Layer<
+    Layer.Success<typeof settings.layer>,
+    never,
+    IIIWorker
+  > = options.settingsUnread === true
+    ? settings.layer
+    : settings.of({
+        dueLimit: 1000,
+        eventAccounts: [],
+        eventAttempts: 5,
+        pollSeconds: 30,
+        keepFinishedDays: options.keepFinishedDays ?? 30,
+        maxAttachmentMegabytes: 10,
+        maxBodyChars: options.maxBodyChars ?? 20_000,
+        maxMessageMegabytes: 25,
+        searchLimit: 20,
+      });
   const layer = Layer.mergeAll(
     Layer.mergeAll(functions, forgetting).pipe(
-      Layer.provide(
-        settings.of({
-          dueLimit: 1000,
-          eventAccounts: [],
-          eventAttempts: 5,
-          pollSeconds: 30,
-          keepFinishedDays: options.keepFinishedDays ?? 30,
-          maxAttachmentMegabytes: 10,
-          maxBodyChars: options.maxBodyChars ?? 20_000,
-          maxMessageMegabytes: 25,
-          searchLimit: 20,
-        })
-      ),
+      Layer.provide(configured),
       // No cron here: a clock's own timer calls the sweep when it is due.
       Layer.provide(workflowLayer({ sweep: false, worker: "gmail" }))
     ),

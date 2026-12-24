@@ -18,6 +18,7 @@ import {
   onAccountRemoved,
 } from "../src/contracts.ts";
 import { gmail, ok } from "./harness.ts";
+import type { Options } from "./harness.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -30,13 +31,13 @@ const asRow = Schema.decodeUnknownSync(
   Schema.Record(Schema.String, Schema.Json)
 );
 
-const world = (holding?: (sent: Sent) => Effect.Effect<void>) => {
+const world = (options: Omit<Options, "connected"> = {}) => {
   const connected = connectAccounts("gmail", "google");
   connected.add("work");
   connected.add("home");
   const harness = gmail(
     ({ path }: Sent) => (path.endsWith("/drafts/send") ? SENT : DRAFT),
-    holding === undefined ? { connected } : { connected, holding }
+    { ...options, connected }
   );
   // Every scope the worker wrote, so a run's history is seen wherever the journal put it.
   const scopes = new Set<string>();
@@ -60,6 +61,22 @@ const world = (holding?: (sent: Sent) => Effect.Effect<void>) => {
   return {
     connected,
     dispose,
+    /** Takes one field off a row, as a version without it wrote it. */
+    drop: (scope: string, id: string, field: string) => {
+      const slot = { key: id, scope };
+      const { [field]: _, ...rest } = asRow(state("state::get", slot)?.value);
+      state("state::set", { ...slot, value: rest });
+    },
+    /** Makes the run's own record one this version cannot decode. */
+    spoilHistoryOf: (id: string) => {
+      for (const scope of scopes) {
+        const slot = { key: "exec", scope };
+        const exec = state("state::get", slot)?.value;
+        if (JSON.stringify(exec ?? null).includes(id)) {
+          state("state::set", { ...slot, value: { ...asRow(exec), id: 1 } });
+        }
+      }
+    },
     edit,
     /** Every key left in state, as `scope key`. */
     left: () =>
@@ -156,9 +173,10 @@ test("a renamed account keeps its sends and snoozes", async () => {
 
 test("a mail Gmail is being asked to send as its account is removed goes out once, is never called cancelled, and goes afterwards", async () => {
   const answered = Deferred.makeUnsafe<undefined>();
-  const w = world(({ path }) =>
-    path.endsWith("/drafts/send") ? Deferred.await(answered) : Effect.void
-  );
+  const w = world({
+    holding: ({ path }) =>
+      path.endsWith("/drafts/send") ? Deferred.await(answered) : Effect.void,
+  });
   await w.schedule("work", 300);
   await Effect.runPromise(waitFor("Gmail to be asked", () => w.sends() === 1));
   w.connected.remove("work");
@@ -202,6 +220,106 @@ test("a finished one goes after keepFinishedDays, and a recent one is listed as 
   assert.deepEqual(
     rows.map(({ id }) => id).toSorted(),
     [recent, waiting].toSorted()
+  );
+  await w.dispose();
+});
+
+test("before the settings are read nothing old is deleted, since the default may be shorter than what the person chose", async () => {
+  const w = world({ settingsUnread: true });
+  const old = await w.schedule("work", HOUR);
+  await w.run(call(cancelScheduled, { id: old }));
+  w.edit("gmail.scheduled", old, { finished_at: at(-100 * DAY) });
+  const looked = await w.run(call(onAccountRemoved, {}));
+  assert.ok(looked._tag === "Success");
+  const rows = await w.scheduled();
+  assert.deepEqual(
+    rows.map(({ id }) => id),
+    [old]
+  );
+  await w.dispose();
+});
+
+/** Gmail holding its answer to the request that puts a conversation back. */
+const puttingBack = () => {
+  const answered = Deferred.makeUnsafe<undefined>();
+  let asked = 0;
+  const holding = ({ body, path }: Sent) => {
+    const back =
+      path.endsWith("/modify") && JSON.stringify(body).includes("UNREAD");
+    asked += back ? 1 : 0;
+    return back ? Deferred.await(answered) : Effect.void;
+  };
+  return { answered, asked: () => asked, holding };
+};
+
+test("a snooze being put back is not interrupted, however long ago it was due and whether its row says since when", async () => {
+  const back = puttingBack();
+  const w = world({ holding: back.holding });
+  const id = await w.snooze("work", 300);
+  await Effect.runPromise(
+    waitFor("Gmail to be asked", () => back.asked() === 1)
+  );
+  // Due long ago, as after days with the worker away, and claimed by a version that noted no time.
+  w.edit("gmail.snoozed", id, { until: at(-90 * DAY) });
+  w.drop("gmail.snoozed", id, "returning_since");
+  w.connected.remove("work");
+  const during = await w.told("work");
+  assert.deepEqual(during, { forgotten: 0, missing: 0, waiting: 1 });
+  const [row] = await w.snoozed();
+  assert.equal(row?.status, "returning");
+  assert.ok(row.returning_since !== undefined, "its time is noted from now on");
+
+  await Effect.runPromise(Deferred.succeed(back.answered, undefined));
+  await Effect.runPromise(
+    waitFor(
+      "the conversation to be back",
+      Effect.promise(async () => {
+        const [now] = await w.snoozed();
+        return now?.status === "back";
+      })
+    )
+  );
+  const after = await w.told("work");
+  assert.equal(after.forgotten, 1);
+  assert.deepEqual(w.left(), []);
+  await w.dispose();
+});
+
+test("a failed snooze stays however old it is, and goes with its account", async () => {
+  const w = world();
+  const id = await w.snooze("work", HOUR);
+  w.edit("gmail.snoozed", id, {
+    finished_at: at(-100 * DAY),
+    status: "failed",
+  });
+  await w.run(call(onAccountRemoved, {}));
+  const kept = await w.snoozed();
+  assert.equal(kept.length, 1);
+  w.connected.remove("work");
+  const gone = await w.told("work");
+  assert.equal(gone.forgotten, 1);
+  assert.deepEqual(w.left(), []);
+  await w.dispose();
+});
+
+test("an old row whose history cannot be read holds up neither another old row nor a removed account", async () => {
+  const w = world();
+  const bad = await w.schedule("home", HOUR);
+  const old = await w.schedule("home", HOUR);
+  await w.schedule("work", HOUR);
+  for (const id of [bad, old]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
+    await w.run(call(cancelScheduled, { id }));
+    w.edit("gmail.scheduled", id, { finished_at: at(-40 * DAY) });
+  }
+  w.spoilHistoryOf(bad);
+  w.connected.remove("work");
+  const looked = await w.told("work");
+  assert.equal(looked.forgotten, 1);
+  const rows = await w.scheduled();
+  assert.deepEqual(
+    rows.map(({ id }) => id),
+    [bad]
   );
   await w.dispose();
 });

@@ -21,6 +21,11 @@ export const Snoozed = Schema.Struct({
   gmail_status: opt(Schema.Int),
   id: Schema.String,
   snoozed_at: Schema.String,
+  returning_since: opt(
+    Schema.String.annotate({
+      description: "When the run began to put it back.",
+    })
+  ),
   status: Schema.Literals([
     "waiting",
     "returning",

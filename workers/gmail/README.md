@@ -33,7 +33,7 @@ iii call gmail::messages::read account=work id=<id>
 | `maxBodyChars` | 20000 | Characters of a message's text, a text attachment or Show original returned; longer ones are cut and say `truncated` |
 | `maxAttachmentMegabytes` | 10 | The largest attachment, in MiB, whose bytes `gmail::attachments::get` returns; a larger one answers its size and, for a text file, its text. The bytes cross the engine as base64, a third larger |
 | `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be, in MB; Gmail takes up to 25. Raise it only where the uplink to Google is fast, since a message has to go out within connect's 30-second call |
-| `keepFinishedDays` | 30 | How long a finished scheduled send or snooze stays in the lists before the worker deletes what it kept of it |
+| `keepFinishedDays` | 30 | How long a finished scheduled send or snooze stays in the lists before the worker deletes what it kept of it; a failed snooze stays until it is cancelled |
 | `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
 | `pollSeconds` | 30 | Seconds between two looks at a mailbox while something observes its [events](#events) |
 | `eventAccounts` | empty | The accounts whose mail is reported, by their names on the Connections page; empty for every connected Gmail account |
@@ -196,8 +196,10 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 For a scheduled send or a snooze the worker keeps a row in iii's `state`: the account's name in connect, its id and when it was connected, the draft's, message's or conversation's id, the times and the status. Never a subject, an address or a text. Beside it is the history of its run (`workflow.gmail/…`): the same ids and times.
 
 - **Removing the account on Connections** cancels what still waits and deletes the rows and their history at once, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). A mail Gmail is being asked to send at that moment is not stopped and never called cancelled: it goes out at most once, its row says what became of it, and both are deleted at a look soon after. A snoozed conversation stays archived in Gmail, since the account can no longer be asked to put it back. If the worker missed the removal, it notices by itself and deletes after a day.
-- **Finished ones** (sent, gone, failed, cancelled, back) are deleted with their history `keepFinishedDays` after they ended. Until then the lists show them as before.
-- **A renamed account, or one that needs a new sign-in, keeps everything.**
+- **Finished ones** (a send that was sent, gone, failed or cancelled, a snooze that came back or was cancelled) are deleted with their history `keepFinishedDays` after they ended, once that setting has been read. Until then the lists show them as before.
+- **A failed snooze stays** until it is cancelled or its account is removed: its row is the only sign that a conversation may still be archived.
+- **A rename or a new sign-in deletes nothing.** But a send or a snooze keeps the name its account had: when it is due after a rename, connect knows no account of that name and it ends as `failed`. Cancel it and make it again under the new name.
+- **A row that cannot be deleted** (its history does not decode, state does not answer) stays, is named once in the log, and holds up no other.
 - Rows from before the worker noted which account they belong to are not deleted with the account; they go `keepFinishedDays` after they finish.
 
 ### Blocking and unsubscribing
