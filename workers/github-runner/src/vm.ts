@@ -67,6 +67,7 @@ export const machinesBy = ([command, ...args]: readonly [
   ...string[],
 ]) =>
   Layer.succeed(Machines, {
+    // It throws when there is no room for a file: the machine's loop takes that for a failure.
     run: (repository, jit) =>
       Effect.callback<Ended>((resume) => {
         const said = openNameless();

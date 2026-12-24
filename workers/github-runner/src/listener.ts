@@ -13,8 +13,9 @@ import { isObserved, raise, sayingChanges, sayOnChange } from "iii-effect";
 
 import { openQueue } from "./actions.ts";
 import type { JobEvent } from "./actions.ts";
-import { Board, change, roomFor, shortOf } from "./board.ts";
+import { Board, change, countsOf, roomFor, shortOf } from "./board.ts";
 import { jobFinished } from "./contracts.ts";
+import { nameOf } from "./name-of.ts";
 import { settings } from "./settings.ts";
 
 /** One that failed begins again after this long, then twice as long each time, up to the most. */
@@ -31,38 +32,33 @@ export interface Listening {
   readonly retryMs?: number;
 }
 
-/** What broke, by its name alone: a message could hold a queue's address, and with it its key. */
-export const nameOf = <E>(cause: Cause.Cause<E>) => {
-  const broken = Cause.squash(cause);
-  return broken instanceof Error ? broken.name : "unknown";
-};
+/** The end of a job as a person sees it. */
+const endOf = (event: JobEvent, now: number) => ({
+  finished_at: new Date(now).toISOString(),
+  job: event.jobDisplayName ?? "",
+  result: event.result ?? "unknown",
+  run_id: event.workflowRunId ?? 0,
+});
 
 const tell = Effect.fnUntraced(function* tell(
   repository: string,
   event: JobEvent
 ) {
-  const finished = {
-    job: event.jobDisplayName ?? "",
-    result: event.result ?? "unknown",
-    run_id: event.workflowRunId ?? 0,
-  };
-  const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-  yield* change(repository, () => ({
-    lastJob: { ...finished, finished_at: at },
-  }));
-  if (yield* isObserved(jobFinished)) {
-    yield* raise(jobFinished, {
-      event_id: event.jobId ?? `${finished.run_id}/${finished.job}`,
-      repository: shortOf(repository),
-      result: finished.result,
-      run_id: finished.run_id,
-    }).pipe(
-      Effect.retry({ schedule: Schedule.spaced("1 second"), times: 3 }),
-      sayingChanges("telling that a job is over"),
-      // Said in the log. The next news matters more than one that nobody can be told.
-      Effect.ignore
-    );
+  if (!(yield* isObserved(jobFinished))) {
+    return;
   }
+  const { job, result, run_id } = endOf(event, 0);
+  yield* raise(jobFinished, {
+    event_id: event.jobId ?? `${run_id}/${job}`,
+    repository: shortOf(repository),
+    result,
+    run_id,
+  }).pipe(
+    Effect.retry({ schedule: Schedule.spaced("1 second"), times: 3 }),
+    sayingChanges("telling that a job is over"),
+    // Said in the log. The next news matters more than one that nobody can be told.
+    Effect.ignore
+  );
 });
 
 const listened = Effect.fnUntraced(function* listened(
@@ -77,10 +73,14 @@ const listened = Effect.fnUntraced(function* listened(
     repository,
     retryMs,
   });
-  yield* change(repository, () => ({
+  const { holder } = yield* SubscriptionRef.get(state);
+  yield* change(repository, (known) => ({
+    ...countsOf(known, queue.counts),
     failing: null,
+    // One that runs although this worker has started none was started before it did.
+    inherited:
+      queue.counts.running > 0 && holder !== repository && known.servedAt === 0,
     queue,
-    waiting: queue.waiting,
   }));
   yield* sayOnChange(`listening for ${repository}'s jobs`, undefined);
   const room = Effect.gen(function* room() {
@@ -100,20 +100,24 @@ const listened = Effect.fnUntraced(function* listened(
     if (Option.isNone(news)) {
       return;
     }
-    const { finished, taken, waiting } = news.value;
-    yield* Effect.forEach(finished, (event) => tell(repository, event), {
-      discard: true,
-    });
-    yield* change(repository, (now) => ({
+    const { counts, finished, taken } = news.value;
+    const now = yield* Clock.currentTimeMillis;
+    const last = finished.at(-1);
+    // First the board: a slow observer holds up no job.
+    yield* change(repository, (known) => ({
+      ...countsOf(known, counts),
+      lastJob: last === undefined ? known.lastJob : endOf(last, now),
       // Only the runner of the last job is ever looked for.
       over: new Set(
         [
-          ...now.over,
+          ...known.over,
           ...finished.flatMap(({ runnerName }) => runnerName ?? []),
         ].slice(-8)
       ),
-      waiting: waiting ?? now.waiting,
     }));
+    yield* Effect.forEach(finished, (event) => tell(repository, event), {
+      discard: true,
+    });
     // Last: until it is taken off, GitHub tells it again.
     yield* taken;
   });
