@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import type * as Schema from "effect/Schema";
 import { test } from "vitest";
 
+import { GO_ON } from "../src/automations/harness.ts";
+import type { Message } from "../src/automations/message.ts";
 import { readRun } from "../src/automations/transcript.ts";
-import type { Message } from "../src/automations/transcript.ts";
 
 // Shapes as harness 1.27.2 keeps them, taken from runs on a scratch engine.
 const user = (text: string): Message => ({
@@ -41,7 +42,7 @@ const card = answered(
 );
 
 test("each answer is found by its call's id, whatever its type", () => {
-  const { results, waiting } = readRun([
+  const { question, results } = readRun([
     user("go"),
     answered("mail", { subject: "Hello" }),
     answered("list.0", [1, "two"]),
@@ -51,7 +52,7 @@ test("each answer is found by its call's id, whatever its type", () => {
     value: { subject: "Hello" },
   });
   assert.deepEqual(results.get("list.0")?.value, [1, "two"]);
-  assert.equal(waiting, false);
+  assert.equal(question, "none");
 });
 
 test("a no, an error and an answer too big each fail in words", () => {
@@ -106,26 +107,52 @@ test("a typed failure is told in its own words, not as it travelled", () => {
   assert.equal(travelled({ _tag: "ServiceDown" }), "ServiceDown");
 });
 
+const asked: Message = {
+  content: [{ id: "ok", type: "function_call" }],
+  role: "assistant",
+};
+const answerAfter = (...said: readonly string[]) =>
+  readRun([user("go"), asked, card, ...said.map(user)]).results.get("ok");
+
 test("a question waits until it is answered, and the answer is its result", () => {
-  assert.deepEqual(readRun([user("go"), card]), {
-    results: new Map(),
-    waiting: true,
+  assert.equal(readRun([user("go"), asked, card]).question, "waiting");
+  assert.deepEqual(answerAfter("Send it?: Send")?.value, { answer: "Send" });
+  assert.deepEqual(answerAfter("Send it?: only after lunch")?.value, {
+    answer: "only after lunch",
   });
-  const { results, waiting } = readRun([
-    user("go"),
-    card,
-    user("Send it?: Send"),
-  ]);
-  assert.deepEqual(results.get("ok")?.value, { answer: "Send" });
-  assert.equal(waiting, false);
-  assert.deepEqual(
-    readRun([card, user("Send it?: only after lunch")]).results.get("ok")
-      ?.value,
-    { answer: "only after lunch" }
-  );
+});
+
+test("an answer typed in the chat counts, since it closes the card too", () => {
+  assert.deepEqual(answerAfter("yes, send it")?.value, {
+    answer: "yes, send it",
+  });
+});
+
+test("a question skipped or dismissed ends the run instead of leaving it waiting", () => {
+  assert.equal(answerAfter("Send it?: (skipped)")?.failed, true);
   assert.equal(
-    readRun([card, user("Send it?: (skipped)")]).results.get("ok")?.failed,
+    answerAfter(
+      "I dismissed your question card without answering it:\n- Send it?"
+    )?.failed,
     true
   );
-  assert.equal(readRun([card, user("something else")]).waiting, true);
+  const { question } = readRun([user("go"), asked, card, user(GO_ON)]);
+  assert.equal(question, "closed");
+});
+
+test("a call whose answer was lost is failed, never taken as not made", () => {
+  const { results } = readRun([
+    user("go"),
+    { content: [{ id: "pay", type: "function_call" }], role: "assistant" },
+  ]);
+  assert.equal(results.get("pay")?.failed, true);
+  assert.match(results.get("pay")?.message ?? "", /may have run/u);
+});
+
+test("an answer that says denied of its own accord is an answer", () => {
+  const { results } = readRun([answered("claim", { status: "denied" })]);
+  assert.deepEqual(results.get("claim"), {
+    failed: false,
+    value: { status: "denied" },
+  });
 });

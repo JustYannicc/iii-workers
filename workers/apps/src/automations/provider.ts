@@ -13,11 +13,11 @@ import {
 } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { CallFailed } from "iii-effect/contract";
-import { OutputStream } from "iii-sdk";
 
 import { MODEL, PROVIDER } from "./harness.ts";
 import { nextOf } from "./next.ts";
 import { onRouterReady, stream } from "./provider-contracts.ts";
+import type { Frame } from "./provider-contracts.ts";
 import { finish, messagesOf, runOfChat } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
@@ -43,7 +43,11 @@ export type Said =
     };
 
 /** One frame of a model's stream, as llm-router reads it. */
-export const frameOf = (said: Said, model: string, timestamp: number) => {
+export const frameOf = (
+  said: Said,
+  model: string,
+  timestamp: number
+): Frame => {
   const base = {
     model,
     provider: PROVIDER,
@@ -86,11 +90,18 @@ export const frameOf = (said: Said, model: string, timestamp: number) => {
 
 const stepOf = (run: Run, chat: string) =>
   Effect.gen(function* nextStep() {
-    const { results, waiting } = readRun(yield* messagesOf(chat));
-    if (waiting) {
+    const { question, results } = readRun(yield* messagesOf(chat));
+    if (question === "waiting") {
       return {
         kind: "end",
         text: "This run goes on once the question above is answered.",
+      } satisfies Said;
+    }
+    if (question === "closed") {
+      yield* finish(run, "Its question was closed without an answer.");
+      return {
+        kind: "end",
+        text: "This run is over: its question was closed.",
       } satisfies Said;
     }
     const next = nextOf(run.steps, run.event, results);
@@ -107,9 +118,13 @@ const stepOf = (run: Run, chat: string) =>
       yield* finish(run);
       return { kind: "end", text: "Done." } satisfies Said;
     }
-    const why = `${next.title}: ${next.why}`;
-    yield* finish(run, why);
-    return { again: false, kind: "error", text: why } satisfies Said;
+    yield* finish(run, `${next.title}: ${next.why}`);
+    // Why is kept with the run and shown on the page: here it would reach the harness's traces.
+    return {
+      again: false,
+      kind: "error",
+      text: `This run stopped at: ${next.title}.`,
+    } satisfies Said;
   });
 
 const say = (
@@ -121,18 +136,17 @@ const say = (
 > =>
   Effect.gen(function* sayNext() {
     const named = chat === undefined ? undefined : runOfChat(chat);
-    const found =
-      named === undefined
-        ? Option.none<Run>()
-        : yield* (yield* Store).run(named.automation, named.id);
-    if (chat === undefined || Option.isNone(found)) {
+    if (chat === undefined || named === undefined) {
       return {
         again: false,
         kind: "error",
         text: "This is not a model to talk to: it only runs saved automations.",
       };
     }
-    return yield* stepOf(found.value, chat);
+    const found = yield* (yield* Store).run(named);
+    return Option.isSome(found)
+      ? yield* stepOf(found.value, chat)
+      : { kind: "end", text: "This run is over." };
   });
 
 export const streamLive = implement(stream, (input) =>
@@ -155,14 +169,10 @@ export const streamLive = implement(stream, (input) =>
       automation: { chat: input.session_id ?? "", says: said.kind },
     });
     const frame = frameOf(said, input.model, yield* Clock.currentTimeMillis);
-    const writer = input.writer_ref;
-    if (!(writer instanceof OutputStream)) {
-      return { ok: false };
-    }
     // A reader that left is the router's to deal with: it asks again, and gets the same step.
     yield* Effect.tryPromise(async () => {
-      await writer.send(frame);
-      await writer.close();
+      await input.writer_ref.send(frame);
+      await input.writer_ref.close();
     }).pipe(
       Effect.catch(() =>
         Effect.sync(() => {

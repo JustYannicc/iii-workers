@@ -62,16 +62,20 @@ An automation is data: a trigger and steps (`src/automations/definition.ts` is t
 | `collect` | Writes a list as one text, a line per item |
 | `stop` | Ends the run |
 
-`{{mail.subject}}` in a step's text is a field of what the step `mail` answered, `{{event.…}}` one of what started the run. Saving checks every function, argument and field against the schemas on the engine and answers all problems at once. What comes in from outside is only ever a value: a `{{…}}` in a mail stays the text it is.
+`{{mail.subject}}` in a step's text is a field of what the step `mail` answered, `{{event.…}}` one of what started the run. Saving checks every function, argument and field against the schemas on the engine, and what the engine's rules let an agent call, and answers all problems at once. What comes in from outside is only ever a value: a `{{…}}` in a mail stays the text it is.
+
+**What no automation may watch.** Events of iii's own core (`session`, `state`, `approval`, `harness`, `configuration`, `secrets` and the rest of `CLOSED` in `src/automations/check.ts`) carry every chat's messages, stored values and held calls. iii gives an agent none of them, and an automation is written by one, so save refuses them and the worker never observes them.
 
 ### How a run works
 
 A run is a conversation of iii's own agent harness (`kind: "automation"`), and this worker is its model: `llm-router` asks `provider::apps::stream` for the next message, which is worked out from the definition and the answers so far. No model is asked and no tokens are spent, `think` steps aside. So:
 
 - **It asks where an agent would.** Every call passes the harness's pre-call hooks (`agent-guard`, `approval-gate`) and leaves the receipt a spend or a send needs. A held call waits, for days if it must, wherever the person answers an agent's calls. An automation may do what any agent on the engine may, and only call the functions its steps name.
-- **It goes on after a restart.** The harness keeps the conversation; the next step is worked out again from it, so a step that answered is never made twice. A step cut off between the call and its answer is the harness's to settle, as for an agent.
+- **It goes on after a restart.** The harness keeps the conversation; the next step is worked out again from it, so a step that answered is never made twice. A call whose answer was lost fails the run, saying that it may have happened; it is not made again. Once a minute the worker looks after the runs under way: one the harness gave up on while the router or this worker was away goes on, and one whose conversation is gone is over.
 - **One change, one run.** A run is saved under the event's `event_id` before anything else. An event without one starts a run on every delivery.
 - **A change reaches the next run.** A run keeps the steps it started with.
+
+- **A question closed without an answer ends the run.** An answer typed in the chat counts as well as a picked one.
 
 What it does not do: catch up on a schedule missed while the engine was off, or on an event raised while this worker was away (events built on `changes()` wait while nobody observes them); run steps side by side; pass on an answer over the harness's limit (256 KB), which fails the step.
 
@@ -117,7 +121,7 @@ It says that something changed and not what: read `apps::list` again. It is rais
 
 ## Permissions
 
-`apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::automations::*` change only the person's own automations, so they need none either: what an automation then does is asked for call by call. `apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
+`apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::automations::*` change only the person's own automations, so they need none either: what an automation then does is asked for call by call. A run has the deployment's own rules for agents and not those of the chat that saved it, so a deployment that holds some agents or chats to less puts `apps::automations::save` and `apps::automations::run` in the gate's `always_ask`; save has a describe line naming what starts it and what it calls. `apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
 
 ## Observability
 

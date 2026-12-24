@@ -4,7 +4,11 @@ import { test } from "vitest";
 
 import { namedFunctions, problemsOf } from "../src/automations/check.ts";
 import type { Facts } from "../src/automations/check.ts";
-import type { Definition, Step } from "../src/automations/definition.ts";
+import type {
+  Condition,
+  Definition,
+  Step,
+} from "../src/automations/definition.ts";
 
 const facts: Facts = new Map([
   [
@@ -210,4 +214,94 @@ test("a list's items are checked by what the list holds", () => {
     only([read, collect("{{label.word}}"), say("{{words.lines}}")]),
     /It has count, text/u
   );
+});
+
+test("no automation starts from what passes inside iii", () => {
+  for (const event of [
+    "session::on-message-added",
+    "state::on-changed",
+    "approval::on-pending-created",
+    "harness::hook::on-pre-call",
+    "cron::on-tick",
+    "apps::on-changed",
+  ]) {
+    const open = new Map(facts).set(event, { needs: [], private: true });
+    const found = problemsOf(definition([], { event, kind: "event" }), open);
+    assert.match(found[0] ?? "", /part of iii itself/u, event);
+  }
+});
+
+const choice = (when: Condition): Step => ({
+  id: "choice",
+  kind: "if",
+  title: "Which?",
+  when,
+  yes: [],
+});
+
+test("a condition that tests nothing, or two things at once, is refused", () => {
+  const value = "{{event.id}}";
+  for (const when of [
+    {},
+    { value },
+    { is: "x" },
+    { all: [] },
+    { all: [{ value }] },
+    { all: [{ is: 1, value }], any: [{ is: 2, value }] },
+    { any: [{ is: 1, value }], value },
+  ]) {
+    assert.match(only([choice(when)]), /a condition is either/u);
+  }
+  assert.deepEqual(
+    problemsOf(
+      definition([
+        choice({
+          any: [
+            { is: 1, value },
+            { is: 2, value },
+          ],
+        }),
+      ]),
+      facts
+    ),
+    []
+  );
+});
+
+const question = (options: readonly string[], text = "Send it?"): Step => ({
+  id: "ok",
+  kind: "ask",
+  options,
+  question: text,
+  title: "Ask",
+});
+
+test("a question the harness could not show is refused at save", () => {
+  for (const options of [
+    ["Yes", "Yes"],
+    ["Yes", " "],
+    ["Yes", "x".repeat(81)],
+    ["Yes", "{{event.id}}"],
+  ]) {
+    assert.match(only([question(options)]), /its options are/u);
+  }
+  assert.match(only([question(["Yes", "No"], " ")]), /question is empty/u);
+  assert.deepEqual(
+    problemsOf(definition([question(["Yes", "No"])]), facts),
+    []
+  );
+});
+
+const eachOf = (list: string): Step => ({
+  as: "item",
+  id: "all",
+  kind: "each",
+  list,
+  steps: [],
+  title: "All",
+});
+
+test("a list that is no path is refused", () => {
+  assert.match(only([eachOf("a, b")]), /exactly one/u);
+  assert.match(only([eachOf("{{event.id}} ")]), /exactly one/u);
 });

@@ -15,12 +15,19 @@ import type { IIIWorker, MemoryState, ObserveSource } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 
 import { onTrigger } from "../src/automations/contracts.ts";
+import { automationFunctions } from "../src/automations/functions.ts";
 import {
-  automationFunctions,
-  functionsInfo,
-} from "../src/automations/functions.ts";
-import { harnessSend, harnessStatus } from "../src/automations/harness.ts";
+  harnessRetry,
+  harnessSend,
+  harnessStatus,
+  sessionMessages,
+} from "../src/automations/harness.ts";
+import type { Message } from "../src/automations/message.ts";
 import { routerProviders } from "../src/automations/model.ts";
+import { stream } from "../src/automations/provider-contracts.ts";
+import type { Writer } from "../src/automations/provider-contracts.ts";
+import { streamLive } from "../src/automations/provider.ts";
+import { functionsInfo } from "../src/automations/save.ts";
 import { storeLayer } from "../src/automations/store.ts";
 import type { Store } from "../src/automations/store.ts";
 import { triggering, triggersLayer } from "../src/automations/triggers.ts";
@@ -33,10 +40,16 @@ export interface World {
   /** Conversations the harness was asked to start, in order. */
   readonly sent: (typeof harnessSend.input.Type)[];
   readonly observed: { source: ObserveSource; id: string }[];
-  /** What `harness::status` says of every conversation. */
-  status: { open_asks?: number; result_error?: string; status: string };
+  /** Each conversation's messages, as `session::messages` answers them. */
+  readonly messages: Map<string, readonly Message[]>;
+  /** What `harness::status` says of every conversation; null for one that is gone. */
+  status: typeof harnessStatus.output.Type;
+  /** The conversations `harness::retry` was asked for. */
+  readonly retried: string[];
   /** The model accounts that are set up. */
   providers: (typeof routerProviders.output.Type)["providers"];
+  /** Who the engine says makes the calls of this world. */
+  caller: string;
   /** How often the harness is away before it takes a conversation. */
   away: number;
   readonly state: MemoryState;
@@ -44,8 +57,11 @@ export interface World {
 
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
+  caller: "llm-router",
+  messages: new Map(),
   observed: [],
   providers: [],
+  retried: [],
   sent: [],
   state,
   status: { status: "running" },
@@ -109,6 +125,19 @@ const standIns = (world: World) =>
         return { accepted: true };
       })
     ),
+    implement(sessionMessages, ({ session_id }) =>
+      Effect.sync(() => ({
+        messages: (world.messages.get(session_id) ?? []).map((message) => ({
+          message,
+        })),
+      }))
+    ),
+    implement(harnessRetry, ({ session_id }) =>
+      Effect.sync(() => {
+        world.retried.push(session_id);
+        return { turn_id: "again" };
+      })
+    ),
     implement(harnessStatus, () => Effect.sync(() => world.status))
   );
 
@@ -121,13 +150,18 @@ export const onWorld = async <A, E>(
   world: World,
   use: Effect.Effect<A, E, Services>
 ): Promise<A> => {
-  const worker = Layer.mergeAll(automationFunctions, triggering).pipe(
+  const worker = Layer.mergeAll(
+    automationFunctions,
+    serve(streamLive),
+    triggering
+  ).pipe(
     Layer.provideMerge(triggersLayer),
     Layer.provideMerge(storeLayer),
     Layer.provide(settings.of(SETTINGS)),
     Layer.provideMerge(standIns(world)),
     Layer.provideMerge(
       testLayer({
+        caller: { worker: world.caller },
         name: "apps",
         onObserve: ({ options, source }) => {
           world.observed.push({ id: options.id ?? "", source });
@@ -140,6 +174,29 @@ export const onWorld = async <A, E>(
     Effect.scoped(use.pipe(Effect.provide(worker)))
   );
 };
+
+/** llm-router asking for a run's next message, as it asks any provider: what was written back. */
+export const nextMessage = (session_id: string) =>
+  Effect.gen(function* asking() {
+    const written: unknown[] = [];
+    let closed = false;
+    const writer_ref: Writer = {
+      close: async () => {
+        closed = true;
+        await Promise.resolve();
+      },
+      send: async (message) => {
+        written.push(message);
+        await Promise.resolve();
+      },
+    };
+    const { ok } = yield* call(stream, {
+      model: "automation",
+      session_id,
+      writer_ref,
+    });
+    return { closed, ok, written };
+  });
 
 /** What the engine does when something an automation watches happens. */
 export const deliver = (observer: string, input: Schema.Json) =>

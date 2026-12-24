@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option } from "effect";
-import { call, waitFor } from "iii-effect";
+import { Effect, Exit, Option, Schema } from "effect";
+import { call, defineFunction, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -14,10 +14,11 @@ import {
   think,
 } from "../src/automations/contracts.ts";
 import type { Definition } from "../src/automations/definition.ts";
-import { runOfChat } from "../src/automations/runs.ts";
+import { GO_ON } from "../src/automations/harness.ts";
+import { lookAfter, runOfChat } from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
 import { scheduledAt } from "../src/automations/triggers.ts";
-import { deliver, makeWorld, onWorld } from "./engine.ts";
+import { deliver, makeWorld, nextMessage, onWorld } from "./engine.ts";
 import type { World } from "./engine.ts";
 
 const invoices: Definition = {
@@ -199,32 +200,115 @@ test("a run the harness had not taken when the worker stopped starts after it is
   assert.equal(back.observed.length, 1);
 });
 
-test("a run that waits for the person says so, and one the harness stopped says why", async () => {
+/** A saved automation with one run the harness has. */
+const running = (world: World) =>
+  Effect.gen(function* startOne() {
+    const { id } = yield* call(saveAutomation, invoices);
+    const { chat, run } = yield* call(runAutomation, { event: arrived, id });
+    const store = yield* Store;
+    const found = yield* waitFor(
+      "the harness to have the run",
+      store.run({ automation: id, id: run }).pipe(
+        Effect.map((kept) => Option.getOrUndefined(kept)?.state === "running"),
+        Effect.orDie
+      )
+    ).pipe(Effect.andThen(store.run({ automation: id, id: run })));
+    const seen = call(getAutomation, { id }).pipe(
+      Effect.map(({ runs }) => [runs[0]?.state, runs[0]?.why])
+    );
+    return { chat, id, run: Option.getOrThrow(found), seen, world };
+  });
+
+test("a run that waits for the person says so", async () => {
   const world = makeWorld();
   await onWorld(
     world,
     Effect.gen(function* looking() {
-      const { id } = yield* call(saveAutomation, invoices);
-      const { run } = yield* call(runAutomation, { event: arrived, id });
-      const store = yield* Store;
-      yield* waitFor(
-        "the harness to have the run",
-        store.run(id, run).pipe(
-          Effect.map(
-            (found) => Option.getOrUndefined(found)?.state === "running"
-          ),
-          Effect.orDie
-        )
-      );
-      const seen = call(getAutomation, { id }).pipe(
-        Effect.map(({ runs }) => [runs[0]?.state, runs[0]?.why])
-      );
+      const { seen } = yield* running(world);
       world.status = { status: "awaiting_functions" };
       assert.deepEqual(yield* seen, ["waitingForYou", undefined]);
       world.status = { open_asks: 1, status: "completed" };
       assert.deepEqual(yield* seen, ["waitingForYou", undefined]);
-      world.status = { result_error: "no model", status: "failed" };
-      assert.deepEqual(yield* seen, ["failed", "no model"]);
+    })
+  );
+});
+
+test("a run the harness stopped goes on, once per turn that ended, or is over", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* caring() {
+      const { chat, run, seen } = yield* running(world);
+      world.status = { status: "failed" };
+      yield* lookAfter(run);
+      assert.deepEqual(world.retried, [chat]);
+      world.status = { status: "completed", turn_id: "t1" };
+      yield* lookAfter(run);
+      const more = world.sent.at(-1);
+      assert.deepEqual(
+        [more?.message, more?.idempotency_key],
+        [GO_ON, `${chat}/t1`]
+      );
+      world.status = null;
+      yield* lookAfter(run);
+      assert.deepEqual(yield* seen, [
+        "failed",
+        "Its conversation was deleted.",
+      ]);
+    })
+  );
+});
+
+test("a change leaves one that is off off, and why it was stopped with it", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* editing() {
+      const { id } = yield* call(saveAutomation, invoices);
+      yield* call(switchAutomation, { id, to: "off" });
+      const saved = yield* call(saveAutomation, { ...invoices, id });
+      assert.equal(saved.on, false);
+      const again = yield* call(saveAutomation, { ...invoices, id, on: true });
+      assert.equal(again.on, true);
+    })
+  );
+});
+
+test("a run by hand never stands in for an event's, and an old trigger starts nothing", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* keepingApart() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const before = yield* watching(world);
+      yield* call(runAutomation, { event: arrived, id });
+      assert.deepEqual(yield* deliver(before, arrived), { started: true });
+      yield* call(saveAutomation, { ...invoices, id });
+      const late = { ...arrived, event_id: "e2" };
+      assert.deepEqual(yield* deliver(before, late), { started: false });
+      const now = yield* watching(world);
+      assert.deepEqual(yield* deliver(now, late), { started: true });
+    })
+  );
+});
+
+test("a misspelled condition is refused, not dropped", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* misspelling() {
+      const when = { equals: "boss", value: "{{event.place}}" };
+      const steps = [
+        { id: "c", kind: "if" as const, title: "Boss?", when, yes: [] },
+      ];
+      const failed = yield* Effect.flip(
+        call(
+          defineFunction({
+            ...saveAutomation,
+            input: Schema.Unknown,
+          }),
+          { ...invoices, steps }
+        )
+      );
+      assert.match(JSON.stringify(failed), /equals/u);
     })
   );
 });
@@ -253,4 +337,46 @@ test("a scheduled run reads its day on the clock of its time zone, also on the d
   assert.equal(change.dayStarts, "2027-03-28T00:00:00.000+01:00");
   assert.equal(change.dayEnds, "2027-03-29T00:00:00.000+02:00");
   assert.equal(change.clock, "09:00");
+});
+
+test("the router is given the next call, then the end, and the run's end is kept", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* answering() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const { chat } = yield* call(runAutomation, { event: arrived, id });
+      const first = yield* nextMessage(chat);
+      assert.equal(first.closed, true);
+      const text = JSON.stringify(first.written);
+      assert.match(text, /"type":"done"/u);
+      assert.match(
+        text,
+        /"arguments":\{"description":"Read it","function":"mail::read","payload":\{"id":"m1"\}\}/u
+      );
+      assert.match(text, /"id":"mail"/u);
+      world.messages.set(chat, [
+        {
+          content: [],
+          details: { subject: "Hi" },
+          function_call_id: "mail",
+          function_id: "mail::read",
+          role: "function_result",
+        },
+      ]);
+      const last = yield* nextMessage(chat);
+      assert.match(JSON.stringify(last.written), /"stop_reason":"end"/u);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.state, "done");
+    })
+  );
+});
+
+test("a chat that is no run gets an error, and nobody but the router an answer", async () => {
+  const stranger = await onWorld(makeWorld(), nextMessage("s_someone"));
+  assert.match(JSON.stringify(stranger.written), /not a model to talk to/u);
+  const world = makeWorld();
+  world.caller = "some-worker";
+  const other = await onWorld(world, nextMessage("s_someone"));
+  assert.deepEqual([other.ok, other.written], [false, []]);
 });

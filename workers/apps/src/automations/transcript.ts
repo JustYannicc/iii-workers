@@ -3,26 +3,10 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { GO_ON } from "./harness.ts";
+import type { Message } from "./message.ts";
 import { ASK } from "./next.ts";
 import type { Result } from "./next.ts";
-
-const Block = Schema.Struct({
-  arguments: Schema.optionalKey(Schema.Unknown),
-  id: Schema.optionalKey(Schema.String),
-  text: Schema.optionalKey(Schema.String),
-  type: Schema.String,
-});
-
-/** A message of the conversation, as far as a run reads it. */
-export const MessageSchema = Schema.Struct({
-  content: Schema.Array(Block),
-  details: Schema.optionalKey(Schema.Json),
-  function_call_id: Schema.optionalKey(Schema.String),
-  function_id: Schema.optionalKey(Schema.String),
-  is_error: Schema.optionalKey(Schema.Boolean),
-  role: Schema.String,
-});
-export type Message = typeof MessageSchema.Type;
 
 const textOf = (message: Message): string =>
   message.content.map((block) => block.text ?? "").join("");
@@ -84,7 +68,8 @@ const failure = (message: string): Result => ({
 const resultOf = (message: Message): Result => {
   const details = message.details ?? null;
   const denied = readDenied(details);
-  if (Option.isSome(denied)) {
+  // A function may answer something of its own with that status: only a failure is a refusal.
+  if (message.is_error === true && Option.isSome(denied)) {
     const reason = denied.value.reason ?? "";
     return failure(
       reason === "" ? "It was not allowed." : `It was not allowed: ${reason}`
@@ -104,47 +89,74 @@ const resultOf = (message: Message): Result => {
   return { failed: false, value: details };
 };
 
+/** How the harness begins its notice that a card was closed without an answer. */
+const DISMISSED = "I dismissed your question card";
+
 /**
- * The answer to a card: the harness hands it back as the next message, `<header>: <option>`.
- * A person may type words of their own instead, which count as the answer too.
+ * The answer to a card: the person's next message. The card itself writes `<header>: <option>`; one
+ * typed in the chat instead closes the card just as well, and counts as it is.
  */
 const answerTo = (
   card: Message,
   after: readonly Message[]
 ): Result | undefined => {
-  const read = readCard(card.details ?? null);
-  const header = Option.isSome(read) ? read.value.questions[0]?.header : "";
-  const start = `${header ?? ""}: `;
   const said = after.find(
-    (message) => message.role === "user" && textOf(message).startsWith(start)
+    (message) => message.role === "user" && textOf(message) !== GO_ON
   );
   if (said === undefined) {
     return undefined;
   }
-  const answer = textOf(said).slice(start.length).trim();
-  return answer === "(skipped)"
-    ? failure("The question was skipped.")
+  const read = readCard(card.details ?? null);
+  const header = Option.isSome(read) ? read.value.questions[0]?.header : "";
+  const start = `${header ?? ""}: `;
+  const text = textOf(said);
+  const answer = (
+    text.startsWith(start) ? text.slice(start.length) : text
+  ).trim();
+  return answer === "(skipped)" || text.startsWith(DISMISSED)
+    ? failure("You closed the question without an answer.")
     : { failed: false, value: { answer } };
 };
 
+/** The harness asks for the next message once every call of the last one is settled. */
+const LOST = failure(
+  "It may have run, but its answer was lost, so it was not made again. Look whether it happened."
+);
+
 export interface Read {
   readonly results: ReadonlyMap<string, Result>;
-  /** The run asked something and nobody answered yet: it waits, and makes no other call. */
-  readonly waiting: boolean;
+  /**
+   * `waiting`: a question is open. `closed`: one is, and the harness no longer shows it, so no
+   * answer will come.
+   */
+  readonly question: "closed" | "none" | "waiting";
 }
 
-/** `messages` in order. A call whose answer is not there yet is simply not among the results. */
+const callsIn = (message: Message): readonly string[] =>
+  message.role === "assistant"
+    ? message.content.flatMap(({ id, type }) =>
+        type === "function_call" && id !== undefined ? [id] : []
+      )
+    : [];
+
+/** `messages` in order, as they are when the harness asks for the next one. */
 export const readRun = (messages: readonly Message[]): Read => {
-  const results = new Map<string, Result>();
-  let waiting = false;
+  const results = new Map<string, Result>(
+    messages.flatMap(callsIn).map((id) => [id, LOST])
+  );
+  let question: Read["question"] = "none";
   for (const [index, message] of messages.entries()) {
     const id = message.function_call_id;
     if (message.role === "function_result" && id !== undefined) {
       const result = resultOf(message);
+      const after = messages.slice(index + 1);
       if (message.function_id === ASK && !result.failed) {
-        const answer = answerTo(message, messages.slice(index + 1));
-        waiting = answer === undefined;
-        if (answer !== undefined) {
+        const answer = answerTo(message, after);
+        if (answer === undefined) {
+          question = after.some((later) => textOf(later) === GO_ON)
+            ? "closed"
+            : "waiting";
+        } else {
           results.set(id, answer);
         }
       } else {
@@ -152,5 +164,5 @@ export const readRun = (messages: readonly Message[]): Read => {
       }
     }
   }
-  return { results, waiting };
+  return { question, results };
 };
