@@ -10,12 +10,13 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        part: [fixed-case, loop]
+        part: [tests, loop, loop-fixed]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      REPOSITORY: iii-hq/workers
-      COMMIT: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 9afbc83c35555f1126a0c9ff761ed5c77553480c
+      BEFORE: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
       FOLDER: tmux
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -36,69 +37,54 @@ jobs:
           command -v tmux || { sudo apt-get update && sudo apt-get install -y tmux; }
           tmux -V; python3 --version; uname -r
           rustup show active-toolchain || rustup toolchain install
-      - name: A process that shows no environment at the first look
-        if: matrix.part == 'fixed-case'
+      - name: The code before the change
+        if: matrix.part != 'loop-fixed'
+        run: git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BEFORE" && git diff --stat FETCH_HEAD HEAD
+      - name: Format, Clippy and all tests
+        if: matrix.part == 'tests'
         working-directory: tmux
         run: |
-          cat > tests/diag_empty_environ.rs <<'RS'
-          use std::os::unix::process::CommandExt;
-          use std::path::PathBuf;
-          use std::process::Command;
-          use std::thread::sleep;
-          use std::time::Duration;
-
-          use tmux::activity::{ActivityReader, Recorder, claude_config_dir};
-          use tmux::procs::ProcTable;
-
-          /// Named `claude` with an empty environment for two seconds, then the
-          /// same pid with its real one: a start in slow motion.
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features --no-fail-fast
+      - name: What a scan costs, and the new tests against the code before the change, which have to fail
+        if: ${{ matrix.part == 'tests' && !cancelled() }}
+        working-directory: tmux
+        run: |
+          cat > tests/diag_scan_time.rs <<'RS'
           #[test]
-          fn a_folder_read_too_early_is_read_again() {
-              let mut child = Command::new("/bin/sh")
-                  .arg0("claude")
-                  .args(["-c", "/bin/sleep 2; exec /usr/bin/env HOME=/diag CLAUDE_CONFIG_DIR=/diag/team /bin/sleep 20"])
-                  .env_clear()
-                  .spawn()
-                  .unwrap();
-              let pid = child.id();
-              let table = ProcTable::default();
-              let mut reader = ActivityReader::default();
-              let mut look = || {
-                  reader
-                      .read(&table, &[("pane".to_string(), Recorder::Claude, pid)])
-                      .remove("pane")
-                      .and_then(|activity| activity.claude)
-                      .map(|claude| claude.config_dir)
-              };
-              sleep(Duration::from_millis(500));
-              let first = look();
-              sleep(Duration::from_secs(3));
-              let later = look();
-              let fresh = claude_config_dir(pid);
-              let _ = child.kill();
-              let _ = child.wait();
-              println!("first look {first:?}, later {later:?}, read afresh {fresh:?}");
-              assert_eq!(fresh, Some(PathBuf::from("/diag/team")), "the case itself");
-              assert_eq!(later, fresh, "KEPT THE WRONG FOLDER");
+          fn scan_time() {
+              let mut scanner = tmux::procs::Scanner::new();
+              let first = scanner.processes().len();
+              let started = std::time::Instant::now();
+              for _ in 0..200 {
+                  scanner.processes();
+              }
+              println!("SCAN {first} processes, {:?} each", started.elapsed() / 200);
           }
           RS
-          cargo test --locked --all-features --no-run --test diag_empty_environ
-          cargo test --locked --all-features --test diag_empty_environ -- --nocapture 2>&1 | tee out.txt || true
-          if grep -q 'KEPT THE WRONG FOLDER' out.txt; then echo "::notice::the worker keeps a folder it read too early"
-          elif grep -q 'test result: ok. 1 passed' out.txt; then echo "::notice::the worker reads the folder again"
-          else echo "::error::the case did not run"; exit 1; fi
-      - name: The live account tests in a loop, noting every wrong folder kept
-        if: matrix.part == 'loop'
+          cargo test --locked --all-features --test diag_scan_time -- --nocapture | grep SCAN
+          git checkout -q FETCH_HEAD -- src/activity.rs src/procs/mod.rs
+          cargo test --locked --all-features --no-run --test diag_scan_time --test starting_process
+          cargo test --locked --all-features --test diag_scan_time -- --nocapture | grep SCAN
+          cargo test --locked --all-features --test starting_process 2>&1 | tee out.txt || true
+          grep -q 'claude_code_seen_too_early_is_still_found_on_its_account ... FAILED' out.txt
+          grep -q 'a_worker_seen_too_early_still_gets_its_name_and_folder ... FAILED' out.txt
+      - name: The live account tests in a loop, noting every first read that was wrong
+        if: startsWith(matrix.part, 'loop')
         working-directory: tmux
         run: |
+          [ "${{ matrix.part }}" = loop-fixed ] || git checkout -q FETCH_HEAD -- src/activity.rs src/procs/mod.rs
           python3 - <<'PY'
           p = "src/activity.rs"
           s = open(p).read()
-          old = "value: claude_config_dir(pid),"
-          assert s.count(old) == 1
-          s = s.replace(old, "value: diag(pid, claude_config_dir(pid)),")
+          before = "value: claude_config_dir(pid),"
+          after = "known.dir = read();"
+          assert s.count(before) + s.count(after) == 1
+          s = s.replace(before, "value: diag(pid, claude_config_dir(pid)),")
+          s = s.replace(after, "known.dir = read();\n            if now == known.seen {\n                diag(pid, known.dir.clone());\n            }")
           s += '''
-          /// Compares the folder kept for `pid` with the one it shows 1.5 s later.
+          /// Compares the folder first read for `pid` with the one it shows 1.5 s later.
           fn diag(pid: u32, kept: Option<PathBuf>) -> Option<PathBuf> {
               let first = kept.clone();
               std::thread::spawn(move || {
@@ -129,8 +115,8 @@ jobs:
           lane a & lane b & wait
           ran=$(ls runs/*.code | wc -l); failed=$(grep -Lx 0 runs/*.code | sed 's/.code$//')
           echo "=== runs $ran, failed $(echo $failed | wc -w)"
-          echo "=== folders kept: $(cat runs/*.diag | cut -d' ' -f1 | sort | uniq -c | tr '\n' ' ')"
+          echo "=== first reads: $(cat runs/*.diag | cut -d' ' -f1 | sort | uniq -c | tr '\n' ' ')"
           grep -H WRONG runs/*.diag || true
-          for r in $failed; do echo "=== $r: wrong folders kept in this run: $(grep -c WRONG $r.diag || true)"; grep -E 'FAILED|panicked at|timed out' "$r.out" || tail -5 "$r.out"; done
-          echo "::notice::$ran runs, $(echo $failed | wc -w) failed, $(cat runs/*.diag | grep -c WRONG || true) wrong folders kept"
+          for r in $failed; do echo "=== $r: wrong first reads in this run: $(grep -c WRONG $r.diag || true)"; grep -E 'FAILED|panicked at|timed out' "$r.out" || tail -5 "$r.out"; done
+          echo "::notice::$ran runs, $(echo $failed | wc -w) failed, $(cat runs/*.diag | grep -c WRONG || true) wrong first reads"
           [ "$ran" -ge 10 ] || { echo "::error::too few runs"; exit 1; }
