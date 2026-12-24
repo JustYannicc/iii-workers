@@ -110,8 +110,11 @@ export interface ServiceChoice {
 export interface OpenSignInRow {
   readonly service: string;
   readonly tab?: string;
-  /** The account never had a session: removing it ends the sign-in and loses nothing. */
-  readonly first?: true;
+  /**
+   * The account never had a session: the id of this sign-in, which Cancel has connect end with the
+   * account. A connect from before such ids says none, and then nothing here ends it.
+   */
+  readonly first?: string;
   /** This page's person said they are signed in, and the site is being asked. */
   readonly checking?: true;
   /** Starts it over, for a tab that no longer works: the open one ends. */
@@ -591,10 +594,10 @@ const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
     return row;
   }
   const { told: _before, unconfirmed: _kept, again: over, ...rest } = row;
-  const { first, tab } = account.signing_in;
+  const { first, id, tab } = account.signing_in;
   const open: Mutable<OpenSignInRow> = { service };
-  if (first === true) {
-    open.first = true;
+  if (first === true && id !== undefined) {
+    open.first = id;
   }
   if (tab !== undefined) {
     open.tab = tab;

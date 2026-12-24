@@ -291,7 +291,7 @@ export const SuiteFlow = ({
     }
     setOpen(undefined);
   };
-  /** Stops waiting, and ends a new account's open sign-in with the account it has not made yet. */
+  /** Stops waiting, and has connect end a new account's sign-in while it is still open. */
   const cancel = (way: Entrance, row: AccountRow | undefined) => {
     if (beside) {
       setOpen(undefined);
@@ -301,8 +301,8 @@ export const SuiteFlow = ({
       consents.drop();
       onStopWaiting(way.suite);
     }
-    if (row?.openSignIn?.first === true) {
-      manage.remove(way.suite, row);
+    if (row !== undefined) {
+      manage.cancelSignIn(way.suite, row);
     }
   };
   const fix = (way: Entrance, { id, status }: Account) => {

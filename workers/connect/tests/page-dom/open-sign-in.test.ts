@@ -21,6 +21,7 @@ const site = "network";
 
 interface SigningIn {
   first?: true;
+  id: string;
   tab?: string;
 }
 
@@ -46,6 +47,7 @@ const opened = async ({
   const reply = answers([]);
   const finished: unknown[] = [];
   const removed: unknown[] = [];
+  const cancelled: unknown[] = [];
   const started: unknown[] = [];
   const client = fakeConsole((id, payload) => {
     if (id === "connect::services::list") {
@@ -73,7 +75,7 @@ const opened = async ({
               reason: "It has not been signed in yet.",
               status: world.status,
             };
-      const signingIn: SigningIn = {};
+      const signingIn: SigningIn = { id: "sign-in-1" };
       if (tab !== undefined) {
         signingIn.tab = tab;
       }
@@ -97,6 +99,13 @@ const opened = async ({
       world.kept = false;
       return { account: "main", removed: true, service: site };
     }
+    if (id === "connect::accounts::web-cancel") {
+      cancelled.push(payload);
+      // As connect decides it: only a sign-in that is still open goes, with its account.
+      const ended = world.open && world.status !== "connected";
+      world.kept = !ended;
+      return { cancelled: ended };
+    }
     if (id === "connect::accounts::web-sign-in") {
       started.push(payload);
       return {
@@ -118,7 +127,7 @@ const opened = async ({
   await vi.waitFor(() => {
     assert.match(text(), /Network/u);
   });
-  return { client, finished, page, removed, started, text };
+  return { cancelled, client, finished, page, removed, started, text, world };
 };
 
 const FINISH = "I'm signed in to Network";
@@ -221,12 +230,16 @@ test("Add account starts no second sign-in beside an open one, and says why", as
 });
 
 test("Cancel ends a first sign-in with the account it was for, which has nothing to lose", async () => {
-  const { client, page, removed, text } = await opened({
+  const { cancelled, client, page, removed, text } = await opened({
     first: true,
     tab: "tab-1",
   });
   await page.press(CANCEL);
-  assert.deepEqual(removed, [{ account: "main", service: site }]);
+  // Only this very sign-in, which connect ends or leaves: never a plain removal.
+  assert.deepEqual(cancelled, [
+    { account: "main", service: site, sign_in: "sign-in-1" },
+  ]);
+  assert.deepEqual(removed, []);
   await act(async () => {
     await client.fire("connect::accounts::on-changed", {
       account: "main",
@@ -239,6 +252,26 @@ test("Cancel ends a first sign-in with the account it was for, which has nothing
   await vi.waitFor(() => {
     assert.doesNotMatch(text(), /in the tab that opened/u);
   });
+});
+
+test("Cancel on a row whose account connected meanwhile leaves it, shown as Connected", async () => {
+  const { page, removed, text, world } = await opened({
+    first: true,
+    tab: "tab-1",
+  });
+  // It connects at connect, and this page has not heard of it yet.
+  world.open = false;
+  world.status = "connected";
+  await page.press(CANCEL);
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.match(text(), /Connected/u);
+  });
+  assert.deepEqual(removed, []);
+  assert.doesNotMatch(text(), /in the tab that opened|Error|couldn't/u);
+  assert.equal(page.container.querySelector("[role=alert]") === null, true);
 });
 
 test("an account with a session is never removed to end its new sign-in, and says it works", async () => {

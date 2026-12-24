@@ -181,6 +181,7 @@ import { stepSignInsLayer } from "./steps-sign-ins.ts";
 import { stepsStepLive } from "./steps.ts";
 import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
+import { webCancelLive } from "./web-cancel.ts";
 import {
   syncWebSessions,
   WEB_OBSERVER_ID,
@@ -348,6 +349,7 @@ const functions = serve(
   webContinueLive,
   webCheckLive,
   webDiscardLive,
+  webCancelLive,
   authGetTokenLive,
   mcpCallbackPageLive,
   pickPageLive,

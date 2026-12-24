@@ -114,36 +114,30 @@ export const keepOpen = (
     return opened || ended ? stored.web_open : open;
   });
 
+/** Whether an account never had a session, nor a place for one: nothing is lost with it. */
+export const neverSignedIn = ({
+  status,
+  web_session_at: placed,
+}: AccountRecord): boolean => placed === undefined && status !== "connected";
+
 /** The sign-ins open now, by `service/account`, for connect's own page. */
 export const openSignIns = Effect.fnUntraced(function* openSignIns(
   service?: string
 ) {
   const at = yield* Clock.currentTimeMillis;
   return new Map(
-    (yield* accountsOf(service)).flatMap(
-      ({
-        account,
-        service: suite,
-        web_open: open,
-        status,
-        web_session_at: placed,
-      }) => {
-        if (
-          open === undefined ||
-          (open.until !== undefined && Date.parse(open.until) <= at)
-        ) {
-          return [];
-        }
-        const shown: typeof OpenSignIn.Type = Struct.omit(open, ["id"]);
-        return [
-          [
-            `${suite}/${account}`,
-            placed === undefined && status !== "connected"
-              ? { ...shown, first: true as const }
-              : shown,
-          ] as const,
-        ];
+    (yield* accountsOf(service)).flatMap((record) => {
+      const { account, service: suite, web_open: open } = record;
+      if (
+        open === undefined ||
+        (open.until !== undefined && Date.parse(open.until) <= at)
+      ) {
+        return [];
       }
-    )
+      const shown: typeof OpenSignIn.Type = neverSignedIn(record)
+        ? { ...open, first: true }
+        : open;
+      return [[`${suite}/${account}`, shown] as const];
+    })
   );
 });

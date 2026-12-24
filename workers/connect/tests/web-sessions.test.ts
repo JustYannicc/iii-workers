@@ -44,6 +44,7 @@ import {
   whyNot as whyNotSaid,
 } from "../src/services.ts";
 import { applyWebState, reasonOf } from "../src/web-accounts.ts";
+import { webCancelLive } from "../src/web-cancel.ts";
 import { openBeforeRead } from "../src/web-open.ts";
 import type { OpenBeforeRead } from "../src/web-open.ts";
 import {
@@ -2194,9 +2195,10 @@ const saysOpen = (change: Partial<WebState>, known?: OpenBeforeRead) =>
 
 test("an open sign-in stays on the account for the page alone, until the list says it ended or its time is up", async () => {
   const { close, run } = open(makeWorld());
-  // Nothing is lost with an account that never had a session: the page may remove it to cancel.
+  // Nothing is lost with an account that never had a session: Cancel ends it with this sign-in.
   const shown = {
     first: true,
+    id: "one",
     tab: "tab-one",
     until: "1970-01-01T00:10:00.000Z",
   };
@@ -2247,7 +2249,10 @@ test("an open sign-in web-sessions no longer knows goes, a late list does not br
       assert.equal(yield* openFor("browser:tab"), undefined);
       yield* saysOpen({ active_sign_in: "two", active_tab: "tab-two" });
       yield* saysOpen({ active_sign_in: "one" }, known);
-      assert.deepEqual(yield* openFor("browser:tab"), { tab: "tab-two" });
+      assert.deepEqual(yield* openFor("browser:tab"), {
+        id: "two",
+        tab: "tab-two",
+      });
       yield* applyWebState(
         state("me", "connected", { active_sign_in: null, checked_at: SECOND })
       );
@@ -2271,4 +2276,156 @@ test("an open sign-in web-sessions no longer knows goes, a late list does not br
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** Cancel on the page's row, for the sign-in that row showed. */
+const cancel = (signIn: string) =>
+  webCancelLive.handler({ account: "me", service: "network", sign_in: signIn });
+
+/** An account on its first sign-in, open in web-sessions as `one`. */
+const firstSignIn = Effect.gen(function* first() {
+  yield* services.set(network.id, network);
+  yield* keepWaiting("me");
+  yield* saysOpen({ active_sign_in: "one", active_tab: "tab-one" });
+});
+
+test("Cancel on a first sign-in ends it with its account, closes it at web-sessions, and is no error once it is gone", async () => {
+  const forgotten: unknown[] = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* cancels() {
+      yield* firstSignIn;
+      const ended = yield* cancel("one");
+      const { accounts } = yield* listAccountsLive.handler({});
+      const again = yield* cancel("one");
+      return { accounts, again, ended };
+    }).pipe(Effect.provide(keeperAs("web-sessions", { forgotten })))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    accounts: [],
+    again: { cancelled: false },
+    ended: { cancelled: true },
+  });
+  assert.deepEqual(forgotten, [{ account: "me", site: "network" }]);
+  assert.deepEqual(
+    world.events.map(({ status }) => status),
+    ["removed"]
+  );
+});
+
+test("Cancel leaves an account that connected before it arrived, with its session", async () => {
+  const forgotten: unknown[] = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* tooLate() {
+      yield* firstSignIn;
+      yield* sessionOf("me");
+      yield* applyWebState(state("me", "connected", { active_sign_in: null }));
+      const answer = yield* cancel("one");
+      return { answer, listed: yield* listAccountsLive.handler({}) };
+    }).pipe(Effect.provide(keeperAs("web-sessions", { forgotten })))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.answer, { cancelled: false });
+  assert.equal(exit.value.listed.accounts[0]?.status, "connected");
+  assert.equal(world.secrets.has("connect.web.network.me"), true);
+  assert.deepEqual(forgotten, []);
+});
+
+test("Cancel leaves a sign-in whose session is being saved, which then connects", async () => {
+  const forgotten: unknown[] = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* saving() {
+      yield* firstSignIn;
+      // The keeper has the session's place, and connect has not heard how the sign-in ended.
+      yield* sessionOf("me");
+      const answer = yield* cancel("one");
+      yield* applyWebState(state("me", "connected", { active_sign_in: null }));
+      return { answer, listed: yield* listAccountsLive.handler({}) };
+    }).pipe(Effect.provide(keeperAs("web-sessions", { forgotten })))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.answer, { cancelled: false });
+  assert.equal(exit.value.listed.accounts[0]?.status, "connected");
+  assert.equal(world.secrets.has("connect.web.network.me"), true);
+  assert.deepEqual(forgotten, []);
+});
+
+for (const nth of [1, 2]) {
+  test(`a session placed right after Cancel's read ${nth} of the account keeps the account`, async () => {
+    // Cancel holds the suite's lock, and a keeper's save does not wait for it: the save lands
+    // between what Cancel read and what it writes.
+    let placing: Effect.Effect<void> | undefined;
+    let reads = 0;
+    const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+      Effect.gen(function* between() {
+        const answer = yield* proceed;
+        if (
+          placing !== undefined &&
+          functionId === stateGet.id &&
+          inScope("connect.accounts")(payload)
+        ) {
+          reads += 1;
+        }
+        if (placing !== undefined && reads === nth) {
+          const now = placing;
+          placing = undefined;
+          yield* now;
+        }
+        return answer;
+      })
+    );
+    const { close, run } = open(world);
+    const exit = await run(
+      Effect.gen(function* raced() {
+        yield* firstSignIn;
+        const context =
+          yield* Effect.context<
+            Effect.Services<ReturnType<typeof sessionOf>>
+          >();
+        placing = sessionOf("me").pipe(
+          Effect.provideContext(context),
+          Effect.orDie,
+          Effect.asVoid
+        );
+        const answer = yield* cancel("one");
+        yield* applyWebState(
+          state("me", "connected", { active_sign_in: null })
+        );
+        return { answer, listed: yield* listAccountsLive.handler({}) };
+      }).pipe(Effect.provide(keeperAs("web-sessions", {})))
+    );
+    await close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.deepEqual(exit.value.answer, { cancelled: false });
+    assert.equal(exit.value.listed.accounts[0]?.status, "connected");
+  });
+}
+
+test("Cancel for an older sign-in leaves the newer one open", async () => {
+  const forgotten: unknown[] = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* older() {
+      yield* firstSignIn;
+      yield* saysOpen({ active_sign_in: "two", active_tab: "tab-two" });
+      const answer = yield* cancel("one");
+      return { answer, open: yield* openFor("browser:tab") };
+    }).pipe(Effect.provide(keeperAs("web-sessions", { forgotten })))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    answer: { cancelled: false },
+    open: { first: true, id: "two", tab: "tab-two" },
+  });
+  assert.deepEqual(forgotten, []);
 });
