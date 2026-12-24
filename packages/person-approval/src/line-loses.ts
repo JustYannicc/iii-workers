@@ -5,17 +5,16 @@ import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
 import {
+  DESCRIBES,
   handsOnAsIs,
   isEmpty,
   REFUSES_UNTAKEN,
   sentAs,
   takesName,
   takesObjects,
+  unfolded,
 } from "./line-schema.ts";
 import type { Path } from "./line-schema.ts";
-
-const unfolded = (ast: SchemaAST.AST): SchemaAST.AST =>
-  SchemaAST.isSuspend(ast) ? unfolded(ast.thunk()) : ast;
 
 /** What a step hands on: a class with the fields of the struct it is made from. */
 const handedOn = (ast: SchemaAST.AST): SchemaAST.AST => {
@@ -186,6 +185,10 @@ const cannotRead = (given: SchemaAST.AST, taker: SchemaAST.AST) =>
 
 const inUnion = (step: Step, taker: SchemaAST.Union): Found => {
   const { given } = step;
+  if (!step.isSame) {
+    // What a step written by hand made of it, another member may read: that is seen in each call.
+    return NOTHING;
+  }
   const members = taker.types.map((type) => unfolded(sentAs(type)));
   // What is handed on as this member itself has it gets no further than it.
   const own = members.indexOf(given);
@@ -198,7 +201,7 @@ const inUnion = (step: Step, taker: SchemaAST.Union): Found => {
           : takesObjects(member) ||
             (isOpen(given) && SchemaAST.isArrays(member))
       )
-      .filter((member) => !step.isSame || !cannotRead(given, member))
+      .filter((member) => !cannotRead(given, member))
       .map((member) => ({ ...step, taker: member })),
   };
 };
@@ -303,30 +306,63 @@ const partsAt = (ast: SchemaAST.AST, at: Path) => {
   return SchemaAST.isSuspend(ast) ? [...read, part(ast.thunk())] : read;
 };
 
-/**
- * A field that a schema takes and then leaves out, `*` for one of any name; undefined when it leaves
- * out none.
- */
-export const losesIn = (
-  ast: SchemaAST.AST,
-  at: Path = [],
-  seen = new Set<SchemaAST.AST>()
-): Path | undefined => {
-  if (seen.has(ast)) {
-    return undefined;
+/** Schema.ArrayEnsure: a list that is read from one alone, taken for anything, or from many. */
+const isEnsured = (ast: SchemaAST.AST) =>
+  SchemaAST.isArrays(ast) &&
+  (ast.encoding ?? []).some(
+    ({ to }) =>
+      SchemaAST.isUnion(to) &&
+      to.types.some(
+        (type) =>
+          SchemaAST.isArrays(type) &&
+          type.elements.some(SchemaAST.isUnknown) &&
+          type.encoding !== undefined
+      )
+  );
+
+interface Loss {
+  /** `*` for a field of any name. */
+  readonly at: Path;
+  readonly why: "described" | "ensured" | "read";
+}
+
+/** What one part of a schema leaves out between the steps by which it is read. */
+const lossAt = (ast: SchemaAST.AST, at: Path): Loss | undefined => {
+  if (
+    (ast.encoding ?? []).some(({ transformation }) =>
+      DESCRIBES.has(transformation.decode)
+    )
+  ) {
+    return { at: [...at, "*"], why: "described" };
   }
-  seen.add(ast);
   if (
     SchemaAST.isObjects(ast) &&
     ast.indexSignatures.some(({ parameter }) => changesNames(parameter))
   ) {
-    return [...at, "*"];
+    return { at: [...at, "*"], why: "read" };
   }
   for (const step of stepsOf(ast, at)) {
     const lost = lostBetween(step, new Map());
     if (lost !== undefined) {
-      return lost;
+      return { at: lost, why: isEnsured(ast) ? "ensured" : "read" };
     }
+  }
+  return undefined;
+};
+
+/** The first field that a schema takes and then leaves out; undefined when it leaves out none. */
+export const losesIn = (
+  ast: SchemaAST.AST,
+  at: Path = [],
+  seen = new Set<SchemaAST.AST>()
+): Loss | undefined => {
+  if (seen.has(ast)) {
+    return undefined;
+  }
+  seen.add(ast);
+  const own = lossAt(ast, at);
+  if (own !== undefined) {
+    return own;
   }
   for (const part of partsAt(ast, at)) {
     const lost = losesIn(part.ast, part.at, seen);

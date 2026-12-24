@@ -16,6 +16,7 @@ import {
   takesAny,
   takesName,
   takesObjects,
+  unfolded,
   written,
 } from "./line-schema.ts";
 import type { Path } from "./line-schema.ts";
@@ -27,6 +28,11 @@ const ENGINES_OWN = "_caller_worker_id";
 
 /** What one step of a codec hands to the next: a call at first, then what was read of it. */
 type Handed = typeof Schema.Unknown.Type;
+
+const jsonIn = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Unknown)
+);
+const isSameJson = Schema.toEquivalence(Schema.Unknown);
 
 const readBy = (ast: SchemaAST.AST, sent: Handed) =>
   Schema.decodeUnknownOption(Schema.make<Schema.Codec<unknown, unknown>>(ast))(
@@ -134,6 +140,11 @@ const handedBy = memoize(({ to, transformation }: SchemaAST.Link) =>
     : () => Option.none<Handed>()
 );
 
+/** Whether a step reads a text as the JSON it holds: then all of it was sent, on every level. */
+const isReadAsJson = (text: Handed, read: Handed) =>
+  Predicate.isString(text) &&
+  Option.exists(jsonIn(text), (held) => isSameJson(held, read));
+
 /**
  * The fields of a call that a schema leaves out without a word, inside lists and objects too. It
  * goes through the function's own codec step by step, so that nothing is left out between two of
@@ -147,18 +158,22 @@ const untakenBy = (
   let handed = sent;
   let isSame = true;
   // A step that makes something of the fields may hand them on beside it, for the next to leave
-  // out: of such a one only what is in the fields counts.
-  const counts = (path: Path) => isSame || path.length > at.length + 1;
+  // out: of such a one only what is in the fields counts. Not before a union, whose members are told
+  // by their fields: which of them reads the call is known only here.
+  const counted = (paths: readonly Path[], stage: SchemaAST.AST) =>
+    isSame || SchemaAST.isUnion(unfolded(stage))
+      ? paths
+      : paths.filter((path) => path.length > at.length + 1);
   for (const link of (ast.encoding ?? []).toReversed()) {
-    const untaken = untakenBy(link.to, handed, at).filter(counts);
+    const untaken = counted(untakenBy(link.to, handed, at), link.to);
     const next = handedBy(link)(handed);
     if (untaken.length > 0 || Option.isNone(next)) {
       return untaken;
     }
+    isSame = handsOnAsIs(link) || isReadAsJson(handed, next.value);
     handed = next.value;
-    isSame = handsOnAsIs(link);
   }
-  return untakenIn(ast, handed, at).filter(counts);
+  return counted(untakenIn(ast, handed, at), ast);
 };
 
 /** The schemas a schema is made of, as it is sent. */
@@ -204,6 +219,15 @@ const cannotTell = (ast: SchemaAST.AST) => {
   );
 };
 
+/** Why a field could be lost, and what to write instead. */
+const INSTEAD = {
+  described:
+    "what stands there is the described of an asked, which only its describe function takes. Put its input there",
+  ensured:
+    "Schema.ArrayEnsure reads one alone as anything before it is one of the list. Write Schema.Union([one, Schema.Array(one)])",
+  read: "what that part is read into takes no such field, or changes its name. Send the part as what it is read into, or read it as Schema.Json or a record of any names",
+} as const;
+
 /** What a contract takes, and what it leaves out of a call without a word. */
 export const taking = <I>(struct: Schema.Codec<I, unknown>) => {
   const codec = Schema.toCodecJson(struct);
@@ -215,7 +239,7 @@ export const taking = <I>(struct: Schema.Codec<I, unknown>) => {
   const lost = losesIn(codec.ast);
   if (lost !== undefined) {
     throw new Error(
-      `a call may have ${written(lost)}, and it could be lost without a word: what that part is read into takes no such field, or changes its name. Send the part as what it is read into, or read it as Schema.Json or a record of any names`
+      `a call may have ${written(lost.at)}, and it could be lost without a word: ${INSTEAD[lost.why]}`
     );
   }
   return {
