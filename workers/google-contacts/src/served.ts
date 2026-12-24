@@ -7,12 +7,8 @@ import {
   createPersonLive,
   deletePeopleLive,
   deletePersonLive,
-  deletePhotoLive,
-  describeReplacePhotoLive,
-  replacePhotoLive,
   updatePeopleLive,
   updatePersonLive,
-  updatePhotoLive,
 } from "./changes.ts";
 import { listDirectoryLive, searchDirectoryLive } from "./directory.ts";
 import { findDuplicatesLive } from "./duplicates.ts";
@@ -34,6 +30,12 @@ import {
   listPeopleLive,
   searchPeopleLive,
 } from "./people.ts";
+import {
+  deletePhotoLive,
+  describeReplacePhotoLive,
+  replacePhotoLive,
+  updatePhotoLive,
+} from "./photos.ts";
 import { plannedLive } from "./planned.ts";
 import { WarmedUp } from "./warm-up.ts";
 

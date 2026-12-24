@@ -1,12 +1,10 @@
 // The handlers that change saved contacts. An update reads the contact first: Google wants the
 // contact's sources and etag sent back with the change (people.updateContact), and the read lets a
 // caller's etag refuse a change made since they looked.
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
 
-import { AsksFirst, heldTo } from "./asks.ts";
-import { bodyOf, OURS } from "./body.ts";
+import { bodyOf, hasMain, OURS } from "./body.ts";
 import {
   Changed,
   createPeople,
@@ -14,26 +12,21 @@ import {
   createPerson,
   deletePeople,
   deletePerson,
-  deletePhoto,
-  describeReplacePhoto,
-  replacePhoto,
   updatePeople,
   updatePerson,
-  updatePhoto,
 } from "./contracts.ts";
 import type { ContactFields } from "./contracts.ts";
-import { replacePhotoLine } from "./lines.ts";
+import { letBackIn } from "./groups.ts";
 import { personAt } from "./people.ts";
 import {
   DETAIL_FIELDS,
   detailsOf,
   etagOf,
   GooglePerson,
-  personOf,
   PersonResponse,
 } from "./person.ts";
 import { service } from "./service.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 
 type Change = ContactFields & {
   readonly resource_name: string;
@@ -59,11 +52,26 @@ export const changedSince =
       )
     );
 
-const Entries = Schema.Array(Schema.Record(Schema.String, Schema.Json));
+const Entry = Schema.Record(Schema.String, Schema.Json);
+const Entries = Schema.Array(Entry);
 
 /**
- * All that the fields a change replaces hold now, by the names the change gives them. Google
- * leaves an empty field out; one it answers in another way fails, so that nothing unread is lost.
+ * An entry as it is handed back: of what Google says about it, only that it is the main one, since
+ * Google promises no order to tell that by.
+ */
+const handedBack = (
+  field: string,
+  { metadata, ...entry }: typeof Entry.Type
+): typeof Entry.Type =>
+  hasMain(field) &&
+  Predicate.hasProperty(metadata, "sourcePrimary") &&
+  metadata.sourcePrimary === true
+    ? { ...entry, metadata: { sourcePrimary: true } }
+    : entry;
+
+/**
+ * What the fields a change replaces hold now, by the names the change gives them. Google leaves an
+ * empty field out; one it answers in another way fails, so that nothing unread is lost.
  */
 const replacedIn = (raw: typeof Raw.Type, mask: readonly string[]) =>
   Effect.all(
@@ -74,12 +82,21 @@ const replacedIn = (raw: typeof Raw.Type, mask: readonly string[]) =>
           (entries) =>
             [
               OURS.get(field) ?? field,
-              entries.map(({ metadata: _, ...entry }) => entry),
+              entries.map((entry) => handedBack(field, entry)),
             ] as const
         )
       )
     )
   ).pipe(Effect.map((fields) => Object.fromEntries(fields)));
+
+/** The groups a change takes the contact out of. */
+const leftBy = ({ labels }: Change, { memberships = [] }: GooglePerson) =>
+  labels === undefined
+    ? []
+    : memberships.flatMap(({ contactGroupMembership }) => {
+        const name = contactGroupMembership?.contactGroupResourceName;
+        return name === undefined || labels.includes(name) ? [] : [name];
+      });
 
 /**
  * The contact as Google has it now, with the change laid over it, and the fields it replaces.
@@ -109,6 +126,7 @@ const prepare = (account: string | undefined, change: Change) =>
     return {
       before: yield* replacedIn(raw, mask),
       current,
+      leaves: leftBy(change, current),
       mask,
       person: { ...raw, ...body },
     };
@@ -169,11 +187,12 @@ export const updatePersonLive = implement(updatePerson, (input) =>
   Effect.gen(function* update() {
     yield* takesAll(updatePerson, input);
     const log = yield* EvlogLogger;
-    const { before, current, mask, person } = yield* prepare(
+    const { before, current, leaves, mask, person } = yield* prepare(
       input.account,
       input
     );
     log.set({ people: { fields: mask, resource_name: input.resource_name } });
+    yield* letBackIn(input.account, leaves);
     if (mask.length === 0) {
       return { ...detailsOf(current), before };
     }
@@ -193,6 +212,27 @@ export const updatePersonLive = implement(updatePerson, (input) =>
   })
 );
 
+/** Google's codes that leave open whether the change was made: its own errors and lost time. */
+const OPEN_CODES = new Set([1, 2, 4, 13, 14, 15]);
+
+/** What came of one contact of several: Google answers for each of them. */
+interface Result {
+  /** Google's status code for it; 0 when it said none. */
+  readonly code: number;
+  readonly result: "changed" | "refused" | "unknown";
+}
+
+const resultOf = (answer: typeof PersonResponse.Type | undefined): Result => {
+  const code = answer?.status?.code ?? 0;
+  if (code === 0) {
+    return {
+      code,
+      result: answer?.person === undefined ? "unknown" : "changed",
+    };
+  }
+  return { code, result: OPEN_CODES.has(code) ? "unknown" : "refused" };
+};
+
 export const updatePeopleLive = implement(updatePeople, (input) =>
   Effect.gen(function* updateMany() {
     yield* takesAll(updatePeople, input);
@@ -201,6 +241,10 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
       input.contacts,
       (change) => prepare(input.account, change),
       { concurrency: 8 }
+    );
+    yield* letBackIn(
+      input.account,
+      prepared.flatMap(({ leaves }) => leaves)
     );
     // A contact that changes nothing is answered as read and not sent. The rest share one mask:
     // a contact that does not change a field another one changes gets it back as read.
@@ -223,6 +267,8 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
       return {
         before: [],
         people: unchanged.map((each) => detailsOf(each.current)),
+        refused: [],
+        unknown: [],
       };
     }
     const answer = yield* service
@@ -257,15 +303,30 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
         ...unchanged.map((each) => detailsOf(each.current)),
       ].map((person) => [person.resource_name, person])
     );
+    const results = changing.map(({ before, name }) => ({
+      before: { fields: before, resource_name: name },
+      name,
+      ...resultOf(answer.updateResult?.[name]),
+    }));
+    const refused = results.flatMap(({ code, name, result }) =>
+      result === "refused" ? [{ code, resource_name: name }] : []
+    );
+    const unknown = results.flatMap(({ name, result }) =>
+      result === "unknown" ? [name] : []
+    );
+    log.set({
+      people: { refused: refused.length, unknown: unknown.length },
+    });
     return {
-      before: changing.map(({ before, name }) => ({
-        fields: before,
-        resource_name: name,
-      })),
+      before: results.flatMap((each) =>
+        each.result === "refused" ? [] : [each.before]
+      ),
       people: input.contacts.flatMap((change) => {
         const person = answered.get(change.resource_name);
         return person === undefined ? [] : [person];
       }),
+      refused,
+      unknown,
     };
   })
 );
@@ -296,93 +357,5 @@ export const deletePeopleLive = implement(deletePeople, (input) =>
     });
     log.set({ people: { deleted: input.resource_names.length } });
     return { deleted: input.resource_names };
-  })
-);
-
-const PhotoAnswer = Schema.Struct({ person: GooglePerson });
-
-const sendPhoto = Effect.fnUntraced(function* sendPhoto(input: {
-  readonly account?: string | undefined;
-  readonly photo: string;
-  readonly resource_name: string;
-}) {
-  const log = yield* EvlogLogger;
-  const { person } = yield* service
-    .send({
-      account: input.account,
-      body: { personFields: DETAIL_FIELDS, photoBytes: input.photo },
-      method: "PATCH",
-      ...personAt(input.resource_name, ":updateContactPhoto"),
-    })
-    .pipe(service.as(PhotoAnswer));
-  log.set({
-    people: {
-      photo_bytes: Math.floor((input.photo.length * 3) / 4),
-      resource_name: input.resource_name,
-    },
-  });
-  return detailsOf(person);
-});
-
-/** The contact's own name and photos; the photo of a Google profile is not the contact's. */
-const nameAndPhotos = (account: string | undefined, resourceName: string) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      ...personAt(resourceName),
-      query: {
-        personFields: "names,photos",
-        sources: "READ_SOURCE_TYPE_CONTACT",
-      },
-    })
-    .pipe(service.as(GooglePerson));
-
-export const updatePhotoLive = implement(updatePhoto, (input) =>
-  Effect.gen(function* setPhoto() {
-    yield* takesAll(updatePhoto, input);
-    const { photos = [] } = yield* nameAndPhotos(
-      input.account,
-      input.resource_name
-    );
-    // Google gives a contact without a photo its default one. An answer with none does not say.
-    if (photos.length === 0 || photos.some((each) => each.default !== true)) {
-      return yield* new AsksFirst({
-        function_id: replacePhoto.id,
-        reason: "has_photo",
-      });
-    }
-    return yield* sendPhoto(input);
-  })
-);
-
-export const replacePhotoLive = implement(replacePhoto, (input) =>
-  Effect.gen(function* replace() {
-    yield* requirePersonApproval(replacePhoto);
-    yield* takesAll(replacePhoto, input);
-    const now = yield* nameAndPhotos(input.account, input.resource_name);
-    yield* heldTo("other_name", personOf(now).name === input.name);
-    return yield* sendPhoto(input);
-  })
-);
-export const describeReplacePhotoLive = describing(
-  describeReplacePhoto,
-  replacePhotoLine
-);
-
-export const deletePhotoLive = implement(deletePhoto, (input) =>
-  Effect.gen(function* removePhoto() {
-    yield* takesAll(deletePhoto, input);
-    const log = yield* EvlogLogger;
-    const { person } = yield* service
-      .send({
-        account: input.account,
-        method: "DELETE",
-        ...personAt(input.resource_name, ":deleteContactPhoto"),
-        query: { personFields: DETAIL_FIELDS },
-      })
-      .pipe(service.as(PhotoAnswer));
-    log.set({ people: { resource_name: input.resource_name } });
-    return detailsOf(person);
   })
 );

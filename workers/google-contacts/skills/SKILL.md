@@ -25,7 +25,8 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 ## Boundaries
 
 - `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `FieldNotTaken` names a field the function does not take.
-- An update hands back what it replaced as `before`.
+- An update's answer hands back what it replaced as `before`; its entry with `metadata.sourcePrimary` was the main one, so give that one `main: true` to undo. `update-many` names under `refused` and `unknown` the contacts that were not, or may not have been, changed.
+- `NoWayBack`: the contact would leave an old group of Google's own, such as `contactGroups/friends`, which Google lets nobody back into. Nothing was changed; keep that group in `labels`.
 - A field given to a change replaces that whole field: passing `emails` with one address removes the others. Read the contact first and send everything that should stay.
 - Changes for one account go one at a time: Google asks for that, and parallel changes can fail.
 - A search matches the start of words in names, email addresses, phone numbers and, for saved contacts, organizations, so `ada` finds Ada but `da` does not. It answers at most 30 people per source and account, with no further pages.
