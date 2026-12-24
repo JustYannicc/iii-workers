@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         at:
-          - { folder: ade, commit: 2c8582d4deb34d753efaba64b131c2be07a5cd6a, features: --all-features }
-          - { folder: crates/calling-chat, commit: 2c8582d4deb34d753efaba64b131c2be07a5cd6a, features: --all-features }
+          - { folder: ade, commit: 4be5881dc508d18ef167b3d32c606eef26a1da1d, features: --all-features }
+          - { folder: crates/calling-chat, commit: 4be5881dc508d18ef167b3d32c606eef26a1da1d, features: --all-features }
           # iii's CI tests browser with its default features, too.
-          - { folder: browser, commit: 78b39b135cd32992d7dca21a7a75b48831c3582b, features: "" }
-          - { folder: ide, commit: abf64772929602ee33dfbd6aa49bcf85bc01b45b, features: --all-features }
+          - { folder: browser, commit: 338d8fc0349e4a6d545737126fdef6a80df8c888, features: "" }
+          - { folder: ide, commit: 501a5b17baada89800c40a33f7b30fcfbb56c872, features: --all-features }
         run: [test, clippy]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
