@@ -159,6 +159,12 @@ interface Runs<S, F, R> extends Acts<S, F, R>, Marked {
 export interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
   readonly mark: "sends";
   readonly asks: Asking<S, F, R>;
+  /**
+   * The call to send, for an operation that empties what a call leaves out: `given` over what is
+   * there, `now`, as `before` read it. Undefined when that cannot be told, and nothing is changed.
+   * The line says that the rest stays.
+   */
+  readonly filled?: (given: Given, now: Schema.Json) => Given | undefined;
 }
 /** It always refuses: `mark` is what it would be, `refuses` why, `route` what would let it. */
 interface Refuses extends Marked {
@@ -226,6 +232,11 @@ export const marksProblems = <S, F, R>(
         ...takingProblems(table, input, taken).map(
           (problem) => `${key} ${problem}`
         ),
+        ...("filled" in mark && mark.before === undefined
+          ? [
+              `${key} cannot fill in what is there without before, which reads it`,
+            ]
+          : []),
         ...Object.keys(mark.without ?? {}).flatMap((field) =>
           isField(table, input, field) && !taken.includes(field)
             ? []

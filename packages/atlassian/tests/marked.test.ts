@@ -858,6 +858,70 @@ test("an approved change hands back what it replaced, never in a failure", async
   assert.doesNotMatch(JSON.stringify(other), /old words|roof|Another/u);
 });
 
+/** What a restricted comment would lose, put back; undefined when there is nothing to tell it by. */
+const filled = (given: Given, there: Schema.Json) =>
+  there === null
+    ? undefined
+    : Object.fromEntries([
+        ...Object.entries(given),
+        ["body", { ...COMMENT.body, visibility: there }],
+      ]);
+
+test("what a change would empty goes back as it is, and nothing is sent when that cannot be read", async () => {
+  const { "api::add-comment": comments } = marks;
+  assert.ok(comments && "asks" in comments);
+  assert.throws(
+    () => build({ ...marks, "api::add-comment": { ...comments, filled } }),
+    /add-comment cannot fill in what is there without before/u
+  );
+  const role = { type: "role", value: "Developers" };
+  for (const there of [role, null]) {
+    fresh();
+    const keeping = build({
+      ...marks,
+      "api::add-comment": {
+        ...comments,
+        before: () => Effect.succeed(there),
+        filled,
+      },
+    });
+    const contract =
+      keeping.contracts.find(({ id }) => id === comment.id) ??
+      assert.fail(comment.id);
+    gate.allow(contract, COMMENT, "s_1");
+    // oxlint-disable-next-line no-await-in-loop -- the two share what was sent
+    const result = await Effect.runPromise(
+      Effect.result(call(contract, COMMENT, fromSession)).pipe(
+        Effect.provide(
+          serve(
+            implement(contract, () =>
+              requirePersonApproval(contract).pipe(Effect.flatMap(keeping.act))
+            ),
+            gate.consume
+          ).pipe(
+            Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
+          )
+        )
+      )
+    );
+    if (there === null) {
+      assert.ok(
+        result._tag === "Failure" &&
+          result.failure instanceof NotWhatWasApproved
+      );
+      assert.equal(result.failure.reason, "rest_unreadable");
+      assert.match(result.failure.message, /would have emptied/u);
+      assert.deepEqual(sent, []);
+    } else {
+      assert.equal(result._tag, "Success", JSON.stringify(result));
+      assert.deepEqual(
+        sent.map((each) => ("body" in each ? each.body : undefined)),
+        [{ ...COMMENT.body, visibility: role }]
+      );
+    }
+  }
+});
+
 test("what always refuses answers why, asks nobody and sends nothing", async () => {
   fresh();
   const administers = await run(

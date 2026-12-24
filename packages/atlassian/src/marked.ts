@@ -33,13 +33,30 @@ import type { Calling } from "./call.ts";
 import type { Given } from "./given.ts";
 import { problemOf, refusedBecause, shownFor } from "./lines.ts";
 import { markKey, marksProblems, takenBy } from "./marks.ts";
-import type { Acts, Mark, Marks } from "./marks.ts";
+import type { Acts, Asks, Mark, Marks } from "./marks.ts";
 import { heldToNames, namesSchema, NotWhatWasApproved } from "./names.ts";
 import { narrowed, openDefinitions } from "./narrow.ts";
 import { dotSegment } from "./request.ts";
 import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
 import { schemasOf } from "./schemas.ts";
 import type { WithSchemas } from "./schemas.ts";
+
+/** The call to send, with what Atlassian would empty as it is; undefined when it goes as given. */
+const keeping = <S, F, R>(
+  { filled }: Asks<S, F, R>,
+  given: Given,
+  now: Schema.Json
+) => {
+  if (filled === undefined) {
+    return Effect.succeed(undefined);
+  }
+  const whole = filled(given, now);
+  return whole === undefined
+    ? Effect.fail(
+        new NotWhatWasApproved({ reason: "rest_unreadable", what: "the rest" })
+      )
+    : Effect.succeed(whole);
+};
 
 /**
  * The functions of `tables`, marked as `marks` says. Throws, naming each, when a write has no
@@ -95,10 +112,16 @@ export const markedFunctions = <
     operation: Operation,
     { before }: Pick<Acts<S, F, R>, "before">,
     given: Given,
-    ready: (at: S) => Effect.Effect<void, F2, R2> = () => Effect.void
+    ready: (at: S) => Effect.Effect<void, F2, R2> = () => Effect.void,
+    filled: (
+      now: Schema.Json
+    ) => Effect.Effect<Given | undefined, F2, R2> = () =>
+      Effect.succeed(undefined)
   ) =>
     before === undefined
-      ? callOperation(options, table, operation, given, ready)
+      ? callOperation(options, table, operation, given, (at) =>
+          ready(at).pipe(Effect.as(undefined))
+        )
       : Effect.gen(function* replaces() {
           const replaced = yield* Ref.make<Schema.Json>(null);
           const answer = yield* callOperation(
@@ -109,7 +132,8 @@ export const markedFunctions = <
             (at) =>
               ready(at).pipe(
                 Effect.andThen(before(given, at)),
-                Effect.flatMap((now) => Ref.set(replaced, now))
+                Effect.tap((now) => Ref.set(replaced, now)),
+                Effect.flatMap(filled)
               )
           );
           return { answer, before: yield* Ref.get(replaced) };
@@ -257,8 +281,13 @@ export const markedFunctions = <
           proven.value.arguments
         ).pipe(Effect.orDie);
         const { mark, operation, table } = found;
-        return yield* acting(table, operation, mark, given, (at) =>
-          heldToNames(mark.asks.names, given, at)
+        return yield* acting(
+          table,
+          operation,
+          mark,
+          given,
+          (at) => heldToNames(mark.asks.names, given, at),
+          (now) => keeping(mark, given, now)
         );
       }),
     /** Every operation's contract, in the order of the tables. */
