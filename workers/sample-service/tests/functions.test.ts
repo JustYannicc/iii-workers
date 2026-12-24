@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 
 import { refusedWith, withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
-import { GateStandIn } from "person-approval/testing";
-import { test } from "vitest";
+import { GATE_CALLER, GateStandIn } from "person-approval/testing";
+import { onTestFinished, test } from "vitest";
 
 import {
   describeOrder,
@@ -35,9 +35,12 @@ const functions = serve(
 // Given the description, the stand-in also refuses what connect would: a description it would
 // not register, and a path it would not send.
 // A call made from the test stands for the agent harness releasing a held call.
-const standIn = (answer: Parameters<typeof withConnect>[1]) =>
+const standIn = (
+  answer: Parameters<typeof withConnect>[1],
+  worker = "harness"
+) =>
   withConnect(functions, answer, {
-    caller: { worker: "harness" },
+    caller: { worker },
     service: service.service,
   });
 
@@ -154,4 +157,17 @@ test("the person deciding reads what the order would do", async () => {
   assert.deepEqual(result.success, {
     summary: "Order 2 of item i1 from Sample Service, account work, for 25.00",
   });
+});
+
+test("an order from a client outside iii's chats is sent once approval-gate runs it after the person's yes", async () => {
+  gate.clear();
+  // That way in needs the deployment's receipt key.
+  onTestFinished(gate.holdKey());
+  const { run, sent } = standIn(
+    { body: { id: "o1" }, status: 201 },
+    GATE_CALLER.worker
+  );
+  const result = await run(gate.runAfterYes(placeOrder, order));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(sent.length, 1);
 });

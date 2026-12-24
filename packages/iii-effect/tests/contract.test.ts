@@ -273,3 +273,58 @@ test("a flow's declaration goes on the registration", () => {
   });
   assert.deepEqual(viewMetadata(spec, "test"), { flow, read_only: true });
 });
+
+/** The metadata the engine lists for a contract with these fields. */
+const listed = (fields: Partial<Parameters<typeof defineFunction>[0]>) =>
+  viewMetadata(
+    defineFunction({
+      description: "x",
+      id: "test::order",
+      input: Ok,
+      output: Ok,
+      ...fields,
+    }),
+    "test"
+  );
+
+test("callerBound goes on the registration, by itself for callers app and approvedBy", () => {
+  assert.deepEqual(listed({ callerBound: true }), { caller_bound: true });
+  assert.deepEqual(listed({ callers: "app" }), {
+    caller_bound: true,
+    callers: "app",
+  });
+  assert.deepEqual(listed({ approvedBy: "hub::send", onBehalf: "sends" }), {
+    approved_by: "hub::send",
+    caller_bound: true,
+    on_behalf: "sends",
+  });
+  // Any worker may call these, approval-gate in a client's place included.
+  assert.equal(listed({}), undefined);
+  assert.deepEqual(listed({ callers: "any" }), { callers: "any" });
+  assert.equal(
+    listed({ callerBound: { no: "it only logs who asked" } }),
+    undefined
+  );
+});
+
+test("callerBound survives a spread contract, and is refused where it contradicts itself or says no why", () => {
+  const base = { description: "x", id: "test::order", input: Ok, output: Ok };
+  const kept = defineFunction({ ...base, callerBound: true });
+  assert.equal(
+    defineFunction({ ...kept, id: "test::order2" }).callerBound,
+    true
+  );
+  assert.throws(
+    () => defineFunction({ ...base, callerBound: { no: " " } }),
+    /test::order: callerBound\.no needs why/u
+  );
+  assert.throws(
+    () =>
+      defineFunction({
+        ...base,
+        callerBound: { no: "it only logs who asked" },
+        callers: "app",
+      }),
+    /test::order: callers "app" and approvedBy let one caller in/u
+  );
+});

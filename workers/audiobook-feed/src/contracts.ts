@@ -234,6 +234,7 @@ export const sync = defineFunction({
 
 /** The observation `audible::on-purchase` hands this worker: the event as its `input`. */
 export const onNewBook = defineFunction({
+  callerBound: true,
   description:
     "Copies a book Audible says was just bought into the feeds, when the copy setting is new or all. Observes audible::on-purchase; agents do not call it.",
   id: "audiobook-feed::on-new-book",

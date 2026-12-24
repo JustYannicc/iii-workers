@@ -1911,6 +1911,7 @@ const ProposedId = Schema.String.annotate({
 });
 
 export const registerService = defineFunction({
+  callerBound: true,
   description:
     "Registers or updates a service: how people sign in to it and where its API lives, or, with auth.type worker_steps, that the registering worker signs its accounts in itself, step by step, and keeps their sessions. Service workers call it when they start. Not for agents.",
   error: ServiceRejected,
@@ -2115,6 +2116,7 @@ export class ServiceKept extends Schema.TaggedError<ServiceKept>()(
 }
 
 export const removeService = defineFunction({
+  callerBound: true,
   description:
     "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay, and what it delivered is taken back. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. Only connect's page and the service's own worker may (NotOwner for any other caller); not for agents.",
   error: Schema.Union([UnknownService, ServiceKept, NotOwner]),
@@ -2173,6 +2175,9 @@ export const listConnections = defineFunction({
 });
 
 export const listServices = defineFunction({
+  callerBound: {
+    no: "Only connect's own page is also told of refused registrations; everyone else gets the same services.",
+  },
   description:
     "Lists services with their sign-in links and accounts. Stored descriptions no running worker offers appear separately in unserved.",
   id: "connect::services::list",
@@ -2631,6 +2636,9 @@ export const isServiceAccount = (
 ): row is ServiceAccountRow => row.services !== undefined;
 
 export const listAccounts = defineFunction({
+  callerBound: {
+    no: "Only connect's own page is also told which sign-ins are open; everyone else gets the same accounts.",
+  },
   description:
     "Lists accounts, including sign-ins a worker manages through its own steps. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
   id: "connect::accounts::list",
@@ -2734,6 +2742,9 @@ const SignInChoice = {
 };
 
 export const signIn = defineFunction({
+  callerBound: {
+    no: "A sign-in that ends in a declared copy starts on connect's page alone, and everyone else is refused it; any other link is the same whoever asks.",
+  },
   description:
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main. For a suite that shares its app with another, such as Google, a new account whose name is someone else's there gets a free one: connect::accounts::list says it once connected.",
   error: Schema.Union([UnknownService, SignInFailed]),
@@ -2807,6 +2818,9 @@ export const signInTab = defineFunction({
 });
 
 export const checkAccount = defineFunction({
+  callerBound: {
+    no: "An account of a service only its own worker reads is refused to everyone else; any other is checked the same whoever asks.",
+  },
   description:
     "Checks one account against its service now, renewing its token when needed, and returns its state. An account whose sign-in was revoked comes back with status needs_sign_in. A service only its own worker reads (auth.read_by: owner) is checked only when that worker asks (NotOwner).",
   error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
@@ -2828,6 +2842,9 @@ export const checksFinished = defineFunction({
 });
 
 export const checkAccounts = defineFunction({
+  callerBound: {
+    no: "A forced check leaves out the accounts of a service only its own worker reads, for everyone else alike.",
+  },
   description:
     "Checks every account that has not been checked for a while. Runs on a schedule; call it to check now with force: true. A forced check reaches an account of a service only its own worker reads (auth.read_by: owner) only when that worker forced it; otherwise that account is checked when it is due.",
   id: "connect::accounts::check-all",
@@ -3163,6 +3180,7 @@ export const KeptBoundedMcpClient = Schema.Struct({
  * the door to check a bearer against. Only the worker mcp-server is answered; no bearer is in it.
  */
 export const mcpClientsList = defineFunction({
+  callerBound: true,
   description:
     "The active clients of iii's MCP door, each by id, label, the digest of its bearer and the functions it is held to, never the bearer. For the worker mcp-server alone.",
   error: Schema.Union([NotOwnerOf]),
@@ -3375,6 +3393,7 @@ export const KeptEngineClient = Schema.Struct({
  * exact functions; a malformed record, or two sharing a digest, are left out whole.
  */
 export const engineClientsList = defineFunction({
+  callerBound: true,
   description:
     "The clients of the engine's signed-in listener, each by id, the digest of its bearer and the exact functions it may call, never the bearer. For the worker client-auth alone.",
   error: Schema.Union([NotOwnerOf]),
@@ -3616,6 +3635,7 @@ export const McpBinding = Schema.Struct({
 });
 
 export const mcpGrantsList = defineFunction({
+  callerBound: true,
   id: "connect::mcp-grants::list",
   description:
     "Recorded grants for mcp-access alone. Check the binding against the current sign-in before every read.",
@@ -3933,6 +3953,7 @@ export const mcpAccountsRemove = defineFunction({
  * go only to the worker that registered the service, never to an agent, and stay out of traces.
  */
 export const accountDevice = defineFunction({
+  callerBound: true,
   description:
     "The device facts an Amazon device sign-in registered with: Amazon's customer id, the device type and serial number. Never its tokens or keys. Only the worker that registered the service may ask (NotOwner); not for agents.",
   error: Schema.Union([
@@ -3972,6 +3993,7 @@ const DeviceStartFields = {
 
 /** The registering worker can show a device sign-in on its own page. */
 export const deviceStart = defineFunction({
+  callerBound: true,
   description:
     "Start an IAM Identity Center sign-in for the service's own page. Only the registering worker may ask.",
   error: Schema.Union([UnknownService, NotOwner, SignInFailed, NameTaken]),
@@ -4018,6 +4040,7 @@ export const codeSignIn = defineFunction({
 });
 
 export const deviceState = defineFunction({
+  callerBound: true,
   description:
     "Read a device sign-in for this IAM Identity Center service, as its registering worker.",
   error: Schema.Union([UnknownService, NotOwner, SignInFailed]),
@@ -4040,6 +4063,7 @@ const KeyRevision = Schema.optionalKey(
 );
 
 export const reportAccount = defineFunction({
+  callerBound: true,
   description:
     "A service's own worker says whether one of its accounts works, for the key revision it tested (auth.checked_by: worker) or an account its own steps signed in (auth.type: worker_steps): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words, but for an account its own steps signed in that was not reached or is held back, which stays signed in; ok sets it connected. Only the worker that registered the service may call it.",
   error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
@@ -4938,6 +4962,7 @@ export const RequestFailure = Schema.Union([
 ]);
 
 export const request = defineFunction({
+  callerBound: true,
   description:
     "Sends one HTTP request to a service's API as one of its accounts and returns the response. The token is added here and never leaves this worker; an expired one is renewed first. Service workers build their functions on it. A service only its own worker reads (auth.read_by: owner) is sent for only when that worker asks (NotOwner, before any account is read).",
   error: Schema.Union([...RequestFailure.members, NotOwner]),
@@ -5093,6 +5118,7 @@ export const request = defineFunction({
  * answers nothing, where an unknown field would be dropped and the default account used.
  */
 export const requestExact = defineFunction({
+  callerBound: true,
   description:
     "One GET as one exact account, named by its id, to one exact host, following no redirect, or a refusal (ExactAccountRefused): never as another account or to another host. Only for a service people sign in to, not one with a key or AWS Identity Center. The kit calls it for a worker that passes an ExactAccount. Not for agents.",
   error: Schema.Union([
@@ -5142,6 +5168,7 @@ export const requestExact = defineFunction({
  * them, so such an answer never crosses an observable function. Not for agents.
  */
 export const requestSecret = defineFunction({
+  callerBound: true,
   description:
     "connect::request for an answer that holds key material, at a path the service's description names in api.secret_answers: the same input and answer, and no observer sees either. connect::request refuses those paths and this refuses every other. Only the worker that registered the service may call it (NotOwner, before any account is read); its kit chooses it. Never for agents.",
   error: Schema.Union([...RequestFailure.members, NotOwner]),
@@ -5188,6 +5215,8 @@ const HttpResponse = Schema.Struct({
 
 const page = (id: string, description: string, observable?: false) =>
   defineFunction({
+    // Its handler answers iii's http worker alone (page-caller.ts).
+    callerBound: true,
     description: `${description} Served by iii's http worker; not for agents.`,
     id,
     // Set for a page whose request carries a key: no other worker may be handed it.
@@ -5253,6 +5282,7 @@ export class NotAKeeper extends Schema.TaggedError<NotAKeeper>()("NotAKeeper", {
 }
 
 export const webClaim = defineFunction({
+  callerBound: true,
   description:
     "Keep a new waiting web account while a keeper starts a sign-in. Only keepers may call this. Creates no account or session.",
   error: Schema.Union([
@@ -5274,6 +5304,7 @@ export const webClaim = defineFunction({
 });
 
 export const webSession = defineFunction({
+  callerBound: true,
   description:
     "Where a web account's session is kept: the name of a secret connect owns, which only connect and the worker that keeps web sessions (web-sessions) can read and replace, created as {} (no session yet; the secrets worker refuses an empty value) the first time. Only for an account connect keeps: a person makes one by asking to connect it on connect's page (AccountNotFound otherwise). That worker reads and writes it through iii's secrets worker with compare-and-set; connect never reads it. Only that worker may call this; not for agents.",
   error: Schema.Union([
@@ -5306,6 +5337,7 @@ export const webSession = defineFunction({
 });
 
 export const webAccountChanged = defineFunction({
+  callerBound: true,
   description:
     "Brings connect's accounts of a web-sessions site in step with web-sessions: told by an observer of web-sessions::accounts::on-changed which site changed, it reads web-sessions::accounts::list and keeps what that answers. Not for agents.",
   // Updates accounts connect keeps.
@@ -5351,6 +5383,7 @@ export const IssuedCredential = Schema.Struct({
 });
 
 export const authGetToken = defineFunction({
+  callerBound: true,
   description:
     "The stock credential slot iii's own workers ask for a sign-in (auth::get_token): the account's current token or key, only to a worker a person allowed that account on connect's page, by the engine's name for the caller; RequestRefused for accounts used only through their allowed copy, null for any other caller, provider or account. Never for agents.",
   error: Schema.Union([ServiceUnavailable, RequestRefused]),

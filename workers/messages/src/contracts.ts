@@ -626,6 +626,7 @@ export const BackendEvent = Schema.Struct(eventFields);
 // It raises the hub's own event for what a backend's network already sent: plumbing between the
 // hub and its backends that sends nothing to anyone, so nobody else's.
 export const deliver = defineFunction({
+  callerBound: true,
   description:
     "A backend hands the hub one new, edited or deleted message, with its own ids; the hub raises messages::on-message for it through the engine and answers once the engine took it. The backend is the calling worker, as the engine names it (messages-<backend>). Only backends call it.",
   error: Schema.Union([NotRaised, Refused]),

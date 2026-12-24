@@ -49,6 +49,7 @@ const output = Schema.Struct({
 });
 
 export const reason = defineFunction({
+  callerBound: true,
   id: "browser-hints::reason",
   description:
     "Recognizes a fixed reason for continuing on a website before a browser call. For the harness only.",
@@ -58,6 +59,7 @@ export const reason = defineFunction({
   output,
 });
 export const visit = defineFunction({
+  callerBound: true,
   id: "browser-hints::visit",
   description:
     "Adds a worker suggestion after a successful navigation and records continued website use. For the harness only.",
@@ -68,6 +70,7 @@ export const visit = defineFunction({
 });
 
 export const tools = defineFunction({
+  callerBound: true,
   id: "browser-hints::tools",
   description:
     "Remember only eligible function IDs in the current harness step. For the harness only.",

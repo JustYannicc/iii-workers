@@ -184,9 +184,14 @@ export class Unit {
 
   /**
    * Walks each node the roots run, following the unit's names and `call`s of its own contracts,
-   * each place once; `visit` returning true stops the walk.
+   * each place once; `visit` returning true stops the walk. With `intoCalls: false`, a `call` of
+   * its own contract is not followed into that contract's handler.
    */
-  walk(roots: readonly NodePath[], visit: (at: NodePath) => boolean): boolean {
+  walk(
+    roots: readonly NodePath[],
+    visit: (at: NodePath) => boolean,
+    { intoCalls = true }: { readonly intoCalls?: boolean } = {}
+  ): boolean {
     const seen = new Set<Node>();
     const queue = [...roots];
     const state = { stopped: false };
@@ -195,7 +200,7 @@ export class Unit {
         state.stopped = true;
         return;
       }
-      queue.push(...this.next(at));
+      queue.push(...this.next(at, intoCalls));
     };
     const visitor = {
       enter: (inner: NodePath) => {
@@ -221,13 +226,13 @@ export class Unit {
   }
 
   /** What running a node runs besides what it holds: what a name is bound to, a called contract's handlers. */
-  private next(at: NodePath): NodePath[] {
+  private next(at: NodePath, intoCalls: boolean): NodePath[] {
     const { node } = at;
     if (node.type === "Identifier" && at.isReferencedIdentifier()) {
       const defined = this.definitionOf(at);
       return defined === undefined ? [] : [defined];
     }
-    if (!callsImported(at, "call", fromIiiEffect)) {
+    if (!intoCalls || !callsImported(at, "call", fromIiiEffect)) {
       return [];
     }
     const [contract] = children(at, "arguments");

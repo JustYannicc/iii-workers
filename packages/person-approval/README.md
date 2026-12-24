@@ -95,7 +95,7 @@ The name and the stamp have to belong to the same way. The gate's name alone, a 
 
 The second way needs an approval-gate that keeps calls from outside; one that does not never makes such a call. Its wide event says which way an approved call came (`personApproval.through`).
 
-A function that acts on who calls it (one that stores its caller's name, say) cannot be run by the gate in a client's place: it would see the gate.
+A function that acts on who calls it (one that stores its caller's name, say) cannot be run by the gate in a client's place: it would see the gate. Its contract says `callerBound: true` ([`iii-effect`, Who may call it](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect#who-may-call-it)), and the gate never holds a call of it. Asking for approval is no such thing: `requirePersonApproval` takes the gate's call by its receipt.
 
 ## What it refuses
 

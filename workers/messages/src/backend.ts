@@ -59,6 +59,8 @@ export const backendContracts = (backend: string) => {
   // write, so with the guard on a direct call is decided by the rules like any other; the hub's
   // own calls pass when the rules count the messages worker as a caller they trust.
   const reads = {
+    // Its handler answers the hub alone (`fromHub`).
+    callerBound: true,
     error: BackendFailure,
     guard: {
       unguarded: "Called only by the messages hub, which asks the rules first.",
@@ -67,6 +69,7 @@ export const backendContracts = (backend: string) => {
     readOnly: true,
   } as const;
   const writes = {
+    callerBound: true as const,
     error: BackendFailure,
     guard: { facts: () => ({ effect: "write" as const }) },
     internal: true,

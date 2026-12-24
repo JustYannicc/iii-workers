@@ -10,6 +10,7 @@ export class LiveLimitsFailure extends Schema.TaggedError<LiveLimitsFailure>()(
 ) {}
 
 export const liveLimits = defineFunction({
+  callerBound: true,
   id: "watch::live-limits",
   description:
     "Read pooled subscription balances and next resets for the administrator dashboard.",

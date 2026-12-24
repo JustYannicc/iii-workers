@@ -209,6 +209,9 @@ export const PersonalSpeed = Schema.Struct({
 });
 
 export const accountsList = defineFunction({
+  callerBound: {
+    no: "Only the gateway's own page sees the accounts' emails and speeds; everyone else gets the same answer without them.",
+  },
   description:
     "Lists the accounts of a CLIProxyAPI instance with what the proxy knows of each: vendor, plan, state, cooldowns, the last error, and the vendor's limit figures with their reset times. Reads only.",
   error: ReadFailure,

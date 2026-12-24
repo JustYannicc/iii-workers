@@ -163,6 +163,9 @@ const DisplayedVendorResult = VendorResult.mapFields((fields) => ({
 }));
 
 export const balanceExplain = defineFunction({
+  callerBound: {
+    no: "Only the gateway's own page sees the accounts' emails; everyone else gets the same answer without them.",
+  },
   description:
     "Shows each vendor's latest proposed shares and the weights read from the proxy. Includes each account's reason, the trigger and the calculation time. Watch mode writes nothing to the proxy.",
   error: Schema.Union([UnknownInstance, BalanceFailed]),

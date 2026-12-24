@@ -1486,3 +1486,20 @@ test("a job's description names its own Cron, which declaredCron reads back", ()
   assert.ok(Cron.equals(declared.cron, cron));
   assert.equal(declaredCron("Starts it (every morning)."), undefined);
 });
+
+/** The contract of a job that says whether a call may run it by hand. */
+const handRunJob = (manual: "allow" | "refuse") =>
+  schedule(
+    {
+      cron: "*/5 * * * *",
+      description: "Sweeps.",
+      id: "shop::sweep",
+      manual,
+    },
+    () => Effect.void
+  ).spec;
+
+test("a job only its own observer runs is bound to its caller; one a person may run by hand is not", () => {
+  assert.equal(handRunJob("refuse").callerBound, true);
+  assert.equal(handRunJob("allow").callerBound, undefined);
+});

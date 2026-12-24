@@ -10,6 +10,7 @@ export class ClaudeWeeksFailure extends Schema.TaggedError<ClaudeWeeksFailure>()
 ) {}
 
 export const claudeWeeks = defineFunction({
+  callerBound: true,
   id: "watch::claude-weeks",
   description:
     "Read grouped Claude weekly limits and resets for the administrator dashboard.",

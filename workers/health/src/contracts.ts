@@ -811,6 +811,7 @@ export const Ingested = Schema.Struct({
 export type Ingested = typeof Ingested.Type;
 
 export const ingest = defineFunction({
+  callerBound: true,
   description:
     "Hands in records from a source that pushes, such as a phone client reading Health Connect or an Apple Health import. The provider is the calling worker, as the engine names it; a call from no worker is refused. Records are matched by key, so handing one in again updates it.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),

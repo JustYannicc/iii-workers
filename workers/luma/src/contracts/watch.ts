@@ -96,6 +96,7 @@ export const onChange = defineFunction({
 });
 
 export const alert = defineFunction({
+  callerBound: true,
   description:
     "Tell the person about matching public events delivered by the luma::on-change observer.",
   id: "luma::alert",

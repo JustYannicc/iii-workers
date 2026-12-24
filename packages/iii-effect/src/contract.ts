@@ -88,6 +88,8 @@ export interface FunctionSpec<I, O, E> {
   readonly visibility?: readonly Visibility[] | undefined;
   /** Who may call it: see `Callers`. Absent: any worker, as with `"any"`. */
   readonly callers?: Callers | undefined;
+  /** Whether it acts on who calls it: see `CallerBound`, and `isCallerBound` for the answer. */
+  readonly callerBound?: CallerBound | undefined;
   /** It changes nothing: a view may call it, and MCP hosts may call it without asking. */
   readonly readOnly?: boolean | undefined;
   /**
@@ -182,6 +184,51 @@ const APPROVED_AT_HUB = new Set<OnBehalf | undefined>([
 export type Callers = "app" | "any";
 
 const CALLERS: ReadonlySet<string> = new Set<Callers>(["app", "any"]);
+
+/**
+ * Whether a function acts on who calls it. `true`: it refuses callers by name, keeps its caller's
+ * name with what it stores, or answers each caller with its own. Such a function cannot be run by
+ * another worker in its caller's place, as approval-gate runs a call from outside iii's chats
+ * after a person's yes: it would see the gate. The engine lists it as `caller_bound: true`, and
+ * the gate never holds a call of one. `{ no: "why" }`: its handler reads the caller, and a call
+ * the gate runs is still as right as any other worker's.
+ */
+export type CallerBound = true | { readonly no: string };
+
+/**
+ * Whether a contract's function acts on who calls it: it says so, only its app may call it
+ * (`callers: "app"`), or only its hub may (`approvedBy`).
+ */
+export const isCallerBound = (spec: {
+  readonly approvedBy?: string | undefined;
+  readonly callerBound?: CallerBound | undefined;
+  readonly callers?: Callers | undefined;
+}): boolean =>
+  spec.callerBound === true ||
+  spec.callers === "app" ||
+  spec.approvedBy !== undefined;
+
+/** Throws when what a contract says of its callers contradicts itself. */
+const assertCallerBound = (spec: {
+  readonly id: string;
+  readonly approvedBy?: string | undefined;
+  readonly callerBound?: CallerBound | undefined;
+  readonly callers?: Callers | undefined;
+}) => {
+  if (spec.callerBound === undefined || spec.callerBound === true) {
+    return;
+  }
+  if (spec.callerBound.no.trim() === "") {
+    throw new Error(
+      `${spec.id}: callerBound.no needs why any worker may make its call`
+    );
+  }
+  if (isCallerBound(spec)) {
+    throw new Error(
+      `${spec.id}: callers "app" and approvedBy let one caller in, so it is caller-bound; drop callerBound.no`
+    );
+  }
+};
 
 /** A contract's `callers`, checked: `"app"` or `"any"`, and never beside `private`. */
 const declaredCallers = (
@@ -407,6 +454,20 @@ const assertMarks = (spec: {
   }
 };
 
+/** Adds what a contract says of whoever calls it, and of the keys it checks, where it says so. */
+const whoCalls = <I, O, E>(
+  spec: Pick<FunctionSpec<I, O, E>, "callerBound" | "keyGuard">,
+  contract: FunctionSpec<I, O, E>
+): FunctionSpec<I, O, E> => {
+  const bound =
+    spec.callerBound === undefined
+      ? contract
+      : { ...contract, callerBound: spec.callerBound };
+  return spec.keyGuard === undefined
+    ? bound
+    : { ...bound, keyGuard: spec.keyGuard };
+};
+
 /**
  * A function's contract. Throws when a schema's JSON form admits non-finite numbers
  * (`Schema.Number`): use `Schema.Finite` or `Schema.Int`.
@@ -445,6 +506,14 @@ export const defineFunction = <I, O, E = never>(spec: {
    * and `mcp-apps` never offers it to views; `"any"` says any worker may. See `Callers`.
    */
   readonly callers?: Callers | undefined;
+  /**
+   * `true` when it acts on who calls it (refuses callers by name, keeps the caller's name, answers
+   * each caller with its own): approval-gate then never holds a call of it to run itself.
+   * `{ no: "why" }` when its handler reads the caller and that does not matter. Said by itself for
+   * `callers: "app"` and `approvedBy`. `pnpm check:worker` asks it of a handler that reads the
+   * caller. See `CallerBound`.
+   */
+  readonly callerBound?: CallerBound | undefined;
   /** It changes nothing. The app's views may call it; a view may call nothing else but `["app"]` functions. */
   readonly readOnly?: boolean | undefined;
   /**
@@ -535,6 +604,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     throw new Error(`${spec.id}: an internal function cannot have a view`);
   }
   assertMarks(spec);
+  assertCallerBound(spec);
   assertFinite(`${spec.id} input`, spec.input);
   assertFinite(`${spec.id} output`, spec.output);
   if (spec.error !== undefined) {
@@ -591,9 +661,7 @@ export const defineFunction = <I, O, E = never>(spec: {
   // Only a deletion no agent can call says who does.
   const called =
     spec.calledBy === undefined ? kept : { ...kept, calledBy: spec.calledBy };
-  return spec.keyGuard === undefined
-    ? called
-    : { ...called, keyGuard: spec.keyGuard };
+  return whoCalls(spec, called);
 };
 
 /** "Anything but null": how Effect writes a struct without fields, with any annotations beside. */

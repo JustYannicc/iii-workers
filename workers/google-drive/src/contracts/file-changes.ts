@@ -106,6 +106,9 @@ export const updateFile = defineFunction({
 });
 
 export const copyFile = defineFunction({
+  callerBound: {
+    no: "google-forms alone may copy a form here; everyone else is told the function that asks the person.",
+  },
   ...writes,
   description:
     "Copies a file of a Google Drive account, optionally under a new name or into another folder. The copy goes next to the original unless parent_id says where. A shared folder, a Google Sheet, a Google Form and a shortcut are refused: google-drive::files::copy-any copies the first three once the person approved it, and a shortcut's file is copied by its own id. Folders cannot be copied.",

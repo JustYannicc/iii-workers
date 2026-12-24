@@ -8,6 +8,7 @@ import { defineFunction } from "iii-effect/contract";
 export const MCP_PATH = "/mcp/:app";
 
 export const mcp = defineFunction({
+  callerBound: true,
   description:
     "The MCP endpoint of one app (POST /mcp/<app>): its functions that have a view as tools, its views as ui:// resources. Called by iii's http worker.",
   // Under guard(), each call it forwards asks the rules at the app's function, with the door as

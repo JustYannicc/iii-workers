@@ -76,6 +76,9 @@ export {
 } from "./planned-contracts.ts";
 
 export const add = defineFunction({
+  callerBound: {
+    no: "The photo's record and photos::on-added keep who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it.",
+  },
   ...writes,
   description:
     "Adds a photo or video to the person's photo library, optionally into an album, and raises photos::on-added. The bytes come inline as base64 or from iii's storage worker.",

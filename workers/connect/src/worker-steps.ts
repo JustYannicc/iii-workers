@@ -150,6 +150,7 @@ export class NotConnect extends Schema.TaggedError<NotConnect>()("NotConnect", {
  */
 export const workerSteps = (worker: string) => ({
   available: defineFunction({
+    callerBound: true,
     description:
       "Whether a sign-in of the service can start on this machine now, for connect alone, asked when its page reads the list: available, or why not in a sentence for the person (no address, no name of the worker or of how it is built). Quick, and reaching nothing outside the machine; connect waits 3 seconds and treats no answer as available. Optional: a worker that serves none is always available.",
     error: Schema.Union([NotConnect, StepUnavailable]),
@@ -168,6 +169,7 @@ export const workerSteps = (worker: string) => ({
     readOnly: true,
   }),
   check: defineFunction({
+    callerBound: true,
     description:
       "Whether an account still works, for connect alone, asked when the person presses Check now: the network or its bridge is asked for the state of exactly that account's login, and works says whether it is signed in. An answer nobody gave is StepUnavailable, never works: false. Optional: a worker that serves none tells connect by itself, with connect::accounts::report.",
     error: Schema.Union([NotConnect, StepUnavailable]),
@@ -179,6 +181,7 @@ export const workerSteps = (worker: string) => ({
     readOnly: true,
   }),
   cancel: defineFunction({
+    callerBound: true,
     description:
       "Stops a sign-in in progress, for connect alone; nothing is kept of it.",
     error: Schema.Union([NotConnect, StepUnavailable]),
@@ -194,6 +197,7 @@ export const workerSteps = (worker: string) => ({
     output: Schema.Struct({ cancelled: Schema.Boolean }),
   }),
   forget: defineFunction({
+    callerBound: true,
     description:
       "Signs an account out where it is kept, for connect alone: as the person removes it, or when connect refuses who a finished sign-in was. It ends only that name's login, never one another name also keeps, and a worker never leaves a login that no name keeps. A sign-out that got no answer is not a sign-out: connect keeps the account, saying the sign-in may still be on, until this answers.",
     error: Schema.Union([NotConnect, StepUnavailable]),
@@ -205,6 +209,7 @@ export const workerSteps = (worker: string) => ({
     output: Schema.Struct({ forgotten: Schema.Boolean }),
   }),
   step: defineFunction({
+    callerBound: true,
     description:
       "The next step of signing an account in, for connect alone: something to show, fields to ask, done or refused. The answers to asked fields come back in input. A live login is never replaced: a first step (no sign_in_id) for a name whose login the worker has connected or connecting is refused at once, before the worker touches the network or its stored login, unless the worker reported when the network ends that login (ends_at), which the same person may then sign in again; changing who an account is means forget, then a new sign-in.",
     error: Schema.Union([NotConnect, StepUnavailable]),

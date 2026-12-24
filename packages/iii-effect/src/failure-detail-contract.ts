@@ -18,6 +18,8 @@ export class FailureDetailUnavailable extends Schema.TaggedError<FailureDetailUn
 /** The generated internal route every worker serves for one-shot failure detail reads. */
 export const failureDetail = (worker: string) =>
   defineFunction({
+    // It answers the invocation the failure went to, and nobody else.
+    callerBound: true,
     description: `Reads one full typed failure for the invocation that received it from ${worker}.`,
     error: FailureDetailUnavailable,
     id: `${worker}${FAILURE_DETAIL_SUFFIX}`,

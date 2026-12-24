@@ -42,6 +42,7 @@ export const AccountState = Schema.Struct({
 export type AccountState = typeof AccountState.Type;
 
 export const listAccounts = defineFunction({
+  callerBound: true,
   description:
     "Signed-in web accounts of the sites the calling worker registered (every site for an account manager such as connect), with their state (connected, needs_person and why, signing_in), never their sessions.",
   guard: { facts: () => ({ effect: "read" }) },
@@ -132,6 +133,7 @@ export const Login = Schema.Struct({
 export type Login = typeof Login.Type;
 
 export const signIn = defineFunction({
+  callerBound: true,
   // Signs the person's own account in.
   onBehalf: "nobody_else",
   description:
@@ -193,6 +195,7 @@ export const signIn = defineFunction({
 });
 
 export const check = defineFunction({
+  callerBound: true,
   // Renews the person's own session.
   onBehalf: "nobody_else",
   description:
@@ -213,6 +216,7 @@ export const check = defineFunction({
 });
 
 export const canSignIn = defineFunction({
+  callerBound: true,
   description:
     "Whether a sign-in to a site can start now, and if not, why in words: the site described to web-sessions, its route available, the browser answering. For an account manager (Connect) to offer a sign-in only when it can start. Changes nothing.",
   error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
@@ -260,6 +264,7 @@ export const canSignIn = defineFunction({
 });
 
 export const continueSignIn = defineFunction({
+  callerBound: true,
   // Ends the person's own sign-in, as the Continue banner in its tab does.
   onBehalf: "nobody_else",
   description:
@@ -282,6 +287,7 @@ export const continueSignIn = defineFunction({
 });
 
 export const discard = defineFunction({
+  callerBound: true,
   // Drops the person's own unfinished sign-in; it reaches nobody else.
   onBehalf: "nobody_else",
   description:
@@ -298,6 +304,7 @@ export const discard = defineFunction({
 });
 
 export const signOut = defineFunction({
+  callerBound: true,
   // Forgets the person's own session; the site is not told.
   onBehalf: "nobody_else",
   description:
@@ -331,6 +338,7 @@ export const Seen = Schema.Struct({
 });
 
 export const discover = defineFunction({
+  callerBound: true,
   // Opens the person's own account for them and keeps which endpoints its pages call.
   onBehalf: "nobody_else",
   description:
@@ -355,6 +363,7 @@ export const discover = defineFunction({
 });
 
 export const discoveries = defineFunction({
+  callerBound: true,
   description:
     "What the site's own pages called during the last web-sessions::discover for an account: method, host, path pattern, statuses. Never a body, a header or a query.",
   error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),

@@ -55,6 +55,7 @@ export const AnswerSchema = Schema.Struct({
 });
 export type Answer = typeof AnswerSchema.Type;
 export const list = defineFunction({
+  callerBound: true,
   id: "inbox::list",
   description:
     "List your own questions. Only authorized queue readers can request all workers and sessions.",
@@ -81,6 +82,7 @@ export const answer = defineFunction({
 });
 
 export const ask = defineFunction({
+  callerBound: true,
   id: "inbox::raise",
   description:
     "Ask a question once per worker and request id. Omit choices for a written reply. A deadline is Unix milliseconds.",
@@ -102,6 +104,7 @@ export type Question = typeof ask.input.Type;
 
 const Key = Schema.Struct({ id: Schema.String });
 export const get = defineFunction({
+  callerBound: true,
   id: "inbox::get",
   description: "Read a saved automation question and its outcome by id.",
   input: Key,
@@ -110,6 +113,7 @@ export const get = defineFunction({
   readOnly: true,
 });
 export const take = defineFunction({
+  callerBound: true,
   id: "inbox::take",
   description:
     "Claim a saved outcome once, as the worker that asked. A repeated claim is refused.",
@@ -137,6 +141,7 @@ export const settled = defineFunction({
 });
 
 export const refresh = defineFunction({
+  callerBound: true,
   id: "inbox::refresh",
   description:
     "Reconcile notifications with the harness after its waiting items change.",

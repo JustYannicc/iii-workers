@@ -175,6 +175,9 @@ const Changed = Schema.Struct({
 });
 
 export const add = defineFunction({
+  callerBound: {
+    no: "The entry keeps who added it, so the gate's name stands in its source (agent:approval-gate). That does no harm: source is only shown, and a word from anyone but the person is a suggestion until the person approves it.",
+  },
   description:
     "Adds a word, or merges into the entry the word already has: replacements and languages are added to, say is replaced field by field. From the person (the console page or iii's command line) it is active at once; from a device or an agent it is suggested until the person approves it. Give device when a device learned it.",
   error: DictionaryRefused,
@@ -197,6 +200,7 @@ export const add = defineFunction({
 });
 
 export const approve = defineFunction({
+  callerBound: true,
   description:
     "Makes a suggested entry active, merged into the active entry of the same word if there is one. The person does this on the console page. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
   error: DictionaryRefused,
@@ -207,6 +211,7 @@ export const approve = defineFunction({
 });
 
 export const remove = defineFunction({
+  callerBound: true,
   description:
     "Removes a word (its active and suggested entries, or only the one status given), or one replacement phrase from every entry that has it. Give word or replace. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
   error: DictionaryRefused,
@@ -252,6 +257,7 @@ const ImportedSchema = Schema.Struct({
 });
 
 export const importEntries = defineFunction({
+  callerBound: true,
   description:
     "Seeds the dictionary from a list the person reviewed (an export of another app's dictionary), each merged as dictionary::add merges, active unless an entry says suggested. Run it once from iii's command line. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
   error: DictionaryRefused,

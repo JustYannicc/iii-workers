@@ -9,6 +9,7 @@ export class GaugeFailure extends Schema.TaggedError<GaugeFailure>()(
 ) {}
 
 export const gauges = defineFunction({
+  callerBound: true,
   id: "watch::gauges",
   description:
     "Projected spare capacity and extra accounts needed for the current pool, by provider. For the gateway dashboard.",

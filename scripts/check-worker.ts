@@ -36,6 +36,12 @@ import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
 import { administersProblems, deniedFirst } from "./administers.ts";
 import { offeredToAgents } from "./approved-by.ts";
 import {
+  callerBoundProblems,
+  malformedUnbound,
+  readUnbound,
+  unboundProblems,
+} from "./caller-bound.ts";
+import {
   byHandOf,
   connectionLogoProblems,
   networksOf,
@@ -303,6 +309,8 @@ const pendingSources = readPendingSources();
 const swallowedListed = readList(root);
 // The contracts allowed to narrow iii-effect's key guard, each with why.
 const KEY_GUARD_MODES = readModes(root);
+// The contracts whose handler reads its caller though that does not matter, each with why.
+const UNBOUND = readUnbound(root);
 // Answer fields named like a credential that are none, each with why; and every such field found,
 // by function id, to tell which entries are stale.
 const allowedRead = existsSync(path.join(root, ALLOW_FILE))
@@ -768,6 +776,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...jsonWriteProblems(name, acts, sources),
     ...kitProblems(name, sources),
     ...keyGuardProblems(name, sources, KEY_GUARD_MODES),
+    ...callerBoundProblems(sources, named),
+    ...unboundProblems(name, named, UNBOUND),
     ...standInImports(dir),
     ...refusingMarkProblems(sources),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
@@ -875,6 +885,7 @@ const problems = [
     : [
         ...lintDirectiveProblems(root),
         ...malformedModes(KEY_GUARD_MODES),
+        ...malformedUnbound(UNBOUND, folders),
         ...goneWorkers(baseline, folders),
         ...pendingListProblems(keepsPending, keepsPendingBefore(), folders),
         ...Object.keys(pendingSettings).flatMap((worker) =>
