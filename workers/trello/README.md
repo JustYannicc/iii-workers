@@ -62,7 +62,7 @@ Every other write can be taken back and runs without asking, though others on th
 | `trello::cards::get` | One card |
 | `trello::cards::create` | A new card in a list, with nobody on it |
 | `trello::cards::update` | Change a card: title, description, due date, labels; move it to another list of its board; archive it |
-| `trello::cards::move` | Take a card to a list of another board (**asks**) |
+| `trello::cards::move` | Take a card to a list of another board, without its history and the members who are not there (**asks**) |
 | `trello::cards::set-members` | Say who is on a card (**asks**) |
 | `trello::comments::create` | A comment on a card (**asks**) |
 | `trello::comments::list` | A card's comments, and who wrote them |
@@ -83,20 +83,20 @@ Every other write can be taken back and runs without asking, though others on th
 | `trello::attachments::delete` | Remove a file or link for good (**asks**) |
 | `trello::lists::create` | Add a list to a board |
 | `trello::lists::update` | Rename a list, archive it, bring it back, or put it first or last |
-| `trello::lists::move` | Take a list, with its cards, to another board (**asks**) |
+| `trello::lists::move` | Take a list, with its cards, to another board, without their history and the members who are not there (**asks**) |
 | `trello::labels::list` | A board's labels |
 | `trello::labels::create`, `trello::labels::update` | Make a label, or change its name or color |
 | `trello::labels::delete` | Remove a label for good, from every card too (**asks**) |
 | `trello::boards::create` | Make a private board |
 | `trello::boards::update` | Rename a board, describe it, or archive or bring back one nobody but the person can see, by the same look as `trello::attachments::create-on-own-board` takes |
-| `trello::boards::archive-shared` | Archive a board others are on or can see: it goes away for everyone who sees it, and nothing is deleted (**asks**) |
-| `trello::boards::set-visibility` | Set who sees a board: its members, its Workspace, or anyone (**asks**) |
+| `trello::boards::archive-shared` | Archive a board others are on or can see: it is hidden, nobody can change it, and Trello tells its members; nothing is deleted (**asks**) |
+| `trello::boards::set-visibility` | Set who sees a board: its members, its Workspace, which may then change it too, or anyone (**asks**) |
 | `trello::boards::reopen` | Bring back an archived board others are on or can see (**asks**) |
 | `trello::boards::move` | Take a board to another Workspace (**asks**) |
 | `trello::boards::delete` | Remove a board for good, with its lists and cards (**asks**) |
 | `trello::board-members::list` | Who is on a board, and as what |
 | `trello::board-members::invite` | Invite someone to a board, by email or username; by username, not someone who is on it already (**asks**) |
-| `trello::board-members::remove` | Take someone off a board (**asks**) |
+| `trello::board-members::remove` | Take someone off a board and all its cards, with the automations they made there (**asks**) |
 | `trello::workspaces::list` | The Workspaces the account is in |
 | `trello::search::find` | Search cards and boards |
 | `trello::notifications::list` | What Trello told the account about |

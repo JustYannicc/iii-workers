@@ -126,26 +126,25 @@ for (const [kind, long] of TEXTS) {
   });
 
   for (const [keep, takes] of [
-    [undefined, "with comments, attachments, members"],
+    [undefined, "with comments, files, people"],
     [
       ["attachments", "checklists", "comments", "customFields"],
-      "with comments, attachments",
+      "with comments, files",
     ],
-    [["due", "labels", "members", "start", "stickers"], "with members"],
-    [["due", "labels"], "no comments, attachments or members"],
+    [["due", "labels", "members", "start", "stickers"], "with people"],
+    [["due", "labels"], "without comments, files, people"],
   ] as const) {
     for (const [seen, seers] of [
       [[true, false], "ANYONE on the internet"],
       [[false, true], "everyone in its Workspace"],
-      [[false, false], "its members (and a paid Workspace's admins)"],
+      [[false, false], "its members (and paid Workspace admins)"],
     ] as const) {
       test(`a copy says what it takes along and that ${seers} can see it: ${takes}, ${kind}`, async () => {
         const copy = {
           ...card,
           name: long,
           pos: "top" as const,
-          // The longer of the two, "the same board".
-          to_another_board: false,
+          to_another_board: true,
           to_board_name: long,
           to_list_id: "5abbe4b7ddc1b351ef961415",
           to_list_name: long,
@@ -157,7 +156,7 @@ for (const [kind, long] of TEXTS) {
           keep === undefined ? copy : { ...copy, keep }
         );
         isShown(line);
-        assert.ok(line.includes(`, ${takes}: ${seers} can see it.`), line);
+        assert.ok(line.includes(`, ${takes}: ${seers} see it, `), line);
       });
     }
   }
@@ -224,7 +223,7 @@ const named = (length: number) => ({
 });
 
 for (const [visibility_now, seers] of [
-  ["private", "its members (and a paid Workspace's admins)"],
+  ["private", "its members (and paid Workspace admins)"],
   ["org", "everyone in its Workspace"],
   ["public", "ANYONE on the internet"],
 ] as const) {
@@ -241,7 +240,7 @@ for (const [visibility_now, seers] of [
     assert.ok(line.length <= 256, line);
     assert.ok(
       line.startsWith(
-        `Archive the Trello board "${named(longest).board_name}": it goes away for ${seers}. `
+        `Archive the Trello board "${named(longest).board_name}" for ${seers}: hidden, `
       ),
       line
     );
@@ -339,16 +338,37 @@ for (const [what, line] of [
 ] as const) {
   test(`whoever ${what} mentions far into a long text is named whole`, async () => {
     const said = await line();
-    assert.ok(said.includes(`@${NAME}, @ada`), said);
+    assert.ok(
+      said.includes(`@${NAME} and @ada`) ||
+        said.includes(`@${NAME}, @ada and `),
+      said
+    );
     assert.doesNotMatch(said, /@example/u);
     assert.ok(said.length <= SHOWN, said);
   });
 }
 
 for (const [given, told] of [
-  [{ due: "2026-12-24T17:00:00Z" }, "Whoever it is assigned to is told"],
-  [{ due: null, username: null, username_now: "ada" }, "They are told"],
-  [{ name: "Ask @ada" }, "@ada and whoever has it are told"],
+  [{ due: "2026-12-24T17:00:00Z" }, "Whoever has it is told"],
+  [{ due: null }, "Whoever has it may be told"],
+  [
+    { due: null, username: null, username_now: "ada" },
+    "Whoever had it may be told",
+  ],
+  [{ username: "ada", username_now: null }, "Whoever gets it is told"],
+  [
+    { username: "ada", username_now: "ben" },
+    "Whoever gets it is told, whoever had it may be told",
+  ],
+  [{ name: "Ask @ada" }, "@ada is told"],
+  [
+    { due: "2026-12-24T17:00:00Z", name: "Ask @ada" },
+    "@ada and whoever has it are told",
+  ],
+  [
+    { due: null, name: "Ask @board" },
+    "Everyone on the board is told, whoever has it may be told",
+  ],
 ] as const) {
   test(`the line of an item says whom Trello tells: ${told}`, async () => {
     const said = await lineOf(describeUpdateCheckItemTelling, {
@@ -362,6 +382,84 @@ for (const [given, told] of [
     assert.ok(said.includes(`. ${told}. As default account`), said);
   });
 }
+
+for (const [role, may] of [
+  ["admin", "an ADMIN, who can do anything on it"],
+  ["normal", "a member, who may change cards and members"],
+  ["observer", "an observer, who looks and may comment"],
+] as const) {
+  test(`an invitation says what somebody may do: ${role}`, async () => {
+    const roadmap = { board_id: "dQHqCohZ", board_name: "Roadmap" };
+    const [byName, byMail] = [
+      await lineOf(describeInvite, { ...roadmap, role, username: "ada" }),
+      await lineOf(describeInvite, {
+        ...roadmap,
+        email: "a@example.com",
+        role,
+      }),
+    ];
+    assert.ok(byName.includes(` as ${may}. They are told and see it all. `));
+    assert.ok(
+      byMail.includes(` as ${may}. `) && /may cost money/u.test(byMail)
+    );
+  });
+}
+
+for (const [taken_off, usernames, told] of [
+  [["ada"], [], "Whoever comes off may be told"],
+  [[], ["ada"], "Whoever is new on it is told"],
+  [["ada"], ["ben"], "Whoever is new on it is told, whoever comes off may be"],
+] as const) {
+  test(`the members of a card: ${told}`, async () => {
+    const said = await lineOf(describeSetCardMembers, {
+      board_name: "Roadmap",
+      card_id: "AbCd1234",
+      card_name: "Report",
+      taken_off,
+      usernames,
+    });
+    assert.ok(said.includes(`. ${told}. As default account`), said);
+  });
+}
+
+for (const [text, told] of [
+  ["ok", "Watchers of the card, list or board are told"],
+  [
+    "@board look",
+    "Everyone on the board and watchers of the card, list or board are told",
+  ],
+  [
+    "@card and @ada",
+    "Everyone on the card, @ada and watchers of the card, list or board are told (the named if they can see the board)",
+  ],
+] as const) {
+  test(`a comment says whom Trello tells: ${text}`, async () => {
+    const said = await lineOf(describeCreateComment, {
+      board_name: "Roadmap",
+      card_id: "AbCd1234",
+      card_name: "Report",
+      text,
+      to_public_board: true,
+      to_workspace_board: false,
+    });
+    assert.ok(said.includes(`can read it. ${told}. As default`), said);
+  });
+}
+
+test("the line of an item reworded without a mention names nobody who is told", async () => {
+  const said = await lineOf(describeUpdateCheckItemTelling, {
+    board_name: "Roadmap",
+    card_id: "AbCd1234",
+    card_name: "Report",
+    id: "5dc9",
+    name: "Ask again",
+    name_now: "Ask",
+  });
+  assert.equal(
+    said,
+    'Trello check item "Ask", card "Report", board "Roadmap": reword it to "Ask again". As default account (5dc9)'
+  );
+});
 
 test("an invitation whose address the line has no room for is refused, and its line says so", async () => {
   const { run, sent } = standIn(NOTHING);

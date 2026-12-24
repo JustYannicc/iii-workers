@@ -165,10 +165,11 @@ export const moveBoardLive = implement(
 /** Who can see the board afterwards. */
 const nowSeen = {
   org: (board: string, workspace: string) =>
-    `Let everyone in the Workspace ${workspace} see ${board}`,
+    `Let everyone in the Workspace ${workspace} see ${board}, and join and change it unless its settings forbid that`,
   private: (board: string, workspace: string) =>
     `Show ${board} to its members alone${workspace === "" ? "" : ", and to the admins of a paid Workspace"}`,
-  public: (board: string) => `Show ${board} to ANYONE on the internet`,
+  public: (board: string) =>
+    `Show ${board} and files to ANYONE on the internet; whoever uses Trello may comment and vote on it`,
 } as const;
 
 /** Who no longer can: whoever saw it and is not among those who do then. */
@@ -213,8 +214,10 @@ export const describeArchiveSharedBoardLive = implementDescription(
   orRefused(archiveLine, "Too long a name")
 );
 
+// Whoever is on it alone counts among a free Workspace's 10 people again, and above that every board
+// there can only be looked at (`workspace-user-limit`); guests: `multi-board-guests`.
 const GUESTS =
-  "Not done if a guest would cost the Workspace money or lose the board";
+  "Refused if guests cost money or lose it; a free Workspace over 10 people goes view-only";
 
 export const describeReopenBoardLive = implementDescription(
   describeReopenBoard,
@@ -229,10 +232,9 @@ export const describeReopenBoardLive = implementDescription(
 
 /** Who sees a board in the Workspace it moves to. */
 const thenSeen = {
-  org: "everyone there can then see it, the rest of its Workspace now no longer",
-  private:
-    "its members can then see it, and so can the admins there if it is a paid one",
-  public: "ANYONE on the internet can then see it",
+  org: "everyone there sees it and may change it, those here no longer",
+  private: "its members see it, and a paid Workspace's admins there, not here",
+  public: "ANYONE on the internet sees it, everyone there may change it",
 } as const;
 
 export const describeMoveBoardLive = implementDescription(
@@ -246,7 +248,7 @@ export const describeMoveBoardLive = implementDescription(
   }: typeof moveBoard.input.Type) =>
     fitted(
       (most) =>
-        `Move the Trello board ${quoted(board_name, most)} to the Workspace ${quoted(workspace_name, most)}: ${thenSeen[visibility_now]}. ${GUESTS}`,
+        `Move Trello board ${quoted(board_name, most)} to Workspace ${quoted(workspace_name, most)}: ${thenSeen[visibility_now]}. ${GUESTS}`,
       account,
       board_id
     )

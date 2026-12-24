@@ -134,12 +134,13 @@ export const deleteAttachmentLive = implement(
     })
 );
 
+// Whoever watches the card is told of an attachment: `receiving-trello-notifications`.
 export const describeCreateAttachmentLive = implementDescription(
   describeCreateAttachment,
   ({ account, name, url, ...card }: typeof createAttachment.input.Type) =>
     fitted(
       (most) =>
-        `Attach the link ${quoted(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can then see it`,
+        `Attach the link ${quoted(url, most)}${name === undefined ? "" : `, called ${quoted(name, most)},`} to ${cardOf(card, most)}: ${SEERS[seenBy(card)]} see it, its watchers are told`,
       account,
       card.card_id
     )
