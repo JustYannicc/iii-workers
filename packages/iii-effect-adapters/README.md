@@ -13,6 +13,7 @@ Parts of [Effect](https://effect.website) 4.2.1 that run on an iii engine: each 
 | A lock across workers (`withLock`) | `iii-effect-adapters/lock` | `state`: `compare-and-set`; `get` when a waiter gives up | one holder at a time while the lease runs | the lease is the only guarantee: no fencing, no renewal while held |
 | A job on a `Cron` (`schedule`) | `iii-effect-adapters/schedule` | `cron`: observes `cron::on-tick` | each fire is one invocation with its own wide event | fires missed while nobody observed are lost |
 | A service's changes as an event (`changes`) | `iii-effect-adapters/changes` | the event's own observers (`isObserved`); `state`: `get`, `compare-and-set` for the cursor | while observed, each change emitted at least once, in the service's order within a poll; nothing polled while nobody observes | delivery to each observer is iii's: at most once, nothing kept for one that is away |
+| One chat following one thing until it is done (`watching`) | `iii-effect-adapters/watch`, `iii-effect-adapters/watch-contract` | the watch's own observers (`observerFilters`); `state`: `get`, `list`, `compare-and-set`, `delete` | each piece of news told at least once, held while the chat does not observe; ends by itself | what came and went between two looks is not seen |
 | A work queue (`defineQueue`) | `iii-effect-adapters/queue` | `queue`: `queue::define` | journaled once enqueued (not fsynced), delivered at least once | no dedup, no delay, unordered unless `fifo` |
 | A `Stream` in a payload or result | `iii-effect-adapters/stream` | the engine's streams, through the SDK | backpressure reaches the writer; an early stop cancels it, late | read once; a writer's typed failure arrives as `STREAM_ABORTED` |
 | `Metric` | `iii-effect-adapters/metrics` | the SDK's OpenTelemetry meter, read with `engine::metrics::list` | every kind reaches the engine, last values included | in the engine's memory for one hour; histograms become counters |
@@ -340,6 +341,80 @@ A poll can say what it skipped (`unreadable`), why it started again (`restarted`
 - Not done: webhooks; per-subscriber cursors (every observer shares the one cursor).
 
 **iii functions:** `state::get`, `state::compare-and-set` (the cursor, the due list, and the lock that keeps copies apart), `state::list_keys` and `state::delete` (the reset, and `kept`); the SDK's `isObserved`. Registers `<event>` (and each of `also`), `<event>::poll` and `<event>::poll::reset`.
+
+### Watch
+
+One chat follows one thing (a task, a calendar event, an issue) until it is done. `defineWatch` makes the contracts of `<worker>::<things>::on-event`, `::watch`, `::unwatch` and `::watch-status`, and of `::watch-look` behind them, which `src/contracts.ts` exports by name; `watching` serves them, given how to read the thing and what about it is news.
+
+```ts
+import { Effect, Schema } from "effect";
+import { watching } from "iii-effect-adapters/watch";
+import { defineWatch } from "iii-effect-adapters/watch-contract";
+
+import { api, settings } from "./shop.ts";
+
+export const orderWatch = defineWatch({
+  called: "an order",
+  doneWhen: "delivered or cancelled",
+  kinds: "rescheduled, and at the end delivered or cancelled",
+  prefix: "shop::orders",
+  readWith: "shop::orders::get",
+  snapshot: Schema.Struct({
+    day: Schema.String,
+    order_id: Schema.String,
+    state: Schema.String,
+  }),
+  thing: Schema.Struct({ order_id: Schema.String }),
+});
+
+export const orderWatching = watching({
+  contract: orderWatch,
+  done: ({ state }) =>
+    ["cancelled", "delivered"].includes(state) ? state : undefined,
+  every: Effect.map(
+    settings.get,
+    ({ pollSeconds }) => `${pollSeconds} seconds` as const
+  ),
+  look: ({ order_id }) =>
+    api.order(order_id).pipe(
+      Effect.map((order) => ({
+        snapshot: { day: order.day, order_id, state: order.state },
+        version: order.updated_at,
+      }))
+    ),
+  news: (told, now) => (told.day === now.day ? [] : ["rescheduled"]),
+});
+```
+
+**What it guarantees**
+
+- **The chat observes first, then watches.** It chooses a `watch_id`, observes `on-event` filtered on it (and on more, if it wants less), and calls `watch`, whose answer is the state now.
+- **Only news is told:** what `news` or `done` names, compared with what the chat was last told. An event lists it in `items`, oldest first, also when it is one thing; the event itself has no `kind`. When only the watch ended, `items` is empty and `stopped_because` says why.
+- **An item keeps its `event_id`** from the look that found it: in `watch-status`, in the event, when that is sent again, and over a restart. The same kind once more before it was told is another change, under another id. What was found stays news when the thing is done before it was told. No id is used twice, also not when a `watch_id` is used again. An event is written down before it goes out, so one whose answer was lost comes again as it was, at most five times; what changed meanwhile is the next event.
+- **What happens while the chat does not observe waits,** the end included. An agent's observer usually delivers once and is gone until its turn ends. The news goes out as one event when the chat observes again, and the service is not asked meanwhile. Only an observer whose filter names the watch counts: one of every watch gets the events too, but never makes the chat's news count as told. Time the machine slept does not count as time alone, and coming back ends it.
+- **News counts from the last look the chat had no news from.** Approved, taken back and approved again is told twice.
+- **The chat's own change is no news** once it calls `watch` again with the same `watch_id`: the answer names it in `untold`, and it counts as told. Without that call it comes as an event, unless `news` can tell whose change it was.
+- **`untold` is what was found and no event has told.** `watch-status` names it, also after the end; `watch` names it once, and then it counts as told. After `unwatch` there is none.
+- **`watch` with the id of an ended watch starts it again,** whatever ended it, with the new `expires_at`. Its answer names what was never told, and what changed since the last look. If the thing is done, nothing starts: the answer is `completed` with `stopped_because: "done"`, and no event follows.
+- **A `watch_id` stays with its thing** until its record goes, a week after the end: `watch` with another thing fails with `WatchRefused`, since what the first watch never told would be lost.
+- **`watch` writes nothing once 25 s have passed when its answer names something untold,** its wait for a look that is running included, and fails with `WatchUnreadable`: a caller that gave up after 30 s would never read that, and it would count as told. The next `watch` names it, under the same ids. With nothing to name it starts however long it took, so a slow service can still be watched.
+- **It ends by itself,** with a last event: `done`, `expired` (`expires_at`, at most 30 days), `unreadable` (8 looks in a row that were answered and could not be read; a service that is down, silent or asks for time is waited for until `expires_at`), `no_progress` (10 events in a row that `progress` says led nowhere; without `progress` it never comes). Without one: `unwatched`, and any end after an hour alone. `limits` changes the numbers.
+- One request per thing however many chats watch it, every `every` (never below 30 s), waiting longer after a failure and at least as long as the service asked, up to a day; `watch` too refuses to ask before that. With `quota: quotaPerAccount()`, one for all watches of a worker, that wait holds everything on the same account, since that is what a service counts by, and a held watch says so in `health.last_error`. `withAccount` names the account before the wait is looked up, asking connect alone; `pin` may ask the service. What was read longest ago is read first, so an account over its limit still has each thing read in its turn. A thing that breaks its worker's `look`, or does not answer within 30 s, fails alone; four things are read at once, and one thing never twice at a time.
+- A restart loses nothing. A watch that ended is kept a week. A watch another version wrote and this one cannot read does not run: the worker says so in its log until `watch` is called again.
+
+**What it does not**
+
+- It does not see what came and went between two looks.
+- A snapshot goes into answers, events and `state`, and names the thing in events: ids and states, never private text, nor an id that is an address. `thing` stays in the watch's own answers and `state`.
+- A thing gone since the last look is `look`'s to say (`before` is there); one never found is a failure, and no watch starts. A new chat goes on from the newest look at the thing; when that says it is done, what the chat named is looked up once more, since another thing may have its name by now. Chats that watched the first one then follow the new one too, without being told.
+- An event an observer filters away counts as told.
+- `iii-permissions.yaml` has no rule for `on-event`: a deny would keep a chat from observing it, and being private keeps it from being called.
+
+**What proves it**
+
+- Proven only in tests (`tests/watch.test.ts` and the `tests/watch-*.test.ts` beside it): every line above, on a test clock with `state` in memory. Not yet run on a real engine.
+
+**iii functions:** `state::get`, `state::list`, `state::compare-and-set`, `state::delete`, in the scope `watches/<worker>::<thing>`.
 
 ### Queue
 

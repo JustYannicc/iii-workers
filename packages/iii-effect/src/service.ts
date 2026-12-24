@@ -107,6 +107,9 @@ export interface ObserveSource {
   )[];
 }
 
+/** An observer's filters, as the engine normalized them: paths and `$` operators. */
+export type ObserverFilter = NonNullable<ObserveSource["filters"]>;
+
 /** How an observer behaves, as iii-sdk's `ObserverOptions` (iii 0.27). */
 export interface ObserveOptions {
   /** A stable id; a random one when absent. */
@@ -163,6 +166,11 @@ export class IIIWorker extends Context.Service<
      * as the engine hands the observers back. Cheap: nothing is sent.
      */
     readonly isObserved: (functionId: string) => boolean;
+    /**
+     * The filters of each observer of a function this worker hosts, as `isObserved` knows them: to
+     * tell which of several things under one event somebody listens for.
+     */
+    readonly observerFilters: (functionId: string) => readonly ObserverFilter[];
     /** Emits each time the connection to the engine is back after it was lost. */
     readonly reconnects: Stream.Stream<void>;
     /** How long `serve` lets running invocations finish at shutdown before interrupting them. */

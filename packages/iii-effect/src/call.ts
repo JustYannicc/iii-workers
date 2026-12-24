@@ -15,7 +15,11 @@ import { CallFailed } from "./failures.ts";
 import type { ObserveFailed } from "./failures.ts";
 import { ownerOfId } from "./owner-of-id.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
-import type { ObserveOptions, ObserveSource } from "./service.ts";
+import type {
+  ObserveOptions,
+  ObserverFilter,
+  ObserveSource,
+} from "./service.ts";
 import { callFailure, decodeOutput, encodeInput } from "./wire-call.ts";
 
 export interface CallOptions {
@@ -314,4 +318,13 @@ export const isObserved = (
   Effect.gen(function* isObservedByAnyone() {
     const worker = yield* IIIWorker;
     return worker.isObserved(functionId(ref));
+  });
+
+/** The filters of each observer of `ref`, a function this worker hosts, as `isObserved` knows them. */
+export const observerFilters = (
+  ref: FunctionRef
+): Effect.Effect<readonly ObserverFilter[], never, IIIWorker> =>
+  Effect.gen(function* filtersOfObservers() {
+    const worker = yield* IIIWorker;
+    return worker.observerFilters(functionId(ref));
   });
