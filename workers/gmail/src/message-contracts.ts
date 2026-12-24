@@ -2,6 +2,7 @@
 // Reading mail: messages, conversations, attachments, labels and drafts as a person reads them.
 import { AccountLabel } from "connect/contracts";
 import { Id } from "connect/service";
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -118,7 +119,7 @@ export const searchMessages = defineFunction({
   ...reads,
   description:
     "Searches Gmail with Gmail's own search language, such as from:ada is:unread newer_than:7d, in every connected Google account unless one is named. Answers each message's account, sender, recipients, subject, date, labels and first words, newest first.",
-  error: Failure,
+  error: Schema.Union([Failure, ...toolFailures]),
   id: "gmail::messages::search",
   input: Schema.Struct({
     account: Schema.optionalKey(
