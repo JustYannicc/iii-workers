@@ -28,9 +28,7 @@
 // fails so it shows. No code of a pull request runs here: the rebase happens in a throwaway
 // worktree with hooks off, and CI runs it read-only. The decisions are pure, in lander-queue.ts and
 // lander-decision.ts.
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { appendFileSync, readFileSync } from "node:fs";
 
 import { Schema } from "effect";
 
@@ -73,7 +71,6 @@ import {
   api,
   apiAfterRateLimit,
   attemptApi,
-  attempt,
   commandText,
   currentRateLimitPause,
   firstLine,
@@ -82,7 +79,6 @@ import {
   lines,
   measurePhase,
   measurePhaseAsync,
-  NO_HOOKS,
   output,
   reportRequestCounts,
   reportDiagnosticLine,
@@ -115,6 +111,8 @@ import {
   verdictStep,
   windowStart,
 } from "./lander-queue.ts";
+import { isRefused, rebase, refusedReason } from "./lander-rebase.ts";
+import type { Refused } from "./lander-rebase.ts";
 import {
   earlierRuns,
   LANDING_TITLE,
@@ -655,70 +653,6 @@ const verdict = (
   );
 };
 
-type Rebased =
-  | { readonly kind: "rebased"; readonly commit: string; readonly tree: string }
-  | { readonly kind: "conflict"; readonly files: readonly string[] }
-  | { readonly kind: "empty" }
-  | { readonly kind: "workflows"; readonly files: readonly string[] };
-
-/** The head rebased onto `onto` (main's tip, or the train so far) in a throwaway worktree, hooks off. */
-const rebase = (head: string, onto: string): Rebased => {
-  const folder = mkdtempSync(path.join(tmpdir(), "lander-"));
-  const there = (args: readonly string[]): string =>
-    git(
-      [
-        "-c",
-        "user.name=github-actions[bot]",
-        "-c",
-        "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-        ...args,
-      ],
-      folder
-    );
-  try {
-    git(["worktree", "add", "--quiet", "--detach", folder, head]);
-    try {
-      // As GitHub's own rebase does when it merges: it replays commits that already landed, where
-      // git's default skips them, so a pull request still carrying some conflicts here, before CI,
-      // and not at the merge.
-      there(["rebase", "--quiet", "--reapply-cherry-picks", onto]);
-    } catch {
-      const files = lines(there(["diff", "--name-only", "--diff-filter=U"]));
-      there(["rebase", "--abort"]);
-      return { files, kind: "conflict" };
-    }
-    // GitHub refuses a push or a merge that changes a workflow made with the token this job has,
-    // and a token that may is one whose pushes start workflows, the pull request's among them.
-    // Every commit of this pull request, not only the net change: GitHub refuses a push in which
-    // any commit touches one.
-    const workflows = [
-      ...new Set(
-        lines(
-          there([
-            "log",
-            "--format=",
-            "--name-only",
-            `${onto}..HEAD`,
-            "--",
-            ".github/workflows",
-          ])
-        )
-      ),
-    ];
-    if (workflows.length > 0) {
-      return { files: workflows, kind: "workflows" };
-    }
-    const commit = there(["rev-parse", "HEAD"]);
-    const tree = there(["rev-parse", "HEAD^{tree}"]);
-    return tree === there(["rev-parse", `${onto}^{tree}`])
-      ? { kind: "empty" }
-      : { commit, kind: "rebased", tree };
-  } finally {
-    attempt("git", [...NO_HOOKS, "worktree", "remove", "--force", folder]);
-    rmSync(folder, { force: true, recursive: true });
-  }
-};
-
 /** One pull request of a train: its proved head, and the top commit and tree of its prefix. */
 const TrainPullSchema = Schema.Struct({
   head: Schema.String,
@@ -752,34 +686,28 @@ const behind = (ahead: readonly TrainPull[]): string =>
     : ` with ${ahead.map((each) => `#${each.number}`).join(", ")} ahead of it in this train`;
 
 /**
- * A pull request that does not rebase onto the train so far: its verdict comes when it does not
- * rebase onto main itself, and otherwise it waits for those ahead of it to land or not.
+ * A pull request that does not go onto the train so far: its verdict comes when it does not go onto
+ * main itself, and otherwise it waits for those ahead of it to land or not.
  */
 const conflicted = (
   number: number,
   head: string,
   { ahead, base }: Stacking,
-  files: readonly string[]
+  refused: Refused
 ): void => {
-  const withMain = ahead.length === 0 ? undefined : rebase(head, base);
+  const withMain = ahead.length === 0 ? refused : rebase(head, base);
+  const own = isRefused(withMain) ? withMain : undefined;
   const after = afterConflict(
     ahead.length,
-    withMain === undefined || withMain.kind === "conflict"
-      ? "conflict"
-      : "clean"
+    own === undefined ? "clean" : "conflict"
   );
-  if (after === "wait") {
+  if (after === "wait" || own === undefined) {
     console.log(
-      `#${number} waits: it does not rebase onto main's ${short(base)}${behind(ahead)} (${files.map(quoted).join(", ")}), but does onto main itself; whether those land decides it`
+      `#${number} waits: it does not go onto main's ${short(base)}${behind(ahead)} (${refused.files.map(quoted).join(", ")}), and nothing of that is so on main alone; whether those land decides it`
     );
     return;
   }
-  const own = withMain?.kind === "conflict" ? withMain.files : files;
-  verdict(
-    number,
-    head,
-    `it does not rebase cleanly onto main's ${short(base)} (${own.map(quoted).join(", ")}): rebase on main, resolve, push, and queue it again`
-  );
+  verdict(number, head, refusedReason(own, base));
 };
 
 /**
@@ -858,8 +786,8 @@ const stack = (
   const { ahead, base, runId, stacks } = stacking;
   const onto = ahead.at(-1)?.rebased ?? base;
   const rebased = rebase(head, onto);
-  if (rebased.kind === "conflict") {
-    conflicted(number, head, stacking, rebased.files);
+  if (isRefused(rebased)) {
+    conflicted(number, head, stacking, rebased);
     return undefined;
   }
   if (rebased.kind === "workflows") {

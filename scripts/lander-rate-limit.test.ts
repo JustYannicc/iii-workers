@@ -411,6 +411,8 @@ if (
   else if (ref === "refs/land/head^{commit}") process.stdout.write(process.env.FAKE_HEAD);
   else if (ref === "HEAD") process.stdout.write(process.env.FAKE_MERGE_SHA);
   else if (ref === "HEAD^{tree}") process.stdout.write(process.env.FAKE_MERGE_TREE);
+  // A merge gives what the rebase gave.
+  else if (args.includes("merge-tree")) process.stdout.write(process.env.FAKE_MERGE_TREE);
   else if (ref && ref.endsWith("^{tree}")) process.stdout.write("e".repeat(40));
   process.exit(0);
 }

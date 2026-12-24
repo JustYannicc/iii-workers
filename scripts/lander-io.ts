@@ -11,7 +11,7 @@ import { GH_TIMEOUT_MS } from "./lander-decision.ts";
 
 // A call to GitHub's API answers in seconds or not at all (GH_TIMEOUT_MS, which finish's budget
 // counts); a fetch or a push moves the repository's objects, and gets longer.
-const GIT_TIMEOUT_MS = 5 * 60 * 1000;
+export const GIT_TIMEOUT_MS = 5 * 60 * 1000;
 const API_BATCH_CONCURRENCY = 4;
 const REST_ENDPOINT = /^\/?[a-z\d_.-]+(?:\/[a-z\d_.-]+)+(?:\?.*)?$/iu;
 
