@@ -25,6 +25,7 @@ import {
   listSnoozed,
   Snoozed,
 } from "./snooze-contracts.ts";
+import { stillOwned } from "./whose.ts";
 
 const SCOPE = "gmail.snoozed";
 export const rows = rowsIn(SCOPE, Snoozed);
@@ -95,7 +96,9 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
     }
     // Putting a conversation back is safe to repeat, so the activity retries on its own.
     const outcome = yield* Activity.make({
-      execute: backInInbox(payload.account, payload.thread_id).pipe(
+      execute: rows.ownerOf(payload.id).pipe(
+        Effect.flatMap((owner) => stillOwned(owner, payload.account)),
+        Effect.andThen(backInInbox(payload.account, payload.thread_id)),
         Effect.retry({ schedule: throughGmail, while: passing }),
         Effect.match({
           onFailure: (failure) => ({
@@ -206,28 +209,65 @@ export const listSnoozedLive = implement(listSnoozed, (input) =>
   )
 );
 
+/** Claim a snooze that waits or failed for being put back now, as its run does when it is due. */
+const claimBack = (each: Snoozed): Snoozed | undefined => {
+  if (each.status !== "waiting" && each.status !== "failed") {
+    return undefined;
+  }
+  const {
+    failure: _failure,
+    finished_at: _at,
+    gmail_status: _status,
+    ...row
+  } = each;
+  return {
+    ...row,
+    returning_since: new Date().toISOString(),
+    status: "returning",
+  };
+};
+
+/** Ends a snooze this cancel put back, or could not: a run that recorded its own end first wins. */
+const endBack = (id: string, end: Partial<Snoozed>) =>
+  rows
+    .move(id, (each) =>
+      each.status === "returning"
+        ? { ...each, ...end, finished_at: new Date().toISOString() }
+        : undefined
+    )
+    .pipe(Effect.mapError(unavailable));
+
 export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
   Effect.gen(function* cancel() {
-    const { row } = yield* rows
-      .move(id, (each) =>
-        each.status === "waiting" || each.status === "failed"
-          ? {
-              ...each,
-              finished_at: new Date().toISOString(),
-              status: "cancelled",
-            }
-          : undefined
-      )
+    // Said to be cancelled only once the conversation is back: cut short before, the row is found
+    // as one stuck in returning and listed as failed (forgetting.ts).
+    const { moved, row } = yield* rows
+      .move(id, claimBack)
       .pipe(Effect.mapError(unavailable));
     if (row === undefined) {
       return yield* new ScheduleNotFound({ id });
     }
-    // For every cancelled snooze, again on a retry: stopping the run and putting the conversation
-    // back are both safe to repeat, and a cancel whose first answer was lost must still do both.
-    if (row.status === "cancelled") {
-      yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
-      yield* put(row.account, row.thread_id, { archive: false, read: false });
+    if (!moved) {
+      return row;
     }
-    return row;
+    yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
+    const owner = yield* rows.ownerOf(id).pipe(Effect.mapError(unavailable));
+    yield* stillOwned(owner, row.account).pipe(
+      Effect.andThen(
+        put(row.account, row.thread_id, { archive: false, read: false })
+      ),
+      // It stays archived, so its row stays listed and can be cancelled again.
+      Effect.tapError((failure) =>
+        endBack(id, {
+          failure: failure._tag,
+          status: "failed",
+          ...(failure._tag === "ServiceRefused"
+            ? { gmail_status: failure.status }
+            : {}),
+        })
+      )
+    );
+    const ended = yield* endBack(id, { status: "cancelled" });
+    return ended.row ?? row;
   })
 );

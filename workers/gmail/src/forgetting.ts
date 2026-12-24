@@ -39,8 +39,9 @@ const forgetRun = (executionId: string, steps: StepNames) =>
           Schedule.spaced("200 millis"),
           Schedule.recurs(15),
         ]),
-        until: (gone) => gone,
-      })
+        while: (became) => became === "not_ended",
+      }),
+      Effect.map((became) => became === "gone")
     )
   );
 
@@ -92,41 +93,20 @@ const deleteSend = ({ id }: Scheduled) =>
     }
   });
 
-/**
- * As `sendEnded`, for a snooze. One being put back since a time nobody noted (its run began on a
- * version before returning_since) has not ended as far as anyone can say.
- */
-const snoozeEnded = (row: Snoozed) => {
-  if (row.finished_at !== undefined) {
-    return row.finished_at;
-  }
-  const since = row.returning_since;
-  return row.status === "returning" &&
-    since !== undefined &&
-    olderThan(since, scheduled.STALE_MS)
-    ? since
+/** A waiting snooze stopped; any other is left as it is. */
+const stopWaiting = (row: Snoozed): Snoozed | undefined =>
+  row.status === "waiting"
+    ? { ...row, finished_at: new Date().toISOString(), status: "cancelled" }
     : undefined;
-};
-
-/** The row as it goes on: cancelled while it waits, its time noted if it is put back without one. */
-const stopSnooze = (row: Snoozed): Snoozed | undefined => {
-  const now = new Date().toISOString();
-  if (row.status === "waiting") {
-    return { ...row, finished_at: now, status: "cancelled" };
-  }
-  return row.status === "returning" && row.returning_since === undefined
-    ? { ...row, returning_since: now }
-    : undefined;
-};
 
 /**
- * Deletes one snooze, but not one being put back now. The conversation stays where it is: the
- * account can no longer be asked.
+ * Deletes one snooze, but not one being put back now, which ends by itself or is found stuck below.
+ * The conversation stays where it is: the account can no longer be asked.
  */
 const deleteSnooze = ({ id }: Snoozed) =>
   Effect.gen(function* deleteOneSnooze() {
-    const { row } = yield* snoozed.rows.move(id, stopSnooze);
-    if (row === undefined || snoozeEnded(row) === undefined) {
+    const { row } = yield* snoozed.rows.move(id, stopWaiting);
+    if (row?.finished_at === undefined) {
       return;
     }
     const run = yield* snoozed.Snooze.executionId(snoozed.payloadOf(row));
@@ -136,12 +116,46 @@ const deleteSnooze = ({ id }: Snoozed) =>
     }
   });
 
-/** One row's deletion by itself: a failure, a bad record's included, is said and holds up no other. */
+/**
+ * Finds a snooze stuck while it was put back: for more than ten minutes, with no run under way. Its
+ * conversation may still be archived, so it becomes failed: listed, and to be cancelled again. One
+ * whose time nobody noted (from a version before returning_since) is given its ten minutes from now.
+ */
+const settleReturning = (found: Snoozed) =>
+  Effect.gen(function* settleStuck() {
+    const since = found.returning_since;
+    if (since !== undefined) {
+      if (!olderThan(since, scheduled.STALE_MS)) {
+        return;
+      }
+      const run = yield* snoozed.Snooze.executionId(snoozed.payloadOf(found));
+      if (yield* History.use((history) => history.isRunning(run))) {
+        return;
+      }
+    }
+    // Compared with the row as it is stored: a run that ends it at this moment wins.
+    yield* snoozed.rows.move(found.id, (row) => {
+      if (row.status !== "returning" || row.returning_since !== since) {
+        return;
+      }
+      const now = new Date().toISOString();
+      return since === undefined
+        ? { ...row, returning_since: now }
+        : {
+            ...row,
+            failure: "OutcomeUnknown",
+            finished_at: now,
+            status: "failed",
+          };
+    });
+  });
+
+/** What is done with one row by itself: a failure, a bad record's included, is said and holds up no other. */
 const byItself = <E, R>(
   what: string,
   id: string,
-  deletion: Effect.Effect<void, E, R>
-) => deletion.pipe(saidOnce(`deleting ${what} ${id}`), Effect.asVoid);
+  done: Effect.Effect<void, E, R>
+) => done.pipe(saidOnce(`${what} ${id}`), Effect.asVoid);
 
 /** One kind of row as something kept about accounts. */
 const keptIn = <A extends { readonly id: string }, E, R1, R2>(
@@ -161,7 +175,7 @@ const keptIn = <A extends { readonly id: string }, E, R1, R2>(
           owner?.account_id === account_id &&
           olderThan(begunAt(row), STARTING_MS)
         ) {
-          yield* byItself(what, row.id, remove(row));
+          yield* byItself(`deleting ${what}`, row.id, remove(row));
         }
       }
     }),
@@ -173,11 +187,18 @@ const keptIn = <A extends { readonly id: string }, E, R1, R2>(
 });
 
 /**
- * Deletes what ended more than keepFinishedDays ago, once that setting has been read: until then it
- * is the default, which may be shorter than what the person chose. A failed snooze stays: its row
- * is the only sign that a conversation may still be archived.
+ * Settles the snoozes stuck while they were put back, then deletes what ended more than
+ * keepFinishedDays ago, once that setting has been read: until then it is the default, which may be
+ * shorter than what the person chose. A failed snooze stays: its row is the only sign that a
+ * conversation may still be archived.
  */
 const expire = Effect.gen(function* expireFinished() {
+  const snoozes = yield* snoozed.rows.entries;
+  for (const { row } of snoozes) {
+    if (row.status === "returning") {
+      yield* byItself("settling snooze", row.id, settleReturning(row));
+    }
+  }
   if (!(yield* settings.loaded)) {
     return;
   }
@@ -186,12 +207,12 @@ const expire = Effect.gen(function* expireFinished() {
     ended !== undefined && olderThan(ended, keepFinishedDays * DAY_MS);
   for (const { row } of yield* scheduled.rows.entries) {
     if (expired(sendEnded(row))) {
-      yield* byItself("scheduled send", row.id, deleteSend(row));
+      yield* byItself("deleting scheduled send", row.id, deleteSend(row));
     }
   }
-  for (const { row } of yield* snoozed.rows.entries) {
-    if (row.status !== "failed" && expired(snoozeEnded(row))) {
-      yield* byItself("snooze", row.id, deleteSnooze(row));
+  for (const { row } of snoozes) {
+    if (row.status !== "failed" && expired(row.finished_at)) {
+      yield* byItself("deleting snooze", row.id, deleteSnooze(row));
     }
   }
 });
