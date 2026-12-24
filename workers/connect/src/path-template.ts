@@ -65,39 +65,37 @@ const rawNamesNoSegment = (segment: string) =>
 const isRawPath = (value: string) =>
   PATH_CHARACTERS.test(value) && !value.split("/").some(rawNamesNoSegment);
 
-/** One percent-encoded character of UTF-8, or one encoded byte that begins none. */
-const ENCODED =
-  /%[cd][0-9a-f]%[89ab][0-9a-f]|%e[0-9a-f](?:%[89ab][0-9a-f]){2}|%f[0-7](?:%[89ab][0-9a-f]){3}|%[0-9a-f]{2}/giu;
+/**
+ * A control character (C0, DEL or C1) or one of Unicode's own line and paragraph separators, as it
+ * is or percent-encoded, in the overlong forms a careless decoder takes too. A `%` before 80 to 9F
+ * alone is no character of UTF-8, so a name such as `90%80` holds none; `90%10` does.
+ */
+const CONTROL =
+  /[\p{Cc}\u2028\u2029]|%(?:[01][0-9a-f]|7f|c2%[89][0-9a-f]|e2%80%a[89]|(?:c0|e0%80|f0%80%80)%[89][0-9a-f]|c1%bf)/iu;
+
+/** A character of UTF-8 of more than one byte, percent-encoded. */
+const WIDE =
+  /%(?:[cd][0-9a-f]|e[0-9a-f]%[89ab][0-9a-f]|f[0-7](?:%[89ab][0-9a-f]){2})%[89ab][0-9a-f]/giu;
+/** A C1 control as Latin-1 has it: one byte. */
+const NARROW = /%[89][0-9a-f]/iu;
+/** A printable ASCII character, percent-encoded: all that a second encoding is made of. */
+const ASCII = /%(?:[2-6][0-9a-f]|7[0-9a-e])/giu;
 
 /**
- * The value decoded once, character by character: a stray `%` stays as it is and hides nothing
- * after it, and bytes that are no UTF-8 are read as Latin-1, as a service that does not mind reads
- * them.
+ * Whether a service would find a control character in a value, decoding the path once or twice. The
+ * encoded forms go out with their own `%` encoded, so what they hold shows at the second decoding.
+ * A raw path goes out as it is: it is also read as Latin-1, and once more without its first layer.
+ * By patterns alone, so a long value of bytes that decode to nothing costs no more than another.
  */
-const looselyDecoded = (value: string): string =>
-  value.replaceAll(ENCODED, (encoded) => {
-    try {
-      return decodeURIComponent(encoded);
-    } catch {
-      return Buffer.from(encoded.replaceAll("%", ""), "hex").toString("latin1");
-    }
-  });
-
-/** The control characters (C0, DEL and C1) and Unicode's own line and paragraph separators. */
-const CONTROL = /[\p{Cc}\u2028\u2029]/u;
-
-/**
- * Whether a service would find a control character in a value, decoding the path once or twice. A
- * raw path goes out as it is; the other forms are encoded first, which takes one decoding away.
- */
-const holdsControl = (value: string, raw: boolean): boolean => {
-  const once = looselyDecoded(value);
-  return (
-    CONTROL.test(value) ||
-    CONTROL.test(once) ||
-    (raw && CONTROL.test(looselyDecoded(once)))
-  );
-};
+const holdsControl = (value: string, raw: boolean): boolean =>
+  CONTROL.test(value) ||
+  (raw &&
+    (NARROW.test(value.replaceAll(WIDE, "-")) ||
+      CONTROL.test(
+        value.replaceAll(ASCII, (encoded) =>
+          String.fromCodePoint(Number.parseInt(encoded.slice(1), 16))
+        )
+      )));
 
 /** The template as connect records it: a raw path shown as `<raw path>`, never its value. */
 export const shownTemplate = (template: string): string =>

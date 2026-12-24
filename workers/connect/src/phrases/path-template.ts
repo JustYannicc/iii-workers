@@ -13,7 +13,7 @@ export const pathTemplatePhrases = {
   "path-template.unused":
     "{{count}} param(s) have no placeholder in the template: put {name} where each goes, or leave it out.",
   "path-template.control-character":
-    "A value for the template's path holds a control character, such as a line break, as it is or percent-encoded. Some services read an id line by line, so no path takes one.",
+    "A value for the template's path holds a control character such as a line break, as it is or percent-encoded (a % before 00 to 1F counts, as in 90%10). Some services read an id line by line, so no value in a path may hold one: use the item's id, or rename it there.",
   "path-template.raw-bad":
     "The <raw path> in the template holds a character no path may (a space, ?, #, a bare %), or a segment that is empty, . or ..",
   "path-template.segment-empty":

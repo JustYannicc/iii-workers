@@ -313,11 +313,51 @@ test("a project's id with a second line in it is refused in every form, and the 
 });
 
 test("a control character is found beside a stray %, and in bytes that are no UTF-8", () => {
-  for (const value of ["50%%0A", "%zz%0a", "%C0%8A", "%85", "%C3%A9%85"]) {
+  for (const value of ["50%%0A", "%zz%0a", "%C0%8A", "%E0%80%8A", "%FF%0D"]) {
     assert.equal(refusedAs("/a/{x}", { x: value }), CONTROL_REFUSED, value);
   }
-  // An encoded digit, which a second decoding puts together.
-  assert.equal(refusedAs(RAW_TEMPLATE, { raw: "a/%25%30A" }), CONTROL_REFUSED);
+  // A raw path goes out as it is: a byte of Latin-1, and an encoded digit, which a second decoding
+  // puts together.
+  for (const raw of ["a/%85", "a/%C3%A9%85", "a/%25%30A", "a/%FF%250A"]) {
+    assert.equal(refusedAs(RAW_TEMPLATE, { raw }), CONTROL_REFUSED, raw);
+  }
+});
+
+test("an ordinary name with a % before 00 to 1F is refused too, and the failure says what to do", () => {
+  for (const x of ["90%10", "Rabatt 50%15", "100%00"]) {
+    assert.equal(refusedAs("/a/{x}", { x }), CONTROL_REFUSED, x);
+    assert.equal(refusedAs("/a/{x*}", { x }), CONTROL_REFUSED, x);
+  }
+  const filled = fillPath("/a/{x}", { x: "Rabatt 50%15" });
+  assert.ok(!filled.ok);
+  assert.match(filled.reason, /90%10.*use the item's id, or rename it there/u);
+  assert.doesNotMatch(filled.reason, /Rabatt/u);
+});
+
+test("a long value of bytes that are no UTF-8 is looked at without an exception per byte", () => {
+  const bytes = "%FF".repeat(200_000);
+  const thrown: string[] = [];
+  const { decodeURIComponent: real } = globalThis;
+  globalThis.decodeURIComponent = (encoded) => {
+    try {
+      return real(encoded);
+    } catch (error) {
+      thrown.push(String(error));
+      throw error;
+    }
+  };
+  try {
+    assert.equal(refusedAs("/a/{x}", { x: bytes }), undefined);
+    assert.equal(refusedAs(RAW_TEMPLATE, { raw: `a/${bytes}` }), undefined);
+    assert.equal(
+      refusedAs(RAW_TEMPLATE, { raw: `a/${bytes}%0A` }),
+      CONTROL_REFUSED
+    );
+  } finally {
+    globalThis.decodeURIComponent = real;
+  }
+  // Only the look for a segment that names nothing decodes, a segment at a time.
+  assert.ok(thrown.length <= 10, String(thrown.length));
 });
 
 test("names in any script, emoji, spaces and a literal % pass as before", () => {
@@ -331,6 +371,10 @@ test("names in any script, emoji, spaces and a literal % pass as before", () => 
     "100%",
     "100% sure",
     "%C3%80 %E2%80%A6",
+    "90%80",
+    "20%80 split",
+    "80%20 rule",
+    "feature 50%95",
   ];
   for (const name of names) {
     assert.deepEqual(fillPath("/a/{x}", { x: name }), {
