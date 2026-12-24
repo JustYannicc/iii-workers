@@ -3,7 +3,7 @@
 // And two calendars of one name, which only their ids tell apart.
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -17,6 +17,8 @@ import {
   describeMoveAny,
   describeTransferCalendar,
   duplicateAnyEvent,
+  getEvent,
+  listEvents,
   moveAnyEvent,
   moveEvent,
   NotWhatWasApproved,
@@ -263,12 +265,14 @@ const answered = (event: Fields) => ({
   attendees: (isGuests(event.attendees) ? event.attendees : [])
     .map((guest) => ({
       ...guest,
+      additionalGuests: 1,
       comment: "Will be late",
       responseStatus: "tentative",
     }))
     // In whatever order Google then gives them.
     .toReversed(),
   etag: '"7"',
+  htmlLink: "https://www.google.com/calendar/event?eid=e1&ctz=UTC",
   reminders: { overrides: [{ method: "popup", minutes: 5 }] },
   sequence: 4,
   updated: "2026-12-08T09:00:00Z",
@@ -371,6 +375,75 @@ test("a version is the same whatever order Google's fields come in, and without 
     }),
     fingerprintOf(event)
   );
+});
+
+/** The event as Google writes it in a list asked for in this zone. */
+const inTokyo = (event: Fields): Fields => ({
+  ...event,
+  end: { dateTime: "2026-12-10T02:00:00+09:00", timeZone: "America/Chicago" },
+  start: { dateTime: "2026-12-10T01:00:00+09:00", timeZone: "America/Chicago" },
+});
+
+test("an event read in another time zone is the same version, and the approved change goes through", async () => {
+  const world = there({ event: MET });
+  const { run } = withConnect(
+    functions(),
+    google((asked) =>
+      asked.path.endsWith("/events") && asked.query?.timeZone === "Asia/Tokyo"
+        ? { items: [inTokyo(MET)] }
+        : world(asked)
+    )
+  );
+  const result = await run(
+    Effect.all([
+      call(getEvent, which),
+      call(listEvents, {
+        account: "work",
+        calendar_id: TEAM_ID,
+        time_zone: "Asia/Tokyo",
+      }),
+    ])
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const [alone, { events }] = result.success;
+  const [listed] = events;
+  assert.notDeepEqual(listed?.when, alone.when);
+  assert.equal(listed?.version, alone.version);
+  const { changes: sent } = await allowed(
+    deleteAnyEvent,
+    { ...met, status_now: null, version: alone.version },
+    world
+  );
+  assert.equal(sent.length, 1);
+});
+
+test("the zone an event was written in, and a day instead of a time, are other versions", () => {
+  const { dateTime } = OWN.start;
+  const versions = [
+    OWN,
+    { ...OWN, start: { dateTime, timeZone: "America/Denver" } },
+    { ...OWN, start: { dateTime } },
+    { ...OWN, start: { date: "2026-12-09" } },
+    // Without its offset a time is no moment, and stays as it is written.
+    { ...OWN, start: { dateTime: "2026-12-09T10:00:00" } },
+    { ...OWN, originalStartTime: OWN.start },
+  ].map(fingerprintOf);
+  assert.equal(new Set(versions).size, versions.length);
+});
+
+/** The event with a conference Google was asked for. */
+const making = (createRequest: Fields, more: Fields = {}) =>
+  fingerprintOf({ ...OWN, conferenceData: { createRequest, ...more } });
+
+test("how far Google is with a conference is no version, the conference is", () => {
+  const asked = { requestId: "r1" };
+  const pending = making({ ...asked, status: { statusCode: "pending" } });
+  assert.equal(
+    making({ ...asked, status: { statusCode: "success" } }),
+    pending
+  );
+  assert.notEqual(making({ requestId: "r2" }), pending);
+  assert.notEqual(making(asked, { conferenceId: "abc-defg-hij" }), pending);
 });
 
 // A move sends no version of Google's, so it needs none: the last look says what the event is.
