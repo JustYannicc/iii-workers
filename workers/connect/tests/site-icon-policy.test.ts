@@ -105,6 +105,12 @@ test.each([
   { extra: { page_reader: "reader" }, allowed: true },
   { extra: { page_reader: null }, allowed: true },
   { extra: { page_reader: true }, allowed: false },
+  {
+    extra: { page_reader: "reader", page_reader_allow_query: true },
+    allowed: true,
+  },
+  { extra: { page_reader_allow_query: false }, allowed: true },
+  { extra: { page_reader_allow_query: "true" }, allowed: false },
   { extra: { page_reader: "reader", unknown_switch: false }, allowed: false },
 ])(
   "web configuration $extra permits a public-only request: $allowed",
