@@ -432,6 +432,7 @@ Their checks run only in their repository, so every rule stays in `pnpm check:wo
 | A handler that reads who called it has a contract that says `callerBound` (`scripts/caller-bound.ts`) | ours only | approval-gate, running a held call in a client's place, would be taken for the caller |
 | No function's input refuses the engine's own field in a payload, `_caller_worker_id` (`scripts/engine-field.ts`) | ours only | an input that refuses unknown fields by name would refuse every call that comes through the engine |
 | Test code never cleans up on its process's `exit` | ours only | Vitest ends its processes with SIGTERM, so such a clean-up left every run's files behind |
+| A function that calls its service's own tools has a test that asks at every one of its steps, and only the kit asks `connect::call-tool` (`scripts/tool-steps.ts`) | ours only | the service may ask the person in the middle, and the function then runs again from its start: a send in it must not go out twice |
 | A file-level `oxlint-disable` is on line 1 | ours only | iii's Node workers use Biome |
 | A service's description says where a person gets what its sign-in asks for, or `connecting.not_yet` (`scripts/connection-sources.ts`) | ours only | a row of the Connections page never asks for something its person cannot find |
 | A service's description names what proves an account of it works: `identity.path` or `identity.url`, or `api.check` (`scripts/service-checks.ts`) | ours only | the Connections page says connected only after a real call went through |

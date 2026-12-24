@@ -5,11 +5,11 @@
 // as such, or one given what `approvedJson` built. A call behind a service (a Context the handler
 // yields) is not followed: such a worker is listed in JSON_UNBOUND until it moves, and the list
 // only shrinks.
-import path from "node:path";
-
 import type { Node } from "@babel/types";
 
 import type { ActsFor } from "./on-behalf.ts";
+import { reachedFrom, scopeOf } from "./reached.ts";
+import type { SourceFile } from "./reached.ts";
 import { handlersOf } from "./source-tree-defs.ts";
 import {
   callOf,
@@ -17,7 +17,6 @@ import {
   nodesWithin,
   placeOf,
   stringOf,
-  treeOf,
 } from "./source-tree.ts";
 
 /** Workers whose json writes in a person's name are not bound yet. Remove one when it moves. */
@@ -34,62 +33,9 @@ const APPROVED = new Set([
 ]);
 const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-interface SourceFile {
-  readonly path: string;
-  readonly text: string;
-}
-
-/** A file's top-level names (functions and consts) and what it imports, by local name. */
-interface Scope {
-  readonly path: string;
-  readonly root: Node;
-  readonly bindings: ReadonlyMap<string, Node>;
-  readonly imports: ReadonlyMap<string, { file: string; name: string }>;
-}
-
-const scopeOf = ({ path: file, text }: SourceFile): Scope => {
-  const tree = treeOf(text, file);
-  const bindings = new Map<string, Node>();
-  const imports = new Map<string, { file: string; name: string }>();
-  for (const statement of tree.program.body) {
-    if (statement.type === "ImportDeclaration") {
-      const spec = statement.source.value;
-      if (spec.startsWith(".")) {
-        const target = path.posix.normalize(
-          path.posix.join(path.posix.dirname(file), spec)
-        );
-        for (const s of statement.specifiers) {
-          imports.set(s.local.name, {
-            file: target,
-            name:
-              s.type === "ImportSpecifier" ? (nameOf(s.imported) ?? "") : "",
-          });
-        }
-      }
-      continue;
-    }
-    const declared =
-      "declaration" in statement && statement.declaration
-        ? statement.declaration
-        : statement;
-    if (declared.type === "VariableDeclaration") {
-      for (const { id, init } of declared.declarations) {
-        if (id.type === "Identifier" && init) {
-          bindings.set(id.name, init);
-        }
-      }
-    } else if (
-      declared.type === "FunctionDeclaration" &&
-      declared.id !== null &&
-      declared.id !== undefined
-    ) {
-      bindings.set(declared.id.name, declared);
-    }
-  }
-  return { bindings, imports, path: file, root: tree.program };
-};
-
 const isCallTo = (node: Node, name: string) => callOf(node)?.callee === name;
+
+const isJson = (node: Node) => isCallTo(node, "json");
 
 /** Whether a node holds a call to `approvedJson`. */
 const buildsApproval = (node: Node | null | undefined) =>
@@ -140,42 +86,6 @@ const unbound = (call: Node, root: Node): string | undefined => {
     return undefined;
   }
   return "a json call given something approvedJson did not build";
-};
-
-/** Every json call a node reaches through the worker's own functions, with the root it sits in. */
-const reachedCalls = (
-  start: Node,
-  scope: Scope,
-  scopes: ReadonlyMap<string, Scope>
-) => {
-  const seen = new Set<Node>([start]);
-  const queue: { node: Node; scope: Scope }[] = [{ node: start, scope }];
-  const calls: { call: Node; root: Node; scope: Scope }[] = [];
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-    for (const n of nodesWithin(next.node)) {
-      if (isCallTo(n, "json")) {
-        calls.push({ call: n, root: next.node, scope: next.scope });
-      }
-      if (n.type !== "Identifier") {
-        continue;
-      }
-      const own = next.scope.bindings.get(n.name);
-      const imported = next.scope.imports.get(n.name);
-      const there =
-        imported === undefined ? undefined : scopes.get(imported.file);
-      const target = own ?? there?.bindings.get(imported?.name ?? "");
-      const targetScope = own === undefined ? there : next.scope;
-      if (
-        target !== undefined &&
-        targetScope !== undefined &&
-        !seen.has(target)
-      ) {
-        seen.add(target);
-        queue.push({ node: target, scope: targetScope });
-      }
-    }
-  }
-  return calls;
 };
 
 /** The rule for one worker's source files; web-sessions itself is the kit and is not held. */
@@ -230,8 +140,8 @@ export const jsonWriteProblems = (
       ) {
         return [];
       }
-      return reachedCalls(handler.node, scope, scopes).flatMap(
-        ({ call, root, scope: at }) => {
+      return reachedFrom(handler.node, scope, scopes, isJson).flatMap(
+        ({ node: call, root, scope: at }) => {
           const why = unbound(call, root);
           return why === undefined
             ? []
