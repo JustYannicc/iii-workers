@@ -22,6 +22,7 @@ const READS = {
   glab: [
     "GET /api/v4/user",
     "GET /api/v4/projects/a%2Fb/merge_requests/1/notes",
+    "GET /api/v4/projects/a%2Fb/merge_requests/1/versions/2",
   ],
   npm: ["GET /-/whoami", "GET /@scope%2fname", "GET /-/package/a/dist-tags"],
   pscale: [
@@ -32,6 +33,7 @@ const READS = {
     "GET /v2/user",
     "GET /v9/projects",
     "GET /teams/t",
+    "GET /v3/now/aliases",
     "GET /v13/deployments/d",
   ],
 } as const;
@@ -172,6 +174,8 @@ test("credentials are blanked in lines of JSON and after a byte order mark too",
   // Megabytes of blank lines after what begins as JSON are read once, not again and again.
   const blank = `{}${"\n".repeat(4_000_000)}`;
   assert.equal(masked(blank), blank);
+  const cut = "{\n".repeat(500_000);
+  assert.equal(masked(cut), cut);
 });
 
 test("a container has no network, no privilege, no log and an end", () => {

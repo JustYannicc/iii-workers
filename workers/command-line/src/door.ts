@@ -140,8 +140,10 @@ export const passOn = (
     query === undefined ||
     !at.parts.every(isPlain) ||
     !isEncoded(pathname) ||
+    // A form in parts is an upload, and there are no files here.
+    /^multipart\//iu.test(ask.content_type) ||
     namesIn(searchParams, ask.body).some((name) =>
-      NEVER.has(name.toLowerCase())
+      NEVER.has(name.replaceAll(/[[\]]/gu, "").toLowerCase())
     )
   ) {
     return Effect.succeed(refusal("not_passed"));

@@ -8,7 +8,7 @@ const MASKED = "[withheld]";
 
 /** How the name of a field that holds a credential ends, once written as snake_case. */
 const CREDENTIAL =
-  /(?:^|_)(?:tokens?|token_value|secrets?|passwords?|passphrase|invite_code|portal_url|credentials?|authorization|auth_code|pin|jwt|(?:private|api|access|signing|secret|client|sdk)_keys?|key_string|key_value|connection_strings?|connection_url|database_url|plain_text)$/u;
+  /(?:^|_)(?:tokens?|token_value|secrets?|passwords?|passphrase|invite_codes?|portal_url|credentials?|authorization|auth_code|pin|jwt|(?:private|api|access|signing|secret|client|sdk)_keys?|key_string|key_value|connection_strings?|connection_url|database_url|plain_text)$/u;
 /** Where the next page starts, which only looks like one. */
 const PAGING = /(?:^|_)(?:page|next|continuation|cursor|sync)_token$/u;
 
@@ -91,7 +91,10 @@ export const maskedBody = (base64: string): string => {
   if (begun.length < 2 || !begun.every((line) => /^\s*\{/u.test(line))) {
     return base64;
   }
-  const shown = lines.map((line) => maskedJson(line) ?? line);
+  const shown = lines.map((line) =>
+    // Read only when it can be a whole value: a failed read costs far more than this look.
+    /\}\s*$/u.test(line.slice(-8)) ? (maskedJson(line) ?? line) : line
+  );
   return shown.some((line, at) => line !== lines[at])
     ? Buffer.from(shown.join("\n")).toString("base64")
     : base64;
