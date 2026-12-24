@@ -298,6 +298,79 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
   });
 });
 
+test("an edit keeps a text message's kind, and leaves a message with a file or a deleted one as it is", async () => {
+  const w = await signedIn();
+  const account = `whatsapp:${LOGIN}`;
+  const notice = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "on my way",
+    msgtype: "m.notice",
+  });
+  await ok(
+    w,
+    call(c.edit, {
+      account,
+      chat: ROOM,
+      message: notice.event_id,
+      text: "late",
+    })
+  );
+  const edited = w.hs.all().at(-1);
+  assert.deepEqual(edited?.content["m.new_content"], {
+    body: "late",
+    msgtype: "m.notice",
+  });
+  assert.equal(edited?.content.msgtype, "m.notice");
+
+  const picture = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "the view",
+    filename: "view.jpg",
+    info: { mimetype: "image/jpeg", size: 4 },
+    msgtype: "m.image",
+    url: "mxc://example.org/m9",
+  });
+  const sticker = w.hs.arrive(
+    ROOM,
+    OWN_GHOST,
+    { body: "a sticker", url: "mxc://example.org/m10" },
+    "m.sticker"
+  );
+  /** An edit of `carrying` answers NotSupported on WhatsApp's other route and sends nothing. */
+  const leftAsItIs = async (carrying: string) => {
+    const before = w.hs.all().length;
+    const refused = await w.run(
+      call(c.edit, {
+        account,
+        chat: ROOM,
+        message: carrying,
+        text: "a caption",
+      })
+    );
+    assert.ok(
+      refused._tag === "Failure" && refused.failure._tag === "NotSupported"
+    );
+    assert.equal(refused.failure.route, "another_route");
+    assert.equal(refused.failure.network, "whatsapp");
+    assert.equal(w.hs.all().length, before);
+  };
+  await leftAsItIs(picture.event_id);
+  await leftAsItIs(sticker.event_id);
+
+  const gone = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "oops",
+    msgtype: "m.text",
+  });
+  await ok(w, call(c.remove, { account, chat: ROOM, message: gone.event_id }));
+  const sentBefore = w.hs.all().length;
+  const deleted = await w.run(
+    call(c.edit, { account, chat: ROOM, message: gone.event_id, text: "fixed" })
+  );
+  assert.ok(
+    deleted._tag === "Failure" && deleted.failure._tag === "NotSupported"
+  );
+  assert.equal(deleted.failure.route, "not_possible");
+  assert.equal(w.hs.all().length, sentBefore);
+});
+
 test("what this backend does not carry answers NotSupported for the chat's network", async () => {
   const w = await signedIn();
   const typing = await w.run(
