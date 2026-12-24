@@ -96,8 +96,8 @@ export const { contract: startApproval, describe: describeStartApproval } =
     }),
     line: (input) =>
       fitted((most) => {
-        const rules = `, ${input.lock_file ? "locked until an editor unlocks it" : "not locked meanwhile"}, ${input.on_change === "keep" ? "an edit keeps approvals given" : "an edit undoes approvals, the last yes locks it"}`;
-        return `Ask ${people(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. Who can open it gets an email`;
+        const rules = `, ${input.lock_file ? "locked (editors can unlock)" : "not locked meanwhile"}, ${input.on_change === "keep" ? "edits keep approvals" : "edits undo approvals, the last yes locks it"}`;
+        return `Ask ${people(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. They get an email if they can open it`;
       }, input.account),
     output: Approval,
   });

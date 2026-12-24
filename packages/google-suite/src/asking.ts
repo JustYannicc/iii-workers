@@ -96,6 +96,8 @@ const TOO_LONG =
   "the person could not read all of what and whom it names in the 256 characters they are shown";
 
 type Asks<I, O, E> = Spec<I, O, E> & {
+  /** What to do instead of a call whose line does not fit, for the message that refuses it. */
+  readonly instead?: (input: I) => string | undefined;
   /** What the person approving it reads. */
   readonly line: (input: I) => string;
 };
@@ -105,10 +107,17 @@ type Asks<I, O, E> = Spec<I, O, E> & {
  * line longer than they are shown refuses the call whatever they say, and says so.
  */
 export const asking = <I extends Given, O, E>({
+  instead,
   line,
   ...spec
 }: Asks<I, O, E>) => {
-  const whyNot = (input: I) => (isShown(line(input)) ? undefined : TOO_LONG);
+  const whyNot = (input: I) => {
+    if (isShown(line(input))) {
+      return;
+    }
+    const other = instead?.(input);
+    return other === undefined ? TOO_LONG : `${TOO_LONG}: ${other}`;
+  };
   const contract = defineFunction<
     I,
     O,
