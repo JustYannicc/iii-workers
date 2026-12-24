@@ -19,6 +19,7 @@ import {
 import { scheduledAt } from "../src/automations/cron.ts";
 import type { Definition } from "../src/automations/definition.ts";
 import { GO_ON } from "../src/automations/harness.ts";
+import { judgeCall } from "../src/automations/only-reads.ts";
 import {
   chatOf,
   handOver,
@@ -28,7 +29,14 @@ import {
 import { Store } from "../src/automations/store.ts";
 import { Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
-import { deliver, makeWorld, nextMessage, onWorld } from "./engine.ts";
+import { settings } from "../src/settings.ts";
+import {
+  deliver,
+  makeWorld,
+  nextMessage,
+  onWorld,
+  SETTINGS,
+} from "./engine.ts";
 import type { World } from "./engine.ts";
 
 const invoices: Definition = {
@@ -1304,5 +1312,47 @@ test("a telling step that may fail tells no link put together, also while its wo
       const { written } = yield* nextMessage(chat);
       assert.match(JSON.stringify(written), /"body":"example\.com\/ m1"/u);
     })
+  );
+});
+
+test("a call of the harness's question is judged as any other call, a question step is not", async () => {
+  const world = makeWorld();
+  const asking = {
+    function: "harness::ask",
+    id: "ok",
+    kind: "call" as const,
+    title: "Ask",
+    with: { question: "{{event.place}}" },
+  };
+  const next = {
+    callId: "ok",
+    function: "harness::ask",
+    kind: "call" as const,
+    payload: {},
+    shown: {},
+    step: "ok",
+    title: "Ask",
+  };
+  const kinds = await onWorld(
+    world,
+    Effect.all([
+      judgeCall([asking], next),
+      judgeCall(
+        [
+          {
+            id: "ok",
+            kind: "ask",
+            options: ["Yes"],
+            question: "?",
+            title: "A",
+          },
+        ],
+        next
+      ),
+    ]).pipe(Effect.provide(settings.of({ ...SETTINGS, onlyReads: true })))
+  );
+  assert.deepEqual(
+    kinds.map(({ kind }) => kind),
+    ["unknown", "fine"]
   );
 });

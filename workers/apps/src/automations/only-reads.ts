@@ -11,7 +11,6 @@ import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import { readFacts } from "./facts.ts";
 import { isLink } from "./links.ts";
-import { ASK, THINK } from "./next.ts";
 import type { NextCall } from "./next.ts";
 import { isList, isObject } from "./values.ts";
 import { saysOpened } from "./where.ts";
@@ -118,17 +117,17 @@ export type Verdict =
 export const judgeCall = (steps: readonly Step[], next: NextCall) =>
   Effect.gen(function* judgeNext() {
     const fine: Verdict = { kind: "fine", payload: next.payload };
+    const step = everyStep(steps).find(({ id }) => id === next.step);
     // Its own questions to the person and to a model are no calls of anybody's function.
     if (
-      next.function === THINK ||
-      next.function === ASK ||
+      step?.kind === "ask" ||
+      step?.kind === "think" ||
       !(yield* settings.get).onlyReads
     ) {
       return fine;
     }
     const known = (yield* readFacts([next.function])).get(next.function);
     if (known === undefined) {
-      const step = everyStep(steps).find(({ id }) => id === next.step);
       const mayFail = step?.kind === "call" && step.ifItFails === "goOn";
       // One that may fail does so by itself, unless its worker is back just then.
       return mayFail && !opens(next.payload)
