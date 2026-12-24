@@ -6,6 +6,6 @@
     {"id":"google-maps::labels::set","to":"nobody_else","why":"refuses every call, since the Maps Platform API does not offer it and no route through a browser is built; it would set a label only the person sees, and hand back what had it before"},
     {"id":"google-maps::navigation::start","to":"nobody_else","why":"refuses every call, since it happens in the Maps app on the person's phone; it would start guidance only they hear"},
     {"id":"google-maps::offline-maps::download","to":"nobody_else","why":"refuses every call, since it happens in the Maps app on the person's phone; it would save a map on that phone, which can be deleted again"},
-    {"id":"google-maps::parking::save","to":"nobody_else","why":"refuses every call, since it happens in the Maps app on the person's phone; it would mark on that phone where the car is, which nobody else sees"}
+    {"id":"google-maps::parking::save","to":"nobody_else","why":"refuses every call, since it happens in the Maps app on the person's phone; it would mark on that phone where the car is"}
   ]
 }

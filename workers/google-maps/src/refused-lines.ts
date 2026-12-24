@@ -26,7 +26,7 @@ export const reviewLine = (
 ): Line => ({
   account: input.account,
   says: ({ most }) =>
-    `Review the place ${whole(input.place_id)} PUBLICLY in the person's name: ${input.rating} of 5 stars, ${input.text === undefined ? "without words" : quoted(input.text, most)}. It replaces their earlier review`,
+    `Review the place ${whole(input.place_id)} PUBLICLY in the person's name: ${input.rating} of 5 stars, ${input.text === undefined ? "without words" : quoted(input.text, most)}. It replaces any earlier review of theirs`,
 });
 
 export const photoLine = (

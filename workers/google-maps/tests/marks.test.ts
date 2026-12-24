@@ -94,7 +94,7 @@ test("the person reads who will see it, and under whose name", async () => {
       rating: 4,
       text: "Quiet in the morning",
     }),
-    'Review the place "ChIJk" PUBLICLY in the person\'s name: 4 of 5 stars, "Quiet in the morning". It replaces their earlier review. As default account'
+    'Review the place "ChIJk" PUBLICLY in the person\'s name: 4 of 5 stars, "Quiet in the morning". It replaces any earlier review of theirs. As default account'
   );
   assert.equal(
     await lineOf(contracts.describeBookPlace, {

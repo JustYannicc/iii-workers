@@ -106,7 +106,7 @@ const limit = optional(
 );
 
 export const searchPlaces = defineFunction({
-  description: `Searches Google Maps for places by words, such as pizza near Gare de Lyon or the Louvre, optionally near a point. Returns names, addresses, locations and place ids; google-maps::places::get has ratings and opening hours. ${costs("at most about $0.04")}`,
+  description: `Searches Google Maps for places by words, such as pizza near Gare de Lyon or the Louvre, optionally near a point. Returns names, addresses, locations and place ids; google-maps::places::get has ratings and opening hours. ${costs("about $0.03")}`,
   error: Failure,
   id: "google-maps::places::search",
   input: Schema.Struct({
@@ -232,7 +232,7 @@ const placeInput = Schema.Struct({
 });
 
 export const getPlace = defineFunction({
-  description: `One place by its place id, with rating, opening hours, local time, phone, website and price level, and with energy set its chargers or fuel prices, where Google has them. ${costs("about $0.02")}`,
+  description: `One place by its place id, with rating, opening hours, local time, phone, website and price level, and with energy set its chargers or fuel prices, where Google has them. ${costs("about $0.02, or $0.025 with energy")}`,
   error: Failure,
   id: "google-maps::places::get",
   input: Schema.Struct({
