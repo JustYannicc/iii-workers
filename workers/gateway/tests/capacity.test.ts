@@ -7,6 +7,7 @@ import { runwayOf } from "../src/capacity.ts";
 import type { CapacitySample, SampledAccount } from "../src/capacity.ts";
 import { capacityRunway, capacitySample } from "../src/contracts.ts";
 import { list } from "./balance-fixtures.ts";
+import { FIXTURE_NOW } from "./fixtures.ts";
 import { harness } from "./harness.ts";
 
 const HOUR = 3_600_000;
@@ -129,4 +130,43 @@ test("the gateway keeps a reading of every account and the runway reads it", asy
     assert.equal(kind.status, "unknown");
     assert.ok(kind.accounts.length > 0);
   }
+});
+
+/** What the runway says a single Codex account with these headers has left, in percent. */
+const leftOf = async (signals: Readonly<Record<string, string>>) => {
+  const [first] = list().files;
+  assert.ok(first !== undefined);
+  const codex = {
+    ...first,
+    provider: "codex",
+    quota: { ...first.quota, signals },
+  };
+  const stub = harness(
+    { "auth-files": { body: { files: [codex] } } },
+    { state: memoryState() }
+  );
+  const sampled = await stub.run(call(capacitySample, {}));
+  assert.equal(sampled._tag, "Success");
+  const read = await stub.run(call(capacityRunway, {}));
+  assert.ok(read._tag === "Success");
+  return read.success.kinds[0]?.leftPercent;
+};
+
+test("the runway goes by a Codex account's own week, whatever order the headers come in", async () => {
+  const reset = String(Math.floor(FIXTURE_NOW / 1000) + 172_800);
+  const week = (name: string, used: string) => ({
+    [`x-codex-${name}-reset-at`]: reset,
+    [`x-codex-${name}-used-percent`]: used,
+    [`x-codex-${name}-window-minutes`]: "10080",
+  });
+  const own = week("secondary", "90");
+  const models = week("bengalfox-secondary", "5");
+  assert.deepEqual(
+    await Promise.all([
+      leftOf({ ...own, ...models }),
+      leftOf({ ...models, ...own }),
+    ]),
+    [10, 10]
+  );
+  assert.notEqual(await leftOf(models), 95);
 });

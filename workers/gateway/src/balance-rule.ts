@@ -31,12 +31,21 @@ const minutesOf = (window: Window): number | undefined => {
   return unit === undefined ? undefined : Number(match?.count) * unit;
 };
 
+/** Codex names the limits of single models like these two and gives them the same length. */
+const CODEX_OWN = new Set(["primary", "secondary"]);
+
+/** The limits of the account as a whole. One model's week says nothing of what the account has left. */
+const ownWindows = ({ kind, limits }: RuleAccountFacts) =>
+  kind === "codex"
+    ? limits.windows.filter(({ name }) => CODEX_OWN.has(name))
+    : limits.windows;
+
 /** The window the rule reads: the longest (or shortest) of the account's own, never a model's. */
 export const ruleWindow = (
   account: RuleAccountFacts,
   which: RuleParameters["window"]
 ): Window | undefined => {
-  const sized = account.limits.windows.flatMap((window) => {
+  const sized = ownWindows(account).flatMap((window) => {
     const minutes = minutesOf(window);
     return minutes === undefined ? [] : [{ minutes, window }];
   });
@@ -120,7 +129,7 @@ const refusedUntil = (account: RuleAccountFacts, now: number) =>
   account.limits.observedAt === undefined
     ? undefined
     : latest(
-        account.limits.windows.flatMap((each) =>
+        ownWindows(account).flatMap((each) =>
           minutesOf(each) !== undefined &&
           each.status === "rejected" &&
           each.resetsAt !== undefined &&

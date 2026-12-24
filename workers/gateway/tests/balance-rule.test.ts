@@ -242,3 +242,32 @@ test("the window is the longest by its minutes, and a model's window never count
   assert.equal(ruleWindow(codex, "long")?.name, "primary");
   assert.equal(ruleWindow(codex, "short")?.name, "secondary");
 });
+
+const week = (name: string, usedPercent: number) => ({
+  leftPercent: 100 - usedPercent,
+  name,
+  resetsAt: at(48 * HOUR),
+  usedPercent,
+  windowMinutes: 10_080,
+});
+
+const codex = (...windows: RuleAccountFacts["limits"]["windows"]) =>
+  account("a", 0, 0, {
+    kind: "codex",
+    limits: { observedAt: at(-60_000), windows },
+  });
+
+test("a Codex account goes by its own week, not by the week of one model, in either order", () => {
+  const own = week("secondary", 90);
+  const models = week("bengalfox-secondary", 5);
+  for (const windows of [
+    [own, models],
+    [models, own],
+  ]) {
+    assert.equal(ruleWindow(codex(...windows), "long")?.name, "secondary");
+    assert.equal(rule([codex(...windows)]).accounts[0]?.left, 0.1);
+  }
+  // Without its own, what the account has left is not known.
+  assert.equal(ruleWindow(codex(models), "long"), undefined);
+  assert.equal(rule([codex(models)]).accounts[0]?.reason, "no-reading");
+});
