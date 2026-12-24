@@ -3,7 +3,10 @@
 // agent that reaches for it learns why and what route it needs.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeId, NeedsPersonApproval } from "person-approval/contract";
+import { asked } from "person-approval/line";
 
+import { courseLine, membershipLine } from "../account-lines.ts";
 import { Failure, NotOffered, NotPossible } from "../failures.ts";
 import { account, writes } from "../shapes.ts";
 
@@ -19,18 +22,36 @@ const PAYMENT =
 const PAYMENT_ROUTE =
   "Connect's signed-in web sessions driving ASVZ's own pages, with the payment held for the person's approval";
 
+const Price = Schema.Struct({
+  amount: Schema.NonEmptyString,
+  currency: Schema.NonEmptyString,
+}).annotate({ description: "What it costs in total." });
+
+/** The input of registerForCourse, and the line the person reads. */
+export const courseRegistration = asked(
+  Schema.Struct({
+    account,
+    class_id: Schema.Int.annotate({
+      description: "The course's id, the class_id of its lessons.",
+    }),
+    price: Price,
+    title: Schema.NonEmptyString.annotate({
+      description: "The course's title.",
+    }),
+  }),
+  courseLine
+);
+
 export const registerForCourse = Object.assign(
   defineFunction({
+    approvalDescribe: describeId({ id: "asvz::registrations::create" }),
     description: `Registers the member for a paid course. Not offered, so it always fails with NotOffered: ${PAYMENT}`,
-    error: Schema.Union([Failure, NotOffered]),
+    error: Schema.Union([...Failure.members, NeedsPersonApproval, NotOffered]),
     ...writes,
     id: "asvz::registrations::create",
-    input: Schema.Struct({
-      account,
-      class_id: Schema.Int.annotate({
-        description: "The course's id, the class_id of its lessons.",
-      }),
-    }),
+    onBehalf: "spends",
+    refuses: PAYMENT,
+    input: courseRegistration.input,
     output: Schema.Struct({ registered: Schema.Boolean }),
   }),
   {
@@ -42,13 +63,28 @@ export const registerForCourse = Object.assign(
   }
 );
 
+/** The input of renewMembership, and the line the person reads. */
+export const renewal = asked(
+  Schema.Struct({
+    account,
+    membership: Schema.NonEmptyString.annotate({
+      description: "The membership's name.",
+    }),
+    price: Price,
+  }),
+  membershipLine
+);
+
 export const renewMembership = Object.assign(
   defineFunction({
+    approvalDescribe: describeId({ id: "asvz::memberships::renew" }),
     description: `Renews, extends or applies for an ASVZ membership. Not offered, so it always fails with NotOffered: ${PAYMENT}`,
-    error: Schema.Union([Failure, NotOffered]),
+    error: Schema.Union([...Failure.members, NeedsPersonApproval, NotOffered]),
     ...writes,
     id: "asvz::memberships::renew",
-    input: Schema.Struct({ account }),
+    onBehalf: "spends",
+    refuses: PAYMENT,
+    input: renewal.input,
     output: Schema.Struct({ renewed: Schema.Boolean }),
   }),
   {

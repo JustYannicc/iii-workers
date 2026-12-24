@@ -4,6 +4,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeId, NeedsPersonApproval } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   EnrolmentClosed,
@@ -75,7 +76,9 @@ export const enrol = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: "asvz::enrolments::create" }),
   id: "asvz::enrolments::create",
-  input: Schema.Struct({ account, lesson_id: LessonId, ...ApprovedLesson }),
+  input: takesOnly(
+    Schema.Struct({ account, lesson_id: LessonId, ...ApprovedLesson })
+  ),
   onBehalf: "sends",
   output: Schema.Struct({
     already: Schema.Boolean.annotate({
@@ -98,15 +101,17 @@ export const withdraw = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: "asvz::enrolments::delete" }),
   id: "asvz::enrolments::delete",
-  input: Schema.Struct({
-    account,
-    cancel_until: Schema.NullOr(Schema.String).annotate({
-      description:
-        "Until when ASVZ takes a withdrawal, as asvz::lessons::get gives it (cancel_until); null when it does not say.",
-    }),
-    lesson_id: LessonId,
-    ...ApprovedLesson,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      cancel_until: Schema.NullOr(Schema.String).annotate({
+        description:
+          "Until when ASVZ takes a withdrawal, as asvz::lessons::get gives it (cancel_until); null when it does not say.",
+      }),
+      lesson_id: LessonId,
+      ...ApprovedLesson,
+    })
+  ),
   onBehalf: "sends",
   output: Schema.Struct({ withdrawn: Schema.Boolean }),
 });

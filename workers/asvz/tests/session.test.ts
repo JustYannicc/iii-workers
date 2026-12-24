@@ -187,11 +187,26 @@ const member = (made: typeof json.input.Type): Answered => {
 const glob = (pattern: string) =>
   new RegExp(`^${pattern.replaceAll("*", "[^/]+")}$`, "u");
 
+const LEAVING = {
+  account: "personal",
+  registration_id: "a1b2c3",
+  starts: "2027-01-06T19:00:00+01:00",
+  title: "Climbing Course",
+};
+const CHANGE = {
+  account: "personal",
+  changes: [
+    { field: "phone", now: "+00 00 000 00 00", to: "+00 11 111 11 11" },
+  ],
+};
+
 test("the twelve signed-in calls leave routing to web-sessions", async () => {
   const { calls, gate, run } = worker({ answer: member });
   const account = "personal";
   gate.allow(enrol, FACTS, SESSION);
   gate.allow(withdraw, WITHDRAWAL, SESSION);
+  gate.allow(leaveWaitlist, LEAVING, SESSION);
+  gate.allow(updateProfile, CHANGE, SESSION);
   const made: Effect.Effect<unknown, unknown, IIIWorker>[] = [
     call(listEnrolments, { account }),
     call(getEnrolment, { account, lesson_id: 800_001 }),
@@ -202,9 +217,9 @@ test("the twelve signed-in calls leave routing to web-sessions", async () => {
     call(requestInsuranceConfirmation, { account, membership_id: "m-1" }),
     call(listRegistrations, { account }),
     call(listWaitlist, { account }),
-    call(leaveWaitlist, { account, registration_id: "a1b2c3" }),
+    call(leaveWaitlist, LEAVING, fromAgent),
     call(getProfile, { account }),
-    call(updateProfile, { account, changes: { phone: "+00 11 111 11 11" } }),
+    call(updateProfile, CHANGE, fromAgent),
   ];
   // One call after the other, as a person would make them.
   await run(Effect.all(made.map((one) => Effect.result(one))));
@@ -215,11 +230,15 @@ test("the twelve signed-in calls leave routing to web-sessions", async () => {
   );
   assert.deepEqual(
     calls
-      .filter((sent) => sent.path.endsWith("/Enrollment"))
-      .map((sent) => [sent.method, sent.approved !== undefined]),
+      .filter(
+        (sent) => sent.method !== "GET" && !sent.path.endsWith("/Request")
+      )
+      .map((sent) => [sent.method, sent.path, sent.approved !== undefined]),
     [
-      ["POST", true],
-      ["DELETE", true],
+      ["POST", "/tn-api/api/Lessons/800001/Enrollment", true],
+      ["DELETE", "/tn-api/api/Lessons/800001/Enrollment", true],
+      ["PUT", "/tn-api/api/Registrations/a1b2c3/Deleted", true],
+      ["PUT", "/tn-api/api/MemberPerson", true],
     ]
   );
   const endpoints = asvzSite.site.endpoints

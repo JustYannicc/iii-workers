@@ -1,8 +1,11 @@
 // The rest of a member's own account: the profile, a lesson's live stream, the course waitlist
 // and the health-insurer confirmation. Each is the call ASVZ's app makes on the same page, sent
 // as the account through the signed-in door, in turn.
-import { Effect, Schema } from "effect";
+import { isDeepStrictEqual } from "node:util";
+
+import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
 
 import {
   ConfirmationRefused,
@@ -12,13 +15,14 @@ import {
   listWaitlist,
   NotOffered,
   NotOnWaitlist,
+  ProfileChanged,
   profilePicture,
   requestInsuranceConfirmation,
   UnknownProfileField,
   updateProfile,
 } from "./contracts.ts";
 import { accepted, written } from "./http.ts";
-import { asMember, readProfile } from "./member.ts";
+import { asMember, notBuilt, readProfile, sendApproved } from "./member.ts";
 import {
   CONFIRMATION_REFUSALS,
   itemsOf,
@@ -29,77 +33,109 @@ import {
   STREAM_STATES,
   waitlistEntryOf,
 } from "./raw.ts";
+import { accountFor } from "./session.ts";
+import { API_PATH, asvzKit } from "./site.ts";
 
 export const getProfileLive = implement(getProfile, ({ account }) =>
   readProfile(account).pipe(Effect.map((profile) => ({ profile })))
 );
 
 type Json = typeof Schema.Json.Type;
+type Fields = Readonly<Record<string, Json>>;
 
-const isFields = (
-  value: Json | undefined
-): value is Readonly<Record<string, Json>> =>
+const isFields = (value: Json | undefined): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * The profile with `changes` applied field by field, nested objects included, and the names of
- * changed fields the profile does not have.
- */
-const merged = (
-  current: Readonly<Record<string, Json>>,
-  changes: Readonly<Record<string, Json>>,
-  at = ""
-): {
-  readonly profile: Readonly<Record<string, Json>>;
-  readonly unknown: readonly string[];
-} => {
-  const profile: Record<string, Json> = { ...current };
-  const unknown: string[] = [];
-  for (const [field, value] of Object.entries(changes)) {
-    const name = `${at}${field}`;
-    const before = current[field];
-    if (!Object.hasOwn(current, field)) {
-      unknown.push(name);
-    } else if (isFields(before) && isFields(value)) {
-      const inner = merged(before, value, `${name}.`);
-      profile[field] = inner.profile;
-      unknown.push(...inner.unknown);
-    } else {
-      profile[field] = value;
-    }
+/** What a field holds by its dotted path; undefined when the profile has no such field. */
+const heldIn = (profile: Fields, field: string): Json | undefined => {
+  let here: Json | undefined = profile;
+  for (const name of field.split(".")) {
+    here = isFields(here) && Object.hasOwn(here, name) ? here[name] : undefined;
   }
-  return { profile, unknown };
+  return here;
 };
 
+/** The profile with one field, by its path, holding `to`. */
+const withField = (
+  profile: Fields,
+  [name = "", ...rest]: readonly string[],
+  to: Json
+): Fields => {
+  const inner = profile[name];
+  return {
+    ...profile,
+    [name]:
+      rest.length > 0 && isFields(inner) ? withField(inner, rest, to) : to,
+  };
+};
+
+/** Where a field is in the body, as a JSON pointer. */
+const pointerTo = (field: string) =>
+  `/${field
+    .split(".")
+    .map((name) => name.replaceAll("~", "~0").replaceAll("/", "~1"))
+    .join("/")}`;
+
 /** Every field of the profile by its dotted path, nested ones included. */
-const paths = (
-  fields: Readonly<Record<string, Json>>,
-  at = ""
-): readonly string[] =>
+const paths = (fields: Fields, at = ""): readonly string[] =>
   Object.entries(fields).flatMap(([field, value]) =>
     isFields(value) ? paths(value, `${at}${field}.`) : [`${at}${field}`]
   );
 
 export const updateProfileLive = implement(
   updateProfile,
-  ({ account, changes }) =>
+  ({ account, changes, kept }) =>
     Effect.gen(function* updating() {
+      const proof = yield* requirePersonApproval(updateProfile);
       const log = yield* EvlogLogger;
       const current = yield* readProfile(account);
-      const { profile, unknown } = merged(current, changes);
+      const stays =
+        kept === undefined ? [] : [{ field: kept.field, now: kept.text }];
+      const named = [...changes, ...stays];
+      const unknown = named.filter(
+        ({ field }) => heldIn(current, field) === undefined
+      );
       if (unknown.length > 0) {
         return yield* new UnknownProfileField({
-          fields: [...unknown],
+          fields: unknown.map(({ field }) => field),
           known: paths(current),
         });
       }
+      const moved = named.filter(
+        ({ field, now }) => !isDeepStrictEqual(heldIn(current, field), now)
+      );
+      if (moved.length > 0) {
+        return yield* new ProfileChanged({
+          fields: moved.map(({ field }) => field),
+        });
+      }
       // The whole profile goes back, as the page's form sends it.
-      yield* asMember(account, {
-        body: profile,
-        method: "PUT",
-        path: "/MemberPerson",
-        site: "schalter",
-      }).pipe(
+      let profile: Fields = current;
+      for (const { field, to } of changes) {
+        profile = withField(profile, field.split("."), to);
+      }
+      // web-sessions wants one bound place that is a text: whose profile it is, or the first new one.
+      const text =
+        kept?.field ??
+        changes.find(({ to }) => Predicate.isString(to) && to !== "")?.field;
+      const intent = yield* asvzKit
+        .approvedJson(proof, {
+          account: yield* accountFor(account),
+          binds: Object.fromEntries([
+            ...changes.map(({ field, to }) => [pointerTo(field), to] as const),
+            ...stays.map(({ field, now }) => [pointerTo(field), now] as const),
+          ]),
+          body: profile,
+          method: "PUT",
+          path: `${API_PATH}/MemberPerson`,
+          // The contract holds a call to at least one text.
+          terms: { recipient: pointerTo(text ?? "") },
+        })
+        .pipe(notBuilt(account));
+      yield* sendApproved(
+        { method: "PUT", path: "/MemberPerson", site: "schalter" },
+        intent
+      ).pipe(
         Effect.flatMap(
           written(
             "changing the profile",
@@ -107,7 +143,7 @@ export const updateProfileLive = implement(
           )
         )
       );
-      log.set({ profile: { changed: Object.keys(changes) } });
+      log.set({ profile: { changed: changes.map(({ field }) => field) } });
       // What ASVZ keeps now, not what was sent; if it cannot be read back, the change still
       // happened, and what was sent is the best answer.
       return {
@@ -121,8 +157,9 @@ export const updateProfileLive = implement(
     })
 );
 
-export const profilePictureLive = implement(profilePicture, () =>
-  Effect.fail(new NotOffered(profilePicture.plan))
+export const profilePictureLive = implement(
+  profilePicture,
+  refusing(profilePicture, () => new NotOffered(profilePicture.plan))
 );
 
 export const getLivestreamLive = implement(
@@ -163,18 +200,33 @@ const waitlist = (account: string | undefined) =>
 
 export const leaveWaitlistLive = implement(
   leaveWaitlist,
-  ({ account, registration_id }) =>
+  ({ account, registration_id, starts, title }) =>
     Effect.gen(function* leaving() {
+      const proof = yield* requirePersonApproval(leaveWaitlist);
+      const intent = yield* asvzKit
+        .approvedJson(proof, {
+          account: yield* accountFor(account),
+          binds: { "{registration}": registration_id },
+          method: "PUT",
+          params: { registration: registration_id },
+          path: `${API_PATH}/Registrations/{registration}/Deleted`,
+          terms: { recipient: "{registration}" },
+        })
+        .pipe(notBuilt(account));
       // Only an entry of the waitlist: the same call on a course registration would cancel it.
-      const entries = yield* waitlist(account);
-      if (!entries.some((entry) => entry.id === registration_id)) {
+      const entries = yield* waitlist(intent.request.account);
+      const entry = entries.find(({ id }) => id === registration_id);
+      if (entry?.title !== title || entry.starts !== starts) {
         return yield* new NotOnWaitlist({ registration_id });
       }
-      yield* asMember(account, {
-        method: "PUT",
-        path: `/Registrations/${encodeURIComponent(registration_id)}/Deleted`,
-        site: "schalter",
-      }).pipe(
+      yield* sendApproved(
+        {
+          method: "PUT",
+          path: `/Registrations/${encodeURIComponent(registration_id)}/Deleted`,
+          site: "schalter",
+        },
+        intent
+      ).pipe(
         Effect.flatMap(
           written(
             "leaving the waitlist",

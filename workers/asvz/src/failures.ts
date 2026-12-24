@@ -159,13 +159,23 @@ export class UnknownProfileField extends Schema.TaggedError<UnknownProfileField>
   }
 }
 
-/** The id is not an entry of the member's course waitlist; nothing was sent. */
+/** The profile holds something else than the person read; nothing was changed. */
+export class ProfileChanged extends Schema.TaggedError<ProfileChanged>()(
+  "ProfileChanged",
+  { fields: Schema.Array(Schema.String) }
+) {
+  override get message() {
+    return `the profile is no longer what was approved (${this.fields.join(", ")}): nothing was changed; ask again with what asvz::profile::get shows now`;
+  }
+}
+
+/** No entry of the member's course waitlist has that id, title and start; nothing was sent. */
 export class NotOnWaitlist extends Schema.TaggedError<NotOnWaitlist>()(
   "NotOnWaitlist",
   { registration_id: Schema.String }
 ) {
   override get message() {
-    return `${this.registration_id} is not on the member's course waitlist: take an id from asvz::registrations::waitlist`;
+    return `${this.registration_id} is not on the member's course waitlist with that title and start: take them from asvz::registrations::waitlist`;
   }
 }
 

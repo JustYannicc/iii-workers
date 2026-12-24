@@ -3,6 +3,7 @@
 import { Schema } from "effect";
 import { RunInput, RunOutput } from "iii-effect-adapters/schedule";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { Failure, NoSuchLesson } from "../failures.ts";
 import { Follow, Lesson, LessonId, optional } from "../shapes.ts";
@@ -13,13 +14,15 @@ export const follow = defineFunction({
   error: Schema.Union([Failure, NoSuchLesson]),
   id: "asvz::follows::add",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    lesson_id: LessonId,
-    whole_class: optional(
-      Schema.Boolean,
-      "Follow every coming lesson of this lesson's class, within the lookAheadDays setting."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      lesson_id: LessonId,
+      whole_class: optional(
+        Schema.Boolean,
+        "Follow every coming lesson of this lesson's class, within the lookAheadDays setting."
+      ),
+    })
+  ),
   output: Follow,
 });
 
@@ -38,7 +41,7 @@ export const unfollow = defineFunction({
   keeps:
     "The answer has what was followed, and asvz::follows::add follows it again while ASVZ still has the lesson.",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ lesson_id: LessonId }),
+  input: takesOnly(Schema.Struct({ lesson_id: LessonId })),
   output: Schema.Struct({
     follow: Schema.NullOr(Follow).annotate({
       description:
@@ -57,6 +60,7 @@ export const checkFollowsNow = defineFunction({
   description: CHECK_DESCRIPTION,
   id: "asvz::follows::check",
   onBehalf: "nobody_else",
+  // Its schedule serves it with an input of its own, which cron fills.
   input: RunInput,
   output: RunOutput,
 });

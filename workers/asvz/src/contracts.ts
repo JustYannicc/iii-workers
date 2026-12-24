@@ -18,6 +18,7 @@ export {
   NotOnWaitlist,
   NotOpenYet,
   NotPossible,
+  ProfileChanged,
   SessionRefused,
   SignedInFailure,
   SignInRequired,
@@ -77,9 +78,12 @@ export {
   updateProfile,
 } from "./contracts/account.ts";
 export {
+  describeCourse,
   describeEnrol,
   describeInsuranceConfirmation,
   describeLeaveWaitlist,
+  describePicture,
   describeProfileUpdate,
+  describeRenewal,
   describeWithdraw,
 } from "./contracts/describe.ts";
