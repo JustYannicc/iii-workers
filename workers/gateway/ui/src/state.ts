@@ -7,6 +7,7 @@ import * as Atom from "effect/reactivity/Atom";
 import {
   action,
   callNow,
+  clearings,
   consoleClient,
   consoleRuntime,
   failureOf,
@@ -52,6 +53,12 @@ type Unanswered = NonNullable<
   Extract<AccountResets, { state: "read" }>["unanswered"]
 >;
 
+interface Recorded {
+  /** How often the page was cleared when these were read. */
+  readonly cleared: number;
+  readonly known: ReadonlyMap<string, Unanswered>;
+}
+
 const configChanged = "gateway::on-config-change";
 /** What makes every figure on the page another thing's: nothing from before it comes back. */
 export const forgetOn = [configChanged];
@@ -95,18 +102,21 @@ export const balance = query(balanceExplain, {}, balanceChanges, {
 // that go and come back with the account list do not ask again.
 export const resets = query(resetsList, {}, listChanges, {
   ...readOptions,
+  // A count from before a use says nothing, wherever the use was made.
+  keepOutdated: false,
   remember: true,
   unavailable: noAnswer,
 }).pipe(Atom.keepAlive);
 /**
  * The uses nobody answered, by account. A read that fails, or that says nothing of an account, does
- * not settle one, so its line stays until a reading does.
+ * not settle one, so its line stays until a reading does, or until the settings point at another
+ * proxy, whose accounts these are not.
  */
-export const unanswered = Atom.make((get): ReadonlyMap<string, Unanswered> => {
+const unansweredOf = Atom.make((get): Recorded => {
   const result = get(resets);
-  const known = new Map(
-    Option.getOrUndefined(get.self<ReadonlyMap<string, Unanswered>>())
-  );
+  const cleared = get(clearings);
+  const before = Option.getOrUndefined(get.self<Recorded>());
+  const known = new Map(before?.cleared === cleared ? before.known : undefined);
   if (AsyncResult.isSuccess(result)) {
     for (const entry of result.value.accounts) {
       if (entry.state === "read") {
@@ -117,8 +127,9 @@ export const unanswered = Atom.make((get): ReadonlyMap<string, Unanswered> => {
       }
     }
   }
-  return known;
+  return { cleared, known };
 }).pipe(Atom.keepAlive);
+export const unanswered = Atom.make((get) => get(unansweredOf).known);
 /** How often the person had the resets read again. */
 export const resetReadings = Atom.make(0);
 
@@ -297,9 +308,10 @@ export const checkResets = Atom.family((index: string) => {
 
 /**
  * Uses one reset. The row stays busy until what is left has been read again, however it went. How it
- * went is kept while the page is open, also while a refused account list takes the row away.
+ * went is kept while the page is open, also while a refused account list takes the row away. `_row`
+ * names the account and the settings it was read under.
  */
-export const useReset = Atom.family((_index: string) => {
+export const useReset = Atom.family((_row: string) => {
   const send = action(resetUse, writeOptions);
   return Atom.fn<typeof resetUse.input.Type>()((input, get) =>
     Effect.gen(function* sendReset() {

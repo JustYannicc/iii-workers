@@ -98,7 +98,12 @@ const ManagedAccountRow = ({
         },
       }
     : actions;
-  const { limits, line } = useResets({ account, announce, confirm });
+  const { limits, line } = useResets({
+    account,
+    announce,
+    confirm,
+    locked,
+  });
   return (
     <AccountRow
       account={account}
