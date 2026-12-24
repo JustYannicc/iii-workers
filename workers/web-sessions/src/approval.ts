@@ -9,8 +9,9 @@ import type { Approval, ApprovalSpec, PersonApproved } from "person-approval";
 
 import { NotAllowed } from "./contracts.ts";
 import type { Step } from "./contracts.ts";
-import { isReadable, tellsWhat, unreadRequest } from "./deletion.ts";
+import { isReadable, tellsWhat } from "./deletion.ts";
 import { canonical } from "./preview.ts";
+import { commitsAt } from "./step-shape.ts";
 import type { Approval as WireApproval } from "./step-shape.ts";
 
 type Preview = Extract<Step, { readonly do: "preview" }>;
@@ -245,10 +246,26 @@ export const issuedApproval = (
   });
 
 /**
+ * The first step, from the commit on, that sends a request of its own instead of acting on the page
+ * the person's facts were read from: nothing compares what it sends with what they approved. A json
+ * call that is not a GET, or an address whose opening is the commit.
+ */
+const unreadRequest = (steps: readonly Step[]): number | undefined => {
+  const [commit = steps.length] = commitsAt(steps);
+  const at = steps.findIndex(
+    (step, index) =>
+      index >= commit &&
+      ((step.do === "json" && step.method !== "GET") ||
+        (step.do === "go" && step.commits === true))
+  );
+  return at === -1 ? undefined : at;
+};
+
+/**
  * What a write's approval must hold, checked by the kit as it builds one and by web-sessions
  * before a run: every fact a preview must show is among the approved arguments, every preview has
  * one, and the terms (the total, the recipient, or what a send publishes or a deletion takes) are
- * among them. A deletion for good sends no request of its own from its commit on.
+ * among them. From its commit on, a write sends no request of its own.
  */
 export const approvalHolds = (
   site: string,
@@ -277,11 +294,10 @@ export const approvalHolds = (
         site,
       });
     }
-    const unread =
-      mark === "deletes_for_good" ? unreadRequest(input.steps) : undefined;
+    const unread = unreadRequest(input.steps);
     if (unread !== undefined) {
       return yield* new NotAllowed({
-        reason: `step ${unread + 1} sends a request nothing compares with what the person approved: a deletion for good commits on the page its preview read, or goes through approvedJson`,
+        reason: `step ${unread + 1} sends a request nothing compares with what the person approved: a write commits on the page its preview read, or goes through approvedJson`,
         site,
       });
     }
