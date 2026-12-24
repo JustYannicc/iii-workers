@@ -35,7 +35,6 @@ import {
   identityBound,
   identityOrigin,
   provingRequest,
-  refusedOnce,
   sendAs,
   tryProof,
   unknownCredential,
@@ -462,7 +461,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     // Nothing was asked of the service, so a first no it gave a request stands (api.ts's saidNoTo).
     const { first_no: first } = current;
     return first?.of === "account" || first?.of === "credential"
-      ? { ...checked, first_no: first, last_error: refusedOnce(service) }
+      ? { ...checked, first_no: first }
       : checked;
   });
   if (asksKeyEnd(service)) {

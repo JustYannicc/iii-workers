@@ -859,7 +859,7 @@ test("a key that never worked is not shown to work by a public address after a 4
       answers.reply = {};
       yield* routeOf(ALONE, "/v1/public");
       const after = yield* row;
-      assert.notEqual(after.proof, "proved");
+      assert.equal(after.proof, "none");
       assert.equal(after.key_unchecked, true);
       assert.equal(world.events.length, events, "nobody is told it works");
       assert.deepEqual((yield* findAccount(ALONE.id, account)).first_no, noted);
@@ -1136,7 +1136,17 @@ for (const [name, { steps, where }] of Object.entries(UNCHECKED)) {
             : retryChecks("timer").pipe(Effect.andThen(checkAll(false)));
           seen.push([after, did, answer, standsOf(yield* row)]);
         }
-        assert.deepEqual(seen, steps);
+        // Where nothing can ask again by itself, the row does not say that connect could not check.
+        const quiet = at === SUITE_CHECKS ? "quiet" : "works";
+        assert.deepEqual(
+          seen,
+          steps.map(([after, did, answer, stands]) => [
+            after,
+            did,
+            answer,
+            stands === "quiet" ? quiet : stands,
+          ])
+        );
       })
     );
   });
