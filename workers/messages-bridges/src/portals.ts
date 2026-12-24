@@ -124,21 +124,28 @@ export const endsAtOf = (login: BridgeLogin | undefined) =>
     : undefined;
 
 /**
- * What a status read, or Check now, may tell connect of a login: it works (connected, or warned that
- * its network will end it, which the bridge says in place of connected), it needs a new sign-in, or
- * neither can be said (on its way, a fault the bridge cannot name, held back).
+ * How a login is, as a status read or Check now finds it: it works (connected, or warned that its
+ * network will end it, which the bridge says in place of connected), it needs a new sign-in, its
+ * network holds the account back, or neither can be said: it is on its way, or has a fault the
+ * bridge cannot name.
  */
 export const healthOf = (
   network: string,
   login: BridgeLogin | undefined
-): "works" | "sign_in_again" | "unsaid" => {
+): "works" | "sign_in_again" | "held" | "on_its_way" | "fault" => {
   if (login?.state?.state_event === "CONNECTED") {
     return "works";
   }
-  if (signInAt(network, login) === "needed") {
-    return "sign_in_again";
+  const signIn = signInAt(network, login);
+  if (signIn !== "good") {
+    return signIn === "held" ? "held" : "sign_in_again";
   }
-  return endsAtOf(login) === undefined ? "unsaid" : "works";
+  if (endsAtOf(login) !== undefined) {
+    return "works";
+  }
+  return statusOf(login?.state?.state_event) === "connecting"
+    ? "on_its_way"
+    : "fault";
 };
 
 /** A login as an account of the model. One held back needs the person too: in the network's app. */

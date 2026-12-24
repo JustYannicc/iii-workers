@@ -1,16 +1,17 @@
 // How each kept account's login is, told to connect (`connect::accounts::report`), whose row for it
-// otherwise stays as the sign-in left it. A login the bridge reports as needing a sign-in (logged
-// out, bad credentials) or no longer has is not ok, `sign_in_again`, and the row asks for a sign-in;
-// one that is connected is ok, also while the bridge warns that its network will end it, which goes
-// along as the day. Of any other (on its way, a fault the bridge cannot name, held back by its
-// network) nothing is told: it neither works nor needs a sign-in, and connect's row keeps its
-// last state. Each account is told once per change of that, from what a status read of
-// the bridges' logins saw (the hub's accounts list, and a look every
-// `healthMinutes`), and told again every
+// otherwise stays as the sign-in left it:
+// - it works: connected, also while the bridge warns that its network will end it, which goes along
+//   as the day;
+// - `sign_in_again`: the bridge says signed out (logged out, bad credentials) or no longer has it;
+// - `held_by_service`: its network holds the account back, and a sign-in would not help;
+// - `service_unavailable`: for a while now the bridge could say neither, being on its way or having
+//   a fault it cannot name. The row stays connected and says that it could not be checked.
+// Each account is told once per change of that, from what a status read of the bridges' logins saw
+// (the hub's accounts list, and a look every `healthMinutes`), and told again every
 // `reportMinutes`; never per message. A bridge that does not answer has nothing told of its
 // accounts, so connect's row is left as it is. A report connect did not take is said once per
-// change and told again on the next read. Nothing of who the login is goes with
-// it: connect keeps its own words for the row.
+// change and told again on the next read. Nothing of who the login is goes with it: connect keeps
+// its own words for the row.
 import { reportAccount } from "connect/contracts";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { call, saidOnce } from "iii-effect";
@@ -22,15 +23,28 @@ import type { SeenLogins } from "./portals.ts";
 import { MOST_REPORT_MINUTES, settings } from "./settings.ts";
 import { keptAccounts } from "./sign-in-state.ts";
 
+/** What connect is told of an account; `warned`: it works, and its network will end it. */
+type Said =
+  | "works"
+  | "warned"
+  | "sign_in_again"
+  | "held_by_service"
+  | "service_unavailable";
+
 /**
  * What connect last showed of each account, by bridge, row and name, as far as this worker knows:
  * what it told, and when the bridge was asked for that, or what a sign-in it finished made connect
  * show (connected), and when. A change from that is told at once.
  */
-const told = new Map<
-  string,
-  { readonly ok: boolean; readonly at: number; readonly warned?: boolean }
->();
+const told = new Map<string, { readonly said: Said; readonly at: number }>();
+
+/**
+ * Since when a bridge can say neither that an account works nor what it needs. Most of that passes
+ * within a minute, so connect hears of it only once it lasted: a login on its way ten minutes, a
+ * fault five, which with the usual `healthMinutes` is the second look in a row.
+ */
+const unsaidSince = new Map<string, number>();
+const LASTED_MS = { fault: 5 * 60 * 1000, on_its_way: 10 * 60 * 1000 };
 
 const keyOf = (bridge: Bridge, service: string, account: string) =>
   `${bridge.url} ${service}/${account}`;
@@ -47,7 +61,9 @@ export const shownConnected = (
   Clock.currentTimeMillis.pipe(
     Effect.flatMap((now) =>
       Effect.sync(() => {
-        told.set(keyOf(bridge, service, account), { at: now, ok: true });
+        const key = keyOf(bridge, service, account);
+        told.set(key, { at: now, said: "works" });
+        unsaidSince.delete(key);
       })
     )
   );
@@ -59,14 +75,88 @@ export const shownNothing = (
   account: string
 ) =>
   Effect.sync(() => {
-    told.delete(keyOf(bridge, service, account));
+    const key = keyOf(bridge, service, account);
+    told.delete(key);
+    unsaidSince.delete(key);
   });
 
+/** An account kept here, with the login it keeps. */
+type KeptAccount = Effect.Success<typeof keptAccounts>[number];
+
+/** What to tell of an account whose login was seen like this; nothing while that may yet pass. */
+const toTell = (
+  key: string,
+  health: ReturnType<typeof healthOf>,
+  warned: boolean,
+  asked: number
+): Said | undefined => {
+  if (health === "on_its_way" || health === "fault") {
+    const since = unsaidSince.get(key) ?? asked;
+    unsaidSince.set(key, since);
+    return asked - since >= LASTED_MS[health]
+      ? "service_unavailable"
+      : undefined;
+  }
+  unsaidSince.delete(key);
+  if (health === "held") {
+    return "held_by_service";
+  }
+  return health === "works" && warned ? "warned" : health;
+};
+
 /**
- * Tells connect how each kept account's login is: where that changed since it was last told, or
- * it was last told more than reportMinutes ago. Only what a bridge answered is told, and only while
- * nothing newer is known of the account: a sign-in may have finished since the bridge was asked.
+ * Tells connect how one kept account is, where that changed since it was last told, or it was last
+ * told `every` milliseconds ago; with 0, in any case. Only while nothing newer is known of the
+ * account: a sign-in may have finished since the bridge was asked.
  */
+export const tellOf = Effect.fnUntraced(function* tellOf(
+  { asked, bridge, logins }: SeenLogins,
+  { account, kept, service }: KeptAccount,
+  every: number
+) {
+  const key = keyOf(bridge, service, account);
+  const last = told.get(key);
+  if (last !== undefined && last.at > asked) {
+    return;
+  }
+  const login = logins.find((one) => one.id === kept.login);
+  const endsAt = endsAtOf(login);
+  const said = toTell(
+    key,
+    healthOf(bridge.network, login),
+    endsAt !== undefined,
+    asked
+  );
+  if (
+    said === undefined ||
+    (last !== undefined && last.said === said && asked - last.at < every)
+  ) {
+    return;
+  }
+  const sent = yield* call(
+    reportAccount,
+    said === "works" || said === "warned"
+      ? {
+          account,
+          ...(endsAt === undefined ? undefined : { ends_at: endsAt }),
+          ok: true,
+          service,
+        }
+      : { account, kind: said, ok: false, service }
+  ).pipe(saidOnce("messages-bridges account report", { say: "kind" }));
+  const current = told.get(key);
+  if (current !== last) {
+    // A sign-in or another read said something else while this was on its way. Which of the two
+    // connect took last is unknown: the next look tells it afresh.
+    if (current !== undefined && current.said !== said) {
+      told.delete(key);
+    }
+  } else if (Option.isSome(sent)) {
+    told.set(key, { at: asked, said });
+  }
+});
+
+/** Tells connect how each kept account of the bridges that answered is (tellOf). */
 export const reportHealthOf = (seen: readonly SeenLogins[]) =>
   Effect.gen(function* reporting() {
     const { reportMinutes } = yield* settings.get;
@@ -77,56 +167,10 @@ export const reportHealthOf = (seen: readonly SeenLogins[]) =>
     if (Option.isNone(kept)) {
       return;
     }
-    for (const { asked, bridge, logins } of seen) {
-      for (const each of kept.value) {
-        if (each.kept.network === bridge.network) {
-          const login = logins.find((one) => one.id === each.kept.login);
-          const health = healthOf(bridge.network, login);
-          const ok = health === "works";
-          const endsAt = ok ? endsAtOf(login) : undefined;
-          const warned = endsAt !== undefined;
-          const key = keyOf(bridge, each.service, each.account);
-          const last = told.get(key);
-          const due =
-            health !== "unsaid" &&
-            (last === undefined ||
-              (last.at <= asked &&
-                (last.ok !== ok ||
-                  (last.warned === true) !== warned ||
-                  asked - last.at >= every)));
-          if (due) {
-            const sent = yield* call(
-              reportAccount,
-              ok
-                ? {
-                    account: each.account,
-                    ...(endsAt === undefined ? undefined : { ends_at: endsAt }),
-                    ok: true,
-                    service: each.service,
-                  }
-                : {
-                    account: each.account,
-                    kind: "sign_in_again",
-                    ok: false,
-                    service: each.service,
-                  }
-            ).pipe(
-              saidOnce("messages-bridges account report", { say: "kind" })
-            );
-            const current = told.get(key);
-            if (current !== last) {
-              // A sign-in or another read said something else while this was on its way. Which of the
-              // two connect took last is unknown: the next look tells it afresh.
-              if (
-                current !== undefined &&
-                (current.ok !== ok || (current.warned === true) !== warned)
-              ) {
-                told.delete(key);
-              }
-            } else if (Option.isSome(sent)) {
-              told.set(key, { at: asked, ok, warned });
-            }
-          }
+    for (const each of seen) {
+      for (const account of kept.value) {
+        if (account.kept.network === each.bridge.network) {
+          yield* tellOf(each, account, every);
         }
       }
     }
