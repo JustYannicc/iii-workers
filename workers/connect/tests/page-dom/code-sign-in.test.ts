@@ -223,7 +223,7 @@ test("a declined sign-in says so in the dialog, and what was typed is still ther
   });
   assert.equal(document.querySelector(AWS_PAGE), null);
   assert.equal(field("portal").value, PORTAL);
-  assert.equal(field("region").value, "Ireland (eu-west-1)");
+  assert.equal(field("region").value, "Europe (Ireland) eu-west-1");
   page.stand.answer = "hold";
   await submit();
   await awsPage();
