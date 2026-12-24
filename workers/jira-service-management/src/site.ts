@@ -44,7 +44,7 @@ export const preferredSite = settings.get.pipe(
 export const LOG = "jira-service-management";
 
 /**
- * The site a call means, and its requests: `send` as the account the site was chosen for, `root`
+ * The site a call means, and its requests: `send` as `account`, the one the site was chosen for, `root`
  * the site's prefix `/ex/jira/<cloud id>` (Service Management lives on the Jira site), `api` the
  * REST prefix under it, `request(key)` a request's address. `keys` go on the wide event: keys and
  * ids, never text.
@@ -66,6 +66,7 @@ export const siteOf = Effect.fn("jira-service-management.siteOf")(
     const root = "/ex/jira/{cloudId}";
     const api = `${root}/rest/servicedeskapi`;
     return {
+      account,
       api,
       root,
       request: (key: string): Where => ({

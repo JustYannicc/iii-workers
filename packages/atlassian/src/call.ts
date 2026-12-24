@@ -129,10 +129,12 @@ export const callOperation = <
     if (early !== undefined) {
       return yield* refuseWith(early);
     }
-    if (options.later !== undefined && needsLater(options, table, operation)) {
-      yield* options.later.granted(textAt(given, "account"), operation);
-    }
     const at = yield* options.at(given, keys);
+    if (options.later !== undefined && needsLater(options, table, operation)) {
+      // Of the account the site was chosen for: the default can be another one by now, and what
+      // that one was granted says nothing of the one the request goes out as.
+      yield* options.later.granted(at.account, operation);
+    }
     const request = requestOf(table, operation, given, at.root);
     // The request is built but not sent: a credential in its body, or a file with no download.
     const late =
