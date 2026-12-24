@@ -1,0 +1,50 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        folder: [crates/chat-tools, acp-client, provider-claude-code]
+    name: ${{ matrix.folder }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 784e4eb3c035d0c8e4c3d6af6cb9d6083e2a9309
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/native-ui "${{ matrix.folder }}"/web 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Compile
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo check --tests --all-features --message-format short
+      - name: What the lock file needs
+        if: always()
+        run: git diff --exit-code -- '*Cargo.lock'
+      - name: Test
+        working-directory: ${{ matrix.folder }}
+        run: cargo test --all-features --no-fail-fast
+      - name: Clippy and format
+        if: always()
+        working-directory: ${{ matrix.folder }}
+        run: |
+          cargo clippy --all-targets --all-features -- -D warnings
+          cargo fmt -- --check
