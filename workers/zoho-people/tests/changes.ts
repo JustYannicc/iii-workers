@@ -1,9 +1,17 @@
 // Every function that asks the person first, one row each: what the person reads, every request in
 // order, and a change of each field it takes. asks.test.ts and fields.test.ts go through it.
+import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import * as contracts from "../src/contracts.ts";
-import { allowed, denied, lineOf, linesOf, unasked } from "./gate.ts";
+import {
+  allowed,
+  denied,
+  lineOf,
+  linesOf,
+  linesOfAny,
+  unasked,
+} from "./gate.ts";
 import type { Describe, Has } from "./gate.ts";
 import { formOf, zoho } from "./stand-in.ts";
 import {
@@ -20,6 +28,7 @@ import {
 import type { World } from "./there.ts";
 
 type Ran = Awaited<ReturnType<typeof denied>>;
+const asJson = Schema.decodeUnknownSync(Schema.Json);
 
 export interface Change {
   readonly id: string;
@@ -45,6 +54,12 @@ export interface Change {
   ) => Promise<readonly (readonly [sample: string, line: string])[]>;
   /** The fields some sample gives. */
   readonly sampled: readonly string[];
+  /** The lines of other inputs than these calls, made of each; one its contract refuses has none. */
+  readonly linesWith: (
+    others: (
+      input: typeof Schema.Json.Type
+    ) => readonly (typeof Schema.Json.Type)[]
+  ) => Promise<readonly string[]>;
 }
 
 const SUCCESS = zoho({
@@ -93,6 +108,13 @@ const change = <I extends object, O, E>(row: {
     expected,
     id: contract.id,
     line: async () => await lineOf(describe, input),
+    linesWith: async (others) =>
+      await linesOfAny(
+        describe,
+        [input, ...samples.map((sample) => ({ ...start, ...sample }))].flatMap(
+          (one) => others(asJson(one))
+        )
+      ),
     sampled: Object.keys(row.fields),
     samples: async (text) => {
       const inputs = [{}, ...samples].map((sample) => {
@@ -168,7 +190,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCheckIn,
     expected: {
       answer: OK,
-      line: 'Check you in now in Zoho People, on your employer\'s attendance record, with the note "Late train" (left out if only its web page lets you). As account "work"',
+      line: `Check you in now in Zoho People, on your employer's attendance record, with the note "Late train". If only its web page lets you, the note is left out and a location may be recorded. As account "work"`,
       paths: ["POST /api/v3/attendance/entries/in"],
       sent: { description: "Late train" },
     },
@@ -180,7 +202,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCheckOut,
     expected: {
       answer: OK,
-      line: "Check you out now in Zoho People, on your employer's attendance record. As default account",
+      line: "Check you out now in Zoho People, on your employer's attendance record. If only its web page lets you, a location may be recorded. As default account",
       paths: ["POST /api/v3/attendance/entries/out"],
       sent: {},
     },
@@ -192,7 +214,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeAddAttendance,
     expected: {
       answer: { added: 1, skipped: [] },
-      line: 'Add attendance for "grace@example.com" in Zoho People: in 2026-03-05T08:15, out 2026-03-05T12:00, time zone "Europe/Paris". Payroll may read it. As account "work"',
+      line: 'Add attendance for "grace@example.com" in Zoho People: in 2026-03-05T08:15, out 2026-03-05T12:00, time zone "Europe/Paris". Payroll may read it; managers may be told. As account "work"',
       paths: ["POST /api/v3/attendance/entries"],
       sent: {
         datetime_format: "yyyy-MM-dd HH:mm:ss",
@@ -222,7 +244,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeUpdateAttendance,
     expected: {
       answer: { before: { check_in: "2026-03-05T05:15" }, ok: true },
-      line: `Change your attendance of 2026-03-05 in Zoho People (${ID}; now in 2026-03-05T05:15, out none): out 2026-03-05T17:00, out note "Forgot". Any old note is lost. As account "work"`,
+      line: `Change your attendance of 2026-03-05 in Zoho People (${ID}; now in 2026-03-05T05:15, out none): out 2026-03-05T17:00, out note "Forgot". Any old note is lost. Payroll may read it; managers may be told. As account "work"`,
       paths: [
         `GET /api/v3/attendance/entries/${ID}?date=05-Mar-2026`,
         `PUT /api/v3/attendance/entries/${ID}`,
@@ -259,7 +281,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeDeleteAttendance,
     expected: {
       answer: { before: { check_in: "2026-03-05T05:15" }, ok: true },
-      line: `Delete FOR GOOD your attendance entry of 2026-03-05 in Zoho People (${ID}): in 2026-03-05T05:15, out none, and its notes. Payroll may read it. As account "work"`,
+      line: `Delete FOR GOOD your attendance entry of 2026-03-05 in Zoho People (${ID}): in 2026-03-05T05:15, out none, and its notes. Payroll may read it; managers may be told. As account "work"`,
       paths: [
         `GET /api/v3/attendance/entries/${ID}?date=05-Mar-2026`,
         `DELETE /api/v3/attendance/entries/${ID}?date=05-Mar-2026`,
@@ -327,7 +349,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeRegularize,
     expected: {
       answer: OK,
-      line: 'Ask your approver in Zoho People to correct your attendance of 2026-03-04 to 08:15-17:30, reason "Forgot to Check-Out", saying "Left at half past five". As account "work"',
+      line: `Ask in Zoho People to correct your attendance of 2026-03-04 to 08:15-17:30, reason "Forgot to Check-Out", saying "Left at half past five". It goes to the approver, if any. It adds to or replaces that day's entries. As account "work"`,
       paths: [
         "POST /people/api/attendance/addRegularization?data=%7B%2204-Mar-2026%22%3A%7B%22ftime%22%3A495%2C%22ttime%22%3A1050%2C%22reasonanddesc%22%3A%7B%22desc%22%3A%22Left+at+half+past+five%22%2C%22reason%22%3A%22Forgot+to+Check-Out%22%7D%7D%7D&endDate=04-Mar-2026&startDate=04-Mar-2026&type=addData",
       ],
@@ -360,7 +382,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateLeave,
     expected: {
       answer: { id: ID },
-      line: `Apply in Zoho People for leave for you: "Vacation" (${TYPE}), 2026-03-05 to 2026-03-06, 2026-03-06 first half, reason "Family". The approver gets it. As account "work"`,
+      line: `Apply in Zoho People for leave for you: "Vacation" (${TYPE}), 2026-03-05 to 2026-03-06, 2026-03-06 first half, reason "Family". It goes to the approver, if any. What exceeds the balance may go unpaid. As account "work"`,
       paths: [
         MY_RECORD,
         `GET /people/api/v2/leavetracker/reports/user?employee=900000000000000001`,
@@ -407,7 +429,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCancelLeave,
     expected: {
       answer: { id: ID },
-      line: `Cancel your leave in Zoho People: "Vacation" (${ID}), 2026-03-05 to 2026-03-06, reason "Plans changed". The approver can see it. As account "work"`,
+      line: `Cancel your leave in Zoho People: "Vacation" (${ID}), 2026-03-05 to 2026-03-06, reason "Plans changed". If it was approved, the approver may have to agree first. As account "work"`,
       paths: [
         `GET /api/v3/leave-tracker/leaves/${ID}`,
         MY_RECORD,
@@ -429,7 +451,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateRemoteWork,
     expected: {
       answer: OK,
-      line: 'Ask in Zoho People to work from home, 2026-03-05 to 2026-03-06, reason "Personal", saying "A delivery comes". Your approver gets it. As account "work"',
+      line: 'Ask in Zoho People to work from home, 2026-03-05 to 2026-03-06, reason "Personal", saying "A delivery comes". The approver gets it, or it counts at once where none is set. As account "work"',
       paths: ["POST /api/attendance/wfh/request"],
       sent: {
         description: "A delivery comes",
@@ -456,7 +478,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCancelRemoteWork,
     expected: {
       answer: OK,
-      line: `Cancel your work-from-home request in Zoho People, 2026-03-05 to 2026-03-06 (${ID}), reason "In the office". The approver can see it. As account "work"`,
+      line: `Cancel your work-from-home request in Zoho People, 2026-03-05 to 2026-03-06 (${ID}), reason "In the office". If it was approved, the approver may have to agree first. As account "work"`,
       paths: [
         `GET /api/attendance/wfh/request?recordId=${ID}`,
         MY_RECORD,
@@ -473,7 +495,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateOnDuty,
     expected: {
       answer: OK,
-      line: `Ask in Zoho People to be on duty away from the office: "Vacation" (${TYPE}), 2026-03-05 to 2026-03-06, second half days. Your approver gets it. As account "work"`,
+      line: `Ask in Zoho People to be on duty away from the office: "Vacation" (${TYPE}), 2026-03-05 to 2026-03-06, second half days. The approver gets it, or it counts at once where none is set. As account "work"`,
       paths: [
         "GET /people/api/attendance/getAllODTypes",
         `POST /people/api/attendance/addOnDuty?dataObj=%7B%2205-Mar-2026%22%3A%7B%22dayTaken%22%3A1%2C%22session%22%3A2%7D%2C%2206-Mar-2026%22%3A%7B%22dayTaken%22%3A1%2C%22session%22%3A2%7D%7D&endDate=06-Mar-2026&odType=${TYPE}&startDate=05-Mar-2026&type=addData&unit=0`,
@@ -506,7 +528,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCancelOnDuty,
     expected: {
       answer: OK,
-      line: `Cancel your on-duty request in Zoho People: "Vacation", 2026-03-05 to 2026-03-06 (${ID}, form ${FORM}). The approver can see it. As account "work"`,
+      line: `Cancel your on-duty request in Zoho People: "Vacation", 2026-03-05 to 2026-03-06 (${ID}, form ${FORM}). If it was approved, the approver may have to agree first. As account "work"`,
       paths: [
         `GET /people/api/attendance/getODDetails?formId=${FORM}&recordId=${ID}`,
         MY_RECORD,
@@ -528,7 +550,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreatePermission,
     expected: {
       answer: OK,
-      line: `Ask in Zoho People for an hourly permission: "Vacation" (${TYPE}), 2026-03-05 09:00-11:00, reason "Dentist". Your approver gets it. As account "work"`,
+      line: `Ask in Zoho People for an hourly permission: "Vacation" (${TYPE}), 2026-03-05 09:00-11:00, reason "Dentist". The approver gets it, or it counts at once where none is set. As account "work"`,
       paths: [
         "GET /people/api/attendance/getApplicablePermForUser",
         MY_RECORD,
@@ -561,7 +583,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCancelPermission,
     expected: {
       answer: OK,
-      line: `Cancel your hourly permission in Zoho People: "Vacation", 2026-03-05 09:00-11:00 (${ID}, form ${FORM}). The approver can see it. As account "work"`,
+      line: `Cancel your hourly permission in Zoho People: "Vacation", 2026-03-05 09:00-11:00 (${ID}, form ${FORM}). If it was approved, the approver may have to agree first. As account "work"`,
       paths: [
         `GET /people/api/attendance/getPermissionDetails?formId=${FORM}&recordId=${ID}`,
         MY_RECORD,
@@ -592,7 +614,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateCompOff,
     expected: {
       answer: { id: ID },
-      line: 'Ask in Zoho People for compensatory off: 4:00 hours worked on 2026-03-01 from 09:00 until 13:00, to expire 2026-06-30, reason "Release". Your approver gets it. As account "work"',
+      line: 'Ask in Zoho People for compensatory off: 4:00 hours worked on 2026-03-01 from 09:00 until 13:00, to expire 2026-06-30, reason "Release". The approver gets it, or it counts at once where none is set. As account "work"',
       paths: [MY_RECORD, "POST /api/v3/leave-tracker/compensatory"],
       sent: {
         duration: "04:00",
@@ -631,7 +653,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCancelCompOff,
     expected: {
       answer: OK,
-      line: `Cancel your compensatory-off request in Zoho People for 2026-03-05 worked (${ID}). The approver can see it. As account "work"`,
+      line: `Cancel your compensatory-off request in Zoho People for 2026-03-05 worked (${ID}). If it was approved, the approver may have to agree first. As account "work"`,
       paths: [
         `GET /api/v3/leave-tracker/compensatory/${ID}`,
         MY_RECORD,
@@ -648,7 +670,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateGrant,
     expected: {
       answer: { id: ID },
-      line: `Ask in Zoho People for extra leave: 2 (days or hours, as its type counts) of "Vacation" (${TYPE}) from 2026-03-05, reason "Moving". Your approver gets it. As account "work"`,
+      line: `Ask in Zoho People for extra leave: 2 (days or hours, as its type counts) of "Vacation" (${TYPE}) from 2026-03-05, reason "Moving". The approver gets it, or it counts at once where none is set. As account "work"`,
       paths: [
         MY_RECORD,
         "GET /people/api/v2/leavetracker/reports/user?employee=900000000000000001",
@@ -683,7 +705,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCancelGrant,
     expected: {
       answer: OK,
-      line: `Cancel your request for extra leave in Zoho People: 2 of "Vacation" (${ID}) from 2026-03-05. The approver can see it. As account "work"`,
+      line: `Cancel your request for extra leave in Zoho People: 2 of "Vacation" (${ID}) from 2026-03-05. If it was approved, the approver may have to agree first. As account "work"`,
       paths: [
         `GET /api/v3/leave-tracker/grant/${ID}`,
         MY_RECORD,
@@ -837,7 +859,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateTimesheet,
     expected: {
       answer: { ids: [ID] },
-      line: `Make your timesheet "Week 10" in Zoho People, 2026-03-05 to 2026-03-06, only job "Vacation" (${JOB}), and SEND it to the approver. As account "work"`,
+      line: `Make your timesheet "Week 10" in Zoho People, 2026-03-05 to 2026-03-06, only job "Vacation" (${JOB}), of the time not submitted yet, and SEND it to the approver. As account "work"`,
       paths: [
         `GET /api/v3/time-tracker/jobs/${JOB}`,
         `POST /people/api/timetracker/createtimesheet?dateFormat=yyyy-MM-dd&fromDate=2026-03-05&jobId=${JOB}&sendforApproval=true&timesheetName=Week+10&toDate=2026-03-06&user=ada%40example.com`,
@@ -934,7 +956,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeDecideTimesheet,
     expected: {
       answer: { id: ID },
-      line: `APPROVE the timesheet "Week 10" (${ID}) of "grace@example.com", 2026-03-05 to 2026-03-06, but rejected: 2026-03-05 "Vacation" (${LOG}), comment "One is off". As account "work"`,
+      line: `APPROVE the timesheet "Week 10" (${ID}) of "grace@example.com", 2026-03-05 to 2026-03-06, but rejected: 2026-03-05 "Vacation" (${LOG}), comment "One is off". Later approvers may still decide. As account "work"`,
       paths: [
         `GET /people/api/timetracker/gettimesheetdetails?dateFormat=yyyy-MM-dd&timesheetId=${ID}`,
         `POST /people/api/timetracker/approvetimesheet?approvalStatus=approved&comments=One+is+off&timeLogs=%7B%22${LOG}%22%3A%22rejected%22%2C%22${OTHER_LOG}%22%3A%22approved%22%7D&timesheetId=${ID}`,

@@ -159,7 +159,7 @@ export const logged = {
   account,
   billable: optional(
     Schema.Boolean,
-    "Whether the time is billable; the job's default unless given."
+    "Whether the time is billable; as the organisation's time tracker settings say unless given."
   ),
   date: Day,
   description: text("What was done."),

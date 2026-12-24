@@ -13,9 +13,17 @@ import {
   optional,
   text,
 } from "../shapes.ts";
-import { fitted } from "../words.ts";
+import { fittedOrBrief } from "../words.ts";
 import { AskFailure, asking } from "./asking.ts";
-import { called, days, forWhom, saying, whose } from "./said.ts";
+import {
+  called,
+  days,
+  forWhom,
+  goesTo,
+  mayWait,
+  saying,
+  whose,
+} from "./said.ts";
 
 const PartDay = Schema.Struct({
   count: optional(Schema.Finite, "1 for a whole day, 0.5 for half."),
@@ -34,15 +42,28 @@ const partly = (day: typeof PartDay.Type) =>
     day.date,
     day.half === undefined ? undefined : `${day.half} half`,
     day.count === undefined ? undefined : `counted ${day.count}`,
+    // Zoho's page gives no default for which part it then is.
+    (day.count ?? 1) < 1 && (day.half ?? day.start) === undefined
+      ? "(which part not said)"
+      : undefined,
     day.start === undefined ? undefined : `from ${day.start}`,
     day.end === undefined ? undefined : `until ${day.end}`,
   ]
     .filter((part) => part !== undefined)
     .join(" ");
 
+/**
+ * Leave beyond the balance is unpaid or taken off later credits, as the organisation set, and a team
+ * sees who of it is on leave.
+ * https://help.zoho.com/portal/en/kb/people/administrator-guide/leave/settings/articles/setting-up-leave-policies-in-zoho-people
+ * https://help.zoho.com/portal/en/kb/people/administrator-guide/leave/user-service/articles/user-service-leave
+ */
+const beyond = (isBrief: boolean) =>
+  `What exceeds the balance may go unpaid${isBrief ? "" : "; colleagues can see it"}`;
+
 export const { contract: createLeave, describe: describeCreateLeave } = asking({
   description:
-    "Applies for leave in Zoho People, for the person or, where the account may, another employee. It goes to the approver as the web app's Apply Leave does, and colleagues may see it.",
+    "Applies for leave in Zoho People, for the person or, where the account may, another employee. It goes to the approver as the web app's Apply Leave does, or counts at once where the organisation set none, and colleagues can see it. Leave beyond the balance may go unpaid, and weekends and holidays in or beside it may count, as the organisation set.",
   error: AskFailure,
   id: "zoho-people::leave::create",
   input: Schema.Struct({
@@ -65,9 +86,9 @@ export const { contract: createLeave, describe: describeCreateLeave } = asking({
     ),
   }),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Apply in Zoho People for leave for ${forWhom(input.employee)}: ${called(input.type_name, input.type_id)}, ${days(input)}${(input.days ?? []).map((day) => `, ${partly(day)}`).join("")}${input.unit === "hours" ? ", counted in hours" : ""}${saying("reason", input.reason, most)}. The approver gets it`,
+    fittedOrBrief(
+      (most, isBrief) =>
+        `Apply in Zoho People for leave for ${forWhom(input.employee)}: ${called(input.type_name, input.type_id)}, ${days(input)}${(input.days ?? []).map((day) => `, ${partly(day)}`).join("")}${input.unit === "hours" ? ", counted in hours" : ""}${saying("reason", input.reason, most)}. ${goesTo(isBrief)}. ${beyond(isBrief)}`,
       input.account
     ),
   output: Schema.Struct({ id: Id }),
@@ -106,9 +127,9 @@ export const { contract: cancelLeave, describe: describeCancelLeave } = asking({
     type_name: nameNow("leave type"),
   }),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Cancel ${whose(input.employee_name)} leave in Zoho People: ${called(input.type_name, input.id)}, ${days(input)}${saying("reason", input.reason, most)}. The approver can see it`,
+    fittedOrBrief(
+      (most, isBrief) =>
+        `Cancel ${whose(input.employee_name)} leave in Zoho People: ${called(input.type_name, input.id)}, ${days(input)}${saying("reason", input.reason, most)}. ${mayWait(isBrief)}`,
       input.account
     ),
   output: Schema.Struct({ id: Id }),
