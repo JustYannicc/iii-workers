@@ -129,6 +129,76 @@ for (const [how, contents, says] of [
     /createRequire/u,
   ],
   [
+    "a require imported as a type with require",
+    'import type require = require("y"); require(process.argv[2])',
+    /require\(\) of a computed/u,
+  ],
+  [
+    "a cast module.require",
+    "(module as any).require(process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "module.require past a non-null",
+    "module!.require(process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "a cast require",
+    "(require as any)(process.argv[2])",
+    /require\(\) of a computed/u,
+  ],
+  [
+    "a cast require.main",
+    "(require.main as any).require(process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "require.main kept for later",
+    "const main = require.main; main?.require(process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "require taken out of require.main",
+    "const { require: load } = require.main; load(process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "require.cache",
+    "require.cache[process.argv[2]].require(process.argv[3])",
+    /indirect use of require/u,
+  ],
+  [
+    "require.extensions",
+    'require.extensions[".js"](module, process.argv[2])',
+    /indirect use of require/u,
+  ],
+  [
+    "require taken out of module",
+    "const { require: load } = module; load(process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "createRequire as a string",
+    'import * as node from "node:module"; node["createRequire"](import.meta.url)("watch/report")',
+    /createRequire/u,
+  ],
+  [
+    "createRequire imported as a string",
+    'import { "createRequire" as make } from "node:module"; make(import.meta.url)("watch/report")',
+    /createRequire/u,
+  ],
+  [
+    "the loader under Module",
+    'import Module from "node:module"; Module._load(process.argv[2])',
+    /_load/u,
+  ],
+  [
+    "process.mainModule",
+    "process.mainModule.require(process.argv[2])",
+    /mainModule/u,
+  ],
+  [
     "an alias of require",
     'const id = "watch/report"; const load = require; load(id)',
     /indirect use of require/u,
@@ -160,7 +230,7 @@ test("a require of the file's own, and a choice between literals, stay allowed",
 test("require.resolve and a check for the main module stay allowed", async () => {
   await assert.doesNotReject(
     bundle(
-      'console.log(require.resolve("node:fs"), require.main === module, require.cache)'
+      'console.log(require.resolve("node:fs"), require.main === module, (require.main as unknown) !== module)'
     )
   );
 });
