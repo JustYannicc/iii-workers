@@ -155,8 +155,8 @@ const saysTheSame = (
 };
 
 /**
- * The account that already works with this very key, so asking again (a lost answer, another chat)
- * uses it rather than making a second one. A key that cannot be read is no match.
+ * The account that already holds this very key, so asking again (a lost answer, another chat) uses
+ * it rather than making a second one. A key that cannot be read is no match.
  */
 const alreadyWith = Effect.fnUntraced(function* alreadyWith(
   service: Service,
@@ -165,7 +165,7 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
   input: typeof useVaultKey.input.Type
 ) {
   const store = yield* TokenStore;
-  let same: string | undefined;
+  let same: AccountRecord | undefined;
   for (const record of yield* accountsOf(suiteOf(service))) {
     const name =
       record.secret === undefined ? undefined : keyName(record.secret);
@@ -175,7 +175,6 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
       record.site === site &&
       // One linked at an address the service has left is used by nothing until it is linked again.
       onOf(record)[service.id] === boundOf(atSite(service, site)) &&
-      identityBound(atSite(service, site), record) &&
       saysTheSame(service, record, input)
     ) {
       const kept = yield* store.read(name).pipe(
@@ -188,7 +187,7 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
         Option.isSome(kept) &&
         Redacted.value(kept.value) === Redacted.value(key)
       ) {
-        same = record.account;
+        same = record;
         break;
       }
     }
@@ -327,8 +326,12 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
           input
         );
         if (same !== undefined) {
+          // One whose service asks elsewhere now who is signed in works only once the person confirms.
+          if (!identityBound(atSite(service, site), same)) {
+            return yield* anotherKey(service);
+          }
           log.set({ connect: { vault_key_again: true } });
-          return same;
+          return same.account;
         }
         if (yield* waitsForKey(service, site)) {
           return yield* anotherKey(service);
@@ -338,9 +341,11 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
           givenWith(input, key, site),
           {
             allowed: (now) =>
-              isFor(released, now, known, site)
-                ? Effect.void
-                : Effect.fail(notFor(now)),
+              Effect.flatMap(whyNotTaken(now), (why) =>
+                why === undefined && isFor(released, now, known, site)
+                  ? Effect.void
+                  : Effect.fail(notFor(now))
+              ),
           }
         ).pipe(
           // Said of a key the page was given: here it is the person who is connected already.
