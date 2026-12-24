@@ -15,7 +15,7 @@ import {
   text,
   NotTheirTime,
 } from "../shapes.ts";
-import { fitted, listing, whole } from "../words.ts";
+import { fitted, fittedOrBrief, listing, whole } from "../words.ts";
 import { AskFailure, asking, changesNothing } from "./asking.ts";
 import {
   called,
@@ -81,7 +81,8 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
       fitted(
         (most) =>
           `Log ${howLongIs(input)} on ${input.date} for ${whole(input.employee)} in Zoho People, job ${called(input.job_name, input.job_id)}${[
-            input.billable === undefined ? "" : `, ${billed(input.billable)}`,
+            // https://help.zoho.com/portal/en/kb/people/administrator-guide/timesheets/settings/articles/time-logs-settings
+            `, ${billed(input.billable) ?? "billable or not as the organisation set"}`,
             saying("item", input.work_item, most),
             saying("described", input.description, most),
           ].join("")}`,
@@ -194,7 +195,7 @@ export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
 export const { contract: createTimesheet, describe: describeCreateTimesheet } =
   asking({
     description:
-      "Puts the time logged over a range into a timesheet, for the person or, where the account may, another employee, and sends it for approval when submit is true.",
+      "Puts the time logged over a range and not submitted yet into a timesheet, for the person or, where the account may, another employee, and sends it for approval when submit is true.",
     error: AskFailure,
     id: "zoho-people::timesheets::create",
     input: Schema.Struct({
@@ -222,8 +223,9 @@ export const { contract: createTimesheet, describe: describeCreateTimesheet } =
       to: Day,
     }),
     line: (input) =>
-      fitted(
-        (most) =>
+      // https://help.zoho.com/portal/en/kb/people/employee-handbook-5-0/timesheet/articles/timesheet-service-for-employees
+      fittedOrBrief(
+        (most, isBrief) =>
           `Make ${whose(input.employee)} timesheet ${whole(input.name)} in Zoho People, ${days(input)}${[
             input.job_id === undefined
               ? ""
@@ -234,7 +236,7 @@ export const { contract: createTimesheet, describe: describeCreateTimesheet } =
             saying("described", input.description, most),
           ].join(
             ""
-          )}, ${input.submit === true ? "and SEND it to the approver" : "as a draft"}`,
+          )}${isBrief ? "" : ", of the time not submitted yet"}, ${input.submit === true ? "and SEND it to the approver" : "as a draft"}`,
         input.account
       ),
     output: Schema.Struct({ ids: Schema.Array(Id) }),
@@ -314,10 +316,25 @@ export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
 
 const Decision = Schema.Literals(["approved", "rejected"]);
 
+/**
+ * What a decision leaves to others: it is that of one level of approvers, unless Zoho is told
+ * otherwise, and a rejected timesheet has to be sent again.
+ * https://www.zoho.com/people/api/timesheet/approve-timesheets.html
+ * https://help.zoho.com/portal/en/kb/people/administrator-guide/timesheets/settings/articles/timesheets-settings
+ */
+const decided = (decision: typeof Decision.Type, isBrief: boolean) => {
+  if (decision === "rejected") {
+    return "They have to send it again";
+  }
+  return isBrief
+    ? "Later approvers may still decide"
+    : "Later approvers, if any, still decide; pay may depend on it";
+};
+
 export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
   asking({
     description:
-      "Approves or rejects a timesheet submitted to the person the account signed in as, whole or time log by time log. Nothing is decided when the timesheet reads otherwise than the call says.",
+      "Approves or rejects a timesheet submitted to the person the account signed in as, whole or time log by time log, at that person's own level where there are several approvers. Nothing is decided when the timesheet reads otherwise than the call says.",
     error: AskFailure,
     id: "zoho-people::timesheets::decide",
     input: Schema.Struct({
@@ -346,8 +363,8 @@ export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
       to: Day.annotate({ description: "The timesheet's last day." }),
     }),
     line: (input) =>
-      fitted(
-        (most) =>
+      fittedOrBrief(
+        (most, isBrief) =>
           `${input.decision === "approved" ? "APPROVE" : "REJECT"} the timesheet ${called(input.name, input.id)} of ${forWhom(input.employee)}, ${days(input)}${(
             input.time_logs ?? []
           )
@@ -355,7 +372,9 @@ export const { contract: decideTimesheet, describe: describeDecideTimesheet } =
               (log) =>
                 `, but ${log.decision}: ${log.date} ${called(log.job_name, log.id)}`
             )
-            .join("")}${saying("comment", input.comment, most)}`,
+            .join(
+              ""
+            )}${saying("comment", input.comment, most)}. ${decided(input.decision, isBrief)}`,
         input.account
       ),
     output: Schema.Struct({ id: Id }),
