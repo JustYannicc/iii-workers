@@ -1,7 +1,9 @@
 // Whether a filter or a dashboard is the person's alone, read from Jira just before it is changed.
 // It is only when Jira says so: theirs, shared with nobody to see or to change, and no mail of it
 // to anybody else. Anything Jira leaves out counts as shared, and the function that asks does it.
-import { Effect, Schema } from "effect";
+// Asked for one filter by its id, Jira's documentation shows no word of who may change it, and
+// offers none; its search does, for filters and for dashboards, so that is where this looks.
+import { Effect, Option, Schema } from "effect";
 
 import { AsksFirst, MadeNotPrivate } from "./contracts/own.ts";
 import type { Site } from "./names/reads.ts";
@@ -15,11 +17,9 @@ const List = left(Schema.Array(Schema.Json));
 const Shared = { editPermissions: List, sharePermissions: List };
 
 const Filter = Schema.Struct({
-  ...Shared,
   description: left(Schema.String),
   jql: Schema.String,
   name: Schema.String,
-  owner: left(Person),
   subscriptions: left(
     Schema.Struct({
       items: left(
@@ -44,7 +44,18 @@ const Made = Schema.Struct({
   name: Schema.String,
 });
 
+const Listed = Schema.Struct({
+  ...Shared,
+  id: Schema.String,
+  owner: left(Person),
+});
+const Page = Schema.Struct({
+  isLast: left(Schema.Boolean),
+  values: Schema.Array(Listed),
+});
+
 type Reason = AsksFirst["reason"];
+type Lists = Pick<typeof Listed.Type, keyof typeof Shared>;
 
 /** The person whose account this is. */
 export const me = (at: Site) =>
@@ -57,17 +68,68 @@ export const me = (at: Site) =>
 const openTo = ({
   editPermissions,
   sharePermissions,
-}: Pick<typeof Made.Type, keyof typeof Shared>): Reason | undefined => {
-  const seen = sharePermissions ?? undefined;
-  const changed = editPermissions ?? undefined;
-  if (seen === undefined || changed === undefined) {
-    return "cannot_tell";
+}: Lists): Reason | undefined => {
+  const lists = [sharePermissions, editPermissions];
+  if (lists.some((list) => (list ?? []).length > 0)) {
+    return "shared";
   }
-  return seen.length + changed.length === 0 ? undefined : "shared";
+  return lists.every((list) => (list ?? undefined) !== undefined)
+    ? undefined
+    : "cannot_tell";
 };
 
+/** What Jira's search is asked to say of each thing it lists. */
+const SAYING = "owner,sharePermissions,editPermissions";
+/** How many of the person's dashboards are asked for at once. */
+const PAGE = 100;
+
+/** The filter `id` as Jira's search has it; undefined when it lists none. */
+const listedFilter = (at: Site, id: string) =>
+  at
+    .send({
+      method: "GET",
+      path: `${API}/filter/search`,
+      query: { expand: SAYING, id },
+    })
+    .pipe(
+      service.as(Page),
+      Effect.map(({ values }) => values.find((each) => each.id === id))
+    );
+
+/** The same of a dashboard, which the search does not take by id: the person's own, page by page. */
+const listedDashboard = Effect.fn("jira.listedDashboard")(
+  function* listedDashboard(at: Site, id: string, person: string) {
+    let startAt = 0;
+    for (;;) {
+      const { isLast, values } = yield* at
+        .send({
+          method: "GET",
+          path: `${API}/dashboard/search`,
+          query: {
+            accountId: person,
+            expand: SAYING,
+            maxResults: PAGE,
+            startAt,
+          },
+        })
+        .pipe(service.as(Page));
+      const found = values.find((each) => each.id === id);
+      if (found !== undefined || isLast === true || values.length === 0) {
+        return found;
+      }
+      startAt += values.length;
+    }
+  }
+);
+
+/** Both lists as `said` has them, one it leaves out as `listed` has it. */
+const either = (said: Lists, listed: Lists | undefined): Lists => ({
+  editPermissions: said.editPermissions ?? listed?.editPermissions ?? null,
+  sharePermissions: said.sharePermissions ?? listed?.sharePermissions ?? null,
+});
+
 const ownedBy = (
-  owner: typeof Filter.Type.owner,
+  owner: typeof Listed.Type.owner,
   person: string
 ): Reason | undefined => {
   const whose = owner?.accountId ?? undefined;
@@ -121,9 +183,10 @@ export const ownFilter = Effect.fn("jira.ownFilter")(function* ownFilter(
       query: { expand: "subscriptions" },
     })
     .pipe(service.as(Filter));
+  const listed = yield* listedFilter(at, id);
   yield* unless(
-    ownedBy(found.owner, person) ??
-      openTo(found) ??
+    ownedBy(listed?.owner, person) ??
+      openTo(listed ?? {}) ??
       mailedTo(found.subscriptions, person),
     asks
   );
@@ -144,9 +207,14 @@ export const ownDashboard = Effect.fn("jira.ownDashboard")(
     // Everyone sees the system dashboard, and an admin counts as its owner.
     yield* unless(
       ownedBy(found.owner, person) ??
-        (found.systemDashboard === true ? "shared" : openTo(found)),
+        (found.systemDashboard === true ? "shared" : undefined),
       asks
     );
+    const shared =
+      openTo(found) === "cannot_tell"
+        ? either(found, yield* listedDashboard(at, id, person))
+        : found;
+    yield* unless(openTo(shared), asks);
     return found;
   }
 );
@@ -166,30 +234,33 @@ export const privateByDefault = (at: Site, asks: string) =>
     })
   );
 
-const EDITORS_UNSAID =
-  "Jira did not say whether somebody else may edit it. It was sent as shared with nobody, to see or to edit; tell the person, who can look at its sharing in Jira.";
+const UNSAID =
+  "Jira did not say whether somebody else can see or edit it. It was sent as shared with nobody; tell the person, who can look at its sharing in Jira.";
 
 /**
- * What was made, held to being private in Jira's own answer. It exists by now, so an answer that
- * only leaves out who may edit it is no failure: it is handed back with that said.
+ * What was made, held to being private in Jira's own answer, or where that leaves something out in
+ * its search. It exists by now, so that Jira does not say is no failure: it is handed back with
+ * that said.
  */
-export const madePrivate = (
+export const madePrivate = Effect.fn("jira.madePrivate")(function* madePrivate(
+  at: Site,
   what: "dashboard" | "filter",
   made: ReturnType<Site["send"]>
-) =>
-  made.pipe(
-    service.as(Made),
-    Effect.flatMap((thing) =>
-      openTo({ ...thing, editPermissions: thing.editPermissions ?? [] }) ===
-      undefined
-        ? Effect.succeed({
-            id: thing.id,
-            name: thing.name,
-            note:
-              (thing.editPermissions ?? undefined) === undefined
-                ? EDITORS_UNSAID
-                : null,
-          })
-        : Effect.fail(new MadeNotPrivate({ id: thing.id, what }))
-    )
-  );
+) {
+  const thing = yield* made.pipe(service.as(Made));
+  const { id, name } = thing;
+  const look =
+    what === "filter"
+      ? listedFilter(at, id)
+      : me(at).pipe(
+          Effect.flatMap((person) => listedDashboard(at, id, person))
+        );
+  const open =
+    openTo(thing) === "cannot_tell"
+      ? openTo(either(thing, Option.getOrUndefined(yield* Effect.option(look))))
+      : openTo(thing);
+  if (open === "shared") {
+    return yield* new MadeNotPrivate({ id, what });
+  }
+  return { id, name, note: open === undefined ? null : UNSAID };
+});

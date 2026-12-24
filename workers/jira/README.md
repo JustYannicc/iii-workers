@@ -121,7 +121,8 @@ Jira is a team's tool: a change mails the watchers, starts automation and shows 
 **What is shared with nobody runs.** `jira::filters::create`, `::update` and `::set-columns` and `jira::dashboards::*` keep to the person's private filters and dashboards.
 
 - Before a change, Jira has to say that the thing is theirs, that it is shared with nobody, to see or to edit, and that nobody else gets a filter's issues by mail. Before something new, the person's default sharing has to be private; a dashboard that others share with the person can be copied. If Jira says otherwise, or leaves any of it out, the call fails with `AsksFirst`, which names the generated function that does the same and asks.
-- Something new is sent as shared with nobody. If Jira's answer then leaves out who may edit it, `note` says so.
+- Something new is sent as shared with nobody. If Jira's answer leaves out who can see or edit it, its search is asked once more; if that does not say either, the new thing is handed back and `note` says so.
+- Who can see or edit a thing is read from Jira's search for a filter, and for a dashboard whenever Jira leaves it out when asked by id. That a real Jira answers `owner`, `sharePermissions` and `editPermissions` there, for filters and for dashboards, is what Atlassian documents and not proven on a real site. If it does not, these functions fail with `AsksFirst` rather than change anything.
 - A filter's query is changed by `jira::api::update-filter`, which asks: an automation rule may run on the filter, act on other people's issues, and Jira does not say so.
 - Jira offers no way to look and write in one step. If the person shares the thing in the moment between, an update of its name or description takes that share away again, without `before` saying so, and new columns or a gadget show to whom it was shared with.
 - Jira admins can see private filters and dashboards all the same. Where a gadget stands may change with its title or colour: Atlassian does not say, and the worker cannot send it.
@@ -378,7 +379,7 @@ Where an operator does want one, the route is an app credential through connect 
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew |
 | `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
 | `AsksFirst` | A filter or dashboard is not the person's alone, or Jira does not say so; `reason` says which. Nothing was changed | Call the function `function_id` names, which asks the person |
-| `MadeNotPrivate` | The filter or dashboard was made, and Jira's answer does not say that it is shared with nobody | Do not make it again; tell the person to look at its sharing |
+| `MadeNotPrivate` | The filter or dashboard was made, and Jira says that others can see or edit it | Do not make it again; tell the person to look at its sharing |
 | `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
 A generated function's input is checked against Atlassian's documented parameters before anything is sent; one that does not match fails the call without reaching Jira.

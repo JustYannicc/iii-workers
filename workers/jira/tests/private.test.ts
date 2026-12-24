@@ -25,20 +25,24 @@ import { taking } from "./taking.ts";
 
 const API = "/rest/api/3";
 const FILTER = `${API}/filter/10001`;
+const FILTERS = `${API}/filter/search`;
 const DASHBOARD = `${API}/dashboard/10000`;
+const DASHBOARDS = `${API}/dashboard/search`;
+const SAYING = "owner,sharePermissions,editPermissions";
 const SCOPE = `${API}/filter/defaultShareScope`;
 const WATCHERS = `${API}/issue/PROJ-1/watchers`;
 const MINE = { accountId: "u-1" };
 const NOBODY = { editPermissions: [], sharePermissions: [] };
 const filter = {
-  ...NOBODY,
   description: "Drips",
   id: "10001",
   jql: "project = WEB",
   name: "Ours",
-  owner: MINE,
   subscriptions: { items: [], size: 0 },
 };
+/** The filter as Jira's search has it, which says whose it is and who has it. */
+const listed = { ...NOBODY, id: "10001", name: "Ours", owner: MINE };
+const page = (...values: readonly Schema.Json[]) => ({ isLast: true, values });
 const dashboard = {
   ...NOBODY,
   description: "All of it",
@@ -52,7 +56,9 @@ const HOME = {
     gadgets: [{ color: "red", id: 6, title: "Open ones" }],
   },
   [`${FILTER}/columns`]: [{ label: "Key", value: "issuekey" }],
+  [DASHBOARDS]: page(),
   [DASHBOARD]: dashboard,
+  [FILTERS]: page(listed),
   [FILTER]: filter,
   [SCOPE]: { scope: "PRIVATE" },
   [WATCHERS]: { isWatching: false },
@@ -191,12 +197,21 @@ const changesOf = (sent: readonly string[]) =>
 
 test("each changes the person's own thing without asking, and says what was there", async () => {
   const made = await make(RUNS.map((each) => calling(each)));
-  for (const [at, { answer, body, change, contract }] of RUNS.entries()) {
-    const { bodies, result, sent } = made[at] ?? assert.fail(contract.id);
+  for (const [
+    at,
+    { answer, body, change, contract, looks },
+  ] of RUNS.entries()) {
+    const { bodies, queries, result, sent } =
+      made[at] ?? assert.fail(contract.id);
     assert.ok(result._tag === "Success", `${contract.id} ${String(result)}`);
     assert.deepEqual(result.success, answer, contract.id);
     assert.deepEqual(changesOf(sent), [change], contract.id);
     assert.deepEqual(bodies, [body], contract.id);
+    assert.deepEqual(
+      queries.filter((one) => one.startsWith(FILTERS)),
+      looks === FILTER ? [`${FILTERS}?expand=${SAYING}&id=10001`] : [],
+      contract.id
+    );
   }
 });
 
@@ -245,22 +260,52 @@ const lookedAt = new Map([
       now: dashboard,
     },
   ],
-  [FILTER, { cases: [...NOT_ALONE, ...ONLY_FILTERS], now: filter }],
+  [FILTER, { cases: ONLY_FILTERS, now: filter }],
   [SCOPE, { cases: SCOPES, now: {} }],
 ]);
+/** What Jira answers when it says `said` of the thing a run looks at. */
+const saying = (looks: string, said: Schema.JsonObject) => ({
+  ...HOME,
+  [looks]: joined(lookedAt.get(looks)?.now ?? {}, said),
+});
 
 test("what is not the person's alone is left as it is, naming the function that asks", async () => {
   const calls = RUNS.flatMap((each) => {
     const { looks = "" } = each;
     const found = lookedAt.get(looks);
-    return (found?.cases ?? []).map(([reason, said]) => ({
-      asks: each.asks,
-      reason,
-      run: calling(each, { ...HOME, [looks]: joined(found?.now ?? {}, said) }),
-    }));
+    const inSearch = looks === FILTER ? NOT_ALONE : [];
+    return [
+      ...(found?.cases ?? []).map(([reason, said]) => ({
+        asks: each.asks,
+        reason,
+        run: calling(each, saying(looks, said)),
+      })),
+      ...inSearch.map(([reason, said]) => ({
+        asks: each.asks,
+        reason,
+        run: calling(each, {
+          ...HOME,
+          [FILTERS]: page(joined(listed, said)),
+        }),
+      })),
+      // What only the answer by id says of a filter counts for nothing.
+      ...(looks === FILTER
+        ? [
+            {
+              asks: each.asks,
+              reason: "cannot_tell",
+              run: calling(each, {
+                ...HOME,
+                [FILTERS]: page(),
+                [FILTER]: { ...filter, ...NOBODY, owner: MINE },
+              }),
+            },
+          ]
+        : []),
+    ];
   });
   const made = await make(calls.map(({ run }) => run));
-  assert.equal(made.length, 3 * SCOPES.length + 2 * 13 + 3 * 8);
+  assert.equal(made.length, 3 * SCOPES.length + 2 * 14 + 3 * 8);
   for (const [at, { asks, reason, run }] of calls.entries()) {
     const { result, sent } = made[at] ?? assert.fail(run.contract.id);
     const what = `${run.contract.id} ${JSON.stringify(run.there)}`;
@@ -296,7 +341,8 @@ test("something made that Jira does not call private is said, not passed over", 
       name: "Mine",
       sharePermissions: [{ type: "global" }],
     },
-    { editPermissions: [], id: "7", name: "Mine" },
+    // One list says it, though the other is left out.
+    { id: "7", name: "Mine", sharePermissions: [{ type: "global" }] },
     {
       editPermissions: [{ type: "user", user: { accountId: "u-2" } }],
       id: "7",
@@ -313,23 +359,82 @@ test("something made that Jira does not call private is said, not passed over", 
   }
 });
 
-test("something made is handed back though Jira leaves out who may edit it, with that said", async () => {
+/** What Jira's two searches say of the thing `id`: a dashboard only on the second page. */
+const searched = (id: string, said: Schema.JsonObject) => ({
+  ...HOME,
+  [FILTERS]: page(joined({ id }, said)),
+  [`${DASHBOARDS}?startAt=0`]: {
+    isLast: false,
+    values: [{ ...NOBODY, id: "1", owner: MINE }],
+  },
+  [`${DASHBOARDS}?startAt=1`]: page(joined({ id }, said)),
+});
+const EDITED = { editPermissions: [{ type: "user", user: MINE }] };
+
+test("a dashboard Jira leaves something out of is looked for among the person's own", async () => {
+  const looking = RUNS.filter(({ looks }) => looks === DASHBOARD);
+  const half = { ...dashboard, editPermissions: null };
+  const runs = [
+    { ends: "Success", said: NOBODY },
+    { ends: "Failure", said: EDITED },
+    { ends: "Failure", said: { sharePermissions: [] } },
+  ].flatMap(({ ends, said }) =>
+    looking.map((each) => ({
+      ends,
+      run: calling(each, { ...searched("10000", said), [DASHBOARD]: half }),
+    }))
+  );
+  const made = await make(runs.map(({ run }) => run));
+  assert.deepEqual(
+    made.map(({ result }) => result._tag),
+    runs.map(({ ends }) => ends)
+  );
+  const asked = `${DASHBOARDS}?accountId=u-1&expand=${SAYING}&maxResults=100&startAt=`;
+  for (const { queries, result, sent } of made) {
+    assert.deepEqual(queries, [`${asked}0`, `${asked}1`]);
+    assert.equal(changesOf(sent).length, result._tag === "Success" ? 1 : 0);
+  }
+});
+
+test("of something made Jira is asked once more, and what it leaves out then is said", async () => {
   const making = RUNS.filter(({ looks }) => looks === SCOPE);
-  const made = await make(
+  const { [DASHBOARDS]: _own, [FILTERS]: _filters, ...unsearched } = HOME;
+  const cases: readonly (readonly [string, Schema.JsonObject, There])[] = [
+    ['"note":null', { sharePermissions: [] }, searched("7", NOBODY)],
+    ['"note":null', {}, searched("7", NOBODY)],
+    // Still left out, not listed, or not to be read.
+    ["did not say whether", {}, searched("7", { sharePermissions: [] })],
+    ["did not say whether", { sharePermissions: [] }, HOME],
+    ["did not say whether", { sharePermissions: null }, unsearched],
+  ];
+  const runs = cases.flatMap(([says, answer, there]) =>
+    making.map((each) => ({
+      run: calling(
+        { ...each, made: joined({ id: "7", name: "Mine" }, answer) },
+        there
+      ),
+      says,
+    }))
+  );
+  const made = await make(runs.map(({ run }) => run));
+  for (const [at, { result, sent }] of made.entries()) {
+    assert.ok(result._tag === "Success", String(result));
+    const said = JSON.stringify(result.success);
+    assert.ok(said.includes('"id":"7"'), said);
+    assert.ok(said.includes(runs[at]?.says ?? ""), said);
+    assert.equal(changesOf(sent).length, 1);
+  }
+  const shared = await make(
     making.map((each) =>
-      calling({
-        ...each,
-        made: { id: "7", name: "Mine", sharePermissions: [] },
-      })
+      calling(
+        { ...each, made: { id: "7", name: "Mine", sharePermissions: [] } },
+        searched("7", EDITED)
+      )
     )
   );
-  assert.equal(made.length, 3);
-  for (const { result } of made) {
-    assert.ok(result._tag === "Success", String(result));
-    assert.match(
-      JSON.stringify(result.success),
-      /"id":"7".*did not say whether somebody else may edit it/u
-    );
+  for (const { result } of shared) {
+    assert.ok(result._tag === "Failure");
+    assert.match(String(result.failure), /7 was made and exists now/u);
   }
 });
 
