@@ -28,6 +28,7 @@ import { tokenFrom } from "../src/token.ts";
 
 const standIn = () => {
   const items = new Map<string, Item>();
+  const archived = new Set<string>();
   const created: ItemCreateParams[] = [];
   const at = (vaultId: string, itemId: string) => {
     const item = items.get(itemId);
@@ -71,8 +72,16 @@ const standIn = () => {
         }
         return await Promise.resolve(
           [...items.values()].flatMap((item) =>
-            item.vaultId === vaultId
-              ? [{ ...item, state: ItemState.Active }]
+            item.vaultId === vaultId &&
+            (filters.length > 0 || !archived.has(item.id))
+              ? [
+                  {
+                    ...item,
+                    state: archived.has(item.id)
+                      ? ItemState.Archived
+                      : ItemState.Active,
+                  },
+                ]
               : []
           )
         );
@@ -97,7 +106,7 @@ const standIn = () => {
         ]),
     },
   };
-  return { created, items, port: portOver(client) };
+  return { archived, created, items, port: portOver(client) };
 };
 
 test("a secret is a Password item: its name the title, its value the concealed password field", async () => {
@@ -278,7 +287,7 @@ test("a website login keeps its own autofill setting, and only the fields of a s
 });
 
 test("a key a person put there is read from its own kind's field, and a login is none", async () => {
-  const { items, port } = standIn();
+  const { archived, items, port } = standIn();
   const item: Item = {
     category: ItemCategory.ApiCredentials,
     createdAt: new Date(0),
@@ -308,4 +317,8 @@ test("a key a person put there is read from its own kind's field, and a login is
     websites: ["api.example.com"],
   });
   await assert.rejects(async () => await port.openKey?.("v1", "l1"));
+  // Archived since it was listed: the SDK still opens it by its id.
+  archived.add("k1");
+  assert.deepEqual(await port.keys?.("v1"), []);
+  await assert.rejects(async () => await port.openKey?.("v1", "k1"));
 });

@@ -142,7 +142,7 @@ With `offer_keys` on, an agent can look for an API key you put in `vault` yourse
 
 - **Found:** active API Credential and Password items without the `iii-secret` tag. Never a Login item, a note, any other kind, or a secret `secrets` keeps here. No other vault is looked at.
 - **The key** is the item's own `credential` field (API Credential) or `password` field (Password). An API Credential's `hostname` counts as one of its websites. No other field leaves this worker.
-- **Where it may go** is connect's to judge, from the item: name the service's website in it, or, without any website, the service in its title.
+- **Where it may go** is connect's to judge, from the item: name the service's website in it, or, without any website, call the item what the service is called (`Notes API key`).
 - **A copy:** connect keeps the key as a secret of its own. Changing or deleting your item later does not change what is connected.
 
 The token needs no more access than it has: these items are in the vault it already reads. Refusals are `KEYS_FORBIDDEN` (not the connect worker), `KEYS_NOT_OFFERED`, `KEY_NOT_FOUND`, `VALUE_MISSING`, or one of the vault and token codes.
