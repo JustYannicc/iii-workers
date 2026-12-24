@@ -257,13 +257,17 @@ const goneSaid = (
       ? undefined
       : `${name} ${values.map((value) => quoted(value, most)).join(" / ")}${after}`;
   // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Grading
-  const isScored = (grading?.correctAnswers?.answers ?? []).length > 0;
+  // One that is taken off whole says so itself.
+  const isUnscored =
+    right_answers.length > 0 &&
+    grading !== undefined &&
+    (grading.correctAnswers?.answers ?? []).length === 0;
   const isAll = [...FEEDBACK].every((part) => parts.includes(part));
   const goes = joined([
     each(choices.length === 1 ? "choice" : "choices", choices),
     each("where", leads, " leads"),
     each("right answer", right_answers),
-    right_answers.length > 0 && !isScored ? "automatic scoring" : undefined,
+    isUnscored ? "automatic scoring" : undefined,
     links.length === 0 ? undefined : `link ${links.map(whole).join(" / ")}`,
     ...(isAll ? ["all feedback"] : []),
     ...parts

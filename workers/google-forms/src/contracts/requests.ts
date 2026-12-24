@@ -330,17 +330,14 @@ export const otherKind = ({ questionItem }: ChangedItem, now: Asked | null) => {
   return next === null || next === now ? undefined : next;
 };
 
-/** Whether an update gives a part that Google replaces whole, and that can lose some of itself. */
-const replacesWhole = ({ questionItem, videoItem }: ChangedItem) => {
-  const question = questionItem?.question ?? {};
-  return [
-    question.choiceQuestion,
-    question.dateQuestion,
-    question.grading,
-    question.scaleQuestion,
-    videoItem?.video,
-  ].some((part) => part !== undefined);
-};
+/** The parts of an item that Google replaces whole, and that can lose some of themselves. */
+const WHOLE = new Set([
+  `${QUESTION}choiceQuestion`,
+  `${QUESTION}dateQuestion`,
+  `${QUESTION}grading`,
+  `${QUESTION}scaleQuestion`,
+  `${VIDEO}video`,
+]);
 
 const updateItem = Schema.Struct({
   item: ChangedItem,
@@ -363,6 +360,8 @@ const updateItem = Schema.Struct({
     )
   )
 );
+
+export type Changing = typeof updateItem.Type;
 
 const IS_QUIZ = "quizSettings.isQuiz";
 const COLLECTION = "emailCollectionType";
@@ -427,10 +426,11 @@ export const NamedRequest = Schema.Union([
     gone: optional(Gone),
     updateItem,
   }).check(
-    Schema.makeFilter(({ gone, updateItem: { item } }) =>
-      replacesWhole(item) === (gone !== undefined)
+    Schema.makeFilter(({ gone, updateItem: { updateMask } }) =>
+      namedIn(updateMask).some((field) => WHOLE.has(field)) ===
+      (gone !== undefined)
         ? true
-        : "an update says in gone what it leaves out exactly when it gives choiceQuestion, dateQuestion, grading, scaleQuestion or videoItem.video, which Google replaces whole: {} when nothing goes"
+        : "an update says in gone what it leaves out exactly when its mask names choiceQuestion, dateQuestion, grading, scaleQuestion or videoItem.video, which Google replaces whole: {} when nothing goes"
     )
   ),
   Schema.Struct({ updateSettings }),

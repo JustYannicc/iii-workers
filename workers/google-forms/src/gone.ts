@@ -4,8 +4,8 @@ import { Schema } from "effect";
 
 import { masked, valueAt } from "./change.ts";
 import type { Gone, GonePart } from "./contracts/gone.ts";
-import { canGiveBack, QUESTION, VIDEO } from "./contracts/requests.ts";
-import type { ChangedItem } from "./contracts/requests.ts";
+import { canGiveBack, namedIn, QUESTION, VIDEO } from "./contracts/requests.ts";
+import type { Changing } from "./contracts/requests.ts";
 import type { ItemNow } from "./google.ts";
 
 type Json = typeof Schema.Json.Type;
@@ -172,13 +172,17 @@ const WHOLE = [
 ])[];
 
 /** Exactly what goes from an item as it is now when an update takes its place. */
-export const goneBy = (item: ItemNow, changes: ChangedItem): Gone => {
+export const goneBy = (
+  item: ItemNow,
+  { item: changes, updateMask: mask }: Changing
+): Gone => {
   const each = WHOLE.flatMap(([field, goes]): readonly Gone[] => {
     const now = valueAt(item, field);
-    const next = valueAt(changes, field);
-    if (now === null || next === null) {
+    // A grading the mask names and the update does not give is taken off whole.
+    if (now === null || !namedIn(mask).includes(field)) {
       return [];
     }
+    const next = valueAt(changes, field);
     const { updateMask, values } = masked(item, [field]);
     return [
       goes(now, next),

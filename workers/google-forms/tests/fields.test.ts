@@ -460,7 +460,15 @@ fields(
     updating({ description: "Drinks?" }, "description"),
     updating({}, "title"),
     updating({}, "description"),
-    updating({}, `${QUESTION}grading`),
+    updating(
+      {},
+      `${QUESTION}grading`,
+      "Food?",
+      0,
+      "short_answer",
+      "question",
+      {}
+    ),
     updating({}, "videoItem.caption"),
     updating({ videoItem: { caption: "Us" } }, "videoItem.caption"),
     ...VIDEOS.map((video) =>

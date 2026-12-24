@@ -80,7 +80,7 @@ const NOT_SO = {
   other_item:
     "the form has another item there than this call says, or another section by that id",
   other_loss:
-    "a change would take away something this call does not name as gone, or not what it names",
+    "a change would take away something this call does not name as gone, or not what it names, as content in google-forms::forms::get shows it",
   other_name: "the form has another name in Drive than this call says",
   other_responders:
     "others can answer the form than may_answer_now says, or Google does not say who can",
