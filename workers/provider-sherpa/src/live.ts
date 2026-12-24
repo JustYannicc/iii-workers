@@ -3,6 +3,7 @@
 import { Duration, Effect, Queue, Ref, Schema, Stream } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { withCodes } from "./codes.ts";
 import { follow, SherpaFailed } from "./contracts.ts";
 import { Engine } from "./engine.ts";
 import { growing, Reading } from "./growing.ts";
@@ -161,7 +162,7 @@ export const followFor = (longest: Duration.Duration) =>
           })
         )
       );
-    }).pipe(Effect.ensuring(closing(input.partials)))
+    }).pipe(withCodes, Effect.ensuring(closing(input.partials)))
   );
 
 export const followLive = followFor(LONGEST);

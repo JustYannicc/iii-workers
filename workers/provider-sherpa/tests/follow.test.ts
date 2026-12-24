@@ -243,6 +243,30 @@ run.under_way.clear()
 run.cancelled.clear()
 unpacked = {"after": sorted(done), "beside": beside, "held": run.room.held, "inside": inside_then, "while_full": while_full}
 
+# A long recording that waits is passed by later short ones, but not for ever.
+order_in, hold, slots = [], threading.Event(), run.Room()
+run.LONGEST_SENTENCE_BYTES, run.UNPACKED_BYTES, run.PASSES = 0, 10, 2
+def enter(name, size, stay=None):
+    with slots.take({"id": name}, size):
+        order_in.append(name)
+        if stay:
+            stay.wait(20)
+crowd = [threading.Thread(target=enter, args=("first", 5, hold), daemon=True)]
+crowd[0].start()
+until(lambda: order_in == ["first"])
+def start(name, size, waiting):
+    crowd.append(threading.Thread(target=enter, args=(name, size), daemon=True))
+    crowd[-1].start()
+    until(lambda: len(slots.passed) == waiting)
+start("long", 9, 1)
+for name in ("short 1", "short 2"):
+    start(name, 1, 1)
+    crowd[-1].join(5)
+start("short 3", 2, 2)
+hold.set()
+for one in crowd:
+    one.join(10)
+
 # Two channels become one, also when both are as loud as they can be.
 stereo = io.BytesIO()
 with wave.open(stereo, "wb") as file:
@@ -258,7 +282,7 @@ def limited(text):
     return allowed
 count = os.cpu_count()
 processors = [limited("100000 100000\\n") == 1, limited("50000 100000\\n") == 1, limited("max 100000\\n") == count, run.processors("/nowhere") == count]
-print(json.dumps({"mono": mono, "unpacked": unpacked, "taken_back": taken_back, "waited": waited, "asked": asked, "first_answers": sorted(order_of_answers[1:4]), "turns": turns, "got_its_turn": got_its_turn, "threads": told["num_threads"], "talk": talk, "processors": processors, "bad": bad, "long": long, "nothing": nothing,  "order": order, "short": short}))
+print(json.dumps({"order_in": order_in, "mono": mono, "unpacked": unpacked, "taken_back": taken_back, "waited": waited, "asked": asked, "first_answers": sorted(order_of_answers[1:4]), "turns": turns, "got_its_turn": got_its_turn, "threads": told["num_threads"], "talk": talk, "processors": processors, "bad": bad, "long": long, "nothing": nothing,  "order": order, "short": short}))
 `;
 
 const Followed = Schema.Struct({
@@ -280,6 +304,7 @@ const Answer = Schema.Struct({
   bad: Schema.NullOr(Schema.String),
   long: Followed,
   mono: Schema.Array(Schema.Int),
+  order_in: Schema.Array(Schema.String),
   nothing: Followed,
   order: Schema.Array(Schema.String),
   processors: Schema.Array(Schema.Boolean),
@@ -396,6 +421,14 @@ test.skipIf(noPython)(
       inside: [5, 25, 45],
       while_full: ["sentence"],
     });
+    // The third short one comes after the long one, which two had passed.
+    assert.deepEqual(answer.order_in, [
+      "first",
+      "short 1",
+      "short 2",
+      "long",
+      "short 3",
+    ]);
     assert.deepEqual(answer.mono, [32_767, -100]);
   }
 );

@@ -191,6 +191,35 @@ test.each([
   assert.equal(heard.text, text);
 });
 
+/** "Please." is told to begin at `starts`, the cut is at 1.5 s, and neither side of it has the word. */
+const cutAfter = async (starts: number) =>
+  await followed(spoken(...four, second(5)), [
+    reading("One. Please.", "", 0, [0, starts]),
+    reading("", "One.", 15),
+    reading(""),
+    reading(""),
+    reading("Please check it."),
+  ]);
+
+test("a word that began just before the cut may be behind it: its sound is read again", async () => {
+  const near = await cutAfter(1.3);
+  assert.deepEqual(near.read.at(-1), [2, 3, 4, 5]);
+  assert.equal(near.heard.text, "One. Please check it.");
+  // Nor is it said twice when neither side had it, and it was settled from the readings before.
+  const twice = await followed(spoken(...four, second(5)), [
+    reading("Please.", "", 0, [1.3]),
+    reading("Please.", "", 0, [1.3]),
+    reading("", "", 15),
+    reading(""),
+    reading("Check it."),
+  ]);
+  assert.deepEqual(twice.read.at(-1), [3, 4, 5]);
+  assert.equal(twice.heard.text, "Please. Check it.");
+  // One that began long before was read whole in the closed piece.
+  const far = await cutAfter(0.5);
+  assert.deepEqual(far.read.at(-1), [3, 4, 5]);
+});
+
 test("a word that stays after the cut keeps its sound, so what follows is read with it", async () => {
   const { heard, read } = await followed(spoken(...four, second(5)), [
     reading("One. Please.", "", 0, [0, 1.6]),
@@ -485,7 +514,7 @@ test.each([
       })
     ),
     Duration.minutes(1),
-    "The engine stopped; the last partial is the text of the first 0.5 seconds",
+    "provider/upstream_transient: The engine stopped; the last partial is the text of the first 0.5 seconds",
   ],
   [
     "sound that goes on for too long",

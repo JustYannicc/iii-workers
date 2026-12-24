@@ -7,6 +7,7 @@ import { Duration, Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { frame } from "./audio.ts";
+import { withCodes } from "./codes.ts";
 import {
   modelProgress,
   modelsInstall,
@@ -139,7 +140,7 @@ export const speakLive = implement(speak, (input) =>
       sample_rate: spoken.sample_rate,
       voice: voice.id,
     };
-  })
+  }).pipe(withCodes)
 );
 
 const Heard = Schema.Struct({
@@ -196,7 +197,7 @@ export const transcribeLive = implement(transcribe, (input) =>
       segments: heard.segments,
       text,
     };
-  })
+  }).pipe(withCodes)
 );
 
 export const voicesLive = implement(voices, (input) =>
