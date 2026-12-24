@@ -1,0 +1,1 @@
+{ "name": "bench", "private": true, "type": "module", "dependencies": { "iii-sdk": "0.27.0", "playwright": "1.56.1", "ws": "8.23.1" } }

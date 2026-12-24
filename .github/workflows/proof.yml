@@ -1,0 +1,50 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  FOLDER: iii-directory
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  chat:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: released-1.5.2, repository: iii-hq/workers, commit: 0b2970d7a14ccdda51d2b147bc3b1a90121a930e }
+          - { label: before, repository: JustYannicc/workers, commit: 0c129902190edb3a7b85d896f84d3a83500ec7eb }
+          - { label: after, repository: JustYannicc/workers, commit: 78ebfb89e837bf7761ffc2c4226b55a75ebc4911 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: proof }
+      - name: Get the commit
+        run: |
+          git init -q work && cd work && git fetch -q --depth 1 "https://github.com/${{ matrix.repository }}.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build
+        working-directory: work
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir "$FOLDER/ui" build
+          cd iii-directory && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --release
+      - name: Start the stack
+        working-directory: proof/bench
+        run: |
+          file=iii-x86_64-unknown-linux-gnu; base=https://github.com/iii-hq/iii/releases/download/iii%2Fv0.27.1
+          mkdir engine && (cd engine && curl -fsSLO "$base/$file.tar.gz" && curl -fsSLO "$base/$file.sha256" && echo "$(cut -d' ' -f1 $file.sha256)  $file.tar.gz" | sha256sum -c && tar -xzf "$file.tar.gz")
+          npm install --no-audit --no-fund && npx playwright install --with-deps chromium > /dev/null
+          bin=$(ls "$GITHUB_WORKSPACE"/work/target/release/iii-directory "$GITHUB_WORKSPACE"/work/iii-directory/target/release/iii-directory 2>/dev/null | head -1)
+          sh up.sh "$PWD/engine/iii" "$bin"
+      - name: Measure
+        working-directory: proof/bench
+        run: node chat.mjs ${{ matrix.label }}
+      - if: always()
+        working-directory: proof/bench
+        run: |
+          grep "WARN\|ERROR\|catalog\|semantic\|model" directory.log | grep -v compose::status | cut -c1-260 | tail -n 40 || true
+          tail -n 25 compose.log | cut -c1-300 || true
