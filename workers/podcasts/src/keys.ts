@@ -52,10 +52,10 @@ const piecesOf = ({ named, text }: Part) =>
 const isOpaque = ({ named, text }: Part) =>
   text.length >= (named ? 4 : 5) && !isWord(plainly(text));
 
-/** A part without its ending, and what stands around a colon. */
+/** A part without its ending, and what stands around a colon or in a list: ;token=KEY. */
 const endless = ({ named, text }: Part) =>
   plainly(text)
-    .split(/[.:~]/u)
+    .split(/[.:~,;=]/u)
     .map((piece): Part => ({ named, text: piece }));
 
 const isLong = ({ text }: Part) => plainly(text).length >= LONG_WORD;
