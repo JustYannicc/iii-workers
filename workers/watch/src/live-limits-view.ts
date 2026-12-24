@@ -31,7 +31,12 @@ const limitName = (provider: Provider, window: WindowReading) => {
   return window.periodMs === week ? "Weekly" : undefined;
 };
 
-const valid = (name: Name, w: WindowReading, observedAt: number) =>
+const valid = (
+  provider: Provider,
+  name: Name,
+  w: WindowReading,
+  observedAt: number
+) =>
   w.kind === "quota" &&
   w.cadence === "fixed" &&
   w.timeZone === undefined &&
@@ -39,8 +44,10 @@ const valid = (name: Name, w: WindowReading, observedAt: number) =>
   w.limit === limit &&
   w.periodMs === (name === "Session" ? session : week) &&
   w.observedAt === observedAt &&
-  w.resetAt !== null &&
-  w.resetAt <= observedAt + w.periodMs;
+  // Claude gives no reset time until a limit is first used.
+  (w.resetAt === null
+    ? provider === "claude"
+    : w.resetAt <= observedAt + w.periodMs);
 
 // Shared keys may repeat a balance, but must agree on all its terms.
 // Resolve aliases before pooling. Never rely on model or route order.
@@ -57,6 +64,7 @@ const collect = (
     return;
   }
   const accounts = Map.groupBy(all, (r) => r.account);
+  const measured: { subscription: string; names: ReadonlySet<Name> }[] = [];
   const rows = new Map<Name, WindowReading[]>();
   const buckets = new Map<string, WindowReading>();
   for (const models of accounts.values()) {
@@ -73,7 +81,7 @@ const collect = (
       const prior = buckets.get(w.bucket);
       if (
         seen.has(name) ||
-        !valid(name, w, first.observedAt) ||
+        !valid(provider, name, w, first.observedAt) ||
         (prior && !sameCounter(prior, w))
       ) {
         return;
@@ -84,8 +92,14 @@ const collect = (
       members.push(w);
       rows.set(name, members);
     }
+    // Shared keys hold the same counters, so they are one subscription.
+    const subscription = first.windows
+      .map((w) => w.bucket)
+      .toSorted()
+      .join("\n");
+    measured.push({ subscription, names: seen });
   }
-  return { total: accounts.size, rows };
+  return { total: accounts.size, measured, rows };
 };
 
 // Use upper edges. If one of two subscriptions is publicly known empty,
@@ -106,8 +120,12 @@ interface Pool {
   readonly name: Name;
   readonly measured: number;
   readonly total: number;
+  readonly without: number;
   readonly sum: number;
-  readonly first: number;
+  /** Earliest reset, when any measured window has one. */
+  readonly first: number | undefined;
+  /** Earliest time a measured window can have started. */
+  readonly began: number;
   readonly together: boolean;
   readonly oldest: number;
   readonly buckets: ReadonlySet<string>;
@@ -136,15 +154,23 @@ const pools = (reading: Reading | undefined, through: number): Pool[] => {
       }
       const counters = new Map(members.map((w) => [w.bucket, w]));
       const values = [...counters.values()];
-      const resets = new Set(values.map((w) => w.resetAt ?? 0));
+      const resets = new Set(values.map((w) => w.resetAt));
+      const dated = [...resets].filter((time) => time !== null);
+      const period = name === "Session" ? session : week;
+      const lacking = group.measured.filter((a) => !a.names.has(name));
       result.push({
         provider,
         name,
         measured: counters.size,
-        total: group.total - members.length + counters.size,
+        total: group.total - lacking.length - members.length + counters.size,
+        without: new Set(lacking.map((a) => a.subscription)).size,
         sum: values.reduce((n, w) => n + w.remaining, 0),
-        first: Math.min(...resets),
-        together: resets.size === 1,
+        first: dated.length > 0 ? Math.min(...dated) : undefined,
+        // Without a reset time, assume the window is as old as it can be.
+        began: Math.min(
+          ...values.map((w) => (w.resetAt ?? w.observedAt) - period)
+        ),
+        together: resets.size === 1 && dated.length === 1,
         oldest: Math.min(...values.map((w) => w.observedAt)),
         buckets: new Set(counters.keys()),
       });
@@ -153,10 +179,8 @@ const pools = (reading: Reading | undefined, through: number): Pool[] => {
   return result;
 };
 
-// For equal-length windows the earliest upcoming reset also identifies
-// the oldest current window. Its *start* must be after verified recovery.
-const rolledOver = (pool: Pool, since: number) =>
-  pool.first - (pool.name === "Session" ? session : week) >= since;
+// The oldest current window must have started after verified recovery.
+const rolledOver = (pool: Pool, since: number) => pool.began >= since;
 
 interface Evidence {
   readonly closing: Reading;
@@ -167,11 +191,12 @@ interface Evidence {
   readonly reserve: number;
 }
 
-const counts = ({ provider, name, measured, total }: Pool) => ({
+const counts = ({ provider, name, measured, total, without }: Pool) => ({
   provider,
   name,
   measured,
   total,
+  without,
 });
 
 export const limitReport = ({
@@ -217,8 +242,14 @@ export const limitReport = ({
       continue;
     }
     const validUntil = pool.oldest + DEFAULT_MAX_SAMPLE_GAP_MS;
-    const nextReset = Math.floor(pool.first / minute) * minute;
-    if (latest.at <= now && now < Math.min(validUntil, nextReset)) {
+    const nextReset =
+      pool.first === undefined
+        ? null
+        : Math.floor(pool.first / minute) * minute;
+    if (
+      latest.at <= now &&
+      now < Math.min(validUntil, nextReset ?? validUntil)
+    ) {
       rows.push({
         ...counts(pool),
         cadence: "live",

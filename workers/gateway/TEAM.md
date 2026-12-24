@@ -4,7 +4,7 @@ Keep the pool writer’s clock within one second of PostgreSQL. The writer is Po
 
 ## Subscription balances
 
-`gateway::team::live-limits {}` reads [pooled subscription balances](../watch/README.md#administrator-view-of-subscription-balances) from Watch for the administrator console. A balance measures a single limit. Another limit, a hold or a busy route can still prevent a request. A partial reading covers only the stated number of subscriptions.
+`gateway::team::live-limits {}` reads [pooled subscription balances](../watch/README.md#administrator-view-of-subscription-balances) from Watch for the administrator console. A balance measures a single limit. Another limit, a hold or a busy route can still prevent a request. A partial reading covers only the stated number of subscriptions. A row also says how many subscriptions do not have that limit.
 
 In **Left right now**, the sections show the number of subscriptions and the fill shows the pooled balance. Above 24 subscriptions the bar groups sections and shows the count. Hover, focus or tap a live row for its first reset. The amount restored appears only when all measured subscriptions reset together. The lighter end of a snapshot bar shows the whole ten-point band. Its colour uses the lower edge, so a band that crosses the reserve warns early.
 
