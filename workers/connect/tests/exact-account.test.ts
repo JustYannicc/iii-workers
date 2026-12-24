@@ -1214,7 +1214,7 @@ test("only the whole object is an exact account", () => {
   assert.ok(!is({ account_id: good.account_id, host: good.host }));
 });
 
-test("an id connect does not find is no account only while every record can be read and none carries it", async () => {
+test("an id connect does not find is no account only while every record of its suite can be read and none carries it", async () => {
   const { run } = world();
   const exit = await run(
     Effect.gen(function* unreadable() {
@@ -1228,7 +1228,10 @@ test("an id connect does not find is no account only while every record can be r
       const kept = Option.getOrThrow(
         yield* storedAccount({ account: "main", service: SERVICE })
       );
-      const put = (record: AccountRecord, changed: { status?: string } = {}) =>
+      const put = (
+        record: AccountRecord,
+        changed: { service?: string | number; status?: string } = {}
+      ) =>
         call(stateSet, {
           key: `${SERVICE}:main`,
           scope: "connect.accounts",
@@ -1241,9 +1244,16 @@ test("an id connect does not find is no account only while every record can be r
         account_id: ids.other,
         service: SERVICE,
       });
+      // One that says it is another suite's hides nothing of this one; one that says nothing may.
+      yield* put(kept, { service: "elsewhere", status: "new" });
+      const elsewhere = yield* read(nobody);
+      yield* put(kept, { service: 7, status: "new" });
+      const nameless = yield* read(nobody);
       yield* put({ ...kept, account_id: ids.other });
       return {
         broken,
+        elsewhere,
+        nameless,
         none,
         other: other.account,
         twice: yield* read(ids.other),
@@ -1253,6 +1263,8 @@ test("an id connect does not find is no account only while every record can be r
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, {
     broken: ["AccountsUnreadable", "AccountsUnreadable"],
+    elsewhere: "ExactAccountRefused",
+    nameless: "AccountsUnreadable",
     none: "ExactAccountRefused",
     other: "other",
     twice: "AccountsUnreadable",

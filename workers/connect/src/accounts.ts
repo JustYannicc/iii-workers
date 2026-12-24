@@ -868,6 +868,25 @@ export const accountOrder = (
 /** Every account, or none when one of them does not read: an account that is missing may be there. */
 export const everyAccount = accounts.whole;
 
+/**
+ * Every account of one suite, or none when one that may be of it does not read. One that says it is
+ * another suite's hides nothing of this one, so a broken record of one service holds up no other.
+ */
+export const everyAccountOf = (suite: string) =>
+  accounts
+    .wholeBut(
+      Schema.Struct({
+        service: Schema.NonEmptyString.check(
+          Schema.makeFilter((service) => service !== suite)
+        ),
+      })
+    )
+    .pipe(
+      Effect.map(
+        Option.map((all) => all.filter(({ service }) => service === suite))
+      )
+    );
+
 /** The accounts of one suite, or of all. */
 export const accountsOf = Effect.fnUntraced(function* accountsOf(
   service?: string

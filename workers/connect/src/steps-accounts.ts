@@ -8,7 +8,7 @@ import {
   accountsOf,
   chosenDefault,
   defaultFrom,
-  everyAccount,
+  everyAccountOf,
   findAccount,
   findAccountById,
   findService,
@@ -166,13 +166,11 @@ export const accountByIdForRead = Effect.fnUntraced(function* gettingById(
     return yield* readable(record.value, service.id);
   }
   // A worker deletes what it keeps of an account that is gone, so "none has it" is said only when
-  // every record was read and none of the suite carries the id.
-  const all = yield* everyAccount;
+  // every record of the suite was read and none carries the id.
+  const all = yield* everyAccountOf(suite);
   const gone =
     Option.isSome(all) &&
-    !all.value.some(
-      (each) => each.service === suite && each.account_id === accountId
-    );
+    !all.value.some(({ account_id }) => account_id === accountId);
   return yield* gone ? new ExactAccountRefused() : new AccountsUnreadable();
 });
 
