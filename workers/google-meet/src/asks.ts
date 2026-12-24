@@ -74,7 +74,12 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   }
 ) {
   override get message() {
-    return `Nothing was changed: ${NOT_SO[this.reason]}. Read it again and ask with what it says now.`;
+    // Reading again would not tell what Google does not say.
+    const then =
+      this.reason === "not_told"
+        ? ""
+        : " Read it again and ask with what it says now.";
+    return `Nothing was changed: ${NOT_SO[this.reason]}.${then}`;
   }
 }
 

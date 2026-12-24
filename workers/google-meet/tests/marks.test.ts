@@ -707,6 +707,17 @@ test("a setting in a word this worker does not know sends the person to Google M
   assert.equal(await held(allowed(updateSpace, opens, strange)), "not_told");
 });
 
+test("only a refusal that reading again could settle asks to read again", () => {
+  assert.equal(
+    new NotWhatWasApproved({ reason: "not_told" }).message,
+    "Nothing was changed: Google does not say what this call holds it to: the person does it in Google Meet."
+  );
+  assert.match(
+    new NotWhatWasApproved({ reason: "other_role" }).message,
+    /\. Read it again and ask with what it says now\.$/u
+  );
+});
+
 test("the ordinary calls with many settings fit, with ordinary and long account names", async () => {
   const limits = {
     chat_restriction: "HOSTS_ONLY",
