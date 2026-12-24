@@ -1,5 +1,5 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Merge requests: find, read, review, change and merge them.
+// Merge requests: find and read them. Opening, changing, merging and reviewing are in mr-changes.ts.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -10,7 +10,6 @@ import {
   dateOrder,
   Diff,
   Failure,
-  FilePath,
   GroupId,
   Iid,
   Labels,
@@ -21,7 +20,6 @@ import {
   ProjectId,
   Ref,
   User,
-  UserIds,
   NextPage,
 } from "./shapes.ts";
 
@@ -174,156 +172,4 @@ export const listMrDiscussions = defineFunction({
     next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
-});
-
-const assignees = optional(
-  UserIds,
-  "The user ids to assign; replaces the ones it has."
-);
-const reviewers = optional(
-  UserIds,
-  "The user ids to ask for review; replaces the ones it has."
-);
-const description = optional(Schema.String, "The description, Markdown.");
-
-export const createMr = defineFunction({
-  description:
-    "Opens a GitLab merge request from one branch into another. Start the title with 'Draft:' for a draft.",
-  error: Failure,
-  id: "gitlab::mr::create",
-  input: Schema.Struct({
-    account,
-    assignee_ids: assignees,
-    description,
-    labels: optional(Labels, "Labels to put on it."),
-    project: ProjectId,
-    remove_source_branch: optional(
-      Schema.Boolean,
-      "Delete the branch once merged."
-    ),
-    reviewer_ids: reviewers,
-    source_branch: Ref,
-    squash: optional(Schema.Boolean, "Squash its commits when it is merged."),
-    target_branch: optional(Ref, "The project's default branch unless given."),
-    title: Schema.NonEmptyString,
-  }),
-  output: MergeRequest,
-});
-
-export const editMr = defineFunction({
-  description:
-    "Changes a GitLab merge request: its title, description, target, labels, assignees or reviewers; closes or reopens it. Fields left out stay as they are.",
-  error: Failure,
-  id: "gitlab::mr::edit",
-  input: Schema.Struct({
-    ...mr,
-    add_labels: optional(Labels, "Labels to add."),
-    assignee_ids: assignees,
-    description,
-    remove_labels: optional(Labels, "Labels to take off."),
-    reviewer_ids: reviewers,
-    state: optional(
-      Schema.Literals(["close", "reopen"]),
-      "Close or reopen it."
-    ),
-    target_branch: optional(Ref, "The branch to merge into."),
-    title: optional(
-      Schema.NonEmptyString,
-      "The new title; 'Draft:' first makes it a draft."
-    ),
-  }),
-  output: MergeRequest,
-});
-
-export const mergeMr = defineFunction({
-  description:
-    "Merges a GitLab merge request now, or once its pipeline succeeds with when_pipeline_succeeds.",
-  error: Failure,
-  id: "gitlab::mr::merge",
-  input: Schema.Struct({
-    ...mr,
-    merge_commit_message: optional(
-      Schema.NonEmptyString,
-      "The merge commit's message."
-    ),
-    remove_source_branch: optional(Schema.Boolean, "Delete the branch after."),
-    sha: optional(
-      Ref,
-      "Merge only if this is still the head commit, so nothing pushed since slips in."
-    ),
-    squash: optional(Schema.Boolean, "Squash its commits into one."),
-    when_pipeline_succeeds: optional(
-      Schema.Boolean,
-      "Set it to merge by itself once the pipeline passes."
-    ),
-  }),
-  output: MergeRequest,
-});
-
-export const approveMr = defineFunction({
-  description:
-    "Approves a GitLab merge request as the account, or takes the approval back.",
-  error: Failure,
-  id: "gitlab::mr::approve",
-  input: Schema.Struct({
-    ...mr,
-    revoke: optional(Schema.Boolean, "Take back the account's approval."),
-    sha: optional(Ref, "Approve only if this is still the head commit."),
-  }),
-  output: Schema.Struct({ approved: Schema.Boolean }),
-});
-
-export const commentMr = defineFunction({
-  description:
-    "Comments on a GitLab merge request as the account. With path and a line, the comment sits on that line of the diff and starts a thread: line for an added line, old_line for a removed one, both for an unchanged one.",
-  error: Failure,
-  id: "gitlab::mr::comment",
-  input: Schema.Struct({
-    ...mr,
-    body: Schema.NonEmptyString.annotate({
-      description: "The comment, Markdown.",
-    }),
-    line: optional(Iid, "The line in the new version of the file."),
-    old_line: optional(Iid, "The line in the old version of the file."),
-    old_path: optional(
-      FilePath,
-      "For a renamed file: its path before; path unless given."
-    ),
-    path: optional(FilePath, "The file the comment is on, as it is now."),
-  }).check(
-    Schema.makeFilter(({ line, old_line, old_path, path }) =>
-      (path === undefined) === (line === undefined && old_line === undefined) &&
-      (old_path === undefined || path !== undefined)
-        ? true
-        : "give path with line, old_line or both, or none of them"
-    )
-  ),
-  output: Schema.Struct({ discussion_id: Schema.String, note: Note }),
-});
-
-export const replyMr = defineFunction({
-  description:
-    "Answers in a thread of a GitLab merge request, and resolves or reopens the thread.",
-  error: Failure,
-  id: "gitlab::mr::reply",
-  input: Schema.Struct({
-    ...mr,
-    body: optional(Schema.NonEmptyString, "The answer, Markdown."),
-    discussion_id: Schema.String.check(
-      Schema.isPattern(/^[0-9a-f]+$/u)
-    ).annotate({
-      description: "The thread's id, from gitlab::mr::discussions.",
-    }),
-    resolve: optional(
-      Schema.Boolean,
-      "true resolves the thread, false reopens it."
-    ),
-  }).check(
-    Schema.makeFilter(({ body, resolve }) =>
-      body !== undefined || resolve !== undefined
-        ? true
-        : "give body, resolve or both"
-    )
-  ),
-  output: Discussion,
 });
