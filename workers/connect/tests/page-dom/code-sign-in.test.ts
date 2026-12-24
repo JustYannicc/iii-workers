@@ -131,9 +131,10 @@ const mounted = async (before: "new" | "signed out" | "connected" = "new") => {
       }));
     }
   }
-  /** What a test holds back: connect's memory of an attempt, and each start's answer in turn. */
+  /** What a test holds back: connect's memory of an attempt, how one ended, each start's answer in turn. */
   const starts: Promise<undefined>[] = [];
-  const held = { forgotten: false, starts, unread: false };
+  const ending = Promise.resolve<undefined>(undefined);
+  const held = { ending, forgotten: false, starts, unread: false };
   const reply = answers([]);
   const client = fakeConsole(async (id, payload) => {
     switch (id) {
@@ -150,6 +151,7 @@ const mounted = async (before: "new" | "signed out" | "connected" = "new") => {
         return await value(listAccountsLive.handler({}));
       }
       case accountAttempt.id: {
+        await held.ending;
         // Answered once it has ended, so no test waits out the page's pause between two reads.
         return held.forgotten
           ? { service: "", state: "gone" }
@@ -232,6 +234,43 @@ test("a declined sign-in says so in the dialog, and what was typed is still ther
   );
   assert.deepEqual(second, first);
 });
+
+for (const before of ["new", "signed out"] as const) {
+  test(`a code that ran out says so in the dialog, and Sign in gives a new one, for ${before === "new" ? "a new account, with what was typed" : "one signed out"}`, async () => {
+    const page = await mounted(before);
+    const ending = Promise.withResolvers<undefined>();
+    page.held.ending = ending.promise;
+    page.stand.expiresInSeconds = 0.2;
+    await (before === "new"
+      ? page.start()
+      : page.press(signInLabel(page.container)));
+    await awsPage();
+    page.stand.expiresInSeconds = 600;
+    ending.resolve(undefined);
+    await vi.waitFor(() => {
+      assert.match(
+        dialogText(),
+        /The code ran out before it was approved at AWS\. Start AWS's sign-in again\./u
+      );
+    });
+    assert.equal(document.querySelector(AWS_PAGE) === null, true);
+    assert.ok(!document.body.textContent.includes(page.stand.userCode));
+    if (before === "new") {
+      assert.equal(field("portal").value, PORTAL);
+      assert.equal(field("region").value, "Europe (Ireland) eu-west-1");
+    }
+    page.stand.userCode = "NEXT-0002";
+    await pressInDialog("Sign in");
+    await awsPage();
+    assert.match(dialogText(), /NEXT-0002/u);
+    assert.doesNotMatch(dialogText(), /ran out/u);
+    const [first, second, ...more] = page.calls.flatMap(
+      ({ functionId, payload }) => (functionId === START ? [payload] : [])
+    );
+    assert.deepEqual(second, first);
+    assert.deepEqual(more, []);
+  });
+}
 
 test("an address that is no access portal is refused before anything is sent, and stays to correct", async () => {
   const page = await mounted();
