@@ -14,6 +14,7 @@ import {
   onOf,
   publicAccount,
   services,
+  updateAccount,
 } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
@@ -27,7 +28,7 @@ import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { AccountRecord as OldAccountRecord } from "./fixtures/stored-333cef97.ts";
-import { makeWorld, open } from "./harness.ts";
+import { inScope, makeWorld, open } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -912,6 +913,104 @@ test("a service left out before the sign-in began is turned on by it", async () 
       const kept = yield* account();
       assert.deepEqual(kept.services.toSorted(), ["files", "mail"]);
       assert.equal(kept.left_out, undefined);
+    })
+  );
+});
+
+test("a service left out, turned on and left out again stays off, whatever older sign-in is still open", async () => {
+  await world()(
+    Effect.gen(function* outOnceMore() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      yield* leaves("files");
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(files, "main", []);
+      yield* signIn({ account: "main", service: "files", services: ["files"] });
+      yield* leaves("files");
+      const refused = yield* signIns
+        .finish(provider.consent(late))
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.account-changed");
+      const kept = yield* account();
+      assert.deepEqual(kept.services, ["mail"]);
+      assert.deepEqual(kept.left_out, ["files"]);
+    })
+  );
+});
+
+test("what a connect from before marks wrote back is still turned on by the sign-in that asks for it", async () => {
+  await world()(
+    Effect.gen(function* writtenBack() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      yield* leaves("files");
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(files, "main", []);
+      const before = yield* findAccount("office", "main");
+      assert.deepEqual(Object.keys(before.left_out_marks ?? {}), ["files"]);
+      // It keeps what is left out, and drops the marks it does not know.
+      yield* updateAccount(
+        before,
+        ({ left_out_marks: _marks, ...rest }) => rest
+      );
+      yield* signIns.finish(provider.consent(late));
+      const kept = yield* findAccount("office", "main");
+      assert.deepEqual(Object.keys(onOf(kept)).toSorted(), ["files", "mail"]);
+      assert.equal(kept.left_out, undefined);
+      assert.equal(kept.left_out_marks, undefined);
+    })
+  );
+});
+
+test("a service taken out while a sign-in that asks for it is starting is not turned on by it", async () => {
+  let takesOut: Effect.Effect<unknown> | undefined;
+  await world(({ functionId, payload }, proceed) => {
+    // The sign-in is being kept: its page has not opened yet.
+    if (
+      takesOut === undefined ||
+      functionId !== "state::set" ||
+      !inScope("connect.sign-ins")(payload)
+    ) {
+      return proceed;
+    }
+    const meanwhile = takesOut;
+    takesOut = undefined;
+    return Effect.andThen(meanwhile, proceed);
+  })(
+    Effect.gen(function* whileStarting() {
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      const leaving = leaves("files");
+      const context = yield* Effect.context<Effect.Services<typeof leaving>>();
+      takesOut = leaving.pipe(Effect.provide(context));
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(photos, "main", []);
+      assert.equal(takesOut, undefined);
+      const refused = yield* signIns
+        .finish(provider.consent(late))
+        .pipe(Effect.flip);
+      assert.ok(refused._tag === "SignInFailed");
+      assert.equal(refused.said?.id, "sign-in.account-changed");
+      assert.deepEqual((yield* account()).services, ["mail"]);
+    })
+  );
+});
+
+test("a choice about one service says nothing new of another that was left out before", async () => {
+  await world()(
+    Effect.gen(function* besides() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      yield* leaves("files");
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(files, "main", []);
+      // The page sends the whole list each time, with what was left out before.
+      yield* leaveOutServicesLive.handler({
+        account: "main",
+        left_out: ["files", "photos"],
+        service: "office",
+      });
+      yield* signIns.finish(provider.consent(late));
+      const kept = yield* account();
+      assert.deepEqual(kept.services.toSorted(), ["files", "mail"]);
+      assert.deepEqual(kept.left_out, ["photos"]);
     })
   );
 });

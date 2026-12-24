@@ -22,7 +22,7 @@ import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { removeHeld, resolveAccount, takeBackHandedOn } from "./functions.ts";
 import { say, suiteNameOf } from "./said.ts";
-import { keptOut, rechosen } from "./service-choice.ts";
+import { keptOut, notWithheld, rechosen } from "./service-choice.ts";
 import { changingAccount } from "./web-links.ts";
 
 type Input = typeof leaveOutServices.input.Type;
@@ -51,14 +51,17 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
       say("functions.nothing-on", { suite: suiteNameOf(service) })
     );
   }
+  const beside = (yield* accountsOfApp(suite)).filter(
+    (other) =>
+      other.service !== suite && other.identity.id === record.identity.id
+  );
   // The same person's sign-ins kept apart from this one. One with nothing left on goes whole: its
   // grant is for nothing else.
-  const apart = (yield* accountsOfApp(suite)).filter(
+  const apart = beside.filter(
     (other) =>
-      apartOf(other.service)?.with === suite &&
-      other.identity.id === record.identity.id &&
-      goesOff(other).length > 0
+      apartOf(other.service)?.with === suite && goesOff(other).length > 0
   );
+  const turnedOff = [...off, ...apart.flatMap(goesOff)];
   for (const other of apart) {
     yield* staysOn(other).length === 0
       ? removeHeld(
@@ -79,15 +82,20 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
         asked: [],
         leftOut: keptOut(current, leftOut, [...members]),
         on: on.map(([id]) => id),
+        turnedOff,
       }
     );
   });
+  // Nor does any other account of theirs say it still.
+  for (const other of beside) {
+    yield* updateAccount(other, (current) => notWithheld(current, leftOut));
+  }
   return {
     // Read before a rename that waits can have its turn.
     kept: yield* findAccount(suite, record.account),
     leftOut,
     suite,
-    turnedOff: [...off, ...apart.flatMap(goesOff)],
+    turnedOff,
   };
 });
 

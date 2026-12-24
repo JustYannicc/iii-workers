@@ -10,12 +10,13 @@ import { call, implement, serve } from "iii-effect";
 import { memoryState, stateSet, stateSwap, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { accountsOf, services } from "../src/accounts.ts";
+import { accountsOf, onOf, services } from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import { consolesFrom } from "../src/consoles.ts";
 import { attemptEnded } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { KEY_NAME } from "../src/kept-sign-ins.ts";
+import { leaveOutServicesLive } from "../src/leave-out.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
@@ -209,6 +210,40 @@ test("a press goes on to its next page after a restart between two, for the same
     "google-health/main connected",
     "google/main connected",
   ]);
+});
+
+const leaves = (...ids: string[]) =>
+  leaveOutServicesLive.handler({
+    account: "main",
+    left_out: ids,
+    service: mail.id,
+  });
+
+test("a service left out before a sign-in and once more after a restart is not turned on by it", async () => {
+  const after = from(makeWorld({ consoles }));
+  const files = part("files", "google");
+  const urls = await after(
+    Effect.gen(function* begun() {
+      yield* setUp;
+      yield* services.set(files.id, files);
+      yield* ends(answer((yield* press()).url).send);
+      yield* leaves(files.id);
+      const signIns = yield* SignIns;
+      return {
+        late: yield* signIns.begin(files, "main", []),
+        turnsOn: yield* signIns.begin(files, "main", []),
+      };
+    })
+  );
+  const onNow = Effect.map(accountsOf("google"), (all) =>
+    all.map((record) => Object.keys(onOf(record)).toSorted())
+  );
+  // Left out before both began: that one is still turned on after a restart.
+  await after(ends(answer(urls.turnsOn).send));
+  assert.deepEqual(await after(onNow), [["files", "mail"]]);
+  await after(leaves(files.id));
+  await after(ends(answer(urls.late).send));
+  assert.deepEqual(await after(onNow), [["mail"]]);
 });
 
 test("one that ran out says so and is one press from starting again", async () => {
