@@ -609,20 +609,21 @@ test("the line says that others are called the same, with the id", async () => {
   );
 });
 
-test("a series with guests moves between calendars of two names, whose ids go where room is short", async () => {
+test("a series with guests moves between calendars named with their ids, however short the room is", async () => {
   const input = {
     ...met,
     ...versionOf(MET),
     ...moved,
-    destination_name: "Garden and greenhouse",
+    destination_name: "Garden",
     has_label_now: true,
     repeats_now: true,
     summary_now: "Weekly meeting about the plants",
   };
-  const line = await lineOf(describeMoveAny, input);
-  assert.doesNotMatch(line, /\(id|REFUSED|refused/u);
-  assert.match(line, /"Team".*"Garden and greenhouse"/u);
-  // With room, the ids are there: another calendar in the list may have the same name.
+  // Another calendar in the list may have the same name, so its id tells which one it is.
+  assert.match(
+    await lineOf(describeMoveAny, input),
+    /"Weekly.*"Team" \(id c_team1\).*"Garden" \(id …_garden1\)/u
+  );
   assert.match(
     await lineOf(describeMoveAny, {
       ...met,

@@ -8,7 +8,12 @@ import { asked } from "person-approval/line";
 import { ASKS, describedBy, onCalendar, SendFailure } from "./asks.ts";
 import { AclRule, Color, Role, RuleId, Setting } from "./calendar-shapes.ts";
 import { account, calendarId, Failure } from "./common.ts";
-import { deleteRuleLine, shareLine, updateRuleLine } from "./sharing-lines.ts";
+import {
+  deleteRuleLine,
+  lessHasNoRoom,
+  shareLine,
+  updateRuleLine,
+} from "./sharing-lines.ts";
 
 const notify = Schema.optionalKey(
   Schema.Boolean.annotate({
@@ -88,7 +93,7 @@ const UpdateInput = Schema.Struct({
   }),
   rule_id: RuleId,
 });
-const update = asked(UpdateInput, updateRuleLine);
+const update = asked(UpdateInput, updateRuleLine, lessHasNoRoom);
 export const updateRule = defineFunction({
   ...writes,
   ...UPDATE,

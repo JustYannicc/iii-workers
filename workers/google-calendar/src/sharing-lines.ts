@@ -7,18 +7,21 @@ import {
   nothing,
   own,
   shorter,
+  shown,
 } from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import { calendar } from "./calendar-lines.ts";
 import type { OnCalendar } from "./calendar-lines.ts";
-import { isMade } from "./whose.ts";
+import { fewer } from "./event-parts.ts";
+import { calendarCalled, isMade } from "./whose.ts";
 
 type ScopeType = "default" | "domain" | "group" | "user";
 
 /** Whom a rule is for. */
 const sharedWith = (type: string, value: string) => {
   if (type === "default") {
-    return own("EVERYONE on the internet");
+    return fewer(own("EVERYONE on the internet"), own("EVERYONE"));
   }
   const kinds = new Map([
     ["domain", own("everyone at ")],
@@ -33,13 +36,13 @@ const ruleOf = (rule_id: string) => {
   return { type, who: sharedWith(type, value.join(":")) };
 };
 
-/** What each role lets somebody do: in full, in few words, and in the fewest, which say the least. */
+/** What each role lets somebody do: in full, in few words, and in the fewest, which say no less. */
 const MAY = {
   none: ["see nothing of it", "see nothing of it", "see nothing by this rule"],
   freeBusyReader: [
     "see its name, description and busy times",
     "see its name, description, busy times",
-    "see busy times",
+    "see name, description, busy times",
   ],
   reader: [
     "read its events, private ones only as busy",
@@ -48,13 +51,13 @@ const MAY = {
   ],
   writerWithoutPrivateAccess: [
     "change its events and empty its bin, but not private ones, and see who has it",
-    "change all but private events",
-    "change all but private",
+    "change its events, empty its bin, but not private ones, see who has it",
+    "change all, empty its bin, none private, see who has it",
   ],
   writer: [
     "change its events, private ones too, empty its bin and see who has it",
-    "change its events, private too",
-    "change all, private too",
+    "change its events, private too, empty its bin, see who has it",
+    "change all, private too, empty its bin, see who has it",
   ],
   owner: [
     "change all of it and share it",
@@ -65,9 +68,19 @@ const MAY = {
 export type May = keyof typeof MAY;
 const THEIR_OWN_BUSY = [
   "see its name, description and busy times, and working hours and place of work if set",
-  "see its name, description, busy times, maybe where one works",
-  "see busy times",
+  "see its name, description, busy times, maybe work hours and place",
+  "see name, description, busy times, maybe work hours, place",
 ] as const;
+
+/** What somebody had until then, where room is short: the call holds the role itself. */
+const HAD = {
+  none: "saw nothing",
+  freeBusyReader: "saw busy times",
+  reader: "was reader",
+  writerWithoutPrivateAccess: "was writer, not private",
+  writer: "was writer",
+  owner: "was owner",
+} as const satisfies Record<May, string>;
 
 /** Every role, the one that lets somebody do least first. */
 const ROLES = [
@@ -102,26 +115,14 @@ const may = (role: May, { calendar_id = "" }: OnCalendar) => {
  */
 const told = (type: string, role: May, notify: boolean | undefined) => {
   if (notify === false || role === "none") {
-    return shorter(
-      own(". Google mails nobody"),
-      own(". Google mails nobody"),
-      own(". Mails nobody")
-    );
+    return fewer(own(". Google mails nobody"), own(". Mails nobody"));
   }
   if (type === "user" || type === "group") {
-    return shorter(
-      own(". Google emails them"),
-      own(". Google emails them"),
-      own(". Mails them")
-    );
+    return fewer(own(". Google emails them"), own(". Mails them"));
   }
   return type === "default" && notify === undefined
     ? nothing
-    : shorter(
-        own(". Google may mail them"),
-        own(". Google may mail them"),
-        own(". May mail them")
-      );
+    : fewer(own(". Google may mail them"), own(". May mail them"));
 };
 
 /**
@@ -145,8 +146,7 @@ const OTHERS_STILL = own(". Other rules may still let them");
 const othersStay = (type: string) =>
   shorter(
     line`. If ${otherRules(type)} gives them more, that stays`,
-    OTHERS_STILL,
-    nothing
+    own(". Other rules may give more")
   );
 
 /** That a calendar everybody may see can be found (https://support.google.com/calendar/answer/37082). */
@@ -155,7 +155,7 @@ const found = (type: string, role: May) =>
     ? shorter(
         own(". It is then PUBLIC and may be found in a search"),
         own(". PUBLIC, may be found in a search"),
-        own(". PUBLIC")
+        own(". PUBLIC, maybe in searches")
       )
     : nothing;
 
@@ -168,43 +168,54 @@ export const shareLine = (
   }
 ) => {
   const { role, scope_type } = input;
-  const they = shorter(own("they may then"), own("they may then"), own("may"));
-  const seesNothing = shorter(
-    own("see nothing of it"),
-    own("see nothing of it"),
-    own("see nothing")
-  );
+  const they = fewer(own("they may then"), own("may"));
+  const seesNothing = fewer(own("see nothing of it"), own("see nothing"));
   const what =
     role === "none"
       ? line`${seesNothing}${unlessOthers(scope_type)}`
       : may(role, input);
   return approvalLine(
-    line`Share ${calendar(input)} with ${sharedWith(scope_type, input.scope_value ?? "")}: ${they} ${what}${found(scope_type, role)}${told(scope_type, role, input.notify)}`,
+    line`Share ${fewer(calendar(input), calendarCalled(input.calendar_name, input.calendar_id))} with ${sharedWith(scope_type, input.scope_value ?? "")}: ${they} ${what}${found(scope_type, role)}${told(scope_type, role, input.notify)}`,
     { account: input.account }
   );
 };
 
-export const updateRuleLine = (
-  input: OnCalendar & {
-    readonly notify?: boolean;
-    readonly role: May;
-    readonly role_now: May;
-    readonly rule_id: string;
-  }
-) => {
+type RuleChange = OnCalendar & {
+  readonly notify?: boolean;
+  readonly role: May;
+  readonly role_now: May;
+  readonly rule_id: string;
+};
+
+const givesLess = ({ role, role_now }: RuleChange) =>
+  ROLES.indexOf(role) < ROLES.indexOf(role_now);
+
+export const updateRuleLine = (input: RuleChange) => {
   const { type, who } = ruleOf(input.rule_id);
-  const isLess = ROLES.indexOf(input.role) < ROLES.indexOf(input.role_now);
   const frame = shorter(
     line`Change sharing of ${calendar(input)} with ${who}: they may then`,
     line`Change sharing of ${calendar(input)} with ${who}: may then`,
-    line`Change ${who} on ${calendar(input)}: may`
+    line`Change ${who} on ${calendarCalled(input.calendar_name, input.calendar_id)}: may`
   );
-  const before = shorter(own("until now"), own("until now"), own("was"));
-  return approvalLine(
-    line`${frame} ${may(input.role, input)} (${before} ${may(input.role_now, input)})${found(type, input.role)}${told(type, input.role, input.notify)}${isLess ? othersStay(type) : nothing}`,
-    { account: input.account }
-  );
+  const until = line` (${shorter(
+    line`until now ${may(input.role_now, input)}`,
+    own(HAD[input.role_now])
+  )})`;
+  const saying = (before: Said) =>
+    approvalLine(
+      line`${frame} ${may(input.role, input)}${before}${found(type, input.role)}${told(type, input.role, input.notify)}${givesLess(input) ? othersStay(type) : nothing}`,
+      { account: input.account }
+    );
+  // What they had until now is in the call, and is the first to go where there is no room.
+  const all = saying(until);
+  return shown(all) === undefined ? saying(nothing) : all;
 };
+
+/** Taking access away never waits for shorter names: ending the rule says less, so it has room. */
+export const lessHasNoRoom = (input: RuleChange) =>
+  givesLess(input) && shown(updateRuleLine(input)) === undefined
+    ? "these names leave no room to show what they may still do: take the access away with google-calendar::acl::delete, and share it again with less"
+    : undefined;
 
 export const deleteRuleLine = (
   input: OnCalendar & { readonly rule_id: string }

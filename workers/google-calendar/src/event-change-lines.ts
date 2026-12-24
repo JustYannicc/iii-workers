@@ -12,14 +12,8 @@ import {
 } from "person-approval/line";
 import type { ElseTotals, Said } from "person-approval/line";
 
-import {
-  eventOf,
-  losesDates,
-  mails,
-  seenByAll,
-  titled,
-} from "./event-lines.ts";
-import type { EventNow, SendUpdates } from "./event-lines.ts";
+import { eventOf, losesDates, titled } from "./event-lines.ts";
+import type { EventNow } from "./event-lines.ts";
 import {
   filesSaid,
   lookSaid,
@@ -33,6 +27,8 @@ import {
 } from "./event-parts.ts";
 import type { File, Look, Remind, Rights, RightsNow } from "./event-parts.ts";
 import { asOptional, group, isElsewhereOf, orCounted } from "./people-lines.ts";
+import { mails, seenByAll } from "./reached.ts";
+import type { SendUpdates } from "./reached.ts";
 import { spanOf, timesSaid } from "./span.ts";
 import type { Span, Zone } from "./span.ts";
 import { calendarCalled } from "./whose.ts";

@@ -299,7 +299,7 @@ test.each([
           return { ...alone, repeats_now: true };
         })
       ),
-    [MAILS, ANSWERS, /may be LOST/u],
+    [MAILS, ANSWERS, /may be LOST|May LOSE changed dates/u],
   ],
   [
     "an event moved that declines others",

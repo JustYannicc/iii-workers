@@ -12,6 +12,9 @@ import {
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
+/** Words that stay as they are until only the fewest have room. */
+export const fewer = (said: Said, fewest: Said) => shorter(said, said, fewest);
+
 /** A title or a text by how it begins, and how long all of it is when it was cut. */
 export const sized = (words: string) =>
   cutSized(words, shorter(own(" characters"), nothing));
