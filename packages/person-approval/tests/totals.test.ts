@@ -321,7 +321,7 @@ test("the words get fewer first, then the first round goes, then the second, and
   const forms = [
     /^20 files\. Push to fix\/b+, noting "for.*, because "it is late"\. It may deploy and merge what waits for it\. More: /u,
     /, noting "for.*, because "it is late"\. May deploy, merge what waits\. More: /u,
-    /, noting "for.*, because "it is late"\. MAY DEPLOY, MERGE\. More: /u,
+    /b, with a note, because "it is late"\. May deploy, merge what waits\. More: /u,
     /b, with a note, because "it is late"\. MAY DEPLOY, MERGE\. More: /u,
     /b, with a note\. MAY DEPLOY, MERGE\. More: /u,
     /^This will be refused: give the branch a shorter name$/u,
@@ -363,6 +363,12 @@ test.each([
   ["now", '"now"'],
   ["a.ts, delete b.ts", '"a.ts, delete b.ts"'],
   ["a.ts.", '"a.ts."'],
+  ["main.NOTHING-IS-DELETED", '"main.NOTHING-IS-DELETED"'],
+  ["PLA-1234", "PLA-1234"],
+  [
+    "https://example.com@example.org/a/4",
+    '"https://example.com@example.org/a/4"',
+  ],
   ['a.b". As x', String.raw`"a.b\". As x"`],
   ["a.b\u2800c", String.raw`"a.b\u2800c"`],
   ["a.b\u00A0c", String.raw`"a.b\u00a0c"`],
