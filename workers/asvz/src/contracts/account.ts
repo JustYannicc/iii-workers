@@ -199,7 +199,7 @@ export const waitlistExit = asked(
 
 export const leaveWaitlist = defineFunction({
   description:
-    "Takes the member off a course's waitlist. This worker cannot join one, and the place in the queue is gone for good, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise). The id, title and start must be an entry of asvz::registrations::waitlist; any other is refused (NotOnWaitlist), so a course registration is never cancelled by mistake.",
+    "Takes the member off a course's waitlist. ASVZ then no longer emails them when a place is free, and this worker cannot join the list again (the member can, on ASVZ's site), so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise). The id, title and start must be an entry of asvz::registrations::waitlist; any other is refused (NotOnWaitlist), so a course registration is never cancelled by mistake.",
   error: Schema.Union([
     ...SignedInFailure.members,
     NeedsPersonApproval,
