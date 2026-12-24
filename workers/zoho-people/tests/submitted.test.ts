@@ -93,6 +93,8 @@ for (const [state, approval] of [
   });
 }
 
+const EDIT = "/people/api/timetracker/edittimelog";
+
 const approvedCall = async (
   approvalStatus: string | undefined,
   approval_now: "approved" | "notsubmitted" | "pending"
@@ -118,7 +120,6 @@ const approvedCall = async (
     once(deleteTimeLogs, {
       time_logs: [
         {
-          approval_now,
           date: "2026-03-05",
           hours: 1.5,
           id: LOG,
@@ -137,32 +138,45 @@ const approvedCall = async (
   };
 };
 
-test("submitted time is changed or deleted once the person read that it is submitted", async () => {
-  for (const { failures, posts } of await Promise.all([
-    approvedCall("pending", "pending"),
-    approvedCall("Approved", "approved"),
-  ])) {
-    assert.deepEqual(failures, []);
-    assert.deepEqual(posts, [
-      "/people/api/timetracker/edittimelog",
-      "/people/api/timetracker/deletetimelog",
-    ]);
-  }
+test("submitted time is changed once the person read that it is, and never deleted", async () => {
   const cases = [
-    ["pending", "reads_otherwise"],
-    ["approved", "reads_otherwise"],
-    [undefined, "not_found"],
+    ["pending", "pending"],
+    ["Approved", "approved"],
+    // What the person did not read, or Zoho does not say.
+    ["pending", "notsubmitted"],
+    ["approved", "notsubmitted"],
+    [undefined, "notsubmitted"],
+    ["on hold", "notsubmitted"],
   ] as const;
-  const refused = await Promise.all(
-    cases.map(async ([there]) => await approvedCall(there, "notsubmitted"))
+  const ran = await Promise.all(
+    cases.map(async ([there, read]) => await approvedCall(there, read))
   );
-  for (const [at, { failures, posts }] of refused.entries()) {
-    assert.deepEqual(posts, []);
-    assert.equal(failures.length, 2);
-    for (const failure of failures) {
-      assert.ok(failure instanceof NotWhatWasApproved);
-      assert.equal(failure.reason, cases[at]?.[1]);
-    }
+  assert.deepEqual(
+    ran.map(({ posts }) => posts),
+    [[EDIT], [EDIT], [], [], [], []]
+  );
+  assert.deepEqual(
+    ran.map(({ failures }) =>
+      failures.map((failure) =>
+        failure instanceof NotWhatWasApproved
+          ? failure.reason
+          : failure instanceof AlreadySubmitted && failure.approval
+      )
+    ),
+    [
+      ["pending"],
+      ["approved"],
+      ["reads_otherwise", "pending"],
+      ["reads_otherwise", "approved"],
+      ["not_found", "not_said"],
+      ["reads_otherwise", "not_said"],
+    ]
+  );
+  for (const { failures } of ran) {
+    assert.match(
+      String(failures.at(-1)),
+      /No function deletes submitted time: the person does it in Zoho People/u
+    );
   }
 });
 

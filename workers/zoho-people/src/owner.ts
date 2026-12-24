@@ -75,7 +75,7 @@ export const ownOpenTimeLog = Effect.fn("zoho-people.ownOpenTimeLog")(
   function* ownOpenTimeLog(
     account: string | undefined,
     id: string,
-    is: "time_log" | "timer" = "time_log"
+    is: "deletion" | "time_log" | "timer" = "time_log"
   ) {
     const row = yield* timeLogOwnedBy({ account, id });
     const approval = submitted(string(row.approvalStatus));
