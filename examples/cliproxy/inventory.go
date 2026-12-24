@@ -516,6 +516,9 @@ func (a *slot) project(m model, r reading, at time.Time) route {
 		row.Windows = []window{}
 	}
 	if row.NoSession && a.sessionExhausted(at.UnixMilli()) {
+		if a.sessionAssumed(at.UnixMilli()) {
+			row.blocked.flags = row.blocked.flags&^usageChecked | invalidUsage
+		}
 		row.Healthy = false
 		row.Windows = []window{}
 	}
