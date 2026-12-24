@@ -21,8 +21,8 @@ const StoredPresses = Schema.Struct({
   turn: Schema.Int,
   /**
    * Uses nobody answered. One goes only when the vendor says that reset is used, or once the reset
-   * has ended: a reset missing from one reading may be back in the next, so what a reading lists
-   * decides what is shown and never what is kept.
+   * has ended and is not on offer either, since a vendor can move an end. A reset missing from one
+   * reading may be back in the next, so its absence alone never drops a use.
    */
   unanswered: Schema.Array(
     Schema.Struct({
@@ -77,23 +77,36 @@ type Unanswered = Presses["unanswered"][number];
 /** The reset a press is for. */
 export type Pressed = Pick<Unanswered, "grant" | "left" | "until">;
 
+export const sameReset = (one: Pressed, other: Pressed) =>
+  one.grant === other.grant && one.left === other.left;
+
+/** Whether an unanswered use can still matter at `at`: its reset has not ended, or is on offer. */
+export const stillMatters = (
+  use: Pressed,
+  at: number,
+  offered: readonly Pressed[]
+) =>
+  use.until === undefined ||
+  Date.parse(use.until) > at ||
+  offered.some((reset) => sameReset(reset, use));
+
 /**
- * A press on `reset` at `at`: what to record before it is sent, and what once the vendor answered.
- * The same reset after a lost answer keeps its request id, as Claude Code does, so a vendor that
- * did take the first one can tell.
+ * A press on `reset`, one of those `offered`, at `at`: what to record before it is sent, and what
+ * once the vendor answered. The same reset after a lost answer keeps its request id, as Claude Code
+ * does, so a vendor that did take the first one can tell.
  */
 export const nextPress = (
   last: Presses | undefined,
   at: number,
-  reset: Pressed
+  reset: Pressed,
+  offered: readonly Pressed[]
 ) => {
-  const open = (last?.unanswered ?? []).filter(
-    ({ until }) => until === undefined || Date.parse(until) > at
+  const open = (last?.unanswered ?? []).filter((use) =>
+    stillMatters(use, at, offered)
   );
-  const same = ({ grant, left }: Unanswered) =>
-    grant === reset.grant && left === reset.left;
-  const others = open.filter((use) => !same(use));
-  const request = open.find(same)?.request ?? randomUUID();
+  const others = open.filter((use) => !sameReset(use, reset));
+  const request =
+    open.find((use) => sameReset(use, reset))?.request ?? randomUUID();
   const turn = (last?.turn ?? 0) + 1;
   return {
     request,

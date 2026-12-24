@@ -415,7 +415,107 @@ test("only a reset that may be the unanswered one keeps its warning up", async (
   assert.equal(await warned(session, { id: 4 }), true);
   assert.equal(await warned(session, { id: "grant_new_kind" }), false);
   assert.equal(await warned(session), false);
+  // One fewer than when it was sent: the vendor took it.
+  assert.equal(await warned(grant({ resets_left: 1 })), false);
 });
+
+test.each([
+  ["being redeemed", { status: "redeeming" }, true],
+  ["of an unknown kind", { reset_type: "something_new" }, true],
+  ["redeemed", { status: "redeemed" }, false],
+] as const)(
+  "an unanswered use of a credit now %s: warned of is %s",
+  async (_name, fields, expected) => {
+    const lost = world({ answers: { [CONSUME_URL]: "unreachable" } });
+    await lost.use(await lost.press(CODEX));
+    const row = await world({
+      credits: [credit(fields), credit({ id: "other" })],
+      now: FIXTURE_NOW + 4 * MINUTE,
+      state: lost.state,
+    }).account(CODEX);
+    assert.ok(row.state === "read");
+    assert.equal(row.unanswered !== undefined, expected);
+  }
+);
+
+test("a press that used nothing names no earlier use whose reset is not listed", async () => {
+  const lost = world({ answers: { [CLAIM_URL]: "unreachable" } });
+  await lost.use(await lost.press(CLAUDE));
+  const other = world({
+    answers: { [CLAIM_URL]: said({ result: "cooldown" }) },
+    grants: [grant({ clears: ["five_hour"], id: "grant_session" })],
+    now: FIXTURE_NOW + 4 * MINUTE,
+    state: lost.state,
+  });
+  assert.deepEqual(outcome(await other.use(await other.press(CLAUDE))), {
+    outcome: "cooldown",
+    provider: "claude",
+  });
+});
+
+test("a reset whose end the vendor moves keeps its unanswered use and its request id", async () => {
+  const end = FIXTURE_NOW + 2 * MINUTE;
+  const lost = world({
+    answers: { [CLAIM_URL]: "unreachable" },
+    grants: [grant({ ends_at: new Date(end).toISOString() })],
+  });
+  await lost.use(await lost.press(CLAUDE));
+  const moved = world({
+    answers: { [CLAIM_URL]: said({ result: "not_limited" }) },
+    now: end + 2 * MINUTE,
+    state: lost.state,
+  });
+  assert.equal(
+    outcome(await moved.use(await moved.press(CLAUDE))).earlier,
+    new Date(FIXTURE_NOW).toISOString()
+  );
+  assert.equal(requestOf(moved), requestOf(lost));
+  const row = await moved.account(CLAUDE);
+  assert.ok(row.state === "read");
+  assert.equal(row.unanswered?.at, new Date(FIXTURE_NOW).toISOString());
+});
+
+test("using another reset after a moved end keeps the unanswered use of the first", async () => {
+  const end = FIXTURE_NOW + 2 * MINUTE;
+  const lost = world({
+    answers: { [CLAIM_URL]: "unreachable" },
+    grants: [grant({ ends_at: new Date(end).toISOString() })],
+  });
+  await lost.use(await lost.press(CLAUDE));
+  const sooner = grant({
+    clears: ["five_hour"],
+    ends_at: "2026-03-19T00:00:00Z",
+    id: "grant_session",
+  });
+  const other = world({
+    grants: [grant(), sooner],
+    now: end + 2 * MINUTE,
+    state: lost.state,
+  });
+  await other.use(await other.press(CLAUDE));
+  assert.match(other.spends()[0]?.data ?? "", /grant_session/u);
+  const later = world({ now: end + 6 * MINUTE, state: lost.state });
+  await later.use(await later.press(CLAUDE));
+  assert.equal(requestOf(later), requestOf(lost));
+});
+
+test.each([
+  ["a credit with a status nobody knows", credit({ status: "expired" })],
+  ["one without an id", { id: 4 }],
+])(
+  "no warning stays up for a reset that has ended, beside %s",
+  async (_name, listed) => {
+    const lost = world({ answers: { [CONSUME_URL]: "unreachable" } });
+    await lost.use(await lost.press(CODEX));
+    const row = await world({
+      credits: [listed, credit({ expires_at: null, id: "other" })],
+      now: Date.parse("2026-04-20T00:00:00Z"),
+      state: lost.state,
+    }).account(CODEX);
+    assert.ok(row.state === "read");
+    assert.equal(row.unanswered, undefined);
+  }
+);
 
 test.each(["redeeming", "unknown", undefined])(
   "a credit listed as %s while another is used is still open afterwards, with its request id",

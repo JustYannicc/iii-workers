@@ -33,6 +33,8 @@ import {
   nextPress,
   pressesOf,
   replacePresses,
+  sameReset,
+  stillMatters,
 } from "./resets-record.ts";
 import type { Pressed, Presses } from "./resets-record.ts";
 
@@ -90,7 +92,8 @@ const resetOf = ({ id, left, until }: Grant): Pressed => ({
 /** The unanswered uses whose reset the vendor may still have, the latest last. */
 const stillOpen = (
   last: Presses | undefined,
-  { grants, unsettled }: Reading
+  { grants, unsettled }: Reading,
+  now: number
 ) => {
   const offered = grants.map(resetOf);
   const unsure = new Set(
@@ -98,12 +101,11 @@ const stillOpen = (
   );
   return (last?.unanswered ?? []).filter(
     (use) =>
+      stillMatters(use, now, offered) &&
       // One without an id may be any of them.
-      unsure.has(undefined) ||
-      unsure.has(use.grant) ||
-      offered.some(
-        ({ grant, left }) => grant === use.grant && left === use.left
-      )
+      (unsure.has(undefined) ||
+        unsure.has(use.grant) ||
+        offered.some((reset) => sameReset(reset, use)))
   );
 };
 
@@ -164,12 +166,13 @@ const toResets = (
 const unansweredOf = (
   last: Presses | undefined,
   held: number | undefined,
-  reading: Reading
+  reading: Reading,
+  now: number
 ) => {
   if (last?.sentAt !== undefined && held !== undefined) {
     return { unanswered: { at: iso(last.sentAt), heldUntil: iso(held) } };
   }
-  const latest = stillOpen(last, reading).at(-1);
+  const latest = stillOpen(last, reading, now).at(-1);
   return latest === undefined ? {} : { unanswered: { at: iso(latest.at) } };
 };
 
@@ -229,7 +232,7 @@ const resetsOf = (
         held === undefined ? offerOf(account, last, grant) : undefined
       ),
       state: "read",
-      ...unansweredOf(last, held, reading),
+      ...unansweredOf(last, held, reading, now),
       ...present({ ...asked, unreadable: reading.unreadable || undefined }),
     } satisfies AccountResets;
   }).pipe(
@@ -351,7 +354,8 @@ export const resetUseLive = implement(resetUse, (input) =>
       last,
       // Read now, after the vendor's answers: the hold counts from the send, however slow they were.
       yield* Clock.currentTimeMillis,
-      resetOf(grant)
+      resetOf(grant),
+      reading.grants.map(resetOf)
     );
     // Written before anything is sent: whatever happens next, this press is known.
     if (
@@ -380,7 +384,7 @@ export const resetUseLive = implement(resetUse, (input) =>
       Effect.catch(() => Effect.logWarning("a settled reset was not recorded"))
     );
     if (!used) {
-      const earlier = stillOpen(answered, reading).at(-1);
+      const earlier = stillOpen(answered, reading, sent.sentAt).at(-1);
       return {
         outcome,
         provider,
