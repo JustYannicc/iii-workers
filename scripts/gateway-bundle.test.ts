@@ -1,26 +1,42 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { build } from "esbuild";
+import { build } from "rolldown";
 import { test } from "vitest";
 
 import { gatewayBundle } from "./gateway-bundle.ts";
 
-const bundle = async (contents: string, external: string[] = []) =>
-  await build({
-    alias: { reportAlias: "./workers/watch/src/report.ts" },
-    bundle: true,
-    external,
-    format: "esm",
+/** A build of `contents` as the module `file`, a path from the repository, with the guard on. */
+const guarded = async (
+  file: string,
+  contents: string,
+  external: string[] = []
+) => {
+  const entry = path.resolve(file);
+  return await build({
+    external: external.map((name) => new RegExp(`^${name}(?:/|$)`, "u")),
+    input: entry,
     logLevel: "silent",
-    plugins: [gatewayBundle],
-    stdin: {
-      contents,
-      loader: "ts",
-      resolveDir: path.resolve("workers/gateway"),
+    output: { codeSplitting: false, format: "esm" },
+    platform: "node",
+    plugins: [
+      {
+        name: "source",
+        load: (id) =>
+          id === entry ? { code: contents, moduleType: "ts" } : null,
+        resolveId: (id) => (id === entry ? entry : null),
+      },
+      gatewayBundle,
+    ],
+    resolve: {
+      alias: { reportAlias: path.resolve("workers/watch/src/report.ts") },
     },
     write: false,
   });
+};
+
+const bundle = async (contents: string, external: string[] = []) =>
+  await guarded("workers/gateway/entry.ts", contents, external);
 
 test("a re-export through an alias still names the resolved Watch input", async () => {
   await assert.rejects(
@@ -29,32 +45,61 @@ test("a re-export through an alias still names the resolved Watch input", async 
   );
 });
 
-test("a dynamic import left to the runtime still names the forbidden module", async () => {
-  await assert.rejects(
-    bundle('import("watch/report")', ["watch"]),
-    /watch\/report/u
-  );
-});
+for (const [how, contents] of [
+  ["a dynamic import", 'import("watch/report")'],
+  ["a require", 'console.log(require("watch/report"))'],
+  ["an import", 'import { x } from "watch/report"; console.log(x)'],
+  ["a re-export", 'export { x } from "watch/report"'],
+] as const) {
+  test(`${how} left to the runtime still names the forbidden module`, async () => {
+    await assert.rejects(bundle(contents, ["watch"]), /watch\/report/u);
+  });
+}
 
-test("a computed import cannot disappear from the build graph", async () => {
-  await assert.rejects(
-    bundle('const id = "watch/report"; import(id)'),
-    /unsupported-dynamic-import|not a string literal/u
-  );
-});
+for (const [how, contents, says] of [
+  ["a computed import", "import(process.argv[2])", /import\(\) of a computed/u],
+  [
+    "an import of a constant",
+    'const id = "watch/report"; import(id)',
+    /import\(\) of a computed/u,
+  ],
+  [
+    "a computed import in a try",
+    "try { await import(process.argv[2]) } catch {}",
+    /import\(\) of a computed/u,
+  ],
+  [
+    "a computed require",
+    'const id = "watch/report"; require(id)',
+    /require\(\) of a computed/u,
+  ],
+  [
+    "an alias of require",
+    'const id = "watch/report"; const load = require; load(id)',
+    /indirect use of require/u,
+  ],
+  [
+    "require handed on",
+    "globalThis.load = [require]",
+    /indirect use of require/u,
+  ],
+  [
+    "module.require",
+    'module.require("watch/report")',
+    /indirect use of require/u,
+  ],
+] as const) {
+  test(`${how} cannot hide a runtime dependency`, async () => {
+    await assert.rejects(bundle(contents), says);
+  });
+}
 
-test("a computed require cannot disappear from the build graph", async () => {
-  await assert.rejects(
-    bundle('const id = "watch/report"; require(id)'),
-    /unsupported-require-call|not a string literal/u
+test("a require of the file's own, and a choice between literals, stay allowed", async () => {
+  const result = await bundle(
+    'const own = (require: (id: string) => string) => require(process.argv[2] ?? ""); console.log(own); import(process.argv[2] ? "watching/a" : "watching/b");',
+    ["watching"]
   );
-});
-
-test("an alias of require cannot hide a runtime dependency", async () => {
-  await assert.rejects(
-    bundle('const id = "watch/report"; const load = require; load(id)'),
-    /Indirect calls to "require"/u
-  );
+  assert.equal(result.output.length, 1);
 });
 
 test("type imports, dependency names and unrelated packages stay allowed", async () => {
@@ -62,7 +107,7 @@ test("type imports, dependency names and unrelated packages stay allowed", async
     'import type { StatusView } from "watch/report"; export const manifest = { watch: "workspace:*" }; import "watching";',
     ["watching"]
   );
-  assert.equal(result.errors.length, 0);
+  assert.deepEqual(result.output[0].imports, ["watching"]);
 });
 
 for (const file of [
@@ -79,31 +124,11 @@ for (const file of [
 ]) {
   test(`the ordinary bundle refuses ${file}`, async () => {
     await assert.rejects(
-      build({
-        bundle: true,
-        logLevel: "silent",
-        plugins: [gatewayBundle],
-        stdin: { contents: "export const value = 1", sourcefile: file },
-        write: false,
-      }),
+      guarded(file, "export const value = 1"),
       (error: Error) => error.message.includes(file)
     );
   });
 }
-
-const contractInput = async (sourcefile: string, contents: string) =>
-  await build({
-    bundle: true,
-    format: "esm",
-    logLevel: "silent",
-    plugins: [gatewayBundle],
-    stdin: {
-      contents,
-      sourcefile,
-      resolveDir: path.dirname(path.resolve(sourcefile)),
-    },
-    write: false,
-  });
 
 for (const file of [
   "packages/managed-contract/src/routes.ts",
@@ -124,10 +149,10 @@ for (const file of [
   "packages/health-contract/src/dashboard-input.ts",
 ]) {
   test(`${file} is allowed but cannot bring Watch along`, async () => {
-    const clean = await contractInput(file, "export const value = 1");
-    assert.equal(clean.errors.length, 0);
+    const clean = await guarded(file, "export const value = 1");
+    assert.equal(clean.output.length, 1);
     await assert.rejects(
-      contractInput(
+      guarded(
         file,
         'export { StatusView } from "../../../workers/watch/src/report.ts"'
       ),

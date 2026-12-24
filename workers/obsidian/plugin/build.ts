@@ -11,22 +11,33 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 
-import { build } from "esbuild";
-import type { BuildResult } from "esbuild";
+import { build } from "rolldown";
+import type { BuildOptions } from "rolldown";
+
+import { licencesOnly, refuseUnresolved } from "../../../scripts/bundle.ts";
 
 const here = import.meta.dirname;
 const out = path.join(here, "dist");
 
 await mkdir(out, { recursive: true });
-await build({
-  bundle: true,
-  entryPoints: [path.join(here, "src", "main.ts")],
-  external: ["obsidian"],
-  format: "cjs",
-  logLevel: "warning",
-  outfile: path.join(out, "main.js"),
+const options = {
+  // A Node module is one nothing answers in a browser, so importing one fails the build.
+  onLog: refuseUnresolved,
   platform: "browser",
-  target: "es2022",
+  transform: { target: "es2022" },
+} satisfies BuildOptions;
+await build({
+  ...options,
+  external: ["obsidian"],
+  input: path.join(here, "src", "main.ts"),
+  output: {
+    codeSplitting: false,
+    comments: licencesOnly,
+    // Obsidian reads the plugin's class at `exports.default`.
+    exports: "named",
+    file: path.join(out, "main.js"),
+    format: "cjs",
+  },
 });
 await copyFile(
   path.join(here, "manifest.json"),
@@ -133,16 +144,21 @@ globalThis.selfCheck = async () => {
   return JSON.stringify({ edits: pushed.flatMap((push) => push.edits), files: saved.files, pushed: report.pushed });
 };
 `;
-const checked: BuildResult = await build({
-  bundle: true,
-  format: "iife",
-  logLevel: "warning",
-  platform: "browser",
-  stdin: { contents: SELF_CHECK, loader: "ts", resolveDir: here },
-  target: "es2022",
+const checkFile = path.join(here, "self-check.ts");
+const checked = await build({
+  ...options,
+  input: checkFile,
+  output: { codeSplitting: false, format: "iife" },
+  plugins: [
+    {
+      load: (id) => (id === checkFile ? SELF_CHECK : null),
+      name: "self-check",
+      resolveId: (id) => (id === checkFile ? id : null),
+    },
+  ],
   write: false,
 });
-const checkBundle = checked.outputFiles?.[0]?.text ?? "";
+const checkBundle = checked.output[0].code;
 /** The check's context: a browser's globals, and the function the check bundle leaves there. */
 interface CheckContext {
   selfCheck?: () => Promise<string>;
