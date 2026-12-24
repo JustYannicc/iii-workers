@@ -1582,6 +1582,59 @@ test("a service taken out stays off though the account that said so was removed 
   );
 });
 
+test("what was taken out on an account stays taken out for what they keep, once that account is removed", async () => {
+  await world()(
+    Effect.gen(function* removedSince() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      const signIns = yield* SignIns;
+      // Off when it began: only the choice says that it is to stay off.
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      yield* adaLeavesOut("apis", "files");
+      yield* removeAccountLive.handler({ account: "ada", service: "google" });
+      yield* refusedAsChanged(late);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["projects"]);
+      const cloud = yield* findAccount("google-cloud", "ada");
+      assert.deepEqual(cloud.left_out, ["apis", "files"]);
+      // Asked for since, it is turned on.
+      yield* press({ account: "ada", service: "apis", services: ["apis"] });
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), [
+        "apis",
+        "projects",
+      ]);
+    })
+  );
+});
+
+test("a choice from before a sign-in began is no newer once its account is removed", async () => {
+  await world()(
+    Effect.gen(function* olderChoice() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      yield* pressAs("u-bob", "bob", ["projects"]);
+      yield* adaLeavesOut("apis");
+      provider.person = { email: "u-ada@example.com", id: "u-ada" };
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      yield* removeAccountLive.handler({ account: "ada", service: "google" });
+      yield* signIns.finish(provider.consent(late));
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), [
+        "apis",
+        "projects",
+      ]);
+      // Hers says nothing of anybody else's.
+      const bob = yield* findAccount("google-cloud", "bob");
+      assert.equal(bob.left_out, undefined);
+    })
+  );
+});
+
 test("a press writes nothing as left out that is on for the person", async () => {
   await world()(
     Effect.gen(function* oldList() {
