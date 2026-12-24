@@ -9,7 +9,12 @@ import type { Line, Room } from "./words.ts";
 /** Each setting's value as a person reads it: with room for it, and in short. */
 const SAID = {
   access_type: {
-    OPEN: ["ANYONE with the link joins without knocking", "ANYONE joins"],
+    // "Anyone with the join information (for example, the URL or phone access information)":
+    // https://developers.google.com/workspace/meet/api/reference/rest/v2/spaces#accesstype
+    OPEN: [
+      "ANYONE with link or phone number joins without knocking",
+      "ANYONE joins",
+    ],
     RESTRICTED: [
       "only invited people join without knocking",
       "only invited join",
@@ -27,15 +32,15 @@ const SAID = {
     ],
   },
   auto_recording: {
-    OFF: ["not recorded by itself", "not RECORDED"],
+    OFF: ["not recorded by itself", "no auto recording"],
     ON: ["RECORDED by itself", "RECORDED"],
   },
   auto_smart_notes: {
-    OFF: ["no notes by Gemini by itself", "no Gemini NOTES"],
+    OFF: ["no Gemini notes by itself", "no auto notes"],
     ON: ["Gemini takes NOTES by itself", "Gemini NOTES"],
   },
   auto_transcription: {
-    OFF: ["not transcribed by itself", "not TRANSCRIBED"],
+    OFF: ["not transcribed by itself", "no auto transcript"],
     ON: ["TRANSCRIBED by itself", "TRANSCRIBED"],
   },
   chat_restriction: {
@@ -54,7 +59,17 @@ const SAID = {
     ],
   },
   moderation: {
-    OFF: ["host controls OFF", "host controls OFF"],
+    // "anyone inside your organization can record a meeting" with them off, and may transcribe it, have
+    // notes taken, mute and remove:
+    // https://support.google.com/meet/answer/10885841
+    // https://support.google.com/meet/answer/7501121
+    // https://support.google.com/meet/answer/9303164
+    // https://support.google.com/meet/answer/12849897
+    // https://support.google.com/meet/answer/14754931
+    OFF: [
+      "host controls OFF (anyone in the organisation may record, transcribe, take notes, mute and remove)",
+      "host controls OFF (organisation may record/mute/remove)",
+    ],
     ON: ["host controls on", "host controls on"],
   },
   present_restriction: {
@@ -188,14 +203,29 @@ const othersSaid = (config: SpaceConfigInput, room: Room) => {
 export const recordsItself = (config: SpaceConfigInput = {}) =>
   BY_ITSELF.some((field) => config[field] === "ON");
 
-/** What that means for whoever joins, and who may get the files without another question. */
+/** What is kept of whoever joins, as a person reads it: with room for it, and in short. */
+const captured = (config: SpaceConfigInput): readonly [string, string] => {
+  if (config.auto_recording === "ON") {
+    return ["Whoever joins is recorded", "Records ALL"];
+  }
+  return config.auto_transcription === "ON"
+    ? ["What anyone says is written down", "Captures ALL"]
+    : ["Notes are taken of what anyone says", "Captures ALL"];
+};
+
+/**
+ * What that means for whoever joins, and who may get the files without another question. "Each
+ * feature is independent": notes or a transcript alone make no recording.
+ * https://developers.google.com/workspace/meet/api/guides/meeting-spaces-configuration
+ */
 const recorded = (config: SpaceConfigInput, { isAmple }: Room) => {
   if (!recordsItself(config)) {
     return "";
   }
+  const [full, short] = captured(config);
   return isAmple
-    ? ". Everyone who joins is recorded, and invited people may get the files by themselves"
-    : ". Records ALL; invited may get files";
+    ? `. ${full}, and invited people may get the files by themselves`
+    : `. ${short}; guests may get files`;
 };
 
 interface Whose {
@@ -308,11 +338,22 @@ export const endConferenceLine = (
 
 type AnyRole = typeof Role.Type;
 
+// "only the main host and promoted co-hosts can record a meeting", "Co-hosts can turn Host
+// Management off": https://support.google.com/meet/answer/10885841
 const COHOST =
-  "may mute and remove people and end the call, and may get its recordings, transcripts and notes";
+  "may record, mute and remove people, turn host controls off and end the call, and may get its recordings, transcripts and notes";
 const COHOST_SHORT =
-  "may mute, remove, end the call, get recordings, transcripts and notes";
+  "may record/mute/remove/end the call/turn controls off/get its files";
 const cohost = ({ isAmple }: Room) => (isAmple ? COHOST : COHOST_SHORT);
+
+/**
+ * Whoever stops being co-host during a call "still get[s] Meeting Artifacts" of it:
+ * https://support.google.com/meet/answer/10885841
+ */
+const stillGets = (who: string, { isAmple }: Room) =>
+  isAmple
+    ? `. ${who} may still get the files of a call going on now`
+    : `. ${who} may still get files`;
 
 export const createMemberLine = (
   input: OnMeeting & { readonly email: string; readonly role?: AnyRole }
@@ -359,7 +400,7 @@ const unnamed = (
   }
   return isAmple
     ? ". Google names no role now for whom this makes co-host"
-    : ". Google names no role now for new co-hosts";
+    : ". Google names no role for some now";
 };
 
 export const updateMembersLine = (
@@ -369,7 +410,8 @@ export const updateMembersLine = (
   people: input.members.map(changeOf),
   says: (room) => {
     const isGiven = input.members.some(({ role }) => role === "COHOST");
-    return `In the meeting ${input.meeting_code_now}: ${room.people}${unnamed(input.members, room)}${isGiven ? `. A co-host ${cohost(room)}` : ""}`;
+    const isTaken = input.members.some(({ role }) => role !== "COHOST");
+    return `${room.isAmple ? "In the meeting" : "Meeting"} ${input.meeting_code_now}: ${room.people}${unnamed(input.members, room)}${isGiven ? `. A co-host ${cohost(room)}` : ""}${isTaken ? stillGets(room.isAmple ? "Whoever loses it" : "Former ones", room) : ""}`;
   },
 });
 
@@ -385,5 +427,5 @@ export const deleteMemberLine = (
 ): Line => ({
   account: input.account,
   says: (room) =>
-    `Take ${whole(input.email_now)}${input.role_now === null ? "" : ", CO-HOST,"} off the meeting ${input.meeting_code_now}: they have to knock from then on, unless its settings let them in${unnamed([input], room)}`,
+    `Take ${whole(input.email_now)}${input.role_now === null ? "" : ", CO-HOST,"} off the meeting ${input.meeting_code_now}: they have to knock from then on, unless its settings let them in${input.role_now === null ? unnamed([input], room) : stillGets("They", room)}`,
 });

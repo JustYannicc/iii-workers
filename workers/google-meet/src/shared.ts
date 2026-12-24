@@ -155,20 +155,21 @@ const REPORT = ["GENERATE_REPORT", "DO_NOT_GENERATE"] as const;
 
 const ABOUT = {
   access_type:
-    "Who joins without knocking: anyone with the link, people of the organisation, or only those invited.",
+    "Who joins without knocking: anyone with the link or phone number, people of the organisation, or only those invited.",
   attendance_report: "Whether an attendance report is made.",
   auto_recording:
-    "Whether the meeting is recorded as soon as someone allowed to record joins.",
+    "Whether the meeting is recorded by itself, from when a host or co-host joins on the web.",
   auto_smart_notes:
-    "Whether Gemini takes notes as soon as someone allowed to joins.",
+    "Whether Gemini takes notes by itself, from when a host or co-host joins on the web.",
   auto_transcription:
-    "Whether the meeting is transcribed as soon as someone allowed to joins.",
+    "Whether the meeting is transcribed by itself, from when a host or co-host joins on the web.",
   chat_restriction: "Who may chat while moderation is ON.",
   default_join_as_viewer:
     "Whether people join as viewers while moderation is ON.",
   entry_point_access:
     "Whether people join from anywhere or only from this app.",
-  moderation: "Whether hosts control who may chat, present and react.",
+  moderation:
+    "Whether hosts control who may chat, present and react. While OFF, anyone in the organisation may record, transcribe, have notes taken, mute and remove people, and in Meet nobody can end the call for everyone or mute all at once.",
   present_restriction: "Who may share their screen while moderation is ON.",
   reaction_restriction: "Who may react while moderation is ON.",
 } as const;
