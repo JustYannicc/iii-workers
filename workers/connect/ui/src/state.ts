@@ -127,7 +127,7 @@ import {
   refusalWords,
   titleOf,
 } from "./mcp-accounts.ts";
-import type { Installation } from "./page-lists.ts";
+import type { Installation, ToolInUse } from "./page-lists.ts";
 import {
   accountsForPage,
   agentsForPage,
@@ -255,10 +255,7 @@ export const snapshot = live(
 );
 
 export const installed = live(
-  () =>
-    inWords(call(listConnections, {}, READ)).pipe(
-      Effect.map(({ workers }) => workers)
-    ),
+  () => inWords(call(listConnections, {}, READ)),
   [keeperSettingsChanged, stepsWorkersChanged]
 );
 
@@ -307,16 +304,13 @@ const freshVaultState = Atom.make((get): VaultState | undefined => {
   return vaultStatus(read.value);
 });
 
+const NO_TOOLS: readonly ToolInUse[] = [];
+
 // An app that reports its own availability needs no separate vault probe on load.
 export const installations = Atom.make((get) => {
   const read = get(installed);
-  const apps = withFresh(
-    Option.getOrElse(
-      AsyncResult.value(read),
-      (): readonly Installation[] => []
-    ),
-    get(freshVaultState)
-  );
+  const listed = Option.getOrUndefined(AsyncResult.value(read));
+  const apps = withFresh(listed?.workers ?? [], get(freshVaultState));
   const fallback =
     reportsVault(apps) || AsyncResult.isInitial(read)
       ? undefined
@@ -329,7 +323,13 @@ export const installations = Atom.make((get) => {
           onFailure: () => null,
           onSuccess: ({ value }) => value,
         });
-  return { apps, failed: AsyncResult.isFailure(read), keeper };
+  return {
+    apps,
+    failed: AsyncResult.isFailure(read),
+    keeper,
+    // An older connect says nothing of tools.
+    tools: listed?.tools ?? NO_TOOLS,
+  };
 });
 
 // mcp-client's sign-in ends in a tab of its own. Connect says when it changed something; a

@@ -231,11 +231,11 @@ test("the installed vault refreshes on a secrets keeper change without an extra 
       AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
     );
   const before = await read();
-  assert.equal(before[0]?.status?.state, "needs_attention");
+  assert.equal(before.workers[0]?.status?.state, "needs_attention");
   workers[0] = { ...vault, status: { state: "working" } };
   await client.fire("connect::keeper::on-settings-changed");
   const after = await read();
-  assert.equal(after[0]?.status?.state, "working");
+  assert.equal(after.workers[0]?.status?.state, "working");
   assert.equal(
     client.calls.filter(
       ({ functionId }) => functionId === "connect::keeper::status"
@@ -458,7 +458,7 @@ test("Check now asks for a fresh keeper check before re-reading installed availa
   const refreshed = await Effect.runPromise(
     AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
   );
-  assert.equal(refreshed[0]?.status?.state, "working");
+  assert.equal(refreshed.workers[0]?.status?.state, "working");
   assert.deepEqual(
     client.calls.map(({ functionId }) => functionId),
     [

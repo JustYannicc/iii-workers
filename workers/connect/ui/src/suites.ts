@@ -17,7 +17,7 @@ import { freeName } from "../../src/own-label.ts";
 import { accountNames, readable } from "./account-name.ts";
 import type { AccountEnd } from "./ends-words.ts";
 import { appOf } from "./oauth-client-rows.ts";
-import type { Installation } from "./page-lists.ts";
+import type { Installation, ToolInUse } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
 export type { ServiceAccountRow as Account } from "../../src/contracts.ts";
@@ -158,6 +158,8 @@ export interface AccountRow {
     readonly label: string;
     readonly value: string;
   }[];
+  /** The command-line tools that use it, each with whether it last answered as this account. */
+  readonly tools?: readonly Pick<ToolInUse, "name" | "works">[];
   /** Who it is at the service: an email, a user name. Not shown while `whoUnknown`. */
   readonly who: string;
   /**

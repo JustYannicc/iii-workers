@@ -2,13 +2,14 @@
 // Only its installation notice is redundant, never an account or a sign-in action.
 
 import { isSetupOnly } from "../../src/setup-only.ts";
+import { withTools } from "./account-tools.ts";
 import { isVault, withVault } from "./keeper.ts";
 import type { KeeperAnswer } from "./keeper.ts";
 import { suitesUnder, workerName } from "./look.ts";
 import type { Tab } from "./look.ts";
 import { mcpServicesOf, mcpUnder } from "./mcp-accounts.ts";
 import type { ManualAccount, McpRow, McpServiceShown } from "./mcp-accounts.ts";
-import type { Installation } from "./page-lists.ts";
+import type { Installation, ToolInUse } from "./page-lists.ts";
 import { stepsUnder } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
 import { suitesOf } from "./suites.ts";
@@ -108,12 +109,16 @@ export const catalogue = (
   keeper: KeeperAnswer | null | undefined,
   readiness?: WebReadiness,
   mcp: readonly McpRow[] = [],
-  manual: readonly ManualAccount[] = []
+  manual: readonly ManualAccount[] = [],
+  tools: readonly ToolInUse[] = []
 ) => {
   const services = data.services.filter(
     ({ declared, id }) => declared?.setup_only !== true && !isSetupOnly(id)
   );
-  const suites = suitesOf(services, data.accounts, data.clients, readiness);
+  const suites = withTools(
+    suitesOf(services, data.accounts, data.clients, readiness),
+    tools
+  );
   const offered = steps.filter((step) => !isSetupOnly(step.id));
   const owners = new Set([
     ...services.map((service) => service.owner ?? service.id),
