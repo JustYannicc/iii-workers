@@ -28,6 +28,7 @@
         "getWorklogsForIds",
         "listWorkflowHistory",
         "matchIssues",
+        "migrateQueries",
         "parseJqlQueries",
         "readWorkflowFromHistory",
         "readWorkflowPreviews",
@@ -36,6 +37,7 @@
         "sanitiseJqlQueries",
         "searchAndReconsileIssuesUsingJqlPost",
         "searchForIssuesUsingJqlPost",
+        "suggestedPrioritiesForMappings",
         "validateCreateWorkflows",
         "validatePolicyApplication",
         "validateUpdateWorkflows"

@@ -456,6 +456,22 @@ test("a call that lacks a name is refused before anyone is asked, and its line s
   );
 });
 
+const led = (end: string) =>
+  `Make the project WEB "Website": led by "Ada Lovelace" (id ${end}). As default account`;
+
+test("two people of one name are told apart where one of them is given something", async () => {
+  const lines = await Promise.all(
+    ["5b10ac8d82e05b22cc7d4ef5", "5b10ac8d82e05b22ccaa0b17", "u-1"].map(
+      async (id) =>
+        await lineOf("jira::api::create-project", {
+          body: { key: "WEB", leadAccountId: id, name: "Website" },
+          names: { people: ["Ada Lovelace"] },
+        })
+    )
+  );
+  assert.deepEqual(lines, [led("…7d4ef5"), led("…aa0b17"), led("u-1")]);
+});
+
 test("everyone in a list only Atlassian knows is held to it, in any order", async () => {
   fresh();
   const input = {
@@ -572,6 +588,27 @@ test("a mention shows the person's name at Atlassian, a link where it leads, wha
     { attrs: { shortName: ":tada:" }, content: hidden, type: "emoji" },
     { attrs: { text: "Any words" }, type: "emoji" },
     { attrs: { text: { hidden: "words" } }, type: "status" },
+    // What stands where nobody looks: words as how it looks, an object as a text, a link to nowhere.
+    { attrs: { shortName: ":x:", text: { h: "HIDDEN" } }, type: "emoji" },
+    { attrs: { id: "u-2", text: { h: "HIDDEN" } }, type: "mention" },
+    { attrs: { accessLevel: { h: "HIDDEN" }, id: "u-2" }, type: "mention" },
+    { attrs: { accessLevel: "every word", id: "u-2" }, type: "mention" },
+    { attrs: { language: "HIDDEN words" }, type: "codeBlock" },
+    { attrs: { language: ["HIDDEN"] }, type: "codeBlock" },
+    { attrs: { localId: { h: "HIDDEN" } }, type: "paragraph" },
+    { attrs: { colwidth: ["HIDDEN"] }, type: "tableCell" },
+    ...[undefined, {}, { href: ["HIDDEN"] }].map((attrs) => ({
+      content: [
+        {
+          marks: [{ ...(attrs !== undefined && { attrs }), type: "link" }],
+          text: "Here",
+          type: "text",
+        },
+      ],
+      type: "paragraph",
+    })),
+    // Nobody looks up who a number is.
+    { attrs: { id: 5 }, type: "mention" },
     { attrs: { timestamp: "1767225600000" }, content: hidden, type: "date" },
     ...["9e99", "9".repeat(20), "8640000000000000", "", "soon"].map(
       (timestamp) => ({ attrs: { timestamp }, type: "date" })
@@ -588,7 +625,10 @@ test("a mention shows the person's name at Atlassian, a link where it leads, wha
         body: { body: { content: [node], type: "doc", version: 1 } },
         names: {
           issue: "Fix the roof",
-          ...(node.type === "mention" && { people: ["Bentley Cook"] }),
+          ...(node.type === "mention" &&
+            "attrs" in node &&
+            "id" in node.attrs &&
+            node.attrs.id === "u-2" && { people: ["Bentley Cook"] }),
         },
       }),
       "This will be refused: body.body holds something no line can show the person"
@@ -648,6 +688,26 @@ const withEmoji = async (attrs: Schema.JsonObject) =>
       },
     },
   });
+
+test("how a text looks goes unsaid when it is only that", async () => {
+  const line = await lineOf("jira::api::add-comment", {
+    ...COMMENT,
+    body: {
+      body: {
+        content: [
+          {
+            attrs: { language: "c++", localId: "4f-2" },
+            content: [{ text: "a = 1", type: "text" }],
+            type: "codeBlock",
+          },
+        ],
+        type: "doc",
+        version: 1,
+      },
+    },
+  });
+  assert.match(line, /saying "a = 1"/u);
+});
 
 test("an emoji shows by its name, and with whatever else the call says of it", async () => {
   for (const [attrs, said] of [

@@ -1,7 +1,7 @@
 // Written by scripts/contracts.ts (pnpm --filter jira contracts); do not edit. One export per
 // operation of Atlassian's Jira platform and Jira Software documents, named for its function:
-// jira::api::get-issue is apiGetIssue.
-import { contractOf } from "../api.ts";
+// jira::api::get-issue is apiGetIssue. Then the functions that say what a call would do.
+import { contractOf, lineOf } from "../api.ts";
 
 export const apiStartBatch = contractOf("jira::api::start-batch");
 export const apiStartUniform = contractOf("jira::api::start-uniform");
@@ -1621,3 +1621,285 @@ export const agileGetComponentById = contractOf(
 export const agileDeleteComponentById = contractOf(
   "jira::agile::delete-component-by-id"
 );
+
+export const describeAgileCreateBoard = lineOf(
+  "jira::agile::create-board::describe"
+);
+export const describeAgileCreateSprint = lineOf(
+  "jira::agile::create-sprint::describe"
+);
+export const describeAgileDeleteBoard = lineOf(
+  "jira::agile::delete-board::describe"
+);
+export const describeAgileDeleteSprint = lineOf(
+  "jira::agile::delete-sprint::describe"
+);
+export const describeAgileEstimateIssueForBoard = lineOf(
+  "jira::agile::estimate-issue-for-board::describe"
+);
+export const describeAgileMoveIssuesToBacklog = lineOf(
+  "jira::agile::move-issues-to-backlog::describe"
+);
+export const describeAgileMoveIssuesToBacklogForBoard = lineOf(
+  "jira::agile::move-issues-to-backlog-for-board::describe"
+);
+export const describeAgileMoveIssuesToBoard = lineOf(
+  "jira::agile::move-issues-to-board::describe"
+);
+export const describeAgileMoveIssuesToEpic = lineOf(
+  "jira::agile::move-issues-to-epic::describe"
+);
+export const describeAgileMoveIssuesToSprintAndRank = lineOf(
+  "jira::agile::move-issues-to-sprint-and-rank::describe"
+);
+export const describeAgilePartiallyUpdateEpic = lineOf(
+  "jira::agile::partially-update-epic::describe"
+);
+export const describeAgilePartiallyUpdateSprint = lineOf(
+  "jira::agile::partially-update-sprint::describe"
+);
+export const describeAgileRankEpics = lineOf(
+  "jira::agile::rank-epics::describe"
+);
+export const describeAgileRankIssues = lineOf(
+  "jira::agile::rank-issues::describe"
+);
+export const describeAgileRemoveIssuesFromEpic = lineOf(
+  "jira::agile::remove-issues-from-epic::describe"
+);
+export const describeAgileSwapSprint = lineOf(
+  "jira::agile::swap-sprint::describe"
+);
+export const describeAgileToggleFeatures = lineOf(
+  "jira::agile::toggle-features::describe"
+);
+export const describeAgileUpdateSprint = lineOf(
+  "jira::agile::update-sprint::describe"
+);
+export const describeApiAddActorUsers = lineOf(
+  "jira::api::add-actor-users::describe"
+);
+export const describeApiAddAttachment = lineOf(
+  "jira::api::add-attachment::describe"
+);
+export const describeApiAddComment = lineOf("jira::api::add-comment::describe");
+export const describeApiAddGadget = lineOf("jira::api::add-gadget::describe");
+export const describeApiAddSharePermission = lineOf(
+  "jira::api::add-share-permission::describe"
+);
+export const describeApiAddVote = lineOf("jira::api::add-vote::describe");
+export const describeApiAddWatcher = lineOf("jira::api::add-watcher::describe");
+export const describeApiAddWorklog = lineOf("jira::api::add-worklog::describe");
+export const describeApiArchiveIssues = lineOf(
+  "jira::api::archive-issues::describe"
+);
+export const describeApiArchivePlan = lineOf(
+  "jira::api::archive-plan::describe"
+);
+export const describeApiArchiveProject = lineOf(
+  "jira::api::archive-project::describe"
+);
+export const describeApiAssignIssue = lineOf(
+  "jira::api::assign-issue::describe"
+);
+export const describeApiBulkDeleteWorklogs = lineOf(
+  "jira::api::bulk-delete-worklogs::describe"
+);
+export const describeApiBulkEditDashboards = lineOf(
+  "jira::api::bulk-edit-dashboards::describe"
+);
+export const describeApiBulkMoveWorklogs = lineOf(
+  "jira::api::bulk-move-worklogs::describe"
+);
+export const describeApiCancelTask = lineOf("jira::api::cancel-task::describe");
+export const describeApiChangeFilterOwner = lineOf(
+  "jira::api::change-filter-owner::describe"
+);
+export const describeApiCopyDashboard = lineOf(
+  "jira::api::copy-dashboard::describe"
+);
+export const describeApiCreateComponent = lineOf(
+  "jira::api::create-component::describe"
+);
+export const describeApiCreateDashboard = lineOf(
+  "jira::api::create-dashboard::describe"
+);
+export const describeApiCreateFilter = lineOf(
+  "jira::api::create-filter::describe"
+);
+export const describeApiCreateIssue = lineOf(
+  "jira::api::create-issue::describe"
+);
+export const describeApiCreateIssues = lineOf(
+  "jira::api::create-issues::describe"
+);
+export const describeApiCreateOrUpdateRemoteIssueLink = lineOf(
+  "jira::api::create-or-update-remote-issue-link::describe"
+);
+export const describeApiCreatePlan = lineOf("jira::api::create-plan::describe");
+export const describeApiCreatePlanOnlyTeam = lineOf(
+  "jira::api::create-plan-only-team::describe"
+);
+export const describeApiCreateProject = lineOf(
+  "jira::api::create-project::describe"
+);
+export const describeApiCreateProjectCategory = lineOf(
+  "jira::api::create-project-category::describe"
+);
+export const describeApiCreateRelatedWork = lineOf(
+  "jira::api::create-related-work::describe"
+);
+export const describeApiCreateVersion = lineOf(
+  "jira::api::create-version::describe"
+);
+export const describeApiDeleteActor = lineOf(
+  "jira::api::delete-actor::describe"
+);
+export const describeApiDeleteAndReplaceVersion = lineOf(
+  "jira::api::delete-and-replace-version::describe"
+);
+export const describeApiDeleteComment = lineOf(
+  "jira::api::delete-comment::describe"
+);
+export const describeApiDeleteComponent = lineOf(
+  "jira::api::delete-component::describe"
+);
+export const describeApiDeleteDashboard = lineOf(
+  "jira::api::delete-dashboard::describe"
+);
+export const describeApiDeleteFilter = lineOf(
+  "jira::api::delete-filter::describe"
+);
+export const describeApiDeleteIssue = lineOf(
+  "jira::api::delete-issue::describe"
+);
+export const describeApiDeleteIssueLink = lineOf(
+  "jira::api::delete-issue-link::describe"
+);
+export const describeApiDeletePlanOnlyTeam = lineOf(
+  "jira::api::delete-plan-only-team::describe"
+);
+export const describeApiDeleteProject = lineOf(
+  "jira::api::delete-project::describe"
+);
+export const describeApiDeleteProjectAsynchronously = lineOf(
+  "jira::api::delete-project-asynchronously::describe"
+);
+export const describeApiDeleteRelatedWork = lineOf(
+  "jira::api::delete-related-work::describe"
+);
+export const describeApiDeleteRemoteIssueLinkByGlobalId = lineOf(
+  "jira::api::delete-remote-issue-link-by-global-id::describe"
+);
+export const describeApiDeleteRemoteIssueLinkById = lineOf(
+  "jira::api::delete-remote-issue-link-by-id::describe"
+);
+export const describeApiDeleteSharePermission = lineOf(
+  "jira::api::delete-share-permission::describe"
+);
+export const describeApiDeleteVersion = lineOf(
+  "jira::api::delete-version::describe"
+);
+export const describeApiDeleteWebhookById = lineOf(
+  "jira::api::delete-webhook-by-id::describe"
+);
+export const describeApiDeleteWorklog = lineOf(
+  "jira::api::delete-worklog::describe"
+);
+export const describeApiDoTransition = lineOf(
+  "jira::api::do-transition::describe"
+);
+export const describeApiDuplicatePlan = lineOf(
+  "jira::api::duplicate-plan::describe"
+);
+export const describeApiEditIssue = lineOf("jira::api::edit-issue::describe");
+export const describeApiLinkIssues = lineOf("jira::api::link-issues::describe");
+export const describeApiMergeVersions = lineOf(
+  "jira::api::merge-versions::describe"
+);
+export const describeApiMoveVersion = lineOf(
+  "jira::api::move-version::describe"
+);
+export const describeApiNotify = lineOf("jira::api::notify::describe");
+export const describeApiRefreshWebhooks = lineOf(
+  "jira::api::refresh-webhooks::describe"
+);
+export const describeApiRegisterDynamicWebhooks = lineOf(
+  "jira::api::register-dynamic-webhooks::describe"
+);
+export const describeApiRemoveAttachment = lineOf(
+  "jira::api::remove-attachment::describe"
+);
+export const describeApiRemoveGadget = lineOf(
+  "jira::api::remove-gadget::describe"
+);
+export const describeApiRemoveProjectCategory = lineOf(
+  "jira::api::remove-project-category::describe"
+);
+export const describeApiRemoveVote = lineOf("jira::api::remove-vote::describe");
+export const describeApiRemoveWatcher = lineOf(
+  "jira::api::remove-watcher::describe"
+);
+export const describeApiResetColumns = lineOf(
+  "jira::api::reset-columns::describe"
+);
+export const describeApiRestore = lineOf("jira::api::restore::describe");
+export const describeApiSetActors = lineOf("jira::api::set-actors::describe");
+export const describeApiSetBanner = lineOf("jira::api::set-banner::describe");
+export const describeApiSetColumns = lineOf("jira::api::set-columns::describe");
+export const describeApiSetDefaultShareScope = lineOf(
+  "jira::api::set-default-share-scope::describe"
+);
+export const describeApiSubmitBulkDelete = lineOf(
+  "jira::api::submit-bulk-delete::describe"
+);
+export const describeApiSubmitBulkMove = lineOf(
+  "jira::api::submit-bulk-move::describe"
+);
+export const describeApiSubmitBulkTransition = lineOf(
+  "jira::api::submit-bulk-transition::describe"
+);
+export const describeApiToggleFeatureForProject = lineOf(
+  "jira::api::toggle-feature-for-project::describe"
+);
+export const describeApiTrashPlan = lineOf("jira::api::trash-plan::describe");
+export const describeApiUnarchiveIssues = lineOf(
+  "jira::api::unarchive-issues::describe"
+);
+export const describeApiUpdateComment = lineOf(
+  "jira::api::update-comment::describe"
+);
+export const describeApiUpdateComponent = lineOf(
+  "jira::api::update-component::describe"
+);
+export const describeApiUpdateDashboard = lineOf(
+  "jira::api::update-dashboard::describe"
+);
+export const describeApiUpdateFilter = lineOf(
+  "jira::api::update-filter::describe"
+);
+export const describeApiUpdateGadget = lineOf(
+  "jira::api::update-gadget::describe"
+);
+export const describeApiUpdateProject = lineOf(
+  "jira::api::update-project::describe"
+);
+export const describeApiUpdateProjectCategory = lineOf(
+  "jira::api::update-project-category::describe"
+);
+export const describeApiUpdateProjectEmail = lineOf(
+  "jira::api::update-project-email::describe"
+);
+export const describeApiUpdateRelatedWork = lineOf(
+  "jira::api::update-related-work::describe"
+);
+export const describeApiUpdateRemoteIssueLink = lineOf(
+  "jira::api::update-remote-issue-link::describe"
+);
+export const describeApiUpdateVersion = lineOf(
+  "jira::api::update-version::describe"
+);
+export const describeApiUpdateWorklog = lineOf(
+  "jira::api::update-worklog::describe"
+);
+export const describeRefused = lineOf("jira::refused::describe");

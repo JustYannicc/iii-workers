@@ -6,6 +6,7 @@
 // When a route is built, the contract stays and only its handler changes.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
 import {
   account,
@@ -41,6 +42,16 @@ const refusing = (description: string) => ({
   error: Schema.Union([Failure, NotOffered]),
 });
 
+/** What a refusing write shares beside that: what it would be once its route is built. */
+const refusingWrite = (description: string, refuses: string) => ({
+  ...refusing(description),
+  // The one line of everything that always refuses: nobody has anything to approve there.
+  approvalDescribe: "jira::refused::describe",
+  error: Schema.Union([Failure, NotOffered, NeedsPersonApproval]),
+  onBehalf: "sends" as const,
+  refuses,
+});
+
 export const exportIssues = defineFunction({
   ...refusing(
     "Exports the issues a JQL query finds as a file, as Jira's issue search does (Export > CSV, Word, XML or a printable page). jira::issues::search reads the same issues as data now."
@@ -66,8 +77,9 @@ export const exportIssues = defineFunction({
 });
 
 export const redactIssue = defineFunction({
-  ...refusing(
-    "Redacts a passage from an issue's summary, description or a comment, as Jira's Redact does: the text is replaced by a marker for everyone, for good. Needs the Redact permission and a Premium or Enterprise site."
+  ...refusingWrite(
+    "Redacts a passage from an issue's summary, description or a comment, as Jira's Redact does: the text is replaced by a marker for everyone, for good. Needs the Redact permission and a Premium or Enterprise site.",
+    "Atlassian offers redaction to an API token only"
   ),
   id: "jira::issues::redact",
   input: Schema.Struct({
@@ -122,8 +134,9 @@ export const getReport = defineFunction({
 });
 
 export const setBoardColumns = defineFunction({
-  ...refusing(
-    "Sets a board's columns, the statuses in each and their limits (Board settings > Columns). jira::agile::get-configuration reads them now."
+  ...refusingWrite(
+    "Sets a board's columns, the statuses in each and their limits (Board settings > Columns). jira::agile::get-configuration reads them now.",
+    "Jira's API reads a board's columns but does not change them"
   ),
   id: "jira::boards::set-columns",
   input: Schema.Struct({
@@ -145,8 +158,9 @@ export const setBoardColumns = defineFunction({
 });
 
 export const subscribeFilter = defineFunction({
-  ...refusing(
-    "Subscribes the person, or a group, to a saved filter: Jira emails its issues on a schedule (Filters > Subscribe)."
+  ...refusingWrite(
+    "Subscribes the person, or a group, to a saved filter: Jira emails its issues on a schedule (Filters > Subscribe).",
+    "Jira's API cannot add a subscription"
   ),
   id: "jira::filters::subscribe",
   input: Schema.Struct({
@@ -195,6 +209,8 @@ export const setLanguage = defineFunction({
   ...refusing(
     "Sets the language Jira shows the person (Personal settings > Language), such as de_DE."
   ),
+  onBehalf: "nobody_else",
+  refuses: "Atlassian offers setting the language to an API token only",
   id: "jira::preferences::set-language",
   input: Schema.Struct({
     account,
@@ -234,8 +250,9 @@ export const listRules = defineFunction({
 });
 
 export const runRule = defineFunction({
-  ...refusing(
-    "Runs a manually triggered automation rule on issues, as the issue view's Automation menu does."
+  ...refusingWrite(
+    "Runs a manually triggered automation rule on issues, as the issue view's Automation menu does.",
+    "Atlassian's Automation API refuses app sign-ins"
   ),
   id: "jira::automation::rules::run",
   input: Schema.Struct({
@@ -252,7 +269,10 @@ export const runRule = defineFunction({
 });
 
 export const setRuleEnabled = defineFunction({
-  ...refusing("Turns an automation rule on or off."),
+  ...refusingWrite(
+    "Turns an automation rule on or off.",
+    "Atlassian's Automation API refuses app sign-ins"
+  ),
   id: "jira::automation::rules::set-enabled",
   input: Schema.Struct({
     account,

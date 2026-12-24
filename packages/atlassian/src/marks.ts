@@ -11,7 +11,11 @@ import type { Name, Names } from "./names.ts";
 import { isField, takingProblems } from "./narrow.ts";
 import { PEOPLE, peopleIn } from "./people.ts";
 import type { Show } from "./shows.ts";
-import { listing, wholeList } from "./words.ts";
+import { listing, whole, wholeList } from "./words.ts";
+
+/** How much of an account id tells two people of one name apart. */
+const END = 6;
+const endOf = (id: string) => (id.length > END ? `…${id.slice(-END)}` : id);
 
 /** What a line is made of: the call, and the names it carries. */
 export interface LineOf<K extends string> {
@@ -26,6 +30,11 @@ export interface LineOf<K extends string> {
   readonly called: (id: string) => string;
   /** The name of somebody the call names by account id, shown whole. */
   readonly person: (id: string) => string;
+  /**
+   * Somebody who is given something (an issue, a filter, a right), as the line has them:
+   * `"Ada" (id …7d4ef5)`. Two people can share a name, and only one of them gets it.
+   */
+  readonly holder: (id: string) => string;
   /** What stands at a path of the call (`body.name`), as text; empty when it has none. */
   readonly text: (path: string) => string;
 }
@@ -74,16 +83,18 @@ export const asking =
         const people = namesGiven(given, "people");
         const shown = new Set<string>();
         const called = (id: string) => people[ids.indexOf(id)] ?? id;
+        const person = (id: string) => {
+          shown.add(id);
+          return called(id);
+        };
         const call: LineOf<string> = {
           called,
           given,
+          holder: (id) => `${whole(person(id))} (id ${endOf(id)})`,
           most,
           name: (key) => namesGiven(given, key)[0] ?? "",
           names: (key) => namesGiven(given, key),
-          person: (id) => {
-            shown.add(id);
-            return called(id);
-          },
+          person,
           text: (path) => textAt(given, ...path.split(".")) ?? "",
         };
         const parts: string[] = [];

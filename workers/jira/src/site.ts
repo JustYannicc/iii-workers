@@ -9,6 +9,12 @@ import { EvlogLogger } from "iii-effect";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
+/** What every path of a Jira document goes under, with connect putting the site's cloud id in. */
+const ROOT = "/ex/jira/{cloudId}";
+/** The platform's REST API, and Jira Software's. */
+export const API = `${ROOT}/rest/api/3`;
+export const AGILE = `${ROOT}/rest/agile/1.0`;
+
 /** Where a request goes: a path template, and the values connect fills it in with. */
 export interface Where {
   readonly path: string;
@@ -42,10 +48,8 @@ export const preferredSite = settings.get.pipe(
 
 /**
  * The site a call means, and its requests: `send` as the call's account, `download` the same for
- * an answer that is a file, `root` the site's prefix
- * `/ex/jira/<cloud id>` every Jira document's paths go under, `api` the platform REST prefix
- * `<root>/rest/api/3`, `issue(key)` an issue's address under it, `browse(key)` where a person
- * opens it. `keys` go on the wide event: ids and keys, never text. It is also the `at` of the
+ * an answer that is a file, `issue(key)` an issue's address, `browse(key)` where a person opens
+ * it, `root` the prefix the generated functions put Atlassian's own paths under. `keys` go on the wide event: ids and keys, never text. It is also the `at` of the
  * generated functions (api.ts), which need `root` and `send`.
  */
 export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
@@ -61,17 +65,14 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
     yield* preferredSite
   );
   log.set({ jira: { site: chosen.id } });
-  const root = "/ex/jira/{cloudId}";
-  const api = `${root}/rest/api/3`;
   return {
-    api,
     browse: (key: string) =>
       `${chosen.url.replace(/\/+$/u, "")}/browse/${encodeURIComponent(key)}`,
     issue: (key: string): Where => ({
       params: { key },
-      path: `${api}/issue/{key}`,
+      path: `${API}/issue/{key}`,
     }),
-    root,
+    root: ROOT,
     download: (request: Omit<ServiceCall, "account">) =>
       service.download({ ...onSite(request, chosen.id), account }),
     send: (request: Omit<ServiceCall, "account">) =>

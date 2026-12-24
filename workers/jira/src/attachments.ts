@@ -5,7 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { downloadAttachment } from "./contracts.ts";
 import { service } from "./service.ts";
-import { siteOf } from "./site.ts";
+import { API, siteOf } from "./site.ts";
 import type { Where } from "./site.ts";
 
 const Details = Schema.Struct({
@@ -20,7 +20,7 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
     const at = yield* siteOf(input, { attachment: input.id });
     const attachment: Where = {
       params: { id: input.id },
-      path: `${at.api}/attachment/{id}`,
+      path: `${API}/attachment/{id}`,
     };
     const details = yield* at
       .send({ method: "GET", ...attachment })
@@ -29,7 +29,7 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
     const file = yield* at.download({
       method: "GET",
       params: { id: input.id },
-      path: `${at.api}/attachment/content/{id}`,
+      path: `${API}/attachment/content/{id}`,
       query: { redirect: false },
     });
     const size = Buffer.byteLength(file.base64, "base64");
