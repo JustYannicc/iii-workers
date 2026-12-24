@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { git, gitNames, gitText } from "./git.ts";
 import { at } from "./in-the-way.ts";
 import { belowUnreadRules } from "./rules.ts";
+import { warnOnce } from "./warned.ts";
 
 /** `git add --ignore-errors` answers 1 when it left out files it could not read. */
 const UNREADABLE = [1] as const;
@@ -60,9 +61,6 @@ const forgetTheFiles = (dir: string) =>
     );
   });
 
-/** The files said already to stay out for their name: once in the life of the worker is enough. */
-const said = new Set<string>();
-
 /**
  * The files the vault does not have yet: none an ignore rule names, none hidden, even where a rule
  * takes one in again (`!.env`). Another repository inside the folder is listed as `Name/`, not its
@@ -77,21 +75,33 @@ const listNew = (dir: string) =>
       "--exclude-standard",
       "--exclude=.*",
     ]);
-    const news = unreadable.filter((name) => !said.has(`${dir}/${name}`));
-    for (const name of news) {
-      said.add(`${dir}/${name}`);
-      yield* Effect.logWarning(
-        `obsidian: ${JSON.stringify(name)} stays out of the vault, since its name is not UTF-8 and no device could hold it; rename it to bring it in`
+    for (const name of unreadable) {
+      yield* warnOnce(
+        dir,
+        `${JSON.stringify(name)} stays out of the vault, since its name is not UTF-8 and no device could hold it; rename it to bring it in`
       );
     }
     return read.filter((path) => !path.endsWith("/"));
   });
+
+/** Names each file of rules that holds the vault back: it does so until somebody puts it right. */
+const warnOfRules = (dir: string, unread: ReadonlyMap<string, string>) =>
+  Effect.forEach(
+    new Set(unread.values()),
+    (rules) =>
+      warnOnce(
+        dir,
+        `the rules in ${JSON.stringify(rules)} cannot be read (Git follows no .gitignore that is a symlink): no new file comes into the vault below it, and no note leaves the vault by hand, until the worker can read it`
+      ),
+    { discard: true }
+  );
 
 /** Stages them. Below a .gitignore that cannot be used nothing new comes in. */
 const stageNew = (dir: string) =>
   Effect.gen(function* stageNewEffect() {
     const found = yield* listNew(dir);
     const unknown = yield* belowUnreadRules(dir, found);
+    yield* warnOfRules(dir, unknown);
     const files = found.filter((path) => !unknown.has(path));
     if (files.length > 0) {
       yield* git(
@@ -146,9 +156,11 @@ const nothingLeaves = (dir: string, had: ReadonlyMap<string, string>) =>
     }
     const others = yield* listNew(dir);
     const paths = [...had.keys(), ...has.keys(), ...others];
-    if ((yield* belowUnreadRules(dir, paths)).size === 0) {
+    const unread = yield* belowUnreadRules(dir, paths);
+    if (unread.size === 0) {
       return;
     }
+    yield* warnOfRules(dir, unread);
     // A new file in the place of a folder that stays, or the other way round, waits too.
     const clashes = [...has.keys()].filter((path) =>
       left.some(([gone]) => isInside(gone, path) || isInside(path, gone))
