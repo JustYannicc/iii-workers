@@ -384,6 +384,8 @@ export const removePlusTitle = Object.assign(
     error: Refusal,
     guard: writes,
     id: "audible::plus::remove",
+    keeps:
+      "Only a title still in the catalogue is to be taken out, and it can be added again.",
     onBehalf: "nobody_else",
     // A title still in the catalogue can be added again; once built, one that left it is refused,
     // since nothing would bring it back.
@@ -420,6 +422,8 @@ export const removeFromCollection = Object.assign(
     error: Refusal,
     guard: writes,
     id: "audible::collections::remove",
+    keeps:
+      "The book stays in the library and can be put in the collection again.",
     onBehalf: "nobody_else",
     refuses: COLLECTIONS_PLAN.reason,
     input: takesOnly(
