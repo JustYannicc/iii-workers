@@ -59,8 +59,10 @@ export const workerChangesLayer = Layer.effect(
       if (!changed && !again) {
         return;
       }
+      // A raise that fails may have landed all the same: what the pages know is open until one is
+      // answered, so the next look tells them whatever it finds.
+      known = undefined;
       yield* raise(stepsWorkersChanged, {});
-      // Only now: one nobody could be told of is told after the next look.
       known = running;
       again = changed;
     }).pipe(

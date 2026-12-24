@@ -26,6 +26,8 @@ const engine = () => {
     /** The pages can't be told. */
     deaf: false,
     looks: 0,
+    /** The pages are told, and connect hears that they were not. */
+    lost: false,
     /** The engine doesn't list its workers. */
     refuses: false,
     told: 0,
@@ -47,6 +49,9 @@ const engine = () => {
           throw new Error("nobody hears it");
         }
         state.told += 1;
+        if (state.lost) {
+          throw new Error("the answer is lost");
+        }
         return {};
       })
     ),
@@ -181,6 +186,24 @@ test("a change no page could be told of is told again until it is, and then conn
       assert.equal(since().told, 2);
       yield* TestClock.adjust("1 minute");
       assert.deepEqual(since(), { looks: 0, told: 0 });
+    })
+  );
+});
+
+test("a worker that is gone again before a lost answer is made up for is told of all the same", async () => {
+  await known(({ since, state }) =>
+    Effect.gen(function* lost() {
+      const { workers } = state;
+      state.lost = true;
+      state.workers = [...workers, worker("music")];
+      yield* event;
+      yield* TestClock.adjust("1 second");
+      assert.equal(since().told, 1);
+      state.lost = false;
+      // The pages show music now, and the workers are again those connect last knew.
+      state.workers = workers;
+      yield* TestClock.adjust("30 seconds");
+      assert.equal(since().told, 2);
     })
   );
 });
