@@ -10,13 +10,19 @@ import { defineFunction } from "iii-effect/contract";
 
 import { InvalidTime, ScheduleNotFound } from "./scheduled-contracts.ts";
 import { service } from "./service.ts";
+import { AccountChanged } from "./whose.ts";
 
 const { Failure } = service;
 const opt = Schema.optionalKey;
 
 export const Snoozed = Schema.Struct({
   account: Schema.String,
-  failure: opt(Schema.String),
+  failure: opt(
+    Schema.String.annotate({
+      description:
+        "When failed: the failure's tag, such as ServiceRefused; AccountChanged when the name is another Google account's by now; OutcomeUnknown when the worker was cut short while putting it back.",
+    })
+  ),
   finished_at: opt(Schema.String),
   gmail_status: opt(Schema.Int),
   id: Schema.String,
@@ -34,7 +40,7 @@ export const Snoozed = Schema.Struct({
     "cancelled",
   ]).annotate({
     description:
-      "waiting until until; returning: being put back now; back in the inbox; failed: Gmail refused to archive it or to put it back; cancelled: put back early by gmail::snoozed::cancel.",
+      "waiting until until; returning: being put back now; back in the inbox; failed: it could not be archived or put back, or nobody knows whether it was (failure OutcomeUnknown), so it may still be archived; cancelled: put back early by gmail::snoozed::cancel.",
   }),
   thread_id: Schema.String,
   until: Schema.String,
@@ -76,8 +82,8 @@ export const listSnoozed = defineFunction({
 export const cancelSnoozed = defineFunction({
   ...writes,
   description:
-    "Unsnoozes a conversation: puts it back in the inbox now and stops the wait. A snooze that failed to come back is put back and dismissed.",
-  error: Schema.Union([Failure, ScheduleNotFound]),
+    "Unsnoozes a conversation: puts it back in the inbox now and stops the wait. A snooze that failed to come back is put back and dismissed. When it cannot be put back it stays listed as failed, to be cancelled again.",
+  error: Schema.Union([Failure, ScheduleNotFound, AccountChanged]),
   id: "gmail::snoozed::cancel",
   input: Schema.Struct({ id: Id }),
   output: Snoozed,

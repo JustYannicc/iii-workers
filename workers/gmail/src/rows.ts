@@ -4,7 +4,16 @@
 import { randomBytes } from "node:crypto";
 
 import { ServiceUnavailable } from "connect/contracts";
-import { Context, Effect, Layer, Option, Schedule, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  Struct,
+} from "effect";
+import { sayOnChange } from "iii-effect";
 import { Owner } from "iii-effect-adapters/owner";
 import type { Journal } from "iii-effect-workflow/journal";
 import { makeStateJournal } from "iii-effect-workflow/journal";
@@ -55,6 +64,10 @@ export const scheduleJournal = Layer.effect(
 const Owned = Schema.Struct({ owner: Owner });
 const ownerIn = Schema.decodeUnknownOption(Owned);
 
+const asFields = Schema.decodeUnknownSync(
+  Schema.Record(Schema.String, Schema.Unknown)
+);
+
 /** The rows of one state scope, decoded with `schema`; rows that do not decode are skipped. */
 export const rowsIn = <A extends Row>(
   scope: string,
@@ -91,17 +104,33 @@ export const rowsIn = <A extends Row>(
             )
         )
       ),
-    /** Every row, with whose it is. */
-    entries: ScheduleJournal.pipe(
-      Effect.flatMap((store) => store.list(raw, scope)),
-      Effect.map((values) =>
-        values.flatMap((value) => {
-          const row = Option.getOrUndefined(decode(value));
-          const owner = Option.getOrUndefined(ownerIn(value))?.owner;
-          return row === undefined ? [] : [{ owner, row }];
-        })
-      )
-    ),
+    /** Whose one row is; undefined for one from before that was kept. */
+    ownerOf: (id: string) =>
+      ScheduleJournal.pipe(
+        Effect.flatMap((store) => store.get(raw, slot(id))),
+        Effect.map((stored) =>
+          stored.pipe(Option.flatMap(ownerIn), Option.getOrUndefined)
+        ),
+        Effect.map((owned) => owned?.owner)
+      ),
+    /** Every row, with whose it is. One that cannot be read is said, since nothing deletes it. */
+    entries: Effect.gen(function* readEntries() {
+      const store = yield* ScheduleJournal;
+      const values = yield* store.list(raw, scope);
+      const found = values.flatMap((value) => {
+        const row = Option.getOrUndefined(decode(value));
+        const owner = Option.getOrUndefined(ownerIn(value))?.owner;
+        return row === undefined ? [] : [{ owner, row }];
+      });
+      const unread = values.length - found.length;
+      yield* sayOnChange(
+        `the rows of ${scope}`,
+        unread === 0
+          ? undefined
+          : `${unread} cannot be read, so they are neither listed nor deleted`
+      );
+      return found;
+    }),
     put: (row: A, owner: Owner | undefined) =>
       Effect.gen(function* putRow() {
         const store = yield* ScheduleJournal;
@@ -142,11 +171,12 @@ export const rowsIn = <A extends Row>(
           if (next === undefined) {
             return { moved: false, row: row.value };
           }
-          // Keys a newer version stored, which this one's schema drops, are kept.
-          const value =
-            typeof stored === "object" && stored !== null
-              ? { ...stored, ...next }
-              : next;
+          // Keys a newer version stored, which this one's schema drops, are kept; one this version
+          // knows and the next row leaves out is gone.
+          const value = {
+            ...Struct.omit(asFields(stored), Object.keys(row.value)),
+            ...next,
+          };
           if (yield* store.swap(raw, slot(id), stored, value)) {
             return { moved: true, row: next };
           }

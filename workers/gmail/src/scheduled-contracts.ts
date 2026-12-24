@@ -56,7 +56,8 @@ export const Scheduled = Schema.Struct({
   draft_id: Schema.String,
   failure: opt(
     Schema.String.annotate({
-      description: "When failed: the failure's tag, such as ServiceRefused.",
+      description:
+        "When failed: the failure's tag, such as ServiceRefused, or AccountChanged when the name is another Google account's by now, so nothing was sent.",
     })
   ),
   finished_at: opt(Schema.String),

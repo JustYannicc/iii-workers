@@ -7,7 +7,7 @@
 // hand), which ends the run quietly; failed with Gmail's status on any other refusal, left listed.
 // A lost answer (ServiceUnavailable, UnexpectedAnswer, a call that timed out) is asked again: a
 // draft is consumed by sending it, so a second send never sends twice, and a 404 after a lost
-// answer counts as sent.
+// answer counts as sent. A name that is another Google account's by then sends nothing (whose.ts).
 import { Duration, Effect, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
@@ -34,6 +34,7 @@ import {
   ScheduleNotFound,
 } from "./scheduled-contracts.ts";
 import { service } from "./service.ts";
+import { stillOwned } from "./whose.ts";
 
 /** The scheduled sends' rows. */
 export const rows = rowsIn("gmail.scheduled", Scheduled);
@@ -63,7 +64,17 @@ const sendNow = (payload: {
     CallFailed,
     IIIWorker | ScheduleJournal
   > {
+    const owner = yield* rows.ownerOf(payload.id);
     for (let attempt = 1; ; attempt += 1) {
+      // Before the try is counted: a try that never reached Gmail must not make a 404 mean sent.
+      const whose = yield* Effect.result(stillOwned(owner, payload.account));
+      if (whose._tag === "Failure") {
+        if (passing(whose.failure) && attempt < TRIES) {
+          yield* Effect.sleep(Duration.seconds(2 ** attempt));
+          continue;
+        }
+        return { failure: whose.failure._tag, status: "failed" };
+      }
       // Count the try on the row first, and only while it is still being sent: a row dismissed
       // meanwhile is left as the person left it, and nothing more is sent.
       let tried = 0;

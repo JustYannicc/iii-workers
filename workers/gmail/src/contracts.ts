@@ -167,3 +167,4 @@ export {
   readThread,
   searchMessages,
 } from "./message-contracts.ts";
+export { AccountChanged } from "./whose.ts";

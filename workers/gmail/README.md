@@ -189,7 +189,7 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 
 ### Snooze
 
-`gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`. If Gmail refuses the archive the row is taken back out; if the answer was lost the row stays `failed`, and cancelling it puts the conversation back. At the time the run moves the row `waiting` to `returning` before it puts the conversation back, and `gmail::snoozed::cancel` moves it `waiting` to `cancelled`, stops the run and puts the conversation back at once; a cancel asked again does both again, which is safe. They do not show in Gmail's own Snoozed folder.
+`gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`. If Gmail refuses the archive the row is taken back out; if the answer was lost the row stays `failed`, and cancelling it puts the conversation back. At the time the run moves the row `waiting` to `returning` before it puts the conversation back, and `gmail::snoozed::cancel` moves it to `returning` too, stops the run, puts the conversation back at once and only then says `cancelled`. When Gmail refuses, it becomes `failed` instead: it stays listed, and can be cancelled again. They do not show in Gmail's own Snoozed folder.
 
 ### What is kept, and when it goes
 
@@ -197,9 +197,10 @@ For a scheduled send or a snooze the worker keeps a row in iii's `state`: the ac
 
 - **Removing the account on Connections** cancels what still waits and deletes the rows and their history at once, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). A mail Gmail is being asked to send at that moment is not stopped and never called cancelled: it goes out at most once, its row says what became of it, and both are deleted at a look soon after. A snoozed conversation stays archived in Gmail, since the account can no longer be asked to put it back. If the worker missed the removal, it notices by itself and deletes after a day.
 - **Finished ones** (a send that was sent, gone, failed or cancelled, a snooze that came back or was cancelled) are deleted with their history `keepFinishedDays` after they ended, once that setting has been read. Until then the lists show them as before.
-- **A failed snooze stays** until it is cancelled or its account is removed: its row is the only sign that a conversation may still be archived.
-- **A rename or a new sign-in deletes nothing.** But a send or a snooze keeps the name its account had: when it is due after a rename, connect knows no account of that name and it ends as `failed`. Cancel it and make it again under the new name.
-- **A row that cannot be deleted** (its history does not decode, state does not answer) stays, is named once in the log, and holds up no other.
+- **A failed snooze stays** until it is cancelled or its account is removed: its row is the only sign that a conversation may still be archived. One that has been `returning` for more than ten minutes with no run under way becomes `failed` (`OutcomeUnknown`) at the next look.
+- **A rename or a new sign-in deletes nothing.** But a send or a snooze keeps the name its account had, and ends as `failed` when it is due after a rename (`AccountNotFound`, or `AccountChanged` when another account has the name since). Plan it again under the new name.
+- **Nothing is ever done as another account.** Right before a mail is sent or a conversation put back, the account of that name is compared with the one it was planned for. Another one: Gmail is not asked, and it ends as `failed` with `AccountChanged`.
+- **A row that cannot be deleted** (its history does not decode, state does not answer) stays, is named once in the log, and holds up no other. One that cannot be read at all is neither listed nor deleted; how many there are is said once in the log.
 - Rows from before the worker noted which account they belong to are not deleted with the account; they go `keepFinishedDays` after they finish.
 
 ### Blocking and unsubscribing
