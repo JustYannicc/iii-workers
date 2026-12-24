@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 
 import { getAccount, listAccounts, request } from "connect/contracts";
-import type { Account } from "connect/contracts";
+import type { AccountWithId } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Fiber, Layer, Schema } from "effect";
@@ -46,7 +46,7 @@ const timeAt = (path: string): Answer | undefined =>
 const mailbox = (
   gmail: Gmail,
   options: {
-    readonly accounts?: Account[];
+    readonly accounts?: AccountWithId[];
     readonly eventAccounts?: readonly string[];
     /** In place of the time every message arrived at. */
     readonly message?: (path: string) => Answer | undefined;
@@ -84,6 +84,7 @@ const mailbox = (
         dueLimit: 1000,
         eventAccounts: options.eventAccounts ?? [],
         eventAttempts: 5,
+        keepFinishedDays: 30,
         maxAttachmentMegabytes: 10,
         maxBodyChars: 20_000,
         maxMessageMegabytes: 25,
@@ -547,6 +548,69 @@ test("an account name given to another mailbox starts from now instead of readin
   assert.deepEqual(
     sent.map(({ path }) => path),
     [`${ME}/profile`, `${ME}/profile`]
+  );
+});
+
+/** The account "work" as it is connected for the first or the second time. */
+const connectedAs = (serial: number): AccountWithId => ({
+  ...account("work"),
+  account_id: `00000000-0000-4000-8000-00000000000${serial}`,
+  connected_at: `2026-12-0${serial}T00:00:00.000Z`,
+});
+
+test("an account removed and connected again starts from now, though it is the same person at Google", async () => {
+  const { accounts, raised, run } = mailbox(
+    ({ path }) =>
+      path === `${ME}/profile`
+        ? profile("9000")
+        : ok({
+            history: [{ id: "9001", messagesAdded: [{ message: ref("old") }] }],
+            historyId: "9001",
+          }),
+    { accounts: [connectedAs(1)] }
+  );
+  const { owners, second } = await run(
+    Effect.gen(function* removedAndBack() {
+      yield* call(receivedEvents.spec, {});
+      accounts[0] = connectedAs(2);
+      const looked = yield* call(receivedEvents.spec, {});
+      yield* call(receivedEvents.spec, {});
+      return {
+        owners: yield* receivedEvents.kept.owners,
+        second: looked,
+      };
+    })
+  );
+  assert.equal(second.looks?.[0]?.restarted, "account_changed");
+  assert.deepEqual(raised, []);
+  assert.deepEqual(
+    owners.map(({ account_id }) => account_id),
+    [connectedAs(2).account_id]
+  );
+});
+
+test("a look that reads the history keeps whose the cursor is, so a removal finds it", async () => {
+  const { raised, run } = mailbox(
+    ({ path }) =>
+      path === `${ME}/profile`
+        ? profile("100")
+        : ok({
+            history: [{ id: "101", messagesAdded: [{ message: ref("m1") }] }],
+            historyId: "110",
+          }),
+    { accounts: [connectedAs(1)] }
+  );
+  const owners = await run(
+    Effect.gen(function* lookingTwice() {
+      yield* call(receivedEvents.spec, {});
+      yield* call(receivedEvents.spec, {});
+      return yield* receivedEvents.kept.owners;
+    })
+  );
+  assert.equal(raised.length, 1, "the second look read the history");
+  assert.deepEqual(
+    owners.map(({ account_id }) => account_id),
+    [connectedAs(1).account_id]
   );
 });
 

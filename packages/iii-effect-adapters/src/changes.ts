@@ -110,6 +110,8 @@ export const changes = <C extends Change, R = never, RE = never>(
     Effect.map(Duration.fromInputUnsafe)
   );
   const whileObserved = options.whileObserved !== false;
+  // How each running copy of the layer starts a key afresh: `kept` is used from outside of it.
+  const afresh = new Set<(at: string) => Effect.Effect<void>>();
   const spec = defineFunction({
     description: `Polls for what ${event.id} reports and calls it once per change. Runs by itself while something observes ${event.id}; call it to poll now.`,
     error: PollFailed,
@@ -158,8 +160,18 @@ export const changes = <C extends Change, R = never, RE = never>(
         string,
         { readonly failures: number; readonly until: number }
       >();
-      // Wakes the clock from its wait: a reset asks for a look now, however long it had to wait.
+      // Wakes the clock from its wait: a reset, or a removed account whose wait it was, asks for a
+      // look now, however long it had to wait.
       const wake = yield* Queue.sliding<true>(1);
+      const startAfresh = (at: string) =>
+        Effect.suspend(() => {
+          refusals.delete(at);
+          return Effect.asVoid(Queue.offer(wake, true));
+        });
+      yield* Effect.acquireRelease(
+        Effect.sync(() => afresh.add(startAfresh)),
+        () => Effect.sync(() => afresh.delete(startAfresh))
+      );
       const lookAt = lookOf({
         attempts: attemptsOf,
         due,
@@ -414,8 +426,7 @@ export const changes = <C extends Change, R = never, RE = never>(
                   recordKeyOf(key, at ?? "")
                 );
                 // A person asked for a fresh start: the key is looked at now.
-                refusals.delete(at ?? "");
-                yield* Queue.offer(wake, true);
+                yield* startAfresh(at ?? "");
                 (yield* EvlogLogger).set({ changes: { cleared } });
                 return { cleared };
               })
@@ -433,5 +444,8 @@ export const changes = <C extends Change, R = never, RE = never>(
       );
     })
   );
-  return { kept: keptUnder(scope, key), layer, reset, spec };
+  const kept = keptUnder(scope, key, (at) =>
+    Effect.forEach([...afresh], (start) => start(at), { discard: true })
+  );
+  return { kept, layer, reset, spec };
 };
