@@ -2,6 +2,7 @@
 // renames and removes them, and connect can be away. Answers as connect does: a rename keeps the
 // id and the time, connecting again after a removal makes both anew.
 import {
+  AccountNotFound,
   AccountsUnreadable,
   ExactAccountRefused,
   getAccount,
@@ -69,7 +70,22 @@ export const connectAccounts = (service: string, suite = service) => {
     layer: serve(
       implement(getAccount, (input) =>
         known.pipe(
-          Effect.andThen(Effect.sync(() => existing(input.account ?? "work")))
+          Effect.andThen(
+            Effect.suspend(() => {
+              const name = input.account ?? "work";
+              const found = accounts.get(name);
+              return found === undefined
+                ? Effect.fail(
+                    new AccountNotFound({
+                      account: name,
+                      available: [...accounts.keys()],
+                      service: suite,
+                      sign_in_url: "https://engine.example.com/connect/start",
+                    })
+                  )
+                : Effect.succeed(found);
+            })
+          )
         )
       ),
       implement(getAccountById, (input) =>

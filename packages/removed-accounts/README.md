@@ -35,10 +35,11 @@ Merge `forgetting` beside the events' layer in `src/index.ts`, and deny `<worker
 | has the account, whatever it is called now and whether or not it needs its person | stays |
 | said it removed the account, and answers that it has none | goes now |
 | answers that it has none, but this worker did not hear that name was removed (the event was missed, or the account was renamed first) | goes once that has been so for a day and 12 answers, each at least half an hour after the one before |
-| does not answer, cannot read every account it keeps, or does not know the service yet | stays, a removal it had said remembered; asked again after a minute, then ever less often, up to an hour |
+| does not answer, cannot read a record that may be of this suite, or does not know the service yet | stays, a removal it had said remembered; asked again after a minute, then ever less often, up to an hour |
 
 - **The event alone deletes nothing.** connect says `removed` of a renamed account's old name too. An answer that the account is there forgets whatever was said or counted before.
-- **A clock cannot delete anything.** One that jumps ahead makes a day pass but no answers; one set back begins the day again.
+- **A clock that jumps ahead does not make an account removed.** Twelve answers are needed as well as the day, so one that jumps a day right after the first answer shortens the wait to about eleven of the hourly looks, never to one. One set back begins the day again. What goes with age (`expire`) has nothing but the clock: one that is a month ahead makes what is finished a month old.
+- That connect says it cannot read a record (`AccountsUnreadable`) needs a connect that has it. An older one answers as if there were no such account, and then only the day of answers stands in between.
 - Since when an account is missing is kept in iii's `state` (scope `removed-accounts`, key the function's id), only while one is.
 - **Each account and each kind of record goes by itself.** One that cannot (a mail being sent, a cursor being read, a record that does not decode) stays, is named once in the log and tried again, with no second event.
 
@@ -54,7 +55,7 @@ Merge `forgetting` beside the events' layer in `src/index.ts`, and deny `<worker
 
 `expire` runs after each look, for what goes with time whatever connect says. It holds up no removal when it fails.
 
-**A record without an owner stays.** One written before its worker named owners gets one at the account's next poll; until then it belongs to nobody.
+**A record that names no owner stays,** and so does one that cannot be read. `changes(…).kept` says the latter once in the log; `ownedIn` cannot tell the two apart and says nothing. One written before its worker named owners gets one at the account's next poll; until then it belongs to nobody.
 
 ## Testing
 

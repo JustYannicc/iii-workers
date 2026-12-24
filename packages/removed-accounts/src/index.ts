@@ -397,6 +397,7 @@ export const ownedIn = (scope: string): Kept<IIIWorker> => {
         for (const { key, owner, stored } of yield* owned) {
           if (owner.account_id === account_id) {
             // Only what was read: the name may be another account's since, with a record of its own.
+            // One written in the moment between these two calls goes too: for a cache, read again.
             const { swapped } = yield* call(stateSwap, {
               expected: stored,
               key,
