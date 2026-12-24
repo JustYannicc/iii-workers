@@ -10,6 +10,7 @@ import {
   ASKS,
   NoWayBack,
   PartNotKept,
+  PartsNotNamed,
   SendFailure,
   showsWhole,
   WriteFailure,
@@ -18,6 +19,9 @@ import { replacePhotoLine } from "../lines.ts";
 import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName } from "./shared.ts";
 
+const KEEPS =
+  "A list given is all of that field (emails replaces every email address), but an entry keeps every part it is not given: a job known by its company its start date, an address known by its street its flat, a name its surname. null takes a part away. Where an entry goes and another comes without a word on a part such as a job's start date or an address's flat, nothing is written and PartsNotNamed names it.";
+
 const REPLACED =
   "Its answer hands back what the fields it replaced held as before, in this function's own fields: give before again with the resource_name to undo it. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
 
@@ -25,6 +29,14 @@ const Replaced = ContactFields.annotate({
   description:
     "What each replaced field held, as this function takes it; null or an empty list for nothing.",
 });
+
+const ChangeFailure = Schema.Union([
+  WriteFailure,
+  Changed,
+  NoWayBack,
+  PartNotKept,
+  PartsNotNamed,
+]);
 
 const Etag = Schema.optionalKey(
   Schema.String.annotate({
@@ -63,8 +75,8 @@ export const createPeople = defineFunction({
 
 export const updatePerson = defineFunction({
   ...writes,
-  description: `Changes a saved contact. Each field given replaces that whole field (emails replaces every email address); fields left out stay as they are. Pass the etag from google-contacts::people::get to refuse a change made since. ${REPLACED} An answer that is lost loses before too, so read the contact first when it matters.`,
-  error: Schema.Union([WriteFailure, Changed, NoWayBack, PartNotKept]),
+  description: `Changes a saved contact. Fields left out stay as they are. ${KEEPS} Pass the etag from google-contacts::people::get to refuse a change made since. ${REPLACED} An answer that is lost loses before too, so read the contact first when it matters.`,
+  error: ChangeFailure,
   id: "google-contacts::people::update",
   onBehalf: "nobody_else",
   input: Schema.Struct({
@@ -79,7 +91,7 @@ export const updatePerson = defineFunction({
 export const updatePeople = defineFunction({
   ...writes,
   description: `Changes up to 200 saved contacts in one request, each as google-contacts::people::update takes it. The worker reads each first: when one is not as its etag says, or cannot be changed, nothing is written for any. One that changes in the instant after can be refused alone, with the others written: people are the contacts as they are now, refused and unknown those that were not, or may not have been, written. When Google refuses or does not answer the whole request, batch_failure says so, some may have been written all the same, and before is there for all. ${REPLACED}`,
-  error: Schema.Union([WriteFailure, Changed, NoWayBack, PartNotKept]),
+  error: ChangeFailure,
   id: "google-contacts::people::update-many",
   onBehalf: "nobody_else",
   input: Schema.Struct({

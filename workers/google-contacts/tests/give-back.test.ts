@@ -137,7 +137,7 @@ type Field = keyof typeof WHOLE;
 
 /** A change of each field, by what Google calls it. */
 const CHANGES: readonly (readonly [Field, ContactFields])[] = [
-  ["addresses", { addresses: [{ city: "Shelbyville" }] }],
+  ["addresses", { addresses: [] }],
   ["biographies", { notes: "New" }],
   ["birthdays", { birthday: null }],
   ["emailAddresses", { emails: [] }],
@@ -146,7 +146,7 @@ const CHANGES: readonly (readonly [Field, ContactFields])[] = [
   ["memberships", { labels: ["contactGroups/myContacts"] }],
   ["names", { name: { given: "Augusta" } }],
   ["nicknames", { nicknames: ["Ace"] }],
-  ["organizations", { organizations: [{ name: "Other" }] }],
+  ["organizations", { organizations: [] }],
   ["phoneNumbers", { phones: [] }],
   ["relations", { relations: [] }],
   ["sipAddresses", { internet_calls: [] }],

@@ -85,6 +85,25 @@ export class PartNotKept extends Schema.TaggedError<PartNotKept>()(
   }
 }
 
+/**
+ * An entry would go and another come in its place without a word on a part that few contacts have,
+ * and nobody can tell whether it is the same entry. Nothing was changed.
+ */
+export class PartsNotNamed extends Schema.TaggedError<PartsNotNamed>()(
+  "PartsNotNamed",
+  {
+    parts: Schema.Array(Schema.String).annotate({
+      description:
+        "Each field, and the part of it to give: as it is, changed, or null to take it away.",
+    }),
+    resource_name: Schema.String,
+  }
+) {
+  override get message() {
+    return `Nothing was changed: the call does not say what becomes of parts that ${this.resource_name} has now (${this.parts.join(", ")}). Read the contact, then give each as it is, changed, or as null to take it away.`;
+  }
+}
+
 /** What a write can fail with. */
 export const WriteFailure = Schema.Union([service.Failure, FieldNotTaken]);
 

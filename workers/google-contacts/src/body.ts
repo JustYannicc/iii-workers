@@ -137,7 +137,8 @@ const renamed = (
   Object.fromEntries(
     names.flatMap(([from, to]) => {
       const part = entry[from];
-      return part === undefined ? [] : [[to, part]];
+      // null takes a part away: Google keeps none it is not sent.
+      return part === undefined || part === null ? [] : [[to, part]];
     })
   );
 
@@ -154,10 +155,15 @@ const listed = (entry: Parts | string, parts: Table): Parts => {
 const birthdayOf = ({
   text,
   ...date
-}: NonNullable<ContactFields["birthday"]>): Parts => ({
-  ...(Object.keys(date).length > 0 && { date }),
-  ...(text !== undefined && { text }),
-});
+}: NonNullable<ContactFields["birthday"]>): Parts => {
+  const known = Object.fromEntries(
+    Object.entries(date).filter(([, part]) => Predicate.isNotNullish(part))
+  );
+  return {
+    ...(Object.keys(known).length > 0 && { date: known }),
+    ...(Predicate.isNotNullish(text) && { text }),
+  };
+};
 
 const notesOf = (notes: NonNullable<ContactFields["notes"]>): Parts =>
   Predicate.isString(notes)
