@@ -189,8 +189,10 @@ test("a page opened as the commit (a confirmation link) is the write, and no run
     ).pipe(Effect.flatMap((intent) => shop.run({ intent, steps: confirm })))
   );
   await h.close();
-  assert.ok(unapproved._tag === "Success", String(unapproved));
-  assert.equal(unapproved.success.stopped, "preview");
+  // Nobody is asked about it either: the preview run is refused before anything is read.
+  assert.ok(
+    unapproved._tag === "Failure" && unapproved.failure._tag === "NotAllowed"
+  );
   assert.ok(read._tag === "Failure" && read.failure._tag === "NotAllowed");
   // Nothing compares the address with what the person approved.
   assert.ok(
