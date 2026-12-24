@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { bring } from "./bring.ts";
 import { pointer } from "./settings-fields.ts";
 
 const reveal = (root: HTMLElement, target: HTMLElement) => {
@@ -12,7 +13,7 @@ const reveal = (root: HTMLElement, target: HTMLElement) => {
       parent.open = true;
     }
   }
-  target.scrollIntoView({ block: "center" });
+  bring(target, "center");
   target.focus({ preventScroll: true });
 };
 
