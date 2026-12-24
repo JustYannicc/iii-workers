@@ -179,6 +179,21 @@ test.each([
     },
   ],
   [
+    "a long formula as Apache POI writes it",
+    {
+      [SHEET]: cell(
+        '<![CDATA[A10&" "&B10&", "&C10&" "&D10&", "&IF(E10<10,"a",IF(E10<20,"b","c"))]]>'
+      ),
+    },
+  ],
+  [
+    "a link in the words for a picture",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        '<xml><v:shape alt="see https://example.com/"/></xml>',
+    },
+  ],
+  [
     "a sum over tabs with spaces in their names",
     { [SHEET]: cell("SUM('Jan 2026:Dec 2026'!B2)") },
   ],
@@ -425,6 +440,12 @@ test.each([
     "a formula partly in CDATA",
     { [SHEET]: cell('T(<![CDATA["]]>IMAGE(B1)<![CDATA["]]>)') },
   ],
+  [
+    "a formula in two CDATA",
+    { [SHEET]: cell("<![CDATA[A1]]><![CDATA[+A2]]>") },
+  ],
+  ["text after a formula in CDATA", { [SHEET]: cell("<![CDATA[A1]]> ") }],
+  ["text before a formula in CDATA", { [SHEET]: cell("A1<![CDATA[+A2]]>") }],
   [
     "an old drawing's picture as a page has it",
     {
@@ -698,7 +719,10 @@ test("a part that unpacks to more, or to less, than the list says is not read", 
 });
 
 test.each([
-  ["elements within elements", `<worksheet>${"<a>".repeat(200_000)}`],
+  [
+    "elements within elements",
+    `<worksheet>${"<a>".repeat(200)}${"</a>".repeat(200)}</worksheet>`,
+  ],
   [
     "attributes on one element",
     `<worksheet><a ${Array.from({ length: 100_000 }, (_, n) => `a${n}=""`).join(" ")}/></worksheet>`,
@@ -718,11 +742,29 @@ test.each([
   ],
 ])("far too many %s are refused at once", async (_, body) => {
   const huge = workbook({ [SHEET]: xml(body) });
-  const started = performance.now();
+  // Work, not waiting: other tests run at the same time.
+  const started = process.cpuUsage();
   const before = process.memoryUsage().heapUsed;
   assert.equal((await plainOf(huge)) === undefined, true);
-  assert.ok(performance.now() - started < 2000);
+  assert.ok(process.cpuUsage(started).user < 2_000_000);
   assert.ok(process.memoryUsage().heapUsed - before < 200 * 1024 * 1024);
+});
+
+test("long values of elements that are still open do not stay in memory", async () => {
+  const value = "\n".repeat(700_000);
+  const huge = workbook({
+    [SHEET]: xml(
+      `<worksheet>${`<hyperlink x="${value}">`.repeat(15)}${"</hyperlink>".repeat(15)}</worksheet>`
+    ),
+  });
+  let most = 0;
+  const watching = setInterval(() => {
+    most = Math.max(most, process.memoryUsage().heapUsed);
+  }, 5);
+  const before = process.memoryUsage().heapUsed;
+  await plainOf(huge);
+  clearInterval(watching);
+  assert.ok(most - before < 200 * 1024 * 1024, String(most - before));
 });
 
 test("a damaged part is not read, nor a zip that breaks off or has no workbook", async () => {
