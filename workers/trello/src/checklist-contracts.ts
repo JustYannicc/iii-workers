@@ -100,7 +100,7 @@ export const createCheckItem = defineFunction({
 });
 
 export const updateCheckItem = defineFunction({
-  description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says, its date or its place. ${HANDS_BACK} Assigning it, and words that mention someone (@name), fail with AsksFirst, changing nothing: ${TELLING} does those.`,
+  description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says, its date or its place. Trello tells whoever has the item of a new date. ${HANDS_BACK} Assigning it, and words that mention someone (@name), fail with AsksFirst, changing nothing: ${TELLING} does those.`,
   error: RunsOrAsks,
   id: "trello::check-items::update",
   input: Schema.Struct({

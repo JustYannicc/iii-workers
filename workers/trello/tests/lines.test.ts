@@ -120,32 +120,40 @@ for (const [kind, long] of TEXTS) {
   });
 
   for (const [keep, takes] of [
-    [undefined, "with its comments, attachments, members"],
+    [undefined, "with comments, attachments, members"],
     [
       ["attachments", "checklists", "comments", "customFields"],
-      "with its comments, attachments",
+      "with comments, attachments",
     ],
-    [["due", "labels", "members", "start", "stickers"], "with its members"],
-    [["due", "labels"], "without comments, attachments or members"],
+    [["due", "labels", "members", "start", "stickers"], "with members"],
+    [["due", "labels"], "no comments, attachments or members"],
   ] as const) {
-    test(`a copy says what it takes along, to a public board: ${takes}, ${kind}`, async () => {
-      const line = await lineOf(describeCopyCard, {
-        ...card,
-        ...(keep === undefined ? { pos: "top" as const } : { keep }),
-        name: long,
-        to_another_board: true,
-        to_board_name: long,
-        to_list_id: "5abbe4b7ddc1b351ef961415",
-        to_list_name: long,
-        to_public_board: true,
-        to_workspace_board: false,
+    for (const [seen, seers] of [
+      [[true, false], "ANYONE on the internet"],
+      [[false, true], "everyone in its Workspace"],
+      [[false, false], "its members (and a paid Workspace's admins)"],
+    ] as const) {
+      test(`a copy says what it takes along and that ${seers} can see it: ${takes}, ${kind}`, async () => {
+        const copy = {
+          ...card,
+          name: long,
+          pos: "top" as const,
+          // The longer of the two, "the same board".
+          to_another_board: false,
+          to_board_name: long,
+          to_list_id: "5abbe4b7ddc1b351ef961415",
+          to_list_name: long,
+          to_public_board: seen[0],
+          to_workspace_board: seen[1],
+        };
+        const line = await lineOf(
+          describeCopyCard,
+          keep === undefined ? copy : { ...copy, keep }
+        );
+        isShown(line);
+        assert.ok(line.includes(`, ${takes}: ${seers} can see it.`), line);
       });
-      isShown(line);
-      assert.ok(
-        line.includes(`, ${takes}: ANYONE on the internet can then see it.`),
-        line
-      );
-    });
+    }
   }
 }
 
@@ -289,7 +297,7 @@ for (const [what, line] of [
 }
 
 for (const [given, told] of [
-  [{ due: "2026-12-24" }, "Whoever it is assigned to is told"],
+  [{ due: "2026-12-24T17:00:00Z" }, "Whoever it is assigned to is told"],
   [{ due: null, username: null, username_now: "ada" }, "They are told"],
   [{ name: "Ask @ada" }, "@ada and whoever has it are told"],
 ] as const) {
@@ -342,7 +350,11 @@ test("too many people for one line are refused, and the line says so", async () 
     ["Failure", "Failure"]
   );
   assert.deepEqual(sent, []);
-  const says = "Too many people to show: this will be refused";
+  const says =
+    "Too many people, or too long a name, to show: this will be refused";
   assert.equal(await lineOf(describeSetCardMembers, members), says);
   assert.equal(await lineOf(describeCreateComment, comment), says);
+  // One person is not too many, so the line does not say only that.
+  const one = { ...comment, text: `@${"x".repeat(250)}` };
+  assert.equal(await lineOf(describeCreateComment, one), says);
 });
