@@ -13,7 +13,7 @@ import {
   updateTimeLogFor,
 } from "./contracts/timesheets.ts";
 import { heldTo, isNamed, isTimesheet } from "./held.ts";
-import { timeLogOwnedBy } from "./owner.ts";
+import { ownOpenTimeLog, timeLogOwnedBy } from "./owner.ts";
 import { ask, emailOf } from "./people.ts";
 import { service } from "./service.ts";
 import { Result, asItWas, change, create, keepsStretches } from "./time.ts";
@@ -62,11 +62,10 @@ export const deleteTimeLogsLive = implement(deleteTimeLogs, (input) =>
     yield* requirePersonApproval(deleteTimeLogs);
     const { account, time_logs: logs } = input;
     const before = yield* Effect.all(
-      logs.map(({ approval_now, date, hours, id, job_name }) =>
+      logs.map(({ date, hours, id, job_name }) =>
         Effect.gen(function* isIt() {
-          const row = yield* timeLogOwnedBy({ account, id });
+          const row = yield* ownOpenTimeLog(account, id, "deletion");
           const there = yield* asItWas({ account, id }, row);
-          yield* isInState(there, approval_now);
           yield* heldTo(
             "time log",
             there.date === date &&

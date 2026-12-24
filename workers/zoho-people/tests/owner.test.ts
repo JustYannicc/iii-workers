@@ -153,7 +153,6 @@ test("the person's own time log is changed", async () => {
 });
 
 const logged = (id: string) => ({
-  approval_now: "notsubmitted" as const,
   date: "2026-03-05",
   hours: 1.5,
   id,
