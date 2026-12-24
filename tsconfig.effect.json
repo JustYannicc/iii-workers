@@ -49,10 +49,6 @@
           // iii-effect-adapters: key-value store, rate limiter, queue and cache on iii's state;
           // zoho-people's sign-in pages; swiss-open-data's watches.
           "effect/persistence",
-          // t3-code: T3 Code's socket speaks Effect's own remote calls.
-          "effect/rpc",
-          "effect/socket",
-          "@effect/platform-node/NodeWS",
           // iii-effect-adapters: SqlClient needs it.
           "effect/reactivity",
           // iii-effect-adapters' tests: a SQL model.
