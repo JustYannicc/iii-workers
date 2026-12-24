@@ -19,6 +19,8 @@ import type { Signed } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
 
 export { argumentsDigest, canonicalJson } from "./canonical.ts";
+export { unshownFields } from "./line-fields.ts";
+export type { LineFields } from "./line-fields.ts";
 
 /** When the stand-in spends a receipt, as the gate's clock would say it. */
 const CONSUMED_AT = 1_700_000_000_500;
