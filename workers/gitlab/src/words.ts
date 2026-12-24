@@ -5,32 +5,48 @@
 // (contracts/asking.ts).
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+/**
+ * Characters nobody sees, that turn the direction of what follows them, or that end its line. The two
+ * that emoji are made of stand where they make one: the variation selector directly after an emoji, the
+ * joiner between two. The rule of person-approval's lines.
+ */
+const UNSEEN =
+  /(?![\uFE0F\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}])\uFE0F|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
+/**
+ * In a name every one of them, and every blank but the plain one (U+2800 is drawn as one): two names
+ * may differ only in that.
+ */
+const UNSEEN_IN_NAMES =
+  /(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
+/** A character by its number: `\u202e`, or `\u{e0041}` for one JSON would write as two. */
+const numbered = (character: string) => {
+  const code = (character.codePointAt(0) ?? 0).toString(16);
+  return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`;
+};
+
+/** A whole name in quotes, with what could pass for the end of it, or cannot be seen, escaped. */
+export const whole = (name: string) =>
+  JSON.stringify(name).replaceAll(UNSEEN_IN_NAMES, numbered);
+/** The same for a text, whose emoji stay as they are. */
+const textWhole = (words: string) =>
+  JSON.stringify(words).replaceAll(UNSEEN, numbered);
 
 /** The start of a text in quotes, at most `room` characters as shown, cut between characters. */
 export const quoted = (words: string, room: number) => {
   const most = Math.max(room, LEAST);
-  if (words.length <= most && whole(words).length <= most) {
-    return whole(words);
+  if (words.length <= most && textWhole(words).length <= most) {
+    return textWhole(words);
   }
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
   for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
+    if (textWhole(`${start}${segment}…`).length > most) {
       break;
     }
     start += segment;
   }
-  return whole(`${start}…`);
+  return textWhole(`${start}…`);
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */
@@ -65,9 +81,11 @@ export type Say = (phrase: Phrase) => string;
 
 /** What holds nothing that could be read as something else than a name: no blank, quote or comma. */
 const PLAIN = /^[A-Za-z0-9][\w./+-]*$/u;
+/** What makes a name look like one: `now` or `everything` alone would read as a word of the line. */
+const LIKE_A_NAME = /[./_-]/u;
 /** A branch, a tag, a folder or a file, whole: short of room without quotes, where it can do without. */
 export const refSaid = (say: Say, ref: string) => {
-  const bare = PLAIN.test(ref) ? ref : whole(ref);
+  const bare = PLAIN.test(ref) && LIKE_A_NAME.test(ref) ? ref : whole(ref);
   return say({ brief: bare, full: whole(ref), spare: bare });
 };
 

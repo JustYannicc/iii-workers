@@ -347,7 +347,7 @@ test("a merge or an approval without a commit says it covers what is pushed late
       into: "main",
       remove_source_branch: true,
     }),
-    /into main now, later pushes, deletes branch, retargets MRs, cancels set merges\. .* May squash, /u
+    /into "main" now, later pushes, deletes branch, retargets MRs, cancels set merges\. .* May squash, /u
   );
   assert.match(await lineOf(describeApproveMr, onMr), /, later pushes too\. /u);
 });
