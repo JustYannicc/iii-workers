@@ -144,7 +144,7 @@ const onSharedServer = (
 test("GetWatchHistoryHub is asked as Plex Web asks it, and its answer becomes finished plays of the account's own", async () => {
   recorded.length = 0;
   const { run, sent } = onSharedServer(plexTvAnswers(true));
-  const result = await run(call(checkPlays, { account: "history-a" }));
+  const result = await run(call(checkPlays, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const asked = sent.find(({ service }) => service === "plex-community");
   assert.equal(asked?.method, "POST");
@@ -173,7 +173,7 @@ test("GetWatchHistoryHub is asked as Plex Web asks it, and its answer becomes fi
 test("an answer of another shape fails naming the query, never as an empty history; plex.tv's limit is a refusal to wait", async () => {
   const shifted = { data: { user: { watchHistory: { edges: [] } } } };
   const { run } = onSharedServer(plexTvAnswers(true, shifted));
-  const changed = await run(call(checkPlays, { account: "history-b" }));
+  const changed = await run(call(checkPlays, {}));
   assert.ok(
     changed._tag === "Failure" && changed.failure instanceof UnexpectedAnswer,
     JSON.stringify(changed)
@@ -188,7 +188,7 @@ test("an answer of another shape fails naming the query, never as an empty histo
     ],
   };
   const waiting = onSharedServer(plexTvAnswers(true, limited));
-  const slowed = await waiting.run(call(checkPlays, { account: "history-c" }));
+  const slowed = await waiting.run(call(checkPlays, {}));
   assert.ok(
     slowed._tag === "Failure" && slowed.failure instanceof ServiceRefused,
     JSON.stringify(slowed)
@@ -198,7 +198,7 @@ test("an answer of another shape fails naming the query, never as an empty histo
 
 test("with watch state sync off, following says what to turn on, and reads no history", async () => {
   const { run, sent } = onSharedServer(plexTvAnswers(false));
-  const result = await run(call(checkPlays, { account: "history-d" }));
+  const result = await run(call(checkPlays, {}));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused,
     JSON.stringify(result)
@@ -221,7 +221,7 @@ test("with watch state sync off, following says what to turn on, and reads no hi
 test("a look at a server shared with the account keeps the account's plays, and asks the server for nothing", async () => {
   recorded.length = 0;
   const { run, sent } = onSharedServer(plexTvAnswers(true));
-  const result = await run(call(checkPlays, { account: "shared" }));
+  const result = await run(call(checkPlays, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.finished, 2);
   assert.equal(result.success.playing, 0);

@@ -51,6 +51,7 @@ export const put = defineFunction({
   description:
     "The secrets worker's vault backend: stores a secret's value as a new 1Password item, always a new one, so the item a record points at stays live until the secrets worker has saved the switch. Answers only the secrets worker.",
   id: "onepassword::secrets::put",
+  takesMore: "iii's secrets worker calls it, and a new one may send more.",
   // A new item in the person's own vault, for the person's own secrets worker.
   onBehalf: "nobody_else",
   input: Schema.Struct({
@@ -83,6 +84,7 @@ export const remove = defineFunction({
   description:
     "The secrets worker's vault backend: deletes the 1Password item at `reference`. Answers only the secrets worker.",
   id: "onepassword::secrets::delete",
+  takesMore: "iii's secrets worker calls it, and a new one may send more.",
   // An item of the person's own vault this worker created.
   calledBy:
     "The secrets worker, for a secret it was told to delete; it answers no other caller, and agents are denied it",

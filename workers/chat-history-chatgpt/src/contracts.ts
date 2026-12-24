@@ -18,6 +18,8 @@ export const onExportUploaded = defineFunction({
   description:
     "Imports an export when one is uploaded under the prefix (the importOnUpload setting). It observes the storage worker's storage::on-object-created for the bucket.",
   id: "chat-history-chatgpt::on-export-uploaded",
+  takesMore:
+    "iii's storage worker sends the whole event, and would send it again were it refused.",
   input: ObjectCreated,
   internal: true,
   output: Schema.Struct({

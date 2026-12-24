@@ -136,6 +136,7 @@ export const settled = defineFunction({
 
 export const refresh = defineFunction({
   id: "inbox::refresh",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   description:
     "Reconcile notifications with the harness after its waiting items change.",
   input: Schema.Struct({}),

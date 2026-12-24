@@ -44,6 +44,8 @@ export const hello = defineFunction({
     "Device sync: a device announces itself; returns the vault's revision.",
   error: Schema.Union([...VaultFailures]),
   id: "obsidian::sync::hello",
+  takesMore:
+    "Its plugin is released apart from the worker, and a newer one may send more.",
   input: Schema.Struct({
     device: Device,
     name: Schema.NonEmptyString.annotate({
@@ -126,6 +128,8 @@ export const push = defineFunction({
     RevisionNotFound,
   ]),
   id: "obsidian::sync::push",
+  takesMore:
+    "Its plugin is released apart from the worker, and a newer one may send more.",
   input: Schema.Struct({
     base: Schema.NullOr(Commit).annotate({
       description: "The revision the edits were made on; null for none",

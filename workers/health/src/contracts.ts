@@ -815,6 +815,8 @@ export const ingest = defineFunction({
     "Hands in records from a source that pushes, such as a phone client reading Health Connect or an Apple Health import. The provider is the calling worker, as the engine names it; a call from no worker is refused. Records are matched by key, so handing one in again updates it.",
   error: Schema.Union([StoreUnavailable, RecordsRefused]),
   id: "health::ingest",
+  takesMore:
+    "The clients that push are released apart from the worker, and a newer one may send more.",
   input: Schema.Struct({
     account: optional(
       AccountName,

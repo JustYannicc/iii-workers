@@ -344,6 +344,7 @@ export const fetch = defineFunction({
   description:
     "The web worker's page reader. web::fetch asks it in page-reading mode when web's page_reader setting names this worker; it answers with web::fetch's envelope (what the read was under reader), says why it could not read the link, or passes. Call web::fetch, not this.",
   id: "reader::web::fetch",
+  takesMore: "iii's web worker calls it, and a new one may send more.",
   // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
   onBehalf: "nobody_else",
   input: FetchRequest,

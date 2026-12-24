@@ -153,6 +153,7 @@ export const speak = defineFunction({
     InvalidSpeech,
   ]),
   id: "provider::edge::speak",
+  takesMore: "iii's llm-router calls it, and a new one may send more.",
   input: SpeakInput,
   output: SpeakOutput,
   // Not read-only: every call sends the caller's text to Microsoft, which a read-only grant
@@ -197,6 +198,7 @@ export const refreshModels = defineFunction({
     "Reads Edge's voice list again and tells llm-router the languages its model speaks (router::models::reconcile). The router calls it.",
   error: Schema.Union([EdgeRefused, EdgeUnavailable]),
   id: "provider::edge::refresh_models",
+  takesMore: "iii's llm-router calls it, and a new one may send more.",
   input: Schema.Struct({}),
   internal: true,
   // It changes only what the router lists for this provider.
@@ -208,6 +210,7 @@ export const onRouterReady = defineFunction({
   description:
     "Registers with llm-router again each time it starts. The target of this worker's observer of router::on-ready.",
   id: "provider::edge::on_router_ready",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({}),
   internal: true,
   onBehalf: "nobody_else",

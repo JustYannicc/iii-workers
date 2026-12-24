@@ -116,6 +116,7 @@ export const statusApis = defineFunction({
 
 export const lookAgain = defineFunction({
   id: "google-cloud::apis::look-again",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   description:
     "Asks for another look at the needed Google APIs in a few seconds. It observes connect's account changes and service registrations; agents do not call it.",
   // Nothing of either event is read: what is needed is asked of connect.

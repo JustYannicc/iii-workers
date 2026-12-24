@@ -169,6 +169,7 @@ export const refresh = defineFunction({
   description:
     "Reads the engine's functions again. The target of the guard's observer of engine::on-functions-changed; it takes nothing from its input.",
   id: "agent-guard::registry::refresh",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({}),
   output: Schema.Struct({ functions: Schema.Int }),
   internal: true,

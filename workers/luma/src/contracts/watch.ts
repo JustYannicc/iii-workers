@@ -99,6 +99,7 @@ export const alert = defineFunction({
   description:
     "Tell the person about matching public events delivered by the luma::on-change observer.",
   id: "luma::alert",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   internal: true,
   observable: false,
   onBehalf: "sends_to_person",

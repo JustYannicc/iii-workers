@@ -82,6 +82,7 @@ export const launch = defineFunction({
   description:
     "The browser worker's Chromium provider: names the latest CloakBrowser build whose archive hash CloakHQ's signed manifest vouches for, with the licence key for its download and launch, the installation's device seed, and enable-automation left out. Answers only the browser worker.",
   id: "cloakbrowser::browser::launch",
+  takesMore: "iii's browser worker calls it, and a new one may send more.",
   // Not in the engine's default listings: only the browser worker calls it.
   internal: true,
   // Nobody may observe it: an observer would receive the key.

@@ -23,6 +23,7 @@ export const transcribe = defineFunction({
     "Transcribe a mono PCM16 WAV recording through the local speech provider for router::transcribe.",
   error: RecognitionFailed,
   id: "provider::nemo::transcribe",
+  takesMore: "iii's llm-router calls it, and a new one may send more.",
   input: Schema.Struct({
     audio_base64: Schema.String,
     language: optional,
@@ -43,6 +44,7 @@ export const transcribe = defineFunction({
 export const onRouterReady = defineFunction({
   description: "Declare this speech provider again when llm-router starts.",
   id: "provider::nemo::on_router_ready",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({}),
   internal: true,
   onBehalf: "nobody_else",

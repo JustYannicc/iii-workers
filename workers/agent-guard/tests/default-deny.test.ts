@@ -577,6 +577,7 @@ const gateStandIns = (
     defineFunction({
       description: "Stand-in for approval::evaluate.",
       id: "approval::evaluate",
+      takesMore: "A stand-in reads only what its test needs.",
       input: Schema.Struct({
         session_id: Schema.String,
         function_id: Schema.String,

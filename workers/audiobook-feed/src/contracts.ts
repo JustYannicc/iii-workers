@@ -237,6 +237,7 @@ export const onNewBook = defineFunction({
   description:
     "Copies a book Audible says was just bought into the feeds, when the copy setting is new or all. Observes audible::on-purchase; agents do not call it.",
   id: "audiobook-feed::on-new-book",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({ input: Purchase }),
   output: Schema.Struct({ started: Schema.Boolean }),
   // Not private: the engine refuses to deliver an observation to a private function. Its handler

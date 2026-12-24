@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing";
 import {
   call,
   CallFailed,
+  defineFunction,
   implement,
   memoryState,
   serve,
@@ -48,10 +49,24 @@ export const added = (patch: Partial<Seen> = {}): Change => ({
   seen_at: "1970-01-01T00:00:00.000Z",
   source: club,
 });
+const anything = defineFunction({ ...alert, input: Schema.Json });
+const encoded = Schema.encodeSync(Schema.toCodecJson(alert.input));
 export const deliver = (input: Change) =>
   call(
-    alert,
-    { input },
+    anything,
+    {
+      ...Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+        encoded({ input })
+      ),
+      activation_id: "a-1",
+      duration_ms: 1,
+      function_id: onChange.id,
+      invocation_id: "i-1",
+      namespace: "default",
+      observer_id: "luma-public-alerts",
+      started_at_ms: 1,
+      status: "success",
+    },
     { metadata: { __test_observer: "luma-public-alerts" } }
   );
 

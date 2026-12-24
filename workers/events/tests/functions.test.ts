@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
-import { call, CallFailed } from "iii-effect";
+import { Effect, Schema } from "effect";
+import { call, CallFailed, defineFunction } from "iii-effect";
 import { test, vi } from "vitest";
 
 import {
@@ -14,6 +14,7 @@ import {
 } from "../src/contracts.ts";
 import { onLog, Recorder } from "../src/recorder.ts";
 import {
+  delivery,
   logRecord,
   NOON,
   runOn,
@@ -23,6 +24,8 @@ import {
 } from "./harness.ts";
 
 const target = onLog("events::on-log");
+/** The same as the engine calls it: with all of a delivery, not only what the worker reads of it. */
+const engines = defineFunction({ ...target, input: Schema.Unknown });
 
 test("a redacted search failure with no detail withholds the invalid time", async (t) => {
   const file = temporaryFile((remove) => {
@@ -51,7 +54,7 @@ const deliver = (
 ) =>
   Effect.gen(function* delivering() {
     for (const [event, time] of events) {
-      yield* call(target, { input: logRecord(event, time) });
+      yield* call(engines, delivery(logRecord(event, time)));
     }
     yield* (yield* Recorder).flush;
   });

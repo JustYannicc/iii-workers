@@ -115,6 +115,7 @@ rules:
   - "!connect::accounts::label"
   - "!connect::accounts::leave-out"
   - "!connect::accounts::check-all"
+  - "!connect::accounts::on-check-due"
   # A person's secrets a service's requests carry: given and forgotten on the Accounts page only.
   - "!connect::inputs::*"
   - connect::services::list

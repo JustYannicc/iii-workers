@@ -18,6 +18,8 @@ export const mcp = defineFunction({
       "It forwards an MCP host's requests; each function it calls asks the rules itself.",
   },
   id: "mcp-apps::mcp",
+  takesMore:
+    "iii's http worker calls it with a whole request, and a new one may send more.",
   // The http worker's route target: default listings leave it out.
   internal: true,
   input: HttpRequest,

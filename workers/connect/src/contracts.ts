@@ -2828,6 +2828,19 @@ export const checkAccounts = defineFunction({
   }),
 });
 
+/** The schedule's own way into the same round, so that `check-all` still refuses a mistyped field. */
+export const checkDue = defineFunction({
+  description:
+    "Checks every account that is due, each time connect's schedule ticks. Not for agents.",
+  id: "connect::accounts::on-check-due",
+  input: Schema.Struct({}),
+  // An observer's target: default listings leave it out.
+  internal: true,
+  onBehalf: "nobody_else",
+  output: checkAccounts.output,
+  takesMore: "The engine adds its own fields to what an observer gets.",
+});
+
 export const setDefaultAccount = defineFunction({
   description:
     "Makes one account the default for calls that name none and immediately tries to move the suite's fixed-name copies. A failed move leaves the new default in place for the next check.",
@@ -5197,6 +5210,8 @@ const page = (id: string, description: string, observable?: false) =>
     internal: true,
     // A page finishes what a person does on it in their browser; it reaches nobody else.
     onBehalf: "nobody_else",
+    takesMore:
+      "iii's http worker calls it with a whole request, and a new one may send more.",
     output: HttpResponse,
   });
 
@@ -5311,6 +5326,7 @@ export const webAccountChanged = defineFunction({
   // Updates accounts connect keeps.
   guard: { facts: () => ({ effect: "write" }) },
   id: "connect::web-sessions::on-changed",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   // Changes connect's own records of the person's accounts and where their sessions are kept.
   onBehalf: "nobody_else",
   // An observer's target: default listings leave it out.
@@ -5355,6 +5371,7 @@ export const authGetToken = defineFunction({
     "The stock credential slot iii's own workers ask for a sign-in (auth::get_token): the account's current token or key, only to a worker a person allowed that account on connect's page, by the engine's name for the caller; RequestRefused for accounts used only through their allowed copy, null for any other caller, provider or account. Never for agents.",
   error: Schema.Union([ServiceUnavailable, RequestRefused]),
   id: "auth::get_token",
+  takesMore: "iii's own workers ask through it, and a new one may send more.",
   input: Schema.Struct({
     provider: Schema.String.annotate({
       description:
@@ -5372,6 +5389,7 @@ export const storeChanged = defineFunction({
   description:
     "Tells connect that a sign-in changed in the token store, so it reads it again. Run by an observer of secrets::on-changed; not for agents.",
   id: "connect::tokens::on-store-changed",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   onBehalf: "nobody_else",
   // An observer's target: default listings leave it out.
   internal: true,
@@ -5635,6 +5653,7 @@ export const mcpLoginChanged = defineFunction({
   // Updates what connect keeps of an account's checks.
   guard: { facts: () => ({ effect: "write" }) },
   id: "connect::mcp-accounts::on-login",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   // An observer's target: default listings leave it out.
   internal: true,
   // Only the server is read, as a hint of what to read again.

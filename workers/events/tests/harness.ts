@@ -80,6 +80,19 @@ export const logRecord = (event: Record<string, unknown>, time: number) => ({
   trace_id: event.traceId ?? null,
 });
 
+/** The whole of what the engine hands the target of an observer of `observability::on-log`. */
+export const delivery = (record: ReturnType<typeof logRecord>) => ({
+  activation_id: "a-1",
+  duration_ms: 1,
+  function_id: "observability::on-log",
+  input: record,
+  invocation_id: "i-1",
+  namespace: "default",
+  observer_id: "events",
+  started_at_ms: record.timestamp_unix_nano / 1e6,
+  status: "success",
+});
+
 /** A fresh folder for one test, removed when the test ends. */
 export const temporaryFile = (
   cleanup: (remove: () => void) => void

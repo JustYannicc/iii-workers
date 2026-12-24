@@ -48,6 +48,7 @@ import {
   signInEnded,
   checkAccount,
   checkAccounts,
+  checkDue,
   getAccount,
   labelAccount,
   listAccounts,
@@ -293,6 +294,10 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     log.set({ connect: { ...result, told } });
     return result;
   })
+);
+
+export const checkDueLive = implement(checkDue, () =>
+  checkAccountsLive.handler({})
 );
 
 export const setDefaultAccountLive = implement(setDefaultAccount, (input) =>

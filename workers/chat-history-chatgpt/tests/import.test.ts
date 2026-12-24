@@ -6,9 +6,9 @@ import path from "node:path";
 
 import { ingestAdd, ingestBegin, ingestFinish } from "chat-history/contracts";
 import type { Incoming } from "chat-history/contracts";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { afterAll, test } from "vitest";
 
@@ -252,6 +252,25 @@ test("an upload under the prefix is imported; anything else is left alone", asyn
     assert.ok(other.result._tag === "Success");
     assert.equal(other.result.success.imported, false);
   }
+});
+
+test("an upload is taken as the storage worker sends it, the whole event", async () => {
+  objects.clear();
+  put("chatgpt/new.zip", exportZip());
+  const anything = defineFunction({ ...onExportUploaded, input: Schema.Json });
+  const { result } = await run(
+    call(anything, {
+      bucket: "chat-history",
+      content_type: "application/zip",
+      created_at: "2026-11-01T00:00:00Z",
+      etag: "0a1b2c",
+      key: "chatgpt/new.zip",
+      raw_event_id: "local-1",
+      size: 1234,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.imported, true);
 });
 
 test("describes itself: an export, what waits, and why it cannot act in ChatGPT", async () => {

@@ -86,6 +86,7 @@ export const onLog = (id: string) =>
     // Each record is checked here, and one whose keys cannot be read reliably is skipped.
     keyGuard: "caller",
     output: Schema.Struct({}),
+    takesMore: "The engine adds its own fields to what an observer gets.",
   });
 
 const logsList = defineFunction({

@@ -85,6 +85,8 @@ export const saveAutomation = defineFunction({
   // It belongs in the deployment's always_ask: a saved mistake goes on by itself, long after the chat.
   approvalDescribe: describeId({ id: "apps::automations::save" }),
   id: "apps::automations::save",
+  takesMore:
+    "What apps::automations::get answers can be changed and saved again, with all it says of it.",
   input: Schema.Struct({
     ...DefinitionSchema.fields,
     id: Schema.optionalKey(Id),
@@ -140,6 +142,7 @@ export const onTrigger = defineFunction({
     "Takes what an automation watches and starts its run. Only the engine's own delivery starts anything.",
   error: CallFailed,
   id: "apps::on-trigger",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({ input: Schema.optionalKey(Schema.Json) }),
   internal: true,
   onBehalf: "nobody_else",

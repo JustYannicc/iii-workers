@@ -249,6 +249,7 @@ export const tick = defineFunction({
   description:
     "Runs every minute from the engine's cron: keeps the sync server running, syncs when due, checks what is due. Calling it runs one round now.",
   id: "anki::tick",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({}),
   internal: true,
   onBehalf: "nobody_else",

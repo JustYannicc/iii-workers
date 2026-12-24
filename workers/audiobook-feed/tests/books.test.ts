@@ -9,8 +9,8 @@ import {
   ServiceRefused,
 } from "audible/contracts";
 import { getAccount } from "connect/contracts";
-import { Effect, Layer } from "effect";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { Effect, Layer, Schema } from "effect";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { test } from "vitest";
@@ -437,6 +437,31 @@ test("a new book from Audible is copied at once, unless it is a Plus loan or cop
     call(onNewBook, purchase("B000000023", "owned"), delivered)
   );
   assert.ok(none._tag === "Success" && !none.success.started);
+});
+
+test("a new book is taken as the engine delivers it, with the engine's own fields", async () => {
+  const anything = defineFunction({ ...onNewBook, input: Schema.Json });
+  const result = await worker(world())(
+    call(
+      anything,
+      {
+        ...purchase("B000000024", "owned"),
+        activation_id: "a-1",
+        caller: { worker: "audible" },
+        duration_ms: 1,
+        function_id: "audible::on-purchase",
+        invocation_id: "i-1",
+        namespace: "default",
+        observer_id: NEW_BOOKS_OBSERVER,
+        output: purchase("B000000024", "owned").input,
+        started_at_ms: 1,
+        status: "success",
+      },
+      delivered
+    )
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.started, true);
 });
 
 test("a book owned in another marketplace is copied from that marketplace, by the sync and by its event", async () => {

@@ -267,6 +267,7 @@ export const onAccountChanged = defineFunction({
   description:
     "Starts or stops following when a Plex server account is connected or removed in connect. It observes connect::accounts::on-changed; agents do not call it.",
   id: "plex::on-account-changed",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   // What of connect's AccountEvent it reads; the rest of the event is left out.
   input: Schema.Struct({
     input: Schema.Struct({
@@ -296,6 +297,8 @@ export const webhook = defineFunction({
       "A webhook from the person's server; it only makes the worker read the server sooner.",
   },
   id: "plex::webhook",
+  takesMore:
+    "iii's http worker calls it with a whole request, and a new one may send more.",
   input: HttpRequest,
   internal: true,
   onBehalf: "nobody_else",

@@ -56,7 +56,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::import` — only connect's own page may call it, which has no form for it now, never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
 - `connect::accounts::import-check` — not for agents (denied to them): the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.
 - `connect::accounts::check` — ask the service whether one account still works; renews on the way. `proof` says what came of it.
-- `connect::accounts::check-all` — not for agents (connect's own schedule): the same for every account that is due.
+- `connect::accounts::check-all` — not for agents (the person, and connect's own schedule): the same for every account that is due.
 - `connect::accounts::report` — not for agents (refuses every caller but the service's own worker): that worker says whether one of its accounts works, for a key only it can test.
 - `connect::accounts::device-start` — only the registering worker can start an IAM Identity Center sign-in on its page
 - `connect::accounts::device-state` — only the registering worker can follow its service's device sign-in

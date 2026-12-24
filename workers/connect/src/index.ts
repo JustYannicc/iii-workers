@@ -37,7 +37,7 @@ import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
 import { consolesChecked } from "./consoles.ts";
 import {
   accountChanged,
-  checkAccounts,
+  checkDue,
   engineWorkersChanged,
   keeperSettingsChanged,
   mcpAccountsChanged,
@@ -69,6 +69,7 @@ import {
   signInEndedLive,
   checkAccountLive,
   checkAccountsLive,
+  checkDueLive,
   getAccountLive,
   labelAccountLive,
   listAccountsLive,
@@ -288,6 +289,7 @@ const functions = serve(
   signInTabLive,
   checkAccountLive,
   checkAccountsLive,
+  checkDueLive,
   setDefaultAccountLive,
   removeAccountLive,
   renameAccountLive,
@@ -481,7 +483,7 @@ const observers = Layer.effectDiscard(
     // Every ten minutes; which accounts are due is the check_every_hours setting.
     yield* observe(
       { args: { expression: "0 */10 * * * *" }, function_id: "cron::on-tick" },
-      checkAccounts,
+      checkDue,
       { max_in_flight: 1 }
     );
   })

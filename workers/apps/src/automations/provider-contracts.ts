@@ -38,6 +38,7 @@ export const stream = defineFunction({
   description:
     "Answers the next step of a running automation as a model's message. llm-router calls it.",
   id: `provider::${PROVIDER}::stream`,
+  takesMore: "iii's llm-router calls it, and a new one may send more.",
   input: Schema.Struct({
     model: Schema.String,
     session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -52,6 +53,7 @@ export const onRouterReady = defineFunction({
   description:
     "Declares this worker to llm-router again, each time the router starts.",
   id: `provider::${PROVIDER}::on_router_ready`,
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({}),
   internal: true,
   onBehalf: "nobody_else",

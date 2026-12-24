@@ -279,6 +279,7 @@ export const refreshModels = defineFunction({
   description:
     "Internal: llm-router asks for the provider's models again; this re-declares the installed ones.",
   id: "provider::sherpa::refresh_models",
+  takesMore: "iii's llm-router calls it, and a new one may send more.",
   input: Schema.Struct({}),
   internal: true,
   onBehalf: "nobody_else",
@@ -289,6 +290,7 @@ export const onRouterReady = defineFunction({
   description:
     "Internal: registers with llm-router again on every router::on-ready (each router start).",
   id: "provider::sherpa::on_router_ready",
+  takesMore: "The engine adds its own fields to what an observer gets.",
   input: Schema.Struct({}),
   internal: true,
   onBehalf: "nobody_else",
