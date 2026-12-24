@@ -1,12 +1,13 @@
 // Saving an automation: everything that keeps it from working is said at once, before it is stored.
 import { randomUUID } from "node:crypto";
 
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Cron, Effect, Equal, Option, Result, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 import { defineFunction } from "iii-effect/contract";
 import { implementDescription } from "person-approval";
 
+import { settings } from "../settings.ts";
 import { change, existing, follow } from "./changing.ts";
 import { mayBeOlder, namedFunctions, problemsOf } from "./check.ts";
 import type { FunctionFacts } from "./check.ts";
@@ -44,6 +45,9 @@ export const functionsInfo = defineFunction({
         args_format: Schema.optionalKey(Schema.Json),
         error: Schema.optionalKey(Schema.NullOr(Schema.String)),
         function_id: Schema.String,
+        metadata: Schema.optionalKey(
+          Schema.NullOr(Schema.Record(Schema.String, Schema.Json))
+        ),
         private: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
         request_schema: Schema.optionalKey(Schema.Json),
         response_schema: Schema.optionalKey(Schema.Json),
@@ -62,6 +66,7 @@ const factsOf = (
     gives,
     needs: takesThese?.required ?? [],
     private: isPrivate,
+    staysWithPerson: fn.metadata?.on_behalf === "nobody_else",
     watchedWith:
       Option.getOrUndefined(readArguments(fn.args_format))?.required ?? [],
   };
@@ -127,6 +132,33 @@ const slug = (name: string): string => {
   return `${words === "" ? "automation" : words}-${randomUUID().slice(0, 6)}`;
 };
 
+/** A schedule that comes more often than it may start would pause itself within the hour. */
+const tooOften = (definition: Definition, most: number) =>
+  Effect.gen(function* countTimes() {
+    const { trigger } = definition;
+    const cron = trigger.kind === "schedule" ? cronOf(trigger) : undefined;
+    if (cron === undefined) {
+      return [];
+    }
+    const from = Cron.next(
+      cron,
+      new Date(yield* Clock.currentTimeMillis)
+    ).getTime();
+    let at = from;
+    let times = 0;
+    while (times <= most && at < from + HOUR) {
+      times += 1;
+      at = Cron.next(cron, new Date(at)).getTime();
+    }
+    return times > most
+      ? [
+          `It runs more than ${most} times an hour and would be paused for that. Take a slower schedule, or set mostRunsPerHour if the person wants it that often.`,
+        ]
+      : [];
+  });
+
+const HOUR = 60 * 60 * 1000;
+
 const NOT_ITS_OWN = new Set([
   "_caller_worker_id",
   "changedAt",
@@ -135,6 +167,7 @@ const NOT_ITS_OWN = new Set([
   "revision",
   "savedIn",
   "since",
+  "stoppedAt",
   "stoppedBecause",
   "watchedAs",
 ]);
@@ -173,6 +206,10 @@ const inspect = (definition: Definition) =>
       ...(yield* misspelled),
       ...problemsOf(definition, facts),
       ...gate.refused,
+      ...(yield* tooOften(
+        definition,
+        definition.mostRunsPerHour ?? (yield* settings.get).mostRunsPerHour
+      )),
     ];
     if (trigger.kind === "schedule" && cronOf(trigger) === undefined) {
       problems.push(
@@ -190,9 +227,7 @@ const inspect = (definition: Definition) =>
 
 /** Another trigger, or on again, watches from now; any other change goes on from where it was. */
 const keptWatch = (was: Automation, now: Definition, on: boolean) => {
-  const goesOn =
-    was.on === on &&
-    JSON.stringify(was.trigger) === JSON.stringify(now.trigger);
+  const goesOn = was.on === on && Equal.equals(was.trigger, now.trigger);
   if (!goesOn) {
     return {};
   }
@@ -200,6 +235,50 @@ const keptWatch = (was: Automation, now: Definition, on: boolean) => {
   return was.since === undefined
     ? { watchedAs }
     : { since: was.since, watchedAs };
+};
+
+const firstOf = (
+  definition: Definition,
+  on: boolean,
+  now: number
+): Automation => ({
+  ...definition,
+  changedAt: now,
+  createdAt: now,
+  id: slug(definition.name),
+  on,
+  removed: false,
+  revision: 1,
+  since: now,
+  watchedAs: 1,
+});
+
+const changedOf = (
+  was: Automation,
+  definition: Definition,
+  on: boolean,
+  now: number
+): Automation => {
+  const revision = was.revision + 1;
+  const next: Automation = {
+    ...definition,
+    changedAt: now,
+    createdAt: was.createdAt,
+    id: was.id,
+    on,
+    removed: false,
+    revision,
+    since: now,
+    watchedAs: revision,
+    ...keptWatch(was, definition, on),
+  };
+  // Corrected but still off: why it was stopped stays until somebody switches it on.
+  const noted =
+    was.stoppedBecause === undefined || on
+      ? next
+      : { ...next, stoppedBecause: was.stoppedBecause };
+  const stoppedAt = was.on && !on ? now : was.stoppedAt;
+  return stoppedAt === undefined ? noted : { ...noted, stoppedAt };
 };
 
 export const saveLive = implement(
@@ -215,36 +294,13 @@ export const saveLive = implement(
       }
       const now = yield* Clock.currentTimeMillis;
       const on = wanted ?? was?.on ?? true;
-      const fresh = {
-        ...definition,
-        changedAt: now,
-        createdAt: now,
-        id: slug(definition.name),
-        on,
-        removed: false,
-        revision: 1,
-        since: now,
-        watchedAs: 1,
-      };
-      const next: Automation =
+      const next =
         was === undefined
-          ? fresh
-          : {
-              ...fresh,
-              createdAt: was.createdAt,
-              id: was.id,
-              revision: was.revision + 1,
-              watchedAs: was.revision + 1,
-              ...keptWatch(was, definition, on),
-            };
+          ? firstOf(definition, on, now)
+          : changedOf(was, definition, on, now);
       log.set({ automation: { id: next.id, revision: next.revision } });
       const chat = sessionOf(yield* CurrentInvocation);
-      // Corrected but still off: why it was stopped stays until somebody switches it on.
-      const noted =
-        was?.stoppedBecause === undefined || on
-          ? next
-          : { ...next, stoppedBecause: was.stoppedBecause };
-      const kept = chat === undefined ? noted : { ...noted, savedIn: chat };
+      const kept = chat === undefined ? next : { ...next, savedIn: chat };
       if (was === undefined && !(yield* (yield* Store).create(kept))) {
         return yield* new ChangedMeanwhile({ id: next.id });
       }

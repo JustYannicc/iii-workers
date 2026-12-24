@@ -16,6 +16,7 @@ import {
   Result,
   Schedule,
   Schema,
+  Semaphore,
 } from "effect";
 import {
   call,
@@ -36,7 +37,16 @@ import type { SCHEDULE_FIELDS } from "./check.ts";
 import { onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import type { Trigger } from "./definition.ts";
-import { finish, handOver, lookAfter, newRun } from "./runs.ts";
+import {
+  chatOf,
+  finish,
+  handOver,
+  isToStop,
+  lookAfter,
+  newRun,
+  stop,
+  SWITCHED_OFF,
+} from "./runs.ts";
 import type { By } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
@@ -176,6 +186,16 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
   // Both run with the worker's own context: what they say belongs to no call that has ended.
   const watched = yield* FiberMap.make<string>();
   const runWatch = yield* FiberMap.runtime(watched)<IIIWorker>();
+  const handing = yield* FiberMap.make<string>();
+  const runHandOver = yield* FiberMap.runtime(handing)<IIIWorker | Store>();
+  const store = yield* Store;
+  /** One change of what is watched at a time, per automation. */
+  const turns = new Map<string, Semaphore.Semaphore>();
+  const turnOf = (id: string) => {
+    const turn = turns.get(id) ?? Semaphore.makeUnsafe(1);
+    turns.set(id, turn);
+    return turn;
+  };
   const runInBackground = yield* FiberSet.makeRuntime<IIIWorker | Store>();
   /** What each is watched as, and whether that took. */
   const watching = new Map<
@@ -184,34 +204,51 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
   >();
 
   return Triggers.of({
-    follow: (automation) =>
+    follow: ({ id, ...given }) =>
       Effect.gen(function* follow() {
-        if (
-          !automation.on ||
-          automation.removed ||
-          automation.trigger.kind === "byHand"
-        ) {
-          yield* FiberMap.remove(watched, automation.id);
-          return true;
-        }
-        const as = observerId(automation);
-        const under = watching.get(automation.id);
-        const goesOn =
-          under?.as === as && (yield* FiberMap.has(watched, automation.id));
-        // The trigger is the same: observing again would miss what happens in between.
-        const active = goesOn ? under.active : yield* Deferred.make<boolean>();
-        if (!goesOn) {
-          watching.set(automation.id, { active, as });
-          runWatch(automation.id, watch(automation, active));
-        }
-        const took = yield* Deferred.await(active).pipe(
-          Effect.timeoutOption("5 seconds")
+        const active = yield* Effect.gen(function* watchAsKept() {
+          // As it is kept now: whoever asks may hold an older copy than the last one that asked.
+          const automation = yield* store.automation(id).pipe(
+            Effect.map(Option.getOrElse(() => ({ ...given, id, on: false }))),
+            Effect.catchTag("CallFailed", (failed) =>
+              Effect.logWarning(
+                `${id} could not be read again (${failed.code})`
+              ).pipe(Effect.as({ ...given, id }))
+            )
+          );
+          if (
+            !automation.on ||
+            automation.removed ||
+            automation.trigger.kind === "byHand"
+          ) {
+            watching.delete(id);
+            yield* FiberMap.remove(watched, id);
+            return;
+          }
+          const as = observerId(automation);
+          const under = watching.get(id);
+          if (under?.as === as && (yield* FiberMap.has(watched, id))) {
+            // The trigger is the same: observing again would miss what happens in between.
+            return under.active;
+          }
+          const fresh = yield* Deferred.make<boolean>();
+          watching.set(id, { active: fresh, as });
+          runWatch(id, watch(automation, fresh));
+          return fresh;
+        }).pipe((change) => turnOf(id).withPermit(change));
+        return (
+          active === undefined ||
+          Option.isSome(
+            yield* Deferred.await(active).pipe(
+              Effect.timeoutOption("5 seconds")
+            )
+          )
         );
-        return Option.isSome(took);
       }),
     start: (run) =>
       Effect.sync(() => {
-        runInBackground(handOver(run));
+        // One that is still being handed over goes on trying by itself.
+        runHandOver(chatOf(run), handOver(run), { onlyIfMissing: true });
       }),
     tell: (word) =>
       Effect.sync(() => {
@@ -222,18 +259,29 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
 
 /** An event's time is its service's clock, which may be this much behind ours. */
 const CLOCKS_DIFFER = 2 * 60_000;
+/** What waited comes when it is watched. Later on an old time is only what a service makes of it. */
+const CATCHING_UP = 60 * 60_000;
 
 /**
  * Whether an event is from before the automation watched. A worker keeps what nobody took: the first
  * to watch a mailbox again would otherwise be handed every mail since the last one stopped. An event
  * that does not say when it happened counts as new.
  */
-const isOld = (automation: Automation, event: Schema.Json): boolean => {
-  const at =
+const isOld = (
+  automation: Automation,
+  event: Schema.Json,
+  now: number
+): boolean => {
+  const said =
     Predicate.hasProperty(event, "at") && Predicate.isString(event.at)
-      ? Date.parse(event.at)
-      : Number.NaN;
-  return at < (automation.since ?? automation.createdAt) - CLOCKS_DIFFER;
+      ? event.at
+      : "";
+  // A day alone lasts until it is over everywhere.
+  const at = /^\d{4}-\d{2}-\d{2}$/u.test(said)
+    ? Date.parse(said) + 36 * 60 * 60_000
+    : Date.parse(said);
+  const since = automation.since ?? automation.createdAt;
+  return now < since + CATCHING_UP && at < since - CLOCKS_DIFFER;
 };
 
 /** A word to the person, in their own chat. The page says it too, so one that fails loses nothing. */
@@ -250,6 +298,10 @@ const tellPaused = (automation: Automation, why: string) =>
 /** Pauses an automation that starts too often. */
 const brake = (automation: Automation, times: number) =>
   Effect.gen(function* brakeOne() {
+    if (!automation.on) {
+      // Off already, and started by hand or by another one: whoever asked hears that it was too often.
+      return;
+    }
     const store = yield* Store;
     const off = {
       ...automation,
@@ -328,7 +380,8 @@ export const onTriggerLive = implement(onTrigger, ({ input }) =>
     }
     const automation = found.value;
     const event = eventOf(automation.trigger, input ?? null);
-    if (event === undefined || isOld(automation, event)) {
+    const now = yield* Clock.currentTimeMillis;
+    if (event === undefined || isOld(automation, event, now)) {
       log.set({ automation: { skipped: "from before it watched" } });
       return { started: false };
     }
@@ -355,13 +408,18 @@ const tidy = Effect.gen(function* tidyRuns() {
 /** Runs the harness stopped before their end, for whatever reason, go on or are over. */
 const lookAfterAll = Effect.gen(function* lookAfterRuns() {
   const store = yield* Store;
+  const triggers = yield* Triggers;
   for (const automation of yield* store.automations) {
     for (const run of yield* store.live(automation.id)) {
-      if (run.state === "running") {
-        yield* lookAfter(run).pipe(
-          saidOnce(`looking after a run of ${automation.id}`)
-        );
-      }
+      yield* Effect.gen(function* lookAfterOne() {
+        if (isToStop(run, automation)) {
+          yield* stop(run, SWITCHED_OFF);
+        } else if (run.state === "running") {
+          yield* lookAfter(run);
+        } else {
+          yield* triggers.start(run);
+        }
+      }).pipe(saidOnce(`looking after a run of ${automation.id}`));
     }
   }
 });
@@ -377,7 +435,7 @@ const resume = Effect.gen(function* resumeAll() {
   });
   for (const automation of all) {
     for (const run of yield* store.live(automation.id)) {
-      if (run.state === "starting") {
+      if (run.state === "starting" && !isToStop(run, automation)) {
         yield* triggers.start(run);
       }
     }

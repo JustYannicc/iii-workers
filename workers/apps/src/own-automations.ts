@@ -6,7 +6,7 @@ import type { IIIWorker } from "iii-effect";
 
 import type { Automation as Saved } from "./automations/contracts.ts";
 import { diagramOf } from "./automations/diagram.ts";
-import { lastRunOf } from "./automations/runs.ts";
+import { lastRunShown } from "./automations/runs.ts";
 import { Store } from "./automations/store.ts";
 import { cronOf } from "./automations/triggers.ts";
 import type { App, Starts } from "./shapes.ts";
@@ -65,26 +65,35 @@ const appOf = (automation: Saved, now: number): App => ({
   tools: [],
 });
 
-/** Every automation kept here, as an app. `apps::list` and `apps::get` show them beside the rest. */
+const shown = (automation: Saved) =>
+  Effect.gen(function* showOne() {
+    const app = appOf(automation, yield* Clock.currentTimeMillis);
+    return Option.match(yield* lastRunShown(automation.id), {
+      onNone: () => app,
+      onSome: (lastRun) => ({ ...app, lastRun }),
+    });
+  });
+
+/** One automation kept here, as an app; none when there is none of that id. */
+export const ownAutomation = (id: string) =>
+  Effect.gen(function* readOne() {
+    const found = yield* (yield* Store).automation(id);
+    return Option.isSome(found) && !found.value.removed
+      ? Option.some(yield* shown(found.value))
+      : Option.none<App>();
+  }).pipe(saidOnce("reading a saved automation"), Effect.map(Option.flatten));
+
+/** Every automation kept here, as an app. `apps::list` shows them beside the rest. */
 export const ownAutomations: Effect.Effect<
   readonly App[],
   never,
   IIIWorker | Store
 > = Effect.gen(function* readOwn() {
   const all = yield* (yield* Store).automations;
-  const now = yield* Clock.currentTimeMillis;
   return yield* Effect.forEach(
     all.filter(({ removed }) => !removed),
-    (automation) =>
-      lastRunOf(automation.id).pipe(
-        Effect.map(
-          Option.match({
-            onNone: () => appOf(automation, now),
-            onSome: (lastRun) => ({ ...appOf(automation, now), lastRun }),
-          })
-        )
-      ),
-    { concurrency: 10 }
+    shown,
+    { concurrency: 50 }
   );
 }).pipe(
   // The engine's apps are still shown when these cannot be read.

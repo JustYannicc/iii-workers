@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import type * as Schema from "effect/Schema";
 import { test } from "vitest";
 
 import { namedFunctions, problemsOf } from "../src/automations/check.ts";
@@ -40,6 +41,8 @@ const facts: Facts = new Map([
     },
   ],
   ["any::thing", { needs: [], private: false }],
+  ["apps::automations::run", { needs: ["id"], private: false }],
+  ["own::contacts::add", { needs: [], private: false, staysWithPerson: true }],
   [
     "chat::post",
     {
@@ -355,6 +358,49 @@ test("a model's answer never says where something goes", () => {
       definition([
         think,
         sendWith({ text: "{{draft.text}}", to: "{{event.place}}" }),
+      ]),
+      facts
+    ),
+    []
+  );
+});
+
+const calls = (called: string, args: Record<string, Schema.Json>): Step => ({
+  function: called,
+  id: "then",
+  kind: "call",
+  title: "Then",
+  with: args,
+});
+
+test("nor through another door: whole, by a call to the model, or by starting another one", () => {
+  const think: Step = {
+    answer: { to: "an address", text: "the reply" },
+    id: "draft",
+    kind: "think",
+    prompt: "{{event.id}}",
+    title: "Draft",
+  };
+  for (const [called, args] of [
+    ["any::thing", { message: "{{draft}}" }],
+    ["any::thing", { chat_id: "{{draft.to}}" }],
+    ["any::thing", { attendees: ["{{draft.to}}"] }],
+    ["apps::automations::run", { event: { who: "{{draft.to}}" }, id: "a-1" }],
+    ["apps::automations::run", { id: "{{draft.text}}" }],
+  ] as const) {
+    assert.match(
+      only([think, calls(called, args)]),
+      /a model's answer/u,
+      JSON.stringify(args)
+    );
+  }
+  assert.match(only([calls("apps::think", { prompt: "x" })]), /a think step/u);
+  // A contact of the person's own may keep the address a model read out of a mail.
+  assert.deepEqual(
+    problemsOf(
+      definition([
+        think,
+        calls("own::contacts::add", { email: "{{draft.to}}" }),
       ]),
       facts
     ),

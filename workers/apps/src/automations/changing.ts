@@ -6,6 +6,7 @@ import { changed } from "../contracts.ts";
 import { ChangedMeanwhile, NoSuchAutomation } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import type { Definition } from "./definition.ts";
+import { isToStop, stop, SWITCHED_OFF } from "./runs.ts";
 import { Store } from "./store.ts";
 import { Triggers } from "./triggers.ts";
 
@@ -37,7 +38,18 @@ export const change = (was: Automation, now: Automation) =>
     if (!(yield* (yield* Store).replace(was, now))) {
       return yield* new ChangedMeanwhile({ id: was.id });
     }
-    return yield* follow(now);
+    const watching = yield* follow(now);
+    if (now.stoppedAt !== undefined && now.stoppedAt !== was.stoppedAt) {
+      // Nothing new starts from here on. Should this end half-way, `lookAfterAll` goes on with it.
+      yield* Effect.forEach(
+        (yield* (yield* Store).live(now.id)).filter((run) =>
+          isToStop(run, now)
+        ),
+        (run) => stop(run, SWITCHED_OFF),
+        { concurrency: 10, discard: true }
+      );
+    }
+    return watching;
   });
 
 export const startedBy = ({ trigger }: Pick<Definition, "trigger">): string => {

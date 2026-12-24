@@ -12,7 +12,7 @@ import { describe, summarise } from "../src/describe.ts";
 import { diagramsOf } from "../src/diagram.ts";
 import { indexOf } from "../src/lookup.ts";
 import type { AppSummary } from "../src/shapes.ts";
-import { actsOf, countsOf } from "../ui/src/say.ts";
+import { actsOf, countsOf, lastRunOf } from "../ui/src/say.ts";
 import {
   apps,
   appView,
@@ -227,4 +227,22 @@ test("removing one goes back to the list; a refusal stays where it is", async ()
   );
   assert.equal(error._tag, "ChangedMeanwhile");
   assert.equal(refusing.get(opened), row.id);
+});
+
+test("a row says when an automation last ran and what came of it", () => {
+  assert.equal(lastRunOf({}), "Has not run yet");
+  const ran = {
+    automation: "a-1",
+    chat: "automation_a-1_r",
+    run: "r",
+    startedAt: 1_798_000_000_000,
+  };
+  assert.match(
+    lastRunOf({ lastRun: { ...ran, state: "waitingForYou" } }),
+    /^Last run .+: Waiting for you$/u
+  );
+  assert.match(
+    lastRunOf({ lastRun: { ...ran, state: "failed", why: "No such mail" } }),
+    /: Failed\. No such mail$/u
+  );
 });

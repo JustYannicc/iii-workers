@@ -6,6 +6,7 @@ import { everyStep } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
+import { THINK } from "./next.ts";
 import { isList, isObject, isOnePath, pathsIn, unreadIn } from "./values.ts";
 import type { Named } from "./values.ts";
 import { saysWhere } from "./where.ts";
@@ -28,6 +29,8 @@ export interface FunctionFacts {
   readonly takes?: readonly string[];
   /** The arguments it cannot do without. */
   readonly needs: readonly string[];
+  /** It says itself that it changes only the person's own things and reaches nobody. */
+  readonly staysWithPerson?: boolean;
   /** What it must be told to be watched at all, such as which table. */
   readonly watchedWith?: readonly string[];
   /** What it answers; for an event, what it carries. */
@@ -227,6 +230,9 @@ const callProblems = (
   step: Extract<Step, { kind: "call" }>,
   facts: Facts
 ): readonly string[] => {
+  if (step.function === THINK) {
+    return [`Step ${step.id} calls ${THINK}: write it as a think step.`];
+  }
   const known = facts.get(step.function);
   if (known === undefined) {
     return [
@@ -497,11 +503,33 @@ const wherePaths = (value: Schema.Json, isWhere = false): readonly Named[] => {
   return isWhere ? pathsIn(value) : [];
 };
 
+const STARTS_ANOTHER = "apps::automations::run";
+
+/** The paths in a call that let a model's answer say where something goes, or which arguments there are. */
+const steering = (
+  { function: called, with: given = {} }: Extract<Step, { kind: "call" }>,
+  facts: Facts
+): readonly Named[] => {
+  if (called === STARTS_ANOTHER) {
+    // Which one starts, and what it takes for its event: there a check here sees no names.
+    return pathsIn(given);
+  }
+  const whole = pathsIn(given).filter(({ path }) => !path.includes("."));
+  // What reaches nobody may keep an address a model read, such as a new contact's.
+  return facts.get(called)?.staysWithPerson === true
+    ? whole
+    : [...whole, ...wherePaths(given)];
+};
+
 /**
  * A model that read a stranger's text may answer what that text wants, so its answer never says where
- * something goes: neither a think step's own, nor an item or a text made from one.
+ * something goes: neither a think step's own, nor an item or a text made from one. A function that
+ * answers what it was given is not seen through; the person sees each send's real recipient.
  */
-const recipientProblems = (steps: readonly Step[]): readonly string[] => {
+const recipientProblems = (
+  steps: readonly Step[],
+  facts: Facts
+): readonly string[] => {
   const fromModel = new Set<string>();
   const problems: string[] = [];
   for (const step of everyStep(steps)) {
@@ -514,14 +542,14 @@ const recipientProblems = (steps: readonly Step[]): readonly string[] => {
         fromModel.add(step.id);
       }
     } else if (step.kind === "call") {
-      problems.push(
-        ...wherePaths(step.with ?? {})
-          .filter(({ path }) => fromModel.has(rootOf(path)))
-          .map(
-            ({ path }) =>
-              `Step ${step.id} takes where it goes from {{${path}}}, a model's answer. A stranger's text could steer that: write the address in, or take it from the event or from what a function answered.`
-          )
-      );
+      const paths = new Set(steering(step, facts).map(({ path }) => path));
+      for (const path of paths) {
+        if (fromModel.has(rootOf(path))) {
+          problems.push(
+            `Step ${step.id} lets a model's answer, {{${path}}}, say where it goes or what it starts. A stranger's text could steer that: write the address in, or take it from the event or from what a function answered. A model's answer is used by its fields, such as {{${rootOf(path)}.text}}, and only as content.`
+          );
+        }
+      }
     }
   }
   return problems;
@@ -549,7 +577,7 @@ export const problemsOf = (
     new Map([["event", eventPlace(definition.trigger, facts)]]),
     facts
   ),
-  ...recipientProblems(definition.steps),
+  ...recipientProblems(definition.steps, facts),
   ...everyStep(definition.steps).flatMap((step) => [
     ...wordingProblems(step),
     ...listProblems(step),

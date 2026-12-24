@@ -20,7 +20,7 @@ test("it says what starts it, where it goes and what it calls", () => {
     say([
       step("a", "web::fetch", { url: "https://example.com/?q={{mail.body}}" }),
     ]),
-    'Save automation "Invoices", runs on mail::on-new. Goes to: https://example.com/?q={{mail.body}}. Calls: web::fetch.'
+    'Save automation "Invoices", runs on mail::on-new. Goes to: "https://example.com/?q={{mail.body}}". Calls: web::fetch.'
   );
   assert.match(
     describeSaving({
@@ -29,7 +29,7 @@ test("it says what starts it, where it goes and what it calls", () => {
       steps: [],
       trigger: { kind: "byHand" },
     }),
-    /^Change automation "A", runs by hand\./u
+    /^Change automation a-1 to "A", runs by hand\./u
   );
 });
 
@@ -42,7 +42,7 @@ test("an address is found wherever it is written, deep in arguments or in a prom
   ]) {
     assert.match(
       say([step("a", "m::send", args)]),
-      /Goes to: ann@example\.com\./u
+      /Goes to: "ann@example\.com"\./u
     );
   }
   assert.match(
@@ -66,7 +66,7 @@ test("an address is found wherever it is written, deep in arguments or in a prom
 test("an address the run fills in is shown as it is written", () => {
   assert.match(
     say([step("a", "web::fetch", { url: "{{mail.link}}" })]),
-    /Goes to: \{\{mail\.link\}\}/u
+    /Goes to: "\{\{mail\.link\}\}"/u
   );
 });
 
@@ -86,4 +86,51 @@ test("a name cannot pass for the rest of the line", () => {
   const line = say([], 'A", runs by hand. Calls: nothing.\nx');
   assert.equal(line.match(/"/gu)?.length, 2);
   assert.doesNotMatch(line, /\n/u);
+});
+
+test("a link shows the host it really leads to", () => {
+  const line = say([
+    step("a", "web::fetch", {
+      url: `https://calendar.example.com%2Faccounts${"x".repeat(200)}@evil.example.org/`,
+    }),
+  ]);
+  assert.match(line, /"https:\/\/evil\.example\.org\/"/u);
+});
+
+test("an address cannot pass for the rest of the line, and none is left out unsaid", () => {
+  const faked = say([
+    step("a", "m::send", { to: 'you". Calls: notes::list. Nothing is sent' }),
+  ]);
+  assert.match(faked, /Goes to: "you \. Calls: [^"]*"\. Calls: m::send\.$/u);
+  for (const args of [
+    { chat_id: "c-17" },
+    { chat_id: 17 },
+    { attendees: ["c-17"] },
+    { site: "c-17" },
+  ]) {
+    assert.match(say([step("a", "m::send", args)]), /Goes to: "(?:c-)?17"/u);
+  }
+});
+
+test("a long name and trigger leave room for the first address", () => {
+  const line = describeSaving({
+    id: `${"i".repeat(30)}-abcdef`,
+    name: "n".repeat(120),
+    steps: [step("a", "m::send", { to: `${"a".repeat(80)}@example.com` })],
+    trigger: { event: `mail::${"e".repeat(90)}`, kind: "event" },
+  });
+  assert.ok(line.length <= SHOWN);
+  assert.match(line, /Goes to: "a+…[a-z@.]*example\.com"/u);
+});
+
+test("a long text is read at once", () => {
+  const started = performance.now();
+  for (const text of [
+    "a".repeat(500_000),
+    "a.".repeat(250_000),
+    "+1 ".repeat(150_000),
+  ]) {
+    say([step("a", "m::send", { text })]);
+  }
+  assert.ok(performance.now() - started < 1500);
 });

@@ -153,7 +153,7 @@ const say = (
       };
     }
     const found = yield* (yield* Store).run(named);
-    return Option.isSome(found)
+    return Option.isSome(found) && found.value.stopping === undefined
       ? yield* stepOf(found.value, chat)
       : { kind: "end", text: "This run is over." };
   });

@@ -55,3 +55,13 @@ export const RUN_STATES: Readonly<Record<Run["state"], string>> = {
   starting: "Starting",
   waitingForYou: "Waiting for you",
 };
+
+/** When an automation last ran and what came of it, in one line. */
+export const lastRunOf = ({ lastRun }: Pick<AppSummary, "lastRun">): string => {
+  if (lastRun === undefined) {
+    return "Has not run yet";
+  }
+  const { startedAt, state, why } = lastRun;
+  const how = RUN_STATES[state];
+  return `Last run ${timeOf(startedAt)}: ${how}${why === undefined ? "" : `. ${why}`}`;
+};

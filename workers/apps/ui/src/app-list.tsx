@@ -26,7 +26,7 @@ import type { ReactNode } from "react";
 
 import type { AppSummary } from "../../src/shapes.ts";
 import { AppIcon } from "./app-icon.tsx";
-import { countsOf } from "./say.ts";
+import { countsOf, lastRunOf } from "./say.ts";
 import {
   apps,
   groups,
@@ -40,8 +40,10 @@ import {
 const Row = ({ app }: { readonly app: AppSummary }) => {
   const [, setOpened] = useAtom(opened);
   const [last, setLast] = useAtom(left);
-  const counts = countsOf(app);
-  const isOff = useAtomValue(saved).get(app.app)?.on === false;
+  const isAutomation = app.kind === "automation" && app.on !== undefined;
+  const line = isAutomation ? lastRunOf(app) : countsOf(app);
+  const wasPaused =
+    useAtomValue(saved).get(app.app)?.stoppedBecause !== undefined;
   return (
     <li>
       <button
@@ -63,15 +65,21 @@ const Row = ({ app }: { readonly app: AppSummary }) => {
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
             <span className="min-w-0 break-words">{app.title}</span>
-            {isOff ? <Badge variant="secondary">Off</Badge> : null}
+            {app.on === false ? (
+              <Badge variant={wasPaused ? "destructive" : "secondary"}>
+                {wasPaused ? "Paused" : "Off"}
+              </Badge>
+            ) : null}
           </span>
           {app.description === "" ? null : (
             <span className="text-muted-foreground line-clamp-2 text-sm">
               {app.description}
             </span>
           )}
-          {counts === "" ? null : (
-            <span className="text-muted-foreground text-xs">{counts}</span>
+          {line === "" ? null : (
+            <span className="text-muted-foreground line-clamp-2 text-xs break-words">
+              {line}
+            </span>
           )}
         </span>
         <ChevronRight
