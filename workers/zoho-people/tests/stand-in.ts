@@ -59,10 +59,12 @@ export const timeLogDetails = (
     /** Undefined for a time log Zoho says no state of. */
     readonly approvalStatus?: string | undefined;
     readonly billingStatus?: string | undefined;
+    readonly description?: unknown;
     readonly hours?: string | undefined;
-    readonly fromTime?: string | null;
+    readonly fromTime?: number | string | null;
     readonly isCurrentlyRunning?: boolean;
     readonly jobName?: string;
+    readonly taskName?: string;
     readonly timelogId?: string;
     readonly timerLog?: boolean;
     readonly toTime?: number;

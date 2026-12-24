@@ -99,7 +99,7 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
 export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
   asking({
     description:
-      "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. The day and length of one a timer made stay as they are.",
+      "Changes another employee's time log in Zoho People, where the account may, or the person's own that is submitted, which Zoho may still refuse. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. What the call leaves out stays: the worker sends it to Zoho again as it was. The day and length of one a timer made stay as they are.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: UPDATE_FOR,
     input: Schema.Struct({
@@ -128,7 +128,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
             billed(input.billable),
             said("item", input.work_item, most),
             said("described", input.description, most)
-          )}`,
+          )}. The rest stays`,
         input.account
       ),
     output: Schema.Struct({

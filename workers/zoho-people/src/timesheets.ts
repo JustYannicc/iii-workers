@@ -65,7 +65,7 @@ export const updateTimeLogForLive = implement(
         before.date === date_now && before.job.name === job_name_now
       );
       yield* isNamed("job", input.account, input.job_id, job_name);
-      return { before, id: yield* change(input, employee) };
+      return { before, id: yield* change(input, employee, { before, row }) };
     })
 );
 
