@@ -1,11 +1,12 @@
 // The worker's requests to Google Forms as an account, and a form shaped as the worker answers it.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { KINDS } from "./contracts.ts";
 import type { Form } from "./contracts.ts";
-import { BatchUpdateAnswer, GoogleForm } from "./google.ts";
+import type { Request } from "./contracts/requests.ts";
+import { BatchUpdateAnswer, FormNow, GoogleForm } from "./google.ts";
 import type { GoogleItem, PublishSettings } from "./google.ts";
 import { service } from "./service.ts";
 
@@ -23,7 +24,7 @@ const questionIdsOf = (item: GoogleItem) =>
     ),
   ].filter((id): id is string => id !== undefined);
 
-const kindOf = (item: GoogleItem) =>
+export const kindOf = (item: Partial<Record<string, unknown>>) =>
   KINDS.find(([field]) => item[field] !== undefined)?.[1] ?? "other";
 
 // A form made before publishing existed (a legacy form) has no publishSettings. A form that has
@@ -79,7 +80,7 @@ export const readForm = (account: string | undefined, id: string) =>
     .send({ account, method: "GET", ...formPath(id) })
     .pipe(service.as(GoogleForm));
 
-// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate#request
 const REQUEST_KINDS = new Set([
   "createItem",
   "deleteItem",
@@ -92,7 +93,7 @@ const REQUEST_KINDS = new Set([
 export interface Batch {
   readonly account: string | undefined;
   readonly id: string;
-  readonly requests: readonly Readonly<Record<string, unknown>>[];
+  readonly requests: readonly Request[];
   /** Apply only at this revision; Google refuses with 400 otherwise. */
   readonly revision?: string | undefined;
   readonly includeForm?: boolean | undefined;
@@ -137,6 +138,27 @@ export const apply = Effect.fn("google-forms.apply")(function* apply(
     })
     .pipe(service.as(BatchUpdateAnswer));
 });
+
+/**
+ * The form as it is now, every field of its items, for a change that looks before it writes. Google
+ * leaves out what is empty; a form without a revision is none it can be held to.
+ */
+export const readNow = (account: string | undefined, id: string) =>
+  service
+    .send({ account, method: "GET", ...formPath(id) })
+    .pipe(
+      service.as(
+        Schema.Struct({ ...FormNow.fields, revisionId: Schema.String })
+      )
+    );
+
+/**
+ * Whether people can open the form to answer it. Google does not say so of a legacy form, which
+ * counts as published. Of any other a published one says so: its JSON leaves out only what is
+ * false (https://protobuf.dev/programming-guides/json/).
+ */
+export const isPublished = (form: Pick<GoogleForm, "publishSettings">) =>
+  stateOf(form.publishSettings)?.published ?? true;
 
 /** What a change answers: the form, and its revision after it. */
 export const changed = (id: string, answer: typeof BatchUpdateAnswer.Type) => ({

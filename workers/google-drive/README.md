@@ -124,7 +124,7 @@ A new file or copy starts out with nobody added by the organisation's default fo
 
 | Function | Does |
 | --- | --- |
-| `google-drive::permissions::list`, `::get` | Who may do what with a file or shared drive |
+| `google-drive::permissions::list`, `::get` | Who may do what with a file or shared drive; `published_view` also lists who may answer a Google Form once it is published |
 | `google-drive::permissions::create` | Share with a person or group (Drive emails them unless `notify` is false), a domain, or anyone with the link; `transfer_ownership` to give it away |
 | `google-drive::permissions::update`, `::delete` | Change a role or expiry; stop sharing |
 | `google-drive::access-proposals::list`, `::get` | Requests for access waiting on a file |

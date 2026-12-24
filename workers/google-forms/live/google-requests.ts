@@ -85,7 +85,7 @@ const Item = Schema.Struct({
   videoItem: optional(Schema.Unknown),
 });
 
-// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate#request
 export const Request = Schema.Union([
   Schema.Struct({
     updateFormInfo: Schema.Struct({

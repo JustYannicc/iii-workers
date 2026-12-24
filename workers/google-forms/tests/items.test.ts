@@ -14,6 +14,7 @@ import {
   setSettings,
   updateForm,
 } from "../src/contracts.ts";
+import { allowed, runs } from "./approvals.ts";
 import { forms } from "./harness.ts";
 
 const batches = (sent: readonly { path: string; body?: unknown }[]) =>
@@ -23,7 +24,7 @@ const batches = (sent: readonly { path: string; body?: unknown }[]) =>
 
 test("the title and description change with a mask of what was given; settings likewise", async () => {
   const { run, sent } = forms();
-  const base = { account: "i1", id: "i1-party" };
+  const base = { account: "i1", id: "i1-draft" };
   const info = await run(
     call(updateForm, { ...base, description: "Bring a friend." })
   );
@@ -31,6 +32,11 @@ test("the title and description change with a mask of what was given; settings l
     call(setSettings, { ...base, email_collection: "verified", is_quiz: true })
   );
   assert.ok(info._tag === "Success" && settings._tag === "Success");
+  assert.deepEqual(info.success.before, { description: "" });
+  assert.deepEqual(settings.success.before, {
+    email_collection: null,
+    is_quiz: false,
+  });
   assert.deepEqual(batches(sent), [
     {
       requests: [
@@ -41,6 +47,7 @@ test("the title and description change with a mask of what was given; settings l
           },
         },
       ],
+      writeControl: { requiredRevisionId: "00000001" },
     },
     {
       requests: [
@@ -54,6 +61,7 @@ test("the title and description change with a mask of what was given; settings l
           },
         },
       ],
+      writeControl: { requiredRevisionId: "00000002" },
     },
   ]);
   const form = await run(call(getForm, base));
@@ -67,7 +75,7 @@ test("the title and description change with a mask of what was given; settings l
 
 test("a question goes at the end unless told, in Google's shape for its type, and answers its ids", async () => {
   const { run, sent } = forms();
-  const base = { account: "i2", id: "i2-party" };
+  const base = { account: "i2", id: "i2-draft" };
   const made = await run(
     call(createQuestion, {
       ...base,
@@ -130,6 +138,7 @@ test("a question goes at the end unless told, in Google's shape for its type, an
             },
           },
         ],
+        writeControl: { requiredRevisionId: "00000002" },
       },
     ]
   );
@@ -158,15 +167,28 @@ test("a question goes at the end unless told, in Google's shape for its type, an
   assert.equal(wrong._tag, "Failure");
 });
 
+const batchOf = (changes: readonly { body?: unknown }[]) =>
+  changes.map((each) => each.body);
+
 test("an item is moved or deleted by its id, at the revision its position was read at", async () => {
-  const { run, sent } = forms();
-  const base = { account: "i3", id: "i3-party" };
-  const moved = await run(
-    call(moveItem, { ...base, index: 0, item_id: "3c4d5e6f" })
-  );
-  const deleted = await run(call(deleteItem, { ...base, item_id: "2b3c4d5e" }));
-  assert.ok(moved._tag === "Success" && deleted._tag === "Success");
-  assert.deepEqual(batches(sent), [
+  const base = { account: "i3", id: "i3-draft" };
+  const moved = await runs(moveItem, {
+    ...base,
+    index: 0,
+    item_id: "3c4d5e6f",
+  });
+  const item = {
+    ...base,
+    index_now: 2,
+    item_id: "2b3c4d5e",
+    item_kind: "page_break",
+    item_title_now: "About you",
+    published_now: false,
+    title_now: "Draft survey",
+  } as const;
+  const deleted = await allowed(deleteItem, item);
+  assert.deepEqual(moved.success?.before, { index: 2 });
+  assert.deepEqual(batchOf([...moved.changes, ...deleted.changes]), [
     {
       requests: [
         {
@@ -183,14 +205,11 @@ test("an item is moved or deleted by its id, at the revision its position was re
       writeControl: { requiredRevisionId: "00000002" },
     },
   ]);
-  const form = await run(call(getForm, base));
-  assert.ok(form._tag === "Success");
+  const { success: form } = await runs(getForm, base);
   assert.deepEqual(
-    form.success.items.map((item) => item.id),
+    form?.items.map((each) => each.id),
     ["3c4d5e6f", "1a2b3c4d"]
   );
-  const missing = await run(call(deleteItem, { ...base, item_id: "nothere1" }));
-  assert.ok(
-    missing._tag === "Failure" && missing.failure instanceof ItemNotFound
-  );
+  const missing = await allowed(deleteItem, { ...item, item_id: "nothere1" });
+  assert.ok(missing.failure instanceof ItemNotFound);
 });

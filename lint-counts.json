@@ -1121,7 +1121,6 @@
     "workers/google-forms/live/fake.ts": 2,
     "workers/google-forms/live/store.ts": 3,
     "workers/google-forms/src/api.ts": 1,
-    "workers/google-forms/src/items.ts": 1,
     "workers/google-meet/live/fake.ts": 1,
     "workers/google-photos/live/library-fake.ts": 1,
     "workers/google-sheets/src/answers.ts": 1,

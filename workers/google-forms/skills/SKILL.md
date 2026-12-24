@@ -13,7 +13,7 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 ## When to Use
 
 - A person asks whether a form is live, or where people answer it: `google-forms::forms::get`.
-- A person wants a form closed for answers but still visible: `google-forms::forms::set-publish-settings` with `published` true and `accepting_responses` false; taken down: `published` false.
+- A person wants a form published, closed for answers but still visible (`published` true, `accepting_responses` false) or taken down (`published` false): `google-forms::forms::set-publish-settings`. It asks them. `may_answer_now` comes from `google-drive::permissions::list` with `published_view` true.
 - A person wants a new form: `google-forms::forms::create` with the title, then `google-forms::questions::create` for each question.
 - A person wants questions added, moved or removed: `google-forms::questions::create`, `google-forms::items::move`, `google-forms::items::delete`; anything else, such as rewording, grids or branching, `google-forms::forms::batch-update` with Google's requests.
 - A person wants a quiz, or addresses collected: `google-forms::forms::set-settings`.
@@ -23,25 +23,30 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 
 ## Boundaries
 
+- What people who answer a form see waits for the person's approval, and so does what is lost for good. A form is made as a draft; on a draft, changes run and answer `before`, which undoes them. On a published form they fail with `AsksFirst`, whose `function_id` does it once the person approved exactly that call.
+- A function that asks takes what the form says now (`title_now`, `published_now`, `item_title_now`): read the form first. When it says otherwise by then, it fails with `NotWhatWasApproved`. The person reads every field in one line, so change little per call.
 - Google takes only a title and a Drive name when a form is made; everything else comes with `google-forms::forms::batch-update`, whose requests are Google's own JSON. A batch is applied whole or not at all.
 - A legacy form, made before Google added publishing, shows `publish_state` null and is refused by `google-forms::forms::set-publish-settings`; a person changes it in the form's editor.
 - Answers name their question by question id: match it to an item's `question_ids` from `google-forms::forms::get`, never to the item's own id. Uploaded files are Drive ids: read them with `google-drive`.
 - An answer that needs a scope the account lacks fails with `ServiceRefused` 403: the account was connected before the worker asked for it. Give the person the link from `connect::accounts::sign-in`.
 - A watch delivers to a Cloud Pub/Sub topic in the OAuth app's Cloud project, never to the engine itself. Each account may have one per event type per form. Something must subscribe to that topic.
 - It acts in one account at a time: a form id belongs to one account.
-
 - A function fails with `NeedsAnotherRoute`: that cannot be done yet; its reason names the route planned for it. Tell the person, and that they can do it in Google Forms for now.
 
 ## Functions
 
 - `google-forms::forms::get` — a form's title, description, publish state, responder link, and its questions and sections by title.
-- `google-forms::forms::create` — a new form with a title, published or as a draft.
-- `google-forms::forms::batch-update` — change a form with Google's batchUpdate requests.
-- `google-forms::forms::set-publish-settings` — publish or unpublish a form, and open or close it for answers.
-- `google-forms::forms::copy`, `google-forms::forms::rename`, `google-forms::forms::trash`, `google-forms::forms::share` — the form as a file in Drive, through the `google-drive` worker; sharing adds editors (letting people respond waits for another route).
+- `google-forms::forms::create` — a new form with a title, as a draft.
+- `google-forms::forms::batch-update` — change a draft with Google's batchUpdate requests.
+- `google-forms::forms::batch-update-any` — asks: change a published form, add an image, or turn a quiz off.
+- `google-forms::forms::set-publish-settings` — asks: publish or unpublish a form, and open or close it for answers.
+- `google-forms::forms::copy`, `google-forms::forms::rename`, `google-forms::forms::trash` — the form as a file in Drive, through the `google-drive` worker; the copy is a draft, and the bin takes the account's own drafts.
+- `google-forms::forms::trash-any` — asks: a published form, or one that is not the account's own, into the bin or out.
+- `google-forms::forms::share` — asks: add an editor (letting people respond waits for another route).
 - `google-forms::forms::prefilled-link` — a link that opens the form with some answers filled in.
-- `google-forms::forms::update`, `google-forms::forms::set-settings` — its title and description; quiz and address collection.
-- `google-forms::questions::create`, `google-forms::items::move`, `google-forms::items::delete` — add a question; move or delete an item by its id.
+- `google-forms::forms::update`, `google-forms::forms::set-settings` — a draft's title and description; quiz and address collection.
+- `google-forms::questions::create`, `google-forms::items::move` — add a question to a draft; move an item by its id.
+- `google-forms::items::delete` — asks: delete an item for good, by its id.
 - `google-forms::responses::list`, `google-forms::responses::get` — the answers people sent, all or after a time, or one by id.
 - `google-forms::watches::create`, `google-forms::watches::list`, `google-forms::watches::renew`, `google-forms::watches::delete` — Google's change notices to a Pub/Sub topic: start, see, extend, stop.
 - Waiting for another route, each failing with `NeedsAnotherRoute` until it is built: `google-forms::questions::create-file-upload`, `google-forms::questions::set-validation`, `google-forms::forms::set-theme`, `google-forms::forms::set-response-options`, `google-forms::forms::set-closed-message`, `google-forms::responses::delete`, `google-forms::responses::link-sheet`, `google-forms::notifications::set-email`, `google-forms::forms::short-link`, `google-forms::forms::send` (a browser on Google's own editor).

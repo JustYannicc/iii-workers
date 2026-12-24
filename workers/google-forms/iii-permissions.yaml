@@ -2,11 +2,34 @@
 #
 # The reading functions change nothing, but what they read is a person's forms and the answers
 # people gave them, addresses included where collected. Until a rule decides what an agent may
-# read unattended, none is listed here. Every other function creates or changes a form or a watch
-# in the person's name. So each call needs approval.
+# read unattended, none is listed here.
+#
+# The worker itself holds these to the person's approval of exactly that call (package
+# person-approval), and refuses without it, since they show people something, give or take rights,
+# or take something away for good: google-forms::forms::batch-update-any, ::set-publish-settings,
+# ::share and ::trash-any, and google-forms::items::delete. Keep them in approval-gate's
+# always_ask, where no mode or grant lifts it. Those that wait for a route and would do such a thing
+# refuse every call: they need no place there until they are built. The ::describe functions are what
+# the person reads; they change nothing.
+#
+# Every other write can be taken back and reaches nobody, so it runs without asking; whether an
+# agent's call of one waits is up to the deployment's gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules: []
+rules:
+  - google-forms::forms::batch-update-any::describe
+  - google-forms::forms::send::describe
+  - google-forms::forms::set-closed-message::describe
+  - google-forms::forms::set-publish-settings::describe
+  - google-forms::forms::set-response-options::describe
+  - google-forms::forms::set-theme::describe
+  - google-forms::forms::share::describe
+  - google-forms::forms::trash-any::describe
+  - google-forms::items::delete::describe
+  - google-forms::questions::create-file-upload::describe
+  - google-forms::questions::set-validation::describe
+  - google-forms::responses::delete::describe
+  - google-forms::responses::link-sheet::describe
