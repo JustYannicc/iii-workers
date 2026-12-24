@@ -69,13 +69,16 @@ export const viewRead = (id: string) =>
 /**
  * approval-gate's probe: what `approval::gate` would decide for a call, without deciding it and
  * without writing a pending record (approval-gate's `functions/evaluate.rs`). The door reads only
- * the verdict, `allow`, `deny` or `needs_approval`; its reason is never decoded.
+ * the verdict, `allow`, `deny` or `needs_approval`; its reason is never decoded. `exact` says that
+ * the call runs with these very arguments: only then does an allow of a policy that judges them
+ * count. A gate that does not know the field ignores it.
  */
 export const approvalEvaluate = defineFunction({
   description: "approval-gate's probe of a call, which writes nothing.",
   id: "approval::evaluate",
   input: Schema.Struct({
     arguments: Schema.Json,
+    exact: Schema.Literal(true),
     function_id: Schema.String,
     implicit_namespace: Schema.String,
     namespace: Schema.String,

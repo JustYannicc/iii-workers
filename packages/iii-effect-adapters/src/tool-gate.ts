@@ -371,6 +371,9 @@ const ask = (
   const payload = dryRun
     ? {
         arguments: callInput.arguments,
+        // The arguments as `approval::gate` would get them here, so a policy's allow counts as it
+        // does there. A gate that does not know the field ignores it.
+        exact: true,
         function_id: callInput.function_id,
         implicit_namespace: callInput.implicit_namespace,
         namespace: callInput.namespace,

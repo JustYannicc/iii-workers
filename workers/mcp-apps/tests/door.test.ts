@@ -1009,6 +1009,7 @@ test("each call asks agent-guard, then approval-gate's probe, under the door's o
   assert.match(guard.session_id, /^mcp-apps:[0-9a-f-]{36}$/u);
   assert.deepEqual(asked[1]?.payload, {
     arguments: { message: "hi" },
+    exact: true,
     function_id: "shop::shout",
     implicit_namespace: "default",
     namespace: "default",
