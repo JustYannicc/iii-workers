@@ -1138,17 +1138,78 @@ test("whoever is taken off a folder keeps what they were given in it", async () 
       `Stop sharing the folder "Plans" with "${BO}", who may read now. What is in it goes too, except what they were given there directly. As default account`,
     ]
   );
-  const role = { expires_now: null, role: "commenter" } as const;
-  assert.deepEqual(
-    await linesOf(contracts.describeUpdatePermission, [
-      { ...folder, ...role },
-      { ...folder, ...role, is_drive: true },
-    ]),
-    ["the folder", "the shared drive"].map(
-      (what) =>
-        `Change what "${BO}" may do with ${what} "Plans" and what is in it, except what they were given there directly: read now; read and comment then. As default account`
-    )
-  );
+});
+
+const ROLES = {
+  organizer: "do everything, sharing included (manager)",
+  reader: "read",
+  writer: "edit (and share unless forbidden)",
+} as const;
+const LATER = "2027-01-31T17:00:00Z";
+
+/** What is changed on a folder, and what the line says of now and then. */
+const CHANGED = [
+  [
+    "a role raised",
+    { expires_now: null, role: "writer" },
+    `${ROLES.reader} now; ${ROLES.writer} then`,
+  ],
+  [
+    "a role lowered",
+    { expires_now: null, role: "reader", role_now: "writer" },
+    `${ROLES.writer} now; ${ROLES.reader} then`,
+  ],
+  [
+    "an end set",
+    { expires_at: AT, expires_now: null },
+    `${ROLES.reader} now; the same then, until ${AT}`,
+  ],
+  [
+    "an end removed",
+    { expires_now: AT, remove_expiration: true },
+    `${ROLES.reader} now, until ${AT}; the same then, with no end`,
+  ],
+  [
+    "an end postponed",
+    { expires_at: LATER, expires_now: AT },
+    `${ROLES.reader} now, until ${AT}; the same then, until ${LATER}`,
+  ],
+] as const;
+
+test.each(CHANGED)(
+  "a change reaches everything in a folder, and what was given there directly stays: %s",
+  async (_, change, says) => {
+    const input = { ...permission, file_name: "Plans", ...change };
+    const lines = await linesOf(contracts.describeUpdatePermission, [
+      { ...input, mime_type: FOLDER },
+      input,
+    ]);
+    assert.deepEqual(lines, [
+      `Change what "${BO}" may do with the folder "Plans" with everything in it: ${says}. What they were given in it directly stays. As default account`,
+      `Change what "${BO}" may do with the Drive file "Plans": ${says}. As default account`,
+    ]);
+  }
+);
+
+test("a manager's new role in a shared drive fits with ordinary names", async () => {
+  const drive = {
+    ...permission,
+    account: "a".repeat(25),
+    expires_now: null,
+    file_name: "Marketing Team",
+    is_drive: true,
+    mime_type: FOLDER,
+    role: "fileOrganizer",
+    role_now: "organizer",
+    whom: "maria.gonzalez-smith@example.com",
+  } as const;
+  const [line = "", ends] = await linesOf(contracts.describeUpdatePermission, [
+    drive,
+    { ...drive, account: "work", expires_at: AT, role: "reader" },
+  ]);
+  assert.match(line, /^Change what .* then, direct access stays\. As/u);
+  // Google does not say what somebody loses in a shared drive when their time in it ends.
+  assert.match(ends ?? "", /; read then, until [^ ]+Z\. As account "work"$/u);
 });
 
 test("two long times leave room for a folder's name", async () => {
@@ -1162,10 +1223,7 @@ test("two long times leave room for a folder's name", async () => {
       role: "writer",
     },
   ]);
-  assert.match(
-    line,
-    /"Offers and contracts" and all in it not given directly: read now/u
-  );
+  assert.match(line, /"Offers and contracts" with everything in it: read now/u);
 });
 
 test("a folder goes into the bin with what is in it", async () => {
@@ -1180,7 +1238,7 @@ test("a folder goes into the bin with what is in it", async () => {
   ]);
   assert.equal(
     line,
-    'For the folder "Plans": put it in the bin with everything in it, gone for good after 30 days for everyone who has it; this account can take it out until then. As default account'
+    'For the folder "Plans": put it in the bin with everything in it that this account or its shared drive owns, gone for good after 30 days for everyone who has it; this account can take it out until then. As default account'
   );
 });
 
@@ -1280,6 +1338,10 @@ test("somebody else's file moves within My Drive only when the call names them",
   assert.equal(said.changes.length, 1, String(said.failure));
   const unsaid = await asked(contracts.updateAnyFile, move, { there });
   assert.ok(unsaid.failure instanceof contracts.NotWhatWasApproved);
+  assert.match(
+    String(unsaid.failure),
+    /give owner_now, as google-drive::permissions::list/u
+  );
   assert.equal(unsaid.changes.length, 0);
 });
 

@@ -10,7 +10,6 @@ import {
   isFolder,
   NamedFolder,
   onFile,
-  withAll,
 } from "./asks.ts";
 import { account, Email, Failure, FileId, Id } from "./common.ts";
 import { FileDetails } from "./files.ts";
@@ -260,7 +259,7 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           input.owner_now !== undefined &&
           (!moves || input.from_drive !== undefined)
         ) {
-          return "owner_now goes with to_folder, for a file in no shared drive yet";
+          return "owner_now goes with to_folder and without from_drive: only a file in no shared drive has an owner to name";
         }
         if (
           input.to_drive !== undefined &&
@@ -292,7 +291,7 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
       if (input.to_folder !== undefined) {
         return moveLine(input, input.to_folder.name);
       }
-      const bins = `put it in the bin${withAll(input.mime_type)}, gone for good after 30 days for everyone who has it`;
+      const bins = `put it in the bin${isFolder(input.mime_type) ? " with everything in it that this account or its shared drive owns" : ""}, gone for good after 30 days for everyone who has it`;
       return fitted((most) => {
         const does = [
           ...flagged(

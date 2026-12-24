@@ -130,13 +130,6 @@ const givesAway = (input: {
     : undefined;
 };
 
-/** Of what a permission is on, what it does not reach: Google leaves what was given on a file itself. */
-const EXCEPT = "except what they were given there directly";
-const isWithin = (on: {
-  readonly is_drive?: true;
-  readonly mime_type: string;
-}) => on.is_drive === true || isFolder(on.mime_type);
-
 /** What changes hands: of a folder only itself, since each file in it keeps its owner. */
 const handedOver = (
   input: {
@@ -276,6 +269,16 @@ const onPermission = {
 const holder = (whom: string) =>
   whom === "anyone" ? "anyone who has the link" : whole(whom);
 
+/**
+ * What a change of a folder or a shared drive leaves as it is, whether somebody may do more or less
+ * then: what they were given on a thing in it. The clearest first, the next where names leave no room.
+ * https://developers.google.com/workspace/drive/api/guides/manage-sharing
+ */
+const KEPT = [
+  ". What they were given in it directly stays",
+  ", direct access stays",
+] as const;
+
 export const {
   contract: updatePermission,
   describe: describeUpdatePermission,
@@ -330,14 +333,18 @@ export const {
       ends === "" && input.expires_now !== null
         ? `, still until ${input.expires_now}`
         : ends;
-    const within = isWithin(input)
-      ? [` and what is in it, ${EXCEPT}`, " and all in it not given directly"]
-      : [""];
+    const all = input.is_drive === true ? "" : withAll(input.mime_type);
+    // Out of a shared drive somebody loses that too, and Google does not say what an end does there.
+    const isKept =
+      input.is_drive === true
+        ? !stays.includes("until")
+        : isFolder(input.mime_type);
+    const kept = isKept ? KEPT : [""];
     return clearest(
-      within.map((all) =>
+      kept.map((direct) =>
         fitted(
           () =>
-            `Change what ${holder(input.whom)} may do with ${sharedAs(input)}${all}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}`,
+            `Change what ${holder(input.whom)} may do with ${sharedAs(input)}${all}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}${direct}`,
           input.account
         )
       )
@@ -359,7 +366,9 @@ const leaving = (on: {
   if (on.is_drive === true) {
     return " and also loses what was shared with them in it";
   }
-  return isFolder(on.mime_type) ? `. What is in it goes too, ${EXCEPT}` : "";
+  return isFolder(on.mime_type)
+    ? ". What is in it goes too, except what they were given there directly"
+    : "";
 };
 
 export const {
