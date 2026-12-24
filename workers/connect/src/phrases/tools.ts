@@ -14,6 +14,7 @@ export const toolsPhrases = {
   "tools.sign-in-replaced":
     "another sign-in took the place of the one the call started with, so it was not sent again and nothing was done",
   "tools.redirected": "sent connect somewhere else, which it does not follow",
+  "tools.cut": "{{service}} got the call, and no whole answer came back",
   "tools.unclear": "{{kind}}.",
   "tools.too-late": "it took too long, and nothing was done",
   "tools.description":

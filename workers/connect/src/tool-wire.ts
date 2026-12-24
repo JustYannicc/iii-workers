@@ -147,17 +147,23 @@ export const exchange = Effect.fn("connect.tools.exchange")(function* exchange(
   }).pipe(
     Effect.catchIf(
       (failure) => failure._tag !== "AnswerTooLarge",
-      (failure) => {
-        const why = say("api.not-answered", {
-          kind: kindOf(failure),
-          service: nameOf(service),
-        });
-        return Effect.fail(
+      (failure) =>
+        Effect.fail(
           neverConnected(failure)
-            ? unavailable(service.id, why)
-            : noClearAnswer(service.id, say("tools.unclear", { kind: why }))
-        );
-      }
+            ? unavailable(
+                service.id,
+                say("api.not-answered", {
+                  kind: kindOf(failure),
+                  service: nameOf(service),
+                })
+              )
+            : noClearAnswer(
+                service.id,
+                say("tools.unclear", {
+                  kind: say("tools.cut", { service: nameOf(service) }),
+                })
+              )
+        )
     )
   );
   return yield* traceWithoutUrl("POST", undefined, received);
