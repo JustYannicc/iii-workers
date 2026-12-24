@@ -89,7 +89,7 @@ const referredGroups = (policy: Policy) =>
       ...policy.teams.map(({ group }) => group),
       ...policy.admins,
       ...policy.toolsOnly,
-      ...policy.entitlements.map(({ group, heldBy }) => heldBy ?? group),
+      ...policy.entitlements.map(({ group }) => group),
     ].map(keyOf)
   );
 // What a person's keys rest on: the groups they are in and, where the policy
@@ -277,11 +277,14 @@ export const verify = (
       purpose === "verify" || admin
         ? tx.policy.entitlements
             .filter(
-              ({ group, heldBy, expiresAt }) =>
-                holds(heldBy ?? group) && expiresAt > tx.now
+              ({ group, expiresAt }) => holds(group) && expiresAt > tx.now
             )
-            // Who holds a grant stays here. A verifier only reads its scope.
-            .map(({ heldBy: _, ...scope }) => scope)
+            .map((scope) => ({
+              ...scope,
+              group: Predicate.isString(scope.group)
+                ? scope.group
+                : scope.group.label,
+            }))
         : [],
   };
   if (purpose === "session") {
