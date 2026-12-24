@@ -3186,7 +3186,7 @@ export const findVaultKeys = defineFunction({
       Schema.isMaxLength(200)
     ).annotate({
       description:
-        "Words of the item's name or website, such as todoist. Every word has to be there.",
+        "Words of the item's name or of a website's host, such as todoist. Every word has to be there.",
     }),
   }),
   // An observer would receive the names of the person's items.
@@ -3213,7 +3213,7 @@ export const findVaultKeys = defineFunction({
 
 export const useVaultKey = defineFunction({
   description:
-    "Connects a service with a key the person keeps in their password vault, named as connect::vault-keys::find answers it. Connect reads the key itself, only when the item names that service by its website or, without one, its name, checks it with the service and keeps it. No key is ever answered: from then on the service's own functions work with the account. It adds an account and never replaces the key of one.",
+    "Connects a service with a key the person keeps in their password vault, named as connect::vault-keys::find answers it. Connect reads the key itself, only when the item names that service by its website or, without one, when its name is the service's, checks it with the service and keeps it. No key is ever answered: from then on the service's own functions work with the account. It adds an account and never replaces the key of one.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::vault-keys::use",
   input: Schema.Struct({

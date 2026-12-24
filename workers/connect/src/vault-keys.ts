@@ -11,13 +11,14 @@ import { accountsOf, membersOf, onOf, services, suiteOf } from "./accounts.ts";
 import { canConnect } from "./connection-status.ts";
 import { findVaultKeys, useVaultKey } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
-import { acceptedFor } from "./declared-entries.ts";
-import { fitsValue } from "./declared-gate.ts";
+import { closedSuite } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { signInFailed } from "./failures.ts";
 import { endOf, pasteNew } from "./keys.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
+import { ownPlace } from "./place.ts";
 import { nameOf, say } from "./said.ts";
+import { siteOf } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 import { answersTo, isFor } from "./vault-key-match.ts";
@@ -56,11 +57,22 @@ const keysInVault = call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
   )
 );
 
-/** Whether a key can connect the service at all: a described key service that is ready for one. */
-const takesKey = (service: Service) =>
-  canConnect(service) &&
-  (service.auth.type === "api_key" ||
-    service.auth.type === "client_credentials");
+/** Why a key of the vault may not connect a service, or none when it may. */
+const whyNotTaken = Effect.fnUntraced(function* whyNotTaken(service: Service) {
+  const suite = suiteOf(service);
+  const takesKey =
+    canConnect(service) &&
+    (service.auth.type === "api_key" ||
+      service.auth.type === "client_credentials");
+  // A key only its own worker reads is given by the person alone (auth.read_by: owner).
+  if (!takesKey || !(yield* mayUseKeyOf(yield* membersOf(suite)))) {
+    return "vault-keys.takes-no-key" as const;
+  }
+  // A declared suite's keys begin on connect's page alone, whichever of its services is named.
+  return (yield* closedSuite(suite)) === undefined
+    ? undefined
+    : ("vault-keys.on-the-page" as const);
+});
 
 export const findVaultKeysLive = implement(findVaultKeys, ({ query }) =>
   Effect.gen(function* find() {
@@ -69,45 +81,23 @@ export const findVaultKeysLive = implement(findVaultKeys, ({ query }) =>
     const known = yield* services.list;
     const log = yield* EvlogLogger;
     log.set({ connect: { vault_keys_found: found.length } });
-    return {
-      keys: found.slice(0, MOST_FOUND).map((key) => ({
-        name: key.title,
-        services: known
-          .filter(
-            (service) =>
-              service.site === undefined &&
-              takesKey(service) &&
-              isFor(key, service, known)
-          )
-          .map(({ id }) => id),
-      })),
-      more: found.length > MOST_FOUND,
-    };
+    const keys = yield* Effect.forEach(found.slice(0, MOST_FOUND), (key) =>
+      Effect.filter(
+        known.filter(
+          (service) => service.site === undefined && isFor(key, service, known)
+        ),
+        (service) =>
+          Effect.map(whyNotTaken(service), (why) => why === undefined)
+      ).pipe(
+        Effect.map((taken) => ({
+          name: key.title,
+          services: taken.map(({ id }) => id),
+        }))
+      )
+    );
+    return { keys, more: found.length > MOST_FOUND };
   })
 );
-
-/** Refuses a service whose key is not connect's to take from the vault, before the vault is asked. */
-const mayTake = Effect.fnUntraced(function* mayTake(service: Service) {
-  // A key only its own worker reads is given by the person alone (auth.read_by: owner).
-  if (
-    !takesKey(service) ||
-    !(yield* mayUseKeyOf(yield* membersOf(suiteOf(service))))
-  ) {
-    return yield* signInFailed(
-      "not_set_up",
-      say("vault-keys.takes-no-key", { service: nameOf(service) })
-    );
-  }
-  const declared = yield* acceptedFor(service.id);
-  // A copy for another worker rests on the person's own paste.
-  if (declared?.handover !== undefined || declared?.entry.kind === "one_time") {
-    return yield* signInFailed(
-      "not_set_up",
-      say("vault-keys.on-the-page", { service: nameOf(service) })
-    );
-  }
-  return declared?.entry.value;
-});
 
 /**
  * The account that already works with this very key, so asking again (a lost answer, another chat)
@@ -119,6 +109,7 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
   key: Redacted.Redacted
 ) {
   const store = yield* TokenStore;
+  let same: string | undefined;
   for (const record of yield* accountsOf(suiteOf(service))) {
     const name =
       record.secret === undefined ? undefined : keyName(record.secret);
@@ -138,10 +129,12 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
         Option.isSome(kept) &&
         Redacted.value(kept.value) === Redacted.value(key)
       ) {
-        return record.account;
+        same = record.account;
+        break;
       }
     }
   }
+  return same;
 });
 
 const notFor = (service: Service) =>
@@ -183,8 +176,21 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
     const service = yield* findForStart(input.service);
     const log = yield* EvlogLogger;
     log.set({ connect: { service: service.id } });
-    const declaredValue = yield* mayTake(service);
-    const site = input.site?.trim().toLowerCase();
+    const refused = yield* whyNotTaken(service);
+    if (refused !== undefined) {
+      return yield* signInFailed(
+        "not_set_up",
+        say(refused, { service: nameOf(service) })
+      );
+    }
+    // Judged before the vault is asked; none for a service with one address for everybody.
+    const site = yield* siteOf(
+      service,
+      "",
+      undefined,
+      input.site,
+      yield* ownPlace
+    );
     const known = yield* services.list;
     const named = (yield* keysInVault).filter(
       ({ title }) => title === input.name
@@ -210,12 +216,6 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
       !isFor(released, service, known, site)
     ) {
       return yield* notFor(service);
-    }
-    if (!fitsValue(declaredValue, released.value)) {
-      return yield* signInFailed(
-        "key",
-        say("declared.not-shaped", { service: nameOf(service) })
-      );
     }
     const connected = yield* changingLinks(
       Effect.gen(function* connectOnce() {

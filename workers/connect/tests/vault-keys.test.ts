@@ -56,7 +56,13 @@ const titled = (title: string) => ({ title, websites: [] });
 /** Connect beside a vault holding these items, called from outside as an agent's harness calls. */
 const world = (
   items: readonly Item[],
-  vault: "answers" | "down" | "off" = "answers"
+  {
+    also = [],
+    vault = "answers",
+  }: {
+    readonly also?: readonly Service[];
+    readonly vault?: "answers" | "down" | "off";
+  } = {}
 ) => {
   const events: WideEvent[] = [];
   const asked: string[] = [];
@@ -108,7 +114,7 @@ const world = (
   ) =>
     await opened.run(
       Effect.gen(function* registered() {
-        for (const service of [notes, plain]) {
+        for (const service of [notes, plain, ...also]) {
           yield* registerServiceLive.handler(service).pipe(
             Effect.provideService(CurrentInvocation, {
               caller: {
@@ -145,7 +151,7 @@ const wordsOf = <A, E>(exit: Exit.Exit<A, E>) => {
 test("a search answers names and the services each is for, never a value", async () => {
   const { asked, events, run } = world([
     { title: "Notes API key", value: KEY },
-    { title: "Work", value: KEY, websites: ["https://app.plain.example.net"] },
+    { title: "Work", value: KEY, websites: ["https://plain.example.net/keys"] },
     { title: "Something else", value: KEY },
   ]);
   const exit = await run(
@@ -232,19 +238,19 @@ test.each([
 
 test("a name nobody has, one two items share, and an item without a key are each said", async () => {
   const { run } = world([
-    { title: "Notes twice", value: KEY },
-    { title: "Notes twice", value: KEY },
-    { title: "Notes empty" },
+    { title: "Notes token", value: KEY },
+    { title: "Notes token", value: KEY },
+    { title: "Notes" },
   ]);
   assert.match(
-    wordsOf(await run(use("notes twice"))),
+    wordsOf(await run(use("notes token"))),
     /vault-keys\.not-found/u
   );
   assert.match(
-    wordsOf(await run(use("Notes twice"))),
+    wordsOf(await run(use("Notes token"))),
     /vault-keys\.ambiguous/u
   );
-  assert.match(wordsOf(await run(use("Notes empty"))), /vault-keys\.empty/u);
+  assert.match(wordsOf(await run(use("Notes"))), /vault-keys\.empty/u);
 });
 
 test("a key the service refuses leaves nothing behind, and is not repeated", async () => {
@@ -261,7 +267,7 @@ test("a key the service refuses leaves nothing behind, and is not repeated", asy
 });
 
 test("a vault that does not answer is said without its words", async () => {
-  const { run } = world([], "down");
+  const { run } = world([], { vault: "down" });
   const said = [
     wordsOf(await run(find("notes"))),
     wordsOf(await run(use("Notes"))),
@@ -273,44 +279,114 @@ test("a vault that does not answer is said without its words", async () => {
 });
 
 test("while the person has not turned it on, a search says so", async () => {
-  const { run } = world([], "off");
+  const { run } = world([], { vault: "off" });
   assert.match(wordsOf(await run(find("notes"))), /vault-keys\.off/u);
 });
 
+const desk: Service = {
+  api: { base_url: "https://{site}.example.com/api" },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  id: "desk",
+  name: "Desk",
+  site: { example: "acme", kind: "label", name: "Your subdomain" },
+};
+
 test("a service at each account's own address takes only an item that names that very host", () => {
-  const desk: Service = {
-    api: { base_url: "https://{site}.example.com/api" },
-    auth: { in: "header", name: "x-api-key", type: "api_key" },
-    id: "desk",
-    name: "Desk",
-    site: { example: "acme", kind: "label", name: "Your subdomain" },
-  };
   const key = { title: "Desk", websites: ["https://acme.example.com/agent"] };
   assert.equal(isFor(key, desk, [desk], "acme"), true);
   assert.equal(isFor(key, desk, [desk], "evil"), false);
   assert.equal(isFor(key, desk, [desk]), false);
-  assert.equal(
-    isFor({ title: "Desk", websites: [] }, desk, [desk], "acme"),
-    false
-  );
+  assert.equal(isFor(titled("Desk"), desk, [desk], "acme"), false);
 });
 
-test("a title counts for the longest service it names, and for none when it names two", () => {
+test("where a client's token comes from has to be named too, when the caller chooses it", () => {
+  const machine: Service = {
+    api: { base_url: "https://api.example.com" },
+    auth: {
+      token_endpoint: "https://{site}/oauth/token",
+      type: "client_credentials",
+    },
+    id: "machine",
+    name: "Machine",
+    site: { example: "id.example.com", kind: "host", name: "Your address" },
+  };
+  const key = { title: "Machine", websites: ["https://api.example.com"] };
+  assert.equal(isFor(key, machine, [machine], "evil.example.org"), false);
+  const both = { ...key, websites: ["https://id.example.com"] };
+  assert.equal(isFor(both, machine, [machine], "id.example.com"), true);
+});
+
+test("a title counts only when it is the service's name, beside words that name nobody", () => {
   const maps: Service = { ...plain, id: "notes-maps", name: "Notes Maps" };
   const known = [notes, maps, plain];
+  for (const title of ["Notes", "NOTES API key", "My personal Notes token"]) {
+    assert.equal(isFor(titled(title), notes, known), true, title);
+  }
   assert.equal(isFor(titled("Notes Maps key"), maps, known), true);
-  assert.equal(isFor(titled("Notes Maps key"), notes, known), false);
-  assert.equal(isFor(titled("Notes and Plain"), notes, known), false);
-  assert.equal(isFor(titled("Footnotes"), notes, known), false);
+  for (const title of [
+    "Notes Maps key",
+    "Cloudflare token for Notes DNS",
+    "Notes and Plain",
+    "Footnotes",
+    "API key",
+    "",
+  ]) {
+    assert.equal(isFor(titled(title), notes, known), false, title);
+  }
 });
 
-test("every word asked for has to be in the name or a website", () => {
-  const key = {
-    title: "Notes API key",
-    websites: ["https://notes.example.com"],
+test("on a domain many products share, only the product's own host counts", () => {
+  const maps: Service = {
+    ...plain,
+    api: { base_url: "https://places.googleapis.com" },
+    connecting: { key_from: { url: "https://console.cloud.google.com/maps" } },
+    id: "maps",
+    name: "Maps",
   };
+  const at = (website: string) =>
+    isFor({ title: "x", websites: [website] }, maps, [maps]);
+  assert.equal(at("https://console.cloud.google.com"), true);
+  assert.equal(at("places.googleapis.com"), true);
+  assert.equal(at("https://aistudio.google.com/apikey"), false);
+  assert.equal(at("https://generativelanguage.googleapis.com"), false);
+});
+
+test("every word asked for has to be in the name or a website's host, and the rest of an address is not searched", () => {
+  const address = new URL("https://notes.example.com/services/T0CANARY?k=s3");
+  address.username = "sam";
+  address.password = "hunter2";
+  const key = { title: "Notes API key", websites: [address.href] };
   assert.equal(answersTo(key, "api NOTES"), true);
   assert.equal(answersTo(key, "notes.example"), true);
   assert.equal(answersTo(key, "notes plain"), false);
   assert.equal(answersTo(key, "%"), false);
+  for (const hidden of ["hunter2", "sam", "services", "t0canary", "s3"]) {
+    assert.equal(answersTo(key, `notes ${hidden}`), false, hidden);
+  }
+});
+
+test("a site nobody could have is refused before the vault is asked, and one a service does not take changes nothing", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { asked, made, run } = world([{ title: "Plain", value: KEY }], {
+    also: [desk],
+  });
+  for (const site of ["a b", "[", "%", "acme/.."]) {
+    // oxlint-disable-next-line no-await-in-loop -- one engine, each call's refusal by itself
+    const exit = await run(
+      call(useVaultKey, { name: "Plain", service: "desk", site })
+    );
+    assert.match(wordsOf(exit), /sites\.not-a-site/u, site);
+  }
+  assert.deepEqual(asked, []);
+  const exit = await run(
+    Effect.forEach(["x", "y"], (site) =>
+      call(useVaultKey, { name: "Plain", service: "plain", site })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value[0], exit.value[1]);
+  assert.equal(
+    [...made.secrets.values()].filter((value) => value === KEY).length,
+    1
+  );
 });

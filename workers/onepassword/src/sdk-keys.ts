@@ -30,6 +30,11 @@ export const keysOver = (client: {
     return listed.filter(({ category }) => KINDS.has(category)).map(overviewOf);
   },
   openKey: async (vaultId, itemId) => {
+    // An item opened by its id does not say that it is archived; the listing leaves those out.
+    const active = await client.items.list(vaultId);
+    if (!active.some(({ id }) => id === itemId)) {
+      throw new StoreFailed({ kind: "not_found" });
+    }
     const item = await client.items.get(vaultId, itemId);
     const kind = KINDS.get(item.category);
     if (kind === undefined) {
