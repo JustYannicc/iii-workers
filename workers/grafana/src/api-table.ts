@@ -22,6 +22,7 @@ export interface Kind {
 }
 
 const isText = Schema.is(Schema.NonEmptyString);
+const isFields = Schema.is(Schema.Record(Schema.String, Schema.Json));
 /** A value as text: a text as it is, anything else as JSON writes it. */
 export const plain = (value: Json) =>
   isText(value) ? value : JSON.stringify(value);
@@ -91,6 +92,55 @@ const intervals: Kind = {
   takes: "a list of time intervals as Grafana writes them",
 };
 
+/** JSON with the keys of every object in one order, so that what is the same reads the same. */
+const inOrder = (value: Json): string => {
+  if (Array.isArray(value)) {
+    return `[${value.map(inOrder).join(",")}]`;
+  }
+  const fields = isFields(value) ? Object.entries(value) : undefined;
+  return fields === undefined
+    ? JSON.stringify(value)
+    : `{${fields
+        .toSorted(([one], [other]) => (one < other ? -1 : 1))
+        .map(([key, held]) => `${JSON.stringify(key)}:${inOrder(held)}`)
+        .join(",")}}`;
+};
+const readJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.Json))
+);
+
+/**
+ * The items of a list as `now` gives it: JSON, or addresses as Grafana keeps them, in one text. Undefined
+ * for a text that is neither.
+ */
+export const itemsIn = (said: string): readonly Json[] | undefined => {
+  const list = Option.getOrUndefined(readJson(said));
+  if (list !== undefined) {
+    return list;
+  }
+  const parts = said
+    .split(/[;,\n]/u)
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  return parts.length > 0 && parts.every((part) => part.includes("@"))
+    ? parts
+    : undefined;
+};
+
+/** What of a list, as `now` gives it, is not in the one that takes its place, each as the person reads it. */
+export const goneFrom = (said: string, then: Json) => {
+  const stays = new Set(Array.isArray(then) ? then.map(inOrder) : []);
+  return (itemsIn(said) ?? [])
+    .filter((one) => !stays.has(inOrder(one)))
+    .map((one) => (isText(one) ? whole(one) : wholeJson(one)));
+};
+
+/** Whether `now` says a list as Grafana has it, which writes an empty one as null too. */
+export const isListed = (said: string, there: Json) => {
+  const held = isText(there) ? itemsIn(there) : (there ?? []);
+  return inOrder([...(itemsIn(said) ?? [said])]) === inOrder(held ?? null);
+};
+
 /** Something named only by its id: what it is called now, and where Grafana says so. */
 export interface Named {
   /** The field of its answer that is the name, dotted for one inside another. */
@@ -103,6 +153,8 @@ export interface Named {
   readonly path: string;
   /** What `now` calls it. */
   readonly thing: string;
+  /** For a list: the field whose list takes its place. It is asked for, and told, only with that. */
+  readonly replacedBy?: string;
 }
 
 export interface Entry {
@@ -112,6 +164,8 @@ export interface Entry {
   readonly body?: (fields: Fields, before: Fields | undefined) => Json;
   /** What follows, for the person. */
   readonly effect: string;
+  /** The same in fewer words, for a line that has no room for all of it. */
+  readonly brief?: string;
   readonly fields: Readonly<Record<string, Kind>>;
   readonly method: "DELETE" | "PATCH" | "POST" | "PUT";
   readonly named: readonly Named[];
@@ -244,7 +298,10 @@ export const TABLE: readonly Entry[] = [
     effect: "Everyone who sees the graphs reads it",
     fields: { tags: names, text, time: moment, timeEnd: moment },
     method: "PATCH",
-    named: [ANNOTATION],
+    named: [
+      ANNOTATION,
+      { ...ANNOTATION, by: "tags", replacedBy: "tags", thing: "its tags" },
+    ],
     path: "/api/annotations/{annotation_id}",
     required: [],
     says: "Change the annotation {now:annotation}",
@@ -341,17 +398,23 @@ export const TABLE: readonly Entry[] = [
   {
     before: POINTS,
     body: mails,
+    brief: "Only its new addresses hear its alarms from now on",
     effect: `Anyone left out hears its alarms NO LONGER. ${LOCKS}`,
     // Not its name: another contact point's would move this one into it.
     fields: { addresses, disableResolveMessage: flag },
     method: "PUT",
     named: [
       POINT,
-      { ...POINT, by: "settings.addresses", thing: "its addresses" },
+      {
+        ...POINT,
+        by: "settings.addresses",
+        replacedBy: "addresses",
+        thing: "its addresses",
+      },
     ],
     path: `${POINTS}/{uid}`,
     required: ["addresses"],
-    says: "Change the contact point {now:contact point} that mails {now:its addresses}",
+    says: "Change the contact point {now:contact point} that mails",
   },
   {
     before: POINTS,
@@ -377,10 +440,19 @@ export const TABLE: readonly Entry[] = [
   {
     before: TIMING,
     body: (fields, before) => ({ ...before, ...fields }),
+    brief: "Policies hold alarms back then, or send them ONLY then",
     effect: `Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then. ${LOCKS}`,
     fields: { time_intervals: intervals },
     method: "PUT",
-    named: [],
+    named: [
+      {
+        by: "time_intervals",
+        id: "name",
+        path: TIMING,
+        replacedBy: "time_intervals",
+        thing: "its time intervals",
+      },
+    ],
     path: TIMING,
     required: ["time_intervals"],
     says: "Replace the mute timing {name}",
