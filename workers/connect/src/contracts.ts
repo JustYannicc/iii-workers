@@ -3236,7 +3236,7 @@ export const useVaultKey = defineFunction({
     site: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "For a service whose address is each account's own: this account's. The item has to have that address among its websites.",
+          "For a service whose address is each account's own: this account's. The item has to have every address the key would go to among its websites.",
       })
     ),
     user: Schema.optionalKey(

@@ -10,6 +10,7 @@ import { call, CurrentInvocation, serve } from "iii-effect";
 import { listKeys, releaseKey } from "onepassword/contracts";
 import { onTestFinished, test } from "vitest";
 
+import { services } from "../src/accounts.ts";
 import { findVaultKeys, useVaultKey } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
@@ -64,10 +65,13 @@ const world = (
   items: readonly Item[],
   {
     also = [],
+    movedMeanwhile,
     vault = "answers",
   }: {
     readonly also?: readonly Service[];
     readonly vault?: "answers" | "down" | "off";
+    /** Described anew, as here, while the vault hands out a key. */
+    readonly movedMeanwhile?: Service;
   } = {}
 ) => {
   const events: WideEvent[] = [];
@@ -106,11 +110,16 @@ const world = (
         Schema.Struct({ id: Schema.String })
       )(payload);
       const item = items[Number(id.slice(1))];
-      return Effect.succeed(
+      const answer =
         item?.value === undefined
           ? { error: { code: "VALUE_MISSING", message: "vault-words" } }
-          : { ...factsOf({ ...item, ...item.now }), value: item.value }
-      );
+          : { ...factsOf({ ...item, ...item.now }), value: item.value };
+      return Effect.promise(async () => {
+        if (movedMeanwhile !== undefined) {
+          await opened.run(services.set(movedMeanwhile.id, movedMeanwhile));
+        }
+        return answer;
+      });
     }
   );
   const opened = open(made);
@@ -600,4 +609,83 @@ test("the same key with another user is another account, never the first one's",
   const [ada, bob, again] = exit.value.map(({ account }) => account);
   assert.notEqual(ada, bob);
   assert.equal(ada, again);
+});
+
+test("a user a service does not take makes no second account", async () => {
+  const { made, run } = world([{ title: "Plain", value: KEY }]);
+  const exit = await run(
+    Effect.forEach([undefined, "ada", "ada"], (user) =>
+      call(
+        useVaultKey,
+        user === undefined
+          ? { name: "Plain", service: "plain" }
+          : { name: "Plain", service: "plain", user }
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(new Set(exit.value.map(({ account }) => account)).size, 1);
+  assert.equal(
+    [...made.secrets.values()].filter((value) => value === KEY).length,
+    1
+  );
+});
+
+test("a field left out takes its default, so another region is another account", async () => {
+  const regional: Service = {
+    ...plain,
+    auth: {
+      fields: [{ default: "eu", label: "Region", name: "region" }],
+      in: "header",
+      name: "x-api-key",
+      type: "api_key",
+    },
+    id: "regional",
+    name: "Regional",
+  };
+  const { run } = world([{ title: "Regional", value: KEY }], {
+    also: [regional],
+  });
+  const exit = await run(
+    Effect.forEach([{ region: "us" }, {}, { region: "eu" }], (fields) =>
+      call(useVaultKey, { fields, name: "Regional", service: "regional" })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [us, left, eu] = exit.value.map(({ account }) => account);
+  assert.notEqual(us, left);
+  assert.equal(left, eu);
+});
+
+test("a service described anew at another address while the vault answers does not get the key", async () => {
+  const before = provider.headers.length;
+  const { made, run } = world(
+    [{ title: "Work", value: KEY, websites: ["https://plain.example.com"] }],
+    {
+      also: [{ ...plain, api: { base_url: "https://plain.example.com" } }],
+      // The worker of the service moves it to the stand-in's address, which the item does not name.
+      movedMeanwhile: {
+        ...plain,
+        connecting: { key_from: { url: "https://elsewhere.example.org/keys" } },
+      },
+    }
+  );
+  assert.match(
+    wordsOf(await run(use("Work", "plain"))),
+    /vault-keys\.not-for-service/u
+  );
+  assert.equal(provider.headers.length, before, "nothing was sent");
+  assert.equal([...made.secrets.values()].includes(KEY), false);
+});
+
+test("an account whose service asks who is signed in elsewhere now is not said to work", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world([{ title: "Notes", value: KEY }]);
+  const first = await run(use("Notes"));
+  assert.ok(Exit.isSuccess(first), String(first));
+  made.changeAccount("notes", first.value.account, (stored) => ({
+    ...stored,
+    identity_origin: "https://old.example.com",
+  }));
+  assert.match(wordsOf(await run(use("Notes"))), /vault-keys\.another-key/u);
 });
