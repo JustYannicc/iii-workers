@@ -15,7 +15,7 @@ Each function acts as one Firecrawl account that a person connected through `con
 - A person needs pages they have no links for yet, or recent news on a subject: `firecrawl::search`, with `read: true` to get each result's text at once.
 - A person wants specific fields out of a page (prices, names, a table) in a fixed shape: `firecrawl::extract-json` with a `prompt`, a JSON `schema`, or both.
 - A person wants to know what a site contains before reading it: `firecrawl::map`.
-- A person wants a whole documentation site, or every page under a path, as text: `firecrawl::crawl`, then `firecrawl::crawl::items` until its `status` is `completed`, passing `next_after` as `after` for the rest of the pages. For a small crawl on the engine's own machine, `browser::crawl` costs no credits.
+- A person wants a whole documentation site, or every page under a path, as text: `firecrawl::crawl` with the most pages it may take (`limit`), which the person approves since each costs a credit, then `firecrawl::crawl::items` until its `status` is `completed`, passing `next_after` as `after` for the rest of the pages. For a small crawl on the engine's own machine, `browser::crawl` costs no credits.
 - Use `firecrawl::credits` after HTTP 402, to read the balance or to check a saved key without spending credits. A successful read confirms the selected account's key even at zero credits.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can link a key.
 

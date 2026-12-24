@@ -3,6 +3,7 @@ import { given } from "connect/service";
 // worker's settings before Firecrawl is asked, since every page costs a credit.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   CancelAnswer,
@@ -13,7 +14,13 @@ import {
   titleOf,
   urlOf,
 } from "./answers.ts";
-import { cancelCrawl, getCrawl, startCrawl } from "./contracts.ts";
+import {
+  cancelCrawl,
+  crawling,
+  describeCrawl,
+  getCrawl,
+  startCrawl,
+} from "./contracts.ts";
 import { atMost, MARKDOWN } from "./limits.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -25,12 +32,9 @@ const crawl = (id: string) => ({
 
 export const startCrawlLive = implement(startCrawl, (input) =>
   Effect.gen(function* startCrawlHandler() {
+    yield* requirePersonApproval(startCrawl);
     const log = yield* EvlogLogger;
-    const current = yield* settings.get;
-    // A default above the most allowed is lowered to it: a caller who asked for nothing is not
-    // refused for a pair of settings they did not choose.
-    const limit =
-      input.limit ?? Math.min(current.crawl_pages, current.crawl_pages_most);
+    const { limit } = input;
     log.set({ firecrawl: { limit, url: input.url } });
     yield* atMost(limit, "crawl_pages_most");
     const started = yield* service
@@ -54,6 +58,11 @@ export const startCrawlLive = implement(startCrawl, (input) =>
     log.set({ firecrawl: { crawl: started.id } });
     return { crawl_id: started.id, limit };
   })
+);
+
+export const describeCrawlLive = implementDescription(
+  describeCrawl,
+  crawling.line
 );
 
 export const getCrawlLive = implement(

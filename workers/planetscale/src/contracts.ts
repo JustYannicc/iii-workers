@@ -5,6 +5,12 @@ import { Id } from "connect/service";
 // The metrics and Query Insights contracts are in performance-contracts.ts.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import { asked } from "person-approval/line";
 
 import {
   account,
@@ -17,6 +23,7 @@ import {
   page,
   perPage,
 } from "./fields.ts";
+import { createBranchLine, deleteBranchLine } from "./lines.ts";
 import {
   Backup,
   Branch,
@@ -111,12 +118,19 @@ export const getBranch = defineFunction({
   readOnly: true,
 });
 
-export const createBranch = defineFunction({
-  description:
-    "Creates a development branch of a PlanetScale database, from its default branch unless parent_branch is given. Needs an account whose sign-in granted writing branches.",
-  error: Failure,
-  id: "planetscale::branches::create",
-  input: Schema.Struct({
+/** The branch is not what the person read, so nothing was deleted. */
+export class NotAsApproved extends Schema.TaggedError<NotAsApproved>()(
+  "NotAsApproved",
+  { branch: Schema.String, production: Schema.Boolean }
+) {
+  override get message() {
+    return `Nothing was deleted: ${this.branch} is a ${this.production ? "production" : "development"} branch now. Read it again with planetscale::branches::get and ask with what it says.`;
+  }
+}
+
+/** The input of createBranch, and the line the person reads. */
+export const newBranch = asked(
+  Schema.Struct({
     ...InDatabase,
     name: Id.annotate({ description: "The new branch's name." }),
     parent_branch: optional(Id, "The branch to branch from."),
@@ -125,16 +139,51 @@ export const createBranch = defineFunction({
       "A region slug; the database's unless given."
     ),
   }),
+  createBranchLine
+);
+
+export const createBranch = defineFunction({
+  approvalDescribe: describeId({ id: "planetscale::branches::create" }),
+  description:
+    "Creates a development branch of a PlanetScale database, from its default branch unless parent_branch is given. PlanetScale can bill a branch for as long as it exists, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise). Needs an account whose sign-in granted writing branches.",
+  error: Schema.Union([...Failure.members, NeedsPersonApproval]),
+  id: "planetscale::branches::create",
+  onBehalf: "spends",
+  input: newBranch.input,
   output: Branch,
 });
+export const describeCreateBranch = describeContract({
+  ...createBranch,
+  input: newBranch.described,
+});
+
+/** The input of deleteBranch, and the line the person reads. */
+export const branchDeletion = asked(
+  Schema.Struct({
+    ...OnBranch,
+    production: Schema.Boolean.annotate({
+      description:
+        "Whether it is a production branch, from planetscale::branches::get.",
+    }),
+  }),
+  deleteBranchLine
+);
 
 export const deleteBranch = defineFunction({
+  approvalDescribe: describeId({ id: "planetscale::branches::delete" }),
   description:
-    "Deletes one branch of a PlanetScale database, for good. Needs an account whose sign-in granted deleting branches.",
-  error: Failure,
+    "Deletes one branch of a PlanetScale database with its data, for good and for everyone who uses it. It runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), and does nothing when the branch is production and the call says it is not, or the other way round (NotAsApproved). Needs an account whose sign-in granted deleting branches.",
+  error: Schema.Union([...Failure.members, NeedsPersonApproval, NotAsApproved]),
   id: "planetscale::branches::delete",
-  input: Schema.Struct(OnBranch),
+  // Others work on the database too.
+  onBehalf: "sends",
+  input: branchDeletion.input,
   output: Schema.Struct({ branch: Schema.String }),
+});
+
+export const describeDeleteBranch = describeContract({
+  ...deleteBranch,
+  input: branchDeletion.described,
 });
 
 export const listChanges = defineFunction({

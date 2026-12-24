@@ -1,8 +1,0 @@
-{
-  "sendsOrSpends": {
-    "planetscale::branches::create": "Unsure: a branch can add to the database's bill"
-  },
-  "backlog": [
-    "planetscale::branches::delete"
-  ]
-}
