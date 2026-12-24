@@ -29,11 +29,13 @@ import {
   elseTotals,
   exact,
   exactList,
+  inRoom,
   line,
   mayGo,
   named,
   nothing,
   own,
+  plainId,
   shorter,
   shown,
   takesOnly,
@@ -261,6 +263,48 @@ test.each([
   }
 );
 
+const isElsewhere = (name: string) => !name.endsWith("@example.com");
+test("the names to read first come before any other, whatever their kind and place", () => {
+  const invites = askedWithTotals(
+    Schema.Struct({
+      optional: Schema.Array(Schema.String),
+      to: Schema.Array(Schema.String),
+    }),
+    ({ optional, to }) =>
+      elseTotals(line`Invite ${exactList([...to, ...optional])}`, {
+        always: line`Invite`,
+        parts: [
+          named(to, "guest", "guests", isElsewhere),
+          named(optional, "optional", "optional", isElsewhere),
+        ],
+      })
+  );
+  const to = Array.from({ length: 20 }, (_, at) => `guest${at}@example.com`);
+  assert.equal(
+    invites.line({
+      optional: ["a@example.com", "z@example.net"],
+      to: [...to, "eve@example.org"],
+    }),
+    '21 guests, 2 optional. Invite. More: open the whole call. Some of it: guests "eve@example.org"; optional "z@example.net"; guests "guest0@example.com", "guest10@example.com", "guest11@example.com", "guest12@example.com", "guest13@example.com"'
+  );
+});
+
+const lineTo = (to: readonly string[], isFirst?: typeof isElsewhere) =>
+  askedWithTotals(Schema.Struct({ to: Schema.Array(Schema.String) }), () =>
+    elseTotals(line`Invite ${exactList(to)}`, {
+      always: line`${shorter(own("Invite them to a party that goes on for as long as anybody stays, with a word to each of them beforehand, another afterwards and a small present"), own("Invite them to a party"))}${mayGo(2, own(" in the garden"))}`,
+      parts: [named(to, "guest", "guests", isFirst)],
+    })
+  ).line({ to });
+test("the words get fewer until one name to read first fits, and what may go last stays", () => {
+  const to = [...paths(30, "team"), `${"eve".repeat(12)}@example.org`];
+  assert.match(lineTo(to), /^31 guests\. Invite them to a party that goes on/u);
+  assert.match(
+    lineTo(to, (name) => name.startsWith("eve")),
+    /^31 guests\. Invite them to a party in the garden\. More: .* Some of it: guests "eve/u
+  );
+});
+
 test("a name that comes again and again keeps no other out", () => {
   const changed = [...paths(300).fill("a.tf"), "b.tf"];
   assert.match(
@@ -376,6 +420,29 @@ test.each([
 ])("only what reads as one name goes without quotes: %s", (name, said) => {
   assert.equal(shown(bare(name)), said);
 });
+
+test("a piece says itself in the room that a line put together elsewhere gives it", () => {
+  const unit = shorter(own(" characters"), nothing);
+  const piece = line`${shorter(own("the event "), nothing)}${cutSized("Road trip ".repeat(25), unit)}`;
+  assert.equal(
+    inRoom(piece, { most: 20, words: 0 }),
+    'the event "Road trip Road tr…" (250 characters)'
+  );
+  assert.equal(
+    inRoom(piece, { most: 20, words: 1 }),
+    '"Road trip Road tr…" (250)'
+  );
+});
+
+test.each([
+  ["c_team-1", "(id …c_team-1)"],
+  ["a) deleted", '(id …"a) deleted")'],
+])(
+  "an id goes without quotes only when nothing else is in it: %s",
+  (id, said) => {
+    assert.equal(shown(line`(id …${plainId(id)})`), said);
+  }
+);
 
 test("a function without totals asks for nothing more, and refuses what names too much", async () => {
   const strict = asked(Commit, ({ changed }) => line`${exactList(changed)}`);
