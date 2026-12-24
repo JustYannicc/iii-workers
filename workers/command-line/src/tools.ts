@@ -6,8 +6,8 @@ import type { ToolName } from "./contracts.ts";
 const HOST = "{here}";
 const ADDRESS = `http://${HOST}`;
 
-/** What a tool holds in place of a sign-in. It opens nothing anywhere. */
-const PLACEHOLDER = "placeholder-not-a-sign-in";
+/** What a tool holds in place of a sign-in. It opens nothing. Vercel takes no dash in one. */
+const PLACEHOLDER = "placeholderNotASignIn";
 
 /** Where at a service a tool's requests go: all that connect records of an address. */
 export const TEMPLATES = {
