@@ -135,6 +135,41 @@ const Id = Schema.String.annotate({
   description: "The automation's id, from apps::automations::list.",
 });
 
+/** What an agent sees beside the input's schema: a whole automation, to write its own after. */
+export const EXAMPLE = {
+  description: "Turns each invoice that arrives into a task.",
+  name: "Invoices to tasks",
+  steps: [
+    {
+      function: "gmail::messages::read",
+      id: "mail",
+      kind: "call",
+      title: "Read the mail",
+      with: { account: "{{event.account}}", id: "{{event.message_id}}" },
+    },
+    {
+      id: "invoice",
+      kind: "if",
+      title: "Is it an invoice?",
+      when: { contains: "invoice", value: "{{mail.subject}}" },
+      yes: [
+        {
+          function: "todoist::tasks::create",
+          id: "task",
+          kind: "call",
+          title: "Add a task",
+          with: { content: "Pay: {{mail.subject}}" },
+        },
+      ],
+    },
+  ],
+  trigger: {
+    event: "gmail::on-message-received",
+    kind: "event",
+    where: { place: "inbox" },
+  },
+} as const;
+
 export const saveAutomation = defineFunction({
   description:
     "Saves an automation the person described: what starts it and the steps it takes. It works at once, with no deployment, and stays after a restart. A call in it that sends, spends, deletes for good or changes something at home waits for the person's yes on every run, as an agent's own call does. Give an id to change one that exists.",
@@ -154,7 +189,7 @@ export const saveAutomation = defineFunction({
           "Whether it starts by itself from now on. true when left out.",
       })
     ),
-  }),
+  }).annotate({ examples: [EXAMPLE] }),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     asksFirst: Schema.Array(Schema.String).annotate({
