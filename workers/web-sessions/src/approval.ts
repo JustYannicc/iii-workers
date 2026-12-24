@@ -9,7 +9,7 @@ import type { Approval, ApprovalSpec, PersonApproved } from "person-approval";
 
 import { NotAllowed } from "./contracts.ts";
 import type { Step } from "./contracts.ts";
-import { isReadable, tellsWhat } from "./deletion.ts";
+import { isReadable, tellsWhat, unreadRequest } from "./deletion.ts";
 import { canonical } from "./preview.ts";
 import type { Approval as WireApproval } from "./step-shape.ts";
 
@@ -219,15 +219,13 @@ export const markOf = (site: string, approval: Approval) => {
       );
 };
 
+/** The arguments the person approved, as JSON; null when they are none. */
+export const argumentsOf = (approval: Approval): Schema.Json =>
+  Option.getOrNull(Schema.decodeUnknownOption(Schema.Json)(approval.arguments));
+
 /** Every fact among the arguments the person approved. */
 export const approvedFactsOf = (approval: Approval): ReadonlySet<string> =>
-  new Set(
-    factsIn(
-      Option.getOrNull(
-        Schema.decodeUnknownOption(Schema.Json)(approval.arguments)
-      )
-    )
-  );
+  new Set(factsIn(argumentsOf(approval)));
 
 /** The approval a proof carries, or NotAllowed when it was not issued in this process. */
 export const issuedApproval = (
@@ -250,7 +248,7 @@ export const issuedApproval = (
  * What a write's approval must hold, checked by the kit as it builds one and by web-sessions
  * before a run: every fact a preview must show is among the approved arguments, every preview has
  * one, and the terms (the total, the recipient, or what a send publishes or a deletion takes) are
- * among them.
+ * among them. A deletion for good sends no request of its own from its commit on.
  */
 export const approvalHolds = (
   site: string,
@@ -279,6 +277,14 @@ export const approvalHolds = (
         site,
       });
     }
+    const unread =
+      mark === "deletes_for_good" ? unreadRequest(input.steps) : undefined;
+    if (unread !== undefined) {
+      return yield* new NotAllowed({
+        reason: `step ${unread + 1} sends a request nothing compares with what the person approved: a deletion for good commits on the page its preview read, or goes through approvedJson`,
+        site,
+      });
+    }
     yield* carriesTheTerms(site, mark, input, previews, approvedFacts);
   });
 
@@ -295,9 +301,7 @@ export const approvedIntent = (
     yield* Effect.annotateCurrentSpan({ approvedAt: approval.decidedAt });
     const bare: WireApproval = {
       account: input.account,
-      arguments: Option.getOrNull(
-        Schema.decodeUnknownOption(Schema.Json)(approval.arguments)
-      ),
+      arguments: argumentsOf(approval),
       contract: { id: approval.contract.id, on_behalf: onBehalf },
       nonce: freshNonce(),
       shows: input.shows,
