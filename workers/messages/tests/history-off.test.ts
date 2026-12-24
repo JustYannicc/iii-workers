@@ -89,6 +89,7 @@ const unknownDb = (functionId: string, db: string) =>
 const setup = (env: Record<string, string>) => {
   const database: { functionId: string; db: string }[] = [];
   const asked: string[] = [];
+  const searched: (typeof b.search.input.Type)[] = [];
   const observers: string[] = [];
   const events: WideEvent[] = [];
   const backend = serve(
@@ -125,8 +126,9 @@ const setup = (env: Record<string, string>) => {
       asked.push(b.get.id);
       return Effect.succeed({ message: said(input.message, 1) });
     }),
-    implement(b.search, () => {
+    implement(b.search, (input) => {
       asked.push(b.search.id);
+      searched.push(input);
       return Effect.succeed({ has_more: false, messages: [said("m1", 1)] });
     })
   );
@@ -160,7 +162,7 @@ const setup = (env: Record<string, string>) => {
   type Provided = Layer.Success<typeof live>;
   const run = async <A, E>(effect: Effect.Effect<A, E, Provided>) =>
     await Effect.runPromise(Effect.scoped(effect.pipe(Effect.provide(live))));
-  return { asked, database, events, observers, run };
+  return { asked, database, events, observers, run, searched };
 };
 
 const OFF = { available: false, reason: OFF_REASON };
@@ -267,6 +269,30 @@ test("with MESSAGES_DATABASE unset the hub starts, serves list, get, search, del
   const raised = events.filter((event) => event.action === onMessage.id);
   assert.equal(raised.length, 2);
   assert.match(eventText(events), /"kept":"history_off"/u);
+});
+
+test("a search hands the backends its times in UTC, as they give a message's, and refuses one that is no time", async () => {
+  const { run, searched } = setup({});
+  const query = "note";
+  await run(
+    call(search, {
+      after: "2026-12-01T11:00:00+02:00",
+      before: "2026-12-02",
+      query,
+    })
+  );
+  assert.deepEqual(searched, [
+    {
+      after: "2026-12-01T09:00:00.000Z",
+      before: "2026-12-02T00:00:00.000Z",
+      query,
+    },
+  ]);
+  const refused = await run(
+    Effect.flip(call(search, { after: "yesterday", query }))
+  );
+  assert.equal(refused._tag, "BadId");
+  assert.equal(searched.length, 1);
 });
 
 test.each(["", "   ", "\t"])(

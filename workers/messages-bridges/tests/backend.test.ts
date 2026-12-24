@@ -376,6 +376,36 @@ test("search keeps only messages with the media asked for", async () => {
   assert.deepEqual(await find({ query }), new Set(Object.keys(said)));
 });
 
+const textOf = (body: string) => ({ body, msgtype: "m.text" });
+
+test("search finds a message by the words of its edit, and shows it once, as edited", async () => {
+  const w = await signedIn();
+  const edit = (of: string, body: string) =>
+    w.hs.arrive(ROOM, ALICE, {
+      ...textOf(`* ${body}`),
+      "m.new_content": textOf(body),
+      "m.relates_to": { event_id: of, rel_type: "m.replace" },
+    });
+  const meet = w.hs.arrive(ROOM, ALICE, textOf("see you at five")).event_id;
+  edit(meet, "see you at the station");
+  const train = w.hs.arrive(
+    ROOM,
+    ALICE,
+    textOf("the station is loud")
+  ).event_id;
+  edit(train, "the station is quiet");
+  edit("$gone", "a station nobody has");
+
+  const { messages } = await ok(w, call(c.search, { query: "station" }));
+  assert.deepEqual(
+    messages.map(({ id, text }) => [id, text]),
+    [
+      [train, "the station is quiet"],
+      [meet, "see you at the station"],
+    ]
+  );
+});
+
 test("every function refuses a caller that is not the hub, before reaching the homeserver", async () => {
   const w = await signedIn();
   const calls: readonly Effect.Effect<
