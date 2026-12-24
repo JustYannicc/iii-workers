@@ -348,6 +348,9 @@ test("the default list covers every known way around step A", () => {
     "router::abort",
     "router::chat",
     "router::complete",
+    "router::on_config_changed",
+    "router::on_functions_changed",
+    "router::on_secret_changed",
     "router::route",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);

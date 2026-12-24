@@ -101,7 +101,11 @@
   },
   {
     "glob": "router::route",
-    "why": "Which provider and account a request would go to: the router's own planning."
+    "why": "Which provider a request would go to: the router's own planning."
+  },
+  {
+    "glob": "router::on_*",
+    "why": "The router's own notices: make it read its settings again, or drop a key it holds."
   },
   {
     "glob": "provider::*",
