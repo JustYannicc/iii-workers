@@ -26,6 +26,13 @@ type Next =
   | Identity
   | { readonly status: number; readonly errcode: string };
 
+/** A wait or an answer the bridge has not answered yet. */
+interface Held {
+  readonly id: string;
+  readonly at: Pending;
+  readonly response: ServerResponse;
+}
+
 interface Pending {
   readonly step: string;
   readonly cycle: number;
@@ -83,6 +90,10 @@ export const telegramBridge = (secret: string) => {
   const started: string[] = [];
   const submitted: Readonly<Record<string, string>>[] = [];
   const cancelled: string[] = [];
+  /** The sessions open at Telegram, whether the bridge knows of them or not. */
+  const sessions = new Set<string>();
+  /** What the bridge holds while nothing is scripted. */
+  let held: Held | undefined;
   /** The state each login reports, in place of connected. */
   const states = new Map<string, Schema.Json>();
 
@@ -122,10 +133,12 @@ export const telegramBridge = (secret: string) => {
   const goOn = (id: string, at: Pending, response: ServerResponse) => {
     const [field = ""] = at.step.split(".", 1);
     const answer = next.shift();
-    pending.delete(id);
     if (answer === undefined) {
-      reply(response, {}, 500);
-    } else if (answer === "rotate") {
+      held = { at, id, response };
+      return;
+    }
+    pending.delete(id);
+    if (answer === "rotate") {
       reply(response, qr(id, at.cycle + 1));
     } else if (answer === "ask_password") {
       reply(
@@ -147,6 +160,7 @@ export const telegramBridge = (secret: string) => {
         answer.status
       );
     } else {
+      sessions.add(answer.id);
       logins.set(answer.id, answer);
       reply(response, {
         complete: { user_login_id: answer.id },
@@ -186,6 +200,7 @@ export const telegramBridge = (secret: string) => {
   const post = (path: string, raw: Buffer, response: ServerResponse) => {
     const [, section, verb, id = ""] = path.split("/");
     if (section === "logout" && verb !== undefined && logins.delete(verb)) {
+      sessions.delete(verb);
       reply(response, {});
     } else if (verb === "start") {
       started.push(id);
@@ -196,6 +211,12 @@ export const telegramBridge = (secret: string) => {
       );
     } else if (verb === "cancel" && pending.delete(id)) {
       cancelled.push(id);
+      // What it was answering ends as stopped. A session Telegram has opened meanwhile stays open
+      // (provisioninglogin.go:849-862, login.go:195-199).
+      if (held?.id === id) {
+        reply(held.response, { errcode: "FI.MAU.BRIDGE.LOGIN_CANCELLED" }, 410);
+        held = undefined;
+      }
       reply(response, {});
     } else {
       step(id, path, raw, response);
@@ -231,5 +252,29 @@ export const telegramBridge = (secret: string) => {
       });
     }
   };
-  return { cancelled, handle, logins, next, started, states, submitted };
+  return {
+    cancelled,
+    /** The phone confirmed: Telegram has opened the session, the bridge has not said so yet. */
+    confirm: ({ id }: Identity) => {
+      sessions.add(id);
+    },
+    handle,
+    /** Whether the bridge is still answering a wait or a submitted field. */
+    holds: () => held !== undefined,
+    logins,
+    next,
+    /** Answers what is held with `answer`. */
+    release: (answer: Next) => {
+      const now = held;
+      held = undefined;
+      next.push(answer);
+      if (now !== undefined) {
+        goOn(now.id, now.at, now.response);
+      }
+    },
+    sessions,
+    started,
+    states,
+    submitted,
+  };
 };

@@ -65,6 +65,13 @@ export interface NetworkModule {
     readonly next: number;
     readonly code?: number;
   };
+  /**
+   * The most seconds a sign-in the person stops waits for what is on its way at the bridge (a code
+   * the phone may have confirmed, an answer just sent) before its login is stopped there. For a
+   * network whose bridge, stopped in that moment, forgets the session without ending it at the
+   * network. None: the login is stopped at once.
+   */
+  readonly answersFirst?: number;
   /** What the network's own app does among the operations this backend does not carry. */
   readonly has?: ReadonlySet<Operation>;
   /** The Matrix localpart of a login's own ghost; `<network>_<login>` unless said. */
@@ -151,6 +158,7 @@ export interface Network {
   readonly label: string;
   /** Whether a module describes it; only those get a row on connect's page. */
   readonly described: boolean;
+  readonly answersFirst: number;
   readonly refusals: NetworkModule["refusals"];
   readonly flow: NetworkModule["flow"];
   readonly fields: NonNullable<NetworkModule["fields"]>;
@@ -179,6 +187,12 @@ const wordsFor = (module: NetworkModule | undefined) => ({
   sessionLeft: module?.sessionLeft,
 });
 
+/** How long what a network's sign-in shows lasts, and what is on its way when it is stopped. */
+const timesFor = (module: NetworkModule | undefined) => ({
+  answersFirst: module?.answersFirst ?? 0,
+  lasts: module?.lasts ?? { code: 180, first: 30, next: 30 },
+});
+
 /**
  * A network with its module's choices, or the defaults: the bridge's first flow, nothing it lacks
  * (every operation is sent to the network's own app), and QR codes good for 30 seconds.
@@ -195,9 +209,9 @@ export const resolved = (
   has: module?.has ?? new Set(OPERATIONS),
   heldBack: module?.heldBack ?? new Set(),
   label: module?.label ?? network,
-  lasts: module?.lasts ?? { code: 180, first: 30, next: 30 },
   network,
   browserSignIn: module?.browserSignIn,
+  ...timesFor(module),
   ...wordsFor(module),
   refuseField: module?.refuseField ?? refuseNone,
 });

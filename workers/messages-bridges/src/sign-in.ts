@@ -53,6 +53,7 @@ import {
 import type { HandOverNext } from "./sign-in-browser.ts";
 import {
   abandoning,
+  answersFirst,
   keepFinished,
   letGo,
   prune,
@@ -84,6 +85,8 @@ import {
 const WAIT_SECONDS = 120;
 /** How long submitting answers waits for the bridge's next step. */
 const SUBMIT_SECONDS = 45;
+/** How long a person who asks for a code in place of the QR waits for a scan on its way. */
+const SWITCH_SECONDS = 2;
 const ENDED = ENDS.ended();
 /** What the bridge answers a login that timed out or was stopped. */
 const GONE = 410;
@@ -435,34 +438,49 @@ const begin = (id: string, sign: SignIn, bridge: Bridge, code: boolean) =>
     return yield* answerFor(id, sign, first);
   }).pipe(settled(id, sign));
 
+/**
+ * Submits a step in the background, as what the sign-in has on its way at the bridge. It notes a
+ * login the bridge finished itself, before anything reads its answer: the request can be cut short,
+ * the noting cannot, so a sign-in let go of right after the bridge answered still holds the login's
+ * id and ends it.
+ */
+const onItsWay = (
+  sign: SignIn,
+  bridge: Bridge,
+  current: Step,
+  answers: Readonly<Record<string, string>>,
+  seconds: number
+) =>
+  Effect.gen(function* submittingBehind() {
+    const { user } = yield* Machine;
+    const where = yield* provisioning(bridge);
+    const sent = Effect.runFork(
+      Effect.uninterruptibleMask((restore) =>
+        restore(
+          submitStep(bridge, { user, where }, current, answers, seconds)
+        ).pipe(
+          Effect.tap((answer) =>
+            Effect.sync(() => {
+              const login = answer.complete?.user_login_id;
+              if (answer.type === "complete" && login !== undefined) {
+                sign.made.add(login);
+              }
+            })
+          )
+        )
+      )
+    );
+    sign.waiting = sent;
+    return sent;
+  });
+
 /** Waits at the bridge, in the background, for what a shown code leads to; what is shown meanwhile. */
 const waitFor = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
   Effect.gen(function* waiting() {
     const { stepWaitSeconds } = yield* settings.get;
-    if (sign.waiting === undefined) {
-      const { user } = yield* Machine;
-      const where = yield* provisioning(bridge);
-      // The wait notes a login the bridge finished itself, before anything reads its answer: the
-      // request can be cut short, the noting cannot, so a sign-in let go of right after the bridge
-      // answered still holds the login's id and ends it.
-      sign.waiting = Effect.runFork(
-        Effect.uninterruptibleMask((restore) =>
-          restore(
-            submitStep(bridge, { user, where }, current, {}, WAIT_SECONDS)
-          ).pipe(
-            Effect.tap((answer) =>
-              Effect.sync(() => {
-                const login = answer.complete?.user_login_id;
-                if (answer.type === "complete" && login !== undefined) {
-                  sign.made.add(login);
-                }
-              })
-            )
-          )
-        )
-      );
-    }
-    const awaited = sign.waiting;
+    const awaited =
+      sign.waiting ??
+      (yield* onItsWay(sign, bridge, current, {}, WAIT_SECONDS));
     const ended = yield* Fiber.await(awaited).pipe(
       Effect.timeoutOption(`${stepWaitSeconds} seconds`)
     );
@@ -587,16 +605,16 @@ const submit = (
     if (answers === undefined) {
       return sign.shown ?? (yield* answerFor(id, sign, current));
     }
-    const { user } = yield* Machine;
-    const where = yield* provisioning(bridge);
-    const next = yield* submitStep(
-      bridge,
-      { user, where },
-      current,
-      answers,
-      SUBMIT_SECONDS
-    );
-    return yield* answerFor(id, sign, next);
+    const sent =
+      sign.waiting ??
+      (yield* onItsWay(sign, bridge, current, answers, SUBMIT_SECONDS));
+    const next = yield* Fiber.await(sent);
+    if (sign.waiting !== sent) {
+      // Stopped while the answer was on its way: whoever stopped it ends what came of it.
+      return refused(ENDED);
+    }
+    sign.waiting = undefined;
+    return yield* answerFor(id, sign, yield* next);
   }).pipe(settled(id, sign, current));
 
 /** A sign-in begun now, at the bridge of connect's row. */
@@ -672,7 +690,7 @@ export const stepLive = implement(step, (input) =>
     if (wantsCode || current === undefined) {
       // A code in place of the QR: the QR's login stops (one scanned meanwhile is ended), and one
       // by phone number starts. The wait is let go of first, so a step still waiting on it sees so.
-      yield* letGo(sign);
+      yield* letGo(sign, SWITCH_SECONDS);
       return yield* begin(id, sign, bridge, true);
     }
     if (current.type === "user_input") {
@@ -695,7 +713,19 @@ export const cancelLive = implement(cancel, (input) =>
     ) {
       return { cancelled: false };
     }
-    yield* abandoning(input.sign_in_id, sign, letGo(sign));
+    const stopping = abandoning(input.sign_in_id, sign, letGo(sign));
+    // The person does not wait for what is on its way: it is answered for and ended behind this.
+    // Started at once, so that no later step of the sign-in finds it still going on.
+    yield* sign.waiting !== undefined && answersFirst(sign) > 0
+      ? stopping.pipe(
+          Effect.catchTag("StepUnavailable", () =>
+            Effect.logWarning(
+              "A cancelled sign-in could not be stopped at the bridge"
+            )
+          ),
+          Effect.forkDetach({ startImmediately: true })
+        )
+      : stopping;
     yield* note({ network: sign.bridge?.network });
     return { cancelled: true };
   })

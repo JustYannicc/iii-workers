@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 
+import { Effect } from "effect";
 import { call, eventText } from "iii-effect";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
-import { accounts, chats, forget, step } from "../../src/contracts.ts";
+import { accounts, cancel, chats, forget, step } from "../../src/contracts.ts";
 import { networkOf } from "../../src/networks/index.ts";
 import { selfOf } from "../../src/portals.ts";
 import { keptAccounts } from "../../src/sign-in-state.ts";
@@ -280,4 +281,97 @@ test("a session ended in Telegram may sign in again, an account Telegram closed 
     state_event: "BAD_CREDENTIALS",
   });
   assert.ok("show" in (await advance({ account: "home" })));
+});
+
+/**
+ * A sign-in stopped by the person, as Cancel or a closed page stops it, and what happens on the
+ * same running worker after Cancel has answered.
+ */
+const stop = async (
+  w: World,
+  sign: { readonly account: string; readonly sign_in_id: string },
+  after: () => Promise<void>
+) => {
+  const answer = await w.run(
+    Effect.tap(call(cancel, { ...sign, service }), (answered) =>
+      Effect.promise(async () => {
+        assert.deepEqual(answered, { cancelled: true });
+        await after();
+      })
+    ),
+    "connect"
+  );
+  assert.ok(answer._tag === "Success");
+};
+
+/** Nothing is left open at Telegram or at the bridge. */
+const nothingLeft = async ({
+  logins,
+  sessions,
+}: ReturnType<typeof telegramBridge>) => {
+  await vi.waitFor(() => {
+    assert.deepEqual([...sessions], []);
+    assert.deepEqual([...logins], []);
+  });
+};
+
+test("Cancel just after the phone confirmed answers at once, and the session Telegram opened is signed out", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  assert.ok(bridge.holds());
+  bridge.confirm(first);
+  await stop(w, sign, async () => {
+    assert.deepEqual(bridge.cancelled, []);
+    bridge.release(first);
+    await nothingLeft(bridge);
+  });
+  assert.deepEqual(await keptNow(w), []);
+});
+
+test("Cancel with nothing confirmed ends the sign-in here at once, and at the bridge when the code has run out", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  await stop(w, sign, async () => {
+    assert.match(whyOf(await advance(sign)), /start again/u);
+    assert.deepEqual(bridge.cancelled, []);
+    bridge.release("rotate");
+    await vi.waitFor(() => {
+      assert.equal(bridge.cancelled.length, 1);
+    });
+  });
+  await nothingLeft(bridge);
+});
+
+test("Cancel while the password is on its way leaves neither a session nor an account", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  bridge.next.push("ask_password");
+  const password = asked(await advance(sign));
+  const submitting = advance({
+    ...sign,
+    input: { [password.name]: PASSWORD },
+  });
+  await vi.waitFor(() => {
+    assert.ok(bridge.holds());
+  });
+  bridge.confirm(first);
+  await stop(w, sign, async () => {
+    bridge.release(first);
+    assert.match(whyOf(await submitting), /start again/u);
+    await nothingLeft(bridge);
+  });
+  assert.deepEqual(await keptNow(w), []);
+});
+
+test("asking for a code just after the phone confirmed signs that session out first", async () => {
+  const { advance, bridge, start } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  bridge.confirm(first);
+  const switching = advance({ ...sign, input: { use: "code" } });
+  bridge.release(first);
+  assert.equal(asked(await switching).kind, "phone");
+  await nothingLeft(bridge);
 });
