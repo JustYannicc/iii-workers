@@ -47,8 +47,10 @@ export const StoredRun = Schema.Struct({
   retried: Schema.optionalKey(
     Schema.Struct({ at: Schema.Finite, times: Schema.Int })
   ),
-  /** Since when it waits for a call with nothing there for the person to answer. */
-  waitsForNothing: Schema.optionalKey(Schema.Finite),
+  /** Which calls it waits for with nothing there for the person to answer, and since when. */
+  waitsForNothing: Schema.optionalKey(
+    Schema.Struct({ calls: Schema.String, since: Schema.Finite })
+  ),
   /** `starting` until the harness has it. */
   state: Schema.Literals(["starting", "running"]),
   /** The steps as they were when it started: a change reaches the next run, not this one. */
@@ -111,10 +113,10 @@ export class Store extends Context.Service<
     readonly markStopping: (key: Key, why: string) => Kept<Option.Option<Run>>;
     /** Keeps how often it was tried again; false when it ended or changed meanwhile. */
     readonly keepRetried: (run: Run, retried: Run["retried"]) => Kept<boolean>;
-    /** Keeps since when it waits for nothing; false when it ended or changed meanwhile. */
+    /** Keeps what it waits for with nothing to answer; false when it ended or changed meanwhile. */
     readonly keepWaiting: (
       run: Run,
-      since: number | undefined
+      waits: Run["waitsForNothing"]
     ) => Kept<boolean>;
     /** Writes how a run ended; a second end changes nothing. */
     readonly end: (run: Run, at: number, why?: string) => Kept<void>;
@@ -258,13 +260,13 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
           _was === undefined ? started : { ...started, retried: _was },
           retried === undefined ? started : { ...started, retried }
         ),
-      keepWaiting: (started, since) => {
+      keepWaiting: (started, waits) => {
         const { waitsForNothing: _was, ...rest } = started;
         return journal.swap(
           live,
           liveSlot(started),
           started,
-          since === undefined ? rest : { ...rest, waitsForNothing: since }
+          waits === undefined ? rest : { ...rest, waitsForNothing: waits }
         );
       },
       markStopping: (key, why) =>

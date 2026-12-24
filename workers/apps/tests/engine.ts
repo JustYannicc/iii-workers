@@ -178,9 +178,12 @@ const standIns = (world: World) =>
         return { turn_id: "again" };
       })
     ),
-    implement(approvalsPending, () =>
+    // As the gate does: only the conversation it was asked about.
+    implement(approvalsPending, ({ session_id }) =>
       Effect.sync(() => ({
-        pending: world.held.map((session_id) => ({ session_id })),
+        pending: world.held
+          .filter((held) => held === session_id)
+          .map((held) => ({ session_id: held })),
       }))
     ),
     implement(harnessStatus, () => Effect.sync(() => world.status))

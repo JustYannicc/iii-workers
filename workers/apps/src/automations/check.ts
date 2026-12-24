@@ -360,7 +360,7 @@ const OPEN_EVENTS = new Set(["connect::accounts::on-changed"]);
 
 export const isClosed = (event: string): boolean => {
   // A worker of another namespace is written with it: `laptop/shell::…`.
-  const id = event.slice(event.lastIndexOf("/") + 1);
+  const id = event.replace(/^[^:/]*\//u, "");
   const worker = id.split("::")[0] ?? "";
   if (OPEN_EVENTS.has(id)) {
     return false;

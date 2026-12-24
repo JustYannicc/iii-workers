@@ -113,16 +113,14 @@ const runLive = implement(runAutomation, ({ event = null, id }) =>
     if (automation.removed) {
       return yield* new NoSuchAutomation({ id });
     }
-    const { trigger } = automation;
     // What a scheduled one reads is the time it runs, and that is now.
-    const { event_id: _tick, ...now } =
-      trigger.kind === "schedule"
+    const read =
+      event === null && automation.trigger.kind === "schedule"
         ? scheduledAt(
             new Date(yield* Clock.currentTimeMillis),
-            trigger.timezone
+            automation.trigger.timezone
           )
-        : { event_id: "" };
-    const read = event === null && trigger.kind === "schedule" ? now : event;
+        : event;
     const started = yield* startRun(automation, read, "hand");
     return started.kind === "started"
       ? { chat: chatOf(started.run), run: started.run.id }

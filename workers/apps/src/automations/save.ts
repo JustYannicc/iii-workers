@@ -255,9 +255,10 @@ const firstOf = (
 const changedOf = (
   was: Automation,
   definition: Definition,
-  on: boolean,
+  wanted: boolean | undefined,
   now: number
 ): Automation => {
+  const on = wanted ?? was.on;
   const revision = was.revision + 1;
   const next: Automation = {
     ...definition,
@@ -277,7 +278,8 @@ const changedOf = (
     was.stoppedBecause === undefined || on
       ? next
       : { ...next, stoppedBecause: was.stoppedBecause };
-  const stoppedAt = was.on && !on ? now : was.stoppedAt;
+  // Asked for by name, off ends its runs too where it was paused before.
+  const stoppedAt = wanted === false ? now : was.stoppedAt;
   return stoppedAt === undefined ? noted : { ...noted, stoppedAt };
 };
 
@@ -300,7 +302,7 @@ export const saveLive = implement(
       const next =
         was === undefined
           ? firstOf(definition, on, now)
-          : changedOf(was, definition, on, now);
+          : changedOf(was, definition, wanted, now);
       log.set({ automation: { id: next.id, revision: next.revision } });
       const chat = sessionOf(yield* CurrentInvocation);
       const kept = chat === undefined ? next : { ...next, savedIn: chat };

@@ -897,7 +897,7 @@ test("another event that names its change alike starts a run of its own", async 
   );
 });
 
-test("a run whose call was lost ends and says so, one that waits for a yes goes on waiting", async () => {
+test("a run whose call was lost ends and says so, one that waits for a yes or gets on does not", async () => {
   const world = makeWorld();
   await onWorld(
     world,
@@ -907,18 +907,41 @@ test("a run whose call was lost ends and says so, one that waits for a yes goes 
       const now = store
         .run({ automation: id, id: run.id })
         .pipe(Effect.map(Option.getOrThrow));
-      const longAgo = Date.now() - 31 * 60_000;
-      world.status = { status: "awaiting_functions" };
-      yield* lookAfter(yield* now);
-      assert.notEqual((yield* now).waitsForNothing, undefined);
+      const look = now.pipe(Effect.flatMap(lookAfter));
+      const since = Date.now() - 31 * 60_000;
+      const waitsSinceLong = now.pipe(
+        Effect.flatMap((kept) =>
+          store.keepWaiting(kept, { calls: "mail", since })
+        )
+      );
+      const waiting = {
+        pending_function_calls: ["mail"],
+        status: "awaiting_functions",
+      };
+      world.status = waiting;
+      yield* look;
+      assert.equal((yield* now).waitsForNothing?.calls, "mail");
+      // Something else runs or waits by now: what was seen before says nothing about it.
+      for (const status of [
+        { status: "running" },
+        { open_asks: 1, status: "completed" },
+        { ...waiting, pending_function_calls: ["next"] },
+      ]) {
+        yield* waitsSinceLong;
+        world.status = status;
+        yield* look;
+        assert.notEqual((yield* now).waitsForNothing?.calls, "mail");
+        assert.deepEqual(world.stopped, []);
+      }
+      world.status = waiting;
       world.held.push(chat);
-      yield* store.keepWaiting(yield* now, longAgo);
-      yield* lookAfter(yield* now);
+      yield* waitsSinceLong;
+      yield* look;
       assert.equal((yield* now).waitsForNothing, undefined);
       assert.equal((yield* seen)[0], "waitingForYou");
       world.held.pop();
-      yield* store.keepWaiting(yield* now, longAgo);
-      yield* lookAfter(yield* now);
+      yield* waitsSinceLong;
+      yield* look;
       assert.deepEqual(world.stopped, [chat]);
       const [state, why] = yield* seen;
       assert.equal(state, "failed");

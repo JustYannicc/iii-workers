@@ -140,7 +140,7 @@ const startsOn = ({ trigger }: Pick<Definition, "trigger">): string => {
     : "by hand";
 };
 
-const LEFT_OUT = " Not shown: 99 addresses, 99 functions.".length;
+const LEFT_OUT = " Not shown: 9999 addresses, 9999 functions.".length;
 
 /** `parts` after `label` while they fit in `room`, and how many did not. */
 const listed = (
