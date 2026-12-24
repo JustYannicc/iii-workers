@@ -154,11 +154,12 @@ const FINISHED = new Set([0, 1, 2]);
 /** The problem when a checker failed naming no diagnostic, or stopped before its end. */
 const unfinished = (
   name: string,
-  checker: string,
+  checker: "tsc" | "tsrs",
   { exitCode, output }: Checked
 ): string[] => {
   const { effect, plain } = diagnosticsOf(output);
-  const said = effect.size > 0 || plain.size > 0;
+  // Effect's are read from tsrs alone, so from tsc they would explain a failure nobody is told of.
+  const said = plain.size > 0 || (checker === "tsrs" && effect.size > 0);
   if (exitCode === 0 || (said && FINISHED.has(exitCode))) {
     return [];
   }
@@ -187,7 +188,7 @@ const typeScriptFailures = (name: string, { tsc, tsrs }: Reports): string[] => {
 
 /**
  * One project's failures: TypeScript's errors, a disagreement between the two checkers on them,
- * Effect's diagnostics (tsrs reports them), and a checker that failed without saying why.
+ * Effect's diagnostics (tsrs reports them), and a checker that failed without saying why or stopped early.
  */
 export const projectFailures = (
   name: string,

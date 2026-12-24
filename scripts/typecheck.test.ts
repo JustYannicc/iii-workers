@@ -135,6 +135,14 @@ test("a checker that stops after some diagnostics is not taken for a whole repor
   );
 });
 
+test("tsc failing with nothing but Effect's codes still fails", () => {
+  const odd = { exitCode: 2, output: floating };
+  assert.match(
+    projectFailures("p", { tsc: odd, tsrs: ok }).join(","),
+    /tsc exited 2 without a diagnostic/u
+  );
+});
+
 test("a flag is not taken for a folder to check", () => {
   assert.deepEqual(foldersOf(["workers/greeter/", WITH_TSC]), [
     "workers/greeter",
