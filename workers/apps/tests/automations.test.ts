@@ -200,6 +200,81 @@ test("a run the harness had not taken when the worker stopped starts after it is
   assert.equal(back.observed.length, 1);
 });
 
+test("many at once end in a pause and one word to the person", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* flooding() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const observer = yield* watching(world);
+      const events = Array.from({ length: 500 }, (_, index) => ({
+        ...arrived,
+        event_id: `flood-${index}`,
+      }));
+      const answers = yield* Effect.forEach(
+        events,
+        (event) => deliver(observer, event),
+        { concurrency: 64 }
+      );
+      assert.equal(answers.filter(({ started }) => started).length, 3);
+      yield* sentIs(world, 3);
+      yield* waitFor("the word", () => world.told.length > 0);
+      assert.equal(world.told.length, 1);
+      assert.match(
+        world.told[0] ?? "",
+        /^Paused: Invoices, please!: It started/u
+      );
+      assert.equal((yield* call(getAutomation, { id })).automation.on, false);
+    })
+  );
+});
+
+test("an automation's own limit goes before the one in the settings", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* limiting() {
+      const { id } = yield* call(saveAutomation, {
+        ...invoices,
+        mostRunsPerHour: 1,
+      });
+      yield* call(runAutomation, { id });
+      const failed = yield* Effect.flip(call(runAutomation, { id }));
+      assert.equal(failed._tag, "NotStarted");
+    })
+  );
+});
+
+const arrivedAt = (time: number, event_id: string) => ({
+  ...arrived,
+  at: new Date(time).toISOString(),
+  event_id,
+});
+
+test("what happened before it watched is left out, also after it was off for a while", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* catchingUp() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const before = Date.now() - 60_000;
+      const first = yield* watching(world);
+      assert.deepEqual(yield* deliver(first, arrivedAt(before, "old")), {
+        started: false,
+      });
+      const during = Date.now() + 5;
+      assert.deepEqual(yield* deliver(first, arrivedAt(during, "new")), {
+        started: true,
+      });
+      yield* call(saveAutomation, { ...invoices, id, name: "Bills" });
+      const renamed = yield* watching(world);
+      assert.deepEqual(yield* deliver(renamed, arrivedAt(during, "waited")), {
+        started: true,
+      });
+    })
+  );
+});
+
 /** A saved automation with one run the harness has. */
 const running = (world: World) =>
   Effect.gen(function* startOne() {
@@ -283,6 +358,33 @@ const savedIn = async (caller: string) => {
 test("an automation keeps the chat that saved it, only where the harness says so", async () => {
   assert.equal(await savedIn("harness"), "s_1");
   assert.equal(await savedIn("some-worker"), undefined);
+});
+
+const stopsRuns = async (to: "off" | "remove") => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* stopping() {
+      const { chat, id, seen } = yield* running(world);
+      yield* call(switchAutomation, { id, to });
+      assert.deepEqual(world.stopped, [chat]);
+      assert.deepEqual(yield* seen, ["failed", "It was switched off."]);
+      const asked = yield* nextMessage(chat);
+      assert.match(JSON.stringify(asked.written), /This run is over/u);
+      const { automations } = yield* call(listAutomations, {
+        removed: to === "remove",
+      });
+      assert.equal(automations[0]?.lastRun?.state, "failed");
+    })
+  );
+};
+
+test("switching it off stops its runs, and nothing revives them", async () => {
+  await stopsRuns("off");
+});
+
+test("removing it stops its runs, and nothing revives them", async () => {
+  await stopsRuns("remove");
 });
 
 test("a change leaves one that is off off, and why it was stopped with it", async () => {

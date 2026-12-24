@@ -51,12 +51,14 @@ export const StoredAutomation = Schema.Struct({
   revision: Schema.Int,
   /** The chat whose agent saved it last, so its runs can be held to no more than that chat may. */
   savedIn: Schema.optionalKey(Schema.String),
+  /** Since when it watches what it watches: what happened before is not its business. */
+  since: Schema.optionalKey(Schema.Finite),
   /** Why the worker itself switched it off. */
   stoppedBecause: Schema.optionalKey(Schema.String),
 });
 export type Automation = typeof StoredAutomation.Type;
 
-const Row = Schema.Struct({
+const RowFields = {
   description: Schema.String,
   id: Schema.String,
   name: Schema.String,
@@ -67,7 +69,7 @@ const Row = Schema.Struct({
       "What starts it: an event's id, times with their zone, or by hand.",
   }),
   stoppedBecause: Schema.optionalKey(Schema.String),
-});
+};
 
 const RunState = Schema.Literals([
   "starting",
@@ -87,6 +89,16 @@ export const RunRow = Schema.Struct({
   state: RunState,
   why: Schema.optionalKey(
     Schema.String.annotate({ description: "Why it failed, and at which step." })
+  ),
+});
+
+const Row = Schema.Struct({
+  ...RowFields,
+  lastRun: Schema.optionalKey(
+    RunRow.annotate({
+      description:
+        "Its latest run and what came of it; absent when it never ran.",
+    })
   ),
 });
 
@@ -123,7 +135,7 @@ export const Id = Schema.String.annotate({
 
 export const listAutomations = defineFunction({
   description:
-    "The person's automations, with what starts each and whether it is on.",
+    "The person's automations: what starts each, whether it is on, when it last ran and what came of it.",
   error: CallFailed,
   id: "apps::automations::list",
   input: Schema.Struct({
@@ -153,7 +165,7 @@ export const getAutomation = defineFunction({
 
 export const switchAutomation = defineFunction({
   description:
-    "Switches an automation on or off, or takes it out of the list (remove). One that was taken out comes back when it is switched on or off. Runs already under way go on.",
+    "Switches an automation on or off, or takes it out of the list (remove). One that was taken out comes back when it is switched on or off. Off and remove also stop its runs under way, those that wait for the person included; a call already made is not taken back.",
   error: Schema.Union([NoSuchAutomation, ChangedMeanwhile, CallFailed]),
   id: "apps::automations::switch",
   input: Schema.Struct({

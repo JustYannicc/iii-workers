@@ -8,17 +8,12 @@ import { everyStep } from "./definition.ts";
 import type { Definition, Step } from "./definition.ts";
 import { functionOf } from "./next.ts";
 import { isList, isObject } from "./values.ts";
+import { saysWhere } from "./where.ts";
 
 /** What approval-gate shows of a description. */
 export const SHOWN = 256;
 const NAME_SHOWN = 40;
 const PART_SHOWN = 70;
-
-/** Arguments that say where something goes, by the last word of their name. */
-const WHERE =
-  /(?:^|_|-)(?:address(?:es)?|bcc|cc|channel|chat|domain|email|endpoint|host|href|link|number|phone|recipients?|to|uri|urls?|webhook)$/u;
-const snake = (name: string) =>
-  name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, "_").toLowerCase();
 
 /** Addresses inside any other text: a link, a mail address, a host with a path, a phone number. */
 const ADDRESS =
@@ -38,7 +33,7 @@ const addressesIn = (
   }
   return isObject(value)
     ? Object.entries(value).flatMap(([name, item]) =>
-        addressesIn(item, isWhere || WHERE.test(snake(name)))
+        addressesIn(item, isWhere || saysWhere(name))
       )
     : [];
 };

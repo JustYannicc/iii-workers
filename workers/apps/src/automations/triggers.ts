@@ -12,11 +12,13 @@ import {
   FiberSet,
   Layer,
   Option,
+  Predicate,
   Result,
   Schedule,
   Schema,
 } from "effect";
 import {
+  call,
   CurrentInvocation,
   EvlogLogger,
   implement,
@@ -26,6 +28,7 @@ import {
 } from "iii-effect";
 import type { IIIWorker, ObserveSource } from "iii-effect";
 import { isFire, Tick, toIIIExpression } from "iii-effect-adapters/schedule";
+import { notify } from "notify/contracts";
 
 import { settings } from "../settings.ts";
 import { isClosed } from "./check.ts";
@@ -33,7 +36,7 @@ import type { SCHEDULE_FIELDS } from "./check.ts";
 import { onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import type { Trigger } from "./definition.ts";
-import { handOver, lookAfter, newRun } from "./runs.ts";
+import { finish, handOver, lookAfter, newRun } from "./runs.ts";
 import type { By } from "./runs.ts";
 import { Store } from "./store.ts";
 import type { Run } from "./store.ts";
@@ -141,6 +144,10 @@ export class Triggers extends Context.Service<
      * when that is back, or it refuses.
      */
     readonly follow: (automation: Automation) => Effect.Effect<boolean>;
+    /** Sends word to the person in the background, so no start waits for it. */
+    readonly tell: (
+      word: Effect.Effect<unknown, never, IIIWorker>
+    ) => Effect.Effect<void>;
     /** Takes a saved run to the harness, in the background. */
     readonly start: (run: Run) => Effect.Effect<void>;
   }
@@ -193,22 +200,52 @@ const makeTriggers = Effect.gen(function* makeTriggers() {
       Effect.sync(() => {
         runInBackground(handOver(run));
       }),
+    tell: (word) =>
+      Effect.sync(() => {
+        runInBackground(word);
+      }),
   });
 });
 
-/** Switches off an automation that starts too often. */
+/**
+ * Whether an event is from before the automation watched. A worker keeps what nobody took: the first
+ * to watch a mailbox again would otherwise be handed every mail since the last one stopped. An event
+ * that does not say when it happened counts as new.
+ */
+const isOld = (automation: Automation, event: Schema.Json): boolean => {
+  const at =
+    Predicate.hasProperty(event, "at") && Predicate.isString(event.at)
+      ? Date.parse(event.at)
+      : Number.NaN;
+  return at < (automation.since ?? automation.createdAt);
+};
+
+/** A word to the person, in their own chat. The page says it too, so one that fails loses nothing. */
+const tellPaused = (automation: Automation, why: string) =>
+  call(
+    notify,
+    {
+      body: `${why} What happens until then is left out.`,
+      title: `Paused: ${automation.name}`,
+    },
+    { timeout: "20 seconds" }
+  ).pipe(saidOnce("telling the person that an automation was paused"));
+
+/** Pauses an automation that starts too often. */
 const brake = (automation: Automation, times: number) =>
   Effect.gen(function* brakeOne() {
     const store = yield* Store;
-    const off: Automation = {
+    const off = {
       ...automation,
       changedAt: yield* Clock.currentTimeMillis,
       on: false,
       revision: automation.revision + 1,
-      stoppedBecause: `It started ${times} times within an hour, so the next start was left out. Check whether it sets itself off, then switch it on again.`,
+      stoppedBecause: `It started ${times} times within an hour, so it was paused. Check whether it sets itself off, then switch it on again.`,
     };
+    // Of many starts at the same moment one gets to pause it, and tells the person once.
     if (yield* store.replace(automation, off)) {
       yield* (yield* Triggers).follow(off);
+      yield* (yield* Triggers).tell(tellPaused(automation, off.stoppedBecause));
     }
     (yield* EvlogLogger).warn(
       "An automation was switched off: it started too often",
@@ -230,18 +267,23 @@ export const startRun = (automation: Automation, event: Schema.Json, by: By) =>
     if (yield* store.has(run)) {
       return { kind: "already" } satisfies Started;
     }
-    const { mostRunsPerHour } = yield* settings.get;
-    const times = yield* store.countStart(
-      automation.id,
-      run.startedAt,
-      mostRunsPerHour
-    );
+    const most =
+      automation.mostRunsPerHour ?? (yield* settings.get).mostRunsPerHour;
+    const times = yield* store.countStart(automation.id, run.startedAt, most);
     if (Option.isSome(times)) {
       yield* brake(automation, times.value);
       return { kind: "tooMany" } satisfies Started;
     }
     if (!(yield* store.begin(run))) {
       return { kind: "already" } satisfies Started;
+    }
+    if (by === "event") {
+      // Switched off while this start was on its way: what stops its runs may not have seen this one.
+      const now = yield* store.automation(automation.id);
+      if (Option.isNone(now) || !now.value.on) {
+        yield* finish(run, "It was switched off.");
+        return { kind: "already" } satisfies Started;
+      }
     }
     yield* (yield* Triggers).start(run);
     return { kind: "started", run } satisfies Started;
@@ -270,7 +312,8 @@ export const onTriggerLive = implement(onTrigger, ({ input }) =>
     }
     const automation = found.value;
     const event = eventOf(automation.trigger, input ?? null);
-    if (event === undefined) {
+    if (event === undefined || isOld(automation, event)) {
+      log.set({ automation: { skipped: "from before it watched" } });
       return { started: false };
     }
     const { kind } = yield* startRun(automation, event, "event");

@@ -27,9 +27,9 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "An automation that starts more often than this is switched off, so one that sets itself off again cannot go on forever.",
+          "An automation that starts more often than this is paused and you are told, unless it has a limit of its own.",
         title: "Most runs of one automation per hour",
       })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
   }),
 });

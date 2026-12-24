@@ -315,6 +315,15 @@ export const DefinitionSchema = Schema.Struct({
   description: Schema.String.check(Schema.isMaxLength(400)).annotate({
     description: "What it does and why, in one or two plain sentences.",
   }),
+  mostRunsPerHour: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(1000)
+    ).annotate({
+      description:
+        "Pauses it when it starts more often than this within an hour, and tells the person. Left out, the limit in the settings of Apps holds. Set it when the person says how often to expect.",
+    })
+  ),
   name: Schema.String.check(
     Schema.isMinLength(1),
     Schema.isMaxLength(80)

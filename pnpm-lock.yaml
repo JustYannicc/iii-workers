@@ -907,6 +907,9 @@ importers:
       iii-effect-workflow:
         specifier: workspace:*
         version: link:../../packages/iii-effect-workflow
+      notify:
+        specifier: workspace:*
+        version: link:../notify
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval

@@ -1,7 +1,7 @@
 // The automations and their runs, in the state worker: every write a compare-and-set that is on disk
 // before it counts. A run under way holds its steps and what started it; once over, only a line of it
 // is kept, so an automation that ran a thousand times is as quick to read as a new one.
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { makeStateJournal } from "iii-effect-workflow/journal";
 import type { Table } from "iii-effect-workflow/journal";
@@ -14,6 +14,7 @@ import { DefinitionSchema } from "./definition.ts";
 const WORKER = "apps";
 const AUTOMATIONS = "apps.automations";
 const STARTS = "apps.starts";
+const LAST = "apps.last";
 const TOKEN = { key: "token", scope: "apps.router" };
 
 interface Key {
@@ -30,6 +31,7 @@ const overSlot = ({ automation, id }: Key) => ({
 });
 
 const startsSlot = (key: string) => ({ key, scope: STARTS });
+const lastSlot = (key: string) => ({ key, scope: LAST });
 
 const run = {
   automation: Schema.String,
@@ -89,6 +91,8 @@ export class Store extends Context.Service<
     /** The runs under way. */
     readonly live: (automation: string) => Kept<readonly Run[]>;
     readonly over: (automation: string) => Kept<readonly Ended[]>;
+    /** The one that ended with the latest start, without reading the others. */
+    readonly last: (automation: string) => Kept<Option.Option<Ended>>;
     /** False when this run was there already: the same event, delivered twice. */
     readonly begin: (run: Run) => Kept<boolean>;
     /** The harness has it. */
@@ -122,6 +126,24 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
     const slot = (key: string) => ({ key, scope: AUTOMATIONS });
     const isOver = (key: Key) =>
       journal.get(over, overSlot(key)).pipe(Effect.map(Option.isSome));
+    // One start is counted at a time: many at once would keep meeting each other's writes.
+    const counting = yield* Semaphore.make(1);
+    const keepLast = (ended: Ended) =>
+      Effect.gen(function* keepLatest() {
+        const slotOfLast = lastSlot(ended.automation);
+        for (let round = 0; round < ROUNDS; round += 1) {
+          const was = yield* journal.get(over, slotOfLast);
+          if (Option.isSome(was) && was.value.startedAt > ended.startedAt) {
+            return;
+          }
+          const wrote = Option.isNone(was)
+            ? Option.isNone(yield* journal.create(over, slotOfLast, ended))
+            : yield* journal.swap(over, slotOfLast, was.value, ended);
+          if (wrote) {
+            return;
+          }
+        }
+      });
     return Store.of({
       automation: (id) => journal.get(automations, slot(id)),
       automations: journal.list(automations, AUTOMATIONS),
@@ -166,7 +188,7 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
             }
           }
           return Option.none<number>();
-        }),
+        }).pipe((counted) => counting.withPermit(counted)),
       create: (automation) =>
         journal
           .create(automations, slot(automation.id), automation)
@@ -174,11 +196,12 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
       end: ({ event: _event, steps: _steps, ...ended }, at, why) =>
         Effect.gen(function* endRun() {
           const done: Ended = { ...ended, endedAt: at, state: "done" };
-          yield* journal.create(
-            over,
-            overSlot(ended),
-            why === undefined ? done : { ...done, state: "failed", why }
-          );
+          const how: Ended =
+            why === undefined ? done : { ...done, state: "failed", why };
+          const was = yield* journal.create(over, overSlot(ended), how);
+          if (Option.isNone(was)) {
+            yield* keepLast(how);
+          }
           yield* journal.remove(liveSlot(ended));
         }),
       forget: (ended) => journal.remove(overSlot(ended)),
@@ -198,6 +221,7 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
             yield* journal.swap(tokens, TOKEN, was.value, token);
           }
         }),
+      last: (automation) => journal.get(over, lastSlot(automation)),
       live: (automation) =>
         journal.list(live, liveSlot({ automation, id: "" }).scope),
       over: (automation) =>

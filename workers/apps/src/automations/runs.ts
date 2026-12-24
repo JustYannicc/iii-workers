@@ -4,9 +4,9 @@
 // restart of anything. This file keeps the record beside it: what started it, and how it ended.
 import { createHash, randomUUID } from "node:crypto";
 
-import { Clock, Effect, Predicate, Schedule } from "effect";
+import { Clock, Effect, Option, Predicate, Schedule } from "effect";
 import type { Schema } from "effect";
-import { call, EvlogLogger } from "iii-effect";
+import { call, EvlogLogger, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
@@ -18,6 +18,7 @@ import {
   harnessRetry,
   harnessSend,
   harnessStatus,
+  harnessStop,
   MODEL,
   PROVIDER,
   sessionMessages,
@@ -107,7 +108,13 @@ const send = (run: Run, message: string, key: string) => {
 export const handOver = (run: Run) =>
   Effect.gen(function* handOverRun() {
     const store = yield* Store;
-    yield* send(run, `Run ${run.name}`, chatOf(run)).pipe(
+    // Looked at before every try: one stopped meanwhile is not begun any more.
+    const tryOnce = Effect.gen(function* tryHandingOver() {
+      if (Option.isSome(yield* store.run(run))) {
+        yield* send(run, `Run ${run.name}`, chatOf(run));
+      }
+    });
+    yield* tryOnce.pipe(
       Effect.tapError((failed) =>
         Effect.logWarning(
           `The harness did not take run ${run.id} of ${run.automation} yet (${failed.code}).`
@@ -173,6 +180,22 @@ export const finish = (run: Run, why?: string) =>
   });
 
 /**
+ * Stops a run at once. Its end is written first, so nothing revives it: whatever the harness still
+ * asks for, the answer is that the run is over.
+ */
+export const stop = (run: Run, why: string) =>
+  Effect.gen(function* stopRun() {
+    yield* finish(run, why);
+    if (run.state === "running") {
+      yield* call(
+        harnessStop,
+        { quiet_deadlines: true, session_id: chatOf(run) },
+        { timeout: "10 seconds" }
+      ).pipe(sayingChanges("stopping a run in the harness"), Effect.option);
+    }
+  });
+
+/**
  * Looks after a run the harness has: one it gave up on while this worker or the router was away goes
  * on, one whose turn ended early gets another, and one that can no longer go on is over. A run that
  * ended by its own steps has its end written down and is not looked at.
@@ -232,4 +255,22 @@ export const rowOf = (run: Run) =>
     const waits =
       (status.open_asks ?? 0) > 0 || status.status === "awaiting_functions";
     return waits ? { ...row, state: "waitingForYou" as const } : row;
+  });
+
+/** The latest run of an automation, under way or over; none when it never ran. */
+export const lastRunOf = (automation: string) =>
+  Effect.gen(function* findLatest() {
+    const store = yield* Store;
+    const [live, last] = yield* Effect.all(
+      [store.live(automation), store.last(automation)],
+      { concurrency: "unbounded" }
+    );
+    const [newest] = live.toSorted((a, b) => b.startedAt - a.startedAt);
+    if (
+      newest !== undefined &&
+      (Option.isNone(last) || newest.startedAt >= last.value.startedAt)
+    ) {
+      return Option.some(yield* rowOf(newest));
+    }
+    return last.pipe(Option.map((ended) => rowOfEnded(ended)));
   });

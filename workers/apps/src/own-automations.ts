@@ -6,6 +6,7 @@ import type { IIIWorker } from "iii-effect";
 
 import type { Automation as Saved } from "./automations/contracts.ts";
 import { diagramOf } from "./automations/diagram.ts";
+import { lastRunOf } from "./automations/runs.ts";
 import { Store } from "./automations/store.ts";
 import { cronOf } from "./automations/triggers.ts";
 import type { App, Starts } from "./shapes.ts";
@@ -70,9 +71,19 @@ export const ownAutomations: Effect.Effect<
 > = Effect.gen(function* readOwn() {
   const all = yield* (yield* Store).automations;
   const now = yield* Clock.currentTimeMillis;
-  return all
-    .filter(({ removed }) => !removed)
-    .map((automation) => appOf(automation, now));
+  return yield* Effect.forEach(
+    all.filter(({ removed }) => !removed),
+    (automation) =>
+      lastRunOf(automation.id).pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => appOf(automation, now),
+            onSome: (lastRun) => ({ ...appOf(automation, now), lastRun }),
+          })
+        )
+      ),
+    { concurrency: 10 }
+  );
 }).pipe(
   // The engine's apps are still shown when these cannot be read.
   saidOnce("reading the saved automations"),

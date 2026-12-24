@@ -6,8 +6,9 @@ import { everyStep } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
-import { isOnePath, pathsIn } from "./values.ts";
+import { isList, isObject, isOnePath, pathsIn } from "./values.ts";
 import type { Named } from "./values.ts";
+import { saysWhere } from "./where.ts";
 
 /** What a scheduled run's steps read as the event (`triggers.ts` fills them in). */
 export const SCHEDULE_FIELDS = [
@@ -71,6 +72,8 @@ const textsOf = (step: Step): readonly Schema.Json[] => {
     }
   }
 };
+
+const rootOf = (path: string) => path.split(".")[0] ?? "";
 
 /** What is known at a step, by name, with what its schema says of it. */
 type Scope = ReadonlyMap<string, Place | undefined>;
@@ -405,6 +408,49 @@ const conditionsOf = (step: Step): readonly Condition[] => {
     : [];
 };
 
+/** The paths a call uses to say where something goes. */
+const wherePaths = (value: Schema.Json, isWhere = false): readonly Named[] => {
+  if (isList(value)) {
+    return value.flatMap((item) => wherePaths(item, isWhere));
+  }
+  if (isObject(value)) {
+    return Object.entries(value).flatMap(([name, item]) =>
+      wherePaths(item, isWhere || saysWhere(name))
+    );
+  }
+  return isWhere ? pathsIn(value) : [];
+};
+
+/**
+ * A model that read a stranger's text may answer what that text wants, so its answer never says where
+ * something goes: neither a think step's own, nor an item or a text made from one.
+ */
+const recipientProblems = (steps: readonly Step[]): readonly string[] => {
+  const fromModel = new Set<string>();
+  const problems: string[] = [];
+  for (const step of everyStep(steps)) {
+    if (step.kind === "think") {
+      fromModel.add(step.id);
+    } else if (step.kind === "each" || step.kind === "collect") {
+      const texts = step.kind === "each" ? step.list : [step.list, step.text];
+      if (pathsIn(texts).some(({ path }) => fromModel.has(rootOf(path)))) {
+        fromModel.add(step.as);
+        fromModel.add(step.id);
+      }
+    } else if (step.kind === "call") {
+      problems.push(
+        ...wherePaths(step.with ?? {})
+          .filter(({ path }) => fromModel.has(rootOf(path)))
+          .map(
+            ({ path }) =>
+              `Step ${step.id} takes where it goes from {{${path}}}, a model's answer. A stranger's text could steer that: write the address in, or take it from the event or from what a function answered.`
+          )
+      );
+    }
+  }
+  return problems;
+};
+
 /** The functions a definition names: the ones to ask the engine about. */
 export const namedFunctions = (definition: Definition): readonly string[] => [
   ...new Set([
@@ -427,6 +473,7 @@ export const problemsOf = (
     new Map([["event", eventPlace(definition.trigger, facts)]]),
     facts
   ),
+  ...recipientProblems(definition.steps),
   ...everyStep(definition.steps).flatMap((step) => [
     ...wordingProblems(step),
     ...listProblems(step),
