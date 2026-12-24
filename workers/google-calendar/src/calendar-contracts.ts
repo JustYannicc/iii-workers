@@ -82,7 +82,7 @@ const changeable = {
 
 export const updateCalendar = defineFunction({
   ...writes,
-  description: `Changes a calendar for everyone who has it: its name, description, place, time zone or event labels. Only the fields given change. ${HANDS_BACK} Leaving out a label, or any labels when Google does not say which it has, working hours, somebody else's own calendar, and one everyone on the internet can see fail with AsksFirst, changing nothing: google-calendar::calendars::update-any does those, once the person approved it.`,
+  description: `Changes a calendar for everyone who has it: its name, description, place, time zone or event labels. Only the fields given change. ${HANDS_BACK} Leaving out a label, or any labels when Google does not say which it has, working hours, somebody else's primary calendar, and one everyone on the internet can see fail with AsksFirst, changing nothing: google-calendar::calendars::update-any does those, once the person approved it.`,
   error: RunFailure,
   id: "google-calendar::calendars::update",
   input: Schema.Struct({
@@ -116,7 +116,7 @@ export const updateCalendar = defineFunction({
         time_zone: Schema.optionalKey(Schema.String),
       }).annotate({
         description:
-          "What this call replaced, as it was just before: give it back to google-calendar::calendars::update to undo it.",
+          "What this call replaced, as it was just before: give it back to google-calendar::calendars::update to undo it. To take off a label this call added, give event_labels back to google-calendar::calendars::update-any, which asks the person.",
       })
     ),
   }),
@@ -144,7 +144,7 @@ export const updateAnyCalendar = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
-  description: `Changes a calendar where google-calendar::calendars::update refuses: takes labels off it and off every event that has them, sets the account's working hours, or changes somebody else's own calendar or one everyone on the internet can see. ${ASKS}`,
+  description: `Changes a calendar where google-calendar::calendars::update refuses: takes labels off it and off every event that has them, sets the account's working hours, or changes somebody else's primary calendar or one everyone on the internet can see. ${ASKS}`,
   error: SendFailure,
   input: UpdateInput.check(
     showsWhole(updateCalendarLine),
@@ -179,7 +179,14 @@ export const deleteCalendar = defineFunction({
 });
 
 const CLEAR = { id: "google-calendar::calendars::clear" };
-const ClearInput = Schema.Struct({ account, calendar_name: nameNow });
+const ClearInput = Schema.Struct({
+  account,
+  address_now: Email.annotate({
+    description:
+      "The primary calendar's address: id of google-calendar::calendars::get without calendar_id. The person reads it when approving, and nothing is deleted when it is another.",
+  }),
+  calendar_name: nameNow,
+});
 export const clearCalendar = defineFunction({
   ...writes,
   ...CLEAR,

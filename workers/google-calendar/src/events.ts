@@ -32,8 +32,8 @@ import { service } from "./service.ts";
 import {
   isCalled,
   isPublicAs,
-  neverAnothersOwn,
-  notAnothersOwn,
+  neverAnothersPrimary,
+  notAnothersPrimary,
   notPublic,
 } from "./sharing.ts";
 import { describing, takesAll } from "./takes.ts";
@@ -116,7 +116,7 @@ export const createEventLive = implement(createEvent, (asked) =>
     );
     const calendarId = input.calendar_id ?? PRIMARY;
     const times = yield* timesOf(input.account, calendarId, input);
-    yield* notAnothersOwn(input.account, calendarId, createAnyEvent);
+    yield* notAnothersPrimary(input.account, calendarId, createAnyEvent);
     yield* notPublic(input.account, calendarId, createAnyEvent);
     return yield* make(input, times);
   })
@@ -129,7 +129,9 @@ export const createAnyEventLive = implement(createAnyEvent, (input) =>
     const calendarId = input.calendar_id ?? PRIMARY;
     yield* isCalled(input.account, calendarId, input.calendar_name);
     yield* isPublicAs(input.account, calendarId, input.public_calendar);
-    const times = yield* timesOf(input.account, calendarId, input);
+    const times = yield* timesOf(input.account, calendarId, input, {
+      isNamed: true,
+    });
     return yield* make(input, times, input.send_updates ?? SENT_TO);
   })
 );
@@ -222,7 +224,7 @@ export const importEventLive = implement(importEvent, (input) =>
     yield* leftTo(createAnyEvent, "guests", namesGuests(input));
     const calendarId = input.calendar_id ?? PRIMARY;
     const times = yield* timesOf(input.account, calendarId, input);
-    yield* neverAnothersOwn(input.account, calendarId);
+    yield* neverAnothersPrimary(input.account, calendarId);
     yield* notPublic(input.account, calendarId, createAnyEvent);
     const there = yield* withUid(input.account, calendarId, input.ical_uid);
     if (there !== undefined) {

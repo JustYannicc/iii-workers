@@ -157,6 +157,30 @@ test("an all-day event made timed clears its date, and the other way round", asy
   });
 });
 
+test("whole days take no zone by itself, and times with a zone each in their place", async () => {
+  const { run, sent } = withConnect(functions(), google(having(allDay)));
+  const refused = await run(
+    call(updateEvent, { end_time_zone: "Europe/Paris", id: "d1" })
+  );
+  assert.ok(refused._tag === "Failure" && refused.failure instanceof BadTimes);
+  assert.ok(sent.every(({ method }) => method === "GET"));
+  await run(
+    call(updateEvent, {
+      end: "2026-12-09T23:00",
+      end_time_zone: "Europe/Paris",
+      id: "d1",
+      start: "2026-12-09T10:00",
+      time_zone: "America/Chicago",
+    })
+  );
+  assert.deepEqual(at(sent.at(-1)?.body, "end"), {
+    date: null,
+    dateTime: "2026-12-09T23:00:00",
+    timeZone: "Europe/Paris",
+  });
+  assert.equal(at(sent.at(-1)?.body, "start", "timeZone"), "America/Chicago");
+});
+
 test("a time zone alone sets the event's zone, and a repeat added to a zoneless event asks for the calendar's", async () => {
   const { run, sent } = withConnect(functions(), google(having(zoneless)));
   await run(call(updateEvent, { id: "t1", time_zone: "Asia/Tokyo" }));

@@ -5,14 +5,19 @@ import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
 import { RunFailure } from "./asks.ts";
-import { account, calendarId, Failure, SomebodyElsesOwn } from "./common.ts";
+import {
+  account,
+  calendarId,
+  Failure,
+  SomebodyElsesPrimary,
+} from "./common.ts";
 import { Instant } from "./shapes.ts";
 
 export const importIcs = defineFunction({
   ...writes,
   description:
-    "Imports the events of an .ics file (iCalendar text) into a Google Calendar, as Google Calendar's Import does, without their guests, alarms and attachments; one the file marks private stays private. It never changes one: an event whose UID the calendar or its bin has already is left as it is and named in already_there, so importing the same file again doubles nothing; one Google does not say this of is in failed. Somebody else's own calendar fails with SomebodyElsesOwn, importing nothing: no function imports there. A calendar everyone on the internet can see fails with AsksFirst, importing nothing: google-calendar::events::create-any makes single events there, once the person approved it.",
-  error: Schema.Union([RunFailure, SomebodyElsesOwn]),
+    "Imports the events of an .ics file (iCalendar text) into a Google Calendar, as Google Calendar's Import does, without their guests, alarms and attachments; one the file marks private stays private. It never changes one: an event whose UID the calendar or its bin has already is left as it is and named in already_there, so importing the same file again doubles nothing; one Google does not say this of is in failed. Somebody else's primary calendar fails with SomebodyElsesPrimary, importing nothing: no function imports there. A calendar everyone on the internet can see fails with AsksFirst, importing nothing: google-calendar::events::create-any makes single events there, once the person approved it.",
+  error: Schema.Union([RunFailure, SomebodyElsesPrimary]),
   id: "google-calendar::events::import-ics",
   input: Schema.Struct({
     account,

@@ -22,35 +22,49 @@ const remindersNow = ({ reminders }: GoogleEvent) =>
 export const visibilityNow = ({ visibility = "default" }: GoogleEvent) =>
   visibility === "default" || visibility === "public" ? visibility : "private";
 
-/** A label takes the place of a colour, so whichever it had is what puts its look back. */
-const lookNow = ({ colorId, eventLabelId }: GoogleEvent, input: Input) => {
+/**
+ * A label takes the place of a colour, so one the change added has to go before the colour shows
+ * again, and one it replaced comes back over the colour.
+ */
+const lookNow = ({ colorId, eventLabelId = "" }: GoogleEvent, input: Input) => {
   if (input.color_id === undefined && input.label_id === undefined) {
     return {};
   }
-  if (eventLabelId !== undefined && eventLabelId !== "") {
-    return { label_id: eventLabelId };
-  }
-  return colorId === undefined && input.label_id !== undefined
-    ? { label_id: "" }
-    : { color_id: colorId ?? "" };
+  return given({
+    color_id:
+      colorId ?? when(input.color_id !== undefined && eventLabelId === "", ""),
+    label_id: when(
+      input.label_id !== undefined || eventLabelId !== "",
+      eventLabelId
+    ),
+  });
 };
 
-const timesNow = ({ end, start }: GoogleEvent, input: Input) =>
-  input.start === undefined &&
-  input.end === undefined &&
-  input.time_zone === undefined
+/** Both ends with the zone each has, null for none: a change may give them one. */
+const timesNow = ({ end, start }: GoogleEvent, input: Input, adds: boolean) =>
+  [input.start, input.end, input.end_time_zone, input.time_zone].every(
+    (each) => each === undefined
+  ) && !adds
     ? {}
     : given({
         end: end?.date ?? end?.dateTime,
+        end_time_zone: end?.timeZone ?? null,
         start: start?.date ?? start?.dateTime,
-        time_zone: start?.timeZone,
+        time_zone: start?.timeZone ?? null,
       });
 
 const attachmentsNow = ({ attachments = [] }: GoogleEvent) =>
   attachments.map(({ fileUrl, title }) => given({ file_url: fileUrl, title }));
 
-/** What the change replaces of the event; nothing for a field it does not give. */
-export const replaced = (event: GoogleEvent, input: Input) => ({
+/**
+ * What the change replaces of the event; nothing for a field it does not give, but for the zones
+ * when it adds one (`addsZone`), as a repeat does to a time without.
+ */
+export const replaced = (
+  event: GoogleEvent,
+  input: Input,
+  addsZone: boolean
+) => ({
   ...given({
     attachments: when(input.attachments !== undefined, attachmentsNow(event)),
     busy: when(input.busy !== undefined, event.transparency !== "transparent"),
@@ -74,5 +88,5 @@ export const replaced = (event: GoogleEvent, input: Input) => ({
     visibility: when(input.visibility !== undefined, visibilityNow(event)),
   }),
   ...lookNow(event, input),
-  ...timesNow(event, input),
+  ...timesNow(event, input, addsZone),
 });

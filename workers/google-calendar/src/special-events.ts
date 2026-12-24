@@ -10,7 +10,7 @@ import { leftTo } from "./asks.ts";
 import { BadTimes } from "./common.ts";
 import { eventsAt, GoogleEvent, PRIMARY, toEvent } from "./google.ts";
 import { service } from "./service.ts";
-import { isPublicAs, neverAnothersOwn, notPublic } from "./sharing.ts";
+import { isPublicAs, neverAnothersPrimary, notPublic } from "./sharing.ts";
 import {
   createBirthday,
   createDecliningFocusTime,
@@ -54,7 +54,8 @@ interface Span {
 const create = (
   input: Span,
   kind: string,
-  fields: Readonly<Record<string, unknown>>
+  fields: Readonly<Record<string, unknown>>,
+  isNamed = true
 ) =>
   Effect.gen(function* special() {
     const log = yield* EvlogLogger;
@@ -65,7 +66,7 @@ const create = (
           "out of office and focus time take times, not whole days: give the first moment and the last",
       });
     }
-    const times = yield* timesOf(input.account, PRIMARY, input);
+    const times = yield* timesOf(input.account, PRIMARY, input, { isNamed });
     const event = yield* service
       .send({
         account: input.account,
@@ -96,15 +97,21 @@ export const createOutOfOfficeLive = implement(createOutOfOffice, (input) =>
 );
 
 const focus = (
-  input: Omit<typeof createDecliningFocusTime.input.Type, "public_calendar">
+  input: Omit<typeof createDecliningFocusTime.input.Type, "public_calendar">,
+  isNamed: boolean
 ) =>
-  create(input, "focusTime", {
-    focusTimeProperties: given({
-      ...declining(input),
-      chatStatus: input.chat_status,
-    }),
-    summary: input.summary ?? "Focus time",
-  });
+  create(
+    input,
+    "focusTime",
+    {
+      focusTimeProperties: given({
+        ...declining(input),
+        chatStatus: input.chat_status,
+      }),
+      summary: input.summary ?? "Focus time",
+    },
+    isNamed
+  );
 
 export const createFocusTimeLive = implement(createFocusTime, (asked) =>
   Effect.gen(function* focusing() {
@@ -116,7 +123,7 @@ export const createFocusTimeLive = implement(createFocusTime, (asked) =>
       auto_decline !== "none" || decline_message !== undefined
     );
     yield* notPublic(input.account, PRIMARY, createDecliningFocusTime);
-    return yield* focus({ ...input, auto_decline });
+    return yield* focus({ ...input, auto_decline }, false);
   })
 );
 
@@ -127,7 +134,7 @@ export const createDecliningFocusTimeLive = implement(
       yield* requirePersonApproval(createDecliningFocusTime);
       yield* takesAll(createDecliningFocusTime, input);
       yield* isPublicAs(input.account, PRIMARY, input.public_calendar);
-      return yield* focus(input);
+      return yield* focus(input, true);
     })
 );
 
@@ -151,7 +158,7 @@ export const createBirthdayLive = implement(createBirthday, (input) =>
     yield* takesAll(createBirthday, input);
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
-    yield* neverAnothersOwn(input.account, calendarId);
+    yield* neverAnothersPrimary(input.account, calendarId);
     const next = new Date(Date.parse(`${input.date}T00:00:00Z`) + 86_400_000)
       .toISOString()
       .slice(0, 10);

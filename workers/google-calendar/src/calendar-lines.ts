@@ -1,8 +1,8 @@
 // The lines about calendars and who they are shared with, as the person approving reads them. What a
 // calendar is called, whom it is shared with and which labels it loses are never shortened.
 import { textSaid } from "./event-parts.ts";
-import { calendarCalled } from "./whose.ts";
-import { quoted, whole } from "./words.ts";
+import { calendarItself } from "./whose.ts";
+import { whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
 interface OnCalendar {
@@ -12,7 +12,7 @@ interface OnCalendar {
 }
 
 const calendar = ({ calendar_id, calendar_name }: OnCalendar) =>
-  `the calendar ${calendarCalled(calendar_name, calendar_id)}`;
+  `the calendar ${calendarItself(calendar_name, calendar_id)}`;
 
 /** Every label a change takes off, whole; null when Google does not say which there are. */
 const labelsLost = (labels: readonly string[] | null) => {
@@ -30,7 +30,8 @@ interface Label {
   readonly name?: string;
 }
 
-const labelsThen = (labels: readonly Label[] | undefined, most: number) => {
+/** Every label it has from then on, whole: a renamed one is told only by its name. */
+const labelsThen = (labels: readonly Label[] | undefined) => {
   if (labels === undefined) {
     return;
   }
@@ -42,7 +43,7 @@ const labelsThen = (labels: readonly Label[] | undefined, most: number) => {
   const count = names.length === 1 ? "1 label" : `${names.length} labels`;
   return names.length === 0
     ? "NO labels"
-    : `then ${count}, ${quoted(names.join(", "), most)}`;
+    : `then ${count}, ${names.map(whole).join(", ")}`;
 };
 
 export interface Hours {
@@ -99,7 +100,7 @@ export const updateCalendarLine = (
         ? undefined
         : `call it ${whole(input.summary)}`,
       labelsLost(input.labels_gone),
-      labelsThen(input.event_labels, most),
+      labelsThen(input.event_labels),
       hoursThen(input.working_hours),
       textSaid("description", input.description, most),
       textSaid("place", input.location, most),
@@ -121,10 +122,12 @@ export const deleteCalendarLine = (input: OnCalendar): Line => ({
     `Delete ${calendar(input)} FOR GOOD, with every event in it, for everyone who has it`,
 });
 
-export const clearLine = (input: OnCalendar): Line => ({
+export const clearLine = (
+  input: OnCalendar & { readonly address_now: string }
+): Line => ({
   account: input.account,
   says: () =>
-    `Delete EVERY event of the account's own calendar, ${whole(input.calendar_name)}, FOR GOOD, those with guests too`,
+    `Delete EVERY event of the account's own calendar, ${whole(input.calendar_name)} of ${whole(input.address_now)}, FOR GOOD, those with guests too`,
 });
 
 export const transferLine = (
@@ -165,15 +168,21 @@ const MAY = {
 } as const;
 export type May = keyof typeof MAY;
 
-/** Whether Google mails whom a rule is for; everyone on the internet it cannot. */
-const told = (notify: boolean | undefined, isEveryone: boolean) => {
-  if (notify === false) {
+/**
+ * Whether Google mails whom a rule is for. It says that taking access away is told to nobody
+ * (https://developers.google.com/workspace/calendar/api/v3/reference/acl/patch#sendNotifications),
+ * and nothing of a whole domain or everyone.
+ */
+const told = (type: string, role: May, notify: boolean | undefined) => {
+  if (notify === false || role === "none") {
     return ". Google mails nobody";
   }
-  if (isEveryone) {
-    return notify === undefined ? "" : ". Google is told to mail them";
+  if (type === "user" || type === "group") {
+    return ". Google emails them";
   }
-  return ". Google emails them";
+  return type === "default" && notify === undefined
+    ? ""
+    : ". Google may mail them";
 };
 
 export const shareLine = (
@@ -186,7 +195,7 @@ export const shareLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Share ${calendar(input)} with ${sharedWith(input.scope_type, input.scope_value ?? "")}: they may then ${MAY[input.role]}${told(input.notify, input.scope_type === "default")}`,
+    `Share ${calendar(input)} with ${sharedWith(input.scope_type, input.scope_value ?? "")}: they may then ${MAY[input.role]}${told(input.scope_type, input.role, input.notify)}`,
 });
 
 export const updateRuleLine = (
@@ -199,7 +208,7 @@ export const updateRuleLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Change what ${sharedByRule(input.rule_id)} may do with ${calendar(input)}, from "${MAY[input.role_now]}" to "${MAY[input.role]}"${told(input.notify, input.rule_id === "default")}`,
+    `Change what ${sharedByRule(input.rule_id)} may do with ${calendar(input)}, from "${MAY[input.role_now]}" to "${MAY[input.role]}"${told(input.rule_id.split(":")[0] ?? "", input.role, input.notify)}`,
 });
 
 export const deleteRuleLine = (

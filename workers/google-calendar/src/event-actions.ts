@@ -35,11 +35,17 @@ import {
   GoogleEvent,
   PRIMARY,
   selfOf,
+  statusOf,
   toEvent,
   under,
 } from "./google.ts";
 import { service } from "./service.ts";
-import { isCalled, isPublicAs, notAnothersOwn, onlyTheirs } from "./sharing.ts";
+import {
+  isCalled,
+  isPublicAs,
+  notAnothersPrimary,
+  onlyTheirs,
+} from "./sharing.ts";
 import { describing, takesAll } from "./takes.ts";
 
 const noted = (event_id: string) =>
@@ -47,12 +53,17 @@ const noted = (event_id: string) =>
     (yield* EvlogLogger).set({ event_id });
   });
 
-/** An event Google makes from a mail, or from a contact's or the account's own birthday. */
+/**
+ * An event Google makes from a mail, or from a contact's or the account's own birthday. A birthday
+ * that does not say which it is may be one; one without a type is a plain birthday, as Google says
+ * (https://developers.google.com/workspace/calendar/api/v3/reference/events#birthdayProperties.type).
+ */
 const isGooglesOwn = ({ birthdayProperties, eventType }: GoogleEvent) =>
   eventType === "fromGmail" ||
   (eventType === "birthday" &&
-    (birthdayProperties?.contact !== undefined ||
-      (birthdayProperties?.type ?? "birthday") !== "birthday"));
+    (birthdayProperties === undefined ||
+      birthdayProperties.contact !== undefined ||
+      (birthdayProperties.type ?? "birthday") !== "birthday"));
 
 const remove = ({ account, calendar_id, id }: Which, sendUpdates: string) =>
   // Google answers 204 with nothing in it.
@@ -70,9 +81,10 @@ export const deleteEventLive = implement(deleteEvent, (input) =>
     yield* takesAll(deleteEvent, input);
     yield* noted(input.id);
     const { account, calendar_id = PRIMARY } = input;
-    yield* notAnothersOwn(account, calendar_id, deleteAnyEvent);
+    yield* notAnothersPrimary(account, calendar_id, deleteAnyEvent);
     const event = yield* readThere(input);
     yield* leftTo(deleteAnyEvent, "not_made_again", isGooglesOwn(event));
+    yield* leftTo(deleteAnyEvent, "status", statusOf(event) !== null);
     yield* isTheirOwnWhole(input, event, deleteAnyEvent, true);
     return yield* remove(input, "none");
   })
@@ -84,7 +96,13 @@ export const deleteAnyEventLive = implement(deleteAnyEvent, (input) =>
     yield* takesAll(deleteAnyEvent, input);
     yield* noted(input.id);
     yield* isCalled(input.account, input.calendar_id, input.calendar_name);
-    yield* isWholeAsRead(input, yield* readThere(input), input);
+    const event = yield* readThere(input);
+    yield* isWholeAsRead(input, event, input);
+    yield* heldTo(
+      "event",
+      "status_or_not",
+      statusOf(event) === input.status_now
+    );
     return yield* remove(input, input.send_updates ?? SENT_TO);
   })
 );
@@ -115,7 +133,7 @@ export const moveEventLive = implement(moveEvent, (input) =>
     yield* isTheirOwnWhole(input, event, moveAnyEvent, true);
     // Those who see it now would lose it, and moving it back shows it to them again, which asks.
     for (const each of [calendar_id, destination]) {
-      yield* notAnothersOwn(account, each, moveAnyEvent);
+      yield* notAnothersPrimary(account, each, moveAnyEvent);
       yield* onlyTheirs(account, each, moveAnyEvent);
     }
     const moved = yield* moveTo(input, destination, "none");

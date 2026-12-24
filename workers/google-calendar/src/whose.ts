@@ -21,3 +21,21 @@ export const calendarCalled = (name: string, id: string = PRIMARY) =>
   id === PRIMARY || isMade(id) || id === name
     ? whole(name)
     : `${whole(name)} of ${whole(id)}`;
+
+/** How much of a made calendar's address tells it from another: the end, since many begin alike. */
+const TELLING = 8;
+
+/**
+ * The same where the calendar itself is changed, shared or deleted: two may have one name, so a made
+ * one comes with the end of its id, as its settings in Google Calendar show it.
+ */
+export const calendarItself = (name: string, id: string = PRIMARY) => {
+  if (id === PRIMARY) {
+    return `${whole(name)}, the account's own`;
+  }
+  if (!isMade(id)) {
+    return calendarCalled(name, id);
+  }
+  const own = id.slice(0, -MADE.length);
+  return `${whole(name)} (id ${own.length > TELLING ? `…${own.slice(-TELLING)}` : own})`;
+};

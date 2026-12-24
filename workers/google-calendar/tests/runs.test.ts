@@ -257,6 +257,36 @@ const cases: readonly (readonly [
     "events::delete-any series",
   ],
   [
+    "deleting out of office",
+    async () =>
+      await runs(
+        deleteEvent,
+        { id: "e1" },
+        there({ event: { ...OWN, eventType: "outOfOffice" } })
+      ),
+    "events::delete-any status",
+  ],
+  [
+    "deleting where the person works",
+    async () =>
+      await runs(
+        deleteEvent,
+        { id: "e1" },
+        there({ event: { ...OWN, eventType: "workingLocation" } })
+      ),
+    "events::delete-any status",
+  ],
+  [
+    "deleting a birthday that does not say whose it is",
+    async () =>
+      await runs(
+        deleteEvent,
+        { id: "e1" },
+        there({ event: { ...OWN, eventType: "birthday" } })
+      ),
+    "events::delete-any not_made_again",
+  ],
+  [
     "deleting an event Google made from a mail",
     async () =>
       await runs(
@@ -499,11 +529,118 @@ test("an event nobody else is on is changed in a shared calendar, and hands back
     reminders: [{ method: "popup", minutes: 5 }],
     start: "2026-12-09T10:00:00-06:00",
     summary: "Plants",
+    end_time_zone: "America/Chicago",
     time_zone: "America/Chicago",
     visibility: "default",
   });
   assert.equal(changes[0]?.query?.sendUpdates, "none");
   assert.deepEqual(at(changes[0]?.body, "reminders"), { useDefault: true });
+});
+
+const FLIGHT = {
+  ...OWN,
+  end: { dateTime: "2026-12-09T23:00:00+01:00", timeZone: "Europe/Paris" },
+};
+
+test("the zone of each end comes back, and gives both ends theirs again", async () => {
+  const { changes, result } = await runs(
+    updateEvent,
+    { id: "e1", time_zone: "Asia/Tokyo" },
+    there({ event: FLIGHT })
+  );
+  assert.deepEqual(at(changes[0]?.body, "start"), { timeZone: "Asia/Tokyo" });
+  assert.deepEqual(at(changes[0]?.body, "end"), { timeZone: "Asia/Tokyo" });
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { before = {} } = result.success;
+  assert.deepEqual(before, {
+    end: "2026-12-09T23:00:00+01:00",
+    end_time_zone: "Europe/Paris",
+    start: "2026-12-09T10:00:00-06:00",
+    time_zone: "America/Chicago",
+  });
+  const back = await runs(
+    updateEvent,
+    { id: "e1", ...before, attachments: [], reminders: null },
+    there({ event: FLIGHT })
+  );
+  assert.deepEqual(at(back.changes[0]?.body, "end"), {
+    date: null,
+    dateTime: "2026-12-09T23:00:00+01:00",
+    timeZone: "Europe/Paris",
+  });
+  assert.deepEqual(at(back.changes[0]?.body, "start"), {
+    date: null,
+    dateTime: "2026-12-09T10:00:00-06:00",
+    timeZone: "America/Chicago",
+  });
+});
+
+test("a zone the change added comes back as none, and giving that back takes it away", async () => {
+  const zoneless = {
+    ...OWN,
+    end: { dateTime: "2026-12-09T11:00:00-06:00" },
+    start: { dateTime: "2026-12-09T10:00:00-06:00" },
+  };
+  const { changes, result } = await runs(
+    updateEvent,
+    { id: "e1", recurrence: ["RRULE:FREQ=DAILY"] },
+    there({ event: zoneless })
+  );
+  assert.deepEqual(at(changes[0]?.body, "end"), {
+    timeZone: "America/Chicago",
+  });
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, {
+    end: "2026-12-09T11:00:00-06:00",
+    end_time_zone: null,
+    recurrence: [],
+    start: "2026-12-09T10:00:00-06:00",
+    time_zone: null,
+  });
+  const back = await runs(
+    updateEvent,
+    {
+      end: "2026-12-09T11:00:00-06:00",
+      end_time_zone: null,
+      id: "e1",
+      recurrence: [],
+      start: "2026-12-09T10:00:00-06:00",
+      time_zone: null,
+    },
+    there({ event: zoneless })
+  );
+  assert.equal(at(back.changes[0]?.body, "start", "timeZone"), null);
+  assert.equal(at(back.changes[0]?.body, "end", "timeZone"), null);
+});
+
+test("a label takes the place of a colour, and what came back as before gives each back", async () => {
+  for (const [event, input, before] of [
+    [{ colorId: "3" }, { label_id: "l1" }, { color_id: "3", label_id: "" }],
+    [{ eventLabelId: "l1" }, { color_id: "5" }, { label_id: "l1" }],
+    [{}, { color_id: "5" }, { color_id: "" }],
+    [{}, { label_id: "l1" }, { label_id: "" }],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one event after the other.
+    const { result } = await runs(
+      updateEvent,
+      { id: "e1", ...input },
+      there({ event: { ...OWN, ...event } })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success.before, before);
+  }
+});
+
+test("the colour and label of any event run, in a public calendar and out of office too", async () => {
+  for (const event of [OWN, MET, { ...OWN, eventType: "outOfOffice" }]) {
+    // oxlint-disable-next-line no-await-in-loop -- one event after the other.
+    const { changes } = await runs(
+      updateEvent,
+      { color_id: "5", id: "e1" },
+      there({ event, rules: PUBLIC })
+    );
+    assert.equal(changes.length, 1);
+  }
 });
 
 test("what came back as before puts the event back", async () => {
@@ -544,7 +681,15 @@ test("the account's own reminders, colour and label change on any event, mailing
 });
 
 test("an event nobody else is on is deleted, a whole series too", async () => {
-  for (const event of [OWN, SERIES, { ...OWN, eventType: "birthday" }]) {
+  for (const event of [
+    OWN,
+    SERIES,
+    {
+      ...OWN,
+      birthdayProperties: { type: "birthday" },
+      eventType: "birthday",
+    },
+  ]) {
     // oxlint-disable-next-line no-await-in-loop -- one event after the other.
     const { changes, result } = await runs(
       deleteEvent,
@@ -602,7 +747,7 @@ test("an event moves between calendars nobody else has access to", async () => {
   });
 });
 
-test("somebody else's own calendar is theirs, though its address is the calendar's", async () => {
+test("somebody else's primary calendar is theirs, though its address is the calendar's", async () => {
   const theirs = "bo@example.com";
   const { changes, failure } = await runs(
     moveEvent,

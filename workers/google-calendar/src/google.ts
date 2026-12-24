@@ -224,6 +224,12 @@ const DECLINES: ReadonlyMap<string, "all" | "new"> = new Map([
   ["declineOnlyNewConflictingInvitations", "new"],
 ]);
 
+const isStatus = Schema.is(Schema.Literals(["outOfOffice", "workingLocation"]));
+
+/** What the event tells others about the person, which is made, changed and deleted by asking. */
+export const statusOf = ({ eventType }: GoogleEvent) =>
+  isStatus(eventType) ? eventType : null;
+
 /** The kinds of event that can decline invitations. */
 const CAN_DECLINE = new Set(["focusTime", "outOfOffice"]);
 

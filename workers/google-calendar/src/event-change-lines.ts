@@ -5,7 +5,6 @@ import {
   losesDates,
   mails,
   seenByAll,
-  timesSaid,
   titled,
 } from "./event-lines.ts";
 import type { EventNow, SendUpdates } from "./event-lines.ts";
@@ -18,8 +17,8 @@ import {
   textSaid,
 } from "./event-parts.ts";
 import type { File, Look, Remind, Rights } from "./event-parts.ts";
-import { spanOf } from "./span.ts";
-import type { Span } from "./span.ts";
+import { spanOf, timesSaid } from "./span.ts";
+import type { Span, Zone } from "./span.ts";
 import { calendarCalled } from "./whose.ts";
 import { quoted, whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
@@ -107,13 +106,14 @@ interface Changes extends Look, Rights {
   readonly busy?: boolean;
   readonly description?: string;
   readonly end?: string;
+  readonly end_time_zone?: Zone;
   readonly location?: string;
   readonly meet?: boolean;
   readonly recurrence?: readonly string[];
   readonly reminders?: readonly Remind[] | null;
   readonly start?: string;
   readonly summary?: string;
-  readonly time_zone?: string;
+  readonly time_zone?: Zone;
   readonly visibility?: keyof typeof SEEN;
   readonly whole_series?: boolean;
 }

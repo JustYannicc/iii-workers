@@ -66,7 +66,7 @@ export const PUBLIC = [...MINE_ALONE, rule("default", "freeBusyReader")];
 export const TEAM_ID = "c_team1@group.calendar.google.com";
 // check-public: allow-next-line a made-up calendar, at the address Google gives such calendars
 export const GARDEN_ID = "c_garden1@group.calendar.google.com";
-/** Somebody else's own calendar, which has their address. */
+/** Somebody else's primary calendar, which has their address. */
 export const BOS = "bo@example.com";
 
 export const CALENDAR = {

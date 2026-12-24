@@ -60,7 +60,7 @@ export const getListEntry = defineFunction({
 export const addListEntry = defineFunction({
   ...writes,
   description:
-    "Adds a calendar the account may see already, such as a colleague's or a shared one, to its list in Google Calendar. It asks nobody for access: a calendar that is not shared with the account fails.",
+    "Adds a calendar the account may see already, such as a colleague's or a shared one, to its list in Google Calendar. It asks nobody for access: one the account may not see fails.",
   error: WriteFailure,
   id: "google-calendar::calendar-list::add",
   input: Schema.Struct({ account, calendar_id: which, ...look }),

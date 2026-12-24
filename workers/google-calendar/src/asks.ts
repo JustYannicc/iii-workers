@@ -13,12 +13,14 @@ import {
   EventCancelled,
   WriteFailure,
 } from "./common.ts";
+import { isLocal, isNamed } from "./span.ts";
+import type { Span } from "./span.ts";
 import { isWhole } from "./words.ts";
 import type { Line } from "./words.ts";
 
 const WHY = {
-  anothers_own:
-    "the calendar is somebody else's own, or nobody can tell whose it is, and what changes is in their day",
+  anothers_primary:
+    "the calendar is somebody else's primary one, or nobody can tell whose it is, and what changes is in their day",
   declines:
     "it declines invitations, or could decline others at its new time, and their organizers are told",
   guests:
@@ -54,7 +56,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     })
   ),
   reason: Schema.Literals([
-    "anothers_own",
+    "anothers_primary",
     "declines",
     "guests",
     "hides_details",
@@ -86,6 +88,8 @@ const NOT_SO = {
     "declines invitations and gets a new time, or does not, otherwise than this call says",
   other_guests:
     "has another number of guests than this call says, hides some of them, or does not have, or has already, a guest it changes",
+  status_or_not:
+    "tells others that the person is away or where they work, or does not, otherwise than this call says",
   label_or_not: "has a label, or has none, otherwise than this call says",
   one_date:
     "is one date of a repeating event, or not, otherwise than this call says",
@@ -121,6 +125,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "public_details",
       "public_or_not",
       "repeats_or_not",
+      "status_or_not",
     ]),
     what: Schema.Literals(["calendar", "event", "sharing rule"]),
   }
@@ -233,6 +238,21 @@ export const changesSomething = <A extends object>(
       ? true
       : `give at least one of ${names.join(", ")}`
   );
+
+/** Refuses a local time whose zone the call does not name: the person could not tell when it is. */
+export const namesItsZone = Schema.makeFilter(
+  (input: Partial<Span> & { readonly recurrence?: readonly string[] }) => {
+    const { end, end_time_zone = input.time_zone, start, time_zone } = input;
+    const isTimed = [start, end].some((time) => time?.includes("T") === true);
+    const repeats = isTimed && (input.recurrence ?? []).length > 0;
+    const isMissing =
+      ((isLocal(start) || repeats) && !isNamed(time_zone)) ||
+      (isLocal(end) && !isNamed(end_time_zone));
+    return isMissing
+      ? "give time_zone: the person reads local times, and those of an event that repeats, with their time zone"
+      : true;
+  }
+);
 
 /** Refuses a call whose line would not show whole whom or what it must. */
 export const showsWhole = <I>(line: (input: I) => Line) =>

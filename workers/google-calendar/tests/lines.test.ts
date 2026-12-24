@@ -11,6 +11,8 @@ import {
   describeCreateAny,
   describeDecliningFocusTime,
   describeDeleteAny,
+  describeDeleteCalendar,
+  describeDeleteRule,
   describeDuplicateAny,
   describeMoveAny,
   describeOutOfOffice,
@@ -20,6 +22,7 @@ import {
   describeTransferCalendar,
   describeUpdateAny,
   describeUpdateCalendarAny,
+  describeUpdateRule,
   describeWorkingLocation,
   quickAdd,
   updateAnyCalendar,
@@ -122,11 +125,12 @@ for (const [kind, long] of TEXTS) {
       repeats_now: false,
       visibility: "private",
     });
-    await full(describeDeleteAny, event);
+    await full(describeDeleteAny, { ...event, status_now: null });
     await full(describeDeleteAny, {
       ...event,
       organizer_now: ADDRESS,
       repeats_now: false,
+      status_now: null,
     });
     await full(describeMoveAny, {
       ...event,
@@ -201,7 +205,11 @@ const many = Array.from(
   (_, at) => `firstname.lastname${at}@example.com`
 );
 const calendar = { calendar_name: "Team" };
-const when = { end: "2026-12-10T12:00", start: "2026-12-10T11:00" };
+const when = {
+  end: "2026-12-10T12:00",
+  start: "2026-12-10T11:00",
+  time_zone: "America/Chicago",
+};
 const crowd = {
   ...calendar,
   ...when,
@@ -307,15 +315,32 @@ for (const [time, said] of [
   ["2026-12-09", "2026-12-09"],
 ] as const) {
   test(`a time reads as people say it: ${time}`, async () => {
-    const line = await lineOf(describeDeleteAny, { ...event, start_now: time });
+    const line = await lineOf(describeDeleteAny, {
+      ...event,
+      start_now: time,
+      status_now: null,
+    });
     assert.ok(line.includes(`"Plants", ${said}, calendar`), line);
   });
 }
 
 for (const [input, said] of [
   [
-    { repeats_now: true, start: "2026-12-10T11:00" },
-    /ALL dates of "Plants", first .*move it: start 2026-12-10 11:00\. What was changed on single dates may be LOST/u,
+    {
+      repeats_now: true,
+      start: "2026-12-10T11:00",
+      time_zone: "Asia/Tokyo",
+    },
+    /ALL dates of "Plants", first .*move it: start 2026-12-10 11:00 \(Asia\/Tokyo\)\. What was changed on single dates may be LOST/u,
+  ],
+  [{ end: "2026-12-12" }, /: move it: last day 2026-12-11\. Google/u],
+  [
+    { end_time_zone: "Europe/Paris", time_zone: null },
+    /time zone \(no time zone, its end in Europe\/Paris\)/u,
+  ],
+  [
+    { end: "2026-12-10T12:00", start: "2026-12-10T11:00" },
+    /11:00 to 12:00 in a time zone it does not name: this will be REFUSED/u,
   ],
   [
     { end: "2026-12-26", start: "2026-12-24" },
@@ -323,7 +348,7 @@ for (const [input, said] of [
   ],
   [
     { may_decline: true, time_zone: "Asia/Tokyo" },
-    /time zone Asia\/Tokyo\. Google may DECLINE invitations at its new time/u,
+    /time zone \(Asia\/Tokyo\)\. Google may DECLINE invitations at its new time/u,
   ],
   [
     { public_calendar: true, visibility: "public" as const },
@@ -381,13 +406,101 @@ test("a calendar, a label or an owner is never shortened: a name with no room re
   }
 });
 
-test("a cut text says how long it is, and somebody else's own calendar whose it is", async () => {
+test("a cut text says how long it is, and somebody else's primary calendar whose it is", async () => {
   const line = await lineOf(describeDeleteAny, {
     ...event,
     calendar_id: BOS,
     calendar_name: "Bo",
+    status_now: null,
     summary_now: "Road trip ".repeat(25),
   });
   assert.match(line, /"Road trip [^"]*…" \(250 characters\)/u);
   assert.match(line, /calendar "Bo" of "bo@example\.com"/u);
+});
+
+test("two calendars of one name never give the same line where one is deleted, given away or shared", async () => {
+  const [team, garden] = await Promise.all(
+    [TEAM_ID, GARDEN_ID].map(
+      async (calendar_id) =>
+        await Promise.all([
+          lineOf(describeDeleteCalendar, { ...calendar, calendar_id }),
+          lineOf(describeTransferCalendar, {
+            ...calendar,
+            calendar_id,
+            new_owner: "bo@example.com",
+            owner_now: "ada@example.com",
+          }),
+          lineOf(describeShare, {
+            ...calendar,
+            calendar_id,
+            role: "reader",
+            scope_type: "user",
+            scope_value: "bo@example.com",
+          }),
+          lineOf(describeDeleteRule, {
+            ...calendar,
+            calendar_id,
+            rule_id: "user:bo@example.com",
+          }),
+        ])
+    )
+  );
+  for (const [at, line] of (team ?? []).entries()) {
+    assert.notEqual(line, garden?.[at]);
+  }
+});
+
+test("a long id comes by its end, since those of one organization begin alike", async () => {
+  const line = await lineOf(describeDeleteCalendar, {
+    ...calendar,
+    // check-public: allow-next-line a made-up calendar, at the address Google gives such calendars
+    calendar_id: "example.com_0123456789abcdef@group.calendar.google.com",
+  });
+  assert.match(line, /"Team" \(id …89abcdef\) FOR GOOD/u);
+});
+
+for (const [role, scope_type, mails] of [
+  ["reader", "user", /\. Google emails them\./u],
+  ["reader", "domain", /\. Google may mail them\./u],
+  ["none", "user", /\. Google mails nobody\./u],
+] as const) {
+  test(`whom Google mails about sharing: ${role} for a ${scope_type}`, async () => {
+    const line = await lineOf(describeShare, {
+      ...calendar,
+      role,
+      scope_type,
+      scope_value: "example.com",
+    });
+    assert.match(line, mails);
+  });
+}
+
+test("taking access away by a role of none says that nobody is mailed", async () => {
+  const line = await lineOf(describeUpdateRule, {
+    ...calendar,
+    role: "none",
+    role_now: "reader",
+    rule_id: "user:bo@example.com",
+  });
+  assert.match(line, /Google mails nobody/u);
+});
+
+test("a local time without its zone is refused, and nothing changes", async () => {
+  for (const input of [
+    { end: "2026-12-10T12:00", start: "2026-12-10T11:00" },
+    {
+      end: "2026-12-10T12:00:00Z",
+      recurrence: ["RRULE:FREQ=DAILY"],
+      start: "2026-12-10T11:00:00Z",
+    },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const { changes, failure } = await runs(
+      createAnyEvent,
+      { ...calendar, ...input, public_calendar: false, summary: "Party" },
+      there()
+    );
+    assert.equal(codeOf(failure), "invalid_input");
+    assert.deepEqual(changes, []);
+  }
 });
