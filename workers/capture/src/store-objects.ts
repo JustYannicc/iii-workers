@@ -155,6 +155,52 @@ export const getObject = (
     });
   });
 
+/**
+ * Read the object at `ref` back from storage without keeping it, and answer the length and digest
+ * of what came. Fails unless they are exactly what was kept.
+ */
+export const readBack = (
+  bucket: string,
+  ref: ObjectRef
+): Effect.Effect<
+  { readonly bytes: number; readonly sha256: string },
+  CallFailed | TransferFailed,
+  IIIWorker
+> =>
+  Effect.gen(function* readObjectBack() {
+    const url = yield* sign({
+      bucket,
+      expires_in_seconds: SIGNED_SECONDS,
+      key: ref.key,
+      method: "GET",
+    });
+    return yield* transfer(async (signal) => {
+      const answer = await fetch(url, { cache: "no-store", signal });
+      if (!answer.ok || answer.body === null) {
+        await answer.body?.cancel();
+        throw new TransferFailed({
+          reason: answer.status === 404 ? "not_found" : "failed",
+          status: answer.status,
+        });
+      }
+      const digest = createHash("sha256");
+      let bytes = 0;
+      for await (const value of answer.body) {
+        const chunk = Schema.decodeUnknownSync(Schema.Uint8Array)(value);
+        bytes += chunk.byteLength;
+        if (bytes > ref.bytes) {
+          throw new TransferFailed({ reason: "mismatch" });
+        }
+        digest.update(chunk);
+      }
+      const found = digest.digest("hex");
+      if (bytes !== ref.bytes || found !== ref.sha256) {
+        throw new TransferFailed({ reason: "mismatch" });
+      }
+      return { bytes, sha256: found };
+    });
+  });
+
 /** Stream a text object through a bounded decoder and verify all its bytes before success. */
 export const writeVerifiedText = (
   bucket: string,
