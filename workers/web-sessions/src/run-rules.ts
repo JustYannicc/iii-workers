@@ -31,7 +31,7 @@ const commitRefusal = (steps: readonly Step[]): string | undefined => {
     .slice(0, commit)
     .findIndex((step) => acts(step) && !("prepares" in step && step.prepares));
   if (unprepared !== -1) {
-    return `step ${unprepared + 1} acts before the commit (step ${commit + 1}), before the person approves; mark it prepares: true if it only builds what the commit acts on and changes only what the person alone sees, or move it after the commit`;
+    return `step ${unprepared + 1} acts before the commit (step ${commit + 1}), before the person approves; mark it prepares: true if it only builds what the commit acts on and changes only what the person alone sees, deleting nothing for good, or move it after the commit`;
   }
   const both = steps.findIndex(
     (step) =>
