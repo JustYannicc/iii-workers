@@ -4,7 +4,7 @@
 // https://developers.google.com/workspace/admin/directory/v1/guides/manage-schemas
 import { Effect, Option, Schema } from "effect";
 
-import { heldTo, newIn } from "./asks.ts";
+import { heldTo, newIn, orOnlyNew } from "./asks.ts";
 import { isAllSaid, without } from "./lists.ts";
 import { replaced } from "./there.ts";
 
@@ -45,6 +45,12 @@ export const CustomValues = Schema.Record(
   Schema.Record(Schema.String, Schema.Json)
 )
   .check(
+    Schema.makeFilter((custom) =>
+      Object.keys(custom).length > 0 &&
+      Object.values(custom).every((fields) => Object.keys(fields).length > 0)
+        ? true
+        : "give at least one thing to change: a schema in customSchemas names a field"
+    ),
     Schema.makeFilter((custom) =>
       Object.values(custom)
         .flatMap((fields) => Object.values(fields))
@@ -156,6 +162,16 @@ export const saysWhichValuesGo = Schema.makeFilter(
   }
 );
 
+/** What to do where a list of values is too long to be read whole; nothing where there is none. */
+export const orOnlyNewValues = ({
+  changes: { customSchemas = {} },
+}: {
+  readonly changes: { readonly customSchemas?: Custom };
+}) =>
+  fieldsOf(customSchemas).some(({ given }) => isList(given))
+    ? orOnlyNew("values_new")()
+    : "";
+
 const hasType = (item: Json) => isValues(item) && item.type !== undefined;
 const valueOf = (item: Json) =>
   JSON.stringify(isValues(item) ? (item.value ?? null) : item);
@@ -204,17 +220,18 @@ export const keptValues = Effect.fnUntraced(function* keptValues(
     const { field, given, schema } = each;
     const now = fieldsNow(raw, schema)[field] ?? null;
     const values = isList(given) ? typedAs(listOf(now), given) : given;
+    const isWhole = values === null || isList(values);
     // One value in place of several would take them all, and nothing in the call says so.
+    yield* heldTo("field with several values", isWhole || !isList(now));
     yield* heldTo(
       "list of values",
-      values === null || isList(values)
-        ? isAllSaid({
-            added: textsOf(each.added),
-            given: listOf(values).map(textOf),
-            gone: textsOf(each.gone),
-            now: listOf(now).map(textOf),
-          })
-        : !isList(now)
+      !isWhole ||
+        isAllSaid({
+          added: textsOf(each.added),
+          given: listOf(values).map(textOf),
+          gone: textsOf(each.gone),
+          now: listOf(now).map(textOf),
+        })
     );
     sent[schema] = { ...sent[schema], [field]: values };
   }

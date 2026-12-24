@@ -86,7 +86,7 @@ test("a new member is named by address, as Google requires", async () => {
   );
 });
 
-test("conditions Google puts on a write are checked before anyone approves it", async () => {
+test("a write without the conditions Google puts on it is refused, and nothing changes", async () => {
   const device = { device: "d1", serial_number_now: null };
   await refused(
     async (run) =>

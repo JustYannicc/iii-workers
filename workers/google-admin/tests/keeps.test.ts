@@ -141,7 +141,10 @@ test("a room's feature goes only when the call names it", async () => {
   const input = { ...onRoom, changes, features_gone: ["Phone"] };
   const named = await allowed(admin.updateCalendarResource, input, room);
   assert.equal(named.failure, undefined);
-  assert.equal(named.changes.length, 1);
+  assert.deepEqual(
+    named.changes.map(({ body }) => body),
+    [changes]
+  );
   assert.deepEqual(
     await linesOf(admin.describeUpdateCalendarResource, [input]),
     [
@@ -215,7 +218,7 @@ test("one of several values goes only when the call names it as it was read, and
   assert.deepEqual(
     await linesOf(admin.describeUpdateUser, [mails(given, [WORK])]),
     [
-      'Change the account of "ada@example.com" ("Ada Lovelace"): "Staff.mails" = "b@example.org", "c@example.org"; "Staff.mails" LOSES "a@example.org" (work). As default account',
+      'Change the account of "ada@example.com" ("Ada Lovelace"): "Staff.mails" = "b@example.org", "c@example.org" (LOSES "a@example.org" (work)). As default account',
     ]
   );
 });
@@ -285,17 +288,62 @@ test("several values in place of one name it, and are sent as they are given", a
   );
 });
 
-test("one value never takes the place of several", async () => {
+test("one value never takes the place of several, and the failure says what does", async () => {
   const changes = { customSchemas: { Staff: { mails: "c@example.org" } } };
-  const { failure } = await allowed(
+  const { changes: sent, failure } = await allowed(
     admin.updateUser,
     { ...onAda, changes },
     user
   );
   assert.ok(failure instanceof admin.NotWhatWasApproved);
+  assert.equal(failure.what, "field with several values");
+  assert.match(failure.message, /Give it the whole list/u);
+  assert.deepEqual(sent, []);
 });
 
-test("what goes from custom fields is said before anybody is asked, for each of them and no other", () => {
+test("a long text that is emptied is cut with its length, an address never", async () => {
+  const note = "Works from home on Fridays. ".repeat(12).trim();
+  const [line = ""] = await linesOf(admin.describeUpdateUser, [
+    emptying([note]),
+  ]);
+  assert.match(
+    line,
+    /"Staff\.desk" emptied \(LOSES "Works from home[^"]*…" \(335 characters\)\)\./u
+  );
+  const emptied = emptying([`${"a".repeat(250)}@example.org`]);
+  assert.throws(
+    () => Schema.decodeUnknownSync(admin.updateUser.input)(emptied),
+    /or say it shorter; where names alone/u
+  );
+});
+
+test("one ordinary address of twenty is swapped in one call", async () => {
+  const twenty = Array.from({ length: 20 }, (_, at) => ({
+    type: "work",
+    value: `firstname.middle.lastname.${at}@example.com`,
+  }));
+  const own = {
+    type: "work",
+    value: "firstname.middle.lastname.20@example.com",
+  };
+  const swapped = {
+    ...mails([...twenty.slice(1), own], twenty.slice(0, 1), [own]),
+    name_now: "Alexandra Zimmermann",
+    user: "alexandra.zimmermann.booking@example.com",
+  };
+  assert.deepEqual(await linesOf(admin.describeUpdateUser, [swapped]), [
+    'Change the account of "alexandra.zimmermann.booking@example.com" ("Alexandra Zimmermann"): "Staff.mails": new "firstname.middle.lastname.20@example.com" (work) as no. 20, 19 stay (LOSES "firstname.middle.lastname.0@example.com" (work)). As default account',
+  ]);
+});
+
+test("a schema without a field changes nothing, and is refused", () => {
+  const isTaken = Schema.is(admin.updateUser.input);
+  for (const customSchemas of [{}, { Staff: {} }]) {
+    assert.ok(!isTaken({ ...onAda, changes: { customSchemas } }));
+  }
+});
+
+test("a call says what goes from each custom field it gives whole, and from no other, or is refused", () => {
   const isTaken = Schema.is(admin.updateUser.input);
   const { values_gone, ...unsaid } = mails([NEW], [WORK]);
   assert.ok(isTaken({ ...unsaid, values_gone }));
@@ -372,7 +420,7 @@ test("a long list is changed by what is new in it, what goes and how many stay",
     'Change the building "Head" ("hq"): floors: new "B1" first, "34a", "36" after "34", 34 stay as they are; TAKES AWAY the floors "35", and Google does not say what becomes of rooms there. As default account',
   ]);
   assert.deepEqual(await linesOf(admin.describeUpdateUser, [values]), [
-    'Change the account of "ada@example.com" ("Ada Lovelace"): "Staff.mails": new "c@example.org" after "person.8@example.org" (work), 8 stay as they are; "Staff.mails" LOSES "person.0@example.org" (work). As default account',
+    'Change the account of "ada@example.com" ("Ada Lovelace"): "Staff.mails": new "c@example.org" after "person.8@example.org" (work), 8 stay as they are (LOSES "person.0@example.org" (work)). As default account',
   ]);
   const built = await allowed(admin.updateBuilding, floors, tower);
   assert.deepEqual(

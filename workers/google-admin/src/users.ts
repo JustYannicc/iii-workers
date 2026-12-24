@@ -14,7 +14,6 @@ import {
   HANDS_BACK,
   heldTo,
   never,
-  orOnlyNew,
   OwnAccount,
   readNow,
   SendFailure,
@@ -25,6 +24,7 @@ import {
   customOf,
   CustomValues,
   keptValues,
+  orOnlyNewValues,
   saysWhichValuesGo,
   ValuesGone,
   ValuesNew,
@@ -194,7 +194,7 @@ export const getUser = defineFunction({
     with_custom_fields: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Also answers custom_fields: what the user has in the fields the Workspace added itself, such as an employee number or a home address. Ask for it only when it is needed; google-admin::users::update needs it to change one that has several values.",
+          "Also answers custom_fields: what the user has in the fields the Workspace added itself, such as an employee number or a home address, those only administrators and the person can read included. Ask for it only when it is needed; google-admin::users::update needs it to change one that has several values.",
       })
     ),
   }),
@@ -247,7 +247,7 @@ export const updateUser = defineFunction({
     values_gone: Schema.optionalKey(ValuesGone),
     values_new: Schema.optionalKey(ValuesNew),
   }).check(
-    showsWhole(updateUserLine, orOnlyNew("values_new")),
+    showsWhole(updateUserLine, orOnlyNewValues),
     saysWhichValuesGo,
     changesSomething(({ changes }) => changes)
   ),
