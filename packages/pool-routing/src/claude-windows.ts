@@ -62,23 +62,23 @@ interface Counter {
   readonly remaining: number;
 }
 
-const invalidTerms = (
-  w: Counter,
-  name: string,
-  observedAt: number,
-  now: number
-) =>
+const invalidTerms = (w: Counter, name: string, observedAt: number) =>
   w.cadence !== "fixed" ||
   w.timeZone !== undefined ||
   w.kind !== "quota" ||
   w.unit !== "basis_points" ||
   w.limit !== 10_000 ||
   w.observedAt !== observedAt ||
-  w.periodMs !== (name === "five_hour" ? 18_000_000 : 604_800_000) ||
-  (w.resetAt !== null &&
-    (!Number.isSafeInteger(w.resetAt) ||
-      w.resetAt <= now ||
-      w.resetAt - w.observedAt > w.periodMs));
+  w.periodMs !== (name === "five_hour" ? 18_000_000 : 604_800_000);
+
+const invalidReset = (
+  { resetAt, observedAt, periodMs }: Counter,
+  now: number
+) =>
+  resetAt !== null &&
+  (!Number.isSafeInteger(resetAt) ||
+    resetAt <= now ||
+    resetAt - observedAt > (periodMs ?? 0));
 
 interface ReportedLimits {
   readonly provider: string;
@@ -121,13 +121,15 @@ const codexWeekAlone = ({ windows, observedAt }: ReportedLimits) => {
     week !== undefined &&
     /^[a-z][a-z0-9-]{0,47}-secondary$/u.test(week.bucket) &&
     week.resetAt !== null &&
-    !invalidTerms(week, "secondary", observedAt, week.observedAt)
+    !invalidTerms(week, "secondary", observedAt)
   );
 };
 
 // Only the proxy can attest to a plan without a session limit, and only its
 // Claude reader to a balance without a reset time.
-// Check every counter, including those a model-specific route may omit.
+// Check every counter, including those a model-specific route may omit. Leave
+// their clocks to selection: a week that has just begun can end moments late,
+// and refusing its row here would refuse the inventory of the whole pool.
 export const validUndatedLimits = (route: ReportedLimits) => {
   if (
     route.noSession !== true &&
@@ -163,7 +165,7 @@ export const validUndatedLimits = (route: ReportedLimits) => {
       !Number.isSafeInteger(w.remaining) ||
       w.remaining < 0 ||
       w.remaining > 10_000 ||
-      invalidTerms(w, name, route.observedAt, w.observedAt)
+      invalidTerms(w, name, route.observedAt)
     ) {
       return false;
     }
@@ -207,7 +209,8 @@ export const positiveClaudeWindows = <W extends Counter>(
       !names.has(name) ||
       seen.has(name) ||
       w.shared ||
-      invalidTerms(w, name, route.observedAt, now) ||
+      invalidTerms(w, name, route.observedAt) ||
+      invalidReset(w, now) ||
       (w.remaining === 0 && claudeWindowApplies(route.model, name))
     ) {
       return;

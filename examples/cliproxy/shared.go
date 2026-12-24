@@ -135,9 +135,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 // is held during the provider call.
 func (m *quotaMember) publish(order uint64, r reading) {
 	if !r.Healthy || !r.Connected {
-		if r.blocked.all {
-			m.veto(order, r)
-		}
+		m.veto(order, r)
 		return
 	}
 	m.group.mu.Lock()
@@ -169,21 +167,27 @@ func (m *quotaMember) publish(order uint64, r reading) {
 // active read starts after it and observes later, or until it expires.
 func (m *quotaMember) veto(order uint64, r reading) {
 	zero := bounds(r)
-	if m == nil || (!r.Healthy && !r.blocked.all) || !r.Connected || zero.until == 0 {
+	refuses := (r.Healthy || r.blocked.all) && zero.until > 0
+	if m == nil || !r.Connected || !refuses && r.blocked.session.until == 0 {
 		return
 	}
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
 	next := (*m.group.view.Load())[m.index]
+	published := m.begin()
+	// An answer unusable for another reason can still show an empty session.
+	next.session = next.session.after(r, 0, published)
+	if !refuses {
+		m.store(next)
+		return
+	}
 	if order <= m.fenced {
 		next.departed = append(unexpired(next.departed), zero)
-		next.session = next.session.after(r, 0, m.begin())
 		m.store(next)
 		return
 	}
 	now := time.Now().UnixMilli()
-	active := []quotaSample{{published: m.begin(), exhaustion: zero, veto: true}}
-	next.session = next.session.after(r, 0, active[0].published)
+	active := []quotaSample{{published: published, exhaustion: zero, veto: true}}
 	for _, old := range next.active {
 		if !old.veto {
 			active = append(active, old)
@@ -223,23 +227,14 @@ func bounds(r reading) exhaustion {
 }
 
 // Order is the start of an active read, or zero for one that can only add
-// a refusal. A session without a clock still ends within its own period.
+// a refusal.
 func (z sessionZero) after(r reading, order, published uint64) sessionZero {
-	for _, w := range r.Windows {
-		if w.PeriodMs >= weekMs {
-			continue
-		}
-		if order > z.published && r.ObservedAt > z.at {
-			z = sessionZero{}
-		}
-		if w.Remaining > 0 {
-			continue
-		}
-		until := w.ResetAt
-		if until == 0 {
-			until = r.ObservedAt + w.PeriodMs
-		}
-		z = sessionZero{at: max(z.at, r.ObservedAt), until: max(z.until, until), published: published}
+	reported := slices.ContainsFunc(r.Windows, func(w window) bool { return w.PeriodMs < weekMs })
+	if reported && order > z.published && r.ObservedAt > z.at {
+		z = sessionZero{}
+	}
+	if seen := r.blocked.session; seen.until > 0 {
+		z = sessionZero{at: max(z.at, seen.at), until: max(z.until, seen.until), published: published}
 	}
 	return z
 }

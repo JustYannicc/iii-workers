@@ -229,6 +229,10 @@ export const boundaryUsage = (
   const fullyReset = new Set<string>();
   const siblings = new Map<string, ReadingPair[]>();
   const independent: ReadingPair[][] = [];
+  const week = 604_800_000;
+  const weekRefilled = [...matches.values()].some((meters) =>
+    meters.some((m) => m.reset && (m.current.periodMs ?? 0) >= week)
+  );
   for (const [route, meters] of matches) {
     if (meters.every((m) => m.reset)) {
       for (const m of meters) {
@@ -243,8 +247,9 @@ export const boundaryUsage = (
     }
     if (meters.every((m) => !m.reset && !m.current.shared)) {
       // Work measured without a shorter limit cannot use another account's
-      // refill. Within a reporting week its side of the cut has no effect.
-      if (weekStart || !weeklyOnly(route)) {
+      // refill of one. Within a reporting week its side of that cut has no
+      // effect. A refilled week could have taken the work.
+      if (weekStart || weekRefilled || !weeklyOnly(route)) {
         independent.push(meters);
       }
       continue;
