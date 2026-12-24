@@ -3,7 +3,15 @@
 // `<worker>::on-<thing>` function that only its worker calls and anyone observes. Behind it, for a
 // service whose webhooks cannot reach the engine, a poll: one upstream call per tick, from a
 // cursor kept in iii's `state`, and only while something observes the event.
-import { Clock, Duration, Effect, Layer, Schema, Semaphore } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Layer,
+  Queue,
+  Schema,
+  Semaphore,
+} from "effect";
 import {
   CallFailed,
   call,
@@ -134,13 +142,28 @@ export const changes = <C extends Change, R = never, RE = never>(
         Effect.map((observed) => observed.includes(true))
       );
       const due = whileObserved ? anyObserved : Effect.succeed(true);
+      // The keys whose last look failed, and when each may be asked again. In memory: a restart
+      // asks once more. The clock's own wait covers a poll whose every key failed; this one covers
+      // the key that is refused while others answer, or page a second apart. Only the clock waits: a
+      // poll made by hand asks every key now.
+      const refusals = new Map<
+        string,
+        { readonly failures: number; readonly until: number }
+      >();
+      // Wakes the clock from its wait: a reset asks for a look now, however long it had to wait.
+      const wake = yield* Queue.sliding<true>(1);
       const lookAt = lookOf({
         attempts: attemptsOf,
         due,
         dueLimit: dueLimitOf,
         event,
         key,
-        poll: options.poll,
+        // Only an answer of the service ends a key's wait: a look that asked nothing (nobody
+        // observes, another copy looks) leaves it.
+        poll: (cursor, at) =>
+          options
+            .poll(cursor, at)
+            .pipe(Effect.tap(() => Effect.sync(() => refusals.delete(at)))),
         raisesPerLook: raisesPerLookOf,
         route,
         scope,
@@ -200,14 +223,6 @@ export const changes = <C extends Change, R = never, RE = never>(
         )
       );
 
-      // The keys whose last look failed, and when each may be asked again. In memory: a restart
-      // asks once more. The clock's own wait covers a poll whose every key failed; this one covers
-      // the key that is refused while others answer, or page a second apart. Only the clock waits: a
-      // poll made by hand asks every key now.
-      const refusals = new Map<
-        string,
-        { readonly failures: number; readonly until: number }
-      >();
       const lookUnlessWaiting = (at: string, dueOnly: boolean) =>
         Effect.gen(function* lookOrWait() {
           const before = refusals.get(at);
@@ -222,25 +237,24 @@ export const changes = <C extends Change, R = never, RE = never>(
               skipped: "waiting after a refusal",
             } satisfies LookOutput;
           }
-          const look = yield* guarded(at).pipe(
+          return yield* guarded(at).pipe(
             Effect.tapError((failure) =>
               Effect.gen(function* holdKey() {
-                const failures = (before?.failures ?? 0) + 1;
+                const last = refusals.get(at);
+                const failures = (last?.failures ?? 0) + 1;
                 const wait = waitAfter(yield* interval, failures, failure);
                 const now = yield* Clock.currentTimeMillis;
                 refusals.set(at, {
                   failures,
                   // A poll by hand that fails never shortens what the service asked before.
                   until: Math.max(
-                    before?.until ?? 0,
+                    last?.until ?? 0,
                     now + Duration.toMillis(wait)
                   ),
                 });
               })
             )
           );
-          refusals.delete(at);
-          return look;
         });
 
       // Every key's look, one after the other; one key failing does not hold the others, and the
@@ -320,7 +334,13 @@ export const changes = <C extends Change, R = never, RE = never>(
         let failures = 0;
         let wait = MIN_EVERY;
         for (;;) {
-          yield* Effect.sleep(wait);
+          const woken = yield* Effect.raceFirst(
+            Effect.as(Effect.sleep(wait), false),
+            Queue.take(wake)
+          );
+          if (woken) {
+            failures = 0;
+          }
           const every = yield* interval;
           wait = every;
           if (!(yield* due)) {
@@ -388,8 +408,9 @@ export const changes = <C extends Change, R = never, RE = never>(
                   )
                 );
                 const cleared = taken.flat();
-                // A person asked for a fresh start: the key is looked at on the next tick.
+                // A person asked for a fresh start: the key is looked at now.
                 refusals.delete(at ?? "");
+                yield* Queue.offer(wake, true);
                 (yield* EvlogLogger).set({ changes: { cleared } });
                 return { cleared };
               })

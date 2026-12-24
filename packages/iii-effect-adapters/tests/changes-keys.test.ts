@@ -3,7 +3,7 @@
 // failure holding no other, each change raised on the event its route names, the poll's own codes.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 import { call, defineFunction, memoryState } from "iii-effect";
@@ -306,6 +306,50 @@ test("a failed poll by hand does not shorten the wait, and a reset ends it", asy
     })
   );
   assert.deepEqual(counts, { after: 4, held: 3 });
+});
+
+test("a reset has the clock look at once, though every key was told to wait an hour", async () => {
+  const { reset, run, service } = setup(new Set([onUpload.id]));
+  const looks = (n: number) =>
+    advanceUntil(`${n} asked`, () => service.asked.length >= n, "1 second");
+  const waited = await run(
+    Effect.gen(function* resetting() {
+      service.refusing.add("work");
+      service.refusing.add("home");
+      service.asks.set("work", 3600);
+      service.asks.set("home", 3600);
+      yield* looks(2);
+      service.refusing.clear();
+      yield* call(reset, { key: "home" });
+      const from = yield* Clock.currentTimeMillis;
+      yield* looks(3);
+      return (yield* Clock.currentTimeMillis) - from;
+    })
+  );
+  assert.ok(waited <= 5000, `looked after ${waited} ms`);
+  // The one reset, and not the other, which still waits.
+  assert.deepEqual(service.asked, ["work", "home", "home"]);
+});
+
+test("a look that asked nothing leaves a key's wait as it was", async () => {
+  const observed = new Set([onUpload.id]);
+  const { run, service, spec } = setup(observed);
+  const looked = await run(
+    Effect.gen(function* unasked() {
+      yield* call(spec, {});
+      service.refusing.add("home");
+      service.asks.set("home", 600);
+      yield* call(spec, {});
+      observed.clear();
+      yield* call(spec, {});
+      observed.add(onUpload.id);
+      return yield* call(spec, { due_only: true });
+    })
+  );
+  assert.equal(
+    looked.looks?.find(({ key }) => key === "home")?.skipped,
+    "waiting after a refusal"
+  );
 });
 
 test("when every key is refused, the clock comes back for the one that may be asked first", async () => {

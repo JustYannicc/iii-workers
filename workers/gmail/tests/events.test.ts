@@ -397,40 +397,66 @@ test("a time that cannot be read, or lies before 1970, holds no message back", a
   );
 });
 
-test("a batch of hundreds is read to its end in one look, the messages past the 80th without a time", async () => {
-  const ids = Array.from({ length: 300 }, (_, n) => `m${n}`);
-  const { raised, runOnTestClock, sent } = mailbox(({ path }) =>
+/** Messages as Gmail's history mostly gives them: the ids alone. */
+const added = (ids: readonly string[]) =>
+  ids.map((id) => ({ message: ref(id) }));
+
+test("records of more messages than one look reads are finished by the next ones, each with its labels and time", async () => {
+  const first = Array.from({ length: 5 }, (_, n) => `a${n}`);
+  const large = Array.from({ length: 40 }, (_, n) => `b${n}`);
+  // Only the records after the id asked for.
+  const records = [
+    { id: "101", messagesAdded: added(first) },
+    { id: "102", messagesAdded: added(large) },
+  ];
+  const { raised, runOnTestClock, sent } = mailbox(({ path, query }) =>
     path === `${ME}/profile`
       ? profile("100")
       : ok({
-          history: [
-            {
-              id: "101",
-              messagesAdded: ids.map((id) => ({ message: ref(id, ["INBOX"]) })),
-            },
-          ],
+          history: records.filter(
+            ({ id }) => Number(id) > Number(query?.startHistoryId)
+          ),
           historyId: "110",
         })
   );
   const read = () =>
     sent.filter(({ path }) => path.startsWith(`${ME}/messages/`)).length;
-  const looked = await runOnTestClock(
-    Effect.gen(function* onTheClock() {
-      yield* call(receivedEvents.spec, {});
+  const reads = (n: number) =>
+    waitFor(`message request ${n}`, () => read() >= n);
+  const lookReading = (before: number, size: number) =>
+    Effect.gen(function* oneLook() {
       const look = yield* Effect.forkChild(call(receivedEvents.spec, {}));
       // Each message's request, then the pause before the next one.
-      for (let n = 1; n < 80; n += 1) {
-        yield* waitFor(`request ${n}`, () => read() >= n);
+      for (let n = 1; n < size; n += 1) {
+        yield* reads(before + n);
         yield* TestClock.adjust("500 millis");
       }
-      return yield* Fiber.join(look);
-    })
+      const { emitted, more } = yield* Fiber.join(look);
+      return { emitted, more };
+    });
+  const looks = await runOnTestClock(
+    call(receivedEvents.spec, {}).pipe(
+      Effect.andThen(
+        Effect.all([
+          lookReading(0, 20),
+          lookReading(20, 20),
+          lookReading(40, 5),
+        ])
+      )
+    )
   );
-  assert.equal(read(), 80);
-  // As many as a look raises; the rest are due at the next one.
-  assert.equal(looked.emitted, 25);
-  assert.deepEqual(looked.looks?.[0]?.codes, ["more_due"]);
-  assert.equal(raised.length, 25);
+  assert.deepEqual(looks, [
+    { emitted: 20, more: true },
+    { emitted: 20, more: true },
+    { emitted: 5, more: false },
+  ]);
+  assert.equal(read(), 45);
+  const received = raised.map(({ input }) => readReceived(input));
+  assert.deepEqual(
+    received.map(({ message_id }) => message_id),
+    [...first, ...large]
+  );
+  assert.ok(received.every(({ at, place }) => at === AT && place === "inbox"));
 });
 
 test("a long history is read on from its last record, and an empty page by its token", async () => {

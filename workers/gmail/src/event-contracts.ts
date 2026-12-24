@@ -29,7 +29,7 @@ export const MessageReceived = Schema.Struct({
   at: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "When Gmail took the message in (RFC 3339). For mail moved in from elsewhere it can be the message's own date. Left out when Gmail gave no time that can be read, and for the rest of a very large batch.",
+        "When Gmail took the message in (RFC 3339). For mail moved in from elsewhere it can be the message's own date. Left out when Gmail gave no time that can be read.",
     })
   ),
   label_ids: LabelIds.annotate({
