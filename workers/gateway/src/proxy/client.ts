@@ -7,8 +7,8 @@ import { Readable } from "node:stream";
 
 import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
-import { validUndatedLimits } from "pool-routing/claude-windows";
 
+import { readRoutes, strictRoutes } from "./route-list.ts";
 import { rememberUsageCheck, usageHeader } from "./usage-shape.ts";
 
 export type { Route, Window } from "pool-routing";
@@ -31,52 +31,8 @@ const capability = Schema.Struct({
 });
 export type Capability = typeof capability.Type;
 
-const routes = Schema.Array(
-  Schema.Struct({
-    account: Schema.String,
-    aliases: Schema.Array(Schema.String),
-    billing: Schema.Literals(["quota", "metered"]),
-    connected: Schema.Boolean,
-    healthy: Schema.Boolean,
-    inactive: Schema.optionalKey(Schema.Boolean),
-    noSession: Schema.optionalKey(Schema.Literal(true)),
-    maxStreams: Schema.Int,
-    model: Schema.String,
-    observedAt: Schema.Int,
-    provider: Schema.String,
-    quotaScope: Schema.optionalKey(Schema.String),
-    restriction: Schema.NullOr(
-      Schema.Struct({
-        organization: Schema.String,
-        workspace: Schema.String,
-        project: Schema.String,
-        product: Schema.String,
-        group: Schema.String,
-        expiresAt: Schema.Int,
-      })
-    ),
-    windows: Schema.Array(
-      Schema.Struct({
-        bucket: Schema.String,
-        cadence: Schema.optionalKey(
-          Schema.Literals(["fixed", "calendar_day", "calendar_month"])
-        ),
-        unit: Schema.Literals(["tokens", "requests", "micros", "basis_points"]),
-        kind: Schema.Literals(["rate", "spend", "quota"]),
-        limit: Schema.Int,
-        observedAt: Schema.Int,
-        periodMs: Schema.Int,
-        timeZone: Schema.optionalKey(Schema.String),
-        remaining: Schema.Int,
-        resetAt: Schema.NullOr(Schema.Int),
-        shared: Schema.Boolean,
-      })
-    ),
-  }).check(Schema.makeFilter(validUndatedLimits))
-);
-
 const snapshot = Schema.Struct({
-  inventory: routes,
+  inventory: Schema.Json,
   capabilities: Schema.Array(
     Schema.Struct({
       ...capability.fields,
@@ -397,7 +353,10 @@ export const proxyClient = (
     vaultReady: async (signal?: AbortSignal, ticket?: string) =>
       await check("/vault-ready", signal, ticket),
     async accounting(signal?: AbortSignal): Promise<readonly Route[]> {
-      return await json(await send("/accounting", {}, "", signal), routes);
+      return await json(
+        await send("/accounting", {}, "", signal),
+        strictRoutes
+      );
     },
     async snapshot(signal: AbortSignal, maxBytes: number) {
       const response = await send("/snapshot", {}, "", signal);
@@ -419,6 +378,10 @@ export const proxyClient = (
         throw unavailable();
       }
       const result = await json(response, snapshot, maxBytes);
+      const list = readRoutes(result.inventory);
+      if (!list) {
+        throw unavailable();
+      }
       if (
         expected !== undefined &&
         !sameSlots(expected, result.capabilities, (row, want) =>
@@ -431,7 +394,16 @@ export const proxyClient = (
       ) {
         throw unavailable();
       }
-      return result;
+      return {
+        inventory: list.routes,
+        // The proxy calls an account without a reading unknown_quota.
+        capabilities: result.capabilities.map((row) =>
+          list.refused.has(row.account) &&
+          (row.status === "connected" || row.status === "not_rotated")
+            ? { ...row, status: "unknown_quota" as const }
+            : row
+        ),
+      };
     },
     async capabilities(signal?: AbortSignal): Promise<readonly Capability[]> {
       const rows = await json(
@@ -461,9 +433,16 @@ export const proxyClient = (
     },
     async inventory(signal?: AbortSignal): Promise<readonly Route[]> {
       const response = await send("/inventory", {}, "", signal);
-      const inventory = await json(response, routes);
-      rememberUsageCheck(inventory, response.headers.get(usageHeader));
-      return inventory;
+      const list = readRoutes(await json(response, Schema.Json));
+      if (!list) {
+        throw unavailable();
+      }
+      rememberUsageCheck(
+        list.routes,
+        response.headers.get(usageHeader),
+        new Set(list.refused.values())
+      );
+      return list.routes;
     },
     async signIn(account: string, session: string, signal?: AbortSignal) {
       const { url } = await json(

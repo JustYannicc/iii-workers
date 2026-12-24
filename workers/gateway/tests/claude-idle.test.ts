@@ -201,7 +201,7 @@ test("an absent reset ranks over the full duration and cannot relax other terms"
       { periodMs: 0 },
       { resetAt: 0 },
       { resetAt: now },
-      { resetAt: now + 18_000_001 },
+      { resetAt: now + 18_060_001 },
       { remaining: 10_001 },
       { remaining: 1.5 },
       { observedAt: now - 1 },

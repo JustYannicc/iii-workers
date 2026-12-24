@@ -71,15 +71,19 @@ const invalidTerms = (w: Counter, name: string, observedAt: number) =>
   w.observedAt !== observedAt ||
   w.periodMs !== (name === "five_hour" ? 18_000_000 : 604_800_000);
 
+/** How far past one full period a subscription reset may lie. The provider's
+ * clock can run ahead of ours, and it can round a reset to the minute. The
+ * proxy has the same bound: `resetLeadMs` in examples/cliproxy. */
+export const RESET_LEAD_MS = 60_000;
+
 const invalidReset = (
   { resetAt, observedAt, periodMs }: Counter,
-  now: number,
-  mayEndLate = false
+  now: number
 ) =>
   resetAt !== null &&
   (!Number.isSafeInteger(resetAt) ||
     resetAt <= now ||
-    (!mayEndLate && resetAt - observedAt > (periodMs ?? 0)));
+    resetAt - observedAt > (periodMs ?? 0) + RESET_LEAD_MS);
 
 const invalidBalance = ({ remaining }: Counter) =>
   !Number.isSafeInteger(remaining) || remaining < 0 || remaining > 10_000;
@@ -105,6 +109,13 @@ const plans = new Map([
   ],
 ]);
 
+/** Only the proxy's own Claude and Codex readers apply that bound. */
+export const resetLead = ({
+  provider,
+  billing,
+}: Pick<ReportedLimits, "provider" | "billing">) =>
+  billing === "quota" && plans.has(provider) ? RESET_LEAD_MS : 0;
+
 // A dropped counter on its own does not establish a plan without a session.
 const completeDatedLimits = ({ provider, windows }: ReportedLimits) => {
   const plan = plans.get(provider);
@@ -114,7 +125,11 @@ const completeDatedLimits = ({ provider, windows }: ReportedLimits) => {
   if (!plan || ![...reported].some((name) => plan.names.has(name))) {
     return true;
   }
-  return reported.has(plan.short) && reported.has(plan.week);
+  return (
+    reported.has(plan.short) &&
+    reported.has(plan.week) &&
+    !windows.some((w) => invalidReset(w, w.observedAt))
+  );
 };
 
 // Codex has no further weeks, and always dates the one it reports.
@@ -125,7 +140,7 @@ const codexWeekAlone = ({ windows, observedAt }: ReportedLimits) => {
     week !== undefined &&
     /^[a-z][a-z0-9-]{0,47}-secondary$/u.test(week.bucket) &&
     week.resetAt !== null &&
-    !invalidReset(week, week.observedAt, true) &&
+    !invalidReset(week, week.observedAt) &&
     !invalidTerms(week, "secondary", observedAt)
   );
 };
@@ -133,9 +148,6 @@ const codexWeekAlone = ({ windows, observedAt }: ReportedLimits) => {
 // Only the proxy can attest to a plan without a session limit, and only its
 // Claude reader to a balance without a reset time.
 // Check every counter, including those a model-specific route may omit.
-// A week that has just begun can end moments late. Selection keeps such an
-// account out. Refusing its row here would refuse the whole pool, so accept
-// it from a plan without a session, as from one whose limits are all dated.
 export const validUndatedLimits = (route: ReportedLimits) => {
   const weekly = route.noSession === true;
   if (!weekly && !route.windows.some((w) => w.resetAt === null)) {
@@ -168,7 +180,7 @@ export const validUndatedLimits = (route: ReportedLimits) => {
       w.shared !== first.shared ||
       invalidBalance(w) ||
       invalidTerms(w, name, route.observedAt) ||
-      invalidReset(w, w.observedAt, weekly)
+      invalidReset(w, w.observedAt)
     ) {
       return false;
     }

@@ -12,6 +12,11 @@ import (
 
 const weekMs int64 = 7 * 24 * 60 * 60 * 1000
 
+// How far past one full period a reset may lie. The provider's clock can run
+// ahead of ours, and its list can round a reset to the minute. The Gateway
+// has the same bound: RESET_LEAD_MS in packages/pool-routing.
+const resetLeadMs int64 = 60000
+
 // Only exhaustion is portable across unknown limits. Keep it off the wire
 // and out of the capture, without inventing a balance for a common window.
 type usageBlocks struct {
@@ -90,7 +95,7 @@ func (u *usageWindows) add(name string, percent *float64, period, reset int64) b
 }
 
 func (u *usageWindows) addAt(name string, percent *float64, period, reset int64, allowMissingReset bool) bool {
-	if percent == nil || *percent < 0 || *percent > 100 || period <= 0 || period > 31*86400000 || reset == 0 && !allowMissingReset || reset != 0 && (reset <= u.now || reset-u.now > period+60000) {
+	if percent == nil || *percent < 0 || *percent > 100 || period <= 0 || period > 31*86400000 || reset == 0 && !allowMissingReset || reset != 0 && (reset <= u.now || reset-u.now > period+resetLeadMs) {
 		return false
 	}
 	bucket := u.slot.Bucket + "-" + name

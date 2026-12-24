@@ -114,6 +114,34 @@ func TestClaudeFallbackWire(t *testing.T) {
 	}
 }
 
+// The Gateway chooses a last resort by the same bound. A stricter one here
+// would refuse the request after it was sent to this account.
+func TestClaudeFallbackTakesAnAcceptedLateReset(t *testing.T) {
+	const at int64 = 1800000000000
+	const model = "claude-sonnet-4-6"
+	a := &slot{account: account{Provider: "claude", Account: "a", Bucket: "a"}}
+	body := func(late int64) []byte {
+		return fmt.Appendf(nil, `{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":{"utilization":10,"resets_at":%q},"seven_day_opus":{"utilization":100,"resets_at":null}}`,
+			time.UnixMilli(at+sessionMs+late).UTC().Format(time.RFC3339Nano), time.UnixMilli(at+3600000).UTC().Format(time.RFC3339))
+	}
+	for late, want := range map[int64]bool{0: true, 1: true, resetLeadMs: true, resetLeadMs + 1: false} {
+		if windows, _ := a.windows(body(late), at); (len(windows) == 3) != want {
+			t.Errorf("%d ms late: read %d windows", late, len(windows))
+		}
+		// Date the reading by hand, so this check meets every case itself.
+		windows, _ := a.windows(body(0), at)
+		for i := range windows {
+			if windows[i].Bucket == "a-five_hour" {
+				windows[i].ResetAt += late
+			}
+		}
+		r := reading{Healthy: true, Connected: true, ObservedAt: at, Windows: windows}
+		if a.fallbackMatches(r, at, model, a.claudeFingerprint(r, model)) != want {
+			t.Errorf("%d ms late: accepted=%t", late, !want)
+		}
+	}
+}
+
 func TestClaudeFallbackDispatch(t *testing.T) {
 	var sent int
 	f, a := quotaSlot(t, "claude", func(w http.ResponseWriter, r *http.Request) {

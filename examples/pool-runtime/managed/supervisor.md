@@ -214,7 +214,7 @@ Read `secretStore` in the same private report. `state` is what the writer last l
 
 This state never causes a restart. The pool is not ready while it is `refused`, and once accounts were last read more than 60 minutes ago while it is `unreachable`. [Requests to the secret store](../../../workers/gateway/TEAM.md#requests-to-the-secret-store) has the numbers.
 
-Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. These signals never control readiness or admission.
+Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. The Gateway adds the `invalid_usage` code, and takes the provider out of `checked`, when the scheduled read brings a reading that the proxy accepted and the Gateway cannot use. These signals never control readiness or admission.
 
 | Code | What to check |
 | --- | --- |

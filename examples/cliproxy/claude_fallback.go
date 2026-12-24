@@ -52,7 +52,7 @@ func (a *slot) fallbackMatches(r reading, now int64, model, proof string) bool {
 	zero := false
 	for _, w := range r.Windows {
 		name, ok := strings.CutPrefix(w.Bucket, a.Bucket+"-")
-		if !ok || seen[name] || w.Shared || w.Cadence != "fixed" || w.TimeZone != "" || w.Unit != "basis_points" || w.Kind != "quota" || w.Limit != 10000 || w.Remaining > w.Limit || w.ObservedAt != r.ObservedAt || w.ResetAt-w.ObservedAt > w.PeriodMs {
+		if !ok || seen[name] || w.Shared || w.Cadence != "fixed" || w.TimeZone != "" || w.Unit != "basis_points" || w.Kind != "quota" || w.Limit != 10000 || w.Remaining > w.Limit || w.ObservedAt != r.ObservedAt || w.ResetAt-w.ObservedAt > w.PeriodMs+resetLeadMs {
 			return false
 		}
 		seen[name] = true
