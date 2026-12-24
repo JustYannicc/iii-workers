@@ -5,7 +5,7 @@ import { Id, ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { todoist } from "./service.ts";
-import { HeldTask, page, Task } from "./shapes.ts";
+import { Due, HeldTask, page, Task } from "./shapes.ts";
 
 /** The parts of a project that say who sees it. */
 const Place = Schema.Struct({
@@ -14,6 +14,7 @@ const Place = Schema.Struct({
   ),
   id: Id,
   inbox_project: Schema.optionalKey(Schema.Boolean),
+  is_archived: Schema.optionalKey(Schema.Boolean),
   is_shared: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   workspace_id: Schema.optionalKey(Schema.Unknown),
@@ -41,6 +42,7 @@ const Uid = Schema.optionalKey(Schema.NullOr(Schema.String));
 const Peopled = Schema.Struct({
   added_by_uid: Uid,
   assigned_by_uid: Uid,
+  due: Schema.NullOr(Due),
   parent_id: Schema.NullOr(Id),
   project_id: Id,
   responsible_uid: Uid,
@@ -147,7 +149,7 @@ const onlyMyTask = (task: typeof Peopled.Type, me: string) =>
   );
 
 /**
- * Fails when completing or reopening a task may tell somebody else; `instead` is what asks first.
+ * The task, when completing or reopening it tells nobody else; `instead` is what asks first.
  * Todoist tells whoever made or assigned a task, and whoever has it, that it is done or open again.
  * Completing one completes its sub-tasks, and reopening one reopens the tasks above it: whose those
  * are is not looked up, so in a shared project they count as somebody else's.
@@ -162,7 +164,7 @@ export const tellsNobody = (
   Effect.gen(function* quietly() {
     const task = yield* readTask(account, id).pipe(todoist.as(Peopled));
     if (onlyMine(yield* placeAt(account, task.project_id))) {
-      return;
+      return task;
     }
     const others =
       !onlyMyTask(task, yield* myUid(account)) ||
@@ -175,6 +177,7 @@ export const tellsNobody = (
         `the project is shared and Todoist may tell somebody else of this, and nothing was done: use ${instead}, which needs the person's approval`
       );
     }
+    return task;
   });
 
 /** Fails unless all of those places are in one project, with the name the person approved. */
@@ -190,16 +193,18 @@ export const inProject = (account: Account, where: Where, name: string) =>
     }
   });
 
-/** Fails unless the task has the title, and its project the name, that the person approved. */
+/** The task, when it has the title, and its project the name, that the person approved. */
 export const sameTask = (
   account: Account,
   id: string,
   approved: { readonly project_name: string; readonly title: string }
 ) =>
   Effect.gen(function* sameTitle() {
-    const { content, project_id } = yield* taskAt(account, id);
-    if (content !== approved.title) {
+    const task = yield* taskAt(account, id);
+    if (task.content !== approved.title) {
       return yield* another;
     }
+    const { project_id } = task;
     yield* inProject(account, { project_id }, approved.project_name);
+    return task;
   });

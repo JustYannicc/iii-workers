@@ -3,12 +3,17 @@
 // under that id whether Todoist did it.
 import { randomUUID } from "node:crypto";
 
-import { ServiceRefused, statusMeant, UnexpectedAnswer } from "connect/service";
+import {
+  given,
+  ServiceRefused,
+  statusMeant,
+  UnexpectedAnswer,
+} from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription } from "person-approval";
 
-import { heldTo, wordsBefore } from "./approved.ts";
+import { heldTo, was } from "./approved.ts";
 import {
   createFilter,
   deleteFilter,
@@ -152,16 +157,21 @@ export const updateFilterLive = implement(
   updateFilter,
   ({ account, id, ...fields }) =>
     Effect.gen(function* updating() {
-      const before = yield* wordsBefore(
-        fields,
-        ["name", "description", "query"],
-        filterAt(account, id)
-      );
+      const now = yield* filterAt(account, id);
       yield* command(account, {
         args: { ...fields, id },
         type: "filter_update",
       });
-      return { id, ...before };
+      return {
+        before: given({
+          color: was(fields, "color", now.color),
+          description: was(fields, "description", now.description ?? ""),
+          is_favorite: was(fields, "is_favorite", now.is_favorite),
+          name: was(fields, "name", now.name),
+          query: was(fields, "query", now.query),
+        }),
+        id,
+      };
     })
 );
 

@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription } from "person-approval";
 
-import { heldTo } from "./approved.ts";
+import { heldTo, was } from "./approved.ts";
 import {
   createReminder,
   deleteReminder,
@@ -150,7 +150,14 @@ export const updateReminderLive = implement(updateReminder, (input) =>
         path: "/api/v1/reminders/{reminder}",
       })
       .pipe(todoist.as(ReminderAnswer));
-    return toReminder(changed);
+    return {
+      ...toReminder(changed),
+      before: given({
+        due: (due_date ?? due_string) === undefined ? undefined : reminder.due,
+        is_urgent: was(input, "is_urgent", reminder.is_urgent),
+        minute_offset: was(input, "minute_offset", reminder.minute_offset),
+      }),
+    };
   })
 );
 

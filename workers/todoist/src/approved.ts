@@ -147,6 +147,12 @@ const unclear = refuse(
   "Todoist did not list the project, or did not say of every project which one it is below, so what goes along is unclear and nothing was changed: read todoist::projects::list, and todoist::projects::list-archived for one that is archived already"
 );
 
+/** Nobody can say what archiving would do to the projects below: whose they are is not known. */
+const whoseUnsaid = refuse(
+  409,
+  "Todoist does not say whose the project is, and others are below it, so nothing was changed: archive those below it first, each with todoist::projects::archive, and then this one"
+);
+
 /** The account's projects: those in use, or the archived ones. */
 const projectsAt = (
   account: string | undefined,
@@ -192,6 +198,24 @@ const belowIn = (id: string, projects: readonly (typeof Placed.Type)[]) =>
     : Effect.fail(unclear);
 
 /**
+ * Fails when others are below a project that is not known to be the person's own. A workspace's has
+ * none, so none is looked for.
+ */
+export const standsAlone = Effect.fnUntraced(function* standsAlone(
+  account: string | undefined,
+  project: typeof Placed.Type,
+  listed?: readonly (typeof Placed.Type)[]
+) {
+  if (isWorkspaces(project)) {
+    return;
+  }
+  const projects = listed ?? (yield* projectsAt(account, "/api/v1/projects"));
+  if ((yield* belowIn(project.id, projects)).length > 0) {
+    return yield* whoseUnsaid;
+  }
+});
+
+/**
  * Why archiving a project that is in use asks first: it goes away for others, or would not come back
  * as it was. Nothing when neither holds.
  */
@@ -202,6 +226,7 @@ export const lostInArchive = Effect.fnUntraced(function* lostInArchive(
   const projects = yield* projectsAt(account, "/api/v1/projects");
   const project = projects.find((one) => one.id === id);
   if (project !== undefined && !isPersonal(project)) {
+    yield* standsAlone(account, project, projects);
     return "others_lose_it";
   }
   const under = yield* belowIn(id, projects);
@@ -242,6 +267,10 @@ export const hasSubProjects = Effect.fnUntraced(
     );
   }
 );
+
+/** What a field was, when the call changes it. */
+export const was = <F extends object, T>(changes: F, field: keyof F, now: T) =>
+  changes[field] === undefined ? undefined : now;
 
 /**
  * The words a change replaces, as they are just before it, so that whoever asked can put them back;

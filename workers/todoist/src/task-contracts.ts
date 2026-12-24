@@ -35,35 +35,46 @@ export const deleteTask = defineFunction({
   output: Done,
 });
 
+const AssignInput = Schema.Struct({
+  ...Named,
+  assignee: Schema.NullOr(
+    Schema.Struct({
+      email: Schema.NonEmptyString,
+      id: Schema.String.check(Schema.isPattern(/^[1-9]\d{0,14}$/u)),
+      name: Schema.String,
+    })
+  ).annotate({
+    description:
+      "Who gets it: id, name and email exactly as todoist::collaborators::list gives them, or null for nobody. The person reads the name and the email when approving, and nothing changes when the id is someone else's.",
+  }),
+});
+
+/** Whether the person can read whole who gets it. */
+export const isReadable = (assignee: (typeof AssignInput.Type)["assignee"]) =>
+  assignee === null ||
+  whole(assignee.name).length + whole(assignee.email).length <= SHOWN_WHOLE;
+
 export const assignTask = defineFunction({
   approvalDescribe: describeId({ id: "todoist::tasks::assign" }),
   description:
     "Assigns one task in a shared project of a Todoist account to someone the project is shared with, or to nobody. Todoist tells them, and may tell whoever made the task, so it runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "todoist::tasks::assign",
-  input: Schema.Struct({
-    ...Named,
-    assignee: Schema.NullOr(
-      Schema.Struct({
-        email: Schema.NonEmptyString,
-        id: Schema.String.check(Schema.isPattern(/^[1-9]\d{0,14}$/u)),
-        name: Schema.String,
-      }).check(
-        Schema.makeFilter(
-          ({ email, name }) =>
-            whole(name).length + whole(email).length <= SHOWN_WHOLE ||
-            "the name and the email are too long for the person to read both whole, so this one has to be assigned in Todoist"
-        )
-      )
-    ).annotate({
-      description:
-        "Who gets it: id, name and email exactly as todoist::collaborators::list gives them, or null for nobody. The person reads the name and the email when approving, and nothing changes when the id is someone else's.",
-    }),
-  }),
+  input: AssignInput.check(
+    Schema.makeFilter(
+      ({ assignee }) =>
+        isReadable(assignee) ||
+        "the name and the email are too long for the person to read both whole, so this one has to be assigned in Todoist"
+    )
+  ),
   onBehalf: "sends",
   output: Task,
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeDeleteTask = describeContract(deleteTask);
-export const describeAssignTask = describeContract(assignTask);
+/** This one is asked for before the call is checked, so it takes whom the call refuses, to say so. */
+export const describeAssignTask = describeContract({
+  ...assignTask,
+  input: AssignInput,
+});

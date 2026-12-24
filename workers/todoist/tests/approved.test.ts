@@ -224,12 +224,44 @@ for (const [name, others, went] of [
     );
     const result = await run(call(archiveSharedProject, input, fromSession));
     assert.equal(result._tag === "Success", went, JSON.stringify(result));
+    if (result._tag === "Failure") {
+      assert.match(result.failure.message, /archive those below it first/u);
+    }
     assert.equal(
       sent.some(({ method }) => method === "POST"),
       went
     );
   });
 }
+
+test("nobody is sent on to a function that would refuse: whose it is unsaid, and one below it", async () => {
+  gate.clear();
+  const input = { ...project, sub_projects: ["Posters"] };
+  gate.allow(archiveWholeProject, input, SESSION);
+  const below = { ...PROJECT, id: "sub1", parent_id: PROJECT.id };
+  const { run, sent } = standIn(({ path }) =>
+    ok(
+      path === "/api/v1/projects"
+        ? { next_cursor: null, results: [UNSAID, below] }
+        : UNSAID
+    )
+  );
+  const result = await run(call(archiveWholeProject, input, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.equal(refusedWith(result.failure)?.status, 409);
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
+
+test("a project that is not archived is not brought back for others either", async () => {
+  gate.clear();
+  const input = { ...project, visibility_now: "team" } as const;
+  gate.allow(unarchiveSharedProject, input, SESSION);
+  const { run, sent } = standIn(ok(TEAM_PROJECT));
+  const result = await run(call(unarchiveSharedProject, input, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.equal(refusedWith(result.failure)?.status, 409);
+  assert.ok(sent.every(({ method }) => method === "GET"));
+});
 
 test("a workspace's project is not archived as one that goes away for the person alone", async () => {
   gate.clear();
@@ -263,6 +295,32 @@ test("a section is archived only with as many open tasks as the person read abou
   );
   assert.equal(result.failure.reason, "open_tasks_differ");
   assert.ok(sent.every(({ method }) => method === "GET"));
+});
+
+test("an archived section names the tasks it completed, those below one in it too", async () => {
+  gate.clear();
+  const input = { id: SECTION.id, name_now: SECTION.name, open_tasks: 2 };
+  gate.allow(archiveWholeSection, input, SESSION);
+  const { run } = standIn(({ path }) =>
+    ok(
+      path === "/api/v1/tasks"
+        ? {
+            next_cursor: null,
+            results: [
+              { ...TASK, id: "t1", section_id: SECTION.id },
+              { ...TASK, content: "Oat milk", id: "t2", parent_id: "t1" },
+              { ...TASK, id: "t3", section_id: "another" },
+            ],
+          }
+        : SECTION
+    )
+  );
+  const result = await run(call(archiveWholeSection, input, fromSession));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.completed_tasks, [
+    { content: "Buy Milk", id: "t1" },
+    { content: "Oat milk", id: "t2" },
+  ]);
 });
 
 for (const [number, section, task] of [

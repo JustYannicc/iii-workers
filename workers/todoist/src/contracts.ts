@@ -15,6 +15,7 @@ import {
   ById,
   cursor,
   Done,
+  DUE_BACK,
   EMPTY_UNSAID,
   Failure,
   HANDS_BACK,
@@ -124,8 +125,10 @@ const dueString = optional(
   "When it is due, as a person would write it: tomorrow at 9, every friday."
 );
 const dueDate = optional(
-  Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
-  "When it is due, as YYYY-MM-DD."
+  Schema.String.check(
+    Schema.isPattern(/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?$/u)
+  ),
+  "When it is due: a day such as 2026-12-24, or with a time such as 2026-12-24T09:00:00, in the person's own time zone, or in UTC when it ends in Z."
 );
 const labels = optional(Schema.Array(Schema.String), "Label names.");
 
@@ -250,21 +253,31 @@ export const updateTask = defineFunction({
       description: Schema.optionalKey(Schema.String),
       due: optional(
         Schema.NullOr(Due),
-        "When it was due, null when it was not: due.string goes back as due_string."
+        `When it was due. ${DUE_BACK} null when it was not due: that goes back as due_string no date.`
       ),
       labels: Schema.optionalKey(Schema.Array(Schema.String)),
+      priority: Schema.optionalKey(Schema.Int),
     }),
   }),
 });
 
+/** A completed task, or one that repeats and moved on to its next date. */
+const Closed = Schema.Struct({
+  ...Done.fields,
+  before: optional(
+    Schema.Struct({ due: Due }),
+    `Only for a recurring task, which moved to its next date: when it was due. todoist::tasks::reopen does not bring that back, todoist::tasks::update does. ${DUE_BACK}`
+  ),
+});
+
 export const closeTask = defineFunction({
   description:
-    "Completes one task of a Todoist account. A recurring task moves to its next date instead. In a shared project it refuses a task somebody else made, assigned or has, and one with sub-tasks, since Todoist may tell them: todoist::tasks::close-shared is for those.",
+    "Completes one task of a Todoist account. A recurring task moves to its next date instead, and its old one comes back as before. In a shared project it refuses a task somebody else made, assigned or has, and one with sub-tasks, since Todoist may tell them: todoist::tasks::close-shared is for those.",
   error: Failure,
   id: "todoist::tasks::close",
   input: ById,
   onBehalf: "nobody_else",
-  output: Done,
+  output: Closed,
 });
 
 export const reopenTask = defineFunction({
@@ -397,11 +410,11 @@ export const closeSharedTask = defineFunction({
   ...CLOSE_SHARED,
   approvalDescribe: describeId(CLOSE_SHARED),
   description:
-    "Completes one task in a shared project of a Todoist account, with its sub-tasks, where Todoist may tell whoever made, assigned or has them. A recurring task moves to its next date instead. It runs only after the person approves exactly this call.",
+    "Completes one task in a shared project of a Todoist account, with its sub-tasks, where Todoist may tell whoever made, assigned or has them. A recurring task moves to its next date instead, and its old one comes back as before. It runs only after the person approves exactly this call.",
   error: Shared,
   input: SharedById,
   onBehalf: "sends",
-  output: Done,
+  output: Closed,
 });
 export const describeCloseShared = describeContract(closeSharedTask);
 

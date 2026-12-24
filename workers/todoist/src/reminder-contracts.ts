@@ -12,11 +12,14 @@ import {
   ById,
   cursor,
   Done,
+  DUE_BACK,
   Failure,
+  HANDS_BACK,
   limit,
   nameNow,
   optional,
   OwnFailure,
+  replaced,
 } from "./fields.ts";
 import { NextCursor, Reminder } from "./shapes.ts";
 
@@ -123,8 +126,7 @@ export const createReminder = defineFunction({
 });
 
 export const updateReminder = defineFunction({
-  description:
-    "Changes when one of the person's reminders in a Todoist account goes off, or whether it is an alarm: minute_offset for a relative one, due_date or due_string for an absolute one, as its type says. One that reminds someone else is left alone.",
+  description: `Changes when one of the person's reminders in a Todoist account goes off, or whether it is an alarm: minute_offset for a relative one, due_date or due_string for an absolute one, as its type says. One that reminds someone else is left alone. ${HANDS_BACK}`,
   error: Schema.Union([Failure, NotTheirReminder, OtherKindOfReminder]),
   id: "todoist::reminders::update",
   input: Schema.Struct({
@@ -141,7 +143,17 @@ export const updateReminder = defineFunction({
     })
   ),
   onBehalf: "nobody_else",
-  output: Reminder,
+  output: Schema.Struct({
+    ...Reminder.fields,
+    before: replaced({
+      due: optional(
+        Reminder.fields.due,
+        `When it went off, for one at a set time. ${DUE_BACK}`
+      ),
+      is_urgent: Schema.optionalKey(Schema.Boolean),
+      minute_offset: Schema.optionalKey(Reminder.fields.minute_offset),
+    }),
+  }),
 });
 
 export const deleteReminder = defineFunction({

@@ -2,6 +2,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { was } from "./approved.ts";
 import {
   closeTask,
   createTask,
@@ -98,6 +99,18 @@ const answered = (
     return { ...task, given_to: holder };
   });
 
+/** The fields of a task as Todoist takes them, which has a name of its own for a day with a time. */
+const sendable = ({
+  due_date: date,
+  ...fields
+}: Partial<Omit<typeof createTask.input.Type, "account">>) =>
+  given({
+    ...fields,
+    ...(date?.includes("T") === true
+      ? { due_datetime: date }
+      : { due_date: date }),
+  });
+
 // Each change as Todoist takes it, wherever the task is. What may call it is up to the caller: the
 // functions below look who would be told, those in shared.ts have the person's approval.
 const create = ({ account, ...fields }: typeof createTask.input.Type) =>
@@ -106,7 +119,7 @@ const create = ({ account, ...fields }: typeof createTask.input.Type) =>
     const created = yield* todoist
       .send({
         account,
-        body: given(fields),
+        body: sendable(fields),
         method: "POST",
         path: "/api/v1/tasks",
       })
@@ -117,41 +130,28 @@ const create = ({ account, ...fields }: typeof createTask.input.Type) =>
 
 const update = ({ account, id, ...fields }: typeof updateTask.input.Type) =>
   Effect.gen(function* updateIt() {
-    const { content, description, due_date, due_string, labels } = fields;
-    const dated = due_date !== undefined || due_string !== undefined;
-    // Only what is replaced is handed back, and only then is the task read first.
-    const read =
-      dated || [content, description, labels].some((one) => one !== undefined)
-        ? yield* heldTaskAt(account, id).pipe(
-            Effect.map((now) => ({
-              held: now.responsible_uid,
-              before: given({
-                content: content === undefined ? undefined : now.content,
-                description:
-                  description === undefined ? undefined : now.description,
-                due: dated ? now.due : undefined,
-                labels: labels === undefined ? undefined : now.labels,
-              }),
-            }))
-          )
-        : undefined;
+    const now = yield* heldTaskAt(account, id);
     const changed = yield* todoist
       .send({
         account,
-        body: given(fields),
+        body: sendable(fields),
         method: "POST",
         params: { task: id },
         path: "/api/v1/tasks/{task}",
       })
       .pipe(todoist.as(HeldTask));
-    if (read === undefined) {
-      // No word was changed, so there is none Todoist could have read a name in.
-      const { responsible_uid: _held, ...task } = changed;
-      return task;
-    }
     return {
-      ...(yield* answered(changed, read.held)),
-      before: read.before,
+      ...(yield* answered(changed, now.responsible_uid)),
+      before: given({
+        content: was(fields, "content", now.content),
+        description: was(fields, "description", now.description),
+        due:
+          (fields.due_date ?? fields.due_string) === undefined
+            ? undefined
+            : now.due,
+        labels: was(fields, "labels", now.labels),
+        priority: was(fields, "priority", now.priority),
+      }),
     };
   });
 
@@ -165,7 +165,20 @@ const act =
       .send({ account, method: "POST", params: { task: id }, path })
       .pipe(Effect.as({ id }));
 
-export const close = act("/api/v1/tasks/{task}/close");
+const finish = act("/api/v1/tasks/{task}/close");
+/**
+ * Completes a task. One that repeats moves to its next date instead, which reopening does not undo,
+ * so its old one is handed back.
+ */
+export const close = (
+  input: typeof closeTask.input.Type,
+  due: (typeof Task.Type)["due"]
+) =>
+  finish(input).pipe(
+    Effect.map((done) =>
+      due?.is_recurring === true ? { ...done, before: { due } } : done
+    )
+  );
 export const reopen = act("/api/v1/tasks/{task}/reopen");
 
 // What others in a shared project may see and can be taken back runs; Todoist tells nobody of it.
@@ -178,7 +191,7 @@ export const closeTaskLive = implement(closeTask, (input) =>
     input.id,
     "close",
     "todoist::tasks::close-shared"
-  ).pipe(Effect.andThen(close(input)))
+  ).pipe(Effect.flatMap(({ due }) => close(input, due)))
 );
 
 // Todoist gives a completed task by its id too, though its API description says only active ones,

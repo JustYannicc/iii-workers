@@ -54,7 +54,7 @@ export const givenTo = {
   given_to: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "Only when Todoist gave the task to someone though the call named nobody: their id. They may have been told. Say so to the person.",
+        "Only when someone has the task now though this call named nobody: their id. It may be the person themselves; somebody else may have been told, so say so to the person.",
     })
   ),
 };
@@ -79,6 +79,11 @@ export const Project = Schema.Struct({
   is_shared: Schema.Boolean,
   name: Schema.String,
   parent_id: Schema.optionalKey(Schema.NullOr(Id)),
+  view_style: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "How it is shown: list, board, calendar or table.",
+    })
+  ),
 });
 
 export const Section = Schema.Struct({
