@@ -15,6 +15,7 @@ import {
 } from "./contracts.ts";
 import type { Group, GroupWithMembers } from "./contracts.ts";
 import { service } from "./service.ts";
+import { takesAll } from "./takes.ts";
 
 const Text = Schema.optionalKey(Schema.String);
 
@@ -33,6 +34,9 @@ type ContactGroup = typeof ContactGroup.Type;
 
 /** What a group is read with: everything but clientData, which is for apps. */
 const GROUP_FIELDS = "groupType,memberCount,metadata,name";
+
+/** Google keeps at most this many contacts in one account. */
+const MOST_CONTACTS = 25_000;
 
 const groupOf = (group: ContactGroup): Group => ({
   etag: group.etag ?? null,
@@ -151,6 +155,7 @@ export const getGroupsLive = implement(getGroups, (input) =>
 
 export const createGroupLive = implement(createGroup, (input) =>
   Effect.gen(function* create() {
+    yield* takesAll(createGroup, input);
     const log = yield* EvlogLogger;
     const group = yield* service
       .send({
@@ -170,6 +175,7 @@ export const createGroupLive = implement(createGroup, (input) =>
 
 export const updateGroupLive = implement(updateGroup, (input) =>
   Effect.gen(function* update() {
+    yield* takesAll(updateGroup, input);
     const log = yield* EvlogLogger;
     log.set({ groups: { resource_name: input.resource_name } });
     // The group's etag goes with the change; a caller's etag that is not the group's refuses it.
@@ -193,12 +199,13 @@ export const updateGroupLive = implement(updateGroup, (input) =>
         ...groupAt(input.resource_name),
       })
       .pipe(service.as(ContactGroup));
-    return groupOf(group);
+    return { ...groupOf(group), before: { name: current.name ?? null } };
   })
 );
 
 export const deleteGroupLive = implement(deleteGroup, (input) =>
   Effect.gen(function* remove() {
+    yield* takesAll(deleteGroup, input);
     const log = yield* EvlogLogger;
     yield* service.send({
       account: input.account,
@@ -218,9 +225,16 @@ export const deleteGroupLive = implement(deleteGroup, (input) =>
 
 export const modifyMembersLive = implement(modifyMembers, (input) =>
   Effect.gen(function* modify() {
+    yield* takesAll(modifyMembers, input);
     const log = yield* EvlogLogger;
     const add = input.add ?? [];
     const remove = input.remove ?? [];
+    const now = yield* readGroup(input.account, input.group, MOST_CONTACTS);
+    const members = new Set(now.memberResourceNames);
+    // Google gives a group's count beside its members: fewer than that, or no count, is not known
+    // to be all of them.
+    const isAll =
+      now.memberCount !== undefined && members.size >= now.memberCount;
     // https://developers.google.com/people/api/rest/v1/contactGroups.members/modify#response-body
     const answer = yield* service
       .send({
@@ -251,6 +265,9 @@ export const modifyMembersLive = implement(modifyMembers, (input) =>
     return {
       kept: answer.canNotRemoveLastContactGroupResourceNames ?? [],
       not_found: answer.notFoundResourceNames ?? [],
+      were_in: isAll
+        ? [...add, ...remove].filter((each) => members.has(each))
+        : null,
     };
   })
 );

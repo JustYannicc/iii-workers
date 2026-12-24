@@ -24,6 +24,8 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 
 ## Boundaries
 
+- `AsksFirst` means nothing was changed: call the function in `function_id`, which fails with `NeedsPersonApproval` until the person approves exactly that call. `FieldNotTaken` names a field the function does not take.
+- An update hands back what it replaced as `before`.
 - A field given to a change replaces that whole field: passing `emails` with one address removes the others. Read the contact first and send everything that should stay.
 - Changes for one account go one at a time: Google asks for that, and parallel changes can fail.
 - A search matches the start of words in names, email addresses, phone numbers and, for saved contacts, organizations, so `ada` finds Ada but `da` does not. It answers at most 30 people per source and account, with no further pages.
@@ -42,7 +44,7 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 - `google-contacts::people::create`, `google-contacts::people::create-many` — save new contacts.
 - `google-contacts::people::update`, `google-contacts::people::update-many` — change saved contacts, guarded by their etag.
 - `google-contacts::people::delete`, `google-contacts::people::delete-many` — delete saved contacts.
-- `google-contacts::photos::update`, `google-contacts::photos::delete` — set a contact's photo from base64 image bytes, or remove it.
+- `google-contacts::photos::update`, `google-contacts::photos::replace`, `google-contacts::photos::delete` — set a photo from base64 image bytes where there is none; replace one, given the contact's `name` (asks); remove it.
 - `google-contacts::groups::list`, `google-contacts::groups::get`, `google-contacts::groups::get-many` — contact groups (labels) and their members.
 - `google-contacts::groups::create`, `google-contacts::groups::update`, `google-contacts::groups::delete` — make, rename and delete the person's own groups.
 - `google-contacts::group-members::modify` — put contacts into a group or take them out.

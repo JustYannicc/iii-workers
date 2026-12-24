@@ -11,6 +11,7 @@ import {
   Text,
 } from "./person.ts";
 import { service } from "./service.ts";
+import { takesAll } from "./takes.ts";
 
 // otherContacts.list's readMask for the CONTACT source allows these (no organizations).
 const OTHER_FIELDS = "names,emailAddresses,phoneNumbers,photos";
@@ -51,6 +52,7 @@ export const listOtherContactsLive = implement(listOtherContacts, (input) =>
 
 export const copyOtherContactLive = implement(copyOtherContact, (input) =>
   Effect.gen(function* copy() {
+    yield* takesAll(copyOtherContact, input);
     const log = yield* EvlogLogger;
     const id = input.resource_name.slice("otherContacts/".length);
     const person = yield* service

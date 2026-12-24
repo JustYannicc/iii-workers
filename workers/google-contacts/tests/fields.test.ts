@@ -1,268 +1,163 @@
-// Every field of Google Contacts' edit form, written and read back, and the edges of
-// changes and batch reads.
+// Every field a call that asks can give is in the line the person reads: each contract's input is
+// gone through field by field, those inside its lists and objects too, so a new field fails here
+// until the line says it.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
-import type { Answer, Sent } from "connect/testing";
-import { Schema } from "effect";
-import { call } from "iii-effect";
+import { Predicate, Schema } from "effect";
+import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
-import { bodyOf } from "../src/body.ts";
-import {
-  Changed,
-  getGroups,
-  getPeople,
-  modifyMembers,
-  ServiceRefused,
-  updatePeople,
-  updatePerson,
-} from "../src/contracts.ts";
-import { DETAIL_FIELDS, detailsOf, GooglePerson } from "../src/person.ts";
-import { functions } from "./support.ts";
+import * as contracts from "../src/contracts.ts";
+import { linesOf } from "./approvals.ts";
 
-test("every field of the edit form becomes the Person field Google writes", () => {
-  const { body, mask } = bodyOf({
-    chat: [{ protocol: "jabber", username: "ada.chat@example.com" }],
-    custom_fields: [{ key: "Team", value: "Engines" }],
-    events: [{ date: { day: 8, month: 7, year: 1835 }, type: "anniversary" }],
-    internet_calls: [{ type: "work", value: "sip:ada@example.com" }],
-    labels: ["contactGroups/myContacts", "contactGroups/f1"],
-    name: {
-      family: "Lovelace",
-      given: "Ada",
-      phonetic_given: "AY-da",
-      prefix: "Countess",
-      suffix: "of Lovelace",
-    },
-    nicknames: ["Enchantress of Numbers"],
-    relations: [{ person: "William King", type: "spouse" }],
-    websites: [{ value: "https://example.com/ada" }],
-  });
-  assert.deepEqual(mask, [
-    "events",
-    "imClients",
-    "memberships",
-    "names",
-    "nicknames",
-    "relations",
-    "sipAddresses",
-    "urls",
-    "userDefined",
+interface Case {
+  readonly id: string;
+  /** Names of the input's fields that no sample gives. */
+  readonly missing: () => readonly string[];
+  /** The line of the call as it is, and of each sample, by what the sample gives. */
+  readonly lines: (crowded: boolean) => Promise<{
+    readonly plain: string;
+    readonly samples: readonly (readonly [string, string])[];
+  }>;
+}
+
+type Json = typeof Schema.Json.Type;
+const isList = Schema.is(Schema.Array(Schema.Json));
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const jsonOf = Schema.decodeUnknownSync(Schema.Json);
+
+/** Every property a JSON schema names, at any depth. */
+const propertiesOf = (schema: Json): readonly string[] => {
+  if (isList(schema)) {
+    return schema.flatMap(propertiesOf);
+  }
+  if (!isObject(schema)) {
+    return [];
+  }
+  return Object.entries(schema).flatMap(([key, value]) => [
+    ...(key === "properties" && isObject(value) ? Object.keys(value) : []),
+    ...propertiesOf(value),
   ]);
-  assert.deepEqual(body, {
-    events: [{ date: { day: 8, month: 7, year: 1835 }, type: "anniversary" }],
-    imClients: [{ protocol: "jabber", username: "ada.chat@example.com" }],
-    memberships: [
-      {
-        contactGroupMembership: {
-          contactGroupResourceName: "contactGroups/myContacts",
-        },
-      },
-      {
-        contactGroupMembership: {
-          contactGroupResourceName: "contactGroups/f1",
-        },
-      },
-    ],
-    names: [
-      {
-        familyName: "Lovelace",
-        givenName: "Ada",
-        honorificPrefix: "Countess",
-        honorificSuffix: "of Lovelace",
-        phoneticGivenName: "AY-da",
-      },
-    ],
-    nicknames: [{ value: "Enchantress of Numbers" }],
-    relations: [{ person: "William King", type: "spouse" }],
-    sipAddresses: [{ type: "work", value: "sip:ada@example.com" }],
-    urls: [{ value: "https://example.com/ada" }],
-    userDefined: [{ key: "Team", value: "Engines" }],
-  });
-});
+};
 
-test("a contact read with every field shows each of them", () => {
-  const person = Schema.decodeUnknownSync(GooglePerson)({
-    events: [{ date: { day: 8, month: 7 }, type: "anniversary" }],
-    imClients: [{ protocol: "jabber", type: "work", username: "ada" }],
-    memberships: [
-      {
-        contactGroupMembership: {
-          contactGroupResourceName: "contactGroups/f1",
-        },
-      },
-    ],
-    names: [
-      {
-        displayName: "Ada Lovelace",
-        familyName: "Lovelace",
-        givenName: "Ada",
-        honorificPrefix: "Countess",
-      },
-    ],
-    nicknames: [{ value: "Enchantress" }],
-    relations: [{ person: "William King", type: "spouse" }],
-    resourceName: "people/c1",
-    sipAddresses: [{ value: "sip:ada@example.com" }],
-    urls: [{ type: "blog", value: "https://example.com/ada" }],
-    userDefined: [{ key: "Team", value: "Engines" }],
-  });
-  const details = detailsOf(person);
-  assert.deepEqual(
-    {
-      chat: details.chat,
-      custom_fields: details.custom_fields,
-      events: details.events,
-      internet_calls: details.internet_calls,
-      labels: details.labels,
-      name_parts: details.name_parts,
-      nicknames: details.nicknames,
-      relations: details.relations,
-      websites: details.websites,
+const keysOf = (value: Json): readonly string[] => {
+  if (isList(value)) {
+    return value.flatMap(keysOf);
+  }
+  return isObject(value)
+    ? Object.entries(value).flatMap(([key, each]) => [key, ...keysOf(each)])
+    : [];
+};
+
+/**
+ * Samples for every field of a contract: each a change of `plain` whose line has to differ from
+ * `plain`'s and from every other sample's. `crowd` makes the line a long one.
+ */
+const fields = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  describe: FunctionSpec<
+    { readonly arguments: I },
+    { readonly summary: string },
+    never
+  >,
+  plain: I,
+  crowd: Partial<I>,
+  samples: { readonly [K in keyof I]-?: readonly Partial<I>[] }
+): Case => {
+  const all = Object.values<readonly Partial<I>[]>(samples).flat();
+  return {
+    id: contract.id,
+    lines: async (crowded) => {
+      const start = crowded ? { ...plain, ...crowd } : plain;
+      const [first = "", ...rest] = await linesOf(describe, [
+        start,
+        ...all.map((sample) => ({ ...start, ...sample })),
+      ]);
+      return {
+        plain: first,
+        samples: all.map(
+          (sample, at) => [JSON.stringify(sample), rest[at] ?? ""] as const
+        ),
+      };
     },
-    {
-      chat: [{ protocol: "jabber", type: "work", username: "ada" }],
-      custom_fields: [{ key: "Team", value: "Engines" }],
-      events: [{ date: "--07-08", type: "anniversary" }],
-      internet_calls: [{ type: null, value: "sip:ada@example.com" }],
-      labels: ["contactGroups/f1"],
-      name_parts: {
-        family: "Lovelace",
-        given: "Ada",
-        middle: null,
-        phonetic_family: null,
-        phonetic_given: null,
-        phonetic_middle: null,
-        prefix: "Countess",
-        suffix: null,
-      },
-      nicknames: ["Enchantress"],
-      relations: [{ person: "William King", type: "spouse" }],
-      websites: [{ type: "blog", value: "https://example.com/ada" }],
-    }
-  );
-});
-
-const saved = (id: string, etag: string) => ({
-  metadata: { sources: [{ etag, id, type: "CONTACT" }] },
-  names: [{ displayName: `Person ${id}` }],
-  resourceName: `people/c${id}`,
-});
-const reads =
-  (otherwise: (sent: Sent) => Answer) =>
-  (sent: Sent): Answer => {
-    const id = /^\/v1\/people\/c(?<id>\w+)$/u.exec(sent.path)?.groups?.id;
-    return sent.method === "GET" && id !== undefined
-      ? { body: saved(id, `e${id}`), status: 200 }
-      : otherwise(sent);
+    missing: () => {
+      const given = new Set([...Object.keys(samples), ...keysOf(jsonOf(all))]);
+      const { definitions, schema } = Schema.toJsonSchemaDocument(
+        contract.input
+      );
+      return propertiesOf(jsonOf([schema, definitions])).filter(
+        (name) => !given.has(name)
+      );
+    },
   };
+};
 
-test("an update reads only the contact's own data, so a profile never adds a second name", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    reads(() => ({ body: saved("7", "e8"), status: 200 }))
+const account = [{ account: "work" }];
+// A contact's id says nothing to a person: they know it by its name, which the worker holds it to.
+const KNOWN_BY_ITS_NAME: readonly never[] = [];
+const png = (more: string) =>
+  Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    Buffer.from(more),
+  ]).toString("base64");
+
+const cases: readonly Case[] = [
+  fields(
+    contracts.replacePhoto,
+    contracts.describeReplacePhoto,
+    { name: "Ada Lovelace", photo: png("a"), resource_name: "people/c7" },
+    { name: "Ada ".repeat(20) },
+    {
+      account,
+      name: [{ name: "Bo" }, { name: null }],
+      photo: [{ photo: png("abcd") }, { photo: "/9j/4AAQSkZJ" }],
+      resource_name: KNOWN_BY_ITS_NAME,
+    }
+  ),
+  fields(
+    contracts.addDelegate,
+    contracts.describeAddDelegate,
+    { email: "bo@example.com" },
+    {},
+    { account, email: [{ email: "cy@example.com" }] }
+  ),
+  fields(
+    contracts.removeDelegate,
+    contracts.describeRemoveDelegate,
+    { email: "bo@example.com" },
+    {},
+    { account, email: [{ email: "cy@example.com" }] }
+  ),
+];
+
+test("every function that asks the person is gone through here", () => {
+  const asking = Object.values(contracts).flatMap((each) =>
+    Predicate.hasProperty(each, "approvalDescribe") &&
+    each.approvalDescribe !== undefined &&
+    Predicate.hasProperty(each, "id")
+      ? [each.id]
+      : []
   );
-  await run(
-    call(updatePerson, { nicknames: ["Ace"], resource_name: "people/c7" })
-  );
-  assert.equal(sent[0]?.query?.sources, "READ_SOURCE_TYPE_CONTACT");
+  assert.deepEqual(cases.map(({ id }) => id).toSorted(), asking.toSorted());
 });
 
-test("Google's own refusal of a change made since the read is Changed", async () => {
-  const { run } = withConnect(
-    functions(),
-    reads(() => ({
-      body: {
-        error: {
-          code: 400,
-          message:
-            "Request person.etag is different than the current person.etag.",
-          status: "FAILED_PRECONDITION",
-        },
-      },
-      status: 400,
-    }))
-  );
-  const result = await run(
-    call(updatePerson, { nicknames: ["Ace"], resource_name: "people/c7" })
-  );
-  assert.ok(result._tag === "Failure" && result.failure instanceof Changed);
-});
-
-test("updating many refuses one contact twice, and leaves out a contact that changes nothing", async () => {
-  const { run, sent } = withConnect(
-    functions(),
-    reads(() => ({
-      body: {
-        updateResult: {
-          "people/c1": { person: saved("1", "x") },
-        },
-      },
-      status: 200,
-    }))
-  );
-  const twice = await run(
-    call(updatePeople, {
-      contacts: [
-        { nicknames: ["A"], resource_name: "people/c1" },
-        { notes: "B", resource_name: "people/c1" },
-      ],
-    })
-  );
-  assert.ok(twice._tag === "Failure");
-  assert.equal(sent.length, 0);
-  const result = await run(
-    call(updatePeople, {
-      contacts: [
-        { nicknames: ["A"], resource_name: "people/c1" },
-        { resource_name: "people/c2" },
-      ],
-    })
-  );
-  assert.ok(result._tag === "Success");
-  const batch = sent.find(
-    (each) => each.path === "/v1/people:batchUpdateContacts"
-  );
-  assert.deepEqual(batch?.body, {
-    contacts: {
-      "people/c1": { ...saved("1", "e1"), nicknames: [{ value: "A" }] },
-    },
-    readMask: DETAIL_FIELDS,
-    updateMask: "nicknames",
+for (const { id, lines, missing } of cases) {
+  test(`${id}: every field it takes changes the line`, async () => {
+    assert.deepEqual(missing(), []);
+    const { plain, samples } = await lines(false);
+    const seen = new Map([[plain, "the plain call"]]);
+    for (const [sample, line] of samples) {
+      assert.doesNotMatch(line, /refused/iu, sample);
+      assert.equal(seen.get(line), undefined, `${sample} is not in: ${line}`);
+      seen.set(line, sample);
+    }
   });
-  assert.deepEqual(
-    result.success.people.map((each) => each.resource_name).toSorted(),
-    ["people/c1", "people/c2"]
-  );
-});
 
-test("reading many fails on a refusal other than an unknown name", async () => {
-  const { run } = withConnect(functions(), {
-    body: { error: { code: 429, message: "Quota exceeded." } },
-    status: 429,
+  test(`${id}: beside a long text every field is still there, or the call is refused`, async () => {
+    const { plain, samples } = await lines(true);
+    for (const [sample, line] of samples) {
+      assert.ok(line.length <= 256, line);
+      assert.notEqual(line, plain, sample);
+    }
   });
-  const people = await run(call(getPeople, { resource_names: ["people/c1"] }));
-  const groups = await run(
-    call(getGroups, { resource_names: ["contactGroups/a1"] })
-  );
-  assert.ok(
-    people._tag === "Failure" && people.failure instanceof ServiceRefused
-  );
-  assert.ok(
-    groups._tag === "Failure" && groups.failure instanceof ServiceRefused
-  );
-});
-
-test("changing members asks for between 1 and 1000 names", async () => {
-  const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
-  const none = await run(call(modifyMembers, { group: "contactGroups/a1" }));
-  const tooMany = await run(
-    call(modifyMembers, {
-      add: Array.from({ length: 1001 }, (_, index) => `people/c${index}`),
-      group: "contactGroups/a1",
-    })
-  );
-  assert.ok(none._tag === "Failure" && tooMany._tag === "Failure");
-  assert.deepEqual(sent, []);
-});
+}

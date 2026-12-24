@@ -9,6 +9,7 @@ import { mergePeople } from "./contracts/fix.ts";
 import { personAt } from "./people.ts";
 import { DETAIL_FIELDS, detailsOf, GooglePerson } from "./person.ts";
 import { service } from "./service.ts";
+import { takesAll } from "./takes.ts";
 
 const Raw = Schema.Record(Schema.String, Schema.Unknown);
 
@@ -165,6 +166,7 @@ const readContact = (account: string | undefined, name: string) =>
 
 export const mergePeopleLive = implement(mergePeople, (input) =>
   Effect.gen(function* merge() {
+    yield* takesAll(mergePeople, input);
     const log = yield* EvlogLogger;
     const [keep, ...rest] = input.resource_names;
     const read = yield* Effect.forEach(
