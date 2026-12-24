@@ -70,12 +70,14 @@ const readCodex = (ask: Ask, file: ResetFile, now: number) =>
           ...present({ says }),
         });
       } else if (
+        // A use of it is under way, also when its end passes meanwhile.
+        credit.value.status === "redeeming" ||
+        // A status nobody knows may say the same, but not of a credit that is over.
         !(
           SETTLED.has(credit.value.status) ||
           ended(credit.value.expires_at, now)
         )
       ) {
-        // Being redeemed, or a status nobody knows: a use of it may still be under way.
         unsettled.push(credit.value.id);
       }
     }

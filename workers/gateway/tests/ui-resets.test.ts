@@ -36,11 +36,11 @@ test("a line says how many, which limit and until when", () => {
   const until = dayText(UNTIL);
   assert.equal(
     resetText(reset(), "claude"),
-    `2 · refills week · until ${until}`
+    `2 resets · each refills the weekly limit · until ${until}`
   );
   assert.equal(
     resetText(reset({ refills: "not_stated" }), "claude"),
-    `2 · which limits: not stated by Claude · until ${until}`
+    `2 resets · Claude does not say which limits it refills · until ${until}`
   );
   assert.equal(
     resetText(
@@ -51,7 +51,7 @@ test("a line says how many, which limit and until when", () => {
       }),
       "codex"
     ),
-    `2 · refills 5-hour and week · 1 until ${until}, 1 no end date · paused by OpenAI`
+    `2 resets · each refills the 5-hour and the weekly limit · 1 until ${until}, 1 no end date · paused by OpenAI`
   );
 });
 
@@ -74,8 +74,9 @@ test("the question says the account, what it refills, how much is used, when it 
   assert.deepEqual(ask(reset(), [five, week]), {
     lines: [
       "Claude account claude-work (aaaaaa).",
-      "It refills the weekly limit now.",
+      "It refills the weekly limit now. The week still refills at its usual time too.",
       `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
+      `Unused, it ends ${dayText(UNTIL)}.`,
       "This cannot be undone. Left of this kind afterwards: 1.",
     ],
     title: "Use a limit reset on claude-work?",
@@ -86,6 +87,50 @@ test("the question says the account, what it refills, how much is used, when it 
       `5-hour limit: 40% used now, refills by itself ${dayText(UNTIL)}.`,
       `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
     ]
+  );
+});
+
+test("one reset is not a plural, and the vendor's own words stand in for limits it does not name", () => {
+  const until = dayText(UNTIL);
+  const one = { batches: [{ left: 1, until: UNTIL }], left: 1 };
+  assert.equal(
+    resetText(reset({ ...one, refills: "fable" }), "claude"),
+    `1 reset · gives back Fable’s use of the week and refills the 5-hour limit · until ${until}`
+  );
+  assert.equal(
+    resetText(
+      reset({ ...one, refills: "not_stated", says: "Reset your usage" }),
+      "codex"
+    ),
+    `1 reset · OpenAI says: “Reset your usage” · until ${until}`
+  );
+});
+
+test("only a Claude reset of the week says that the usual refill stays", () => {
+  const usual = /usual time/u;
+  assert.match(ask(reset({ refills: "fable" }), [week]).lines[1] ?? "", usual);
+  assert.doesNotMatch(
+    ask(reset({ refills: "five_hour" }), [five]).lines[1] ?? "",
+    usual
+  );
+  // OpenAI says nothing of the kind, whatever a credit of its turns out to refill.
+  assert.doesNotMatch(ask(reset(), [week], "codex").lines[1] ?? "", usual);
+});
+
+test("with several ends the question says which reset it would use", () => {
+  const batches = [
+    { left: 1, until: UNTIL },
+    { left: 1, until: "2026-12-30T13:46:00Z" },
+  ];
+  assert.ok(
+    ask(reset({ batches }), [week]).lines.includes(
+      `Of the 2, this uses the one that ends first. Unused, it ends ${dayText(UNTIL)}.`
+    )
+  );
+  assert.ok(
+    ask(reset({ batches: [{ left: 2 }] }), [week]).lines.includes(
+      "It has no end date."
+    )
   );
 });
 
@@ -132,6 +177,7 @@ test("a Fable reset shows Fable's own week too, and an unstated one every limit 
     "Codex account codex-work (aaaaaa).",
     "OpenAI does not state which limits it refills. It says: “Reset your current usage limits”.",
     `Weekly limit: 88% used now, refills by itself ${dayText(UNTIL)}.`,
+    `Unused, it ends ${dayText(UNTIL)}.`,
     "This cannot be undone. Left of this kind afterwards: none.",
   ]);
   assert.equal(

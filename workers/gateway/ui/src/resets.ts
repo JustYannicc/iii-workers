@@ -9,7 +9,7 @@ import type {
   ResetResult,
 } from "../../src/resets-contract.ts";
 import { accountName, accountTag } from "./account-name.ts";
-import { planName } from "./format.ts";
+import { planName, plural } from "./format.ts";
 import { windowLabel } from "./limits.ts";
 import { formatMoment, readerFormat } from "./pool/moments.ts";
 import type { LimitWindow } from "./types.ts";
@@ -42,14 +42,20 @@ export const timeText = (at: string, timeZone = here) =>
 const vendorName = (provider: ResetProvider) =>
   provider === "claude" ? "Claude" : "OpenAI";
 
-const refillsText = ({ refills }: Reset, vendor: string) =>
-  ({
-    both: "refills 5-hour and week",
-    fable: "refills Fable",
-    five_hour: "refills 5-hour",
-    not_stated: `which limits: not stated by ${vendor}`,
-    week: "refills week",
-  })[refills];
+/** What using one does, short enough for the row; the question says it in full. */
+const refillsText = ({ left, refills, says }: Reset, vendor: string) => {
+  const each = left === 1 ? "" : "each ";
+  return {
+    both: `${each}refills the 5-hour and the weekly limit`,
+    fable: `${each}gives back Fable’s use of the week and refills the 5-hour limit`,
+    five_hour: `${each}refills the 5-hour limit`,
+    not_stated:
+      says === undefined
+        ? `${vendor} does not say which limits it refills`
+        : `${vendor} says: “${says}”`,
+    week: `${each}refills the weekly limit`,
+  }[refills];
+};
 
 const untilText = ({ batches, left }: Reset) =>
   batches
@@ -76,11 +82,11 @@ const blockedText = ({ blocked, from }: Reset, vendor: string) => {
   }[blocked];
 };
 
-/** "2 · refills week · until 28.12.2026, 14:46" */
+/** "2 resets · each refills the weekly limit · until 28.12.2026, 14:46" */
 export const resetText = (reset: Reset, provider: ResetProvider) => {
   const vendor = vendorName(provider);
   return [
-    String(reset.left),
+    plural(reset.left, "reset", "resets"),
     refillsText(reset, vendor),
     untilText(reset),
     blockedText(reset, vendor),
@@ -195,12 +201,25 @@ export const question = (
     not_stated: `${vendor} does not state which limits it refills.${quoted}`,
     week: "It refills the weekly limit now.",
   }[reset.refills];
+  // Anthropic says so of its resets (its help page "What is a limit reset?"); OpenAI says nothing.
+  const usual =
+    provider === "claude" && ["both", "fable", "week"].includes(reset.refills)
+      ? " The week still refills at its usual time too."
+      : "";
   const after = reset.left - 1;
+  const [first] = reset.batches;
+  const ends =
+    first?.until === undefined
+      ? "It has no end date."
+      : `Unused, it ends ${dayText(first.until)}.`;
   return {
     lines: [
       holderText(holder, entry),
-      does,
+      `${does}${usual}`,
       ...affectedLines(reset.refills, limits?.windows ?? []),
+      reset.batches.length > 1
+        ? `Of the ${reset.left}, this uses the one that ends first. ${ends}`
+        : ends,
       `This cannot be undone. Left of this kind afterwards: ${after === 0 ? "none" : after}.`,
     ],
     title: `Use a limit reset on ${accountName(holder)}?`,

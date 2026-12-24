@@ -90,7 +90,10 @@ export const nextPress = (
   at: number,
   reset: Pressed
 ) => {
-  const open = last?.unanswered ?? [];
+  // The vendor may have moved its end since that use: the one just read is the one to keep.
+  const open = (last?.unanswered ?? []).map((use): Unanswered =>
+    sameReset(use, reset) ? { ...reset, at: use.at, request: use.request } : use
+  );
   const others = open.filter((use) => !sameReset(use, reset));
   const request =
     open.find((use) => sameReset(use, reset))?.request ?? randomUUID();

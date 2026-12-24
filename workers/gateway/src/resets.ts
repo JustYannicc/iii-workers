@@ -102,7 +102,8 @@ const stillOpen = (
     (use) =>
       offered.some((reset) => sameReset(reset, use)) ||
       unsure.has(use.grant) ||
-      // One without an id may be any that has not ended.
+      // One without an id may be any that has not ended, by the end its last press read: a later
+      // move of the end is not known here, and shows once the vendor lists the reset again.
       (unsure.has(undefined) && !ended(use.until, now))
   );
 };

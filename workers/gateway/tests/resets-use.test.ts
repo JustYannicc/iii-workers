@@ -444,6 +444,52 @@ test.each([
   }
 );
 
+test("a credit still being redeemed after its end keeps the warning, one of an unknown status does not", async () => {
+  const lost = world({
+    answers: { [CONSUME_URL]: "unreachable" },
+    credits: [credit({ expires_at: END_SOON })],
+  });
+  await lost.use(await lost.press(CODEX));
+  const { state } = lost;
+  const seen = async (status: string) => {
+    const later = world({
+      answers: { [CONSUME_URL]: said({ code: "nothing_to_reset" }) },
+      credits: [credit({ expires_at: END_SOON, status }), OTHER_CREDIT],
+      now: FIXTURE_NOW + HALF_HOUR,
+      state,
+    });
+    const row = await later.account(CODEX);
+    assert.ok(row.state === "read");
+    const told = outcome(await later.use(await later.press(CODEX)));
+    return [row.unanswered !== undefined, told.earlier !== undefined];
+  };
+  assert.deepEqual(await seen("redeeming"), [true, true]);
+  assert.deepEqual(await seen("expired"), [false, false]);
+});
+
+test("a later press keeps the end it read, so an entry without an id still warns of a use whose end moved", async () => {
+  const lost = world({
+    answers: { [CONSUME_URL]: "unreachable" },
+    credits: [credit({ expires_at: END_SOON })],
+  });
+  await lost.use(await lost.press(CODEX));
+  const { state } = lost;
+  const again = world({
+    answers: { [CONSUME_URL]: said({ code: "nothing_to_reset" }) },
+    now: FIXTURE_NOW + HALF_HOUR,
+    state,
+  });
+  await again.use(await again.press(CODEX));
+  const row = await world({
+    credits: [{ id: 4 }, OTHER_CREDIT],
+    now: FIXTURE_NOW + 2 * HALF_HOUR,
+    state,
+  }).account(CODEX);
+  assert.ok(row.state === "read");
+  // Still the time of the use nobody answered, not of the later press.
+  assert.equal(row.unanswered?.at, new Date(FIXTURE_NOW).toISOString());
+});
+
 test("a press that used nothing names no earlier use whose reset is not listed", async () => {
   const lost = world({ answers: { [CLAIM_URL]: "unreachable" } });
   await lost.use(await lost.press(CLAUDE));
