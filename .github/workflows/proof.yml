@@ -1,0 +1,136 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [fixed-case, loop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: iii-hq/workers
+      COMMIT: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
+      FOLDER: tmux
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir tmux/ui build
+      - name: Tools
+        working-directory: tmux
+        run: |
+          command -v tmux || { sudo apt-get update && sudo apt-get install -y tmux; }
+          tmux -V; python3 --version; uname -r
+          rustup show active-toolchain || rustup toolchain install
+      - name: A process that shows no environment at the first look
+        if: matrix.part == 'fixed-case'
+        working-directory: tmux
+        run: |
+          cat > tests/diag_empty_environ.rs <<'RS'
+          use std::os::unix::process::CommandExt;
+          use std::path::PathBuf;
+          use std::process::Command;
+          use std::thread::sleep;
+          use std::time::Duration;
+
+          use tmux::activity::{ActivityReader, Recorder, claude_config_dir};
+          use tmux::procs::ProcTable;
+
+          /// Named `claude` with an empty environment for two seconds, then the
+          /// same pid with its real one: a start in slow motion.
+          #[test]
+          fn a_folder_read_too_early_is_read_again() {
+              let mut child = Command::new("/bin/sh")
+                  .arg0("claude")
+                  .args(["-c", "/bin/sleep 2; exec /usr/bin/env HOME=/diag CLAUDE_CONFIG_DIR=/diag/team /bin/sleep 20"])
+                  .env_clear()
+                  .spawn()
+                  .unwrap();
+              let pid = child.id();
+              let table = ProcTable::default();
+              let mut reader = ActivityReader::default();
+              let mut look = || {
+                  reader
+                      .read(&table, &[("pane".to_string(), Recorder::Claude, pid)])
+                      .remove("pane")
+                      .and_then(|activity| activity.claude)
+                      .map(|claude| claude.config_dir)
+              };
+              sleep(Duration::from_millis(500));
+              let first = look();
+              sleep(Duration::from_secs(3));
+              let later = look();
+              let fresh = claude_config_dir(pid);
+              let _ = child.kill();
+              let _ = child.wait();
+              println!("first look {first:?}, later {later:?}, read afresh {fresh:?}");
+              assert_eq!(fresh, Some(PathBuf::from("/diag/team")), "the case itself");
+              assert_eq!(later, fresh, "KEPT THE WRONG FOLDER");
+          }
+          RS
+          cargo test --locked --all-features --no-run --test diag_empty_environ
+          cargo test --locked --all-features --test diag_empty_environ -- --nocapture 2>&1 | tee out.txt || true
+          if grep -q 'KEPT THE WRONG FOLDER' out.txt; then echo "::notice::the worker keeps a folder it read too early"
+          elif grep -q 'test result: ok. 1 passed' out.txt; then echo "::notice::the worker reads the folder again"
+          else echo "::error::the case did not run"; exit 1; fi
+      - name: The live account tests in a loop, noting every wrong folder kept
+        if: matrix.part == 'loop'
+        working-directory: tmux
+        run: |
+          python3 - <<'PY'
+          p = "src/activity.rs"
+          s = open(p).read()
+          old = "value: claude_config_dir(pid),"
+          assert s.count(old) == 1
+          s = s.replace(old, "value: diag(pid, claude_config_dir(pid)),")
+          s += '''
+          /// Compares the folder kept for `pid` with the one it shows 1.5 s later.
+          fn diag(pid: u32, kept: Option<PathBuf>) -> Option<PathBuf> {
+              let first = kept.clone();
+              std::thread::spawn(move || {
+                  std::thread::sleep(Duration::from_millis(1500));
+                  let there = procs::environ_var(pid, "HOME").is_some();
+                  let now = claude_config_dir(pid);
+                  let word = match (there, now == first) {
+                      (false, _) => "GONE",
+                      (true, true) => "SAME",
+                      (true, false) => "WRONG",
+                  };
+                  if let Ok(path) = std::env::var("DIAG")
+                      && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+                  {
+                      use std::io::Write as _;
+                      let _ = file.write_all(format!("{word} pid {pid} kept {first:?} now {now:?}\\n").as_bytes());
+                  }
+              });
+              kept
+          }
+          '''
+          open(p, "w").write(s)
+          PY
+          cargo test --locked --all-features --no-run --test live_accounts 2>&1 | tee build.txt
+          bin=$(sed -n 's/.*(\(target[^)]*live_accounts-[^)]*\)).*/\1/p' build.txt | tail -1); [ -x "$bin" ]
+          mkdir -p runs; until=$(( $(date +%s) + 1500 ))
+          lane() { n=0; while [ "$(date +%s)" -lt "$until" ]; do n=$((n+1)); r=runs/$1-$n; code=0; DIAG="$PWD/$r.diag" timeout 300 "$bin" > "$r.out" 2>&1 || code=$?; echo $code > "$r.code"; done; }
+          lane a & lane b & wait
+          ran=$(ls runs/*.code | wc -l); failed=$(grep -Lx 0 runs/*.code | sed 's/.code$//')
+          echo "=== runs $ran, failed $(echo $failed | wc -w)"
+          echo "=== folders kept: $(cat runs/*.diag | cut -d' ' -f1 | sort | uniq -c | tr '\n' ' ')"
+          grep -H WRONG runs/*.diag || true
+          for r in $failed; do echo "=== $r: wrong folders kept in this run: $(grep -c WRONG $r.diag || true)"; grep -E 'FAILED|panicked at|timed out' "$r.out" || tail -5 "$r.out"; done
+          echo "::notice::$ran runs, $(echo $failed | wc -w) failed, $(cat runs/*.diag | grep -c WRONG || true) wrong folders kept"
+          [ "$ran" -ge 10 ] || { echo "::error::too few runs"; exit 1; }
