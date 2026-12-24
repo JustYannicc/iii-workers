@@ -145,7 +145,7 @@ const CHANGES: readonly (readonly [Field, ContactFields])[] = [
   ["imClients", { chat: [] }],
   ["memberships", { labels: ["contactGroups/myContacts"] }],
   ["names", { name: { given: "Augusta" } }],
-  ["nicknames", { nicknames: ["Ace"] }],
+  ["nicknames", { nicknames: [] }],
   ["organizations", { organizations: [] }],
   ["phoneNumbers", { phones: [] }],
   ["relations", { relations: [] }],
@@ -247,7 +247,7 @@ test("what could not be put back is not replaced, and is named", async () => {
     // The same part in a field the change leaves alone is in nobody's way.
     // oxlint-disable-next-line no-await-in-loop -- one field after the other.
     const other = await run(
-      call(updatePerson, { nicknames: ["Ace"], resource_name: "people/c7" })
+      call(updatePerson, { nicknames: [], resource_name: "people/c7" })
     );
     assert.equal(other._tag, "Success", field);
   }

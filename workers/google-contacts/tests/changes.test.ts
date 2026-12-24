@@ -144,7 +144,7 @@ test("an update reads the contact, then sends it back with the change and only t
   );
   const result = await run(
     call(updatePerson, {
-      emails: [{ value: "new@example.com" }],
+      emails: [{ type: null, value: "new@example.com" }],
       etag: "e7",
       resource_name: "people/c7",
     })

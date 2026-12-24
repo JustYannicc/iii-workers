@@ -1,7 +1,10 @@
-// What a change of a contact keeps. Google replaces a whole field with what is sent, so an entry a
-// call gives is laid over the one it stands for, and the parts it does not name stay; null takes a
-// part away. Where an entry goes, another comes and nobody can tell whether it is the same one, a
-// part few contacts have is not dropped without a word: the call is refused and names it.
+// What a change of a contact keeps. Google replaces a whole field with what is sent, so:
+// 1. an entry given is laid over the one held that it stands for, and keeps the parts it does not
+//    name; null takes a part away;
+// 2. where entries go and others come, each that comes has to speak of every part of those that go;
+// 3. a part that says the same as one that changes, or lies in it, has to be spoken of with it.
+// What a call leaves open is refused and named, never dropped or carried over in silence. Only a
+// text Google puts together from other parts goes when one of them changes.
 import { Predicate, Schema } from "effect";
 
 import { Entry } from "./body.ts";
@@ -9,109 +12,104 @@ import { Entry } from "./body.ts";
 type Json = typeof Schema.Json.Type;
 type Parts = typeof Entry.Type;
 
-/** A part that is the whole of others in one text, which Google puts together from them. */
-interface Whole {
-  readonly of: readonly string[];
-  readonly part: string;
-}
-
 interface Field {
-  /** By which parts two entries are the same one, the surest first. */
+  /** What an entry is known by, the surest first; the first part of the first is its own name. */
   readonly by: readonly {
     readonly parts: readonly string[];
-    /** Only for an entry given without this part. */
-    readonly unless?: string;
+    /** Only between entries that lack this part. */
+    readonly without?: string;
   }[];
-  /** Parts few contacts have, which a caller may not know of. */
-  readonly rare?: readonly string[];
-  readonly whole?: readonly Whole[];
+  /** The parts to be spoken of when one changes. */
+  readonly follow?: Readonly<Record<string, readonly string[]>>;
+  /** A text Google puts together from other parts. */
+  readonly text?: { readonly of: readonly string[]; readonly part: string };
 }
 
-const BY_VALUE: Field = { by: [{ parts: ["value"] }] };
-const LISTS = new Map<string, Field>(
+const DATE = ["day", "month", "year", "text"];
+const NAME = ["family", "given", "middle", "prefix", "suffix"];
+const PHONETIC = NAME.map((part) => `phonetic_${part}`);
+const ADDRESS = [
+  "city",
+  "country",
+  "country_code",
+  "extended",
+  "po_box",
+  "postal_code",
+  "region",
+  "street",
+];
+
+/** The same `to` for each part of `from`. */
+const alike = (from: readonly string[], to: readonly string[]) =>
+  Object.fromEntries(
+    from.map((part) => [part, to.filter((other) => other !== part)])
+  );
+
+const known = (part: string): Field => ({ by: [{ parts: [part] }] });
+const FIELDS = new Map<string, Field>(
   Object.entries<Field>({
     addresses: {
       by: [
         { parts: ["street", "city"] },
         { parts: ["street"] },
-        { parts: ["formatted"] },
-        { parts: ["city"], unless: "street" },
+        { parts: ["formatted"], without: "street" },
       ],
-      rare: ["country_code", "extended", "po_box"],
-      whole: [
-        {
-          of: [
-            "city",
-            "country",
-            "country_code",
-            "extended",
-            "po_box",
-            "postal_code",
-            "region",
-            "street",
-          ],
-          part: "formatted",
-        },
-      ],
+      follow: {
+        city: ["postal_code", "region", "country"],
+        country: ["country_code"],
+        country_code: ["country"],
+        formatted: ADDRESS,
+      },
+      text: { of: ADDRESS, part: "formatted" },
     },
-    chat: { by: [{ parts: ["username"] }] },
-    custom_fields: BY_VALUE,
-    emails: { ...BY_VALUE, rare: ["display_name"] },
-    events: { by: [{ parts: ["date"] }] },
-    internet_calls: BY_VALUE,
-    nicknames: BY_VALUE,
+    birthday: { by: [], follow: alike(DATE, DATE) },
+    chat: known("username"),
+    custom_fields: known("value"),
+    emails: known("value"),
+    events: known("date"),
+    internet_calls: known("value"),
+    name: {
+      by: [],
+      follow: {
+        ...alike(PHONETIC, ["phonetic_full"]),
+        phonetic_full: PHONETIC,
+        unstructured: NAME,
+      },
+      text: { of: NAME, part: "unstructured" },
+    },
+    nicknames: known("value"),
     organizations: {
       by: [
         { parts: ["name", "title"] },
         { parts: ["name"] },
-        { parts: ["title"], unless: "name" },
-      ],
-      rare: [
-        "cost_center",
-        "current",
-        "domain",
-        "end_date",
-        "full_time_millipercent",
-        "job_description",
-        "location",
-        "phonetic_name",
-        "start_date",
-        "symbol",
-        "type",
+        { parts: ["title"], without: "name" },
       ],
     },
-    phones: BY_VALUE,
-    relations: { by: [{ parts: ["person"] }] },
-    websites: BY_VALUE,
+    phones: known("value"),
+    relations: known("person"),
+    websites: known("value"),
   })
 );
-/** The fields a contact holds once. */
-const SINGLES = new Map<string, readonly Whole[]>(
-  Object.entries<readonly Whole[]>({
-    birthday: [{ of: ["day", "month", "year"], part: "text" }],
-    name: [
-      {
-        of: ["family", "given", "middle", "prefix", "suffix"],
-        part: "unstructured",
-      },
-      {
-        of: [
-          "phonetic_family",
-          "phonetic_given",
-          "phonetic_middle",
-          "phonetic_prefix",
-          "phonetic_suffix",
-        ],
-        part: "phonetic_full",
-      },
-    ],
-  })
-);
+
+/** Parts of an entry held that a call has to speak of. */
+export interface Open {
+  /** Where the entry stands among those of its field, from 1; null for a field of one. */
+  readonly entry: number | null;
+  readonly field: string;
+  /** The part it is known by, never what that says. */
+  readonly known_by: string | null;
+  readonly parts: readonly string[];
+}
 
 const isEntry = Schema.is(Entry);
 const isList = Schema.is(Schema.Array(Schema.Json));
+const asParts = (entry: Json): Parts =>
+  isEntry(entry) ? entry : { value: entry };
 
-/** A part as two entries are held against each other by it: without blanks, in any case. */
+const isHeld = (part: Json | undefined) =>
+  part !== undefined && part !== null && part !== "";
+
+/** A part as two are held against each other: without blanks around it, in any case. */
 const plain = (part: Json | undefined) =>
   Predicate.isString(part)
     ? part.trim().toLowerCase()
@@ -121,184 +119,220 @@ const plain = (part: Json | undefined) =>
           : (part ?? "")
       );
 
-const isGiven = (part: Json | undefined) =>
-  part !== undefined && part !== null && part !== "";
+/** Whether the parts held say all that a text put together from them does. */
+const isSaidBy = (text: Json, parts: readonly (Json | undefined)[]) => {
+  let left = plain(text);
+  const said = parts.flatMap((part) => (isHeld(part) ? [plain(part)] : []));
+  for (const each of said.toSorted((a, b) => b.length - a.length)) {
+    left = left.replaceAll(each, " ");
+  }
+  return !/[\p{L}\p{N}]/u.test(left);
+};
 
-/** What an entry is known by; undefined when it lacks a part of that. */
+/** An entry held with one given laid over it, and the parts the call leaves open. */
+const laidOver = (held: Parts, given: Parts, { follow = {}, text }: Field) => {
+  const changes = (part: string) =>
+    given[part] !== undefined && plain(given[part]) !== plain(held[part]);
+  const isOpen = (part: string) =>
+    isHeld(held[part]) && given[part] === undefined;
+  // A whole text taken away takes nothing else with it.
+  const isWord = (part: string) => part !== text?.part || given[part] !== null;
+  const open = Object.entries(follow).flatMap(([part, others]) =>
+    changes(part) && isWord(part) ? others.filter((other) => isOpen(other)) : []
+  );
+  const { [text?.part ?? ""]: whole, ...parts } = held;
+  if (
+    text === undefined ||
+    !isOpen(text.part) ||
+    !text.of.some((part) => changes(part))
+  ) {
+    return { entry: { ...held, ...given }, open };
+  }
+  return isSaidBy(
+    whole ?? null,
+    text.of.map((part) => held[part])
+  )
+    ? { entry: { ...parts, ...given }, open }
+    : { entry: { ...held, ...given }, open: [...open, text.part] };
+};
+
+/** What an entry says of `parts`; undefined where it lacks one of them. */
 const keyOf = (entry: Parts, parts: readonly string[]) =>
-  parts.every((part) => isGiven(entry[part]))
+  parts.every((part) => isHeld(entry[part]))
     ? JSON.stringify(parts.map((part) => plain(entry[part])))
     : undefined;
 
-/** An entry as the change makes it, and the parts nobody could say what becomes of. */
-interface Laid {
-  readonly entry: Parts;
-  readonly open: readonly string[];
-}
-
-/** The parts of `held` that `given` takes the place of without naming them. */
-const covered = (held: Parts, given: Parts, whole: readonly Whole[]) => {
-  const goes: string[] = [];
-  const open: string[] = [];
-  for (const { of, part } of whole) {
-    const named = of.filter((each) => given[each] !== undefined);
-    const isOther = (each: string) => plain(held[each]) !== plain(given[each]);
-    if (given[part] === undefined) {
-      if (held[part] !== undefined && named.some(isOther)) {
-        // It is put together anew, unless the contact has nothing but this text.
-        (of.some((each) => isGiven(held[each])) ? goes : open).push(part);
-      }
-    } else if (named.length === 0 && given[part] !== null && isOther(part)) {
-      goes.push(...of);
+/** The place of each entry that alone among `entries` has its key. */
+const alone = (
+  entries: readonly Parts[],
+  { parts, without }: Field["by"][number]
+) => {
+  const places = new Map<string, number | null>();
+  for (const [at, entry] of entries.entries()) {
+    const key =
+      without !== undefined && isHeld(entry[without])
+        ? undefined
+        : keyOf(entry, parts);
+    if (key !== undefined) {
+      places.set(key, places.has(key) ? null : at);
     }
   }
-  return { goes, open };
+  return places;
 };
 
-const laidOver = (
-  held: Parts,
-  given: Parts,
-  whole: readonly Whole[] = []
-): Laid => {
-  const { goes, open } = covered(held, given, whole);
-  const kept = Object.entries(held).filter(([part]) => !goes.includes(part));
-  return { entry: { ...Object.fromEntries(kept), ...given }, open };
-};
-
-/** The entry held that each one given stands for, by their places. */
+/** Which entry held each one given stands for, by their places. */
 const pairsOf = (
   held: readonly Parts[],
   given: readonly Parts[],
-  by: Field["by"]
+  { by }: Field
 ) => {
   const pairs = new Map<number, number>();
-  for (const { parts, unless } of by) {
-    const free = (
-      entries: readonly Parts[],
-      isTaken: (at: number) => boolean
-    ) => {
-      const places = new Map<string, number[]>();
-      for (const [at, entry] of entries.entries()) {
-        const key = isTaken(at) ? undefined : keyOf(entry, parts);
-        if (key !== undefined) {
-          places.set(key, [...(places.get(key) ?? []), at]);
-        }
-      }
-      return places;
-    };
-    const taken = new Set(pairs.values());
-    const there = free(held, (at) => taken.has(at));
-    const wanted = free(
-      given,
-      (at) =>
-        pairs.has(at) || (unless !== undefined && isGiven(given[at]?.[unless]))
-    );
-    for (const [key, [at, ...others]] of wanted) {
-      const [one, ...more] = there.get(key) ?? [];
-      // Of two that are alike nobody can tell which is meant.
+  for (const level of by) {
+    const there = alone(held, level);
+    for (const [key, at] of alone(given, level)) {
+      const place = there.get(key) ?? null;
       if (
-        at !== undefined &&
-        one !== undefined &&
-        others.length + more.length === 0
+        at !== null &&
+        place !== null &&
+        !pairs.has(at) &&
+        ![...pairs.values()].includes(place)
       ) {
-        pairs.set(at, one);
+        pairs.set(at, place);
       }
     }
+  }
+  // The only one, changed without its name, is the only one there is.
+  const [name = ""] = by[0]?.parts ?? [];
+  const [only] = given;
+  if (
+    pairs.size === 0 &&
+    held.length === 1 &&
+    given.length === 1 &&
+    !isHeld(only?.[name])
+  ) {
+    pairs.set(0, 0);
   }
   return pairs;
 };
 
-const asParts = (entry: Json): Parts =>
-  isEntry(entry) ? entry : { value: entry };
-
-/** The rare parts that go with entries nobody gave again, while others come without a word on them. */
-const droppedBy = (
-  gone: readonly Parts[],
-  came: readonly Parts[],
-  rare: readonly string[]
-) =>
-  came.length === 0
-    ? []
-    : rare.filter(
-        (part) =>
-          gone.some((entry) => isGiven(entry[part])) &&
-          came.every((entry) => entry[part] === undefined)
-      );
+/** The parts of an entry that goes which one of those that come says nothing of. */
+const unspoken = (gone: Parts, came: readonly Parts[], { text }: Field) =>
+  Object.keys(gone).filter(
+    (part) =>
+      isHeld(gone[part]) &&
+      came.some((entry) => entry[part] === undefined) &&
+      !(
+        part === text?.part &&
+        isSaidBy(
+          gone[part] ?? null,
+          text.of.map((other) => gone[other])
+        )
+      )
+  );
 
 const listOver = (
-  { by, rare = [], whole }: Field,
   held: readonly Parts[],
-  given: readonly Parts[]
+  given: readonly Parts[],
+  field: Field
 ) => {
-  const pairs = pairsOf(held, given, by);
-  const kept = new Set(pairs.values());
-  const saysMain = given.some((entry) => entry.main !== undefined);
+  const pairs = pairsOf(held, given, field);
+  // A field has one main entry: naming it takes the mark from the other.
+  const isMainGiven = given.some((entry) => entry.main === true);
   const laid = given.map((entry, at) => {
-    const pair = pairs.get(at);
-    const { main, ...before } = (pair === undefined ? {} : held[pair]) ?? {};
-    // A field has one main entry, so naming one takes the mark from the other.
-    return laidOver(
-      saysMain || main === undefined ? before : { ...before, main },
-      entry,
-      whole
-    );
+    const place = pairs.get(at);
+    const { main, ...others } = (place === undefined ? {} : held[place]) ?? {};
+    const before =
+      isMainGiven || main === undefined ? others : { ...others, main };
+    return { place, ...laidOver(before, entry, field) };
   });
+  const stays = new Set(pairs.values());
+  const came = given.filter((_, at) => !pairs.has(at));
+  const goes = held.map((entry, place) => ({
+    open:
+      stays.has(place) || came.length === 0 ? [] : unspoken(entry, came, field),
+    place,
+  }));
   return {
-    open: [
-      ...laid.flatMap(({ open }) => open),
-      ...droppedBy(
-        held.filter((_, at) => !kept.has(at)),
-        given.filter((_, at) => !pairs.has(at)),
-        rare
-      ),
-    ],
+    open: [...laid, ...goes].flatMap(({ open, place }) =>
+      open.length === 0 || place === undefined ? [] : [{ open, place }]
+    ),
     value: laid.map(({ entry }) => entry),
   };
 };
 
-/** A field as a change makes it, in the words of a write, and the parts it leaves open. */
-export const keeping = (name: string, held: Json, given: Json) => {
-  const list = LISTS.get(name);
-  const single = SINGLES.get(name);
-  const named = (open: readonly string[]) => [
-    ...new Set(open.map((part) => `${name}: ${part}`)),
-  ];
-  if (list !== undefined && isList(held) && isList(given)) {
-    const { open, value } = listOver(
-      list,
-      held.map(asParts),
-      given.map(asParts)
-    );
-    return { open: named(open), value };
+const sorted = (parts: readonly string[]) => [...new Set(parts)].toSorted();
+
+/** A field as a change makes it, in the words of a write, and what the call leaves open. */
+interface Kept {
+  readonly open: readonly Open[];
+  readonly value: Json;
+}
+
+/**
+ * A field as a change makes it, in the words of a write, and what the call leaves open. `places` are
+ * those of the entries held in the order google-contacts::people::get shows them.
+ */
+export const keeping = (
+  name: string,
+  held: Json,
+  given: Json,
+  places: readonly number[]
+): Kept => {
+  const field = FIELDS.get(name);
+  if (field !== undefined && isList(held) && isList(given)) {
+    const entries = held.map((entry) => asParts(entry));
+    const { open, value } = listOver(entries, given.map(asParts), field);
+    return {
+      open: open.map(({ open: parts, place }) => ({
+        entry: places[place] ?? null,
+        field: name,
+        known_by:
+          field.by
+            .map(({ parts: [part = ""] }) => part)
+            .find((part) => isHeld(entries[place]?.[part])) ?? null,
+        parts: sorted(parts),
+      })),
+      value,
+    };
   }
-  if (single !== undefined && isEntry(held) && isEntry(given)) {
-    const { entry, open } = laidOver(held, given, single);
-    return { open: named(open), value: entry };
+  if (field !== undefined && isEntry(held) && isEntry(given)) {
+    const { entry, open } = laidOver(held, given, field);
+    return {
+      open:
+        open.length === 0
+          ? []
+          : [{ entry: null, field: name, known_by: null, parts: sorted(open) }],
+      value: entry,
+    };
   }
   return { open: [], value: given };
 };
 
-/** An entry with null for each of `parts` it does not hold. */
-const saying = (entry: Parts, parts: Iterable<string>): Parts => ({
-  ...Object.fromEntries([...parts].map((part) => [part, null])),
+/** An entry that speaks of every part `others` have too: null, or not the main one, for none. */
+const saying = (entry: Parts, others: readonly Parts[]): Parts => ({
+  ...Object.fromEntries(
+    others.flatMap((other) =>
+      Object.keys(other).flatMap((part) => {
+        const isThere =
+          part === "main" ? other.main === true : isHeld(other[part]);
+        return isThere ? [[part, part === "main" ? false : null]] : [];
+      })
+    )
+  ),
   ...entry,
 });
 
 /**
- * What a field held, as giving it back restores it: a part the change adds is said to be none, since
- * a part that is not named stays.
+ * What a field held, as giving it back restores it: it speaks of every part the contact has after
+ * the change, since one that is not named stays or is refused.
  */
 export const undoing = (name: string, held: Json, next: Json): Json => {
-  if (LISTS.has(name) && isList(held) && isList(next)) {
-    const parts = new Set(next.flatMap((each) => Object.keys(asParts(each))));
-    const hasMain = parts.delete("main");
-    const hadMain = held.some((each) => asParts(each).main === true);
-    return held.map((each) => {
-      const entry = saying(asParts(each), parts);
-      return !hasMain || hadMain ? entry : { ...entry, main: false };
-    });
+  if (!FIELDS.has(name)) {
+    return held;
   }
-  return SINGLES.has(name) && isEntry(held) && isEntry(next)
-    ? saying(held, Object.keys(next))
-    : held;
+  if (isList(held) && isList(next)) {
+    const others = next.map(asParts);
+    return held.map((entry) => saying(asParts(entry), others));
+  }
+  return isEntry(held) && isEntry(next) ? saying(held, [next]) : held;
 };

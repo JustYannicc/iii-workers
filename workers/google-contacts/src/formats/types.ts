@@ -1,5 +1,8 @@
 // Google's own types for each kind of entry (phone, email, relation…), and how files write them:
 // as Google Contacts shows them in CSV, as Apple's labels in a vCard, read back from either.
+import { Predicate } from "effect";
+
+import type { PersonDetails } from "../contracts/person.ts";
 
 // Google's built-in types; any other text is a custom label, which Google keeps as typed.
 // https://developers.google.com/people/api/rest/v1/people#phonenumber (and its sibling fields)
@@ -119,3 +122,7 @@ export const labelNames = (
     .map(
       (name) => groupNames.get(name) ?? name.replace(/^contactGroups\//u, "")
     );
+
+/** Nicknames without the type or the mark some have, for which files have no place. */
+export const nicknamesOf = ({ nicknames }: Pick<PersonDetails, "nicknames">) =>
+  nicknames.map((each) => (Predicate.isString(each) ? each : each.value));

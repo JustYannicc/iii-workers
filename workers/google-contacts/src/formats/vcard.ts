@@ -7,7 +7,7 @@
 // common property, in X-CUSTOM-FIELD with the field's name on X-ABLabel.
 import type { PersonDetails } from "../contracts/person.ts";
 import type { Kind } from "./types.ts";
-import { appleLabel, labelNames } from "./types.ts";
+import { appleLabel, labelNames, nicknamesOf } from "./types.ts";
 import { CHAT_PROPERTIES, VCARD_TYPES } from "./vcard-types.ts";
 
 const CRLF = "\r\n";
@@ -130,7 +130,7 @@ const putName = (card: Card, person: PersonDetails) => {
   ];
   put(card, "N", structured.map((part) => escaped(part ?? "")).join(";"));
   if (person.nicknames.length > 0) {
-    put(card, "NICKNAME", person.nicknames.map(escaped).join(","));
+    put(card, "NICKNAME", nicknamesOf(person).map(escaped).join(","));
   }
   const phonetic = [
     ["X-PHONETIC-FIRST-NAME", parts?.phonetic_given],

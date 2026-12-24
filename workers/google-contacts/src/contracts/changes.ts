@@ -20,10 +20,10 @@ import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName } from "./shared.ts";
 
 const KEEPS =
-  "A list given is all of that field (emails replaces every email address), but an entry keeps every part it is not given: a job known by its company its start date, an address known by its street its flat, a name its surname. null takes a part away. Where an entry goes and another comes without a word on a part such as a job's start date or an address's flat, nothing is written and PartsNotNamed names it.";
+  "A list given is all of that field: an entry left out goes. An entry given is laid over the one it stands for and keeps the parts it does not name; null takes a part away. A job is known by its company, an address by its street, any other entry by its value, username, person or date; of two with the same company or street, the title or the city decides. The only job or address of a contact, given alone without its company or street, is laid over the one there. Where an entry goes and another comes, the new one has to speak of every part the old one has (a corrected number of its label too). With a changed city, give the postcode, region and country the address has; with a changed country its country_code, and the other way round; with a changed birthday all of its parts. What a call leaves open fails with PartsNotNamed, which names it, and nothing is written.";
 
 const REPLACED =
-  "Its answer hands back what the fields it replaced held as before, in this function's own fields: give before again with the resource_name to undo it. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
+  "Its answer hands back what the fields it replaced held as before, in this function's own fields: give before again with the resource_name to undo it, and with the etag of the answer, so that a change somebody made in between is refused, not overwritten. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
 
 const Replaced = ContactFields.annotate({
   description:
