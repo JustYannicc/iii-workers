@@ -17,8 +17,12 @@ import {
   archiveLive,
   continueLive,
   deleteAllLive,
-  forgetAllLive,
-  forgetLive,
+  describeContinueLive,
+  describeDeleteAllLive,
+  describeDeleteLive,
+  describeMoveLive,
+  describeShareLive,
+  describeUnshareLive,
   moveLive,
   removeLive,
   renameLive,
@@ -26,19 +30,18 @@ import {
   shareLive,
   unarchiveLive,
   unshareLive,
-} from "../src/actions.ts";
+} from "../src/assistant.ts";
 import {
-  ActionFailed,
   ImportFailed,
   ingestAdd,
   ingestBegin,
   ingestFinish,
-  ACCOUNT_ACTIONS,
-  CONVERSATION_ACTIONS,
+  OlderExport,
   sourceContracts,
 } from "../src/contracts.ts";
-import type { Action, ActionState, Incoming } from "../src/contracts.ts";
+import type { Incoming } from "../src/contracts.ts";
 import { backfillLive, embedLive } from "../src/embedder.ts";
+import { forgetAllLive, forgetLive } from "../src/forget.ts";
 import { importLive, listLive, readLive, statusLive } from "../src/handlers.ts";
 import { indexAt } from "../src/host.ts";
 import {
@@ -145,19 +148,27 @@ export const PRIVATE = [
   "sofa",
 ];
 
-// --- A stand-in source, `standin`: hands over `offered` in batches of two; can rename only. ----
+// --- A stand-in source, `standin`: hands over `offered` in batches of two. ------------------
 
 export const SOURCE = "standin";
 const standin = sourceContracts(SOURCE);
 let offered: Incoming[] = chats();
 let offeredFile = "export-1.zip";
+let offeredAt = 0;
 let refuse: string | null = null;
-export const renamed: string[] = [];
 
-/** What the stand-in source hands over on its next import. */
-export const offer = (next: Incoming[], file = "export-1.zip") => {
+/**
+ * What the stand-in source hands over on its next import: an export uploaded at `uploadedAt`,
+ * later than the one before it unless given.
+ */
+export const offer = (
+  next: Incoming[],
+  file = "export-1.zip",
+  uploadedAt = offeredAt + 1000
+) => {
   offered = next;
   offeredFile = file;
+  offeredAt = uploadedAt;
   refuse = null;
 };
 
@@ -180,31 +191,6 @@ export const lanterns = (count: number): Incoming[] =>
     url: null,
   }));
 
-/** What the stand-in source says it can do: rename and share itself, never delete. A test may change one entry and put it back. */
-export const STANDIN_CAN: Record<Action, ActionState> = {
-  archive: "another-route",
-  "archive-all": "another-route",
-  continue: "another-route",
-  delete: "not-possible",
-  "delete-all": "another-route",
-  move: "another-route",
-  rename: "done",
-  share: "done",
-  "shared-links": "another-route",
-  unarchive: "another-route",
-  unshare: "another-route",
-};
-
-const STANDIN_WHY: Record<ActionState, string | null> = {
-  "another-route":
-    "the stand-in reads an export, which cannot change the assistant",
-  done: null,
-  "not-possible": "the stand-in assistant keeps every conversation",
-};
-
-/** Every time the stand-in's own share ran: it never may without the person's allow. */
-export const shared: string[] = [];
-
 /** The stand-in source's next import fails with this reason. */
 export const refuseNext = (reason: string) => {
   refuse = reason;
@@ -213,24 +199,12 @@ export const refuseNext = (reason: string) => {
 const standinLive = [
   implement(standin.describe, () =>
     Effect.succeed({
-      actions: [...CONVERSATION_ACTIONS, ...ACCOUNT_ACTIONS].map((action) => {
-        const can = STANDIN_CAN[action];
-        return {
-          action,
-          route:
-            can === "another-route"
-              ? "a live source in the person's own session"
-              : null,
-          state: can,
-          why: STANDIN_WHY[can],
-        };
-      }),
       name: "Stand-in",
       route: "export" as const,
       waiting: [offeredFile],
     })
   ),
-  implement(standin.import, ({ keepMissing }) =>
+  implement(standin.import, ({ keepMissing, notBefore }) =>
     Effect.gen(function* importStandin() {
       if (refuse !== null) {
         return yield* new ImportFailed({
@@ -239,9 +213,13 @@ const standinLive = [
           source: SOURCE,
         });
       }
+      if (notBefore !== undefined && offeredAt < notBefore) {
+        return yield* new OlderExport({ file: offeredFile, source: SOURCE });
+      }
       const { importId } = yield* call(ingestBegin, {
         file: offeredFile,
         source: SOURCE,
+        uploadedAt: offeredAt,
       }).pipe(Effect.orDie);
       for (let index = 0; index < offered.length; index += 2) {
         yield* call(ingestAdd, {
@@ -254,25 +232,6 @@ const standinLive = [
         keepMissing: keepMissing ?? false,
         skipped: 0,
       }).pipe(Effect.orDie);
-    })
-  ),
-  implement(standin.actions.rename, ({ conversationId, title }) =>
-    Effect.gen(function* renameStandin() {
-      if (title === "refused") {
-        return yield* new ActionFailed({
-          action: "rename",
-          reason: "the assistant refused the title",
-          source: SOURCE,
-        });
-      }
-      renamed.push(conversationId ?? "");
-      return { links: null, url: null };
-    })
-  ),
-  implement(standin.actions.share, () =>
-    Effect.sync(() => {
-      shared.push("called");
-      return { links: null, url: "https://chatgpt.com/share/never" };
     })
   ),
   implement(standin.forgetExports, () => Effect.succeed({ deleted: 2 })),
@@ -363,6 +322,12 @@ export const run = async <A, E>(
     sharedLinksLive,
     archiveAllLive,
     deleteAllLive,
+    describeContinueLive,
+    describeMoveLive,
+    describeDeleteLive,
+    describeShareLive,
+    describeUnshareLive,
+    describeDeleteAllLive,
     forgetLive,
     forgetAllLive,
     ingestBeginLive,

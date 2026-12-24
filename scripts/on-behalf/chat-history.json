@@ -1,23 +1,17 @@
 {
-  "sendsOrSpends": {
-    "chat-history::continue": "Unsure: sends the person's next message as them, in the assistant's own account",
-    "chat-history::share": "makes a link anyone holding it can open"
-  },
   "backlog": [
-    "chat-history::archive",
     "chat-history::archive-all",
-    "chat-history::delete",
-    "chat-history::delete-all",
-    "chat-history::embed",
     "chat-history::forget",
     "chat-history::forget-all",
-    "chat-history::import",
-    "chat-history::ingest::add",
-    "chat-history::ingest::begin",
-    "chat-history::ingest::finish",
-    "chat-history::move",
-    "chat-history::rename",
-    "chat-history::unarchive",
-    "chat-history::unshare"
+    "chat-history::ingest::finish"
+  ],
+  "exits": [
+    {"id":"chat-history::archive","to":"nobody_else","why":"would hide a conversation from the assistant's list, which unarchive shows again; refuses until a source that acts in the assistant is built"},
+    {"id":"chat-history::embed","to":"nobody_else","why":"computes the search vectors of the worker's own index; with search by meaning on, a setting that is off by default, the text goes to the model provider"},
+    {"id":"chat-history::import","to":"nobody_else","why":"brings an export into the worker's own index, as an upload does by itself: a whole one also removes the conversations it no longer has, and the source deletes the export file afterwards, with the pictures and files in it, which the index does not keep, a setting; one uploaded before the one last imported is refused"},
+    {"id":"chat-history::ingest::add","to":"nobody_else","why":"a source's worker puts conversations into the worker's own index; denied to agents"},
+    {"id":"chat-history::ingest::begin","to":"nobody_else","why":"a source's worker opens an import into the worker's own index; denied to agents"},
+    {"id":"chat-history::rename","to":"nobody_else","why":"would change the title of the person's own conversation, which can be changed back; refuses until a source that acts in the assistant is built"},
+    {"id":"chat-history::unarchive","to":"nobody_else","why":"would show a conversation in the assistant's list again, which archive hides; refuses until a source that acts in the assistant is built"}
   ]
 }

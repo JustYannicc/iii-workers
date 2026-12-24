@@ -424,6 +424,34 @@
     "why": "A person's decisions in approval-gate: allowing a held call (which issues the receipt a spending function runs on), \"approve always\" grants, modes, allow-lists, and taking a receipt. approval-gate's own hook refuses these to agents too; this does not rest on it alone."
   },
   {
+    "glob": "chat-history::ingest::begin",
+    "why": "A source's worker hands a person's conversations in through these: an agent could write invented ones, or remove real ones."
+  },
+  {
+    "glob": "chat-history::ingest::add",
+    "why": "A source's worker hands a person's conversations in through these: an agent could write invented ones, or remove real ones."
+  },
+  {
+    "glob": "chat-history::ingest::finish",
+    "why": "A source's worker hands a person's conversations in through these: an agent could write invented ones, or remove real ones."
+  },
+  {
+    "glob": "chat-history::embed",
+    "why": "The worker's own background embedder, one batch a call: with search by meaning on, each sends conversations to the model provider."
+  },
+  {
+    "glob": "chat-history-chatgpt::import",
+    "why": "Only chat-history and an upload start it: called directly, it takes an older export too, which puts old text over newer and removes newer conversations."
+  },
+  {
+    "glob": "chat-history-chatgpt::forget-exports",
+    "why": "Deletes every stored ChatGPT export for good. chat-history::forget-all calls it."
+  },
+  {
+    "glob": "chat-history-chatgpt::on-export-uploaded",
+    "why": "Runs when storage reports an upload: called directly, it imports any stored export, an older one too."
+  },
+  {
     "glob": "reader::web::fetch",
     "why": "web's page reader: only web, after its own address guard, hands it links; the door passes any other caller back unread, and this keeps agents off it. Agents read links through web::fetch."
   },

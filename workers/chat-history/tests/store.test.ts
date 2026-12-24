@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { test } from "vitest";
 
@@ -30,23 +34,24 @@ test("a replaced passage never takes the id of the one it replaced", () => {
   store.close();
 });
 
-test("a renamed conversation's passages lead with the new title and are embedded again", () => {
-  const store = openStore(":memory:");
-  store.put([{ ...chat("a", "the body 🦊"), title: "Old 🦊 title" }], 1500);
-  store.setVectors("m", "/", [
-    { rowid: store.pending(null, 1)[0]?.rowid ?? 0, vector: [1, 0] },
-  ]);
-  assert.equal(store.remaining(), 0);
-  const [stored] = store.list(
-    { after: null, before: null, sources: null },
-    0,
-    1
-  ).rows;
-  assert.ok(stored !== undefined);
-  store.retitle(stored.key, "New 🐙 title");
-  const [passage] = store.pending("m", 10);
-  assert.ok(passage !== undefined);
-  assert.equal(passage.text, "New 🐙 title\nuser: the body 🦊");
-  assert.equal(store.remaining(), 1);
+test("when the last export was uploaded is kept, also in an index made before it was", () => {
+  const location = path.join(
+    mkdtempSync(path.join(tmpdir(), "chat-history-")),
+    "index.sqlite"
+  );
+  const earlier = new DatabaseSync(location);
+  earlier.exec(
+    "CREATE TABLE imports (source TEXT PRIMARY KEY, at INTEGER NOT NULL, file TEXT NOT NULL) STRICT; INSERT INTO imports VALUES ('chatgpt', 50, 'a.zip');"
+  );
+  earlier.close();
+  const store = openStore(location);
+  // Not known then: when it was imported stands in for it.
+  assert.equal(store.lastUpload("chatgpt"), 50);
+  store.recordImport("chatgpt", "b.zip", 90, 70);
+  assert.equal(store.lastUpload("chatgpt"), 70);
+  assert.equal(store.lastUpload("claude"), null);
   store.close();
+  const again = openStore(location);
+  assert.equal(again.lastUpload("chatgpt"), 70);
+  again.close();
 });

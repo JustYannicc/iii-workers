@@ -19,7 +19,7 @@ export const settings = defineSettings({
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chat-history"))),
     deleteAfterImport: Schema.Boolean.annotate({
       description:
-        "Delete an export from storage once all of it is imported, so importing it again means uploading it again.",
+        "Delete an export from storage once all of it is imported, with the pictures and files in it, so importing it again means uploading it again.",
       title: "Delete exports after import",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     importOnUpload: Schema.Boolean.annotate({

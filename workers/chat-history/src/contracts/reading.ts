@@ -128,7 +128,7 @@ export const list = defineFunction({
 
 export const status = defineFunction({
   description:
-    "Says which assistants are connected and how (an export or live), how fresh each one's conversations are, what each can do beyond reading, and whether search by meaning is on.",
+    "Says which assistants are connected and how (an export or live), how fresh each one's conversations are, which exports it holds, and whether search by meaning is on.",
   id: "chat-history::status",
   input: Schema.Struct({}),
   output: Schema.Struct({
