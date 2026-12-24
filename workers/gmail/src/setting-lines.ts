@@ -1,6 +1,8 @@
 // The lines of what changes the account for later: settings, what is put in it, who is told.
 import { nothingOf } from "./asks.ts";
 import { headOf } from "./raw-head.ts";
+import { nextImap, nextPop, openOf } from "./setting-now.ts";
+import type { Imap, Pop } from "./setting-shapes.ts";
 import { addressed, quoted, whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
@@ -12,129 +14,32 @@ interface Whose {
 export const listing = (...parts: readonly (string | false | undefined)[]) =>
   parts.filter((part) => part !== undefined && part !== false).join(", ");
 
-const given = <A>(
+export const given = <A>(
   value: A | undefined,
   say: (value: A) => string
 ): string | undefined => (value === undefined ? undefined : say(value));
 
-const yesNo = (value: boolean | undefined, yes: string, no: string) =>
+export const yesNo = (value: boolean | undefined, yes: string, no: string) =>
   given(value, (is) => (is ? yes : no));
 
 /** A long text, or that it is taken away. */
-const textSaid = (what: string, text: string | undefined, most: number) =>
+export const textSaid = (
+  what: string,
+  text: string | undefined,
+  most: number
+) =>
   given(text, (words) =>
     words === "" ? `NO ${what}` : `${what} ${quoted(words, most)}`
   );
 
-/** Whether an automatic reply would end before it starts, which Google does not take. */
-const endsFirst = (start: string | undefined, end: string | undefined) =>
-  start !== undefined && end !== undefined && Number(start) >= Number(end);
-
 /** Milliseconds since 1970 as a time; what is none, as it is written. */
-const timeSaid = (ms: string) => {
+export const timeSaid = (ms: string) => {
   const at = new Date(Number(ms));
   // Without the seconds and their parts where there are none.
   return /^\d+$/u.test(ms) && !Number.isNaN(at.getTime())
     ? at.toISOString().replace(/(?::00)?\.000Z$/u, "Z")
     : whole(ms);
 };
-
-/** From when to when it answers. */
-const timesSaid = (
-  {
-    endTime,
-    startTime,
-  }: { readonly endTime?: string; readonly startTime?: string },
-  isOn: boolean,
-  tight: number
-) => {
-  if (tight >= 1 && startTime !== undefined && endTime !== undefined) {
-    return `${timeSaid(startTime)} to ${timeSaid(endTime)}`;
-  }
-  const noEnd = tight >= 1 ? "NO END" : "with NO END until it is turned off";
-  const until =
-    endTime === undefined ? isOn && noEnd : `until ${timeSaid(endTime)}`;
-  const from = given(startTime, (at) => `from ${timeSaid(at)}`);
-  return listing(from, until) || undefined;
-};
-
-// Who gets a vacation reply, and until when: "only available for Google Workspace users" is the limit
-// to the own domain, and of a text and an HTML the HTML is used
-// (https://developers.google.com/workspace/gmail/api/reference/rest/v1/VacationSettings). It can be
-// on "indefinitely" (https://developers.google.com/workspace/gmail/api/guides/vacation_settings), and
-// a signature "shows below the reply" (https://support.google.com/mail/answer/25922).
-const vacationRefused = (input: {
-  readonly enableAutoReply?: boolean;
-  readonly endTime?: string;
-  readonly responseBodyHtml?: string;
-  readonly responseBodyPlainText?: string;
-  readonly responseSubject?: string;
-  readonly startTime?: string;
-}) => {
-  if (endsFirst(input.startTime, input.endTime)) {
-    return "the vacation reply ends before it starts";
-  }
-  const texts = [
-    input.responseSubject,
-    input.responseBodyPlainText,
-    input.responseBodyHtml,
-  ];
-  return input.enableAutoReply === true &&
-    texts.every((text) => (text ?? "") === "")
-    ? "a vacation reply needs a subject or a text"
-    : undefined;
-};
-
-export const vacationLine = (
-  input: Whose & {
-    readonly enableAutoReply?: boolean;
-    readonly endTime?: string;
-    readonly responseBodyHtml?: string;
-    readonly responseBodyPlainText?: string;
-    readonly responseSubject?: string;
-    readonly restrictToContacts?: boolean;
-    readonly restrictToDomain?: boolean;
-    readonly startTime?: string;
-  }
-): Line => ({
-  account: input.account,
-  refused: vacationRefused(input),
-  says: ({ isAmple, most, tight }) => {
-    const isOn = input.enableAutoReply === true;
-    const isBesideHtml = (input.responseBodyHtml ?? "") !== "";
-    const unused = isAmple ? "text (NOT used beside HTML)" : "UNUSED text";
-    const what = listing(
-      // Whom it reaches first, in the same words whatever room there is.
-      yesNo(input.restrictToContacts, "only contacts", "not only contacts"),
-      yesNo(
-        input.restrictToDomain,
-        "only the own domain (if Workspace)",
-        "any domain"
-      ),
-      textSaid("subject", input.responseSubject, most),
-      isBesideHtml && tight >= 1 && (input.responseBodyPlainText ?? "") !== ""
-        ? "text UNUSED"
-        : textSaid(
-            isBesideHtml ? unused : "text",
-            input.responseBodyPlainText,
-            most
-          ),
-      textSaid("HTML", input.responseBodyHtml, most),
-      isOn &&
-        (isAmple ? "a signature, if one is set, below it" : "signature if set"),
-      timesSaid(input, isOn, tight)
-    );
-    const isForAll =
-      input.restrictToContacts !== true && input.restrictToDomain !== true;
-    const answers = isForAll
-      ? "Answer whoever writes, by itself"
-      : "Answer mail by itself";
-    const replaces = isAmple
-      ? ". It replaces the whole vacation reply set now"
-      : ". Replaces the old";
-    return `${isOn ? answers : "Set the vacation reply, turned OFF"}: ${what === "" ? "nothing in it" : what}${tight >= 1 ? "" : replaces}`;
-  },
-});
 
 // The default is also the address "sending a vacation auto-reply", and treatAsAlias "only applies to
 // custom from aliases", which the account's own address, the only one changed here, is not:
@@ -183,62 +88,67 @@ export const sendAsLine = (
 // (https://developers.google.com/workspace/gmail/api/reference/rest/v1/ImapSettings), and with a
 // personal account IMAP "is always turned on" (https://support.google.com/mail/answer/7126229).
 export const imapLine = (
-  input: Whose & {
-    readonly autoExpunge?: boolean;
-    readonly enabled?: boolean;
-    readonly expungeBehavior: "deleteForever";
-    readonly maxFolderSize?: number;
-  }
-): Line => ({
-  account: input.account,
-  says: ({ isAmple }) => {
-    const goes = isAmple
-      ? "mail that a mail program deletes from the last folder it is in is gone FOR GOOD, not in the bin"
-      : "mail a program deletes from its last folder is gone FOR GOOD";
-    const when =
-      input.enabled === false
-        ? "Turn IMAP OFF (Workspace only). Where it is on,"
-        : "IMAP: from now on";
-    return `${when} ${goes}. ${listing(
-      isAmple ? "Replaces the IMAP settings" : "Replaces the settings",
-      input.enabled === undefined && "does not say whether IMAP stays on",
-      input.enabled === true && "IMAP on",
-      yesNo(
-        input.autoExpunge,
-        "gone once marked deleted",
-        "gone once the program clears it out"
-      ),
-      given(input.maxFolderSize, (most) =>
-        most === 0 ? "folders of any size" : `at most ${most} mails a folder`
-      )
-    )}`;
-  },
-});
+  input: Whose &
+    typeof Imap.Type & {
+      readonly expungeBehavior: "deleteForever";
+      readonly now: typeof Imap.Type;
+    }
+): Line => {
+  const next = nextImap(input, input.now);
+  return {
+    account: input.account,
+    refused: openOf(next),
+    says: ({ isAmple }) => {
+      const goes = isAmple
+        ? "mail that a mail program deletes from the last folder it is in is gone FOR GOOD, not in the bin"
+        : "mail a program deletes from its last folder is gone FOR GOOD";
+      const off = input.now.enabled === false ? "Leave" : "Turn";
+      const when =
+        next.enabled === false
+          ? `${off} IMAP OFF (Workspace only). Where it is on,`
+          : "IMAP: from now on";
+      return `${when} ${goes}. ${listing(
+        next.enabled === true &&
+          (input.now.enabled === false ? "Turns IMAP ON" : "IMAP on"),
+        yesNo(
+          next.autoExpunge,
+          "gone once marked deleted",
+          "gone once the program clears it out"
+        ),
+        given(next.maxFolderSize, (most) =>
+          most === 0 ? "folders of any size" : `at most ${most} mails a folder`
+        )
+      )}`;
+    },
+  };
+};
 
 // POP gives a program "every email you send or receive", and all of it is "even mail that's already
 // been downloaded": https://support.google.com/mail/answer/7104828
 const WINDOW = {
-  accessWindowUnspecified: "which mail a program fetches is left open",
-  allMail: "a program fetches ALL mail, old mail too",
-  disabled: undefined,
-  fromNowOn: "a program fetches new mail only",
+  allMail: "A program fetches ALL mail, old mail too",
+  disabled: "Nothing is fetched until then",
+  fromNowOn: "A program fetches new mail only",
 } as const;
 
 export const popLine = (
-  input: Whose & {
-    readonly accessWindow?: keyof typeof WINDOW;
-    readonly disposition: "trash";
-  }
-): Line => ({
-  account: input.account,
-  says: () =>
-    `${input.accessWindow === "disabled" ? "Turn POP OFF. Once it is on again," : "POP: from now on"} every mail a mail program fetches, sent ones too, goes to the BIN, where Gmail deletes it after 30 days. ${listing(
-      "Replaces the POP settings",
-      input.accessWindow === undefined
-        ? "does not say whether POP stays on"
-        : WINDOW[input.accessWindow]
-    )}`,
-});
+  input: Whose &
+    typeof Pop.Type & {
+      readonly disposition: "trash";
+      readonly now: typeof Pop.Type;
+    }
+): Line => {
+  const { accessWindow, disposition } = nextPop(input, input.now);
+  const isOff = input.now.accessWindow === "disabled";
+  const off = `${isOff ? "Leave" : "Turn"} POP OFF. Once it is on again,`;
+  const on = `${isOff ? "Turn POP ON" : "POP"}: from now on`;
+  return {
+    account: input.account,
+    refused: openOf({ accessWindow, disposition }),
+    says: () =>
+      `${accessWindow === "disabled" ? off : on} every mail a mail program fetches, sent ones too, goes to the BIN, where Gmail deletes it after 30 days. ${accessWindow === undefined ? "" : WINDOW[accessWindow]}`,
+  };
+};
 
 /** The date in the mail's own header, by which Google dates it unless told otherwise. */
 const datedSaid = (date: string | null, tight: number) => {

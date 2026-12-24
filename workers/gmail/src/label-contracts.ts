@@ -15,7 +15,7 @@ const looks = {
   background_color: opt(
     Schema.String.annotate({
       description:
-        "A hex colour from Gmail's palette, such as #fb4c2f; Gmail refuses others. Give both colours.",
+        "A hex colour from Gmail's palette, such as #fb4c2f; Gmail refuses others. A new label needs both colours; one that has them keeps the one not given.",
     })
   ),
   label_list_visibility: opt(

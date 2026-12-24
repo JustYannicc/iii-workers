@@ -198,7 +198,7 @@ const percentEncoded = (text: string) =>
 const pieces = (encoded: string): string[] =>
   encoded.match(/(?:%[0-9A-F]{2}|[^%]){1,18}/gu) ?? [];
 
-const filePart = (file: OutgoingFile): string => {
+export const filePart = (file: OutgoingFile): string => {
   const filename = clean("A file name", file.filename);
   if (!MIME_TYPE.test(file.mime_type)) {
     throw new UnbuildableError("a mime_type of attachments is not a MIME type");
@@ -228,7 +228,7 @@ const filePart = (file: OutgoingFile): string => {
 };
 
 const multipart = (
-  subtype: "alternative" | "mixed",
+  subtype: "alternative" | "mixed" | "related",
   parts: readonly string[],
   boundary: string
 ): string =>
@@ -241,52 +241,75 @@ const multipart = (
   ].join(CRLF);
 
 /** A boundary that base64 and the headers here never contain: "=_" is in neither. */
-const newBoundary = () => `=_${randomBytes(12).toString("hex")}`;
+export const newBoundary = () => `=_${randomBytes(12).toString("hex")}`;
+
+/** The headers of a message, each by its name and as it is written, without those of its content. */
+export const headersOf = (message: Outgoing) => {
+  const subject = clean("The subject", message.subject);
+  for (const each of [...message.to, ...message.cc, ...message.bcc]) {
+    clean("An address", each.email);
+  }
+  const { from, in_reply_to: replyTo, references = [] } = message;
+  return {
+    From: from === undefined ? [] : addressHeader("From", [from]),
+    To: addressHeader("To", message.to),
+    Cc: addressHeader("Cc", message.cc),
+    Bcc: addressHeader("Bcc", message.bcc),
+    Subject: [`Subject: ${headerText(subject)}`],
+    "In-Reply-To":
+      replyTo === undefined
+        ? []
+        : [`In-Reply-To: ${clean("In-Reply-To", replyTo)}`],
+    References:
+      references.length === 0
+        ? []
+        : [
+            `References: ${references.map((id) => clean("References", id)).join(`${CRLF} `)}`,
+          ],
+  };
+};
+
+/** A message's text as one part, `beside` its HTML what that shows, such as pictures. */
+export const textContent = (
+  { html, text }: Pick<Outgoing, "html" | "text">,
+  boundary: () => string,
+  beside: readonly string[] = []
+) => {
+  const plain = textPart("plain", text);
+  if (html === undefined) {
+    return plain;
+  }
+  const formatted = textPart("html", html);
+  return multipart(
+    "alternative",
+    [
+      plain,
+      beside.length === 0
+        ? formatted
+        : multipart("related", [formatted, ...beside], boundary()),
+    ],
+    boundary()
+  );
+};
+
+/** A text part with files after it. */
+export const withFiles = (
+  text: string,
+  files: readonly string[],
+  boundary: () => string
+) =>
+  files.length === 0 ? text : multipart("mixed", [text, ...files], boundary());
 
 /** The message, as text with CRLF line ends. `boundary` is for tests. */
 export const compose = (
   message: Outgoing,
   boundary: () => string = newBoundary
 ): string => {
-  const subject = clean("The subject", message.subject);
-  for (const each of [...message.to, ...message.cc, ...message.bcc]) {
-    clean("An address", each.email);
-  }
-  const text = textPart("plain", message.text);
-  const body =
-    message.html === undefined
-      ? text
-      : multipart(
-          "alternative",
-          [text, textPart("html", message.html)],
-          boundary()
-        );
-  const content =
-    message.attachments.length === 0
-      ? body
-      : multipart(
-          "mixed",
-          [body, ...message.attachments.map(filePart)],
-          boundary()
-        );
-  const replyTo = message.in_reply_to;
-  const headers = [
-    ...(message.from === undefined
-      ? []
-      : addressHeader("From", [message.from])),
-    ...addressHeader("To", message.to),
-    ...addressHeader("Cc", message.cc),
-    ...addressHeader("Bcc", message.bcc),
-    `Subject: ${headerText(subject)}`,
-    ...(replyTo === undefined
-      ? []
-      : [`In-Reply-To: ${clean("In-Reply-To", replyTo)}`]),
-    ...(message.references === undefined || message.references.length === 0
-      ? []
-      : [
-          `References: ${message.references.map((id) => clean("References", id)).join(`${CRLF} `)}`,
-        ]),
-    "MIME-Version: 1.0",
-  ];
-  return `${headers.join(CRLF)}${CRLF}${content}`;
+  const headers = Object.values(headersOf(message)).flat();
+  const content = withFiles(
+    textContent(message, boundary),
+    message.attachments.map(filePart),
+    boundary
+  );
+  return `${[...headers, "MIME-Version: 1.0"].join(CRLF)}${CRLF}${content}`;
 };

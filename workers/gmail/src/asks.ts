@@ -47,6 +47,7 @@ const NOT_SO = {
   other_keys:
     "the key pairs are kept elsewhere than this call says, or the address uses others now",
   other_label: "the label has another name than this call says",
+  other_setting: "the setting is otherwise now than this call says",
   other_senders:
     "the mail is from other senders than this call says, or Gmail does not say from whom",
   other_unsubscribe:
@@ -65,6 +66,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "other_keys",
       "other_label",
       "other_senders",
+      "other_setting",
       "other_unsubscribe",
     ]),
   }
@@ -138,7 +140,7 @@ export const HANDS_BACK = `What it replaces comes back as before once Gmail conf
 
 /** Why a change that names none of its fields is refused, for `Line.refused`. */
 export const nothingOf = (
-  given: Readonly<Record<string, string | boolean | undefined>>
+  given: Readonly<Record<string, string | boolean | null | undefined>>
 ) =>
   Object.values(given).every((value) => value === undefined)
     ? `it changes nothing; give at least one of ${Object.keys(given).join(", ")}`

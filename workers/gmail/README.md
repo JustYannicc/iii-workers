@@ -156,7 +156,7 @@ A change that reaches someone or decides who gets the person's mail is a send (`
 | --- | --- |
 | `gmail::drafts::send`, `gmail::scheduled::create`, `gmail::messages::unsubscribe` | They send mail |
 | `gmail::spam::report` | Google gets a copy, files too |
-| `gmail::settings::vacation::update` | It answers whoever writes, by itself |
+| `gmail::settings::vacation::update` | It answers whoever writes, by itself. The person reads the whole reply as it will be, what the call leaves as it is included, and first of all when it reaches more people than now |
 | `gmail::send-as::update` | A reply-to address sends other people's answers elsewhere |
 | `gmail::filters::create-any`, `gmail::filters::delete-forwarding` | They decide who gets later mail, or bin it |
 | `gmail::settings::imap::update-any`, `gmail::settings::pop::update-any` | Mail is then deleted for good, or binned, later: with POP sent mail too |
@@ -172,7 +172,7 @@ The functions that refuse with `NotOffered` and would reach somebody or delete f
 - **The person reads one line**, with every field the call sends. The gate shows 256 characters of it, so a long text or subject is shortened, with its length; people, addresses, files and labels never are. An entry of a header that could be read as more than one address stands whole. A call that does not fit is refused, with one exception: the line for deleting a draft, which reaches nobody, names as many of its people as fit, each whole, and says how many more there are.
 - **A call says what the thing is now**, and the worker checks it against Gmail after the approval and before the change: `NotWhatWasApproved` when it is otherwise. For a draft that is `sendable` of `gmail::drafts::get`, given as it is with the `id`. For deleting a draft it is `deletable` of `gmail::drafts::list` or `::get`. The other deletions take what `gmail::labels::list`, `gmail::send-as::smime::list` or `gmail::cse::keypairs::get` says of the thing beside its id. In a filter or an import that asks, labels go by name, never by id.
 - **approval-gate's card shows strings up to 256 characters.** A call with a longer one, such as a vacation text or a `raw` message, needs an allow from where the whole call is shown (person-approval's README, "What the person sees").
-- **A change hands back what it replaced** as `before`: give it back to undo it. It comes once Gmail confirms the change. When Gmail's answer is lost or an error of its own (`ServiceUnavailable`, `UnexpectedAnswer`, `ServiceRefused` with a 5xx status) the change may have been made and `before` is lost, except in the functions that answer `unknown` ([Changing messages](#changing-messages)): look before trying again, and read the thing first when it matters. `gmail::drafts::update` hands back the old text and headers, but of its files only the names. `gmail::labels::delete` hands back how the label looked, not which mail had it.
+- **A change hands back what it replaced** as `before`: give it back to undo it. It comes once Gmail confirms the change. When Gmail's answer is lost or an error of its own (`ServiceUnavailable`, `UnexpectedAnswer`, `ServiceRefused` with a 5xx status) the change may have been made and `before` is lost, except in the functions that answer `unknown` ([Changing messages](#changing-messages)): look before trying again, and read the thing first when it matters. `gmail::drafts::update` hands back the old text and headers, but of its files only the names; the files themselves stay unless `attachments` is given. `gmail::labels::delete` hands back how the label looked, not which mail had it.
 - **A field a write does not take** is refused by its name (`FieldNotTaken`), never ignored.
 
 ## Running it
@@ -196,6 +196,7 @@ A message's text is its plain-text part; a message with only HTML has it turned 
 
 `gmail::drafts::create` and `gmail::drafts::update` build the message themselves (RFC 5322: CRLF line ends, RFC 2047 encoded words for any header beyond ASCII, base64 MIME parts, RFC 2231 file names, no line over 78 characters) and hand it to Gmail as `raw`.
 
+- `gmail::drafts::update` changes a draft in place. Gmail replaces its whole message, so the worker reads the one there as it is written (`raw`) and takes over, byte for byte, what the call does not name: recipients, copies, blind copies, sender, subject, other headers such as `Reply-To`, the text, the files and the conversation (`src/redraft.ts`). A list given is all of that field; `body` or `html` given is all of the text, and `body` alone leaves no HTML. A picture inside the text stays with the text, or where the new HTML shows it by its `cid:`. What could not be taken over, such as a picture the new text does not show or a signed mail, fails with `NotKept`, which names what to give, before anything is changed. A file somebody adds in Gmail between that look and the change, a moment later, is lost all the same: Gmail takes no condition with a change.
 - A reply (`reply_to_message_id`) joins the original's conversation (`threadId`, `In-Reply-To`, `References`), goes to its `Reply-To` or sender (to whom it was sent, when the original is the account's own), comes from the send-as alias the original was sent to, and takes `Re: ` once. `reply_all` adds everyone in the original's To and Cc except the account's own addresses. `to`, `cc` and `from`, when given, are used instead. A `subject` given instead starts a new conversation: Gmail keeps a reply in its conversation only when the subjects match.
 - A forward (`forward_message_id`) puts the original's headers and text below `body`, attaches its files again, and takes `Fwd: ` once.
 - `from` must be the account's own address or a verified send-as alias; anything else is refused with the ones it may use in `allowed`.
@@ -311,6 +312,7 @@ What a subscriber may rely on:
 | `NotWhatWasApproved` | The draft, filter, label, certificate, key pair, senders or unsubscribe address are not as the call says; nothing was changed | Read it again and ask with what it says now |
 | `FieldNotKnown` | `gmail::settings::imap::update` or `::pop::update` leaves a field out (`fields`) that Gmail does not say the present value of, and every field is sent, since Google does not say what leaving one out does; nothing was changed | Give that field too |
 | `FieldNotTaken` | A write was given a field it does not take, by name in `fields`; nothing was changed | Leave it out, or use the function that takes it |
+| `NotKept` | The draft holds something the call does not name and that could not be kept as it is (`fields`); nothing was changed | Give those fields too, or change the draft in Gmail |
 | `NotHandedBack` | Gmail does not give all of the draft's text, so changing it would lose it; nothing was changed | `gmail::drafts::create` |
 | `ConflictingChanges` | The changes would add and remove the same label (`label_ids`); nothing was changed | Ask for one or the other |
 | `InvalidTime` | A time without its offset, or not a time | Give an ISO 8601 time with its offset |
@@ -335,10 +337,12 @@ Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's A
 | `src/contracts.ts` | Every contract, for callers (`gmail/contracts`); each group's contracts are in a `*-contracts.ts` file of its own |
 | `src/google.ts` | Gmail's answers, as Google documents them |
 | `src/body.ts`, `src/mime.ts`, `src/forward.ts` | A message's MIME tree read as text; a message built as RFC 5322; a forward |
+| `src/mime-tree.ts`, `src/redraft.ts` | A message as written, taken apart byte by byte; a draft changed with what the call does not name taken over |
 | `src/messages.ts`, `src/drafts.ts`, `src/compose.ts`, `src/modify.ts`, `src/labels.ts`, `src/filters.ts`, `src/mailbox.ts`, `src/senders.ts`, `src/deletes.ts` | Mail, drafts, changes, labels, filters, the mailbox, senders; what is deleted for good |
 | `src/preferences.ts`, `src/send-as.ts`, `src/cse.ts`, `src/thin.ts` | Settings, send-as and S/MIME, client-side encryption: one Gmail method each |
 | `src/asks.ts`, `src/takes.ts` | How a function leaves something to one that asks, and holds a call to what the person read; fields not taken |
-| `src/words.ts`, `src/setting-lines.ts`, `src/filter-lines.ts`, `src/delete-lines.ts`, `src/refusal-lines.ts`, `src/raw-head.ts` | The lines the person approving reads |
+| `src/setting-now.ts` | A setting after a change: what the call gives over what is set now |
+| `src/words.ts`, `src/setting-lines.ts`, `src/vacation-line.ts`, `src/filter-lines.ts`, `src/delete-lines.ts`, `src/refusal-lines.ts`, `src/raw-head.ts` | The lines the person approving reads |
 | `src/sendable.ts`, `src/sendable-now.ts`, `src/deletable.ts`, `src/spam.ts` | A draft as a send and a deletion name it, and held against Gmail; reporting spam |
 | `src/scheduled.ts`, `src/snooze.ts`, `src/workflows.ts`, `src/rows.ts` | Scheduled sends and snoozes on the workflow engine, and their rows |
 | `src/events.ts`, `src/event-contracts.ts` | New and changed mail as events |

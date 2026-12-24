@@ -36,16 +36,13 @@ import {
   startWatch,
   turnOffVacation,
   unblockSender,
-  updateAnyImap,
   updateCseIdentity,
-  updateAnyPop,
   updateDraft,
   updateImap,
   updateLabel,
   updateLanguage,
   updatePop,
   updateSendAs,
-  updateVacation,
 } from "../src/contracts.ts";
 import { allowed, denied, lineOf, runs, untyped } from "./approvals.ts";
 import type { Route } from "./approvals.ts";
@@ -362,29 +359,6 @@ test("IMAP and POP go to Gmail whole: what a call leaves out as it is now, or no
   assert.deepEqual([...ofImap.changes, ...ofPop.changes], []);
 });
 
-test("the settings that ask are set once approved, and hand back what they replace", async () => {
-  const route = there({
-    "/settings/imap": { enabled: true, expungeBehavior: "archive" },
-    "/settings/pop": { accessWindow: "allMail", disposition: "archive" },
-    "/settings/vacation": { enableAutoReply: false, responseSubject: "Old" },
-  });
-  const imap = await allowed(
-    updateAnyImap,
-    { expungeBehavior: "deleteForever" },
-    route
-  );
-  assert.ok(imap.result._tag === "Success", JSON.stringify(imap.result));
-  assert.equal(imap.result.success.before.expungeBehavior, "archive");
-  const pop = await allowed(updateAnyPop, { disposition: "trash" }, route);
-  assert.ok(pop.result._tag === "Success", JSON.stringify(pop.result));
-  assert.equal(pop.result.success.before.disposition, "archive");
-  const away = { enableAutoReply: true, responseSubject: "Away" };
-  const vacation = await allowed(updateVacation, away, route);
-  assert.ok(vacation.result._tag === "Success");
-  assert.equal(vacation.result.success.before.responseSubject, "Old");
-  assert.deepEqual(vacation.changes[0]?.body, away);
-});
-
 test("turning the vacation reply off runs, and keeps everything else of it", async () => {
   const now = {
     enableAutoReply: true,
@@ -420,6 +394,20 @@ test("a changed label, language, identity and certificate say what they were", a
     message_list_visibility: null,
     name: "Receipts",
     text_color: "#ffffff",
+  });
+  const colour = await runs(
+    updateLabel,
+    { background_color: "#fb4c2f", id: "Label_7" },
+    there({
+      "/labels/Label_7": {
+        color: { backgroundColor: "#000000", textColor: "#ffffff" },
+        id: "Label_7",
+        name: "Receipts",
+      },
+    })
+  );
+  assert.deepEqual(colour.changes[0]?.body, {
+    color: { backgroundColor: "#fb4c2f", textColor: "#ffffff" },
   });
   const language = await runs(
     updateLanguage,

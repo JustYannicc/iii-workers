@@ -1,11 +1,11 @@
 // The settings functions: each one Gmail method, Google's answer passed on.
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings
 import { given } from "connect/service";
-import { Effect, Schema } from "effect";
+import { Effect, Equal, Schema } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import { allKnown, leftTo } from "./asks.ts";
+import { allKnown, heldTo, leftTo } from "./asks.ts";
 import { ME } from "./google.ts";
 import {
   getAutoForwarding,
@@ -29,7 +29,8 @@ import {
   updateAnyPop,
   updateVacation,
 } from "./setting-asks-contracts.ts";
-import { imapLine, popLine, vacationLine } from "./setting-lines.ts";
+import { imapLine, popLine } from "./setting-lines.ts";
+import { nextImap, nextPop, nextVacation } from "./setting-now.ts";
 import {
   AutoForwarding,
   ForwardingAddress,
@@ -40,6 +41,7 @@ import {
 } from "./setting-shapes.ts";
 import { describing, takesAll } from "./takes.ts";
 import { asIs, replacing, thin } from "./thin.ts";
+import { vacationLine } from "./vacation-line.ts";
 
 const SETTINGS = `${ME}/settings`;
 
@@ -94,10 +96,6 @@ const change = Effect.fnUntraced(function* change<A extends object>(
   return { ...now, before };
 });
 
-/** A value that says something: Google's "…Unspecified" leaves a field as open as none does. */
-const said = <A extends string>(value: A | undefined) =>
-  value === undefined || value.endsWith("Unspecified") ? undefined : value;
-
 /** Whether a setting would lose mail, or nobody can tell. */
 const loses = (losing: string, value: string | undefined) =>
   value === undefined || value === losing;
@@ -109,13 +107,7 @@ export const updateImapLive = implement(updateImap, (input) =>
     yield* takesAll(updateImap, input);
     const { account } = input;
     const before = yield* read("imap", account, Imap);
-    const next = {
-      autoExpunge: input.autoExpunge ?? before.autoExpunge,
-      enabled: input.enabled ?? before.enabled,
-      expungeBehavior:
-        said(input.expungeBehavior) ?? said(before.expungeBehavior),
-      maxFolderSize: input.maxFolderSize ?? before.maxFolderSize,
-    };
+    const next = nextImap(input, before);
     yield* leftTo(
       updateAnyImap,
       "deletes",
@@ -131,22 +123,36 @@ export const updatePopLive = implement(updatePop, (input) =>
     yield* takesAll(updatePop, input);
     const { account } = input;
     const before = yield* read("pop", account, Pop);
-    const next = {
-      accessWindow: said(input.accessWindow) ?? said(before.accessWindow),
-      disposition: said(input.disposition) ?? said(before.disposition),
-    };
+    const next = nextPop(input, before);
     yield* leftTo(updateAnyPop, "bins", loses("trash", next.disposition));
     yield* allKnown(updatePop, next);
     return yield* change("pop", Pop, { account, ...given(next) }, before);
   })
 );
 
+/** The setting an approved call names, or NotWhatWasApproved when it is otherwise by now. */
+const asApproved = Effect.fnUntraced(function* asApproved<A>(
+  setting: string,
+  fields: Schema.Codec<A, unknown>,
+  { account, now }: { readonly account?: string | undefined; readonly now: A }
+) {
+  const before = yield* read(setting, account, fields);
+  yield* heldTo("other_setting", Equal.equals(before, now));
+  return before;
+});
+
 export const updateAnyImapLive = implement(updateAnyImap, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateAnyImap);
     yield* takesAll(updateAnyImap, input);
-    const before = yield* read("imap", input.account, Imap);
-    return yield* change("imap", Imap, input, before);
+    const before = yield* asApproved("imap", Imap, input);
+    const next = given(nextImap(input, before));
+    return yield* change(
+      "imap",
+      Imap,
+      { account: input.account, ...next },
+      before
+    );
   })
 );
 
@@ -154,8 +160,14 @@ export const updateAnyPopLive = implement(updateAnyPop, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateAnyPop);
     yield* takesAll(updateAnyPop, input);
-    const before = yield* read("pop", input.account, Pop);
-    return yield* change("pop", Pop, input, before);
+    const before = yield* asApproved("pop", Pop, input);
+    const next = given(nextPop(input, before));
+    return yield* change(
+      "pop",
+      Pop,
+      { account: input.account, ...next },
+      before
+    );
   })
 );
 
@@ -163,8 +175,14 @@ export const updateVacationLive = implement(updateVacation, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateVacation);
     yield* takesAll(updateVacation, input);
-    const before = yield* read("vacation", input.account, Vacation);
-    return yield* change("vacation", Vacation, input, before);
+    const before = yield* asApproved("vacation", Vacation, input);
+    const next = given(nextVacation(input, before));
+    return yield* change(
+      "vacation",
+      Vacation,
+      { account: input.account, ...next },
+      before
+    );
   })
 );
 

@@ -26,6 +26,7 @@ export {
   MessageSent,
   MOST_RAW_BYTES,
   NotHandedBack,
+  NotKept,
   TooLarge,
   updateDraft,
 } from "./compose-contracts.ts";

@@ -1,5 +1,6 @@
 // Composing: a message built from the caller's fields (and, for a reply, from the
 // message replied to), built into RFC 5322 here and handed to Gmail as `raw`.
+import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -15,7 +16,7 @@ import {
   splitAddresses,
   UnbuildableError,
 } from "./mime.ts";
-import type { Address } from "./mime.ts";
+import type { Address, Outgoing } from "./mime.ts";
 import { lower, onePerson } from "./people.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -151,9 +152,9 @@ const replyTo = (
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/u;
 
 /** The files' bytes, from base64 in either alphabet. */
-const files = (given: Compose["attachments"]) =>
+const files = (attachments: Compose["attachments"]) =>
   Effect.all(
-    (given ?? []).map((file, index) => {
+    (attachments ?? []).map((file, index) => {
       const data = file.data.replaceAll(/\s/gu, "");
       return BASE64.test(data)
         ? Effect.succeed({
@@ -232,10 +233,9 @@ const contentOf = (input: Compose) =>
     };
   });
 
-/** The message as Gmail takes it: `raw`, and the conversation a reply stays in. */
-export const prepare = (input: Compose) =>
-  Effect.gen(function* prepared() {
-    const log = yield* EvlogLogger;
+/** A call's message before it is written, and the conversation a reply stays in. */
+export const outgoingOf = (input: Compose) =>
+  Effect.gen(function* outgoing() {
     const reply = input.reply_to_message_id;
     const own =
       input.from === undefined && reply === undefined
@@ -259,49 +259,64 @@ export const prepare = (input: Compose) =>
         : yield* addresses("cc", input.cc);
     const bcc = yield* addresses("bcc", input.bcc);
     const { attachments, forwarded, html, text } = yield* contentOf(input);
-    const built = yield* Effect.try({
-      catch: (error) =>
-        invalid(
-          error instanceof UnbuildableError ? error.message : String(error)
-        ),
-      try: () =>
-        compose({
-          attachments,
-          bcc,
-          cc,
-          subject:
-            input.subject ?? threading?.subject ?? forwarded?.subject ?? "",
-          text,
-          to,
-          ...(from === undefined ? {} : { from }),
-          ...(html === undefined ? {} : { html }),
-          ...(threading?.in_reply_to === undefined
-            ? {}
-            : { in_reply_to: threading.in_reply_to }),
-          ...(threading === undefined
-            ? {}
-            : { references: threading.references }),
-        }),
-    });
-    const raw = Buffer.from(built, "utf-8").toString("base64url");
-    // Counts only: never who, nor what the message says.
+    const message: Outgoing = {
+      attachments,
+      bcc,
+      cc,
+      subject: input.subject ?? threading?.subject ?? forwarded?.subject ?? "",
+      text,
+      to,
+      ...given({
+        from,
+        html,
+        in_reply_to: threading?.in_reply_to,
+        references: threading?.references,
+      }),
+    };
+    return { message, threadId: threading?.thread_id };
+  });
+
+/** A message as Gmail takes it, from how it is written: refused when it is too large. */
+export const rawOf = Effect.fnUntraced(function* rawOf(write: () => string) {
+  const log = yield* EvlogLogger;
+  const built = yield* Effect.try({
+    catch: (error) =>
+      invalid(
+        error instanceof UnbuildableError ? error.message : String(error)
+      ),
+    try: write,
+  });
+  // Every character is a byte: what is written here is ASCII, what was there is taken byte by byte.
+  const bytes = Buffer.from(built, "latin1");
+  const raw = bytes.toString("base64url");
+  log.set({ gmail: { bytes: raw.length } });
+  const { maxMessageMegabytes } = yield* settings.get;
+  const most = Math.floor(maxMessageMegabytes * 1_000_000);
+  if (bytes.length > most) {
+    return yield* new TooLarge({ bytes: bytes.length, most });
+  }
+  return raw;
+});
+
+/** Counts only: never who, nor what the message says. */
+export const counted = (input: Compose, message: Outgoing) =>
+  Effect.gen(function* count() {
+    const log = yield* EvlogLogger;
     log.set({
       gmail: {
-        attachments: attachments.length,
-        bytes: raw.length,
-        recipients: to.length + cc.length + bcc.length,
-        forward: forwarded !== undefined,
-        reply: reply !== undefined,
+        attachments: message.attachments.length,
+        forward: input.forward_message_id !== undefined,
+        recipients: message.to.length + message.cc.length + message.bcc.length,
+        reply: input.reply_to_message_id !== undefined,
       },
     });
-    const size = Buffer.byteLength(built, "utf-8");
-    const { maxMessageMegabytes } = yield* settings.get;
-    const most = Math.floor(maxMessageMegabytes * 1_000_000);
-    if (size > most) {
-      return yield* new TooLarge({ bytes: size, most });
-    }
-    return {
-      raw,
-      ...(threading === undefined ? {} : { threadId: threading.thread_id }),
-    };
+  });
+
+/** The message as Gmail takes it: `raw`, and the conversation a reply stays in. */
+export const prepare = (input: Compose) =>
+  Effect.gen(function* prepared() {
+    const { message, threadId } = yield* outgoingOf(input);
+    yield* counted(input, message);
+    const raw = yield* rawOf(() => compose(message));
+    return { raw, ...(threadId === undefined ? {} : { threadId }) };
   });
