@@ -5,6 +5,20 @@ import { Result } from "effect";
 
 import { mergeBase } from "./lint-since.ts";
 
+const SINCE = "--since";
+
+/**
+ * What `check:worker` is asked: the folders to check, and `--since <ref>` for another commit than
+ * the one this branch left origin/main at. Only the templates' check passes it (HEAD): its job
+ * checks out one commit, and its copies are held against that.
+ */
+export const askedOf = (argv: readonly string[]) => {
+  const at = argv.indexOf(SINCE);
+  const main = at === -1 ? "origin/main" : (argv[at + 1] ?? "");
+  const folders = at === -1 ? argv : argv.toSpliced(at, 2);
+  return { folders, main };
+};
+
 /** The commit this branch left `main` at, or why the lists cannot be compared. */
 export const leftMain = (
   root: string,

@@ -93,7 +93,7 @@ import {
   runtimeImports,
   servesLayer,
 } from "./layers.ts";
-import { leftMain } from "./left-main.ts";
+import { askedOf, leftMain } from "./left-main.ts";
 import { lineHeldProblems } from "./line-held.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import {
@@ -819,12 +819,12 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   ];
 };
 
+const asked = askedOf(process.argv.slice(2));
 // A folder name, or its path (`workers/notes`, `workers/notes/`).
-const named = process.argv
-  .slice(2)
+const named = asked.folders
   .filter((arg) => arg !== "--only")
   .map((arg) => arg.replace(/^(?:\.\/)?workers\//u, "").replace(/\/$/u, ""));
-const only = process.argv[2] === "--only" ? named : undefined;
+const only = asked.folders[0] === "--only" ? named : undefined;
 if (only?.length === 0) {
   console.error("Usage: pnpm check:worker --only <worker>…");
   process.exit(2);
@@ -868,9 +868,10 @@ const layers = added.filter((folder) => {
 const hasPage = (worker: string) =>
   existsSync(path.join(root, "workers", worker, "ui/build.mjs"));
 
+const left = leftMain(root, asked.main);
 /** What is wrong with the lists that only shrink, against where this branch left main. */
 const grownLists = (): string[] =>
-  Result.match(leftMain(root), {
+  Result.match(left, {
     onFailure: (problem) => [problem],
     onSuccess: (commit) => [
       ...pendingListProblems(
@@ -954,7 +955,11 @@ const names = (problem: string, workers: readonly string[]) => {
 const problems =
   only === undefined
     ? everyProblem
-    : everyProblem.filter((problem) => names(problem, only));
+    : [
+        // Where git cannot compare the lists, a copy's own entries went unread too.
+        ...(Result.isFailure(left) ? [left.failure] : []),
+        ...everyProblem.filter((problem) => names(problem, only)),
+      ];
 // On every run: the writes on main that reach another person or spend money and still say nothing
 // of it, which run on a plain guard until their workers mark them.
 console.log(

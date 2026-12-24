@@ -11,7 +11,7 @@ import { NotAllowed } from "./contracts.ts";
 import type { Step } from "./contracts.ts";
 import { isReadable, tellsWhat } from "./deletion.ts";
 import { canonical } from "./preview.ts";
-import { commitsAt } from "./step-shape.ts";
+import { unreadRequest } from "./step-shape.ts";
 import type { Approval as WireApproval } from "./step-shape.ts";
 
 type Preview = Extract<Step, { readonly do: "preview" }>;
@@ -244,22 +244,6 @@ export const issuedApproval = (
     }
     return approval.value;
   });
-
-/**
- * The first step, from the commit on, that sends a request of its own instead of acting on the page
- * the person's facts were read from: nothing compares what it sends with what they approved. A json
- * call that is not a GET, or an address whose opening is the commit.
- */
-const unreadRequest = (steps: readonly Step[]): number | undefined => {
-  const [commit = steps.length] = commitsAt(steps);
-  const at = steps.findIndex(
-    (step, index) =>
-      index >= commit &&
-      ((step.do === "json" && step.method !== "GET") ||
-        (step.do === "go" && step.commits === true))
-  );
-  return at === -1 ? undefined : at;
-};
 
 /**
  * What a write's approval must hold, checked by the kit as it builds one and by web-sessions
