@@ -1,0 +1,174 @@
+// What is known of every repository and of the one machine, in one place. The listeners write what
+// GitHub says, the machine's loop what it does; whose turn it is and what a person sees are read
+// from it.
+import { Context, Effect, Layer, SubscriptionRef } from "effect";
+
+import type { Queue } from "./actions.ts";
+import type { RepositoryStatus } from "./contracts.ts";
+
+export type Status = typeof RepositoryStatus.Type;
+
+/** After a machine that could not start, and the first pause after one that failed. */
+export const AGAIN_MS = 30_000;
+/** How long another repository has to be given a job before the same one goes again. */
+const TURN_MS = 5000;
+
+export interface Repository {
+  /** The runner of the last job, until GitHub has said that the job is over, or until then. */
+  readonly awaiting: { readonly name: string; readonly until: number } | null;
+  /** Why nobody listens for its jobs now. */
+  readonly failing: string | null;
+  /** Why its waiting job has no machine. */
+  readonly held: string | null;
+  readonly lastJob: Status["last_job"];
+  /** No machine for it before then. */
+  readonly notBefore: number;
+  /** The runners whose job GitHub has said is over. */
+  readonly over: ReadonlySet<string>;
+  readonly pause: number;
+  /** While somebody listens. */
+  readonly queue: Queue | null;
+  readonly servedAt: number;
+  /** Jobs GitHub has given to it that no runner has taken yet. */
+  readonly waiting: number;
+}
+
+export interface State {
+  /** When the machine was last given back. */
+  readonly freeAt: number;
+  /** Whose job the machine has. */
+  readonly holder: string | null;
+  /** No machine for anybody before then. */
+  readonly machineFrom: number;
+  readonly repositories: ReadonlyMap<string, Repository>;
+}
+
+const NEW: Repository = {
+  awaiting: null,
+  failing: null,
+  held: null,
+  lastJob: null,
+  notBefore: 0,
+  over: new Set(),
+  pause: AGAIN_MS,
+  queue: null,
+  servedAt: 0,
+  waiting: 0,
+};
+
+export class Board extends Context.Service<
+  Board,
+  {
+    readonly label: string;
+    /** What is missing before anything can run here. */
+    readonly problem: string | null;
+    readonly state: SubscriptionRef.SubscriptionRef<State>;
+  }
+>()("github-runner/Board") {}
+
+export const boardOf = (options: {
+  readonly label: string;
+  readonly problem?: string;
+  readonly repositories: readonly string[];
+}) =>
+  Layer.effect(
+    Board,
+    SubscriptionRef.make<State>({
+      freeAt: 0,
+      holder: null,
+      machineFrom: 0,
+      repositories: new Map(options.repositories.map((name) => [name, NEW])),
+    }).pipe(
+      Effect.map((state) => ({
+        label: options.label,
+        problem: options.problem ?? null,
+        state,
+      }))
+    )
+  );
+
+/** Changes one repository, and with `rest` the machine too, in one step. */
+export const change = Effect.fnUntraced(function* change(
+  name: string,
+  of: (now: Repository) => Partial<Repository>,
+  rest: Partial<Omit<State, "repositories">> = {}
+) {
+  const { state } = yield* Board;
+  yield* SubscriptionRef.update(state, (now) => {
+    const known = now.repositories.get(name) ?? NEW;
+    return {
+      ...now,
+      ...rest,
+      repositories: new Map(now.repositories).set(name, {
+        ...known,
+        ...of(known),
+      }),
+    };
+  });
+});
+
+const isReady = (state: State, now: number) => (repository: Repository) =>
+  repository.queue !== null &&
+  repository.waiting > 0 &&
+  repository.notBefore <= now &&
+  // A job that was quick may still count as waiting until GitHub says that it is over.
+  (repository.awaiting === null ||
+    repository.over.has(repository.awaiting.name) ||
+    repository.awaiting.until <= now) &&
+  state.machineFrom <= now;
+
+/** Whose job the free machine runs next: whoever has waited longest since its last one. */
+export const turnOf = (state: State, now: number): string | null => {
+  if (state.holder !== null) {
+    return null;
+  }
+  const all = [...state.repositories];
+  const latest = Math.max(...all.map(([, { servedAt }]) => servedAt));
+  const [next] = all
+    .filter(([, repository]) => isReady(state, now)(repository))
+    .toSorted(([, one], [, other]) => one.servedAt - other.servedAt);
+  if (next === undefined) {
+    return null;
+  }
+  const [name, { servedAt }] = next;
+  // GitHub gave the others nothing while the machine was busy: they get a moment to be given a job.
+  const again = servedAt === latest && servedAt > 0 && all.length > 1;
+  return again && now - state.freeAt < TURN_MS ? null : name;
+};
+
+/** How many jobs GitHub may give the repository now. */
+export const roomFor = (state: State, name: string, takeJobs: boolean) =>
+  takeJobs && (state.holder === null || state.holder === name) ? 1 : 0;
+
+const stateOf = (
+  { failing, held, queue, waiting }: Repository,
+  running: boolean,
+  takeJobs: boolean
+): Pick<Status, "state" | "why"> => {
+  if (running) {
+    return { state: "running", why: null };
+  }
+  if (failing !== null) {
+    return { state: "failing", why: failing };
+  }
+  if (queue === null) {
+    return { state: "starting", why: null };
+  }
+  if (!takeJobs) {
+    return { state: "paused", why: null };
+  }
+  return held !== null && waiting > 0
+    ? { state: "held", why: held }
+    : { state: "waiting", why: null };
+};
+
+/** What a person sees. */
+export const shown = (state: State, takeJobs: boolean): readonly Status[] =>
+  [...state.repositories].map(([name, repository]) => ({
+    last_job: repository.lastJob,
+    repository: name,
+    ...stateOf(repository, state.holder === name, takeJobs),
+  }));
+
+/** The repository's name without its owner, which is somebody's account. */
+export const shortOf = (name: string) => name.slice(name.indexOf("/") + 1);

@@ -7,7 +7,7 @@
 // GITHUB_RUNNER_VM            The program that runs one job in a virtual machine of its own: a JSON
 //                             list, the command and its arguments (vm.ts says what is asked of it).
 // GITHUB_RUNNER_LABEL         What a workflow says in runs-on. Unset: iii.
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 
 const FullName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/u)
@@ -29,30 +29,42 @@ export interface Operator {
   readonly vm: readonly [string, ...string[]];
 }
 
-/** The choices, or a failure naming the variable that does not read (never its value). */
-export const readOperator = (
-  env: Readonly<Record<string, string | undefined>>
-): Operator => {
-  const read = <A>(
-    name: string,
-    schema: Schema.Codec<A, string>,
-    unset?: string
-  ): A => {
-    const given = (env[name] ?? "").trim();
-    try {
-      return Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(
-        given === "" ? unset : given
+/** Why the choices can't be used: the variable, never its value. */
+export interface NotSetUp {
+  readonly problem: string;
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+const read = <A>(
+  env: Env,
+  name: string,
+  schema: Schema.Codec<A, string>,
+  unset = ""
+): Result.Result<A, NotSetUp> => {
+  const given = (env[name] ?? "").trim();
+  return given === "" && unset === ""
+    ? Result.fail({ problem: `${name} is not set` })
+    : Result.mapError(
+        Schema.decodeUnknownResult(schema, { onExcessProperty: "error" })(
+          given === "" ? unset : given
+        ),
+        () => ({ problem: `${name} does not read` })
       );
-    } catch {
-      throw new Error(
-        given === "" ? `${name} is not set` : `${name} does not read`
-      );
-    }
-  };
-  return {
-    label: read("GITHUB_RUNNER_LABEL", Label, "iii"),
-    repositories: Object.keys(read("GITHUB_RUNNER_REPOSITORIES", Repositories)),
-    socket: read("GITHUB_RUNNER_SOCKET", Schema.NonEmptyString),
-    vm: read("GITHUB_RUNNER_VM", Command),
-  };
 };
+
+/** The choices, or what is missing. A worker without them starts all the same, and says so. */
+export const readOperator = (env: Env): Result.Result<Operator, NotSetUp> =>
+  Result.gen(function* choices() {
+    const repositories = yield* read(
+      env,
+      "GITHUB_RUNNER_REPOSITORIES",
+      Repositories
+    );
+    return {
+      label: yield* read(env, "GITHUB_RUNNER_LABEL", Label, "iii"),
+      repositories: Object.keys(repositories),
+      socket: yield* read(env, "GITHUB_RUNNER_SOCKET", Schema.NonEmptyString),
+      vm: yield* read(env, "GITHUB_RUNNER_VM", Command),
+    };
+  });

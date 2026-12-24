@@ -75,7 +75,7 @@ const startJobs = () => {
       }
     }
   };
-  const end = (job: Job, result: string, runnerName: string) => {
+  const end = (job: Job, result: string | null, runnerName: string) => {
     job.state = "over";
     tell({ messageType: "JobCompleted", result, runnerName, ...about(job) });
   };
@@ -296,7 +296,7 @@ export const startGitHub = async () => {
     secrets,
     state,
     /** A runner takes the waiting job and is done with it. Answers whether one waited. */
-    take: (runnerName: string, result = "succeeded") => {
+    take: (runnerName: string, result: string | null = "succeeded") => {
       const job = queue.assigned();
       if (job === undefined) {
         return false;
@@ -311,6 +311,8 @@ export const startGitHub = async () => {
       queue.end(job, result, runnerName);
       return true;
     },
+    /** News of any shape. */
+    tell: queue.tell,
     /** GitHub takes the waiting job back before any runner had it. */
     withdraw: () => {
       const job = queue.assigned();

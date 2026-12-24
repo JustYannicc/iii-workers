@@ -5,13 +5,9 @@ import { Effect, Option, Redacted, Ref, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
-import {
-  ActionsFailed,
-  actionsService,
-  addressOf,
-  API_VERSION,
-  read,
-} from "./service.ts";
+import type { NoRegistration } from "./registration.ts";
+import { actionsService, addressOf, API_VERSION, read } from "./service.ts";
+import type { ActionsFailed } from "./service.ts";
 
 const SETS = "_apis/runtime/runnerscalesets";
 const AGENTS = "_apis/distributedtask/pools/0/agents";
@@ -39,21 +35,27 @@ const Message = Schema.Struct({
   messageId: Schema.Int,
   statistics: Schema.optionalKey(Schema.NullOr(Statistics)),
 });
+const Said = Schema.optionalKey(Schema.NullOr(Schema.String));
 const Event = Schema.Struct({
-  jobDisplayName: Schema.optionalKey(Schema.String),
-  jobId: Schema.optionalKey(Schema.String),
+  jobDisplayName: Said,
+  jobId: Said,
   messageType: Schema.String,
-  result: Schema.optionalKey(Schema.String),
-  runnerName: Schema.optionalKey(Schema.String),
-  workflowRunId: Schema.optionalKey(Schema.Int),
+  result: Said,
+  runnerName: Said,
+  workflowRunId: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 });
-const Events = Schema.fromJsonString(Schema.Array(Event));
+const readEvents = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.Unknown))
+);
+const readEvent = Schema.decodeUnknownOption(Event);
 
 export type JobEvent = typeof Event.Type;
 
 export interface News {
   /** The jobs a runner took that are over. */
   readonly finished: readonly JobEvent[];
+  /** Takes the news off GitHub's queue. Until then GitHub tells it again. */
+  readonly taken: Effect.Effect<void, ActionsFailed | NoRegistration>;
   /** How many jobs wait for a machine; none when GitHub did not say. */
   readonly waiting: number | undefined;
 }
@@ -107,9 +109,10 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
   readonly label: string;
   readonly owner: string;
   readonly repository: string;
+  readonly retryMs?: number | undefined;
 }) {
-  const { api, label, owner, repository } = options;
-  const service = yield* actionsService(api, repository);
+  const { api, label, owner, repository, retryMs } = options;
+  const service = yield* actionsService(api, repository, retryMs);
   const { id } = yield* scaleSet(service, label);
   const sessions = `${SETS}/${id}/sessions`;
 
@@ -130,8 +133,12 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
           path: `${sessions}/${sessionId}`,
           what: "no longer listening",
         })
-        // Swallowed on purpose: the worker is on its way out, and GitHub drops it by itself.
-        .pipe(Effect.ignore)
+        .pipe(
+          Effect.interruptible,
+          Effect.timeoutOption("5 seconds"),
+          // Swallowed on purpose: GitHub drops it by itself, and nothing waits for this one.
+          Effect.ignore
+        )
   );
   const session = yield* Ref.make(opened);
   const last = yield* Ref.make(0);
@@ -186,20 +193,20 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
   };
 
   return {
-    /**
-     * Whether anybody can see the repository, asked without any login. Connect asks before each
-     * registration, which lasts an hour; this is for the jobs in between. No answer is no yes: the
-     * machine's own check still stands before the job's first step.
-     */
-    isPublic: service
-      .send(
+    /** Whether anybody can see the repository, asked once without any login. */
+    seenByAnybody: service
+      .sendOnce(
         "whether it is public",
         HttpClientRequest.get(addressOf(api, `repos/${repository}`))
       )
       .pipe(
-        Effect.as(true),
-        // Swallowed on purpose: a private one answers 404, and GitHub counts these per address.
-        Effect.orElseSucceed(() => false)
+        Effect.as("yes" as const),
+        // Swallowed on purpose: every failure is an answer here, a 404 the usual one.
+        Effect.catch(({ status }) =>
+          Effect.succeed(
+            status === 404 ? ("no" as const) : ("unknown" as const)
+          )
+        )
       ),
     /**
      * The next news, or none after about fifty seconds. `capacity`: how many jobs may be given now.
@@ -223,28 +230,19 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
         return Option.none<News>();
       }
       const message = yield* read(what, Message)(response.value);
-      const body = message.body ?? "";
-      const events = yield* Schema.decodeUnknownEffect(Events)(
-        body === "" ? "[]" : body
-      ).pipe(
-        Effect.mapError(
-          () =>
-            new ActionsFailed({
-              status: 200,
-              what: `${what}, and the news does not read`,
-            })
-        )
-      );
-      // GitHub tells it again until it is taken off, so a crash before this loses nothing.
-      yield* onQueue("taking note", {
-        after: `/${message.messageId}`,
-        capacity,
-        method: "DELETE",
-        seconds: 30,
-      });
-      yield* Ref.set(last, message.messageId);
+      // One that does not read is left out: held on to, it would come again for ever.
+      const events = Option.getOrElse(
+        readEvents(message.body ?? ""),
+        (): readonly unknown[] => []
+      ).flatMap((event) => Option.toArray(readEvent(event)));
       return Option.some<News>({
         finished: events.filter(isFinished),
+        taken: onQueue("taking note", {
+          after: `/${message.messageId}`,
+          capacity,
+          method: "DELETE",
+          seconds: 30,
+        }).pipe(Effect.andThen(Ref.set(last, message.messageId))),
         waiting: waitingOf(message.statistics),
       });
     }),

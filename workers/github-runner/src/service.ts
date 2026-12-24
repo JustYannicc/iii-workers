@@ -2,7 +2,16 @@
 // (github.com/actions/scaleset, a public preview). Two tokens, each bought with the one before:
 // connect's registration (an hour, registration.ts) and the access it buys (ten minutes). Neither
 // is ever said, nor what GitHub answered to a refusal: that may repeat what was sent.
-import { Clock, Effect, Option, Redacted, Ref, Schema } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Option,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+} from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -15,6 +24,11 @@ import { Registrations } from "./registration.ts";
 export const API_VERSION = "6.0-preview";
 /** Bought again this long before it ends. */
 const AHEAD_MS = 60_000;
+/** A request that failed for a passing reason is made again this often, after 1, 2, 4 and 8 seconds. */
+const RETRIES = 4;
+const RETRY_MS = 1000;
+const TOO_MANY = 429;
+const SERVERS_OWN = 500;
 
 /** GitHub did not do what was asked: its status, and what that was. */
 export class ActionsFailed extends Schema.TaggedError<ActionsFailed>()(
@@ -47,6 +61,10 @@ const endOf = (token: string) =>
 export const addressOf = (base: string, path: string) =>
   `${base.replace(/\/+$/u, "")}/${path}`;
 
+/** GitHub's own trouble, or the network's: what the next try may not meet. */
+const isPassing = ({ status }: ActionsFailed) =>
+  status === null || status === TOO_MANY || status >= SERVERS_OWN;
+
 /** The answer's body, or that it is not what GitHub has answered until now. */
 export const read =
   <A>(what: string, schema: Schema.Codec<A, unknown>) =>
@@ -77,7 +95,8 @@ export interface Asked {
 /** The service for `repository`. `api` is GitHub's API, a stand-in's in tests. */
 export const actionsService = Effect.fnUntraced(function* actionsService(
   api: string,
-  repository: string
+  repository: string,
+  retryMs: number | undefined = RETRY_MS
 ) {
   const registrations = yield* Registrations;
   const client = yield* HttpClient.HttpClient;
@@ -90,7 +109,7 @@ export const actionsService = Effect.fnUntraced(function* actionsService(
   );
 
   /** One request. Any status but a success is a failure, a redirect included. */
-  const send = Effect.fnUntraced(function* send(
+  const sendOnce = Effect.fnUntraced(function* sendOnce(
     what: string,
     request: HttpClientRequest.HttpClientRequest,
     seconds = 30
@@ -112,6 +131,18 @@ export const actionsService = Effect.fnUntraced(function* actionsService(
       ? response
       : yield* new ActionsFailed({ status: response.status, what });
   });
+  const send = (
+    what: string,
+    request: HttpClientRequest.HttpClientRequest,
+    seconds?: number
+  ) =>
+    sendOnce(what, request, seconds).pipe(
+      Effect.retry({
+        schedule: Schedule.exponential(Duration.millis(retryMs)),
+        times: RETRIES,
+        while: isPassing,
+      })
+    );
 
   const access = Effect.gen(function* access() {
     const now = yield* Clock.currentTimeMillis;
@@ -170,5 +201,5 @@ export const actionsService = Effect.fnUntraced(function* actionsService(
     );
   });
 
-  return { ask, send };
+  return { ask, send, sendOnce };
 });

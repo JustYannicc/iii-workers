@@ -26,6 +26,7 @@ const world = async () => {
             label: "iii",
             owner: "test",
             repository: "Ada/jobs",
+            retryMs: 2,
           }).pipe(Effect.flatMap(then))
         ).pipe(
           Effect.provide([
@@ -121,4 +122,41 @@ test("no request leaves a span: an address holds a queue's key", async () => {
     spans.filter((name) => name.startsWith("http")),
     []
   );
+});
+
+test("news is told again until it is taken off", async () => {
+  const { during, github } = await world();
+  github.push("build");
+  const done = await during((queue) =>
+    Effect.gen(function* twice() {
+      const [first, second] = [
+        yield* queue.news(1, Effect.never),
+        yield* queue.news(1, Effect.never),
+      ];
+      assert.ok(Option.isSome(first) && Option.isSome(second));
+      yield* second.value.taken;
+      return yield* queue.news(1, Effect.never);
+    })
+  );
+  assert.ok(done._tag === "Success" && Option.isNone(done.success));
+});
+
+test("a passing failure is tried again, any other is not", async () => {
+  for (const [status, times, calls, ends] of [
+    [503, 3, 4, "Success"],
+    [429, 1, 2, "Success"],
+    [503, 99, 5, "Failure"],
+    [403, 99, 1, "Failure"],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const { during, github } = await world();
+    github.instead.set("/generatejitconfig", { status, times });
+    // eslint-disable-next-line no-await-in-loop -- one after the other
+    const { _tag } = await during((queue) => queue.oneJob("a"));
+    assert.equal(_tag, ends);
+    assert.equal(
+      github.calls.filter((made) => made.endsWith("/generatejitconfig")).length,
+      calls
+    );
+  }
 });

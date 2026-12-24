@@ -12,6 +12,7 @@ test("the page shows what each repository is doing, and follows when that change
   let state = "waiting";
   const console = fakeConsole(() => ({
     label: "iii",
+    problem: null,
     repositories: [
       { last_job: null, repository: "Ada/jobs", state, why: null },
     ],
