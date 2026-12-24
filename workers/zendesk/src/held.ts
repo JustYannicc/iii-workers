@@ -42,7 +42,7 @@ export const peopleOf = Effect.fnUntraced(function* peopleOf(
       account,
       method: "GET",
       path: "/api/v2/users/show_many.json",
-      query: { ids: ids.join(",") },
+      query: { ids: [...new Set(ids)].join(",") },
     })
     .pipe(service.as(Schema.Struct({ users: Schema.Array(Person) })));
   return yield* Effect.all(
@@ -89,6 +89,7 @@ export const fieldTitle = (account: string | undefined, id: number) =>
 export interface OnTicket {
   readonly account?: string | undefined;
   readonly cc_now?: readonly string[] | undefined;
+  readonly followers_now?: readonly string[] | undefined;
   readonly requester_now: string;
   readonly subject_now: string;
 }
@@ -100,10 +101,22 @@ const TicketNow = Schema.Struct({
   }),
 });
 
-const sameAddress = (one: string, other: string) =>
+export const sameAddress = (one: string, other: string) =>
   one.toLowerCase() === other.toLowerCase();
 
-/** What a person knows a ticket by: its subject, whom it is for, and who is copied in. */
+/** The same texts, in any order and however often each is given. */
+export const sameSet = (one: readonly string[], other: readonly string[]) =>
+  one.every((each) => other.includes(each)) &&
+  other.every((each) => one.includes(each));
+
+/** The same people, however each address is written. */
+export const samePeople = (one: readonly string[], other: readonly string[]) =>
+  sameSet(
+    one.map((person) => person.toLowerCase()),
+    other.map((person) => person.toLowerCase())
+  );
+
+/** What a person knows a ticket by: its subject, whom it is for, who is copied in or follows it. */
 export const ticketNow = Effect.fnUntraced(function* ticketNow(
   account: string | undefined,
   id: number
@@ -115,36 +128,52 @@ export const ticketNow = Effect.fnUntraced(function* ticketNow(
   if (ticket.id !== id || requester === undefined || requester === null) {
     return yield* notFound("ticket");
   }
-  // An account without the newer CCs has only collaborators, whom Zendesk mails all the same.
+  // An account without the newer CCs has only collaborators, whom Zendesk mails all the same: each
+  // of them is among those copied in or those who follow.
   const followers = ticket.follower_ids ?? [];
   const copied = [
     ...new Set([
       ...(ticket.email_cc_ids ?? []),
-      ...(ticket.collaborator_ids ?? []),
+      ...(ticket.collaborator_ids ?? []).filter(
+        (one) => !followers.includes(one)
+      ),
     ]),
-  ].filter((one) => !followers.includes(one));
-  const [requester_now = "", ...cc_now] = yield* peopleOf(account, "ticket", [
+  ];
+  const [requester_now = "", ...others] = yield* peopleOf(account, "ticket", [
     requester,
     ...copied,
+    ...followers,
   ]);
-  return { cc_now, requester_now, subject_now: ticket.subject ?? "", ticket };
+  return {
+    cc_now: others.slice(0, copied.length),
+    followers_now: others.slice(copied.length),
+    requester_now,
+    subject_now: ticket.subject ?? "",
+    ticket,
+  };
 });
 
 /**
- * The ticket is about what the person read, and for whom, with nobody else copied in: they are whom
+ * The ticket is about what the person read, and for whom, with nobody else copied in or following: they are whom
  * Zendesk mails. Hands on the ticket as it is before the change.
  */
 export const isTicket = Effect.fnUntraced(function* isTicket(
   id: number,
-  { account, cc_now: cc = [], requester_now, subject_now }: OnTicket
+  {
+    account,
+    cc_now: cc = [],
+    followers_now: followers = [],
+    requester_now,
+    subject_now,
+  }: OnTicket
 ) {
   const now = yield* ticketNow(account, id);
   yield* heldTo(
     "ticket",
     now.subject_now === subject_now &&
       sameAddress(now.requester_now, requester_now) &&
-      now.cc_now.length === cc.length &&
-      now.cc_now.every((one) => cc.some((said) => sameAddress(one, said)))
+      samePeople(now.cc_now, cc) &&
+      samePeople(now.followers_now, followers)
   );
   return now.ticket;
 });

@@ -36,6 +36,14 @@ export const describeCreateUploadLive = implementDescription(
   contracts.describeCreateUpload,
   contracts.describeCreateUpload.line
 );
+export const describeDeleteApiTokenLive = implementDescription(
+  contracts.describeDeleteApiToken,
+  contracts.describeDeleteApiToken.line
+);
+export const describeDeleteOAuthClientLive = implementDescription(
+  contracts.describeDeleteOAuthClient,
+  contracts.describeDeleteOAuthClient.line
+);
 export const describePlaceCallLive = implementDescription(
   contracts.describePlaceCall,
   contracts.describePlaceCall.line

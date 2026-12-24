@@ -8,11 +8,12 @@ import {
   copied,
   noPlaceholder,
   onTicket,
+  saying,
   ticketId,
 } from "./on-ticket.ts";
 import { service } from "./service.ts";
 import { Ticket, ZendeskId } from "./shapes.ts";
-import { fitted, listing, quoted, whole } from "./words.ts";
+import { fitted, listing, whole } from "./words.ts";
 
 const { account } = service;
 const Said = Schema.String.check(Schema.isMinLength(1));
@@ -26,15 +27,19 @@ const planned = {
   }),
   comment: Schema.NullOr(
     Schema.Struct({
-      files: Schema.Int.annotate({
-        description: "How many files the macro attaches.",
+      files: Schema.Array(
+        Schema.Struct({ id: ZendeskId, name: Said }).annotate({
+          parseOptions: { onExcessProperty: "error" },
+        })
+      ).annotate({
+        description: "The files the macro attaches, as Zendesk keeps them.",
       }),
       formatted: Schema.Boolean.annotate({
         description: "Whether text is HTML, which Zendesk sends formatted.",
       }),
       public: Schema.NullOr(Schema.Boolean).annotate({
         description:
-          "true for a reply the requester sees, false for an internal note, null when Zendesk does not say.",
+          "true for a reply the requester sees, false for an internal note, null when Zendesk does not say, and zendesk::macros::apply then refuses.",
       }),
       text: Schema.String.annotate({
         description: "What it says, as it is sent: HTML when formatted.",
@@ -60,23 +65,17 @@ export const previewMacro = defineFunction({
   output: Schema.Struct({
     ...planned,
     cc_now: Schema.Array(Schema.String),
+    followers_now: Schema.Array(Schema.String),
   }),
   readOnly: true,
 });
-
-const visibility = (isPublic: boolean | null) => {
-  if (isPublic === null) {
-    return "comment, public or not as Zendesk has it,";
-  }
-  return isPublic ? "PUBLIC reply" : "internal note";
-};
 
 type MacroComment = NonNullable<typeof previewMacro.output.Type.comment>;
 const commentLine = (
   { files, formatted, public: isPublic, text }: MacroComment,
   most: number
 ) =>
-  `${visibility(isPublic)}${formatted ? " (HTML)" : ""} ${quoted(text, most)}${files === 0 ? "" : ` with ${files} files`}`;
+  `${isPublic === true ? "PUBLIC reply" : "internal note"}${formatted ? " (HTML)" : ""} ${saying(text, most)}${files.length === 0 ? "" : ` with ${files.map(({ id, name }) => `${whole(name)} (${id})`).join(", ")}`}`;
 
 export const { contract: applyMacro, describe: describeApplyMacro } = asking({
   description:
@@ -87,15 +86,19 @@ export const { contract: applyMacro, describe: describeApplyMacro } = asking({
   line: (input) =>
     fitted(
       (most) =>
-        `Apply macro ${whole(input.macro_name)} (${input.id}) to ${about(input.ticket_id, input, most)}${copied(input.cc_now)}: ${listing(
+        `Apply macro ${whole(input.macro_name)} (${input.id}) to ${about(input.ticket_id, input, most)}${copied(input)}: ${listing(
           input.comment === null ? undefined : commentLine(input.comment, most),
           ...input.changes
         )}. It may mail them`,
       input.account
     ),
   output: Ticket,
-  wrong: ({ changes, comment }) =>
-    comment === null && changes.length === 0
-      ? "the macro changes nothing on this ticket"
-      : noPlaceholder(comment?.text, ...changes),
+  wrong: ({ changes, comment }) => {
+    if (comment === null && changes.length === 0) {
+      return "the macro changes nothing on this ticket";
+    }
+    return comment !== null && comment.public === null
+      ? "Zendesk does not say whether the macro's comment is public: a person applies it in Zendesk"
+      : noPlaceholder(comment?.text, ...changes);
+  },
 });

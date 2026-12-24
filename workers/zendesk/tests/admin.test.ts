@@ -9,8 +9,6 @@ import {
   changePassword,
   createApiToken,
   createOAuthClient,
-  deleteApiToken,
-  deleteOAuthClient,
   getBilling,
   getReport,
   listApiTokens,
@@ -94,31 +92,6 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
     page: "1",
     per_page: "100",
   });
-});
-
-test("an API token is turned off before it is removed; a client is removed at once", async () => {
-  const { run, sent } = zendesk({
-    "DELETE /api/v2/api_tokens/4.json": { body: null, status: 204 },
-    "DELETE /api/v2/oauth/clients/9.json": { body: null, status: 204 },
-    "PUT /api/v2/api_tokens/4.json": ok({
-      api_token: { active: false, description: "Reporting", id: 4 },
-    }),
-  });
-  assert.deepEqual(success(await run(call(deleteApiToken, { id: 4 }))), {
-    removed: true,
-  });
-  assert.deepEqual(success(await run(call(deleteOAuthClient, { id: 9 }))), {
-    removed: true,
-  });
-  assert.deepEqual(
-    sent.map(({ method, path }) => `${method} ${path}`),
-    [
-      "PUT /api/v2/api_tokens/4.json",
-      "DELETE /api/v2/api_tokens/4.json",
-      "DELETE /api/v2/oauth/clients/9.json",
-    ]
-  );
-  assert.deepEqual(sent[0]?.body, { api_token: { active: false } });
 });
 
 test("every capability without a built route refuses with its route and sends nothing", async () => {

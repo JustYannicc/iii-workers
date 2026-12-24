@@ -18,10 +18,6 @@ import {
   listComments,
   viewTickets,
 } from "../src/contracts.ts";
-import {
-  deleteApiToken,
-  deleteOAuthClient,
-} from "../src/credential-contracts.ts";
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
@@ -161,16 +157,6 @@ const cases: readonly Case[] = [
     }),
     ["GET /api/v2/organizations/12/organization_fields.v2.json"],
   ],
-  [
-    "deleting an API token: turned off, then removed",
-    call(deleteApiToken, { account: "work", id: 41 }),
-    ["PUT /api/v2/api_tokens/41.json", "DELETE /api/v2/api_tokens/41.json"],
-  ],
-  [
-    "deleting an OAuth client",
-    call(deleteOAuthClient, { account: "work", id: 52 }),
-    ["DELETE /api/v2/oauth/clients/52.json"],
-  ],
 ];
 
 // asks.test.ts holds every path the functions that ask send; here, that each kind with an id is there.
@@ -180,6 +166,8 @@ test("the paths with an id in them are asserted for the functions that ask", () 
     .map((path) => path.split("?")[0] ?? "")
     .filter((path) => !path.startsWith("GET ") && /\/\d+/u.test(path));
   assert.deepEqual([...new Set(inPath)].toSorted(), [
+    "DELETE /api/v2/api_tokens/4.json",
+    "DELETE /api/v2/oauth/clients/9.json",
     "DELETE /api/v2/oauth/tokens/12.json",
     "POST /api/v2/tickets/7/merge",
     "PUT /api/v2/api_tokens/4.json",

@@ -6,9 +6,6 @@
 # left out, and the worker itself holds it to the person's approval of exactly that call (package
 # person-approval), refusing without it.
 #
-# Keep zendesk::api-tokens::delete and zendesk::oauth-clients::delete in approval-gate's
-# always_ask: the worker does not hold them to an approval yet, and neither can be undone.
-#
 # The ::describe functions are what the person reads there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
@@ -46,6 +43,7 @@ rules:
   - zendesk::apps::read
   - zendesk::api::write::describe
   - zendesk::api-tokens::create::describe
+  - zendesk::api-tokens::delete::describe
   - zendesk::api-tokens::update::describe
   - zendesk::calls::place::describe
   - zendesk::comments::create::describe
@@ -54,6 +52,7 @@ rules:
   - zendesk::me::password::change::describe
   - zendesk::me::two-factor::set-up::describe
   - zendesk::oauth-clients::create::describe
+  - zendesk::oauth-clients::delete::describe
   - zendesk::oauth-clients::new-secret::describe
   - zendesk::oauth-clients::update::describe
   - zendesk::oauth-tokens::revoke::describe

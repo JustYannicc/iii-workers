@@ -19,6 +19,7 @@ export interface Change {
   /** Approved, while Zendesk has something else than the person read. */
   readonly elsewhere: readonly (() => Promise<Ran>)[];
   readonly expected: {
+    /** What the change, or its first request when it takes several, sends. */
     readonly body: unknown;
     readonly line: string;
     readonly paths: readonly string[];
@@ -97,6 +98,7 @@ const account = [{ account: "home" }];
 const on = { requester_now: "ada@example.com", subject_now: "Printer jam" };
 const ons = {
   cc_now: [{ cc_now: ["bo@example.com"] }],
+  followers_now: [{ followers_now: ["bo@example.com"] }],
   requester_now: [{ requester_now: "di@example.com" }],
   subject_now: [{ subject_now: "Else" }],
 };
@@ -126,7 +128,7 @@ const OTHER = [
   { address: "grace@example.com" },
 ] as const;
 const comment = {
-  files: 1,
+  files: [{ id: 100, name: "manual.pdf" }],
   formatted: true,
   public: true,
   text: "<p>Thanks!</p>",
@@ -243,7 +245,7 @@ export const changes: readonly Change[] = [
           updated_stamp: "2026-12-02T10:00:00Z",
         },
       },
-      line: 'Reply in PUBLIC on the Zendesk ticket "Printer jam" (7) of "ada@example.com": "Fixed.", files "a.txt" ("up1"), status solved. They are mailed. As account "work"',
+      line: 'Reply in PUBLIC on the Zendesk ticket "Printer jam" (7) of "ada@example.com": "Fixed.", files said to be "a.txt" ("up1"), status solved. They are mailed. As account "work"',
       paths: [...TICKET, "PUT /api/v2/tickets/7.json"],
     },
     fields: {
@@ -282,19 +284,20 @@ export const changes: readonly Change[] = [
             public: true,
             uploads: ["macro-file"],
           },
-          email_cc_ids: [77],
+          email_ccs: [{ action: "put", user_id: 77 }],
           safe_update: true,
           status: "solved",
           tags: ["hardware", "thanked"],
           updated_stamp: "2026-12-02T10:00:00Z",
         },
       },
-      line: 'Apply macro "Support" (3) to the Zendesk ticket "Printer jam" (7) of "ada@example.com": PUBLIC reply (HTML) "<p>Thanks!</p>" with 1 files, copied in "agent77@example.com", status "solved", add tags "thanked". It may mail them. As default account',
+      line: 'Apply macro "Support" (3) to the Zendesk ticket "Printer jam" (7) of "ada@example.com": PUBLIC reply (HTML) "<p>Thanks!</p>" with "manual.pdf" (100), copied in "agent77@example.com", status "solved", add tags "thanked". It may mail them. As default account',
       paths: [
         ...TICKET,
         "GET /api/v2/tickets/7.json",
         "GET /api/v2/macros/3.json",
         "GET /api/v2/tickets/7/macros/3/apply.json",
+        "GET /api/v2/macros/3/attachments.json",
         PEOPLE(77),
         "PUT /api/v2/tickets/7.json",
       ],
@@ -305,10 +308,11 @@ export const changes: readonly Change[] = [
       changes: [{ changes: ['status "open"'] }],
       comment: [
         { comment: null },
-        { comment: { ...comment, files: 2 } },
+        { comment: { ...comment, files: [] } },
+        { comment: { ...comment, files: [{ id: 101, name: "manual.pdf" }] } },
+        { comment: { ...comment, files: [{ id: 100, name: "prices.pdf" }] } },
         { comment: { ...comment, formatted: false } },
         { comment: { ...comment, public: false } },
-        { comment: { ...comment, public: null } },
         { comment: { ...comment, text: "Else" } },
       ],
       id: [{ id: 55 }],
@@ -366,12 +370,13 @@ export const changes: readonly Change[] = [
         ids: [8],
         source_comment_is_public: false,
         target_comment: "Same jam",
-        target_comment_is_public: false,
+        target_comment_is_public: true,
       },
-      line: 'Zendesk: Merge the ticket "Again" (8) into the ticket "Printer jam" (7): public false, comment on the other "Same jam", that public false. A merge cannot be undone. As account "work"',
+      line: 'Zendesk: Merge "Again" (8) of "agent905@example.com" with "agent77@example.com" into "Printer jam" (7) of "ada@example.com": merged private, no text; other PUBLIC "Same jam". Its people can then read both; no undo. As account "work"',
       paths: [
-        "GET /api/v2/tickets/7",
-        "GET /api/v2/tickets/8",
+        ...TICKET,
+        "GET /api/v2/tickets/8.json",
+        PEOPLE(905, 77, 42),
         "POST /api/v2/tickets/7/merge",
       ],
     },
@@ -395,10 +400,16 @@ export const changes: readonly Change[] = [
         merged_ticket_id: 8,
         source_comment_is_public: false,
         target_comment: "Same jam",
-        target_comment_is_public: false,
+        target_comment_is_public: true,
       },
       method: "POST",
-      now: { "merged ticket": "Again", ticket: "Printer jam" },
+      now: {
+        "merged copied in": "agent77@example.com",
+        "merged requester": "agent905@example.com",
+        "merged ticket": "Again",
+        requester: "ada@example.com",
+        ticket: "Printer jam",
+      },
       path: "/api/v2/tickets/7/merge",
     },
     otherwise: [{ subject: "Another jam" }],
@@ -408,6 +419,46 @@ export const changes: readonly Change[] = [
       now: { organization: "Support" },
       path: "/api/v2/organizations/12",
     },
+  }),
+  change({
+    contract: contracts.deleteApiToken,
+    describe: contracts.describeDeleteApiToken,
+    expected: {
+      // Zendesk removes only a token that is off.
+      body: { api_token: { active: false } },
+      line: 'Delete FOR GOOD the Zendesk API token "Support" (4): whatever uses it is cut off. As account "work"',
+      paths: [
+        "GET /api/v2/api_tokens.json",
+        "PUT /api/v2/api_tokens/4.json",
+        "DELETE /api/v2/api_tokens/4.json",
+      ],
+    },
+    fields: {
+      account,
+      description_now: [{ description_now: "Else" }],
+      id: [{ id: 55 }],
+    },
+    input: { account: "work", description_now: "Support", id: 4 },
+    otherwise: [{ name: "Sales" }],
+  }),
+  change({
+    contract: contracts.deleteOAuthClient,
+    describe: contracts.describeDeleteOAuthClient,
+    expected: {
+      body: undefined,
+      line: 'Delete FOR GOOD the Zendesk OAuth client "Support" (9): EVERYBODY signed in through it is cut off, this account too when connect uses it. As account "work"',
+      paths: [
+        "GET /api/v2/oauth/clients/9.json",
+        "DELETE /api/v2/oauth/clients/9.json",
+      ],
+    },
+    fields: {
+      account,
+      id: [{ id: 55 }],
+      name_now: [{ name_now: "Else" }],
+    },
+    input: { account: "work", id: 9, name_now: "Support" },
+    otherwise: [{ name: "Sales" }],
   }),
   change({
     contract: contracts.updateApiToken,
@@ -467,7 +518,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeRevokeOAuthToken,
     expected: {
       body: undefined,
-      line: 'End the sign-in of "ada@example.com" through "Support" at Zendesk (12): that app can no longer act for them until they sign in again. As account "work"',
+      line: 'End the sign-in of "ada@example.com" through "Support" at Zendesk (12): that app can no longer act for them until they sign in again. When it is connect\'s, this account has to sign in again too. As account "work"',
       paths: [
         "GET /api/v2/oauth/tokens.json?page=1&per_page=100",
         PEOPLE(901),

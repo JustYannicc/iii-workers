@@ -39,18 +39,36 @@ export const listApiTokens = defineFunction({
   readOnly: true,
 });
 
-export const deleteApiToken = defineFunction({
-  description:
-    "Removes a Zendesk API token, so whatever used it can no longer reach the account. Zendesk removes only a token that is off, so an active one is turned off first.",
-  error: Failure,
-  id: "zendesk::api-tokens::delete",
-  input: Schema.Struct({ account, id: ZendeskId }),
-  output: Removed,
-});
-
 const NOW =
   "The person reads it when approving, and nothing changes when Zendesk has it otherwise.";
 const Said = Schema.String.check(Schema.isMinLength(1));
+
+const tokenNameNow = Schema.String.annotate({
+  description: `What the token is called now, from zendesk::api-tokens::list. ${NOW}`,
+});
+const clientNameNow = Said.annotate({
+  description: `What the client is called now, from zendesk::oauth-clients::list. ${NOW}`,
+});
+
+export const { contract: deleteApiToken, describe: describeDeleteApiToken } =
+  asking({
+    description:
+      "Removes a Zendesk API token, for good, so whatever used it can no longer reach the account. Zendesk removes only a token that is off, so an active one is turned off first.",
+    error: AskFailure,
+    id: "zendesk::api-tokens::delete",
+    input: Schema.Struct({
+      account,
+      description_now: tokenNameNow,
+      id: ZendeskId,
+    }),
+    line: (input) =>
+      fitted(
+        () =>
+          `Delete FOR GOOD the Zendesk API token ${whole(input.description_now)} (${input.id}): whatever uses it is cut off`,
+        input.account
+      ),
+    output: Removed,
+  });
 
 export const { contract: updateApiToken, describe: describeUpdateApiToken } =
   asking({
@@ -62,9 +80,7 @@ export const { contract: updateApiToken, describe: describeUpdateApiToken } =
       account,
       active: Schema.optionalKey(Schema.Boolean),
       description: Schema.optionalKey(Said),
-      description_now: Schema.String.annotate({
-        description: `What the token is called now, from zendesk::api-tokens::list. ${NOW}`,
-      }),
+      description_now: tokenNameNow,
       id: ZendeskId,
     }),
     line: (input) => {
@@ -112,12 +128,21 @@ export const listOAuthClients = defineFunction({
   readOnly: true,
 });
 
-export const deleteOAuthClient = defineFunction({
+export const {
+  contract: deleteOAuthClient,
+  describe: describeDeleteOAuthClient,
+} = asking({
   description:
-    "Removes a Zendesk OAuth client; every sign-in made through it stops working. If it is the client connect signs in with for this Zendesk, this account's own connection ends too, until an admin makes a new client and the operator gives it to connect.",
-  error: Failure,
+    "Removes a Zendesk OAuth client, for good; every sign-in made through it stops working, everybody's. If it is the client connect signs in with for this Zendesk, this account's own connection ends too, until an admin makes a new client and the operator gives it to connect.",
+  error: AskFailure,
   id: "zendesk::oauth-clients::delete",
-  input: Schema.Struct({ account, id: ZendeskId }),
+  input: Schema.Struct({ account, id: ZendeskId, name_now: clientNameNow }),
+  line: (input) =>
+    fitted(
+      () =>
+        `Delete FOR GOOD the Zendesk OAuth client ${whole(input.name_now)} (${input.id}): EVERYBODY signed in through it is cut off, this account too when connect uses it`,
+      input.account
+    ),
   output: Removed,
 });
 
@@ -141,9 +166,7 @@ export const {
     account,
     id: ZendeskId,
     name: Schema.optionalKey(Said),
-    name_now: Said.annotate({
-      description: `What the client is called now, from zendesk::oauth-clients::list. ${NOW}`,
-    }),
+    name_now: clientNameNow,
     redirect_uris: Schema.optionalKey(
       Schema.Array(Address).annotate({
         description: "Every address it may send people back to from now on.",
@@ -236,7 +259,7 @@ export const {
   line: (input) =>
     fitted(
       () =>
-        `End the sign-in of ${whole(input.user_email)} through ${whole(input.client_name)} at Zendesk (${input.id}): that app can no longer act for them until they sign in again`,
+        `End the sign-in of ${whole(input.user_email)} through ${whole(input.client_name)} at Zendesk (${input.id}): that app can no longer act for them until they sign in again. When it is connect's, this account has to sign in again too`,
       input.account
     ),
   output: Removed,

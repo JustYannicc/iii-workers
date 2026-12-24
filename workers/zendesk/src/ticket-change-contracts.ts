@@ -11,6 +11,7 @@ import {
   named,
   noPlaceholder,
   onTicket,
+  saying,
   ticketId,
 } from "./on-ticket.ts";
 import { service } from "./service.ts";
@@ -81,6 +82,15 @@ const valueOf = (value: typeof FieldValue.Type, most: number) => {
   }
   return isList(value) ? named(value) : String(value ?? "nothing");
 };
+
+/** Every text a call sets a custom field to. */
+const textsOf = ({ custom_fields: fields = [] }: Set) =>
+  fields.flatMap(({ value }) => {
+    if (isText(value)) {
+      return [value];
+    }
+    return isList(value) ? value : [];
+  });
 
 /** Whom or what an id stands for, or that it is taken away. */
 const standsFor = (
@@ -178,11 +188,12 @@ export const { contract: createTicket, describe: describeCreateTicket } =
           setting(input, most),
           input.tags !== undefined && `tags ${named(input.tags)}`
         );
-        return `Open the Zendesk ticket ${quoted(input.subject, most)} for ${requesterOf(input.requester)}, ${input.public === false ? "with the internal note" : "saying in PUBLIC"} ${quoted(input.body, most)}${more === "" ? "" : `; ${more}`}. Zendesk may mail them and its agents`;
+        return `Open the Zendesk ticket ${quoted(input.subject, most)} for ${requesterOf(input.requester)}, ${input.public === false ? "with the internal note" : "saying in PUBLIC"} ${saying(input.body, most)}${more === "" ? "" : `; ${more}`}. Zendesk may mail them and its agents`;
       }, input.account),
     output: Ticket,
     wrong: (input) =>
-      together(input) ?? noPlaceholder(input.subject, input.body),
+      together(input) ??
+      noPlaceholder(input.subject, input.body, ...textsOf(input)),
   });
 
 export const { contract: updateTicket, describe: describeUpdateTicket } =
@@ -217,13 +228,13 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
       type: optional(Kind, "What kind of ticket it is."),
       updated_at: optional(
         Schema.String,
-        "The ticket's updated_at as it was read. When given, Zendesk refuses the change (409) if someone changed the ticket since."
+        "The ticket's updated_at as it was read. When given, nothing changes if anybody changed the ticket since."
       ),
     }),
     line: (input) =>
       fitted(
         (most) =>
-          `Change ${about(input.id, input, most)}${copied(input.cc_now)}: ${listing(
+          `Change ${about(input.id, input, most)}${copied(input)}: ${listing(
             setting(input, most),
             input.subject !== undefined &&
               `subject ${quoted(input.subject, most)}`,
@@ -247,13 +258,14 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
       changesNothing(Object.keys(input), [
         "account",
         "cc_now",
+        "followers_now",
         "id",
         "requester_now",
         "subject_now",
         "updated_at",
       ]) ??
       together(input) ??
-      noPlaceholder(input.subject),
+      noPlaceholder(input.subject, ...textsOf(input)),
   });
 
 export const { contract: createComment, describe: describeCreateComment } =
@@ -277,7 +289,7 @@ export const { contract: createComment, describe: describeCreateComment } =
           Schema.Struct({
             file_name: Said.annotate({
               description:
-                "The file's name as it was uploaded. The person reads it when approving; Zendesk offers no way to check it.",
+                "The file's name as it was uploaded. The person reads that this call says so, since Zendesk offers no way to check it.",
             }),
             upload: Said.annotate({
               description: "The token zendesk::uploads::create gave for it.",
@@ -290,10 +302,10 @@ export const { contract: createComment, describe: describeCreateComment } =
     line: (input) =>
       fitted(
         (most) =>
-          `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most)}${copied(input.cc_now)}: ${quoted(input.body, most)}${
+          `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most)}${copied(input)}: ${saying(input.body, most)}${
             (input.uploads ?? []).length === 0
               ? ""
-              : `, files ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`
+              : `, files said to be ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`
           }${input.status === undefined ? "" : `, status ${input.status}`}. ${input.public ? "They are mailed" : "Agents may be mailed"}`,
         input.account
       ),

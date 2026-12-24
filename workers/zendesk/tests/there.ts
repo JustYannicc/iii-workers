@@ -43,6 +43,8 @@ const routes = ({ address, name, subject }: World) => {
     "/api/v2/groups/360.json": () => ok({ group: { id: 360, name } }),
     "/api/v2/macros/3": () => ok({ macro: { id: 3, title: name } }),
     "/api/v2/macros/3.json": () => ok({ macro: { id: 3, title: name } }),
+    "/api/v2/macros/3/attachments.json": () =>
+      ok({ macro_attachments: [{ filename: "manual.pdf", id: 100 }] }),
     "/api/v2/oauth/clients/9.json": () =>
       ok({
         client: {
@@ -63,7 +65,7 @@ const routes = ({ address, name, subject }: World) => {
     "/api/v2/suspended_tickets/5": () => ok({ suspended_ticket: suspended }),
     "/api/v2/ticket_fields/88.json": () =>
       ok({ ticket_field: { id: 88, title: name } }),
-    // The ticket, plain and as the paths of the table read it.
+    // What a GET of the path a deletion goes to answers.
     "/api/v2/tickets/7": () => ok({ ticket: { id: 7, subject } }),
     "/api/v2/tickets/7.json": () =>
       ok({ ticket: rawTicket(7, "acme", { subject }) }),
@@ -87,7 +89,16 @@ const routes = ({ address, name, subject }: World) => {
       }),
     [`/api/v2/tickets/7/side_conversations/${SIDE}`]: () =>
       ok({ side_conversation: { id: SIDE, subject: name } }),
-    "/api/v2/tickets/8": () => ok({ ticket: { id: 8, subject: "Again" } }),
+    // Somebody else's, with one person copied in and one agent following.
+    "/api/v2/tickets/8.json": () =>
+      ok({
+        ticket: rawTicket(8, "acme", {
+          email_cc_ids: [77],
+          follower_ids: [42],
+          requester_id: 905,
+          subject: "Again",
+        }),
+      }),
     "/api/v2/users/show_many.json": (sent: Sent) => people(sent, address),
     "/api/v2/views/50": () => ok({ view: { id: 50, title: name } }),
   } satisfies Record<string, Has>;
