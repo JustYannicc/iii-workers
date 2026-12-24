@@ -46,6 +46,8 @@ type sessionZero struct {
 	// session. After that, an error page says nothing about the session.
 	unclear bool
 	weekly  bool
+	// No answer has shown this session empty. Keep the warning beside it.
+	assumed bool
 }
 
 // Only a read started after publication can supersede a sample.
@@ -242,7 +244,8 @@ func (z sessionZero) after(r reading, order, published uint64) sessionZero {
 		z.weekly = true
 	}
 	if seen := r.blocked.session; seen.until > 0 && !(seen.unclear && z.weekly) {
-		z = sessionZero{at: max(z.at, seen.at), until: max(z.until, seen.until), published: published}
+		assumed := seen.assumed && seen.until >= z.until || z.assumed && z.until > seen.until
+		z = sessionZero{at: max(z.at, seen.at), until: max(z.until, seen.until), published: published, assumed: assumed}
 	}
 	return z
 }
@@ -353,6 +356,11 @@ func (v quotaView) allows(selected reading, now int64, model string) bool {
 // earlier, on this subscription or on a peer that shares its balance.
 func (a *slot) sessionExhausted(now int64) bool {
 	return a.quota != nil && slices.ContainsFunc(*a.quota.group.view.Load(), func(c contribution) bool { return c.session.until > now })
+}
+
+// Reports whether an answer it could not use is all that holds a session shut.
+func (a *slot) sessionAssumed(now int64) bool {
+	return !slices.ContainsFunc(*a.quota.group.view.Load(), func(c contribution) bool { return c.session.until > now && !c.session.assumed })
 }
 
 // Null means unknown. Known reset times must still agree across every active

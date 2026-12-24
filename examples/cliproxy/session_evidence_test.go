@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -241,5 +242,48 @@ func TestUnclearAnswerCountsUntilTheWeekIsConfirmed(t *testing.T) {
 		if !memberSessionExhausted(member, now+3) {
 			t.Errorf("confirmed=%t: a plan with a session kept its earlier confirmation", confirmed)
 		}
+	}
+}
+
+// A clean answer ends the warning, but not what was assumed from the one
+// before it. The operator must be able to tell that from an empty account.
+func TestAssumedSessionKeepsItsWarning(t *testing.T) {
+	for _, tc := range []struct {
+		name, first string
+		warns       bool
+	}{
+		{"unusable", `"five_hour":null,"hourly_credits":5,`, true},
+		{"seen empty", `"five_hour":{"utilization":100,"resets_at":%q},`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				week := func() string {
+					return fmt.Sprintf(`"seven_day":{"utilization":10,"resets_at":%q}}`, time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339))
+				}
+				first := tc.first
+				if !tc.warns {
+					first = fmt.Sprintf(first, time.Now().Add(4*time.Hour).UTC().Format(time.RFC3339))
+				}
+				body := `{` + first + week()
+				f, a := quotaSlot(t, "claude", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) })
+				check := func() {
+					t.Helper()
+					rows := f.inventory(t.Context())
+					checkAdmission(t, a, false)
+					if header := usageHeader(rows); strings.Contains(header, "invalid_usage") != tc.warns {
+						t.Error(header)
+					}
+				}
+				check()
+				time.Sleep(2 * time.Minute)
+				body = `{"five_hour":null,` + week()
+				check()
+				later := time.Now().Add(5 * time.Hour)
+				row := a.project(model{}, noSessionTestReading(later.UnixMilli()), later)
+				if !row.Healthy || row.blocked.flags&invalidUsage != 0 {
+					t.Errorf("still held after the session: %+v", row)
+				}
+			})
+		})
 	}
 }
