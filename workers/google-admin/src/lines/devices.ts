@@ -130,25 +130,33 @@ export const actOnMobileLine = lineOf(
   }
 );
 
-export const deleteMobileLine = lineOf(
-  (on: MobileNow) =>
-    `Take ${mobile(on)} off the Workspace's list. On some iPhones that also removes the work apps; it comes back when it syncs again`
+export const deleteMobileLine = lineOf((on: MobileNow, _most, isAmple) =>
+  isAmple
+    ? `Take ${mobile(on)} off the Workspace's list. On some iPhones that also removes the work apps; it comes back when it syncs again`
+    : `Take ${mobile(on)} off the list: on some iPhones the work apps go too; back when it syncs again`
 );
 
 // https://knowledge.workspace.google.com/admin/devices/wipe-corporate-data-from-a-device
 export const wipeMobileLine = lineOf(
-  ({
-    last_sync_now,
-    what,
-    ...on
-  }: MobileNow & {
-    readonly last_sync_now: string | null;
-    readonly what: "device" | "work_account";
-  }) => {
+  (
+    {
+      last_sync_now,
+      what,
+      ...on
+    }: MobileNow & {
+      readonly last_sync_now: string | null;
+      readonly what: "device" | "work_account";
+    },
+    _most,
+    isAmple
+  ) => {
     const which = `${mobile(on)}, last seen ${last_sync_now === null ? "never, for all Google says" : whole(last_sync_now)}`;
-    return what === "device"
-      ? `WIPE ${which}: ERASES EVERYTHING ON IT, PERSONAL TOO, for good`
-      : `Wipe the work account off ${which}. If it is the company's or set up for work only, that ERASES EVERYTHING ON IT, PERSONAL TOO, for good`;
+    if (what === "device") {
+      return `WIPE ${which}: ERASES EVERYTHING ON IT, PERSONAL TOO, for good`;
+    }
+    return isAmple
+      ? `Wipe the work account off ${which}. If it is the company's or set up for work only, that ERASES EVERYTHING ON IT, PERSONAL TOO, for good`
+      : `Wipe the work account off ${which}: if company-owned or work-only, it ERASES ALL, PERSONAL TOO, for good`;
   }
 );
 

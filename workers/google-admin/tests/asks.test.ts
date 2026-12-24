@@ -516,6 +516,45 @@ test("an org unit goes by its path wherever a person approves it, and may be the
   }
 });
 
+test("the contact address is changed only from the one the person read, which has to be said", async () => {
+  const CUSTOMER = `${D}/customers/my_customer`;
+  const google = having({
+    [`GET ${CUSTOMER}`]: {
+      alternateEmail: "hq@example.org",
+      customerDomain: "example.com",
+      id: "C01abc",
+    },
+  });
+  const input = {
+    changes: { alternateEmail: "it@example.org" },
+    domain_now: "example.com",
+  };
+  for (const contact_now of ["old@example.org", null]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for both
+    const { changes, failure } = await allowed(
+      admin.updateCustomer,
+      { ...input, contact_now },
+      google
+    );
+    assert.ok(failure instanceof admin.NotWhatWasApproved);
+    assert.equal(failure.what, "organization");
+    assert.deepEqual(changes, []);
+  }
+  const isTaken = Schema.is(admin.updateCustomer.input);
+  assert.ok(!isTaken(input));
+  assert.ok(isTaken({ ...input, contact_now: null }));
+  assert.ok(
+    !isTaken({ ...input, changes: { language: "de" }, contact_now: null })
+  );
+});
+
+test("the reads take an org unit by its id too, as Google does", () => {
+  for (const org_unit of ["id:03ph8a2z1enx4lx", "/Sales", "/"]) {
+    assert.ok(Schema.is(admin.listChromeOs.input)({ org_unit }));
+    assert.ok(Schema.is(admin.countChromeOs.input)({ org_unit }));
+  }
+});
+
 const takesNot = (
   each: Contract,
   input: Input,
@@ -607,6 +646,21 @@ test("what asks says what a person would ask", async () => {
         { ...deleting, archived: true },
         { ...deleting, archived: false },
       ])),
+      ...(await linesOf(admin.describeInvalidateVerificationCodes, [
+        { name_now: "Ada Lovelace", user: "ada@example.com" },
+      ])),
+      ...(await linesOf(admin.describeUpdateCustomer, [
+        {
+          changes: { alternateEmail: "it@example.org" },
+          contact_now: "hq@example.org",
+          domain_now: "example.com",
+        },
+        {
+          changes: { alternateEmail: "information.technology@example.org" },
+          contact_now: "headquarters.office@example.org",
+          domain_now: "montgomery.example.com",
+        },
+      ])),
       ...(await linesOf(admin.describeWipeMobile, [
         {
           device: "m1",
@@ -623,7 +677,10 @@ test("what asks says what a person would ask", async () => {
       'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with all its access. It may cost a licence every month; Google names no price. As default account',
       'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with all its access; Google does not say if they were an ADMIN. It may cost a licence every month; Google names no price. As default account',
       'ARCHIVE the account of "ada@example.com" ("Ada Lovelace"): they cannot sign in and get no new mail. It takes an Archived User licence, which on a flexible plan COSTS MONEY every month from then on. As default account',
-      'Bring the account of "ada@example.com" ("Ada Lovelace") back from the archive, with all its access. It needs a free licence of their edition: without one Google refuses. As default account',
+      'Bring the account of "ada@example.com" ("Ada Lovelace") back from the archive, as it was before, suspended if it was. It needs a free licence of their edition, or Google refuses, and may cost a licence every month; Google names no price. As default account',
+      'Make every backup code of "ada@example.com" ("Ada Lovelace") stop working FOR GOOD: nobody can sign in with one again, and they need new ones. As default account',
+      'Change the organization "example.com": the CONTACT ADDRESS OF THE WHOLE WORKSPACE, where bills and Support\'s messages go, from "hq@example.org" to "it@example.org"; Google may ask for it to prove who runs the organization. As default account',
+      'Change the organization "montgomery.example.com": CONTACT ADDRESS OF THE WHOLE WORKSPACE (bills, Support\'s messages, proof of who runs it) from "headquarters.office@example.org" to "information.technology@example.org". As default account',
       'WIPE the mobile device "Pixel 9" ("m1") of "ada@example.com", last seen "2026-12-20T17:30:04.325Z": ERASES EVERYTHING ON IT, PERSONAL TOO, for good. As default account',
     ]
   );

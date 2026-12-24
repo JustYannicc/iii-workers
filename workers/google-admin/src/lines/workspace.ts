@@ -24,6 +24,7 @@ export const updateCustomerLine = lineOf(
   (
     {
       changes,
+      contact_now = null,
       domain_now,
     }: Account & {
       readonly changes: {
@@ -32,13 +33,20 @@ export const updateCustomerLine = lineOf(
         readonly phoneNumber?: string;
         readonly postalAddress?: PostalAddress;
       };
+      readonly contact_now?: string | null | undefined;
       readonly domain_now: string | null;
     },
-    most
+    most,
+    isAmple
   ) =>
     `Change the organization ${named(domain_now)}: ${said(
       {
-        alternateEmail: exact("Google writes about it to"),
+        alternateEmail: (address: string) => {
+          const which = `from ${contact_now === null ? "none" : whole(contact_now)} to ${whole(address)}`;
+          return isAmple
+            ? `the CONTACT ADDRESS OF THE WHOLE WORKSPACE, where bills and Support's messages go, ${which}; Google may ask for it to prove who runs the organization`
+            : `CONTACT ADDRESS OF THE WHOLE WORKSPACE (bills, Support's messages, proof of who runs it) ${which}`;
+        },
         phoneNumber: exact("phone"),
         language: exact("language"),
         postalAddress: (address: PostalAddress) =>

@@ -234,7 +234,7 @@ export const describeUpdateUser = describeContract(updateUser);
 export const setArchived = defineFunction({
   ...spends(
     "google-admin::users::set-archived",
-    `Archives a user, or brings them back. An archived user cannot sign in and gets no new mail; what they have stays. Archiving takes an Archived User licence, which on a flexible plan is added by itself and costs money every month from then on. Bringing them back needs a free licence of their edition. ${HANDS_BACK} The account the call is made with cannot be archived.`
+    `Archives a user, or brings them back. An archived user cannot sign in and gets no new mail; what they have stays. Archiving takes an Archived User licence, which on a flexible plan is added by itself and costs money every month from then on. Bringing them back needs a free licence of their edition, which may cost money too; they are as they were before, suspended if they were. ${HANDS_BACK} The account the call is made with cannot be archived.`
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({

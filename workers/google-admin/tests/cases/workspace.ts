@@ -264,6 +264,7 @@ export const workspace: readonly Case[] = [
     contract: admin.updateCustomer,
     input: {
       changes: { alternateEmail: "it@example.org" },
+      contact_now: null,
       domain_now: "example.com",
     },
     output: {
