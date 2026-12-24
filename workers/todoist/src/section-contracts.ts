@@ -110,7 +110,7 @@ export const archiveSection = defineFunction({
 export const archiveWholeSection = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_WHOLE }),
   description:
-    "Archives one section of a Todoist account with open tasks in it, for everyone in the project. Its open tasks are completed and stay completed when it is unarchived, so it runs only after the person approves exactly this call.",
+    "Archives one section of a Todoist account with open tasks in it, for everyone in the project. Its open tasks are completed and stay completed when it is unarchived, and Todoist may tell whoever made, assigned or has them, so it runs only after the person approves exactly this call.",
   error: SendFailure,
   id: ARCHIVE_WHOLE,
   input: Schema.Struct({
@@ -138,7 +138,7 @@ export const unarchiveSection = defineFunction({
 export const deleteSection = defineFunction({
   approvalDescribe: describeId({ id: "todoist::sections::delete" }),
   description:
-    "Deletes one section of a Todoist account for good, with all its tasks, for everyone the project is shared with. It runs only after the person approves exactly this call. To put it away, use todoist::sections::archive, or todoist::sections::archive-whole when it has open tasks.",
+    "Deletes one section of a Todoist account for good, with all its tasks, completed ones too, for everyone the project is shared with. It runs only after the person approves exactly this call. To put it away, use todoist::sections::archive, or todoist::sections::archive-whole when it has open tasks.",
   error: SendFailure,
   id: "todoist::sections::delete",
   input: Schema.Struct({ ...ById.fields, name_now: nameNow("section") }),

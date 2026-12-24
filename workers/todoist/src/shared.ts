@@ -53,6 +53,12 @@ export const createSharedCommentLive = implement(
     })
 );
 
+// What Todoist does and whom it tells is in its API reference (https://developer.todoist.com/api/v1):
+// "Close Task" and "Reopen Task" for the tasks and the section that go along, "Live notifications" for
+// the rest. A task completed or reopened is told to whoever assigned it, and maybe to whoever has it;
+// its help adds whoever made it. Of a comment the reference says that everyone in the project is told,
+// the help (https://www.todoist.com/help, "Notify someone about a comment") only those of the task.
+
 /** Where it happens. It comes first, and is shown whatever the texts are. */
 const where = (
   input: { readonly account?: string; readonly project_name: string },
@@ -65,7 +71,7 @@ export const describeCloseSharedLive = implementDescription(
   ({ title, ...input }: typeof closeSharedTask.input.Type) =>
     shrunk(
       (most) =>
-        `${where(input, most)}: complete the task ${quoted(title, most)}`
+        `${where(input, most)}: complete the task ${quoted(title, most)} and all below it; a repeating one moves on. Whoever made, assigned or has them may be told`
     )
 );
 
@@ -73,7 +79,8 @@ export const describeReopenSharedLive = implementDescription(
   describeReopenShared,
   ({ title, ...input }: typeof reopenSharedTask.input.Type) =>
     shrunk(
-      (most) => `${where(input, most)}: reopen the task ${quoted(title, most)}`
+      (most) =>
+        `${where(input, most)}: reopen the task ${quoted(title, most)}, with those above it and its section if archived. Whoever made, assigned or has them may be told`
     )
 );
 
@@ -82,7 +89,7 @@ export const describeCommentSharedLive = implementDescription(
   ({ content, title, ...input }: typeof createSharedComment.input.Type) =>
     shrunk(
       (most) =>
-        `${where(input, most)}: comment on ${title === undefined ? "the project" : `the task ${quoted(title, most)}`}: ${sized(content, most)}`
+        `${where(input, most)}: comment on ${title === undefined ? "the project" : `the task ${quoted(title, most)}`}: ${sized(content, most)}. Everyone in it can read it and may be told`
     )
 );
 

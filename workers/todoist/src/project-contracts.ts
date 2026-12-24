@@ -128,7 +128,7 @@ const NAME_SHOWN = 108;
 
 export const archiveSharedProject = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
-  description: `Archives one project of a workspace in a Todoist account. It goes away for everyone who sees it, and ${UNARCHIVE_SHARED}, which brings it back, asks too, so it runs only after the person approves exactly this call. It refuses a personal project: ${ARCHIVE} puts that away for the person alone.`,
+  description: `Archives one project of a workspace in a Todoist account. It goes away for everyone who sees it, Todoist tells its people, and ${UNARCHIVE_SHARED}, which brings it back, asks too, so it runs only after the person approves exactly this call. It refuses a personal project: ${ARCHIVE} puts that away for the person alone.`,
   error: SendFailure,
   id: ARCHIVE_SHARED,
   input: Schema.Struct({
