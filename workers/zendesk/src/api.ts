@@ -4,7 +4,6 @@
 // and connect blanks credentials in every answer (see service.ts).
 import type { RedirectedTo } from "connect/service";
 import { Effect, Schema } from "effect";
-import { constUndefined } from "effect/Function";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
@@ -14,6 +13,7 @@ import { filesOf, matched, peopleIn } from "./api-writes.ts";
 import { apiRead, apiWrite } from "./contracts.ts";
 import { filesOn } from "./conversation.ts";
 import {
+  exactly,
   heldTo,
   notFound,
   sameAddress,
@@ -87,13 +87,6 @@ export const apiReadLive = implement(apiRead, ({ account, path, query }) =>
     return { body: body ?? null };
   })
 );
-
-/**
- * What a person approved, and the reads it is held to, go to the address they name and no further: a
- * redirect is the answer, since nobody can say that where it leads is what they read.
- */
-const exactly = (input: Parameters<typeof service.sendHeld>[0]) =>
-  service.sendHeld(input, constUndefined);
 
 const Answer = Schema.Record(Schema.String, Schema.Json);
 const isRow = Schema.is(Answer);

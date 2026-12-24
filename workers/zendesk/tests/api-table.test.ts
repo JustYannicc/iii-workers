@@ -98,6 +98,7 @@ for (const entry of TABLE) {
     assert.equal(ran.failure, undefined, ran.said);
     assert.deepEqual(ran.changes.map(wentTo), [`${entry.method} ${call.path}`]);
     assert.ok(ran.paths.length > entry.named.length);
+    assert.ok(ran.stays);
   });
 
   test(`${name}: refuses a field it does not take, and one it needs left out`, async () => {
@@ -241,6 +242,9 @@ test("a merge whose comment is public names every file of the merged ticket, or 
   ];
   const right = await merged(known.slice(0, 1), known.slice(1));
   assert.equal(right.failure, undefined, right.said);
+  // Both tickets with their people, two pages of files, and the merge itself.
+  assert.equal(right.paths.length, 7, right.paths.join("\n"));
+  assert.ok(right.stays);
   const more = await merged(known, [
     comment(3, true, [{ file_name: "contract.pdf", id: 33 }]),
   ]);

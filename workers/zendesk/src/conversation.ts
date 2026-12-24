@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { downloadAttachment, listComments } from "./contracts.ts";
-import { notFound } from "./held.ts";
+import { exactly, notFound } from "./held.ts";
 import { Meta, nextOf, pageQuery, sizeOf } from "./paging.ts";
 import { attachmentOf, maybe, RawAttachment } from "./raw.ts";
 import { service } from "./service.ts";
@@ -71,19 +71,17 @@ export const filesOn = Effect.fnUntraced(function* filesOn(
   const files: string[] = [];
   let cursor: string | null | undefined;
   for (let page = 0; page < MOST_PAGES && cursor !== null; page += 1) {
-    const found = yield* service
-      .send({
-        account,
-        method: "GET",
-        params: { ticket_id: ticket },
-        path: `/api/v2/tickets/{ticket_id}/comments.json`,
-        query: {
-          ...pageQuery(100, cursor),
-          include_inline_images: "true",
-          sort: "created_at",
-        },
-      })
-      .pipe(service.as(CommentsPage));
+    const found = yield* exactly({
+      account,
+      method: "GET",
+      params: { ticket_id: ticket },
+      path: `/api/v2/tickets/{ticket_id}/comments.json`,
+      query: {
+        ...pageQuery(100, cursor),
+        include_inline_images: "true",
+        sort: "created_at",
+      },
+    }).pipe(service.as(CommentsPage));
     for (const { attachments, public: isPublic } of found.comments) {
       for (const { file_name: name } of attachments ?? []) {
         if (name === undefined || name === null || name === "") {

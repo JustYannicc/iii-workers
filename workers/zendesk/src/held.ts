@@ -2,12 +2,20 @@
 // what they read. A number says nothing to a person, so a call carries the subject, the people and
 // the names too, and nothing is changed when Zendesk has it otherwise, or does not say.
 import { Effect, Schema } from "effect";
+import { constUndefined } from "effect/Function";
 
 import { NotWhatWasApproved } from "./asking.ts";
 import { maybe, RawTicket, ticketAt } from "./raw.ts";
 import { service } from "./service.ts";
 
 type What = NotWhatWasApproved["what"];
+
+/**
+ * How a change a person approved in api::write, and every read a change is held to, is sent: a
+ * redirect within Zendesk is the answer, since nobody can say that where it leads is what they read.
+ */
+export const exactly = (input: Parameters<typeof service.sendHeld>[0]) =>
+  service.sendHeld(input, constUndefined);
 
 export const notFound = (what: What) =>
   Effect.fail(new NotWhatWasApproved({ reason: "not_found", what }));
@@ -37,14 +45,12 @@ export const peopleOf = Effect.fnUntraced(function* peopleOf(
   if (ids.length === 0) {
     return [];
   }
-  const { users } = yield* service
-    .send({
-      account,
-      method: "GET",
-      path: "/api/v2/users/show_many.json",
-      query: { ids: [...new Set(ids)].join(",") },
-    })
-    .pipe(service.as(Schema.Struct({ users: Schema.Array(Person) })));
+  const { users } = yield* exactly({
+    account,
+    method: "GET",
+    path: "/api/v2/users/show_many.json",
+    query: { ids: [...new Set(ids)].join(",") },
+  }).pipe(service.as(Schema.Struct({ users: Schema.Array(Person) })));
   return yield* Effect.all(
     ids.map((id) => {
       const person = users.find((one) => one.id === id);
@@ -56,34 +62,30 @@ export const peopleOf = Effect.fnUntraced(function* peopleOf(
 });
 
 export const groupName = (account: string | undefined, id: number) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      params: { id },
-      path: "/api/v2/groups/{id}.json",
-    })
-    .pipe(
-      service.as(
-        Schema.Struct({ group: Schema.Struct({ name: Schema.String }) })
-      ),
-      Effect.map(({ group }) => group.name)
-    );
+  exactly({
+    account,
+    method: "GET",
+    params: { id },
+    path: "/api/v2/groups/{id}.json",
+  }).pipe(
+    service.as(
+      Schema.Struct({ group: Schema.Struct({ name: Schema.String }) })
+    ),
+    Effect.map(({ group }) => group.name)
+  );
 
 export const fieldTitle = (account: string | undefined, id: number) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      params: { id },
-      path: "/api/v2/ticket_fields/{id}.json",
-    })
-    .pipe(
-      service.as(
-        Schema.Struct({ ticket_field: Schema.Struct({ title: Schema.String }) })
-      ),
-      Effect.map(({ ticket_field: field }) => field.title)
-    );
+  exactly({
+    account,
+    method: "GET",
+    params: { id },
+    path: "/api/v2/ticket_fields/{id}.json",
+  }).pipe(
+    service.as(
+      Schema.Struct({ ticket_field: Schema.Struct({ title: Schema.String }) })
+    ),
+    Effect.map(({ ticket_field: field }) => field.title)
+  );
 
 /** What a call says of the ticket it changes, beside its number. */
 export interface OnTicket {
@@ -121,9 +123,11 @@ export const ticketNow = Effect.fnUntraced(function* ticketNow(
   account: string | undefined,
   id: number
 ) {
-  const { ticket } = yield* service
-    .send({ account, method: "GET", ...ticketAt(id) })
-    .pipe(service.as(TicketNow));
+  const { ticket } = yield* exactly({
+    account,
+    method: "GET",
+    ...ticketAt(id),
+  }).pipe(service.as(TicketNow));
   const { requester_id: requester } = ticket;
   if (ticket.id !== id || requester === undefined || requester === null) {
     return yield* notFound("ticket");

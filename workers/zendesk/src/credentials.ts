@@ -15,7 +15,14 @@ import {
   updateApiToken,
   updateOAuthClient,
 } from "./credential-contracts.ts";
-import { heldTo, notFound, peopleOf, sameAddress, sameSet } from "./held.ts";
+import {
+  exactly,
+  heldTo,
+  notFound,
+  peopleOf,
+  sameAddress,
+  sameSet,
+} from "./held.ts";
 import { listAll } from "./paging.ts";
 import { maybe } from "./raw.ts";
 import { service } from "./service.ts";
@@ -25,10 +32,7 @@ const read = <A>(
   path: string,
   schema: Schema.Codec<A, unknown>,
   query?: Readonly<Record<string, string>>
-) =>
-  service
-    .send({ account, method: "GET", path, query })
-    .pipe(service.as(schema));
+) => exactly({ account, method: "GET", path, query }).pipe(service.as(schema));
 
 /** Delete one credential by its id, at `path` (a template of `{id}`). */
 const remove = (account: string | undefined, path: string, id: number) =>
@@ -218,17 +222,15 @@ const OneClient = Schema.Struct({
 });
 
 const clientNow = (account: string | undefined, id: number) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      params: { id },
-      path: `/api/v2/oauth/clients/{id}.json`,
-    })
-    .pipe(
-      service.as(OneClient),
-      Effect.map((found) => found.client)
-    );
+  exactly({
+    account,
+    method: "GET",
+    params: { id },
+    path: `/api/v2/oauth/clients/{id}.json`,
+  }).pipe(
+    service.as(OneClient),
+    Effect.map((found) => found.client)
+  );
 
 export const deleteOAuthClientLive = implement(deleteOAuthClient, (input) =>
   Effect.gen(function* deleteOAuthClientHandler() {
@@ -262,7 +264,7 @@ const tokenNow = Effect.fnUntraced(function* tokenNow(
 ) {
   for (const query of [{}, { all: "true" }]) {
     const { items } = yield* listAll(
-      { account, path: "/api/v2/oauth/tokens.json", query },
+      { account, path: "/api/v2/oauth/tokens.json", query, send: exactly },
       Tokens,
       (page) => page.tokens
     );
