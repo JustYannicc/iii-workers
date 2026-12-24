@@ -25,6 +25,13 @@ const shownOf = (value: typeof Schema.Json.Type): readonly string[] => {
   return Array.isArray(value) ? value.map(plain) : [plain(value)];
 };
 
+/** What falls out of each list of there.ts when the fullest call takes its place. */
+const GONE = new Map([
+  ["its addresses", 'NO LONGER "bo@example.com"'],
+  ["its tags", 'NO LONGER "old"'],
+  ["its time intervals", 'NO LONGER {"weekdays":["sunday"]}'],
+]);
+
 const changing = async (entry: Entry, call: Call, called?: string) => {
   const there = world(called);
   return await allowed(apiSend, call, (sent) =>
@@ -39,14 +46,21 @@ for (const entry of TABLE) {
   test(`${name}: the person reads every field, what each id stands for, and what follows`, async () => {
     const line = await lineOf(describeApiSend, call);
     assert.doesNotMatch(line, /refused/u, line);
-    assert.ok(line.includes(entry.effect), line);
+    assert.ok(
+      [entry.effect, entry.brief ?? entry.effect].some((said) =>
+        line.includes(said)
+      ),
+      line
+    );
     for (const [field, value] of Object.entries(call.fields ?? {})) {
       for (const one of shownOf(value)) {
         assert.ok(line.includes(one), `${field} is not in: ${line}`);
       }
     }
     for (const [thing, called] of Object.entries(call.now ?? {})) {
-      assert.ok(line.includes(`"${called}"`), `${thing} is not in: ${line}`);
+      // Of a list whose place a field's takes, what falls out.
+      const said = GONE.get(thing) ?? `"${called}"`;
+      assert.ok(line.includes(said), `${thing} is not in: ${line}`);
     }
   });
 
@@ -120,7 +134,7 @@ test("a rule is paused with the rest of it as it was, and a contact point mails 
 
 test("fields are told in the table's order, whatever the caller's", async () => {
   const entry = entryAt("PATCH", "/api/annotations/{annotation_id}");
-  const call = callOf(entry);
+  const call = { ...callOf(entry), now: { annotation: "Platform" } };
   const [one = "", other] = await linesOf(describeApiSend, [
     { ...call, fields: { text: "v2", time: 1_796_720_400_000 } },
     { ...call, fields: { time: 1_796_720_400_000, text: "v2" } },

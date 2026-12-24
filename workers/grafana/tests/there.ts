@@ -38,7 +38,10 @@ export const world = (called = "Platform"): Has => {
         status: { state: "active" },
       }),
     ],
-    ["/api/annotations/7", ok({ id: 7, text: called })],
+    [
+      "/api/annotations/7",
+      ok({ id: 7, tags: ["deploy", "old"], text: called }),
+    ],
     [
       "/api/dashboards/uid/d1",
       ok({
@@ -66,7 +69,10 @@ export const world = (called = "Platform"): Has => {
     ],
     [
       "/api/v1/provisioning/mute-timings/Out%20of%20hours",
-      ok({ name: "Out of hours", time_intervals: [] }),
+      ok({
+        name: "Out of hours",
+        time_intervals: called === "Platform" ? [{ weekdays: ["sunday"] }] : [],
+      }),
     ],
   ]);
   return (sent) => answers.get(sent.path) ?? gone;
