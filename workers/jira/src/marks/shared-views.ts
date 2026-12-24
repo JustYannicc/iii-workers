@@ -11,6 +11,7 @@ import {
   words,
 } from "atlassian";
 import type { Given, Show } from "atlassian";
+import { Effect, Schema } from "effect";
 
 import { idOf, kept, keptOf, whatItIs } from "../before.ts";
 import { changesNothing } from "../lacks.ts";
@@ -25,6 +26,7 @@ import {
   theDashboardName,
 } from "../names/places.ts";
 import { asks } from "../names/reads.ts";
+import type { Site } from "../names/reads.ts";
 import {
   dashboardEditedBy,
   dashboardOwner,
@@ -32,10 +34,12 @@ import {
   filterEditedBy,
   filterOwner,
   filterSharedWith,
+  listedWithEditors,
   projectNames,
   shareNow,
   shareScope,
 } from "../names/sharing.ts";
+import { service } from "../service.ts";
 import { columns, customColumns } from "../shows/fields.ts";
 import { sharedProjectsAt, shares, theGroup } from "../shows/people.ts";
 import { API } from "../site.ts";
@@ -74,6 +78,21 @@ const filterNow = kept(
     }),
   ["jql", ...SHARES]
 );
+/** The same with its editors from Jira's search, for a change that replaces them. */
+const filterWithEditors = (given: Given, at: Site) =>
+  Effect.gen(function* readsFilter() {
+    const filter = yield* filterNow(given, at);
+    if (!has("editPermissions")(given)) {
+      return filter;
+    }
+    const { editPermissions } = yield* listedWithEditors(
+      at,
+      idOf(given) ?? ""
+    ).pipe(
+      service.as(Schema.Struct({ editPermissions: Schema.Array(Schema.Json) }))
+    );
+    return { ...filter, editPermissions };
+  });
 
 const sharedNow = kept(
   (at, given) =>
@@ -508,7 +527,7 @@ export const sharedViews: JiraMarks = {
         ].join(", ");
       },
     }),
-    before: filterNow,
+    before: filterWithEditors,
     mark: "sends",
     why: "Changes it for everyone who uses it, and who that is.",
     without: {

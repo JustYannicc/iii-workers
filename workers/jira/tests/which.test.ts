@@ -678,12 +678,79 @@ test("whoever is given something has the end of their account id beside the name
     const line = lineOf(key, call);
     assert.ok(line.includes(says), line);
   }
+  const watching = { issueIdOrKey: "PROJ-1", names: { ...issue, people } };
+  assert.ok(
+    lineOf("api::add-watcher", { ...watching, body: id }).startsWith(
+      `Make ${who} watch PROJ-1`
+    )
+  );
+  assert.ok(
+    lineOf("api::remove-watcher", { ...watching, accountId: id }).startsWith(
+      `Stop ${who} watching PROJ-1`
+    )
+  );
   const line = byHand("issues::update", {
     assignee_id: id,
     key: "PROJ-1",
     names: { ...issue, people },
   });
   assert.ok(line.includes(`giving it to ${who}`), line);
+});
+
+test("what Jira does with the time left, and what a link is, are in the line when the call does not say", () => {
+  const adjusts = /, moving its time left/u;
+  const one = { id: "100", issueIdOrKey: "PROJ-1" };
+  const work = { ...issue, work: "1h by Ada Lovelace" };
+  const several = { body: { ids: [100] }, issueIdOrKey: "PROJ-1" };
+  const calls: readonly (readonly [string, Given])[] = [
+    [
+      "api::add-worklog",
+      { body: { timeSpent: "1h" }, issueIdOrKey: "PROJ-1", names: issue },
+    ],
+    [
+      "api::update-worklog",
+      {
+        ...one,
+        body: { timeSpent: "1h" },
+        names: { ...work, seenBy: EVERYONE },
+      },
+    ],
+    ["api::delete-worklog", { ...one, names: work }],
+    [
+      "api::bulk-delete-worklogs",
+      { ...several, names: { ...issue, works: ["1h by Ada Lovelace"] } },
+    ],
+    [
+      "api::bulk-move-worklogs",
+      {
+        body: { ids: [100], issueIdOrKey: "PROJ-2" },
+        issueIdOrKey: "PROJ-1",
+        names: { ...issue, target: "Door", works: ["1h by Ada Lovelace"] },
+      },
+    ],
+  ];
+  for (const [key, call] of calls) {
+    assert.match(lineOf(key, call), adjusts, key);
+    assert.doesNotMatch(
+      lineOf(key, joined(call, { adjustEstimate: "leave" })),
+      adjusts,
+      key
+    );
+  }
+  const log = { key: "PROJ-1", names: issue, time_spent: "1h" };
+  assert.match(byHand("worklogs::add", log), adjusts);
+  assert.doesNotMatch(
+    byHand("worklogs::add", { ...log, adjust_estimate: "leave" }),
+    adjusts
+  );
+  assert.match(
+    lineOf("api::create-or-update-remote-issue-link", {
+      body: { object: { title: "Roof", url: "https://example.com/roof" } },
+      issueIdOrKey: "PROJ-1",
+      names: issue,
+    }),
+    /, which "links to": titled "Roof"/u
+  );
 });
 
 test("the input for a move says that a number is always an id", () => {
@@ -784,4 +851,55 @@ test("a new project's key stands in quotes", () => {
     }),
     /\("WEB\), for you alone \("\)/u
   );
+});
+
+test("who may change a filter is read from Jira's search, by its id, and comes back", async () => {
+  const contract = generated("api::update-filter");
+  const input = {
+    body: { editPermissions: [], name: "Ours" },
+    id: 10_001,
+    names: { editedBy: ["the group editors"], filter: "All of it" },
+  };
+  const FILTER = `${API}/filter/10001`;
+  const SEARCH = `${API}/filter/search`;
+  const editors = [{ group: { name: "editors" }, id: 1, type: "group" }];
+  // Asked for by its id, Jira leaves the editors out.
+  const mute = {
+    [FILTER]: { id: "10001", jql: "project = WEB", name: "All of it" },
+  };
+  const listing = (...values: readonly Schema.Json[]) => ({
+    ...THERE,
+    ...mute,
+    [SEARCH]: { isLast: true, values },
+  });
+  const theirs = { editPermissions: editors, id: "10001" };
+  const made = await make(
+    [
+      listing({ editPermissions: [], id: "10001000" }, theirs),
+      listing(),
+      listing({ id: "10001" }),
+      listing({ editPermissions: editors, id: "100011" }),
+      listing({ editPermissions: [], id: "10001" }),
+    ].map((there) => ({ allowed: true, contract, input, there }))
+  );
+  const [right, ...others] = made;
+  assert.ok(right?.result._tag === "Success", JSON.stringify(right));
+  assert.deepEqual(right.result.success, {
+    answer: {},
+    before: {
+      editPermissions: editors,
+      jql: "project = WEB",
+      name: "All of it",
+    },
+  });
+  assert.ok(
+    right.queries.includes(`${SEARCH}?expand=editPermissions&id=10001`)
+  );
+  for (const { result, sent } of others) {
+    assert.equal(result._tag, "Failure");
+    assert.ok(
+      sent.every((one) => one.startsWith("GET ")),
+      sent.join(", ")
+    );
+  }
 });

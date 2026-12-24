@@ -463,6 +463,24 @@ export const examples = {
     },
     others: { "body.assigneeType": "UNASSIGNED" },
   },
+  "api::create-custom-field-option": {
+    call: {
+      body: {
+        options: [
+          { disabled: true, value: "Blue" },
+          { optionId: "501", value: "Dark" },
+        ],
+      },
+      contextId: 700,
+      fieldId: "customfield_10023",
+      names: {
+        field: "Colour",
+        options: ["Red"],
+        projects: ["Website (WEB)", "App (APP)"],
+      },
+    },
+    others: { "body.options.1.optionId": "502" },
+  },
   "api::create-dashboard": sharing({ description: "For us", name: "Roof" }, {}),
   "api::create-filter": [
     ...sharing({ name: "Ours" }, { scope: "PRIVATE" }),
@@ -521,7 +539,10 @@ export const examples = {
           },
         ],
       },
-      names: { fields: ["Colour", "Points"], projects: ["Website", "App"] },
+      names: {
+        fields: ["Colour", "Points"],
+        projects: ["Website", "App"],
+      },
     },
   },
   "api::create-or-update-remote-issue-link": {
@@ -865,6 +886,12 @@ export const examples = {
   "api::remove-project-category": {
     call: { id: 10_000, names: { category: "Internal" } },
   },
+  "api::remove-template": {
+    call: {
+      names: { project: "Website", template: "Roofs" },
+      templateKey: "t-1",
+    },
+  },
   "api::remove-vote": { call: { issueIdOrKey: ISSUE, names: issue } },
   "api::remove-watcher": {
     call: {
@@ -873,10 +900,59 @@ export const examples = {
       names: { ...issue, people: ADA },
     },
   },
+  "api::reorder-custom-field-options": [
+    {
+      call: {
+        body: { after: "502", customFieldOptionIds: ["501"] },
+        contextId: 700,
+        fieldId: "customfield_10023",
+        names: {
+          field: "Colour",
+          options: ["Red", "Green"],
+          parent: "",
+          projects: ["Website (WEB)", "App (APP)"],
+        },
+      },
+    },
+    {
+      call: {
+        body: { customFieldOptionIds: ["501"], position: "First" },
+        contextId: 700,
+        fieldId: "customfield_10023",
+        names: {
+          field: "Colour",
+          options: ["Red"],
+          parent: "",
+          projects: ["Website (WEB)", "App (APP)"],
+        },
+      },
+      others: { "body.position": "Last" },
+    },
+  ],
   "api::reset-columns": {
     call: { id: 10_001, names: { filter: "All of it" } },
   },
   "api::restore": { call: { names: project, projectIdOrKey: "WEB" } },
+  "api::save-template": {
+    call: {
+      body: {
+        templateDescription: "For roofs",
+        templateFromProjectRequest: {
+          projectId: 10_000,
+          templateGenerationOptions: {
+            enableScreenDelegatedAdminSupport: true,
+            enableWorkflowDelegatedAdminSupport: false,
+          },
+          templateType: "LIVE",
+        },
+        templateName: "Roofs",
+      },
+      names: project,
+    },
+    others: {
+      "body.templateFromProjectRequest.templateType": "SNAPSHOT",
+    },
+  },
   "api::set-actors": {
     call: {
       body: {
@@ -1005,6 +1081,23 @@ export const examples = {
     },
     others: { "body.assigneeType": "UNASSIGNED" },
   },
+  "api::update-custom-field-option": {
+    call: {
+      body: {
+        options: [
+          { id: "501", value: "Crimson" },
+          { disabled: true, id: "502" },
+        ],
+      },
+      contextId: 700,
+      fieldId: "customfield_10023",
+      names: {
+        field: "Colour",
+        options: ["Red", "Green"],
+        projects: ["Website (WEB)", "App (APP)"],
+      },
+    },
+  },
   "api::update-dashboard": sharing(
     { description: "For us", name: "Roof 2" },
     {
@@ -1110,15 +1203,20 @@ export const examples = {
     },
     {
       call: {
-        body: {
-          started: "2027-01-01T09:00:00.000+0000",
-          timeSpentSeconds: 3600,
-          visibility,
-        },
+        body: { timeSpentSeconds: 3600, visibility },
         id: "100",
         issueIdOrKey: ISSUE,
         names: { ...issue, ...restricted, work: "1h by Ada Lovelace" },
         notifyUsers: true,
+      },
+      others: kinds,
+    },
+    {
+      call: {
+        body: { started: "2027-01-01T09:00:00.000+0000", visibility },
+        id: "100",
+        issueIdOrKey: ISSUE,
+        names: { ...issue, ...restricted, work: "1h by Ada Lovelace" },
       },
       others: kinds,
     },

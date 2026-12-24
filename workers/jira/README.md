@@ -117,8 +117,8 @@ Every function takes `account`, the name of a connected Atlassian account (the d
 |  | Generated | By hand | Which |
 | --- | --- | --- | --- |
 | Runs | 9 | 10 | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves, and filters and dashboards shared with nobody |
-| Asks | 104 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, webhooks, the banner |
-| Refuses | 235 | 6 | See below |
+| Asks | 109 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, the choices of a custom field, project templates, webhooks, the banner |
+| Refuses | 230 | 6 | See below |
 
 Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too: a vote is a like, and others see it. Watching runs, since it is following: Jira tells nobody, though whoever may see the watchers sees the person among them.
 
@@ -129,6 +129,7 @@ Jira is a team's tool: a change mails the watchers, starts automation and shows 
 - Who can see or edit a thing is read from Jira's search for a filter, and for a dashboard whenever Jira leaves it out when asked by id. That a real Jira answers `owner`, `sharePermissions` and `editPermissions` there, for filters and for dashboards, is what Atlassian documents and not proven on a real site. If it does not, these functions fail with `AsksFirst` rather than change anything.
 - A filter's query is changed by `jira::api::update-filter`, which asks: an automation rule may run on the filter, act on other people's issues, and Jira does not say so.
 - Jira offers no way to look and write in one step. If the person shares the thing in the moment between, an update of its name or description takes that share away again, without `before` saying so, and new columns or a gadget show to whom it was shared with.
+- Atlassian does not say whether a filter the person starred keeps its star when `jira::filters::update` changes it. Not proven on a real site.
 - Jira admins can see private filters and dashboards all the same. Where a gadget stands may change with its title or colour: Atlassian does not say, and the worker cannot send it.
 
 **A call that asks carries names.** An id tells the person nothing, so the call says what each thing it names is called now, under `names`, and what is replaced or lost. Read them first; each function's contract lists the ones it wants:
@@ -142,21 +143,29 @@ Once the person approved, the worker reads each name from Jira again. If one is 
 - A field a function does not take is refused by its name, never dropped. Most bodies Atlassian documents for writing are the ones it answers with, so a contract lists the fields that count.
 - A line holds 256 characters. People, projects, addresses and accounts stand whole; titles and texts may be cut, visibly, with their length. What does not fit is refused: send less at once.
 - approval-gate's card shows a text of a call up to 256 characters. A call with a longer one (a description, a comment, a JQL query) needs the gate's receipt key ([signed receipts](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts)): without it, it fails as `NeedsPersonApproval` even after the person said yes.
+- Who may change a filter is read from Jira's search, by the filter's id, when `jira::api::update-filter` replaces its editors: asked for by its id alone, Jira may leave them out. A filter the search does not list, or lists without them, is not changed.
 - `<function>::describe` answers the line a call would show, without calling anything.
-- A change that puts a new value in place of an old one answers `{ answer, before }`; those written by hand put `before` beside their usual answer. `before` holds the fields it changed as they were, so they can be put back; for several issues, by issue. It is null only when Jira had nothing there, and a change whose old value cannot be read is not made. There is none for what is added, taken away or deleted (the call and its line name it), nor for a new place in an order (`rank-issues`, `rank-epics`, `move-version`, `swap-sprint`), which Jira does not say.
+- A change that puts a new value in place of an old one answers `{ answer, before }`; those written by hand put `before` beside their usual answer. `before` holds the fields it changed as they were, so they can be put back; for several issues, by issue. It is null only when Jira had nothing there, and a change whose old value cannot be read is not made. There is none for what is added, taken away or deleted (the call and its line name it), nor for a new place in an order (`rank-issues`, `rank-epics`, `move-version`, `swap-sprint`), which Jira does not say. `reorder-custom-field-options` does have one: the choices beside those that moved, as the call that puts them back. With six or more of them that call is too long for the line and is refused: move them in smaller steps, or in Jira.
 - A changed comment or logged time keeps who may read it. `jira::comments::update` hands Jira the restriction it finds, and the mark of an internal note; when the comment can't be read first, nothing is written. A comment only a role or group can see carries `visible_to` in the answers (`role Administrators`), which `names.seenBy` has as `the role Administrators`. A reply takes who sees it from the comment it answers, and Jira may refuse to have it sent. The generated ones take it in `body.visibility`, as it is or another, and refuse a restricted one without it.
 - A move names the transition and the status it leads to, since "Approve" and "Reject" can both lead to "Closed". A number in `to` is an id, never a name. `jira::issues::transition` with a status several transitions lead to fails with `ChoiceNotFound`, which lists them: give the id. A bulk transition is refused when its transition is another one for some of the issues, a bulk delete until it names the subtasks that go along, and `bulk-edit-dashboards` for more than one dashboard at a time.
 - A comment says who reads it, in `names.seenBy`. In a project of the type `service_desk` (`jira::projects::list`) that is the customer too, and the line starts with THE CUSTOMER READS THIS: Atlassian's description makes every comment sent to Jira's own API public there, which is not proven on a real site. `jira-service-management::comments::create` makes an internal note. In a project of the type `software`, `business` or `product_discovery` everyone who sees the issue reads it. Nothing says who does in one of any other type, such as `customer_service`, so no comment goes out there and none is changed. Changing an internal note says that it is one, and sends its mark (`sd.public.comment`) back; that Jira keeps it internal then is not proven on a real site.
 - A comment goes only through the functions that say who reads it: among the `fields` or changes of an issue, or the `fields` of a move, it is refused, in whatever form.
-- What two can share the name of has its id beside it: a board, a sprint, a filter, a dashboard, a gadget, a plan and its teams, a project category, a webhook, a link of a version, a custom field. Whoever is given something has the end of their account id there (`"Ada Lovelace" (id …7d4ef5)`): an assignee, an owner, a lead, whoever gets a right or loses one, whoever is mailed; where somebody is only mentioned, the name is all. Such a thing's name may be cut where a line runs out of room, the id never. Projects, and the versions and components of one project, have names of their own.
+- What two can share the name of has its id beside it: a board, a sprint, a filter, a dashboard, a gadget, a plan and its teams, a project category, a webhook, a link of a version, a custom field. Such a thing's name may be cut where a line runs out of room, the id never. Projects, and the versions and components of one project, have names of their own.
+- Whomever a call names by account id and gives something has the end of that id beside their name (`"Ada Lovelace" (id …7d4ef5)`): an assignee, a new owner, a lead, who is let into a role, a team or a share, who is taken out of a role, who watches or no longer does, who is mailed. Whoever has something now and loses it (an owner before, a share, those a role had) stands by name alone, and so does anybody a text mentions.
+- What Jira fills in where a call is silent is in the line: that logged time moves the time left (`adjustEstimate`), whom a comment is for, that an issue's followers are mailed, what a web link is called.
 - `fields` takes no field that has an input of its own (`assignee_id`, `summary`, `project`, …), so nothing shows that is not sent.
+- A choice of a custom field is added, renamed, switched off or moved with a line that says each choice old and new and the projects the field's context covers, or ALL PROJECTS. A context with more projects than a line holds is refused: a Jira admin changes it in Jira. Reading and changing them needs the global permission _Administer Jira_.
+- A choice that stands under another is named with it, `Germany > Other`, and moves only among those there. Switching one off names those below it, in `names.below`: Atlassian does not say what becomes of them. A new name shows on every issue; filters, boards and rules that use the old one may stop working.
+- `ALL PROJECTS` is every project without choices of its own for the field, later ones included. Choices for more than 30 projects, or more than a line has room for, are changed in Jira.
+- `jira::api::save-template` has to say whether screens and workflows are copied. Atlassian applies later changes of what a template shares to every project made from it, and does not explain `LIVE` and `SNAPSHOT`. Jira's admins can use a template, and whom they let.
+- `jira::api::remove-template` runs only when Jira answers the template of that key, with its name. A snapshot may name no project, and the line says so. Atlassian does not say that a deleted template can be brought back.
 - `notifyUsers: false` still asks: others see the change.
 
 **What always refuses**, unsent, with `NotOffered` naming another way:
 
 | Refuses | How many | Instead |
 | --- | --- | --- |
-| Who may enter, see, do or be told what, and what several projects share: users, groups, permission, security, notification, field, screen, priority and workflow schemes, site settings | 170 | A Jira admin, in Jira. No agent is ever offered these; agent-guard denies them |
+| Who may enter, see, do or be told what, and what several projects share: users, groups, permission, security, notification, field, screen, priority and workflow schemes, site settings, deleting or replacing a choice of a field | 165 | A Jira admin, in Jira. No agent is ever offered these; agent-guard denies them |
 | Data hidden on issues, comments, projects, boards and users (`…-property`) | 20 | The app that keeps it |
 | Pictures: project and issue type avatars | 6 | The person, in Jira |
 | Plans changed by position, and a plan's Atlassian teams, which Jira names by id alone | 5 | The person, in Jira |
@@ -328,19 +337,21 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 
 | Feature | Through the API | Another route | Not possible |
 | --- | --- | --- | --- |
-| Find a board, see its issues | `jira::agile::get-all-boards`, `jira::agile::get-issues-for-board` |  |  |
+| Find a board, see its issues | `jira::agile::get-all-boards`, `jira::agile::get-issues-for-board-jsis` |  |  |
 | Create or delete a board | `jira::agile::create-board`, `jira::agile::delete-board` |  |  |
 | Board features: sprints, backlog, estimation | `jira::agile::get-features-for-board`, `jira::agile::toggle-features` |  |  |
 | Read a board's settings and quick filters | `jira::agile::get-configuration`, `jira::agile::get-all-quick-filters` |  |  |
 | Change columns, swimlanes, card layout, quick filters, working days |  | `jira::boards::set-columns`, browser worker (Board settings) |  |
-| Backlog | `jira::agile::get-issues-for-backlog`, `jira::agile::move-issues-to-backlog` |  |  |
+| Backlog | `jira::agile::get-issues-for-backlog-jsis`, `jira::agile::move-issues-to-backlog` |  |  |
 | Rank | `jira::agile::rank-issues` |  |  |
-| Create, edit, start, complete, delete a sprint; move issues into one | `jira::agile::create-sprint`, `jira::agile::partially-update-sprint` (`state`), `jira::agile::delete-sprint`, `jira::agile::move-issues-to-sprint-and-rank`, `jira::agile::get-issues-for-sprint` |  |  |
-| Epics: their issues, move issues to one | `jira::agile::get-epics`, `jira::agile::get-issues-for-epic`, `jira::agile::move-issues-to-epic` |  |  |
+| Create, edit, start, complete, delete a sprint; move issues into one | `jira::agile::create-sprint`, `jira::agile::partially-update-sprint` (`state`), `jira::agile::delete-sprint`, `jira::agile::move-issues-to-sprint-and-rank`, `jira::agile::get-issues-for-sprint-jsis` |  |  |
+| Epics: their issues, move issues to one | `jira::agile::get-epics`, `jira::agile::get-issues-for-epic-jsis`, `jira::agile::move-issues-to-epic` |  |  |
 | Estimate on a board | `jira::agile::estimate-issue-for-board` |  |  |
 | Timeline: dates and dependencies | `jira::api::edit-issue` (start and due dates), `jira::api::link-issues` |  |  |
 | Plans (Premium) | `jira::api::get-plans`, `jira::api::create-plan`, `jira::api::duplicate-plan`, `jira::api::archive-plan`; changing one is done in Jira |  |  |
 | Reports: sprint, burndown, burnup, velocity, cumulative flow, control chart |  | `jira::reports::get`, browser worker; `jira::agile::get-reports-for-board` lists them |  |
+
+The lists of issues whose names lack `-jsis` (`jira::agile::get-issues-for-board` and seven more) stop working on 30 January 2027, by Atlassian's documentation.
 
 ### Dashboards and gadgets
 
@@ -442,7 +453,7 @@ A generated function's input is checked against Atlassian's documented parameter
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 170 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 170 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 165 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 165 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
 
 On an engine whose approval gate gives no receipt of the person's answer, every function that asks refuses.
 
@@ -496,6 +507,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `tests/worker.ts` | The functions on a test worker with connect standing in |
 | `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
 | `tests/which.test.ts` | Which transition is taken, whether a customer reads a comment, and that nothing shows that is not sent |
+| `tests/options.test.ts` | Choices of a field and project templates: every choice, and every project it is for, or the call does not go out |
 | `tests/left-out.test.ts` | Who loses something, who gains it and what goes along: a call that would hide it is refused |
 | `tests/jira-answers.ts`, `tests/approved.test.ts`, `tests/own.test.ts`, `tests/private.test.ts` | Each of them made against a Jira that holds what it names: approved, not approved, renamed meanwhile; and those that run, also on what is not the person's alone |
 | `tests/*.test.ts` | The handlers, the generated functions, the routes and the permissions file |
