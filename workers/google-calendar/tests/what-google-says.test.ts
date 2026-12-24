@@ -10,18 +10,24 @@ import {
   describeCreateAppointmentSchedule,
   describeDeleteAny,
   describeDeleteRule,
+  describeDuplicateAny,
   describeMoveAny,
   describeOutOfOffice,
+  describeQuickAdd,
   describeRespond,
   describeRestoreEvent,
   describeShare,
   describeTransferCalendar,
   describeUpdateAny,
   describeUpdateRule,
+  duplicateAnyEvent,
+  NotWhatWasApproved,
+  updateAnyEvent,
 } from "../src/contracts.ts";
 import { hasSpare, rightsSaid } from "../src/event-parts.ts";
-import { AS_IT_IS, lineOf, linesOf } from "./approvals.ts";
-import { GARDEN_ID } from "./there.ts";
+import type { Rights, RightsNow } from "../src/event-parts.ts";
+import { allowed, AS_IT_IS, lineOf, linesOf, runs } from "./approvals.ts";
+import { GARDEN_ID, MET, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
 
 const team = { calendar_name: "Team" };
 const when = {
@@ -189,8 +195,16 @@ const rights = GIVEN.flatMap((guests_can_invite_others) =>
 
 test("a right given and one refused are never taken for each other, in any combination", () => {
   const ample = { isAmple: true, most: 60, people: "" };
-  for (const [input, isAmple] of rights.flatMap(
-    (each) =>
+  for (const [input, isAmple] of [
+    ...rights,
+    ...rights.flatMap((each) =>
+      [false, true].map((guests_can_modify_now) => ({
+        ...each,
+        guests_can_modify_now,
+      }))
+    ),
+  ].flatMap(
+    (each: Rights & RightsNow) =>
       [
         [each, true],
         [each, false],
@@ -203,7 +217,16 @@ test("a right given and one refused are never taken for each other, in any combi
       )?.[0],
       /guests may NOT .*/u.exec(said)?.[0],
     ];
-    const isOpen = input.guests_can_modify === true;
+    // Guests of an event they may change already keep the other two, unless the call ends that.
+    const refusesOne = [
+      input.guests_can_invite_others,
+      input.guests_can_see_other_guests,
+    ].includes(false);
+    const isOpen =
+      input.guests_can_modify === true ||
+      (input.guests_can_modify === undefined &&
+        input.guests_can_modify_now === true &&
+        refusesOne);
     for (const [words, given] of [
       ["invite", input.guests_can_invite_others],
       ["change it", input.guests_can_modify],
@@ -213,6 +236,11 @@ test("a right given and one refused are never taken for each other, in any combi
       // Who may change it may do the other two whatever the call says, and Google cannot take that.
       assert.equal(may.includes(words), given === true || isOpen, text);
       assert.equal(mayNot.includes(words), given === false && !isOpen, text);
+      assert.equal(
+        new RegExp(`though set NOT to .*${words}`, "u").test(said),
+        given === false && isOpen,
+        text
+      );
     }
   }
   assert.equal(
@@ -262,7 +290,7 @@ test("only a person's own calendar shows working hours and a place of work", asy
     { ...shared, calendar_id: GARDEN_ID },
   ]);
   assert.match(own, /, and working hours and place of work if set\./u);
-  assert.match(made, /see its name and busy times\. /u);
+  assert.match(made, /see its name, description and busy times\. /u);
   assert.doesNotMatch(made, /work/u);
 });
 
@@ -387,4 +415,163 @@ test("what follows from a call is left out before the call is refused or its tit
   assert.match(away, /Calendar is PUBLIC\. DECLINES new invitations/u);
   assert.doesNotMatch(away, /refused/u);
   assert.ok(!hasSpare({ isAmple: false, most: 16, people: "" }));
+});
+
+const plants = {
+  account: "work",
+  calendar_id: TEAM_ID,
+  calendar_name: "Team",
+  guests_now: 2,
+  id: "e1",
+  organizer_now: null,
+  repeats_now: false,
+  start_now: "2026-12-09T10:00:00-06:00",
+  summary_now: "Plants",
+  version: AS_IT_IS,
+} as const;
+const change = { ...plants, public_calendar: false } as const;
+const copy = {
+  ...plants,
+  public_destination: false,
+  public_details: false,
+} as const;
+const MAY_CHANGE = { ...RIGHTS_NOW, guests_can_modify_now: true } as const;
+const MAY_NOTHING = {
+  guests_can_invite_others_now: false,
+  guests_can_modify_now: false,
+} as const;
+
+test("guests who may change the event already are not said to lose what Google leaves them", async () => {
+  const refusing = { ...change, guests_can_see_other_guests: false };
+  const [kept = "", lost = "", ended = ""] = await linesOf(describeUpdateAny, [
+    { ...refusing, ...MAY_CHANGE },
+    { ...refusing, ...RIGHTS_NOW },
+    { ...refusing, ...MAY_CHANGE, guests_can_modify: false },
+  ]);
+  assert.match(
+    kept,
+    /guests may already change it, invite others and see each other, although set NOT to see each other|guests may already change it, invite, see each other, though set NOT to see/u
+  );
+  assert.doesNotMatch(kept, /guests may NOT/u);
+  assert.match(lost, /guests may NOT see each other/u);
+  assert.match(ended, /guests may NOT change it or see each other/u);
+});
+
+test("whoever a change, a copy or a sentence invites may do what the event lets its guests", async () => {
+  const inviting = { ...change, add_guests: ["di@example.com"] };
+  const invites = await linesOf(
+    describeUpdateAny,
+    [RIGHTS_NOW, MAY_CHANGE, MAY_NOTHING].map((now) => ({
+      ...inviting,
+      ...now,
+    }))
+  );
+  const copies = await linesOf(
+    describeDuplicateAny,
+    [RIGHTS_NOW, MAY_CHANGE, MAY_NOTHING].map((now) => ({ ...copy, ...now }))
+  );
+  for (const [may = "", mayChange = "", mayNothing = ""] of [invites, copies]) {
+    assert.match(may, /(?:guests|who) may invite others/u);
+    assert.match(mayChange, /(?:guests|who) may change it and invite others/u);
+    assert.doesNotMatch(mayNothing, /(?:guests|who) may/u);
+  }
+  assert.doesNotMatch(
+    await lineOf(describeDuplicateAny, { ...copy, guests_now: 0 }),
+    /INVITING|may invite/u
+  );
+  assert.match(
+    await lineOf(describeQuickAdd, {
+      ...team,
+      public_calendar: false,
+      text: "Lunch with Bo",
+    }),
+    /INVITES whoever it reads as a guest, who may invite others/u
+  );
+});
+
+test("guests' rights are held against the event once approved, and are asked for where the line needs them", async () => {
+  const inviting = { ...change, add_guests: ["di@example.com"] };
+  const open = there({ event: { ...MET, guestsCanModify: true } });
+  const closed = there({ event: { ...MET, guestsCanInviteOthers: false } });
+  for (const [now, google, isHeld] of [
+    [RIGHTS_NOW, there({ event: MET }), true],
+    [MAY_CHANGE, open, true],
+    [RIGHTS_NOW, open, false],
+    [MAY_CHANGE, there({ event: MET }), false],
+    [RIGHTS_NOW, closed, false],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other: they share the stand-in gate.
+    const changed = await allowed(
+      updateAnyEvent,
+      { ...inviting, ...now },
+      google
+    );
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const copied = await allowed(
+      duplicateAnyEvent,
+      { ...copy, ...now },
+      google
+    );
+    for (const { changes, failure } of [changed, copied]) {
+      assert.equal(changes.length, isHeld ? 1 : 0, JSON.stringify(failure));
+      assert.ok(
+        isHeld ||
+          (failure instanceof NotWhatWasApproved &&
+            failure.reason === "guest_rights")
+      );
+    }
+  }
+  for (const [contract, input] of [
+    [updateAnyEvent, inviting],
+    [updateAnyEvent, { ...change, guests_can_modify: false }],
+    [updateAnyEvent, { ...change, ...RIGHTS_NOW, summary: "Pots" }],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const { changes, failure } = await runs(
+      contract,
+      input,
+      there({ event: MET })
+    );
+    assert.match(String(failure), /guests_can_modify_now exactly when/u);
+    assert.deepEqual(changes, []);
+  }
+});
+
+test("a rule that gives nothing, or is taken away, never says that nothing else lets them, and fits", async () => {
+  const long = {
+    account: "a".repeat(32),
+    calendar_id: "firstname.lastname@example.com",
+    calendar_name: "Family and the garden club",
+  };
+  const other =
+    /another rule(?: or a public calendar)? (?:gives|lets)|ther rules (?:may still )?let/u;
+  for (const on of [{ ...team, account: "work" }, long]) {
+    for (const [rule_id, scope] of [
+      ["default", { scope_type: "default" }],
+      [
+        "user:bo@example.com",
+        { scope_type: "user", scope_value: "bo@example.com" },
+      ],
+      [
+        "group:everyone.in.the.garden.club@example.com",
+        {
+          scope_type: "group",
+          scope_value: "everyone.in.the.garden.club@example.com",
+        },
+      ],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one line after the other.
+      const shared = await lineOf(describeShare, {
+        ...on,
+        ...scope,
+        role: "none",
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      const stopped = await lineOf(describeDeleteRule, { ...on, rule_id });
+      for (const line of [shared, stopped]) {
+        assert.match(line, other);
+        assert.ok(line.endsWith(`. As account "${on.account}"`), line);
+      }
+    }
+  }
 });

@@ -15,7 +15,13 @@ import {
   duplicateAnyEvent,
 } from "./event-asks-contracts.ts";
 import { duplicateLine } from "./event-lines.ts";
-import { isAsRead, read, withoutGuests, isVersion } from "./event-now.ts";
+import {
+  areRightsAsRead,
+  isAsRead,
+  read,
+  withoutGuests,
+  isVersion,
+} from "./event-now.ts";
 import type { Which } from "./event-now.ts";
 import { eventsAt, GoogleEvent, PRIMARY, toEvent } from "./google.ts";
 import { service } from "./service.ts";
@@ -156,6 +162,7 @@ export const duplicateAnyEventLive = implement(duplicateAnyEvent, (input) =>
     const original = yield* read(input);
     yield* isVersion(original, input.version);
     yield* isAsRead(original, input);
+    yield* areRightsAsRead(original, input);
     yield* heldTo(
       "event",
       "public_details",

@@ -10,14 +10,14 @@ import {
 import type { EventNow, SendUpdates } from "./event-lines.ts";
 import {
   filesSaid,
-  hasSpare,
   lookSaid,
   remindersSaid,
   repeatSaid,
   rightsSaid,
+  spreads,
   textSaid,
 } from "./event-parts.ts";
-import type { File, Look, Remind, Rights } from "./event-parts.ts";
+import type { File, Look, Remind, Rights, RightsNow } from "./event-parts.ts";
 import { spanOf, timesSaid } from "./span.ts";
 import type { Span, Zone } from "./span.ts";
 import { calendarCalled } from "./whose.ts";
@@ -52,17 +52,11 @@ const seenBy = (
 
 const isSaid = (part: string | undefined) => part !== undefined && part !== "";
 
-const invitingSaid = (room: Room) => {
-  const said = room.isAmple ? "guests may invite others" : "guests may invite";
-  return hasSpare(room) ? said : undefined;
+/** The same as a part of a line that invites somebody. */
+const spreadSaid = (input: Rights & RightsNow, room: Room) => {
+  const may = spreads(input, room);
+  return may === undefined ? undefined : `guests may ${may}`;
 };
-
-/**
- * Whether guests may invite others because the call does not say: Google lets them unless told not to
- * (https://developers.google.com/workspace/calendar/api/v3/reference/events#guestsCanInviteOthers).
- */
-const maySpread = ({ guests_can_invite_others, guests_can_modify }: Rights) =>
-  guests_can_invite_others === undefined && guests_can_modify !== true;
 
 export const createLine = (
   input: Look &
@@ -106,7 +100,7 @@ export const createLine = (
         input.meet === true ? "Meet link" : undefined,
         filesSaid(input.attachments, most),
         rightsSaid(input, room),
-        invited.length > 0 && maySpread(input) ? invitingSaid(room) : undefined,
+        invited.length > 0 ? spreadSaid(input, room) : undefined,
         seenBy(input.visibility, room),
         lookSaid(input),
         remindersSaid(input.reminders),
@@ -117,7 +111,7 @@ export const createLine = (
   };
 };
 
-interface Changes extends Look, Rights {
+interface Changes extends Look, Rights, RightsNow {
   readonly attachments?: readonly File[];
   readonly busy?: boolean;
   readonly description?: string;
@@ -190,7 +184,15 @@ export const updateLine = (
     people: named,
     tooLong: "Too many changes to show at once",
     says: (room) => {
-      const changes = [room.people, ...changesSaid(input, room)].filter(isSaid);
+      const invites = [
+        ...(input.add_guests ?? []),
+        ...(input.add_optional_guests ?? []),
+      ];
+      const changes = [
+        room.people,
+        invites.length > 0 ? spreadSaid(input, room) : undefined,
+        ...changesSaid(input, room),
+      ].filter(isSaid);
       const declines =
         input.may_decline === true
           ? `. ${room.isAmple ? "Google may DECLINE invitations at its new time" : "May DECLINE invitations then"}`

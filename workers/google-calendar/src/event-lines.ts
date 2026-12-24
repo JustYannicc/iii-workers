@@ -1,7 +1,8 @@
 // The lines about an event as a whole, as the person approving reads them: which one, when, in
 // which calendar, what happens to it and whom that reaches. Guests who stay as they are come by
 // their number; event-change-lines.ts names those a call adds or takes off.
-import { hasSpare } from "./event-parts.ts";
+import { hasSpare, spreads } from "./event-parts.ts";
+import type { RightsNow } from "./event-parts.ts";
 import { moment, timesSaid } from "./span.ts";
 import { calendarCalled, isMade, isSameName } from "./whose.ts";
 import { quoted, whole } from "./words.ts";
@@ -202,9 +203,16 @@ export const moveLine = (
   },
 });
 
+/** What those a line has just named may do then. */
+const whoMay = (now: RightsNow, room: Room) => {
+  const may = spreads(now, room);
+  return may === undefined ? "" : `, who may ${may}`;
+};
+
 export const duplicateLine = (
   input: Destination &
-    EventNow & {
+    EventNow &
+    RightsNow & {
       readonly end?: string;
       readonly public_details: boolean;
       readonly start?: string;
@@ -225,7 +233,7 @@ export const duplicateLine = (
       ? `, details ${isAmple ? "for all who see the calendar" : "PUBLIC"}`
       : "";
     const hasGuests = input.guests_now !== 0;
-    return `Copy ${eventOf(input, room)}, ${where}${when}${details}${hasGuests ? ", INVITING them" : ""}${mails(input.send_updates, hasGuests, room)}${seenByAll(input.public_destination)}`;
+    return `Copy ${eventOf(input, room)}, ${where}${when}${details}${hasGuests ? `, INVITING them${whoMay(input, room)}` : ""}${mails(input.send_updates, hasGuests, room)}${seenByAll(input.public_destination)}`;
   },
 });
 
@@ -266,6 +274,6 @@ export const quickAddLine = (input: {
 }): Line => ({
   account: input.account,
   says: (room) =>
-    `Make an event from ${whole(input.text)}, calendar ${calendarCalled(input.calendar_name, input.calendar_id)}. Google INVITES whoever it reads as a guest${mailed(input.send_updates, room)}${seenByAll(input.public_calendar)}`,
+    `Make an event from ${whole(input.text)}, calendar ${calendarCalled(input.calendar_name, input.calendar_id)}. Google INVITES whoever it reads as a guest${whoMay({}, room)}${mailed(input.send_updates, room)}${seenByAll(input.public_calendar)}`,
   tooLong: "Too long a sentence to show",
 });

@@ -275,6 +275,8 @@ const cases: readonly Case[] = [
     once(updateAnyEvent, {
       ...asRead,
       add_guests: [GROUP],
+      guests_can_invite_others_now: true,
+      guests_can_modify_now: false,
       calendar_id: GROUP,
       public_calendar: false,
     }),
