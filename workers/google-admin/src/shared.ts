@@ -62,6 +62,11 @@ export const OrgUnitId = Schema.String.check(
 export const bareId = (id: string) => id.replace(/^id:/u, "");
 export const prefixedId = (id: string) => `id:${bareId(id)}`;
 
+/** A phone number in E.164 form, which nobody can take for an address. */
+export const Phone = Schema.String.check(
+  Schema.isPattern(/^\+[1-9]\d{6,14}$/u)
+).annotate({ description: "In E.164 form, such as +15555550100." });
+
 /** A text field Google may leave out. */
 export const optional = Schema.optionalKey(Schema.String);
 

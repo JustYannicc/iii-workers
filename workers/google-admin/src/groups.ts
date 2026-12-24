@@ -141,7 +141,7 @@ export const describeCreateGroup = describeContract(createGroup);
 export const updateGroup = defineFunction({
   ...asks(
     "google-admin::groups::update",
-    `Changes a group's address, name or description. Fields left out stay as they are. ${HANDS_BACK}`
+    `Changes a group's address, name or description. Fields left out stay as they are. For another address Google's API does not say whether mail to the old one still arrives; google-admin::groups::aliases::add keeps it. ${HANDS_BACK}`
   ),
   input: Schema.Struct({
     account,
