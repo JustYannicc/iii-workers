@@ -12,6 +12,11 @@ const QUANTIFIER =
 /** How a group opens: one that looks ahead or behind is none Alertmanager knows. */
 const GROUP = /^\((?:\?(?:<\w+>|(?<on>[ims]*)(?:-(?<off>[ims]+))?:)|(?!\?))/u;
 const EDGE = /^(?:\\[Bb]|[$^])/u;
+/**
+ * A class with a bracket nothing escapes, which the two may read differently: in Go a `]` that comes
+ * first is a character of it, and `[:` begins a class of its own.
+ */
+const OTHERWISE = /^\[(?:\^?\]|(?:[^[\\\]]|\\.)*\[)/su;
 /** One character as a pattern writes it; `\1` and `\k<name>` are none Alertmanager knows. */
 const CHARACTER =
   /^(?:\[(?:[^\\\]]|\\.)*\]|\\(?:p\{[^}]*\}|u\{[^}]*\}|u[\da-f]{4}|x[\da-f]{2}|c[a-z]|[^1-9ckpux])|[^\\])/isu;
@@ -147,7 +152,10 @@ const partsOf = (pattern: string): Part | undefined => {
     if (border !== null) {
       return edge(border[0]);
     }
-    const one = left.rest.startsWith("(") ? null : take(CHARACTER);
+    const one =
+      left.rest.startsWith("(") || OTHERWISE.test(left.rest)
+        ? null
+        : take(CHARACTER);
     left.isKnown &&= one !== null;
     return one === null ? nothing : character(one[0], flags);
   };

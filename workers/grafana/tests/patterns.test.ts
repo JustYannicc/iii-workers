@@ -20,6 +20,8 @@ const TEXTS = [
   "~zq:9 \u03A9",
   "x_y-z.",
   "a|b",
+  "[a]:",
+  "[:",
   "\u{1F680}",
 ];
 const PATTERNS = [
@@ -51,6 +53,8 @@ const PATTERNS = [
   "^Disk full$",
   "^$|a.??b*?",
   "[A-Za-z][^~]+",
+  String.raw`[^\]\[]+`,
+  String.raw`[\[:a]+`,
   ".{4}",
   ".",
 ];
@@ -75,6 +79,15 @@ test("one that is no pattern, or that Alertmanager does not know, cannot be read
     "(?i)disk",
     "(?=a)a",
     "(?<!a)b",
+    // Go reads one class of brackets here, JavaScript something that matches nothing.
+    "[^][]+",
+    "[][]",
+    "[]a]",
+    "[[:alpha:][x]",
+    "[a[:digit:]b]",
+    "[^[]+",
+    "[a[|]{2}",
+    String.raw`[\][]`,
     String.raw`(a)\1`,
     String.raw`(?<x>a)\k<x>`,
   ]) {
