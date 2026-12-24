@@ -1,16 +1,16 @@
 // Deleting what the journal keeps of an execution that has ended, when its worker asks.
-import { Clock, Context, Effect, Option } from "effect";
+import { Clock, Context, Effect, Option, Schema } from "effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import type { Inflight } from "./inflight.ts";
 import type { Journal } from "./journal.ts";
 import { isComplete, tables } from "./records.ts";
-import type { Slots } from "./records.ts";
+import type { Slots, Table } from "./records.ts";
 import { InterruptSignal } from "./runs.ts";
 
 /**
  * The names a workflow gave its steps. The journal of a private scope cannot list its keys, so the
- * worker says them: a step left out keeps its record, which is logged.
+ * worker says them: with one left out nothing is said to be gone, and it is logged.
  */
 export interface StepNames {
   readonly activities?: readonly string[];
@@ -26,8 +26,9 @@ export class History extends Context.Service<
   {
     /**
      * Deletes every record of an execution that has ended, and says whether they are gone: false,
-     * with nothing deleted, while it has not ended or is still being settled. Safe to ask again,
-     * after a crash in the middle too. Executing the same payload afterwards starts it anew, so
+     * with nothing deleted, while it has not ended or is still being settled; false too when a step
+     * was left whose name was not given, which a later ask with the right names finishes. Safe to
+     * ask again, after a crash in the middle too. Executing the same payload afterwards starts it anew, so
      * ask only once nobody will.
      */
     readonly forget: (
@@ -36,6 +37,9 @@ export class History extends Context.Service<
     ) => Effect.Effect<boolean, CallFailed>;
   }
 >()("iii-effect-workflow/History") {}
+
+/** Any record, whatever it holds: one that no longer decodes is deleted and counted as well. */
+const anyRecord: Table<Schema.Json> = { codec: Schema.Json };
 
 export const makeHistory = (options: {
   readonly journal: Journal;
@@ -48,7 +52,7 @@ export const makeHistory = (options: {
     Effect.gen(function* removeEachAttempt() {
       for (let attempt = 1; ; attempt += 1) {
         const slot = slots.activity(id, name, attempt);
-        if (Option.isNone(yield* journal.get(tables.steps, slot))) {
+        if (Option.isNone(yield* journal.get(anyRecord, slot))) {
           return;
         }
         yield* journal.remove(slot);
@@ -95,11 +99,13 @@ export const makeHistory = (options: {
         for (const name of deferreds) {
           yield* journal.remove(slots.deferred(id, name));
         }
-        const left = yield* journal.list(tables.steps, slots.ofExecution(id));
-        if (left.length > 0) {
+        const records = yield* journal.list(anyRecord, slots.ofExecution(id));
+        const left = records.length - (Option.isSome(execution) ? 1 : 0);
+        if (left > 0) {
           yield* Effect.logWarning(
-            `${left.length} step records of workflow execution ${id} stay: their names were not given`
+            `the history of workflow execution ${id} stays: ${left} of its steps have names that were not given`
           );
+          return false;
         }
         // The execution's own record last: until it is gone, asking again finds the rest.
         yield* journal.remove(slots.execution(id));

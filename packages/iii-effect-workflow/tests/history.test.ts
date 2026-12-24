@@ -151,3 +151,24 @@ test("an execution's history cannot go while it waits for its deferred", async (
   assert.ok(keysIn(state, execution(id)).includes("exec"));
   await worker.close();
 });
+
+test("with a step's name left out nothing is said to be gone, and the right names finish it", async () => {
+  ran.clear();
+  const state = memoryState();
+  const worker = await boot(SleeperLive, { state });
+  const id = await worker.run(
+    Sleeper.execute({ id: "h5", nap: 1 }, { discard: true })
+  );
+  await until(
+    "the sleeper to finish",
+    () => count("after nap") === 1 && keysIn(state, attention).length === 0
+  );
+  assert.equal(await worker.run(forget(id, { clocks: ["nap"] })), false);
+  assert.deepEqual(keysIn(state, execution(id)).toSorted(), [
+    "act/after nap/1",
+    "exec",
+  ]);
+  assert.equal(await worker.run(forget(id, SLEEPER)), true);
+  assert.deepEqual(keysIn(state, execution(id)), []);
+  await worker.close();
+});
