@@ -119,6 +119,7 @@ const asRead = {
   organizer_now: null,
   repeats_now: false,
   start_now: START,
+  version: '"1"',
   summary_now: "Team",
 };
 const ACL = "acl?maxResults=250";
@@ -130,6 +131,7 @@ const google = (): Answer => ({
     accessRole: "owner",
     attendees: [{ email: MINE, responseStatus: "needsAction", self: true }],
     dataOwner: MINE,
+    etag: '"1"',
     id: EVENT,
     items: [],
     organizer: { self: true },
@@ -304,6 +306,7 @@ const cases: readonly Case[] = [
       sent.path.endsWith("/events/evt_1-a")
         ? {
             body: {
+              etag: '"1"',
               iCalUID: "a.b+c@example.com",
               id: EVENT,
               organizer: { self: true },

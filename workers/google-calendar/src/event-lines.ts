@@ -155,8 +155,9 @@ export const moveLine = (
       input.public_destination && !room.isAmple
         ? ". It is PUBLIC"
         : seenByAll(input.public_destination);
-    // Two names tell the two calendars apart; one name for both needs their ids.
-    const withId = isSameName(input.calendar_name, input.destination_name);
+    // Two names tell the two calendars apart where room is short; one name for both does not.
+    const withId =
+      room.isAmple || isSameName(input.calendar_name, input.destination_name);
     return `Move ${eventOf(input, room, withId)}, to ${room.isAmple ? "the " : ""}calendar ${calendarCalled(input.destination_name, input.destination, withId)}. ${seen}${losesDates(input.repeats_now, room)}${label}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null, room)}${isPublic}`;
   },
 });

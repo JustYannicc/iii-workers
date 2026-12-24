@@ -106,6 +106,7 @@ test("reading an event shapes it, with the account's own answer and the video li
     recurring_event_id: null,
     status: "confirmed",
     summary: "Plants",
+    version: '"3"',
     visibility: "default",
     when: {
       all_day: false,
@@ -286,6 +287,7 @@ const answering = {
   organizer_now: "ada@example.com",
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
+  version: '"3"',
   summary_now: "Plants",
 };
 /** Bo's calendar, with this event in it. */
