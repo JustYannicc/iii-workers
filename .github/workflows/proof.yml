@@ -1,0 +1,40 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        run:
+          - cargo test --locked --all-features --no-fail-fast
+          - cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - git checkout -q 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71 -- src/turn.rs && { cargo test --locked --all-features --test recheck -- --exact an_agent_that_finds_its_sessions_keeps_them_when_its_command_changes > out.log 2>&1; cat out.log; grep -q 'command_changes ... FAILED' out.log; }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: e95dec7153b3583783227c6eb1ceeb92bd166407
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          for c in 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71 "$COMMIT"; do git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c"; done
+          git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir acp-client/ui build
+      - name: Run it
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
