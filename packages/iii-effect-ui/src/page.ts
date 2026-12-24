@@ -481,6 +481,13 @@ const kept = <A, E>(
   return shown;
 };
 
+/** A query's input read from other atoms. */
+type Reader<I> = (get: Atom.AtomContext) => I;
+
+// A function's input is a struct, never a function, so a function here is a reader.
+const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
+  typeof input === "function";
+
 /** Which failures of a read leave its last answer standing. */
 export interface UnavailableOption<E> {
   /**
@@ -534,18 +541,10 @@ export const live = <A, E>(
     remember === undefined
       ? undefined
       : {
-          key: (get) =>
-            `live ${typeof remember === "string" ? remember : remember(get)}`,
+          key: (get) => `live ${isReader(remember) ? remember(get) : remember}`,
           unavailable,
         }
   );
-
-/** A query's input read from other atoms. */
-type Reader<I> = (get: Atom.AtomContext) => I;
-
-// A function's input is a struct, never a function, so a function here is a reader.
-const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
-  typeof input === "function";
 
 /** How `query` reads, and whether its last answer is kept for the person's next visit. */
 export interface QueryOptions<E>
