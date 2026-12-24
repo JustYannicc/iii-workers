@@ -203,7 +203,7 @@ export const fakeJira = (
         created: now(),
         labels: [],
         priority: { name: "Medium" },
-        project: { key: "PROJ", name: "Project" },
+        project: { id: "10000", key: "PROJ", name: "Project" },
         reporter: ME,
         status: { name: "To Do", statusCategory: { key: "new" } },
         subtasks: [],
@@ -282,7 +282,7 @@ export const fakeJira = (
       ...fields,
       ...(assignee === undefined ? {} : { assignee: { ...ME, ...assignee } }),
       issuetype: { name: known.name },
-      project: { key: "PROJ", name: "Project" },
+      project: { id: "10000", key: "PROJ", name: "Project" },
     });
     return ok({ id: issue.id, key: issue.key, self: "" }, 201);
   };
@@ -417,6 +417,25 @@ export const fakeJira = (
     ],
     ["PUT", new RegExp(`${ISSUE}$`, "u"), updateIssue],
     ["DELETE", new RegExp(`${ISSUE}$`, "u"), deleteIssue],
+    [
+      "GET",
+      new RegExp(String.raw`${ISSUE}/comment/(?<comment>\d+)$`, "u"),
+      onComment((_, found) => ok({ ...found, author: ME })),
+    ],
+    [
+      "GET",
+      /^\/user$/u,
+      ({ query }) =>
+        query?.accountId === "u-1"
+          ? ok(ME)
+          : ok({ accountId: query?.accountId, displayName: "Bentley Cook" }),
+    ],
+    ["GET", /^\/project\/(?:PROJ|10000)$/u, () => ok(PROJECTS[0])],
+    [
+      "GET",
+      /^\/field$/u,
+      () => ok(CREATE_FIELDS.map(({ key, name }) => ({ id: key, name }))),
+    ],
     ["GET", new RegExp(`${ISSUE}/transitions$`, "u"), transitions],
     ["POST", new RegExp(`${ISSUE}/transitions$`, "u"), transition],
     ["GET", new RegExp(`${ISSUE}/comment$`, "u"), listComments],

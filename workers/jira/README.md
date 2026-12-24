@@ -1,6 +1,8 @@
 # jira
 
-Jira Cloud as functions on the engine, for any Atlassian account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them, 656 callable with a person's sign-in); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
+Jira Cloud as functions on the engine, for any Atlassian account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
+
+Reading runs, and so does what touches only the person's own stars, preferences, columns and watching. Whatever others see, or lose, asks the person first, with a line that names the issue, the people and every value. What decides who may do what, or what several projects share, always refuses ([What asks](#what-asks-what-runs-what-refuses)).
 
 ## Install
 
@@ -16,8 +18,9 @@ It needs [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/
 iii call jira::issues::search --json '{"jql":"assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"}'
 # { "issues": [ { "key": "PROJ-12", "summary": "…", "status": "In Progress", "url": "https://<site>.atlassian.net/browse/PROJ-12", … } ], "next_page_token": null }
 
-iii call jira::issues::transition --json '{"key":"PROJ-12","to":"Done","comment":"Shipped."}'
-# { "key": "PROJ-12", "transition": { "id": "31", "name": "Done", "to": "Done" } }
+# Asks the person first: Move PROJ-12 "Fix the roof" to "Done" by the transition "Finish", mailing its watchers: commenting "Shipped."
+iii call jira::issues::transition --json '{"key":"PROJ-12","to":"Done","comment":"Shipped.","names":{"issue":"Fix the roof","status":"Done","transition":"Finish","seenBy":"everyone who sees the issue"}}'
+# { "before": { "status": { "name": "In Progress", … } }, "key": "PROJ-12", "transition": { "id": "31", "name": "Finish", "to": "Done" } }
 
 iii call jira::api::get-issue --json '{"issueIdOrKey":"PROJ-12","fields":["summary","status"]}'
 # Jira's own answer for the issue, as its REST API documents it
@@ -97,23 +100,68 @@ Not asked for: the DevOps scopes. Atlassian grants them to a provider app (a Con
 | Security information | 8 | `read:`/`write:`/`delete:security:jira`, a provider's |
 | Operations, DevOps components | 13 | Atlassian names no OAuth scope for them: provider apps only. The atlassian package lets an operation without scopes through, so this worker refuses these itself (`src/api.ts`) |
 
-Their route is a provider credential through connect ([Needs from Connect](#needs-from-connect)). Every other generated function, 656, is callable with the scopes above.
+Their route is a provider credential through connect ([Needs from Connect](#needs-from-connect)). The scopes above cover the other 656; which of those ask or refuse is [below](#what-asks-what-runs-what-refuses).
 
 ### An API token instead of a sign-in
 
-The worker is written for an account that is a scoped Atlassian API token as well as a sign-in: the addresses are the same, only the credential differs. Such an account cannot list its sites, so its calls name the site (`site: "example"`) or the `default_site` setting does, and the worker reads the site's cloud id from its public `https://<site>.atlassian.net/_edge/tenant_info`, with no credential. A token also reaches what Atlassian refuses OAuth apps: Jira's automation rules, setting the language and redaction. Connect sends such a token as Atlassian's `Basic` email-and-token header (`auth.type: "api_key"`, `in: "basic"`), but a suite has one sign-in kind and the Atlassian suite's is OAuth, so no account of it can be a token yet ([Needs from Connect](#needs-from-connect)).
+The worker is written for an account that is a scoped Atlassian API token as well as a sign-in: the addresses are the same, only the credential differs. Such an account cannot list its sites, so its calls name the site (`site: "example"`) or the `default_site` setting does, and the worker reads the site's cloud id from its public `https://<site>.atlassian.net/_edge/tenant_info`, with no credential. A token also reaches what Atlassian refuses OAuth apps: Jira's automation rules and redaction. Connect sends such a token as Atlassian's `Basic` email-and-token header (`auth.type: "api_key"`, `in: "basic"`), but a suite has one sign-in kind and the Atlassian suite's is OAuth, so no account of it can be a token yet ([Needs from Connect](#needs-from-connect)).
 
 ## Functions
 
 Every function takes `account`, the name of a connected Atlassian account (the default without it), and `site` (above). Functions that change nothing are marked `readOnly`.
 
+### What asks, what runs, what refuses
+
+`src/marks.ts` says for each of the 348 generated writes what it does in the person's name, and why; the 14 written by hand say it in their contracts. What the marks mean is in [person-approval](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval).
+
+|  | Generated | By hand | Which |
+| --- | --- | --- | --- |
+| Runs | 9 |  | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves |
+| Asks | 104 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, webhooks, the banner |
+| Refuses | 235 | 6 | See below |
+
+Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too, since others see who voted.
+
+**A call that asks carries names.** An id tells the person nothing, so the call says what each thing it names is called now, under `names`, and what is replaced or lost. Read them first; each function's contract lists the ones it wants:
+
+```sh
+pnpm call jira::api::assign-issue '{"issueIdOrKey":"PROJ-1","body":{"accountId":"5b10a2844c20165700ede21g"},"names":{"issue":"Fix the roof","people":["Ada Lovelace"]}}'
+```
+
+Once the person approved, the worker reads each name from Jira again. If one is called otherwise by then, or Jira does not say, the call fails with `NotWhatWasApproved` and nothing is changed.
+
+- A field a function does not take is refused by its name, never dropped. Most bodies Atlassian documents for writing are the ones it answers with, so a contract lists the fields that count.
+- A line holds 256 characters. People, projects, addresses and accounts stand whole; titles and texts may be cut, visibly, with their length. What does not fit is refused: send less at once.
+- approval-gate's card shows a text of a call up to 256 characters. A call with a longer one (a description, a comment, a JQL query) needs the gate's receipt key ([signed receipts](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts)): without it, it fails as `NeedsPersonApproval` even after the person said yes.
+- `<function>::describe` answers the line a call would show, without calling anything.
+- A change that puts a new value in place of an old one answers `{ answer, before }`; those written by hand put `before` beside their usual answer. `before` holds the fields it changed as they were, so they can be put back; for several issues, by issue. It is null only when Jira had nothing there, and a change whose old value cannot be read is not made. There is none for what is added, taken away or deleted (the call and its line name it), nor for a new place in an order (`rank-issues`, `rank-epics`, `move-version`, `swap-sprint`), which Jira does not say.
+- A changed comment or logged time keeps who may read it. `jira::comments::update` hands Jira the restriction it finds, and the mark of an internal note; when the comment can't be read first, nothing is written. A comment only a role or group can see carries `visible_to` in the answers (`role Administrators`), which `names.seenBy` has as `the role Administrators`. A reply takes who sees it from the comment it answers, and Jira may refuse to have it sent. The generated ones take it in `body.visibility`, as it is or another, and refuse a restricted one without it.
+- A move names the transition and the status it leads to, since "Approve" and "Reject" can both lead to "Closed". A number in `to` is an id, never a name. `jira::issues::transition` with a status several transitions lead to fails with `ChoiceNotFound`, which lists them: give the id. A bulk transition is refused when its transition is another one for some of the issues, a bulk delete until it names the subtasks that go along, and `bulk-edit-dashboards` for more than one dashboard at a time.
+- A comment says who reads it, in `names.seenBy`. In a project of the type `service_desk` (`jira::projects::list`) that is the customer too, and the line starts with THE CUSTOMER READS THIS: Atlassian's description makes every comment sent to Jira's own API public there, which is not proven on a real site. `jira-service-management::comments::create` makes an internal note. In a project of the type `software`, `business` or `product_discovery` everyone who sees the issue reads it. Nothing says who does in one of any other type, such as `customer_service`, so no comment goes out there and none is changed. Changing an internal note says that it is one, and sends its mark (`sd.public.comment`) back; that Jira keeps it internal then is not proven on a real site.
+- A comment goes only through the functions that say who reads it: among the `fields` or changes of an issue it is refused, in whatever form.
+- What two can share the name of has its id beside it: a board, a sprint, a filter, a dashboard, a gadget, a plan and its teams, a project category, a webhook, a link of a version, a custom field. Such a name may be cut where a line runs out of room, the id never. Projects, and the versions and components of one project, have names of their own.
+- `fields` takes no field that has an input of its own (`assignee_id`, `summary`, `project`, …), so nothing shows that is not sent.
+- `notifyUsers: false` still asks: others see the change.
+
+**What always refuses**, unsent, with `NotOffered` naming another way:
+
+| Refuses | How many | Instead |
+| --- | --- | --- |
+| Who may enter, see, do or be told what, and what several projects share: users, groups, permission, security, notification, field, screen, priority and workflow schemes, site settings | 170 | A Jira admin, in Jira. No agent is ever offered these; agent-guard denies them |
+| Data hidden on issues, comments, projects, boards and users (`…-property`) | 20 | The app that keeps it |
+| Pictures: project and issue type avatars | 6 | The person, in Jira |
+| Plans changed by position, and a plan's Atlassian teams, which Jira names by id alone | 5 | The person, in Jira |
+| Starting an agent on issues | 2 | The person, in Jira |
+| `jira::api::archive-issues-async`, `jira::api::submit-bulk-edit` | 2 | `jira::api::archive-issues`, which names each issue; `jira::api::edit-issue`, one at a time |
+| A provider app's data (builds, deployments and the like) | 30 | [Scopes](#scopes) |
+
 ### Hand-written
 
 Descriptions, comments and worklog comments are written as plain text (blank lines part paragraphs; `[~accountid:<account id>]` mentions a person, as in Jira's own markup) and read back as text; Jira's rich formatting is not kept. Custom fields go through `fields`, by id, in Jira's own shape; `jira::create-fields::list` says which exist.
 
-`jira::comments::update` changes a comment's text and leaves who sees it as it is: it reads the comment first, one small request more, and sends its restriction back with the text, as well as the mark of an internal note in Jira Service Management. A comment only a role or group can see carries `visible_to` in the answers (`role Administrators`, `group jira-users`), and changing it takes that same `visible_to`, so the person who approves the call reads who sees the comment. Without it, with another one, or when the comment can't be read, nothing is written. A reply takes who sees it from the comment it answers, and Jira refuses to change that; if it refuses the restriction sent back unchanged too, the text is not changed either.
+`jira::comments::update` changes the text and leaves who sees the comment as it is. A service desk's comment that is public and kept to a role, and one kept to a group Jira names only by its id, are changed in Jira.
 
-| Function | Does | Writes |
+| Function | Does | Asks |
 | --- | --- | --- |
 | `jira::sites::list` | The Jira sites the account reaches |  |
 | `jira::issues::search` | Issues by JQL, a page at a time |  |
@@ -135,14 +183,14 @@ Descriptions, comments and worklog comments are written as plain text (blank lin
 
 ### Generated: every documented operation
 
-`jira::api::<operation>` for each of the 595 operations of the [Jira platform REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) (297 reads), and `jira::agile::<operation>` for each of the 105 of [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/) (53 reads): 61 for boards, backlogs, sprints and epics, 44 for the DevOps provider APIs. `<operation>` is Atlassian's operationId in kebab case: `getIssue` is `jira::api::get-issue`, `getAllSprints` is `jira::agile::get-all-sprints`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; `file: { base64, content_type }` for an operation that takes an image's bytes (an avatar). The answer is Jira's JSON in its documented shape, read leniently: nothing is required and any value may be null, so an answer that drifts from Atlassian's documents still passes whole. A query parameter Atlassian documents as an object takes text, and a list Atlassian takes as the name repeated is sent that way. A path value that is empty, `.` or `..` is refused unsent. Reads, and the POSTs that only search, are `readOnly`.
+`jira::api::<operation>` for each of the 595 operations of the [Jira platform REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) (299 reads), and `jira::agile::<operation>` for each of the 105 of [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/) (53 reads): 61 for boards, backlogs, sprints and epics, 44 for the DevOps provider APIs. `<operation>` is Atlassian's operationId in kebab case: `getIssue` is `jira::api::get-issue`, `getAllSprints` is `jira::agile::get-all-sprints`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; `file: { base64, content_type }` for an operation that takes an image's bytes (an avatar). The answer is Jira's JSON in its documented shape, read leniently: nothing is required and any value may be null, so an answer that drifts from Atlassian's documents still passes whole. A query parameter Atlassian documents as an object takes text, and a list Atlassian takes as the name repeated is sent that way. A path value that is empty, `.` or `..` is refused unsent. Reads, and the POSTs that only search, are `readOnly`.
 
 Find one with `engine::functions::list` and filter by prefix, or read Atlassian's reference for the operation's name:
 
 ```sh
 pnpm call engine::functions::list '{}' | grep 'jira::api::.*worklog'
-pnpm call jira::api::link-issues '{"body":{"type":{"name":"Blocks"},"inwardIssue":{"key":"PROJ-1"},"outwardIssue":{"key":"PROJ-2"}}}'
-pnpm call jira::agile::move-issues-to-sprint-and-rank '{"sprintId":7,"body":{"issues":["PROJ-1"]}}'
+pnpm call jira::api::link-issues '{"body":{"type":{"name":"Blocks"},"inwardIssue":{"key":"PROJ-1"},"outwardIssue":{"key":"PROJ-2"}},"names":{"inward":"Fix the roof","outward":"Paint the door"}}'
+pnpm call jira::agile::move-issues-to-sprint-and-rank '{"sprintId":7,"body":{"issues":["PROJ-1"]},"names":{"issues":["Fix the roof"],"sprint":"Sprint 7"}}'
 ```
 
 An attachment's bytes come from `jira::attachments::download`, with its name and size; the generated `jira::api::get-attachment-content`, its thumbnail and the avatar images answer the file's bytes through connect's download too.
@@ -159,7 +207,7 @@ What a person can do in Jira and Atlassian's OAuth API cannot is a function all 
 | `jira::boards::set-columns` | yes | Browser worker: Board settings > Columns. The API reads a board's configuration only |
 | `jira::filters::subscribe` | yes | Browser worker: the filter's Subscribe |
 | `jira::notifications::list` |  | Browser worker: the bell. Atlassian's notification inbox has no public API |
-| `jira::preferences::set-language` | yes | An API token account: `PUT /rest/api/3/mypreferences/locale`, basic authentication only |
+| `jira::preferences::set-language` | yes | The person, in their Atlassian account: [Account preferences > Language](https://support.atlassian.com/atlassian-account/docs/manage-your-language-preferences/). Atlassian's documentation has `PUT /rest/api/3/mypreferences/locale` as removed since 16 February 2026 |
 | `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` | run and set-enabled | An API token account on Atlassian's [Automation REST API](https://developer.atlassian.com/cloud/automation/rest/), which refuses OAuth 2.0 and Forge apps |
 
 An API token route needs connect to hold a token account in the Atlassian suite beside the sign-ins ([Needs from Connect](#needs-from-connect)). A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
@@ -215,7 +263,7 @@ What a subscriber may rely on:
 
 ## Jira Cloud, measured
 
-What a person does in Jira Cloud's web app, feature by feature, and how this worker does it: **through the API** (the functions named), **through another route** (the route named, with a function where a person would ask for it), or **not possible** (why). 73 features: 56 through the API, 16 through another route, 1 not possible.
+What a person does in Jira Cloud's web app, feature by feature, and how this worker does it: **through the API** (the functions named), **through another route** (the route named, with a function where a person would ask for it), or **not possible** (why). 73 features: 54 through the API, 18 through another route, 1 not possible.
 
 ### Issues
 
@@ -242,7 +290,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Archive, restore (Premium) | `jira::api::archive-issues`, `jira::api::unarchive-issues` |  |  |
 | Delete | `jira::issues::delete`, `jira::api::delete-issue` |  |  |
 | Share by email | `jira::api::notify` |  |  |
-| Bulk change: edit, transition, watch, delete | `jira::api::submit-bulk-edit`, `jira::api::submit-bulk-transition`, `jira::api::submit-bulk-watch`, `jira::api::submit-bulk-delete` |  |  |
+| Bulk change: edit, transition, watch, delete | `jira::api::edit-issue` issue by issue, `jira::api::submit-bulk-transition`, `jira::api::submit-bulk-watch`, `jira::api::submit-bulk-delete` |  |  |
 | Redact a passage (Premium) |  | `jira::issues::redact`, an API token account |  |
 | Run a manual automation rule on it |  | `jira::automation::rules::run`, an API token account |  |
 | Development panel: branches, commits, pull requests |  | Browser worker on the issue; JQL `development[pullrequests].open > 0` finds such issues now. Jira's dev-status API is internal |  |
@@ -278,7 +326,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Epics: their issues, move issues to one | `jira::agile::get-epics`, `jira::agile::get-issues-for-epic`, `jira::agile::move-issues-to-epic` |  |  |
 | Estimate on a board | `jira::agile::estimate-issue-for-board` |  |  |
 | Timeline: dates and dependencies | `jira::api::edit-issue` (start and due dates), `jira::api::link-issues` |  |  |
-| Plans (Premium) | `jira::api::get-plans`, `jira::api::create-plan`, `jira::api::update-plan` |  |  |
+| Plans (Premium) | `jira::api::get-plans`, `jira::api::create-plan`, `jira::api::duplicate-plan`, `jira::api::archive-plan`; changing one is done in Jira |  |  |
 | Reports: sprint, burndown, burnup, velocity, cumulative flow, control chart |  | `jira::reports::get`, browser worker; `jira::agile::get-reports-for-board` lists them |  |
 
 ### Dashboards and gadgets
@@ -287,7 +335,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | --- | --- | --- | --- |
 | Find and view dashboards | `jira::api::get-dashboards-paginated`, `jira::api::get-dashboard`, `jira::api::get-all-gadgets` |  |  |
 | Create, edit, share, copy, delete a dashboard | `jira::api::create-dashboard`, `jira::api::update-dashboard`, `jira::api::copy-dashboard`, `jira::api::delete-dashboard` |  |  |
-| Add, configure, move, remove a gadget | `jira::api::add-gadget`, `jira::api::update-gadget`, `jira::api::set-dashboard-item-property`, `jira::api::remove-gadget` |  |  |
+| Add, configure, move, remove a gadget | `jira::api::add-gadget`, `jira::api::update-gadget`, `jira::api::remove-gadget`; what it draws and where it stands is set in Jira |  |  |
 | What a gadget draws |  | Browser worker on the dashboard; most gadgets draw a filter, which `jira::issues::search` reads now |  |
 
 ### Projects
@@ -296,10 +344,10 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | --- | --- | --- | --- |
 | Find projects | `jira::projects::list`, `jira::api::search-projects` |  |  |
 | Create a project | `jira::api::create-project` |  |  |
-| Details: name, key, lead, category, default assignee, avatar | `jira::api::update-project`, `jira::api::create-project-avatar` (`file`) |  |  |
+| Details: name, key, lead, category, default assignee, avatar | `jira::api::update-project`; the picture is changed in Jira |  |  |
 | People and roles | `jira::api::get-project-roles`, `jira::api::add-actor-users`, `jira::api::set-actors` |  |  |
-| Schemes: permissions, notifications, issue security | `jira::api::assign-permission-scheme`, `jira::api::get-notification-scheme-for-project` and the scheme functions |  |  |
-| Issue types, fields, screens, workflows | `jira::api::get-fields`, `jira::api::create-custom-field`, `jira::api::create-workflows`, `jira::api::update-workflows` and the rest of `jira::api::*` |  |  |
+| Schemes: permissions, notifications, issue security |  | A Jira admin, in Jira: they decide who may see and do what. `jira::api::get-notification-scheme-for-project` and the other reads show them now |  |
+| Issue types, fields, screens, workflows |  | A Jira admin, in Jira: several projects share them. `jira::api::get-fields`, `jira::api::get-workflows-paginated` and the other reads show them now |  |
 | Components | `jira::api::create-component`, `jira::api::update-component`, `jira::api::delete-component`, `jira::api::get-project-components-paginated` |  |  |
 | Versions and releases: release, archive, merge, reorder, release notes' issues | `jira::api::create-version`, `jira::api::update-version` (`released`, `archived`), `jira::api::merge-versions`, `jira::api::move-version`, `jira::api::get-version-related-issues` |  |  |
 | Project features (team-managed) | `jira::api::toggle-feature-for-project` |  |  |
@@ -310,8 +358,8 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Feature | Through the API | Another route | Not possible |
 | --- | --- | --- | --- |
 | Who am I, what may I do | `jira::api::get-current-user`, `jira::api::get-my-permissions` |  |  |
-| Preferences: keyboard shortcuts, autowatch, default sharing | `jira::api::get-preference`, `jira::api::set-preference` |  |  |
-| Language |  | `jira::preferences::set-language`, an API token account; `jira::api::get-locale` reads it now |  |
+| Preferences: keyboard shortcuts, autowatch, default sharing | `jira::api::get-preference`, `jira::api::set-preference`; `jira::api::set-default-share-scope` for sharing |  |  |
+| Language |  |  | The person sets it in their Atlassian account, for every Atlassian app; Atlassian took the address away, and `jira::preferences::set-language` says so. `jira::api::get-locale` reads it |
 | The notification inbox |  | `jira::notifications::list`, browser worker |  |
 | Email notification settings |  | Browser worker: Personal settings > Notifications; the older keys go through `jira::api::set-preference` |  |
 | Profile: name, picture, time zone |  | Browser worker on the Atlassian account's profile; it is the Atlassian account's, not Jira's |  |
@@ -347,11 +395,11 @@ Atlassian's Jira platform document has 35 more operations that `openapi/sources.
 
 Where an operator does want one, the route is an app credential through connect (a client-credentials account, in a suite that takes one beside the sign-in, or a Forge app of their own); none is offered here.
 
-**7 Atlassian offers to basic authentication only.** The route is an API token account through connect (`in: "basic"`), in a suite that takes one beside the sign-in:
+**7 Atlassian offers to basic authentication only,** one of them no longer. The route of the others is an API token account through connect (`in: "basic"`), in a suite that takes one beside the sign-in:
 
 | Operation | Route |
 | --- | --- |
-| `setLocale` | `jira::preferences::set-language`, which names the route |
+| `setLocale` | None: marked as removed since 16 February 2026. `jira::preferences::set-language` says where the person sets it |
 | `redact`, `getRedactionStatus` | `jira::issues::redact`, which names the route |
 | `getUserEmail`, `getUserEmailBulk` | A token account. A person's email as Jira shows it, within their profile visibility, is in `jira::api::get-user` now |
 | `deleteWorkflowTransitionRuleConfigurations` | A token account; it deletes an app's transition rules, as above |
@@ -367,22 +415,27 @@ Where an operator does want one, the route is an app credential through connect 
 | `ServiceRefused` | Jira answered with an error, such as 404 for an unknown issue, 403 for a permission the person lacks, or 400 for a field it refuses | Its `status`; its `reason` says "no reason given" until connect reads Jira's `errorMessages` and `errors` |
 | `UnexpectedAnswer` | Jira answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
-| `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer | Its message lists the ones there are |
-| `CommentNotChanged` | A comment only a role or group can see was to be changed without naming them, the call named somebody who is not who sees it, or the comment could not be read. Nothing was written | Pass the `visible_to` the failure carries, or leave it out for a comment that is not restricted |
+| `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer, or a status several transitions lead to | Its message lists the ones there are, transitions with their ids |
+| `CommentNotChanged` | The comment could not be read before its text was to change. Nothing was written | Try again |
 | `AnswerTooLarge` | An attachment is larger than connect passes on | Open it in Jira |
-| `NotOffered` | Atlassian's OAuth API does not offer this yet, or the operation needs a scope a person's sign-in does not hold; it names why and the route, and nothing was sent | Tell the person; see [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
+| `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
+| `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew |
+| `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
+| `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
 A generated function's input is checked against Atlassian's documented parameters before anything is sent; one that does not match fails the call without reaching Jira.
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, and `jira::on-account-removed`, which deletes what is kept about a removed account. Then it lists every read: the hand-written ones, the reads among the route functions, and the 350 generated reads. Everything else writes in the person's name, where colleagues see it, and needs approval; some of it, such as `jira::api::delete-project-asynchronously` or a bulk delete, cannot be undone. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and a test fails when the two disagree.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 170 functions that decide who may do what, then lists the 9 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 170 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
+
+On an engine whose approval gate gives no receipt of the person's answer, every function that asks refuses.
 
 ## Needs from Connect
 
 Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads (`service.download`), Atlassian API tokens (`auth.type: "api_key"`, `in: "basic"`) and client credentials. Attaching and downloading files work through it now. What is still missing:
 
-- **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it, and neither can Jira's OAuth credentials for on-premises tools. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `jira::issues::redact`, `jira::preferences::set-language` and the three `jira::automation::rules::*` functions (Atlassian's Automation API refuses OAuth apps), and, with client credentials as a third kind, the 44 refused provider functions.
+- **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it, and neither can Jira's OAuth credentials for on-premises tools. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `jira::issues::redact` and the three `jira::automation::rules::*` functions (Atlassian's Automation API refuses OAuth apps), and, with client credentials as a third kind, the 44 refused provider functions.
 - A second registration of Jira as a token-only service in a suite of its own would work today, but it would split one person's Atlassian accounts in two and their sites with them; this worker does not do it.
 
 ## Prove it without an Atlassian account
@@ -406,7 +459,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | File | For |
 | --- | --- |
 | `src/service.ts` | Jira in the Atlassian suite: its scopes and the upload header, through `atlassian` |
-| `src/contracts.ts`, `src/contracts/` | The hand-written functions' contracts; what they share; worklogs; the routes not offered yet |
+| `src/contracts.ts`, `src/contracts/` | The hand-written functions' contracts; what they share; those that ask; worklogs; the routes not offered yet; the generated functions' exports, written by `pnpm --filter jira contracts` |
 | `src/site.ts`, `src/settings.ts` | Which site a call goes to; the settings |
 | `src/issues.ts`, `src/comments.ts`, `src/worklogs.ts`, `src/meta.ts` | The hand-written handlers |
 | `src/comment-visibility.ts` | Who sees a comment, kept while its text changes |
@@ -414,12 +467,20 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/changed-issues.ts`, `src/jira-time.ts` | What changed at a site since the last look: the search, its paging, Jira's clock |
 | `src/issue-kinds.ts` | What happened to an issue: created, moved, commented on |
 | `src/rich-text.ts` | Plain text to Atlassian Document Format, with mentions |
-| `src/api.ts` | The generated functions of both documents, on the site lookup |
+| `src/marks.ts`, `src/marks/` | What each generated write does in the person's name, its line and why; `by-hand.ts` for those written by hand |
+| `src/names/`, `src/before.ts` | What the things a call names are called now; what a change replaces |
+| `src/visibility.ts`, `src/lacks.ts` | Who may read a comment or a logged time; why a call that says too little is refused |
+| `src/shows/` | How Jira's shapes show in a line: an issue's fields, whom something is shared with, a bulk move, a webhook |
+| `src/api.ts`, `src/generated-handlers.ts` | The generated functions of both documents, on the site lookup; the handlers of those that ask or refuse, written by `pnpm --filter jira handlers` |
 | `src/routes.ts` | The handlers that refuse with `NotOffered` and a route |
 | `src/functions.ts`, `src/index.ts` | Everything served, and the worker |
-| `scripts/permissions.ts` | Writes `iii-permissions.yaml` from the served functions |
+| `scripts/permissions.ts`, `scripts/deny.ts` | Write `iii-permissions.yaml` from the served functions, and Jira's part of agent-guard's deny list from the marks |
 | `tests/fake-jira.ts`, `tests/fake-jira-more.ts` | A stand-in for Jira's REST APIs, from Atlassian's published shapes |
 | `tests/fake-issues.ts`, `tests/events-world.ts`, `live/` | Jira sites in memory for the event, its test worker, and its proof on an engine |
 | `tests/worker.ts` | The functions on a test worker with connect standing in |
+| `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
+| `tests/which.test.ts` | Which transition is taken, whether a customer reads a comment, and that nothing shows that is not sent |
+| `tests/left-out.test.ts` | Who loses something, who gains it and what goes along: a call that would hide it is refused |
+| `tests/jira-answers.ts`, `tests/approved.test.ts`, `tests/own.test.ts` | Each of them made against a Jira that holds what it names: approved, not approved, renamed meanwhile; and those that run |
 | `tests/*.test.ts` | The handlers, the generated functions, the routes and the permissions file |
 | `tests/stand-in.ts` | The fake Jira and an OAuth server over HTTP, for a proof on an engine |

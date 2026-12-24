@@ -12,12 +12,11 @@ const HEAD = `# Agent permissions for the jira worker. First match wins. Written
 # (pnpm --filter jira permissions); do not edit the list by hand.
 #
 # Reading issues, comments, worklogs, boards, sprints, filters, dashboards, projects and Jira's
-# configuration changes nothing, so an agent may do it without approval. Everything that writes
-# to Jira (create, edit, transition, assign, comment, log work, attach, link, watch, vote, move,
-# archive, delete, and every configuration change) is left out and needs approval: it acts in the
-# person's name where colleagues see it, and some of it, such as deleting a project, cannot be
-# undone. The reads include the jira::agile:: DevOps reads (builds, deployments and the like),
-# which answer only for a provider app's credential.
+# configuration changes nothing, and a few writes touch only the person's own stars, preferences,
+# columns and watching, so an agent may do both without approval. Everything else that writes is
+# left out: it asks the person, or always refuses (src/marks.ts says which, and why). The reads
+# include the jira::agile:: DevOps reads (builds, deployments and the like), which answer only for
+# a provider app's credential.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -35,17 +34,36 @@ const EVENTS = `  # Deletes what is kept about accounts removed on Connections; 
   - "!${issueChanged.id}::poll"
 `;
 
+const ADMINISTERS = `  # What several projects or the whole site share, and who may do what: no approval of one call
+  # says whom it reaches, so no agent ever calls them, and they always refuse.
+`;
+
 /** The file's text. */
 export const permissionsYaml = () => {
-  const reads = implementations
-    .map((each) => each.spec)
-    .filter((spec) => spec.readOnly === true)
-    .map((spec) => spec.id);
+  const specs = implementations.map((each) => each.spec);
+  const administers = specs
+    .filter((spec) => spec.onBehalf === "administers")
+    .map((spec) => spec.id)
+    .toSorted();
+  // The functions that describe a call to the person asked are the gate's, not an agent's.
+  const reads = specs
+    .filter(({ internal, readOnly }) => readOnly === true && internal !== true)
+    .map(({ id }) => id);
+  const runs = specs
+    .filter(
+      (spec) => spec.onBehalf === "nobody_else" && spec.refuses === undefined
+    )
+    .map((spec) => spec.id)
+    .toSorted();
   const handWritten = reads.filter((id) => !/^jira::(?:api|agile)::/u.test(id));
   const generated = reads.filter((id) => /^jira::(?:api|agile)::/u.test(id));
   return [
     HEAD,
     EVENTS,
+    ADMINISTERS,
+    ...administers.map((id) => `  - "!${id}"\n`),
+    "  # The person's own stars, preferences, columns and watching.\n",
+    ...runs.map((id) => `  - ${id}\n`),
     "  # Hand-written reads, and the reads among the functions that name a route.\n",
     ...handWritten.map((id) => `  - ${id}\n`),
     `  # The generated reads: ${generated.length} of Atlassian's documented operations.\n`,

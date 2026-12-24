@@ -1,11 +1,12 @@
 // Changing a comment's text leaves who sees it as it is, and the call names who that is.
 import assert from "node:assert/strict";
 
-import { given } from "connect/service";
+import { NotWhatWasApproved } from "atlassian";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { BY_HAND } from "../src/by-hand.ts";
 import {
   CommentNotChanged,
   createComment,
@@ -16,6 +17,7 @@ import {
 import { textToAdf } from "../src/rich-text.ts";
 import { ok, worker } from "./worker.ts";
 
+const EVERYONE = "everyone who sees the issue";
 const ADMINS = {
   identifier: "Administrators",
   type: "role",
@@ -28,20 +30,28 @@ const commented = async (
 ) => {
   const made = worker();
   const { id } = ok(
-    await made.run(call(createComment, { key: "PROJ-1", text: "Before" }))
+    await made.approved(createComment, {
+      key: "PROJ-1",
+      names: { issue: "Fix the roof", seenBy: EVERYONE },
+      text: "Before",
+    })
   );
   const comment = made.jira.issues.get("PROJ-1")?.comments[0];
   assert.ok(comment);
   Object.assign(comment, seen);
-  const change = async (visible_to?: string) =>
-    await made.run(
-      call(updateComment, {
-        id,
-        key: "PROJ-1",
-        text: "After",
-        ...given({ visible_to }),
-      })
-    );
+  made.sent.length = 0;
+  const change = async (seenBy = EVERYONE) =>
+    await made.approved(updateComment, {
+      id,
+      key: "PROJ-1",
+      names: {
+        author: "Ada Example",
+        issue: "Fix the roof",
+        seenBy,
+        text: "Before",
+      },
+      text: "After",
+    });
   return { ...made, change, comment };
 };
 
@@ -53,90 +63,95 @@ const refusedBy = (
   result: Awaited<ReturnType<Commented["change"]>>
 ) => {
   assert.ok(result._tag === "Failure");
-  assert.ok(sent.every(({ method }) => method !== "PUT"));
+  assert.ok(sent.every(({ method }) => method === "GET"));
   assert.deepEqual(comment.body, textToAdf("Before"));
   return result.failure;
 };
 
 test("a restricted comment keeps its restriction when its text changes", async () => {
   const made = await commented({ visibility: ADMINS });
-  const changed = ok(await made.change("role Administrators"));
+  const changed = ok(await made.change("the role Administrators"));
   assert.equal(changed.text, "After");
   assert.equal(changed.visible_to, "role Administrators");
   assert.deepEqual(made.comment.visibility, ADMINS);
   assert.deepEqual(made.comment.body, textToAdf("After"));
+
+  // Whoever says that everybody sees it is told otherwise, and nothing changes.
+  const other = await commented({ visibility: ADMINS });
+  const failure = refusedBy(other, await other.change());
+  assert.ok(failure instanceof NotWhatWasApproved);
+  assert.equal(failure.what, "names.seenBy");
 });
 
-test("an internal note is sent back as one", async () => {
-  const made = await commented({ jsdPublic: false });
-  ok(await made.change());
-  assert.deepEqual(made.sent.at(-1)?.body, {
+test("an internal note is sent back as one, and any other comment without a mark", async () => {
+  const note = await commented({ jsdPublic: false });
+  ok(await note.change());
+  assert.deepEqual(note.sent.at(-1)?.body, {
     body: textToAdf("After"),
     properties: [{ key: "sd.public.comment", value: { internal: true } }],
   });
-});
-
-test("a restricted comment is not changed by a call that names nobody, or somebody else", async () => {
-  const unnamed = await commented({ visibility: ADMINS });
-  const failure = refusedBy(unnamed, await unnamed.change());
-  assert.ok(failure instanceof CommentNotChanged);
-  assert.equal(failure.visible_to, "role Administrators");
-  assert.match(
-    failure.message,
-    /Only the role Administrators can see.*visible_to: "role Administrators"/u
-  );
-  // Calling again with what the refusal names goes through.
-  ok(await unnamed.change(failure.visible_to));
-
-  const wrong = await commented({ visibility: ADMINS });
-  const other = refusedBy(wrong, await wrong.change("group Administrators"));
-  assert.ok(other instanceof CommentNotChanged);
-  assert.match(other.message, /the call says group Administrators/u);
-});
-
-test("a comment everybody sees is changed as ever, and visible_to does not restrict it", async () => {
-  const made = await commented();
-  const result = await made.change("role Administrators");
-  const failure = refusedBy(made, result);
-  assert.ok(failure instanceof CommentNotChanged);
-  assert.match(failure.message, /does not change who sees a comment/u);
-
-  const changed = ok(await made.change());
+  const plain = await commented();
+  const changed = ok(await plain.change());
   assert.equal("visible_to" in changed, false);
-  assert.deepEqual(made.sent.at(-1)?.body, { body: textToAdf("After") });
+  assert.deepEqual(plain.sent.at(-1)?.body, { body: textToAdf("After") });
 });
 
-test("nothing is written when the comment or its restriction can't be read", async () => {
-  const unclear = [{}, { type: "role" }, { type: "team", value: "A" }, "?"];
-  await Promise.all(
-    unclear.map(async (visibility) => {
-      const made = await commented({ visibility });
-      const failure = refusedBy(made, await made.change("role Administrators"));
-      assert.ok(failure instanceof CommentNotChanged);
-      assert.match(failure.message, /does not say which.*not changed/u);
-    })
-  );
-
-  const unsaid = await commented();
-  Object.assign(unsaid.comment, { jsdPublic: "false" });
-  const unknown = refusedBy(unsaid, await unsaid.change());
-  assert.ok(unknown instanceof CommentNotChanged);
-  assert.match(unknown.message, /whether the comment is an internal note/u);
-
-  // Jira finds the comment by its id and then answers with one that is no text.
-  const odd = await commented();
-  const { id } = odd.comment;
-  let reads = 0;
-  Object.defineProperty(odd.comment, "id", {
+/** The comment, open to everyone once Jira has answered it `times` times. */
+const openedAfter = (made: Commented, times: number) => {
+  let answered = 0;
+  Object.defineProperty(made.comment, "visibility", {
     enumerable: true,
     get: () => {
-      reads += 1;
-      return reads === 1 ? id : 1;
+      answered += 1;
+      return answered > times ? null : ADMINS;
+    },
+    set: () => {
+      // What is written is read from what was sent.
     },
   });
-  const unreadable = refusedBy(odd, await odd.change());
-  assert.ok(unreadable instanceof CommentNotChanged);
-  assert.match(unreadable.message, /could not be read first/u);
+};
+const readsOf = ({ sent }: Commented) =>
+  sent.filter(
+    ({ method, path }) => method === "GET" && /\/comment\//u.test(path)
+  );
+
+test("a comment opened between two reads is not changed, or goes out as the person approved", async () => {
+  const plain = await commented({ visibility: ADMINS });
+  ok(await plain.change("the role Administrators"));
+  const reads = readsOf(plain).length;
+  assert.ok(reads > 1);
+
+  const between = await commented({ visibility: ADMINS });
+  openedAfter(between, 1);
+  const failure = refusedBy(
+    between,
+    await between.change("the role Administrators")
+  );
+  assert.ok(failure instanceof NotWhatWasApproved);
+
+  for (let times = 2; times < reads; times += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const made = await commented({ visibility: ADMINS });
+    openedAfter(made, times);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await made.change("the role Administrators");
+    for (const { body } of made.sent.filter(({ method }) => method === "PUT")) {
+      assert.deepEqual(body, { body: textToAdf("After"), visibility: ADMINS });
+    }
+  }
+});
+
+test("nothing is written when the comment or who sees it can't be read, and the failure says so", async () => {
+  const unnamed = await commented({ visibility: { type: "role" } });
+  const unsaid = refusedBy(unnamed, await unnamed.change("the role A"));
+  assert.ok(unsaid instanceof NotWhatWasApproved);
+  assert.equal(unsaid.reason, "unreadable");
+
+  const odd = await commented();
+  Object.assign(odd.comment, { jsdPublic: "false" });
+  const unread = refusedBy(odd, await odd.change());
+  assert.ok(unread instanceof CommentNotChanged);
+  assert.match(unread.message, /could not be read first.*not changed/u);
 
   const gone = await commented();
   gone.jira.issues.get("PROJ-1")?.comments.pop();
@@ -144,6 +159,18 @@ test("nothing is written when the comment or its restriction can't be read", asy
   assert.ok(missing instanceof ServiceRefused);
   assert.equal(missing.status, 404);
   assert.match(missing.message, /could not be read first.*not changed/u);
+});
+
+test("a visible_to is refused with where that is said", () => {
+  assert.match(
+    BY_HAND["comments::update"].asked.shown({
+      id: "100",
+      key: "PROJ-1",
+      text: "After",
+      visible_to: "role Administrators",
+    }),
+    /will be refused: "visible_to" is not taken.*names\.seenBy/u
+  );
 });
 
 test("the list says who alone sees a comment, and nothing of one everybody sees", async () => {

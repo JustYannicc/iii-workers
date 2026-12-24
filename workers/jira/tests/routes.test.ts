@@ -72,7 +72,7 @@ const cases = [
   [
     setLanguage.id,
     Effect.asVoid(call(setLanguage, { locale: "de_DE" })),
-    /API token/u,
+    /Account preferences > Language/u,
   ],
   [listRules.id, Effect.asVoid(call(listRules, {})), /Automation REST API/u],
   [

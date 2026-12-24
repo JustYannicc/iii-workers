@@ -7,22 +7,19 @@ import { Site } from "atlassian";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { Comment, Transition } from "./contracts/asked.ts";
 import {
   account,
-  CommentNotChanged,
   Extra,
   Failure,
-  fieldsToSet,
   fieldsWanted,
   IssueKey,
   limit,
   NextStart,
-  NumericId,
   Person,
   ProjectKey,
   site,
   startAt,
-  text,
 } from "./contracts/shared.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -33,6 +30,26 @@ export {
   Failure,
   Person,
 } from "./contracts/shared.ts";
+export {
+  addWorklog,
+  Comment,
+  createComment,
+  createIssue,
+  deleteComment,
+  deleteIssue,
+  describeAddWorklog,
+  describeCreateComment,
+  describeCreateIssue,
+  describeDeleteComment,
+  describeDeleteIssue,
+  describeTransitionIssue,
+  describeUpdateComment,
+  describeUpdateIssue,
+  Transition,
+  transitionIssue,
+  updateComment,
+  updateIssue,
+} from "./contracts/asked.ts";
 export { downloadAttachment } from "./contracts/attachments.ts";
 export {
   IssueChanged,
@@ -52,7 +69,7 @@ export {
   setRuleEnabled,
   subscribeFilter,
 } from "./contracts/routes.ts";
-export { addWorklog, listWorklogs, Worklog } from "./contracts/worklogs.ts";
+export { listWorklogs, Worklog } from "./contracts/worklogs.ts";
 // Each generated function's contract, by name (jira::api::get-issue is apiGetIssue), for callers
 // and for the repository's checks. Written by scripts/contracts.ts.
 // oxlint-disable-next-line no-barrel-file -- 700 generated names; listing them again here would only repeat the generated file
@@ -97,29 +114,6 @@ export const Issue = Schema.Struct({
   subtasks: Schema.Array(Schema.String),
 });
 export type Issue = typeof Issue.Type;
-
-export const Comment = Schema.Struct({
-  author: Schema.NullOr(Person),
-  created: Schema.String,
-  id: Schema.String,
-  text: Schema.String.annotate({
-    description: "The comment as plain text; formatting is not kept.",
-  }),
-  updated: Schema.String,
-  visible_to: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Who alone can see the comment, such as role Administrators; absent when it is not restricted. jira::comments::update takes it.",
-    })
-  ),
-});
-export type Comment = typeof Comment.Type;
-
-export const Transition = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  to: Schema.String.annotate({ description: "The status it moves to." }),
-});
 
 export const listSites = defineFunction({
   description:
@@ -169,103 +163,6 @@ export const getIssue = defineFunction({
   readOnly: true,
 });
 
-export const createIssue = defineFunction({
-  description:
-    "Creates a Jira issue in a project. jira::issue-types::list and jira::create-fields::list say which types the project has and which fields each needs.",
-  error: Failure,
-  id: "jira::issues::create",
-  input: Schema.Struct({
-    account,
-    assignee_id: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Who to assign, by account id (jira::users::search).",
-      })
-    ),
-    description: Schema.optionalKey(
-      text("Plain text; blank lines part paragraphs.")
-    ),
-    due_date: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)).annotate({
-        description: "YYYY-MM-DD.",
-      })
-    ),
-    fields: fieldsToSet,
-    issue_type: Schema.String.check(Schema.isMinLength(1)).annotate({
-      description: "The issue type's name, such as Task or Bug, or its id.",
-    }),
-    labels: Schema.optionalKey(Schema.Array(Schema.String)),
-    parent: Schema.optionalKey(IssueKey),
-    priority: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "The priority's name, such as High.",
-      })
-    ),
-    project: ProjectKey,
-    site,
-    summary: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(255)
-    ),
-  }),
-  output: Schema.Struct({
-    id: Schema.String,
-    key: Schema.String,
-    url: Schema.String,
-  }),
-});
-
-export const updateIssue = defineFunction({
-  description:
-    "Changes fields of a Jira issue: summary, description, assignee, priority, labels, due date or any field by id. Fields left out stay as they are. To change the status, use jira::issues::transition.",
-  error: Failure,
-  id: "jira::issues::update",
-  input: Schema.Struct({
-    account,
-    assignee_id: Schema.optionalKey(
-      Schema.NullOr(Schema.String).annotate({
-        description: "Who to assign, by account id; null leaves it unassigned.",
-      })
-    ),
-    description: Schema.optionalKey(
-      text(
-        "Plain text, replacing the description; blank lines part paragraphs."
-      )
-    ),
-    due_date: Schema.optionalKey(
-      Schema.NullOr(
-        Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u))
-      )
-    ),
-    fields: fieldsToSet,
-    key: IssueKey,
-    labels: Schema.optionalKey(
-      Schema.Array(Schema.String).annotate({
-        description: "The labels it has afterwards, replacing the ones before.",
-      })
-    ),
-    priority: Schema.optionalKey(Schema.String),
-    site,
-    summary: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))
-    ),
-  }),
-  output: Schema.Struct({ key: Schema.String }),
-});
-
-export const deleteIssue = defineFunction({
-  description:
-    "Deletes a Jira issue for good. An issue with subtasks is deleted only with delete_subtasks.",
-  error: Failure,
-  id: "jira::issues::delete",
-  input: Schema.Struct({
-    account,
-    delete_subtasks: Schema.optionalKey(Schema.Boolean),
-    key: IssueKey,
-    site,
-  }),
-  output: Schema.Struct({ key: Schema.String }),
-});
-
 export const listTransitions = defineFunction({
   description:
     "Lists the transitions a Jira issue can take now, each with the status it moves to.",
@@ -274,25 +171,6 @@ export const listTransitions = defineFunction({
   input: Schema.Struct({ account, key: IssueKey, site }),
   output: Schema.Struct({ transitions: Schema.Array(Transition) }),
   readOnly: true,
-});
-
-export const transitionIssue = defineFunction({
-  description:
-    "Moves a Jira issue along its workflow, by a transition's id or name or the status it moves to, such as Done; optionally with a comment.",
-  error: Failure,
-  id: "jira::issues::transition",
-  input: Schema.Struct({
-    account,
-    comment: Schema.optionalKey(text("A comment to add with the move.")),
-    fields: fieldsToSet,
-    key: IssueKey,
-    site,
-    to: Schema.String.check(Schema.isMinLength(1)).annotate({
-      description:
-        "The transition's id or name, or the name of the status it moves to.",
-    }),
-  }),
-  output: Schema.Struct({ key: Schema.String, transition: Transition }),
 });
 
 export const listComments = defineFunction({
@@ -311,55 +189,6 @@ export const listComments = defineFunction({
     next_start_at: NextStart,
   }),
   readOnly: true,
-});
-
-export const createComment = defineFunction({
-  description: "Adds a comment to a Jira issue, in the person's name.",
-  error: Failure,
-  id: "jira::comments::create",
-  input: Schema.Struct({
-    account,
-    key: IssueKey,
-    site,
-    text: text("Plain text; blank lines part paragraphs.").check(
-      Schema.isMinLength(1)
-    ),
-  }),
-  output: Comment,
-});
-
-export const updateComment = defineFunction({
-  description:
-    "Replaces the text of a comment on a Jira issue; the same people see it afterwards. For a comment only a role or group can see, the call names them in visible_to.",
-  error: Schema.Union([Failure, CommentNotChanged]),
-  id: "jira::comments::update",
-  input: Schema.Struct({
-    account,
-    id: NumericId,
-    key: IssueKey,
-    site,
-    text: text("Plain text; blank lines part paragraphs.").check(
-      Schema.isMinLength(1)
-    ),
-    visible_to: Schema.optionalKey(
-      Schema.String.check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(300)
-      ).annotate({
-        description:
-          "Who alone can see the comment, exactly as jira::comments::list gives it, such as role Administrators or group jira-users. Needed for a restricted comment, which then stays visible only to them; left out for any other. It does not change who sees a comment.",
-      })
-    ),
-  }),
-  output: Comment,
-});
-
-export const deleteComment = defineFunction({
-  description: "Deletes a comment from a Jira issue.",
-  error: Failure,
-  id: "jira::comments::delete",
-  input: Schema.Struct({ account, id: NumericId, key: IssueKey, site }),
-  output: Schema.Struct({ id: Schema.String }),
 });
 
 export const listProjects = defineFunction({

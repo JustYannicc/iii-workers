@@ -3,9 +3,11 @@
 import { fromAdf } from "atlassian";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import { addWorklog, listWorklogs } from "./contracts.ts";
 import type { Worklog } from "./contracts.ts";
+import { addWorklogAsked } from "./contracts/asked.ts";
 import { personOf, User } from "./jira-shapes.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
@@ -64,8 +66,10 @@ export const listWorklogsLive = implement(listWorklogs, (input) =>
 
 export const addWorklogLive = implement(addWorklog, (input) =>
   Effect.gen(function* addWorklogHandler() {
+    yield* requirePersonApproval(addWorklog);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
+    yield* addWorklogAsked.heldTo(input, at);
     const started =
       input.started === undefined ? new Date() : new Date(input.started);
     const added = yield* at

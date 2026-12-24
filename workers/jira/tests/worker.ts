@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 
 import { productTestWorker } from "atlassian/testing";
 import { Layer } from "effect";
+import { call, serve } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
 
 import { served } from "../src/functions.ts";
 import { service } from "../src/service.ts";
@@ -20,32 +23,42 @@ export const worker = (
   } = {}
 ) => {
   const jira = fakeJira(options);
+  const gate = new GateStandIn();
+  const tested = productTestWorker({
+    caller: { worker: "harness" },
+    fake: jira.answer,
+    functions: Layer.mergeAll(served, serve(gate.consume)).pipe(
+      Layer.provide(
+        settings.of({
+          default_site: options.default_site ?? "",
+          due_limit: 1000,
+          event_accounts: [],
+          event_attempts: 5,
+          page_size: 25,
+          poll_seconds: 60,
+        })
+      )
+    ),
+    product: "jira",
+    service,
+    sites: Object.fromEntries(
+      jira.sites.map((site) => [new URL(site.url).host, site.id])
+    ),
+    ...(options.token === undefined ? {} : { token: options.token }),
+    ...(options.noDefault === undefined
+      ? {}
+      : { noDefault: options.noDefault }),
+  });
   return {
     jira,
-    ...productTestWorker({
-      fake: jira.answer,
-      functions: served.pipe(
-        Layer.provide(
-          settings.of({
-            default_site: options.default_site ?? "",
-            due_limit: 1000,
-            event_accounts: [],
-            event_attempts: 5,
-            page_size: 25,
-            poll_seconds: 60,
-          })
-        )
-      ),
-      product: "jira",
-      service,
-      sites: Object.fromEntries(
-        jira.sites.map((site) => [new URL(site.url).host, site.id])
-      ),
-      ...(options.token === undefined ? {} : { token: options.token }),
-      ...(options.noDefault === undefined
-        ? {}
-        : { noDefault: options.noDefault }),
-    }),
+    ...tested,
+    /** A call an agent makes, once the person allowed exactly it. */
+    approved: async <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) => {
+      gate.allow(contract, input, "s_1");
+      return await tested.run(
+        call(contract, input, { metadata: { __harness_session: "s_1" } })
+      );
+    },
   };
 };
 

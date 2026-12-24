@@ -1,11 +1,14 @@
-// iii-permissions.yaml lists exactly the reads the worker serves, as scripts/permissions.ts writes
-// it; run `pnpm --filter jira permissions` after the functions change.
+// iii-permissions.yaml and agent-guard's default deny list say what src/marks.ts says, as
+// scripts/permissions.ts and scripts/deny.ts write them; run `pnpm --filter jira permissions` and
+// `pnpm --filter jira deny` after the marks or the functions change.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { test } from "vitest";
 
+import { denied, denyList } from "../scripts/deny.ts";
 import { permissionsYaml } from "../scripts/permissions.ts";
+import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
 
 test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
   const written = readFileSync(
@@ -19,4 +22,27 @@ test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
   assert.ok(rules.includes("  - jira::worklogs::list"));
   assert.ok(!rules.includes("  - jira::api::delete-issue"));
   assert.ok(!rules.includes("  - jira::worklogs::add"));
+});
+
+test("whatever decides who may do what is denied to agents twice, before anything is allowed", () => {
+  const rules = permissionsYaml()
+    .split("\n")
+    .filter((line) => line.startsWith("  - "));
+  const firstAllowed = rules.findIndex((rule) => !rule.includes('"!'));
+  const ours = denied();
+  // Before them what runs by itself: the settings hook, the event and what deletes its places.
+  const byItself = [
+    "jira::on-config-change",
+    onAccountRemoved.id,
+    issueChanged.id,
+    `${issueChanged.id}::poll`,
+  ];
+  assert.deepEqual(
+    rules.slice(0, firstAllowed),
+    [...byItself, ...ours.map(({ glob }) => glob)].map((id) => `  - "!${id}"`)
+  );
+  assert.deepEqual(
+    denyList().filter(({ glob }) => glob.startsWith("jira::")),
+    ours
+  );
 });
