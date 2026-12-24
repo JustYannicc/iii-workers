@@ -417,7 +417,7 @@
   },
   {
     "glob": "chat-history-chatgpt::import",
-    "why": "Only chat-history and an upload start it: called directly, it takes an older export too, which puts old text over newer and removes newer conversations."
+    "why": "Only chat-history and an upload start it: it changes the person's index and may delete exports older than the one it reads."
   },
   {
     "glob": "chat-history-chatgpt::forget-exports",
@@ -425,7 +425,7 @@
   },
   {
     "glob": "chat-history-chatgpt::on-export-uploaded",
-    "why": "Runs when storage reports an upload: called directly, it imports any stored export, an older one too."
+    "why": "Runs when storage reports an upload: called directly, it imports a stored export although nobody uploaded one."
   },
   {
     "glob": "reader::web::fetch",

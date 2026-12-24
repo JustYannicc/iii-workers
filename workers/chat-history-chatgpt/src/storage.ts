@@ -37,7 +37,6 @@ export const listObjects = defineFunction({
     next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
     objects: Schema.Array(
       Schema.Struct({
-        etag: Schema.String,
         key: Schema.String,
         last_modified: Schema.String,
         size: Schema.Int,
@@ -64,12 +63,20 @@ export const isExport = (key: string) => /\.(?:zip|json)$/iu.test(key);
 
 export interface Stored {
   readonly key: string;
+  /** When it was uploaded (Unix milliseconds); 0 when storage gave no date this worker can read. */
   readonly modified: number;
-  /** Which upload under the key it is: its etag, size and time. */
-  readonly upload: string;
 }
 
-/** The exports under `prefix`, newest first. */
+/** How far storage's clock may be ahead of this one before a date it gave is not to be trusted. */
+const SKEW_MS = 5 * 60 * 1000;
+
+/** Whether storage says when it was uploaded, and that is not a time still to come. */
+export const isDated = ({ modified }: Stored) =>
+  modified > 0 && modified <= Date.now() + SKEW_MS;
+
+const orderOf = (stored: Stored) => (isDated(stored) ? stored.modified : 0);
+
+/** The exports under `prefix`, newest first; those whose date says nothing come last. */
 export const exportsIn = (bucket: string, prefix: string) =>
   Effect.gen(function* list() {
     const found: Stored[] = [];
@@ -86,7 +93,6 @@ export const exportsIn = (bucket: string, prefix: string) =>
           found.push({
             key: object.key,
             modified: Date.parse(object.last_modified) || 0,
-            upload: `${object.etag} ${object.size} ${object.last_modified}`,
           });
         }
       }
@@ -96,7 +102,7 @@ export const exportsIn = (bucket: string, prefix: string) =>
       }
       cursor = next;
     }
-    return found.toSorted((a, b) => b.modified - a.modified);
+    return found.toSorted((a, b) => orderOf(b) - orderOf(a));
   });
 
 /** The object could not be fetched from its signed address. */

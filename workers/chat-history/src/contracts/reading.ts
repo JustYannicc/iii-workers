@@ -146,13 +146,20 @@ export const status = defineFunction({
           Schema.Struct({
             at: Time,
             file: Schema.String,
+            kept: Schema.NullOr(Count).annotate({
+              description:
+                "Stored copies that stayed because the export's was worse. When this, notRemoved or skipped is not 0, the source keeps the exports before that one.",
+            }),
             notKept: Schema.NullOr(NotKept).annotate({
               description:
-                "What that export held that the index does not keep; null for an import made before this was counted.",
+                "What that export held that the index does not keep. Every count here is null for an import made before it was kept.",
+            }),
+            notRemoved: Schema.NullOr(Count).annotate({
+              description:
+                "Conversations that export no longer has that stayed, being more than removeAtMostPercent lets one import remove. To let them go, raise the setting and import the export again.",
             }),
             skipped: Schema.NullOr(Count).annotate({
-              description:
-                "Its entries that could not be read, or not whole; null for an import made before this was kept.",
+              description: "What of it could not be read, or not whole.",
             }),
           })
         ),

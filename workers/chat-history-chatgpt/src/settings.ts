@@ -17,7 +17,7 @@ export const settings = defineSettings({
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chat-history"))),
     deleteAfterImport: Schema.Boolean.annotate({
       description:
-        "Delete the export file once every conversation in it could be read. What the index does not keep goes with it: pictures and files, other versions of edited questions and answers, reasoning, and what went to and from tools. Off keeps the file, to import again later.",
+        "Delete an export once a newer whole one was imported. The newest always stays, and so do the older ones while the newest could not be read whole or would have taken something good out of the index. Off keeps them all.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     importOnUpload: Schema.Boolean.annotate({
       description:

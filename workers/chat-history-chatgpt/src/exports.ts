@@ -4,9 +4,18 @@ import { constants } from "node:buffer";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-import { isConversationsFile, parseConversations } from "./parse.ts";
+import { Option, Schema } from "effect";
+
+import { GroupChats, parseGroupChats } from "./group-chats.ts";
+import {
+  isConversationsFile,
+  isGroupChatsFile,
+  parseConversations,
+} from "./parse.ts";
 import type { Parsed } from "./parse.ts";
 import { openZip, ZipUnreadableError } from "./zip.ts";
+
+const decodeGroupChats = Schema.decodeUnknownOption(GroupChats);
 
 /** What all of an export's conversations files may inflate to, together: 8 GiB. */
 export const MAX_EXPORT_BYTES = 8 * 1024 ** 3;
@@ -16,20 +25,23 @@ export class UnreadableError extends Error {
   override readonly name = "UnreadableError";
 }
 
-/** Whether a file is one part of a split export (`conversations-001.json`), not all of it. */
-export const isPart = (name: string): boolean =>
-  /(?:^|\/)conversations-\d+\.json$/iu.test(name);
+/**
+ * Whether an export is only a part of one: a file taken out of the zip. Even a whole
+ * `conversations.json` is, since the group chats are in a file of their own.
+ */
+export const isPart = (name: string): boolean => /\.json$/iu.test(name);
 
 /**
  * How many of an export's entries are the person's pictures and files, which no conversation holds:
- * all but the conversations, ChatGPT's own page and its own data files (`message_feedback.json`).
+ * all but the conversations, ChatGPT's own page (`chat.html`, `index.html` since) and its own data
+ * files (`message_feedback.json`).
  */
 const filesIn = (names: readonly string[]): number =>
   names.filter(
     (name) =>
       !name.endsWith("/") &&
       !isConversationsFile(name) &&
-      !/^(?:chat\.html|[a-z]+(?:_[a-z]+)*\.json)$/u.test(name)
+      !/^(?:(?:chat|index)\.html|[a-z]+(?:_[a-z]+)*\.json)$/u.test(name)
   ).length;
 
 /** What one conversations file of an export holds. */
@@ -48,7 +60,9 @@ const parse = (bytes: Buffer, where: string): Parsed => {
   } catch {
     throw new UnreadableError(`${where} is not JSON`);
   }
-  const parsed = parseConversations(json);
+  const parsed = isGroupChatsFile(where)
+    ? Option.getOrNull(Option.map(decodeGroupChats(json), parseGroupChats))
+    : parseConversations(json);
   if (parsed === null) {
     throw new UnreadableError(`${where} does not hold a list of conversations`);
   }
@@ -93,7 +107,9 @@ export const readExport = async function* readExport(
     }
     let total = 0;
     let files = filesIn(zip.names);
-    for (const entry of names) {
+    // The group chats last: a file ChatGPT made otherwise must not keep the conversations out.
+    const groups = zip.names.filter(isGroupChatsFile);
+    for (const entry of [...names, ...groups]) {
       // oxlint-disable-next-line no-await-in-loop -- one after another is the point: one file's text in memory at a time.
       const bytes = await zip.read(entry, constants.MAX_STRING_LENGTH);
       total += bytes.length;

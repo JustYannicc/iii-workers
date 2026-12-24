@@ -39,6 +39,13 @@ export const settings = defineSettings({
           "How many messages chat-history::read returns unless asked.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(40))),
+    removeAtMostPercent: between(0, 100)
+      .annotate({
+        title: "Most conversations one import removes (%)",
+        description:
+          "How much of what the index holds of a source one import may remove because the export no longer has it; one conversation always may go, unless this is 0. When it would be more, none goes, and chat-history::status says so.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     searchLimit: between(1, 50)
       .annotate({
         description:

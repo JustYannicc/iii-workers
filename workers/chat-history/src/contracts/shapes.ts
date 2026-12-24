@@ -81,6 +81,10 @@ export const Incoming = Schema.Struct({
     Schema.Boolean,
     "Part of it could not be read: it goes in only where the index has no copy of it, and never replaces one."
   ),
+  otherVersions: optional(
+    Count,
+    "Messages of versions of it the person did not last see. They say why a copy has fewer messages than the one in the index; without them such a copy does not replace it."
+  ),
 });
 export type Incoming = typeof Incoming.Type;
 
@@ -147,7 +151,19 @@ export const ImportResult = Schema.Struct({
   conversations: Schema.Struct({
     added: Count,
     changed: Count,
+    kept: Count.annotate({
+      description:
+        "Stored copies that stayed because the export's was worse: not read whole, or with fewer messages and nothing in the export that says why.",
+    }),
+    notRemoved: Count.annotate({
+      description:
+        "Conversations the export no longer has that stayed all the same, since they were more than removeAtMostPercent lets one import remove.",
+    }),
     removed: Count,
+    repeated: Count.annotate({
+      description:
+        "Copies of a conversation the export held a second time: the first one counts.",
+    }),
     unchanged: Count,
   }),
   file: Schema.String,
@@ -158,11 +174,11 @@ export const ImportResult = Schema.Struct({
   messages: Count,
   notKept: NotKept.annotate({
     description:
-      "What the export held that the index does not keep. The source may have deleted the export now that it is in: when a count is not 0, tell the person before they throw their own copy away.",
+      "What the export held that the index does not keep. It is still in the export, which the source keeps until a newer one is in: when a count is not 0, tell the person before they throw their own copy away.",
   }),
   skipped: Count.annotate({
     description:
-      "Entries that were not conversations, and conversations of which a part could not be read. When it is not 0, nothing was removed, no copy in the index was replaced by such a one, and the source keeps the export.",
+      "Files, entries and conversations of the export that could not be read, or not whole. When it is not 0, nothing was removed, and no copy in the index was replaced by one that was not read whole.",
   }),
   source: SourceName,
 });

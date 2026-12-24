@@ -11,9 +11,11 @@
 // of a canvas document). Left out without a count: system and tool messages, hidden ones (custom
 // instructions, memory), reasoning, and browsing results.
 //
-// Anything else is something this reader does not know: a content or part of another type, or a
-// branch that does not lead back to its first message. Such a conversation is `incomplete` and
-// counted as skipped, so the export stays and nothing good is replaced by it.
+// Anything else is something this reader does not know: a content or part of another type, a node
+// that says nothing of its message, a tree in pieces. Such a conversation is `incomplete` and counted
+// as skipped. OpenAI documents none of this, so there will be more that this reader misses: nothing
+// here decides on its own that an export can go (src/importer.ts), and a copy with fewer messages
+// never replaces a stored one unless its other versions say why (chat-history's index).
 
 import type { Incoming } from "chat-history/contracts";
 
@@ -55,7 +57,7 @@ const isHidden = ({ metadata }: Json) =>
 
 const readNode = (node: Json): Read => {
   const { message } = node;
-  if (message === null || message === undefined) {
+  if (message === null) {
     return LEFT_OUT;
   }
   if (!isObject(message)) {
@@ -70,7 +72,8 @@ const readNode = (node: Json): Read => {
   }
   const said = contentText(message);
   const recipient = text(message.recipient) ?? "all";
-  const isForAll = recipient === "all";
+  // Whatever a person writes is theirs, a tool's name before it or not.
+  const isForAll = recipient === "all" || role === "user";
   const written = isForAll ? said : documentIn(recipient, said ?? "");
   if (written === undefined) {
     return UNKNOWN;
@@ -136,6 +139,24 @@ const leafOf = (raw: Json, mapping: Json): string | null => {
   return newest;
 };
 
+/**
+ * Whether the tree is one this reader knows: every node says what its message is, if only `null`,
+ * there is one first node, and some node beside it has a message.
+ */
+const isKnownTree = (mapping: Json) => {
+  const nodes = Object.values(mapping);
+  const known = nodes.filter(isObject).filter((node) => "message" in node);
+  const first = known.filter(
+    ({ parent }) => parent === null || parent === undefined
+  );
+  return (
+    nodes.length > 0 &&
+    known.length === nodes.length &&
+    first.length === 1 &&
+    (nodes.length === 1 || known.some(({ message }) => message !== null))
+  );
+};
+
 interface Told {
   readonly conversation: Incoming;
   readonly otherVersions: number;
@@ -167,18 +188,29 @@ const conversationOf = (raw: unknown): Told | null => {
   const current = text(raw.current_node);
   const isLeafLost = current !== null && current !== leaf;
   const isIncomplete =
-    !seen.isWhole || isLeafLost || read.some((each) => each.is === "unknown");
+    !isKnownTree(mapping) ||
+    !seen.isWhole ||
+    isLeafLost ||
+    read.some((each) => each.is === "unknown");
   const times = messages
     .map((message) => message.createdAt)
     .filter((at): at is number => at !== null);
   const createdAt = millis(raw.create_time) ?? times[0] ?? 0;
   const updatedAt = millis(raw.update_time) ?? times.at(-1) ?? createdAt;
   const title = text(raw.title)?.trim();
+  const otherVersions = Object.keys(mapping).filter((nodeId) => {
+    if (onBranch.has(nodeId)) {
+      return false;
+    }
+    const { is } = nodeAt(nodeId);
+    return is === "kept" || is === "unknown";
+  }).length;
   const conversation: Incoming = {
     archived: raw.is_archived === true,
     createdAt,
     id,
     messages,
+    otherVersions,
     title: title === undefined || title === "" ? "Untitled" : title,
     updatedAt,
     url: `https://chatgpt.com/c/${encodeURIComponent(id)}`,
@@ -187,16 +219,14 @@ const conversationOf = (raw: unknown): Told | null => {
     conversation: isIncomplete
       ? { ...conversation, incomplete: true }
       : conversation,
-    otherVersions: Object.keys(mapping).filter((nodeId) => {
-      if (onBranch.has(nodeId)) {
-        return false;
-      }
-      const { is } = nodeAt(nodeId);
-      return is === "kept" || is === "unknown";
-    }).length,
+    otherVersions,
     toolTexts: read.filter((each) => each.is === "for a tool").length,
   };
 };
+
+/** The export's file of group chats (src/group-chats.ts). */
+export const isGroupChatsFile = (name: string): boolean =>
+  /(?:^|\/)group_chats\.json$/u.test(name);
 
 /** The export's file names that hold conversations, in the order they are read. */
 export const isConversationsFile = (name: string): boolean =>

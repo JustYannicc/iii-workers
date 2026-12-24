@@ -24,7 +24,7 @@ import { ExportFile } from "./source.ts";
 
 export const importConversations = defineFunction({
   description:
-    "Brings in an assistant's conversations through its source (ChatGPT: the newest data export in its storage bucket): new and changed ones go in, and those a whole export no longer has come out. It takes an export uploaded no earlier than the one last imported, as an upload does by itself; an older one fails with OlderExport, since it would put old text over newer and remove newer conversations. ChatGPT's source deletes the export file once every conversation in it could be read (its setting deleteAfterImport); `notKept` says what went with it that the index does not keep.",
+    "Brings in an assistant's conversations through its source (ChatGPT: the newest data export in its storage bucket): new and changed ones go in, and those a whole export no longer has come out. It takes an export uploaded no earlier than the one last imported, as an upload does by itself; an older one fails with OlderExport, since it would put old text over newer and remove newer conversations. ChatGPT's source keeps the export it read, and deletes those uploaded before it once it was read whole (its setting deleteAfterImport).",
   error: Schema.Union([NoSource, ImportFailed, OlderExport]),
   id: "chat-history::import",
   input: takesOnly(
@@ -56,12 +56,18 @@ const write = { facts: () => ({ effect: "write" as const }) };
 
 export const forget = defineFunction({
   description:
-    "Removes one conversation from this index: its messages, its words in the full-text index and its passages for search by meaning, overwritten on disk. The assistant keeps it; the next import of an export that still has it brings it back.",
+    "Removes one conversation from this index: its messages, its words in the full-text index and its passages for search by meaning, overwritten on disk. It stays in the assistant, and in the exports the source stores (`exports` says how many): importing one that has it brings it back. The person deletes those with chat-history-<source>::forget-exports.",
   error: NotFound,
   guard: write,
   id: "chat-history::forget",
   input: takesOnly(Schema.Struct(Target)),
-  output: Schema.Struct({ forgotten: Count }),
+  output: Schema.Struct({
+    exports: Schema.NullOr(Count).annotate({
+      description:
+        "Export files the source still stores, which can hold the conversation: tell the person. Null when the source does not answer.",
+    }),
+    forgotten: Count,
+  }),
 });
 
 export const forgetAll = defineFunction({
@@ -117,7 +123,7 @@ export const ingestBegin = defineFunction({
 
 export const ingestAdd = defineFunction({
   description:
-    "Puts a batch of a source's conversations in the index: new ones added, changed ones replaced, but never by a copy that is incomplete.",
+    "Puts a batch of a source's conversations in the index: new ones added, changed ones replaced, but never by a worse copy: one that is incomplete, or has fewer messages than its other versions account for.",
   error: ImportGone,
   id: "chat-history::ingest::add",
   input: takesOnly(
@@ -133,7 +139,7 @@ export const ingestAdd = defineFunction({
 
 export const ingestFinish = defineFunction({
   description:
-    "Closes an import: removes what a whole import no longer has, records it, raises chat-history::on-conversations-changed and starts embedding.",
+    "Closes an import: removes what a whole import no longer has, unless that is more than the removeAtMostPercent setting allows, records it, raises chat-history::on-conversations-changed and starts embedding.",
   error: ImportGone,
   id: "chat-history::ingest::finish",
   input: takesOnly(
