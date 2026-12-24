@@ -48,7 +48,7 @@ export const Gone = Schema.Struct({
   }),
 }).annotate({
   description: readNow(
-    "Exactly what goes when this update takes the place of what the item has now, as content in google-forms::forms::get shows it; {} when nothing goes. It goes with an update that gives choiceQuestion, dateQuestion, grading, scaleQuestion or videoItem.video, which Google replaces whole, and with no other. What the update gives another value is not named, nor what goes because the question becomes one of another field, such as a text instead of choices."
+    "Exactly what goes when this update takes the place of what the item has now, as content in google-forms::forms::get shows it; {} when nothing goes. It goes with an update whose mask names choiceQuestion, dateQuestion, grading, scaleQuestion or videoItem.video, which Google replaces whole, and with no other; a grading that is taken off goes whole. What the update gives another value is not named, nor what goes because the question becomes one of another field, such as a text instead of choices."
   ),
 });
 export type Gone = typeof Gone.Type;
