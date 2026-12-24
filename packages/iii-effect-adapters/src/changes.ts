@@ -98,7 +98,14 @@ export const changes = <C extends Change, R = never, RE = never>(
     description: `Polls for what ${event.id} reports and calls it once per change. Runs by itself while something observes ${event.id}; call it to poll now.`,
     error: PollFailed,
     id: pollId(event.id),
-    input: Schema.Struct({}),
+    input: Schema.Struct({
+      due_only: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Leave out the accounts still waiting after a refusal, as the worker's own clock does. Without it every account is asked now.",
+        })
+      ),
+    }),
     internal: true,
     // It asks the service and raises the worker's own event: in nobody's name.
     onBehalf: "nobody_else",
@@ -195,15 +202,17 @@ export const changes = <C extends Change, R = never, RE = never>(
 
       // The keys whose last look failed, and when each may be asked again. In memory: a restart
       // asks once more. The clock's own wait covers a poll whose every key failed; this one covers
-      // the key that is refused while others answer, or page a second apart.
+      // the key that is refused while others answer, or page a second apart. Only the clock waits: a
+      // poll made by hand asks every key now.
       const refusals = new Map<
         string,
         { readonly failures: number; readonly until: number }
       >();
-      const lookUnlessWaiting = (at: string) =>
+      const lookUnlessWaiting = (at: string, dueOnly: boolean) =>
         Effect.gen(function* lookOrWait() {
           const before = refusals.get(at);
           if (
+            dueOnly &&
             before !== undefined &&
             (yield* Clock.currentTimeMillis) < before.until
           ) {
@@ -232,11 +241,11 @@ export const changes = <C extends Change, R = never, RE = never>(
 
       // Every key's look, one after the other; one key failing does not hold the others, and the
       // poll fails (for the clock to back off) only when every key failed.
-      const lookAtEach = (keys: readonly string[]) =>
+      const lookAtEach = (keys: readonly string[], dueOnly: boolean) =>
         Effect.gen(function* everyKey() {
           const looks = yield* Effect.all(
             keys.map((at) =>
-              lookUnlessWaiting(at).pipe(
+              lookUnlessWaiting(at, dueOnly).pipe(
                 Effect.map((one): KeyLook => ({ ...one, key: at })),
                 Effect.result
               )
@@ -281,18 +290,18 @@ export const changes = <C extends Change, R = never, RE = never>(
         });
 
       const keysOf = options.keys;
-      const lookAll =
+      const lookAll = (dueOnly: boolean) =>
         keysOf === undefined
           ? guarded("")
-          : keysOf.pipe(Effect.flatMap(lookAtEach));
+          : keysOf.pipe(Effect.flatMap((keys) => lookAtEach(keys, dueOnly)));
 
       // One poll at a time in this process: a call by hand while the clock's poll runs is skipped.
-      const handler = () =>
+      const handler = ({ due_only }: { readonly due_only?: boolean }) =>
         Effect.gen(function* pollUnlessPolling() {
           const ran = yield* Semaphore.withPermitsIfAvailable(
             polling,
             1
-          )(lookAll);
+          )(lookAll(due_only === true));
           if (ran._tag === "Some") {
             return ran.value;
           }
@@ -320,7 +329,7 @@ export const changes = <C extends Change, R = never, RE = never>(
           // Through the engine, so each tick is an invocation with its wide event and trace.
           const result = yield* call(
             spec,
-            {},
+            { due_only: true },
             { dispatch: "remote", timeout: Duration.sum(limit, LEASE_MARGIN) }
           ).pipe(Effect.result);
           if (result._tag === "Success") {

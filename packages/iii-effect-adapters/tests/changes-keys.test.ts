@@ -131,8 +131,7 @@ const setup = (observed: Set<string>) => {
 };
 
 test("each key keeps its own record, and one key failing holds no other", async () => {
-  const observed = new Set([onUpload.id]);
-  const { raised, run, service, spec } = setup(observed);
+  const { raised, run, service, spec } = setup(new Set([onUpload.id]));
   const result = await run(
     Effect.gen(function* keyed() {
       yield* call(spec, {});
@@ -151,7 +150,6 @@ test("each key keeps its own record, and one key failing holds no other", async 
         }),
       };
       service.refusing.delete("home");
-      yield* passUnobserved(observed, "1 minute");
       const third = yield* call(spec, {});
       return { records, second, third };
     })
@@ -196,29 +194,29 @@ test("a refused key waits by itself, as long as the service asked and longer eac
   const homeAsked = () => service.asked.filter((key) => key === "home").length;
   const counts = await run(
     Effect.gen(function* waiting() {
-      yield* call(spec, {});
+      yield* call(spec, { due_only: true });
       service.refusing.add("home");
       service.asks.set("retry_after", 300);
-      yield* call(spec, {});
+      yield* call(spec, { due_only: true });
       const refused = homeAsked();
       yield* passUnobserved(observed, "4 minutes");
-      const waited = yield* call(spec, {});
+      const waited = yield* call(spec, { due_only: true });
       const during = homeAsked();
       yield* passUnobserved(observed, "1 minute");
       // Asked again after its five minutes, and refused without a wait of the service's: the
       // second refusal in a row waits four ticks of 30 seconds.
       service.asks.clear();
-      yield* call(spec, {});
+      yield* call(spec, { due_only: true });
       const again = homeAsked();
       yield* passUnobserved(observed, "1 minute");
-      yield* call(spec, {});
+      yield* call(spec, { due_only: true });
       const doubled = homeAsked();
       yield* passUnobserved(observed, "1 minute");
       service.refusing.delete("home");
-      yield* call(spec, {});
+      yield* call(spec, { due_only: true });
       const back = homeAsked();
       // Answered: no wait is left.
-      yield* call(spec, {});
+      yield* call(spec, { due_only: true });
       return {
         after: homeAsked(),
         again,
@@ -247,6 +245,22 @@ test("a refused key waits by itself, as long as the service asked and longer eac
     ]
   );
   assert.equal(service.asked.filter((key) => key === "work").length, 7);
+});
+
+test("a poll made by hand asks a refused key now", async () => {
+  const { run, service, spec } = setup(new Set([onUpload.id]));
+  const byHand = await run(
+    Effect.gen(function* asking() {
+      yield* call(spec, {});
+      service.add("home", "upload");
+      service.refusing.add("home");
+      service.asks.set("retry_after", 300);
+      yield* call(spec, {});
+      service.refusing.delete("home");
+      return yield* call(spec, {});
+    })
+  );
+  assert.equal(byHand.emitted, 1);
 });
 
 test("a poll fails only when every key failed, so the clock backs off", async () => {
