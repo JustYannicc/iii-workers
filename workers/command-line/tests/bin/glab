@@ -6,6 +6,19 @@ if (command === "env") {
   console.log(JSON.stringify(process.env));
 } else if (command === "hang") {
   setInterval(() => null, 1000);
+} else if (command === "each" || command === "together") {
+  // Several requests, `POST /path` each: one after the other, or all at once.
+  const ask = async (one) => {
+    const [method, path] = one.split(" ");
+    await (await fetch(`http://${process.env.GITLAB_HOST}${path}`, { method })).text();
+  };
+  if (command === "together") {
+    await Promise.all(rest.map(ask));
+  } else {
+    for (const one of rest) {
+      await ask(one);
+    }
+  }
 } else {
   const base = `http://${process.env.GITLAB_HOST}`;
   const asked = command === "api" ? ["GET", "/api/v4/user"] : [command, ...rest];

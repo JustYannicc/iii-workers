@@ -51,12 +51,12 @@ So a tool that prints its own token prints the placeholder, and nothing in a pro
 
 **What a request may do** is judged on the request, not on the command's name:
 
-- Only addresses on the list in `src/open.ts` are reached, each with the methods written there. Any other is stopped as `not_open`. Left out on purpose are keys, tokens and secret values, purchases and whatever else adds to a bill, new deployments and anything that runs code, and GitLab's GraphQL, release downloads and artifacts.
+- Only addresses on the list in `src/open.ts` are reached, each with the methods written there. Any other is stopped as `not_open`. Left out on purpose are keys, tokens and secret values, purchases and what else is known to add to a bill, new deployments, retried jobs and what else runs code, and GitLab's GraphQL, release downloads and artifacts.
 - `command-line::read` sends only the list's reads. `command-line::run` sends its changes too, after a person approved exactly that command as the account it names. One command may make several changes.
 - In every JSON answer a field named like a credential is blanked, beside what connect withholds itself. A credential under a name that does not say so, or inside a text, such as a job's log or a file, would pass.
 - `npm` runs only the commands that talk to the registry, none that install or run a package.
 
-**What it does not do.** A tool sees no files of yours, so commands that deploy or publish a folder have nothing to work on. Answers above connect's limit, live streams and other hosts of a vendor (a log service, a database) are not reached. The command and what it printed are the caller's to read; the worker's events hold the tool, the account, the exit code and counts.
+**What it does not do.** Some commands ask for an address that is not open yet and say so; opening one is a line in `src/open.ts`. Values connect withholds stay withheld, such as those of Vercel's DNS records. A tool sees no files of yours, so commands that deploy or publish a folder have nothing to work on. Answers above connect's limit, live streams and other hosts of a vendor (a log service, a database) are not reached. The command and what it printed are the caller's to read; the worker's events hold the tool, the account, the exit code and counts.
 
 **`gh`** runs in iii's own [`github`](https://github.com/iii-hq/workers/tree/main/github) worker, with the sign-in connect hands that worker. This worker only asks it who it is signed in as, for the same line on the Connections page.
 

@@ -89,6 +89,7 @@ test("nothing that charges the person, deploys on a read or runs code is reached
       "POST /v13/deployments",
       "POST /v1/sandboxes",
       "POST /v1/projects/p/unpause",
+      "POST /v11/projects",
     ]),
     []
   );
@@ -101,6 +102,24 @@ test("nothing that charges the person, deploys on a read or runs code is reached
     ]),
     []
   );
+});
+
+test("a GitLab job is not started, an npm seat not bought, a ref not written", () => {
+  assert.deepEqual(
+    openOf("glab", [
+      "POST /api/v4/projects/1/jobs/2/retry",
+      "POST /api/v4/projects/1/pipelines/2/retry",
+      "GET /api/v4/projects/1/merge_requests/2/merge_ref",
+    ]),
+    []
+  );
+  assert.deepEqual(openOf("npm", ["PUT /-/org/o/user"]), []);
+});
+
+test("only a package's name is taken for one", () => {
+  const packages = ["GET /js-tokens", "GET /@scope%2Fname", "GET /_old"];
+  assert.deepEqual(openOf("npm", packages), packages);
+  assert.deepEqual(openOf("npm", ["GET /-%2Fnpm%2Fv1%2Ftokens", "GET /-"]), []);
 });
 
 test("an address in other capitals or with an ending is not the one on the list", () => {
@@ -123,6 +142,7 @@ test("a credential's field is told from what only sounds like one", () => {
     "support_pin",
     "privateKeys",
     "database_url",
+    "inviteCode",
   ];
   assert.deepEqual(named.filter(namesCredential), named);
   const plain = [
@@ -149,6 +169,9 @@ test("credentials are blanked in lines of JSON and after a byte order mark too",
   );
   assert.equal(masked('\uFEFF{"token":"x"}'), '{"token":"[withheld]"}');
   assert.equal(masked("token: x"), "token: x");
+  // Megabytes of blank lines after what begins as JSON are read once, not again and again.
+  const blank = `{}${"\n".repeat(4_000_000)}`;
+  assert.equal(masked(blank), blank);
 });
 
 test("a container has no network, no privilege, no log and an end", () => {

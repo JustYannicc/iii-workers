@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+// A stand-in for npm: reads the registry's address from its .npmrc and prints what a path answers.
+import { readFileSync } from "node:fs";
+
+const [, path] = process.argv.slice(2);
+const [, registry] = /^registry=(.*)\/$/mu.exec(
+  readFileSync(`${process.env.HOME}/.npmrc`, "utf-8")
+);
+console.log(await (await fetch(registry + path)).text());

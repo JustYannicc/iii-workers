@@ -71,24 +71,36 @@ const served = (run: Run, line: Line) =>
     let answered = 0;
     let open = 0;
     let changed = false;
+    // Changes on their way: whatever ends the run meanwhile, they may be made.
+    let changing = 0;
     const sending = yield* Semaphore.make(SENT_AT_ONCE);
+    const settle = (ask: Ask, mayBeMade: boolean) => {
+      open -= 1;
+      if (run.mayChange && !READS.has(ask.method)) {
+        changing -= 1;
+        changed ||= mayBeMade;
+      }
+    };
     const answer = (ask: Ask) =>
       sending.withPermit(passOn(run, ask)).pipe(
-        Effect.flatMap((passed) => {
-          if (passed.stopped !== undefined) {
-            stopped.push({ method: ask.method, why: passed.stopped });
-          } else if (passed.reply.status < 300) {
+        Effect.flatMap(({ reply, stopped: why }) => {
+          settle(
+            ask,
+            why === undefined
+              ? reply.status < 400 || reply.status >= 500
+              : why === "too_large"
+          );
+          if (why !== undefined) {
+            stopped.push({ method: ask.method, why });
+          } else if (reply.status < 300) {
             answered += 1;
           }
-          open -= 1;
-          changed ||= passed.stopped === undefined && !READS.has(ask.method);
-          return line.tell({ answer: { ...passed.reply, id: ask.id } });
+          return line.tell({ answer: { ...reply, id: ask.id } });
         }),
         Effect.tapError((failure) =>
           Effect.sync(() => {
             // No answer to a change is no proof that it was not made.
-            changed ||=
-              failure._tag === "ServiceUnavailable" && !READS.has(ask.method);
+            settle(ask, failure._tag === "ServiceUnavailable");
           })
         ),
         Effect.catchCause((cause) => Deferred.failCause(broken, cause))
@@ -107,13 +119,16 @@ const served = (run: Run, line: Line) =>
         if (open > MOST_OPEN) {
           return yield* new ToolNotRun({ reason: "broke_off", tool: run.tool });
         }
+        if (run.mayChange && !READS.has(said.ask.method)) {
+          changing += 1;
+        }
         yield* FiberSet.run(requests, answer(said.ask));
       }
     });
     const done = yield* Effect.raceFirst(ended, Deferred.await(broken)).pipe(
       // Something was changed before it broke: that is what has to be said first.
       Effect.mapError((failure) =>
-        changed
+        changed || changing > 0
           ? new ToolNotRun({ reason: "broke_off", tool: run.tool })
           : failure
       )
