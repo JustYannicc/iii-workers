@@ -43,19 +43,24 @@ export const afterwards = (
 
 export const WhomAfter = Schema.Literals(["as_before", "changed", "not_said"]);
 
-const WHY = {
-  not_said:
-    "Nothing was changed: Zendesk does not say who may use the macro, and does not say either that a change leaves that as it is.",
-  refused:
-    "Zendesk refused the change, and nothing was changed. Who may use the macro is sent again with it, and Zendesk refuses that once the group or the person is gone. If the title and the other fields are right, this is why.",
-} as const;
-
-/** A macro is not changed, for who may use it. */
+/** A view or a macro is not changed, for who may use it. */
 export class WhoMayUseIt extends Schema.TaggedError<WhoMayUseIt>()(
   "WhoMayUseIt",
-  { reason: Schema.Literals(["not_said", "refused"]) }
+  {
+    reason: Schema.Literals(["not_said", "refused"]).annotate({
+      description:
+        "Nothing was changed either way. not_said: Zendesk does not say who may use the view or the macro, which is sent again with a change. refused: Zendesk refused the change with status; that the group or the person who may use it is gone may be why, and so may a title or another field it will not take.",
+    }),
+    status: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "For refused: the HTTP status Zendesk answered.",
+      })
+    ),
+  }
 ) {
   override get message() {
-    return `${WHY[this.reason]} A person sets who may use it in Zendesk first.`;
+    return this.reason === "not_said"
+      ? "Nothing was changed: Zendesk does not say who may use this, which is sent again with a change. A person changes it in Zendesk."
+      : `Zendesk refused the change (HTTP ${this.status ?? "unknown"}), and nothing was changed. Who may use this is sent again with a change, and that the group or the person is gone may be why. A person then sets who may use it in Zendesk first.`;
   }
 }

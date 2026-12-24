@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 
 import type { Answer } from "connect/testing";
-import type { Schema } from "effect";
+import type { Effect, Schema } from "effect";
 import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -13,13 +14,15 @@ import {
   describeUpdateOAuthClient,
   describeUpdateTicket,
   applyMacro,
+  createComment,
+  createTicket,
   previewMacro,
   WhoMayUseIt,
   updateApiToken,
   updateOAuthClient,
   updateTicket,
 } from "../src/contracts.ts";
-import { allowed, linesOf } from "./gate.ts";
+import { allowed, linesOf, untyped } from "./gate.ts";
 import type { Has } from "./gate.ts";
 import { answering, ok, rawTicket, success } from "./harness.ts";
 import { RESTRICTION, world } from "./there.ts";
@@ -68,93 +71,88 @@ const GROUPS = { id: 360, ids: [360, 361], type: "Group" };
 
 const after = (restriction: Json) => ok({ view: { id: 50, restriction } });
 
-test("a macro with a new title is sent with whom it was for, and nobody is everybody", async () => {
+const THINGS = ["macro", "view"] as const;
+
+test("a view or a macro with a new title is sent with whom it was for, and nobody is everybody", async () => {
+  const cases = THINGS.flatMap((thing) =>
+    [RESTRICTION, GROUPS, MINE, null].map(
+      (restriction) => [thing, restriction] as const
+    )
+  );
   const all = await inTurn(
-    [RESTRICTION, GROUPS, MINE],
-    async (restriction) => await changed("macro", { restriction })
+    cases,
+    async ([thing, restriction]) => await changed(thing, { restriction })
   );
   assert.deepEqual(
     all.map(({ body, came }) => [body, came]),
-    [RESTRICTION, GROUPS, MINE].map((restriction) => [
-      { macro: { restriction, title: "Mine" } },
+    cases.map(([thing, restriction]) => [
+      {
+        [thing]:
+          restriction === null
+            ? { title: "Mine" }
+            : { restriction, title: "Mine" },
+      },
       "as_before",
     ])
   );
-  const open = await changed("macro", { restriction: null });
-  assert.deepEqual(
-    [open.body, open.came],
-    [{ macro: { title: "Mine" } }, "as_before"]
-  );
 });
 
-test("a macro Zendesk does not say the people of is not changed, and the failure says why", async () => {
+test("one Zendesk does not say the people of is not changed", async () => {
+  const unsaid: readonly Parameters<typeof changed>[1][] = [
+    {},
+    { restriction: {} },
+    { restriction: "all" },
+    { restriction: { type: "Group" } },
+  ];
   const all = await inTurn(
-    [
-      {},
-      { restriction: {} },
-      { restriction: "all" },
-      { restriction: { type: "Group" } },
-    ],
-    async (before) => await changed("macro", before)
+    THINGS.flatMap((thing) => unsaid.map((before) => [thing, before] as const)),
+    async ([thing, before]) => await changed(thing, before)
   );
   for (const { body, came, said } of all) {
     assert.deepEqual([body, came], [undefined, "WhoMayUseIt"]);
-    assert.match(said, /"not_said"/u);
+    assert.match(said, /"reason":"not_said"/u);
   }
-  assert.match(
-    new WhoMayUseIt({ reason: "not_said" }).message,
-    /does not say who may use the macro/u
-  );
 });
 
-test("a macro whose group is gone fails with that, and any other refusal as it is", async () => {
+test("one whose group may be gone fails with that and Zendesk's status, and any other refusal as it is", async () => {
   const sent = { restriction: RESTRICTION };
-  const gone = await changed("macro", sent, ok({}, 422));
-  const other = await changed("macro", sent, ok({}, 403));
-  const open = await changed("macro", { restriction: null }, ok({}, 422));
-  assert.equal(gone.came, "WhoMayUseIt");
-  assert.match(gone.said, /"refused"/u);
-  assert.match(
-    new WhoMayUseIt({ reason: "refused" }).message,
-    /once the group or the person is gone.*sets who may use it in Zendesk first/u
+  const gone = await inTurn(
+    THINGS,
+    async (thing) => await changed(thing, sent, ok({}, 422))
   );
+  for (const { came, said } of gone) {
+    assert.equal(came, "WhoMayUseIt");
+    assert.match(said, /"reason":"refused"/u);
+    assert.match(said, /"status":422/u);
+  }
+  assert.match(
+    new WhoMayUseIt({ reason: "refused", status: 422 }).message,
+    /\(HTTP 422\), and nothing was changed.*may be why/u
+  );
+  const other = await changed("macro", sent, ok({}, 403));
+  const open = await changed("view", { restriction: null }, ok({}, 422));
   assert.deepEqual(
     [other.came, open.came],
     ["ServiceRefused", "ServiceRefused"]
   );
 });
 
-test("a view's people are left to Zendesk, and the answer says whether they are as before", async () => {
+test("the answer says whether who may use it is as before", async () => {
   const before = { restriction: GROUPS };
-  const cases: readonly (readonly [Parameters<typeof changed>[1], Answer?])[] =
-    [
-      [before],
-      [before, after({ ...GROUPS, ids: [361, 360] })],
-      [before, after(null)],
-      [before, after(MINE)],
-      [before, ok({ view: { id: 50 } })],
-      [{}, after(null)],
-      [{ restriction: null }, after(null)],
-    ];
-  const all = await inTurn(
-    cases,
-    async ([was, then]) => await changed("view", was, then)
-  );
+  const cases: readonly (readonly [Answer, string])[] = [
+    [after({ ...GROUPS, ids: [361, 360] }), "as_before"],
+    [after(null), "changed"],
+    [after(MINE), "changed"],
+    [after({ ...GROUPS, ids: [360] }), "changed"],
+    [ok({ view: { id: 50 } }), "not_said"],
+  ];
   assert.deepEqual(
-    all.map(({ came }) => came),
-    [
-      "as_before",
-      "as_before",
-      "changed",
-      "changed",
-      "not_said",
-      "not_said",
-      "as_before",
-    ]
+    await inTurn(cases, async ([then]) => {
+      const { came } = await changed("view", before, then);
+      return came;
+    }),
+    cases.map(([, came]) => came)
   );
-  for (const { body } of all) {
-    assert.deepEqual(body, { view: { title: "Mine" } });
-  }
 });
 
 const URI = "https://old.example.com/back";
@@ -277,6 +275,46 @@ test("a field of several options is set only while it holds the ones the person 
   assert.equal(await setting(holds([4]), { value }), "not_found");
   assert.equal(await setting([], { value }), "not_found");
   assert.equal(await setting([], { value: null }), "not_found");
+});
+
+test("a name a custom field, a requester or a file does not take is refused by that name", async () => {
+  const { run, sent } = answering(world());
+  const told = async (made: Effect.Effect<unknown, unknown, IIIWorker>) => {
+    const result = await run(made);
+    assert.ok(result._tag === "Failure");
+    return JSON.stringify(result.failure);
+  };
+  const field = { ...FIELD, value: ["gold"], value_new: ["blue"] };
+  const file = { file_name: "a.txt", name: "a.txt", upload: "up1" };
+  assert.match(
+    await told(
+      call(untyped(updateTicket), { ...ticket, custom_fields: [field] })
+    ),
+    /it takes no field value_new, only id, title, value, value_now/u
+  );
+  assert.match(
+    await told(
+      call(untyped(createTicket), {
+        body: "Hi",
+        requester: { email: "bo@example.com", nme: "Bo" },
+        subject: "Jam",
+      })
+    ),
+    /it takes no field nme/u
+  );
+  assert.match(
+    await told(
+      call(untyped(createComment), {
+        ...ticketOn,
+        body: "Hi",
+        public: true,
+        ticket_id: 7,
+        uploads: [file],
+      })
+    ),
+    /it takes no field name, only/u
+  );
+  assert.equal(sent.length, 0);
 });
 
 test("the line says which options a new list adds and takes off", async () => {

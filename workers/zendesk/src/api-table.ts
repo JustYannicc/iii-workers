@@ -107,11 +107,8 @@ export interface Entry {
     params: Readonly<Record<string, string>>,
     isBrief: boolean
   ) => string;
-  /**
-   * For a view or a macro, how who may use it goes along with a change: left out where Zendesk says
-   * that it then stays, else sent again as it is.
-   */
-  readonly whom?: "left_out" | "sent";
+  /** A view or a macro: who may use it is sent again as it is with a change, or nothing is changed. */
+  readonly isForSome?: true;
   /** The request's body, from the fields given; left out when it sends none. */
   readonly body?: (fields: Fields) => Json;
 }
@@ -372,8 +369,8 @@ export const TABLE: readonly Entry[] = [
       "It changes for every agent who has it; active false takes it from them",
       listed
     ),
-    // Zendesk's API file, https://developer.zendesk.com/zendesk/oas.yaml, says nothing of one left out.
-    whom: "sent",
+    // For this call https://developer.zendesk.com/zendesk/oas.yaml says nothing of one left out.
+    isForSome: true,
   },
   deleted("macro", "macros", "title", "business-rules/macros/#delete-macro"),
   {
@@ -385,9 +382,10 @@ export const TABLE: readonly Entry[] = [
       "It changes for every agent who has it; active false takes it from them",
       { active: flag, title: name }
     ),
-    // "Omitting the property on an update leaves the current restriction untouched" (ViewRestrictionInput
-    // in https://developer.zendesk.com/zendesk/oas.yaml).
-    whom: "left_out",
+    // Of one left out https://developer.zendesk.com/zendesk/oas.yaml says both: "leaves the current
+    // restriction untouched" (ViewRestrictionInput), and "To give all agents access to the view, omit
+    // this property" (UpdateView). Sent again, it is right either way.
+    isForSome: true,
   },
   deleted("view", "views", "title", "business-rules/views/#delete-view"),
   {

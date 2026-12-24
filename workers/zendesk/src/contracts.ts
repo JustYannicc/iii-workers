@@ -356,7 +356,7 @@ export const { contract: apiWrite, describe: describeApiWrite } = asking({
     ),
     who_may_use_it: optional(
       WhomAfter,
-      "For a view or a macro that was changed: as_before; changed when Zendesk now lets others use it than before, whom before.restriction names, so tell the person, who sets it right in Zendesk; not_said when Zendesk does not tell."
+      "For a view or a macro that was changed: as_before; changed when Zendesk now lets others use it than before, whom before.view.restriction or before.macro.restriction names, so tell the person, who sets it right in Zendesk; not_said when Zendesk does not tell."
     ),
   }),
   wrong: wrongWrite,

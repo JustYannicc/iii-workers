@@ -3,7 +3,7 @@
 // what is sent, on which ticket, and whom it can reach.
 import { Schema } from "effect";
 
-import { AskFailure, asking, changesNothing } from "./asking.ts";
+import { AskFailure, asking, changesNothing, closed } from "./asking.ts";
 import { inPlaceOf } from "./changed.ts";
 import {
   READS,
@@ -49,16 +49,17 @@ const fieldSet = {
       "Text, a number, true or false, a drop-down option's value, a list of values for a multi-select, or null to clear it.",
   }),
 };
-const closed = { parseOptions: { onExcessProperty: "error" } } as const;
-const CustomFields = Schema.Array(Schema.Struct(fieldSet).annotate(closed));
+const CustomFields = Schema.Array(closed(Schema.Struct(fieldSet)));
 const ChangedFields = Schema.Array(
-  Schema.Struct({
-    ...fieldSet,
-    value_now: optional(
-      Schema.Array(Schema.String),
-      `For a multi-select that holds something: every value it holds now, as zendesk::tickets::get gives it, since the list given takes the place of all of them. ${READS}`
-    ),
-  }).annotate(closed)
+  closed(
+    Schema.Struct({
+      ...fieldSet,
+      value_now: optional(
+        Schema.Array(Schema.String),
+        `For a multi-select that holds something: every value it holds now, as zendesk::tickets::get gives it, since the list given takes the place of all of them. ${READS}`
+      ),
+    })
+  )
 );
 
 /** Whom the ticket is assigned to, by id and by what the person reads. */
@@ -146,16 +147,20 @@ const together = (input: Set) => {
 };
 
 const Requester = Schema.Union([
-  Schema.Struct({
-    email: Email,
-    name: Schema.optionalKey(Said),
-  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
-  Schema.Struct({
-    called: Said.annotate({
-      description: `Their email address, or their name when Zendesk has none. ${READS}`,
-    }),
-    id: ZendeskId,
-  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
+  closed(
+    Schema.Struct({
+      email: Email,
+      name: Schema.optionalKey(Said),
+    })
+  ),
+  closed(
+    Schema.Struct({
+      called: Said.annotate({
+        description: `Their email address, or their name when Zendesk has none. ${READS}`,
+      }),
+      id: ZendeskId,
+    })
+  ),
 ]);
 
 const requesterOf = (
@@ -317,16 +322,18 @@ export const { contract: createComment, describe: describeCreateComment } =
       ticket_id: ticketId,
       uploads: optional(
         Schema.Array(
-          Schema.Struct({
-            file_name: Said.annotate({
-              description:
-                "The file's name, as zendesk::uploads::create answered it. The person reads it when approving, and nothing is sent when that upload was called otherwise.",
-            }),
-            upload: Said.annotate({
-              description:
-                "The token zendesk::uploads::create gave for it. One this worker did not upload since it started, or longer than an hour ago, is refused: upload the file again.",
-            }),
-          }).annotate({ parseOptions: { onExcessProperty: "error" } })
+          closed(
+            Schema.Struct({
+              file_name: Said.annotate({
+                description:
+                  "The file's name, as zendesk::uploads::create answered it. The person reads it when approving, and nothing is sent when that upload was called otherwise.",
+              }),
+              upload: Said.annotate({
+                description:
+                  "The token zendesk::uploads::create gave for it. One this worker did not upload since it started, or longer than an hour ago, is refused: upload the file again.",
+              }),
+            })
+          )
         ),
         "Files to attach, each with its token from zendesk::uploads::create."
       ),

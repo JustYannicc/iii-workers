@@ -192,7 +192,7 @@ const restrictionIn = (
   return isRow(row) ? row.restriction : undefined;
 };
 
-/** Who may use a macro, as a change sends it again: nothing for everybody. */
+/** Who may use a view or a macro, as a change sends it again: nothing for everybody. */
 const sentAgain = Effect.fnUntraced(function* sentAgain(
   restriction: typeof Schema.Json.Type | undefined
 ) {
@@ -241,7 +241,7 @@ export const apiWriteLive = implement(apiWrite, (input) =>
         : undefined;
     const whom = restrictionIn(entry, before);
     const again: Fields =
-      entry.whom === "sent" ? yield* sentAgain(whom) : NOTHING;
+      entry.isForSome === true ? yield* sentAgain(whom) : NOTHING;
     const body = yield* exactly({
       account,
       body: entry.body?.({ ...again, ...fields }),
@@ -253,7 +253,7 @@ export const apiWriteLive = implement(apiWrite, (input) =>
         failure instanceof ServiceRefused &&
         Object.hasOwn(again, "restriction") &&
         NOT_TAKEN.has(failure.status)
-          ? new WhoMayUseIt({ reason: "refused" })
+          ? new WhoMayUseIt({ reason: "refused", status: failure.status })
           : failure
       )
     );
@@ -261,7 +261,7 @@ export const apiWriteLive = implement(apiWrite, (input) =>
       before === undefined
         ? { body: body ?? null }
         : { before, body: body ?? null };
-    return entry.whom === undefined
+    return entry.isForSome === undefined
       ? answer
       : {
           ...answer,
