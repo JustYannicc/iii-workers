@@ -28,25 +28,57 @@ const ping = defineFunction({
   output: Schema.Struct({}),
 });
 
+/** A second function under the worker's own name. */
+const pong = defineFunction({
+  description: "Answers too.",
+  id: "test::pong",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+});
+
+/** A function outside the worker's own name, as a stock layer's slot is. */
+const slot = defineFunction({
+  description: "Fills a slot.",
+  id: "slot::fill",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+});
+
+const Asked = Schema.Struct({
+  include_internal: Schema.Literal(true),
+  prefix: Schema.String,
+});
+
 /**
- * Serve test::ping as `test-worker` on an engine that says `owner` holds it, call it once, and
- * return every wide event the worker left.
+ * Serve test::ping, test::pong and slot::fill as `test-worker` on an engine that says `owner` holds them, call
+ * test::ping once, and return every wide event the worker left and what it asked the engine's
+ * list for.
  */
 const served = async (owner: string, env: Record<string, string> = {}) => {
   const events: WideEvent[] = [];
+  const asked: string[] = [];
   const sdk = fakeSdk({
     builtins: {
       // Internal functions, the worker's own hooks among them, are listed only when asked for.
-      "engine::functions::list": (payload) =>
-        typeof payload === "object" &&
-        payload !== null &&
-        "include_internal" in payload &&
-        payload.include_internal === true
-          ? { functions: [{ function_id: ping.id, worker_name: owner }] }
-          : { functions: [] },
+      "engine::functions::list": (payload) => {
+        const { prefix } = Schema.decodeUnknownSync(Asked)(payload);
+        asked.push(prefix);
+        return {
+          functions: [ping.id, pong.id, slot.id, "neighbour::act"].flatMap(
+            (function_id) =>
+              function_id.startsWith(prefix)
+                ? [{ function_id, worker_name: owner }]
+                : []
+          ),
+        };
+      },
     },
   });
-  const layer = serve(implement(ping, () => Effect.succeed({}))).pipe(
+  const layer = serve(
+    implement(ping, () => Effect.succeed({})),
+    implement(pong, () => Effect.succeed({})),
+    implement(slot, () => Effect.succeed({}))
+  ).pipe(
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     Layer.provideMerge(
       Layer.succeed(
@@ -84,13 +116,18 @@ const served = async (owner: string, env: Record<string, string> = {}) => {
       )
     )
   );
-  return events;
+  return { asked, events };
 };
 
 const refusals = async (owner: string, env: Record<string, string> = {}) => {
-  const events = await served(owner, env);
+  const { events } = await served(owner, env);
   return events.filter((event) => event.failure === "FunctionsRefused");
 };
+
+test("the engine is asked only for ids that start as the worker's own do, once for each start", async () => {
+  const { asked } = await served("test-worker");
+  assert.deepEqual(asked, ["test", "slot"]);
+});
 
 // One rule for every way a worker gets its name: the engine knows a process by a non-empty
 // III_WORKER_NAME, else by the name the worker gives itself. A function held under that name is
@@ -105,7 +142,7 @@ test("plain name: a function another worker holds is a refusal", async () => {
   const other = await refusals("someone-else");
   assert.equal(other.length, 1);
   assert.deepEqual(other[0]?.iii, {
-    refused: ["test::ping"],
+    refused: ["test::ping", "test::pong", "slot::fill"],
     worker: "test-worker",
   });
 });
@@ -147,7 +184,7 @@ test("under Compose: the package name is then another process, and a refusal", a
 test("under Compose: events name the worker as the engine does, the container", async () => {
   // A search by the name the engine shows (and callers' iii.caller.worker carry) finds them;
   // `service` keeps the package name.
-  const events = await served("someone-else", COMPOSE);
+  const { events } = await served("someone-else", COMPOSE);
   const call = events.find((event) => event.action === ping.id);
   assert.equal(at(call, "iii.worker"), "ping");
   const refusal = events.find((event) => event.failure === "FunctionsRefused");
@@ -155,7 +192,7 @@ test("under Compose: events name the worker as the engine does, the container", 
 });
 
 test("without III_WORKER_NAME: events name the worker by its own name", async () => {
-  const events = await served("test-worker");
+  const { events } = await served("test-worker");
   const call = events.find((event) => event.action === ping.id);
   assert.equal(at(call, "iii.worker"), "test-worker");
 });
