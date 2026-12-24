@@ -10,7 +10,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many items google-photos::library-items::batch-get reads from Google at once. Each item is one request against the project's Library quota.",
+          "How many items are read from Google at once, by google-photos::library-items::batch-get and by the look at an album's photos before a change to it. Each item is one request against the project's Library quota.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     exportBucket: Schema.NonEmptyString.annotate({

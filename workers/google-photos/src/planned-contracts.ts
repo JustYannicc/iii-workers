@@ -277,10 +277,12 @@ export const joinSharedAlbum = defineFunction({
   description: planned(
     "Joins an album shared with the person, by its share link. Its owner and members see the person join: runs only on the person's approval of exactly this call."
   ).description,
-  input: Schema.Struct({
-    account,
-    link: Schema.String.check(Schema.isPattern(/^https:\/\//u)),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      link: Schema.String.check(Schema.isPattern(/^https:\/\//u)),
+    })
+  ),
   output: Album,
 });
 

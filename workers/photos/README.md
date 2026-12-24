@@ -12,6 +12,8 @@ iii call compose::add worker=photos worker=google-photos worker=connect
 
 `photos` routes to a library worker; `google-photos` is the first, and it reaches Google through `connect`, where a person connects their Google account.
 
+Update `photos` and `google-photos` together, with their callers stopped. While only one is updated, calls to that library fail with `ContractMismatch`; an older `photos` that still runs trusts the version it read for up to a minute, and in that minute a photo added with an `album_id` lands in the library but not in the album.
+
 ## Quickstart
 
 ```sh
@@ -210,7 +212,7 @@ The request and response formats `src/backend.ts` declares say the same as JSON 
 
 ## Permissions
 
-Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as does adding a photo. `photos::albums::add` and `::remove` run only on the person's approval of exactly that call, once, since a library does not say whether an album is shared (`onBehalf: "sends"`): put them in the deployment's approval-gate `always_ask`. `photos::add` puts a photo into the library alone and refuses `album_id`, so nothing reaches an album unasked. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. `photos::libraries::look` raises events others act on, so it needs approval like a change. `photos::share`, `photos::partner-sharing::update` and `photos::shared-albums::join` and `::leave` reach other people as the person: they are marked `onBehalf: "sends"` and go in the deployment's approval-gate `always_ask`; today they refuse before asking, and their `::describe` functions, which change nothing, are open. Every other write changes only the person's own library or this worker's record (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
+Reading a person's photos shows their content, so `photos::get`, `::list`, `::search` and `::albums::list` need approval, as does adding a photo. `photos::albums::add` and `::remove` run only on the person's approval of exactly that call, once, since a library does not say whether an album is shared (`onBehalf: "sends"`): put them in the deployment's approval-gate `always_ask`. `photos::add` puts a photo into the library and names no album: it refuses `album_id`. What the person set up at the service itself still applies to it, as to any photo: Google Photos can have [an album that adds photos of chosen people by itself](https://support.google.com/photos/answer/6128849), or [share with a partner](https://support.google.com/photos/answer/7378858), and this worker sees neither setting. `photos::libraries::list` reads only settings and is open. `photos::on-added` is private: the engine lets only this worker call it, and the permissions deny it besides. `photos::libraries::look` raises events others act on, so it needs approval like a change. `photos::share`, `photos::partner-sharing::update` and `photos::shared-albums::join` and `::leave` reach other people as the person: they are marked `onBehalf: "sends"` and go in the deployment's approval-gate `always_ask`; today they refuse before asking, and their `::describe` functions, which change nothing, are open. Every other write changes only the person's own library or this worker's record (`onBehalf: "nobody_else"`). The settings hook is denied to agents.
 
 ## Run
 

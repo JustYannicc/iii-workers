@@ -67,25 +67,27 @@ const elsewhere = ({ album_id, photos }: Members) => {
     : "a photo is not of the album's library and account: add it to that library first, with photos::add";
 };
 
-/** A title up to this long is never shortened: file names are left out first. */
-const TITLE = 60;
+/** The line with the album's whole title, or, where that does not fit, with the title cut. */
+const titled = (title: string, lineWith: (title: Said) => Said): Said => {
+  const whole = lineWith(exact(title));
+  return shown(whole) === undefined ? lineWith(cut(title)) : whole;
+};
 
 /**
  * The line of a change, with how many photos there are and as many of their names as it takes, each
- * whole. Their ids are in the call. With one name it may still not fit: then the call is refused.
+ * whole. Their ids are in the call. File names are left out before the title is cut; with one name
+ * and a cut title it may still not fit: then the call is refused.
  */
 const lineOf = (
   { album_id, album_title, photos }: Members,
   says: (photos: Said, album: Said) => Said
 ): Said => {
   const { account, album: id, backend, library } = parts(album_id);
-  const title =
-    album_title.length > TITLE ? cut(album_title) : exact(album_title);
-  const album = line`the album ${title} in your library ${exact(library)} (${exact(backend)})`;
   const names = photos.map(({ filename }) =>
     filename === "" ? own("one without a name") : exact(filename)
   );
-  const naming = (many: number) => {
+  const naming = (title: Said, many: number) => {
+    const album = line`the album ${title} in your library ${exact(library)} (${exact(backend)})`;
     const more = names.length - many;
     return approvalLine(
       says(
@@ -95,11 +97,13 @@ const lineOf = (
       { account: account === "-" ? undefined : account, id }
     );
   };
-  let many = names.length;
-  while (many > 1 && shown(naming(many)) === undefined) {
-    many -= 1;
-  }
-  return naming(many);
+  return titled(album_title, (title) => {
+    let many = names.length;
+    while (many > 1 && shown(naming(title, many)) === undefined) {
+      many -= 1;
+    }
+    return naming(title, many);
+  });
 };
 
 /** The inputs, and the lines the person reads. */
@@ -109,7 +113,7 @@ export const addition = asked(
     lineOf(
       input,
       (photos, album) =>
-        line`Put ${photos} into ${album}. If the album is shared, its members see them`
+        line`Put ${photos} into ${album}. Whoever the album is shared with sees them`
     ),
   elsewhere
 );
@@ -119,7 +123,7 @@ export const removal = asked(
     lineOf(
       input,
       (photos, album) =>
-        line`Take ${photos} out of ${album}; they stay in the library. If the album is shared, its members lose them`
+        line`Take ${photos} out of ${album}; they stay in the library. Whoever the album is shared with loses them`
     ),
   elsewhere
 );

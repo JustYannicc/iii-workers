@@ -294,7 +294,7 @@ const elsewhere = [{ account: "work" }, { album_title: "Kitchen" }];
 test("the lines name the album, the items and what changes, field by field", async () => {
   assert.equal(
     await lineOf(describeAddAlbumItems, { ...album, items: [one, two] }),
-    'Put 2 items ("item-1.jpg", "item-2.jpg") into the Google Photos album "Garden". If the album is shared, its members see it. As account "personal" (album-1)'
+    'Put 2 items ("item-1.jpg", "item-2.jpg") into the Google Photos album "Garden". Whoever the album is shared with sees it. As account "personal" (album-1)'
   );
   const crowd = { album_title: "Garden ".repeat(60) };
   const ALBUM = "the album's title, which has to be that album's";
@@ -390,6 +390,39 @@ test("a line names as many items as it takes, each whole, and says how many more
   assert.match(
     await lineOf(describeAddAlbumItems, { ...album, items: named(250) }),
     /^This will be refused: /u
+  );
+});
+
+test("a title is cut only where the whole one does not fit, a map placed after an item included", async () => {
+  const from = { latitude: 38.722252, longitude: -9.139337, name: "Lisbon" };
+  const to = { latitude: 41.157944, longitude: -8.629105, name: "Porto" };
+  const lines = await Promise.all(
+    [20, 53, 60, 61, 100].map(
+      async (length) =>
+        await lineOf(describeAddEnrichment, {
+          ...album,
+          after_item: { ...one, filename: "PXL_20261224_201530123.MP.jpg" },
+          album_title: "T".repeat(length),
+          enrichment: { from, kind: "map", to },
+        })
+    )
+  );
+  for (const said of lines) {
+    assert.match(
+      said,
+      /^Add a map from "Lisbon".* after "PXL_\d+_\d+\.MP\.jpg"\./u
+    );
+  }
+  assert.match(lines[0] ?? "", /album "T{20}",/u);
+  assert.match(lines[4] ?? "", /album "T+…",/u);
+  // Alone, a long title stands whole.
+  assert.match(
+    await lineOf(describeAddAlbumItems, {
+      ...album,
+      album_title: "T".repeat(90),
+      items: [one],
+    }),
+    /album "T{90}"\./u
   );
 });
 

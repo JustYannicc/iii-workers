@@ -167,11 +167,11 @@ const lineOf = async (
 test("the line says what goes where, field by field", async () => {
   assert.equal(
     await lineOf(describeAddToAlbum, change),
-    'Put 2 photos ("tulip.jpg", "rose.jpg") into the album "Garden" in your library "home" ("garden-library"). If the album is shared, its members see them. As account "personal" (a1)'
+    'Put 2 photos ("tulip.jpg", "rose.jpg") into the album "Garden" in your library "home" ("garden-library"). Whoever the album is shared with sees them. As account "personal" (a1)'
   );
   assert.equal(
     await lineOf(describeRemoveFromAlbum, change),
-    'Take 2 photos ("tulip.jpg", "rose.jpg") out of the album "Garden" in your library "home" ("garden-library"); they stay in the library. If the album is shared, its members lose them. As account "personal" (a1)'
+    'Take 2 photos ("tulip.jpg", "rose.jpg") out of the album "Garden" in your library "home" ("garden-library"); they stay in the library. Whoever the album is shared with loses them. As account "personal" (a1)'
   );
   const [tulip] = change.photos;
   assert.ok(tulip !== undefined);
@@ -227,7 +227,36 @@ test("a line names as many photos as it takes, each whole, and says how many mor
   );
 });
 
-test("photos::add puts a photo into the library only: an album is refused", () => {
+test("one photo of an ordinary name fits whatever the album is called: the title is cut where it has to be", async () => {
+  const home = "google-photos:google-photos:personal:";
+  const said = await Promise.all(
+    [6, 45, 53, 60, 61, 200].flatMap((length) => {
+      const title = "T".repeat(length);
+      const input = {
+        album_id: `${home}a1`,
+        album_title: title,
+        photos: [
+          { filename: "PXL_20261224_201530123.MP.jpg", id: `${home}p1` },
+        ],
+      };
+      return [describeAddToAlbum, describeRemoveFromAlbum].map(
+        async (describe) => ({ line: await lineOf(describe, input), title })
+      );
+    })
+  );
+  for (const { line, title } of said) {
+    assert.match(
+      line,
+      /^(?:Put|Take) 1 photo \("PXL_\d+_\d+\.MP\.jpg"\) .* the album "T+…?" in your library "google-photos"/u
+    );
+    // Cut only where the line is as good as full.
+    assert.ok(line.includes(`"${title}"`) || line.length > 240, line);
+  }
+  assert.match(said[0]?.line ?? "", /"TTTTTT"/u);
+  assert.match(said.at(-1)?.line ?? "", /"T+…"/u);
+});
+
+test("photos::add names no album: one is refused", () => {
   assert.throws(
     () =>
       Schema.decodeUnknownSync(add.input)({
