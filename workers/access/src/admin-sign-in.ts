@@ -50,10 +50,6 @@ const notConfigured = (): never => {
 export const adminSignIn = (policy: Policy) => {
   const { adminCallbackPort: port } = policy;
   if (policy.authorizationEndpoint === undefined) {
-    if (port !== undefined) {
-      // A fixed port without a sign-in to use it is a mistake in the policy.
-      throw new DeniedError(503);
-    }
     // No administrator sign-in configured: administrator routes refuse.
     return {
       configured: false,

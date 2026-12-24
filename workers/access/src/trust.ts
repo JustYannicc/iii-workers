@@ -35,7 +35,14 @@ export const PolicySchema = Schema.Struct({
   entitlements: Schema.Array(EntitlementSchema),
   maxConcurrent: positive,
   staticPerMinute: positive,
-});
+}).check(
+  // A fixed port without a sign-in to use it is a mistake. Refuse it here: a
+  // policy that reaches the store has already ended every session and key.
+  Schema.makeFilter(
+    ({ adminCallbackPort, authorizationEndpoint }) =>
+      adminCallbackPort === undefined || authorizationEndpoint !== undefined
+  )
+);
 export type Policy = typeof PolicySchema.Type;
 export const SettingsSchema = Schema.Struct({
   policy: PolicySchema,

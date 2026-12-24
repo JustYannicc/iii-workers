@@ -81,8 +81,8 @@ const codeOf = (error: Error) => ("code" in error ? error.code : undefined);
 // macOS lets a listener on 127.0.0.1 start beside one on all addresses, which
 // would take over the port when this command ends. Only a refused connection
 // shows that nothing listens there.
-const requireUnused = async (port: number) => {
-  const socket = connect({ host: "127.0.0.1", port });
+export const requireUnused = async (port: number, host = "127.0.0.1") => {
+  const socket = connect({ host, port });
   try {
     await once(socket, "connect", { signal: AbortSignal.timeout(2000) });
   } catch (error) {
