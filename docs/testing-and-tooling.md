@@ -1,14 +1,15 @@
 # Testing and tooling
 
-How the tests here run, what `@effect/vitest` adds, what iii itself offers for tests, and which parts of VoidZero's Vite+ would replace anything here. Checked against Effect 4.2.1, `iii-sdk` 0.27.1, Vitest 5.1.2, `@effect/vitest` 4.2.1 and Vite+ 1.9.0.
+How the tests here run, what `@effect/vitest` adds, what iii itself offers for tests, and which of VoidZero's tools are used here. Checked against Effect 4.2.1, `iii-sdk` 0.27.1, Vitest 5.1.2, `@effect/vitest` 4.2.1, Rolldown 1.4.0, tsdown 0.23.9 and Vite+ 1.12.0.
 
 ## Where it stands
 
 1. Every test runs on Vitest 5.1.2, with `@effect/vitest` 4.2.1 beside it; `node:assert/strict` stays the assertion library. `node:test` is gone, and `pnpm check:runners` keeps it gone.
 2. New Effect tests may use `it.effect`, `it.live` and `layer(...)`; an existing test moves to them when it is touched. Effect's own workflow-engine suite already runs on them.
 3. `testLayer` stays as it is. iii has no Vitest worker and no test harness to build on; its own TypeScript workers run Vitest over private fakes.
-4. Vite+ is not adopted. `vp test` is the same Vitest, its lint and format are the Oxlint and Oxfmt used here, and its type check is `tsrs`, which runs here without Vite+, with Effect's diagnostics, through `@effect/tsgo`.
-5. esbuild stays in `scripts/pack-worker.ts`. Rolldown or tsdown would replace one `build()` call with no measured gain.
+4. VoidZero's tools do the work here: Vitest runs the tests, Oxlint and Oxfmt lint and format, `tsrs` type-checks beside `tsc`, and Rolldown bundles every worker, the settings form, the `pools` command and the Obsidian plugin.
+5. Vite+, the one command over them, is not adopted yet: `vp lint`, `vp fmt` and `vp check` run the versions Vite+ carries, not the ones pinned here ([below](#c-the-voidzero-stack)).
+6. esbuild is left where iii's own page driver runs it (`buildWorkerUi` in `@iii-dev/console-ui`), and in the example that packs its commands with esbuild's command line.
 
 ## (a) Vitest and `@effect/vitest`
 
@@ -62,28 +63,67 @@ So `testLayer` should ignore it: there is nothing to sit on or beside. `testLaye
 
 ## (c) The VoidZero stack
 
-**Vite+** is one CLI, `vp`, over Vite, Vitest, Oxlint, Oxfmt, Rolldown, tsdown and Vite Task. [Vite+ 1.0](https://voidzero.dev/posts/announcing-vite-plus-1-0) was released on 28 September 2026, "stable, MIT licensed" and free; 1.9.0 is from 3 December. Remote caching is planned and not offered; no price is published. The [guide](https://viteplus.dev/guide) and the 1.9.0 package say what each command runs:
+### Rolldown
+
+`scripts/pack-worker.ts` bundles each worker into one ES module for Node 24 with [Rolldown](https://rolldown.rs) 1.4.0, the version Vite brings for the tests, so the repository holds one. `scripts/settings-asset.ts`, the checks that bundle a page to look inside it (`scripts/worker-ui.ts`), `packages/pools-cli/build.ts` and `workers/obsidian/plugin/build.ts` use it too. `scripts/bundle.ts` has what they share.
+
+It was chosen so that the repository, and iii after it, builds with the same family of tools that tests, lints and formats it. What changed against esbuild 0.27.7, on the same sources:
+
+|  | esbuild | Rolldown |
+| --- | --- | --- |
+| All 93 bundles together | 376.1 MB | 247.7 MB (34% less; about 30% less gzipped) |
+| `greeter`, `dist/index.js` and archive | 3.71 MB, 862 KB | 2.35 MB, 628 KB |
+| `connect` | 5.34 MB, 1,636 KB | 3.62 MB, 1,328 KB |
+| `gateway` | 5.74 MB, 1,361 KB | 3.91 MB, 1,075 KB |
+| Processor time to bundle 31 workers in one process | 28.3 s | 15.3 s |
+| Processor time of `pack-worker media` | 1.9 s | 1.3 s |
+| Processor time of `pack-worker gateway` | 3.4 s | 4.1 s |
+| Processor time of a started `greeter` in its first 1.5 s | 174 ms | 143 ms |
+| The settings form | 23.3 KB | 22.7 KB |
+| `pools.js` | 81.7 KB | 72.5 KB |
+| The Obsidian plugin | 423 KB | 351 KB |
+
+The bundles are smaller because Rolldown leaves out more unused code, indents with tabs, and drops documentation comments, which esbuild kept in part. The gateway packs slower: its guard (`scripts/gateway-bundle.ts`) now reads the source for loads the graph cannot name, which esbuild reported itself. Packing a worker with a page gains less, since most of that time is the page's, which iii's driver still builds. The times of `pack-worker` are one run each on a busy machine; the start is the median of eight.
+
+Every worker's old and new bundle was started on a scratch engine and registered the same functions. Packing the same source twice gives the same bytes, from any folder.
+
+What to know when changing one of these builds:
+
+- **An import nothing answers is only a warning**, and stays in the bundle to fail where it runs. `refuseUnresolved` makes it an error.
+- **A string in `external` is that id alone**, not its subpaths; `packages(…)` takes both.
+- **Two entries share a chunk.** A file that must stand alone is a build of its own with `codeSplitting: false`.
+- **Constants are folded before the graph is built**, and a computed `import()` or `require` is left for the runtime without a word, so a rule about what a bundle may load reads the source.
+- **A module's `isExternal` is not there** in a plugin's module info; an external module is one whose `code` is null.
+- **CSS is not bundled**: Rolldown refuses a stylesheet.
+- **A `tsconfig.json` that extends a package's file by name** is followed from the link in `node_modules`, so what that file extends by a relative path is not found. A page's check names `tsconfig.base.json` instead.
+
+[tsdown](https://tsdown.dev) is Rolldown with defaults for publishing a library: type declarations, `exports`, dependencies left out. Neither build here is one. For `pools-cli` it needs a configuration per file as well (its bins must share no chunk), and has to be told not to leave out the dependencies of the counter, which can load none. For the Obsidian plugin it ignores `platform: "browser"` in CommonJS unless that is passed on to Rolldown, and the plugin must run where there is no Node. Both use Rolldown itself; a package that publishes a library with types would be tsdown's.
+
+### Vite+
+
+**Vite+** is one CLI, `vp`, over Vite, Vitest, Oxlint, Oxfmt, Rolldown, tsdown and Vite Task. [Vite+ 1.0](https://voidzero.dev/posts/announcing-vite-plus-1-0) was released on 28 September 2026, "stable, MIT licensed" and free; 1.12.0 is from 24 December. The [guide](https://viteplus.dev/guide) and the 1.12.0 package say what each command runs:
 
 | Command | Runs | Status | Here now |
 | --- | --- | --- | --- |
 | `vp test` | Vitest 5.1.2, config in a `test` block of `vite.config.ts`, APIs from `vite-plus/test` ([guide](https://viteplus.dev/guide/test)) | stable | Vitest 5.1.2, `vitest.config.ts` |
-| `vp lint`, `vp fmt` | Oxlint 1.96.0, Oxfmt 0.81.0 | Oxfmt is beta | Oxlint 1.96, Oxfmt 0.80 through `ultracite` 8.3.2 |
-| `vp check` | Oxfmt, Oxlint, and type checks through `tsrs` (7.1.0-rc.3), a Rust port of the TypeScript 7 checker by the Oxc project (Apache-2.0), when `typeAware` and `typeCheck` are on ([guide](https://viteplus.dev/guide/check)) | `tsrs` is a release candidate | `pnpm typecheck`: `tsc` 7.0.2 on every project as the gate, with `@effect/tsgo`'s Effect-patched `tsrs` 7.1.0-rc.2 beside it; and Oxlint's type-aware rules on `tsrs-lint` from `tsrs` 7.1.0-rc.2 |
-| `vp pack` | tsdown 0.23 on Rolldown; executables through tsdown's experimental `exe`, Node 25.7 or later ([guide](https://viteplus.dev/guide/pack)) | tsdown is pre-1.0 | esbuild 0.27, one `build()` call in `scripts/pack-worker.ts` |
-| `vp build` | Vite 8.4 (Rolldown 1.4) for apps | in 1.0 | nothing: workers have no web app; views are single HTML files |
+| `vp lint`, `vp fmt` | Oxlint 1.99.0, Oxfmt 0.84.0 | Oxfmt is beta | Oxlint 1.96, Oxfmt 0.80 through `ultracite` 8.3.2 |
+| `vp check` | Oxfmt, Oxlint, and type checks through `tsrs` (7.1.0), a Rust port of the TypeScript 7 checker by the Oxc project (Apache-2.0), when `typeAware` and `typeCheck` are on ([guide](https://viteplus.dev/guide/check)) | stable | `pnpm typecheck`: `tsc` 7.0.2 on every project as the gate, with `@effect/tsgo`'s Effect-patched `tsrs` 7.1.0-rc.2 beside it; and Oxlint's type-aware rules on `tsrs-lint` from `tsrs` 7.1.0-rc.2 |
+| `vp pack` | tsdown 0.23 on Rolldown; executables through tsdown's experimental `exe`, Node 25.7 or later ([guide](https://viteplus.dev/guide/pack)) | tsdown is pre-1.0 | Rolldown 1.4.0 itself |
+| `vp build` | Vite 8.4 (Rolldown 1.5) for apps | in 1.0 | nothing: workers have no web app; views are single HTML files |
 | `vp run` | Vite Task: workspace tasks with caching | in 1.0 | `pnpm -r` scripts, no cache |
 | `vp env` | manages the Node version and the package manager | in 1.0 | `packageManager: pnpm@12.26.0`; Node 26.15.0 from `.node-version` and `devEngines.runtime`, `engines.node ^24.22.1 \|\| >=26.12.1` |
 
-Weighed one part at a time:
+`vp test`, `vp lint`, `vp fmt`, `vp check` and `vp run` were run on this repository, from an install outside it; the rest is from the guide:
 
-- **`vp test`.** The same Vitest the tests run on, with the config in `vite.config.ts` and imports from `vite-plus/test` instead of `vitest`. Adopting it would change one import line in every test file.
-- **`vp lint` and `vp fmt`.** The same Oxlint and Oxfmt versions as here. `ultracite` is the standards layer here and its presets are imported into `oxlint.config.ts` and `oxfmt.config.ts`; moving them into `vite.config.ts` gains nothing and couples lint rules to the Vite+ release train.
-- **`vp check`.** Its type check is `tsrs`. `@effect/tsgo` runs an Effect-patched `tsrs` on its own (`effect-tsgo tsrs --noEmit`), giving the type errors and Effect's own diagnostics in one pass; on this tree it agreed with `tsc` 7.0.2 with no differences, at about a third of the CPU. That is the checker worth taking, and it needs no Vite+. Oxlint 1.92 and later uses `tsrs-lint` in place of `oxlint-tsgolint` for type-aware rules once `tsrs` is installed, and this repository does: `pnpm check` on the whole tree went from 59 s and a 9.5 GB process with `oxlint-tsgolint` to 12.5 s and 1.1 GB, with the same 2862 counted findings. It runs in tsrs's default mode, never `TSRS_FAST` (`oxlint.config.ts` says why).
-- **`vp pack`, Rolldown and tsdown against esbuild.** `pack-worker` bundles each worker into one ESM file for `node24` with esbuild; packing all 35 workers takes 25.7 seconds, most of it process start-up and tarballs. Rolldown 1.4 is past 1.0; tsdown 0.23 is not, nor is esbuild (0.27 here, 0.28.2 latest). A swap would rewrite about 15 lines and test every bundle again, for no measured gain. Rolldown's plugin model would matter only if a bundle needed transforms esbuild lacks; none does.
-- **`vp run`.** Caching would skip unchanged packages' tests in CI. With the whole suite near 30 seconds, the gain is small, and caching tests that call a fake engine needs care with inputs.
-- **`vp env`.** Overlaps with pnpm's `packageManager` and Node's `engines`, which already pin both.
+- **`vp test`** runs a package's tests with `vitest.config.ts` as it is: the same Vitest. It would replace nothing but the word `vitest` in each `test` script; its guide also asks for `vite-plus/test` in place of `vitest` in every test file.
+- **`vp lint` and `vp fmt`** refuse `oxlint.config.ts` and `oxfmt.config.ts` (`Expected a lint field`). With a `vite.config.ts` that hands both on, they pass on 300 files of this repository, as the pinned ones do. But they run the Oxlint, Oxfmt and `tsrs` that Vite+ carries (1.99.0, 0.84.0, 7.1.0) and not the ones pinned here (1.96, 0.80, 7.1.0-rc.2); Oxlint 1.99.0 already counts one rule more. Which linter decides what may land is pinned and changed by hand here, and every Vite+ release would move it. `ultracite` and `pnpm lint:counts` start Oxlint themselves, so two versions would judge the same code.
+- **`vp check`** has no place for `tsc` as the gate, or for Effect's diagnostics from the patched `tsrs`. It would be a second, weaker check beside `pnpm check` and `pnpm typecheck`.
+- **`vp pack`** is tsdown; see above.
+- **`vp run`** runs the `package.json` scripts in this pnpm workspace, without a cache unless asked. `pnpm -r` does that here, and the heavy slots and the choice of what a change affects are scripts of the repository's own.
+- **`vp env`** overlaps with `packageManager` and `devEngines.runtime`, which already pin pnpm and Node.
+- **The Git hooks** stay lefthook's: `vp migrate` leaves them alone and says so.
 
-Risks: Vite+ is past 1.0 but its pack is not and its type checker is a release candidate; it is one more layer between the repository and tools it already pins directly; config moves into `vite.config.ts` blocks that only `vp` reads; and it adds no capability the parts here lack. The licence is no risk: Vite+, Vitest, Rolldown, tsdown, Oxlint and Oxfmt are MIT.
+The licence is no obstacle: Vite+, Vitest, Rolldown, tsdown, Oxlint, Oxfmt and `tsrs` are open source under MIT or Apache-2.0.
 
 ## How the move was done
 
@@ -100,6 +140,7 @@ Each package found and passed the same tests under Vitest as under `node --test`
 
 - `@effect/vitest` dropping support for Vitest, or Effect's own tests leaving Vitest: the main gain would go.
 - iii publishing a fake engine or test package: `testLayer` should then be checked against it, and possibly built on it.
-- tsdown reaching 1.0: then `vp pack` is worth a second look, and Vite+ as a whole with it. `tsrs` is already worth taking on its own, through `@effect/tsgo`.
+- Vite+ running the project's own Oxlint, Oxfmt and `tsrs`, or the pins here moving to the versions a Vite+ release carries: then `vp lint` and `vp fmt` can stand in for them.
+- iii's page driver moving to Rolldown: then a page takes the same plugins as a worker's bundle, and esbuild leaves every worker.
 - The suite growing past a few minutes: `vp run` caching or Vitest's `--changed` and `--since-last-run` would start to pay.
 - A need Node's runner meets and Vitest does not, such as running tests on Node's own type stripping to catch syntax it rejects. `tsc` with `erasableSyntaxOnly` catches that today, and workers run on Node in `pnpm call` and in their bundles.
