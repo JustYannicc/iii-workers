@@ -141,7 +141,6 @@ A sync that goes wrong can cost years of reviews, so the worker only makes the s
 - **A full upload** goes only to a server that holds no collection, and only when `anki::sync::full-upload` is called.
 - **Before its first sync it writes nothing** (`NotSyncedYet`), so the first sync is never a choice between two collections.
 - **A backup** in Anki's own `.colpkg` format comes before the first write after the worker starts and before every full sync, and is copied to the storage bucket within a minute.
-- **While the worker runs, the collection is its alone.** Anki's lock keeps every other program out. A process loses that lock when it closes the collection's file, as Anki's backup does, so a process of its own makes each backup, from a copy in the worker's folder (which takes a second or two, and the collection's size on disk for that time). Only a full sync lets go of the lock, since Anki closes the collection for it.
 - **A change that forces a full sync** in Anki (adding a field or a card template, deleting a note type, changing notes' type) is undone at once and refused with `WouldForceFullSync`. Make those in Anki on a computer.
 - **Bulk writes are dry runs** unless `dry_run` is `false`. The dry runs of find-and-replace and import work on a copy of the collection (which takes a few seconds, and the collection's size on disk, for a large one).
 - **An edit made elsewhere is not overwritten**: `anki::notes::update` with `expected_modified` fails with `ChangedSince`.
@@ -150,6 +149,7 @@ A sync that goes wrong can cost years of reviews, so the worker only makes the s
 ## What stays on this machine, and what does not
 
 - **The collection and its media are files here.** Anki's library opens the collection as a SQLite file and reads and writes media as files, so neither can live in an object store. Media outlives this machine through sync: the sync server and every device keep every file.
+- **While the worker runs, the collection is its alone.** Anki's lock keeps every other program out. A process loses that lock when it closes the collection's file, as Anki's backup does, so a process of its own makes each backup, from a copy in the worker's folder (which takes a second or two, and the collection's size on disk for that time). Only a full sync lets go of the lock, since Anki closes the collection for it.
 - **Backups go to iii's storage worker.** Anki writes them to `backups/` and rotates them (daily, weekly, monthly); each one is copied to `ANKI_BACKUP_BUCKET` under `anki/backups/`. One Anki removed is removed there too, but only one this worker saw in its folder: started on a new machine with an empty folder, it leaves the copies it finds alone.
 - **The sync server's data** (with `serve` on) is under `server/`, Anki's own server format. It holds the same collection every device and the worker hold.
 
