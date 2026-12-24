@@ -77,6 +77,7 @@ export {
   viewJob,
   viewPipeline,
 } from "./contracts/ci.ts";
+export { downloadFile, HELD_REPORTS } from "./contracts/file-download.ts";
 export { Archive, downloadArtifacts, downloadRepo } from "./contracts/files.ts";
 export {
   NotPossible,

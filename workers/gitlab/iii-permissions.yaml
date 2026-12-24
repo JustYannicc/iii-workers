@@ -62,6 +62,7 @@ rules:
   - gitlab::search::repos
   - gitlab::search::commits
   - gitlab::api::get
+  - gitlab::file::download
   - gitlab::repo::archive
   - gitlab::job::artifacts
   - gitlab::todo::list

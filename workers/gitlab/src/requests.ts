@@ -195,7 +195,8 @@ export const variablesOf = (
     ? undefined
     : Object.entries(variables).map(([key, value]) => ({ key, value }));
 
-const strict = new TextDecoder("utf-8", { fatal: true });
+// Its byte order mark is a part of a file.
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Bytes as text when they are UTF-8 text, else as they came, base64. */
 export const textOrBase64 = (base64: string) => {
@@ -209,6 +210,20 @@ export const textOrBase64 = (base64: string) => {
   }
   return { content: base64, encoding: "base64" as const };
 };
+
+const TEXT =
+  /^(?:text\/|application\/(?:json|xml|yaml|javascript)\b|[\w.-]+\/[\w.+-]+\+(?:json|xml|yaml)\b)/iu;
+/**
+ * Whether bytes were lost where an answer was read as text: it holds the sign that stands for those that
+ * are no character, and is not called a text. One that is may be a log in another encoding, unless a NUL
+ * says otherwise.
+ */
+export const isDamaged = (
+  text: string,
+  content_type: string | null | undefined
+) =>
+  text.includes("\uFFFD") &&
+  (text.includes("\0") || !TEXT.test(content_type ?? ""));
 
 // eslint-disable-next-line no-control-regex -- terminal colour codes are what is removed
 const COLOURS = /\u001B\[[0-9;?]*[A-Za-z]/gu;

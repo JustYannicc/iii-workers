@@ -1,5 +1,6 @@
 // Pipelines and jobs. A job's log comes as plain text and is cleaned and cut to its end here.
 // Starting and stopping them is in ci-changes.ts.
+import { given } from "connect/service";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 
@@ -124,7 +125,8 @@ export const jobArtifactLive = implement(
         })
       ),
       tooLarge("Reading an artifact this large"),
-      Effect.map(({ base64, content_type }) => ({
+      Effect.map(({ base64, blanked, content_type }) => ({
+        ...given({ blanked }),
         ...textOrBase64(base64),
         content_type,
       }))

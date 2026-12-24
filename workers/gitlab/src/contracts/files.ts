@@ -7,6 +7,7 @@ import { defineFunction } from "iii-effect/contract";
 import { Refusal } from "./planned.ts";
 import {
   account,
+  blanked,
   FilePath,
   NumericId,
   optional,
@@ -15,6 +16,7 @@ import {
 } from "./shapes.ts";
 
 export const Archive = Schema.Struct({
+  blanked,
   base64: Schema.String,
   content_type: Schema.NullOr(Schema.String),
 });
