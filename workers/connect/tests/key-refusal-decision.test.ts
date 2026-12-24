@@ -2,7 +2,8 @@
 // declared key-specific refusal (key_check.refused) all end a sign-in only when the service's
 // identity endpoint refuses the very same key. A healthy or unreadable answer there leaves the
 // account as it was and hands the caller the original refusal. A service with no identity endpoint
-// takes a declared key-specific refusal or a plain 401 as said, never a body's generic refusal.
+// takes a declared key-specific refusal as said, and a plain 401 at the second (check-rule.test.ts),
+// never a body's generic refusal.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -194,14 +195,21 @@ test("without an identity endpoint a declared key refusal asks for a new key", a
   assert.ok(Exit.isFailure(used));
 });
 
-test("without an identity endpoint a plain 401 ends the sign-in", async () => {
-  const { after, changes } = await refuse(
+test("without an identity endpoint one plain 401 is handed to the caller, and ends nothing", async () => {
+  const { after, changes, used } = await refuse(
     false,
     refusals["a plain 401"].reply,
     identityAnswers.healthy
   );
-  assert.equal(after?.status, "needs_sign_in");
-  assert.deepEqual(changes, ["needs_sign_in"]);
+  assert.equal(after?.status, "connected");
+  assert.equal(after.proof, "unreachable");
+  assert.equal(
+    after.last_error,
+    "Review answered HTTP 401, refused the sign-in"
+  );
+  assert.deepEqual(changes, []);
+  assert.ok(Exit.isSuccess(used), String(used));
+  assert.equal(used.value.status, 401);
 });
 
 test("without an identity endpoint a body's generic refusal changes nothing", async () => {

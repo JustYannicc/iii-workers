@@ -1,6 +1,7 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
 import { Effect, Option, Predicate, Redacted, Stream } from "effect";
+import type { Types } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -10,13 +11,23 @@ import {
 } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
-import { keyWorked } from "./accounts.ts";
+import {
+  keyNeverWorked,
+  keyWorked,
+  membersOf,
+  modifyAccount,
+  now,
+  pickService,
+  sameAccount,
+  sameKey,
+} from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
-import { offline } from "./check-retry.ts";
+import { firstNo, offline, secondLookMs } from "./check-retry.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { RequestRefused, Service, Withheld } from "./contracts.ts";
+import { credentialOf } from "./credential-parts.ts";
 import { Credentials } from "./credentials.ts";
 import { Declared, declaredFor } from "./declared-entries.ts";
 import {
@@ -31,9 +42,16 @@ import { rateLimitObserver } from "./limits.ts";
 import type { RateLimitObserver } from "./limits.ts";
 import { allowsMediaOrigin, atMediaOrigin } from "./media.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
-import { costsToProve, heedsUse } from "./proof.ts";
+import {
+  bestToProve,
+  canProve,
+  costsToProve,
+  heedsUse,
+  isRed,
+  proofKept,
+} from "./proof.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
-import { kindSaid, nameOf, say } from "./said.ts";
+import { kindSaid, nameOf, say, sayingOf, statusSaid } from "./said.ts";
 import type { Said } from "./said.ts";
 import { isSecretPath } from "./secret-answers.ts";
 import { settings } from "./settings.ts";
@@ -1624,6 +1642,87 @@ const confirmationRequest = (
     : { method: "GET", path: "/", url };
 };
 
+/** What an account's record says after the first 401 to a request that nothing could be asked about. */
+export const refusedOnce = (service: Service) =>
+  sayingOf(
+    say("check.answered", { answer: statusSaid(401), service: nameOf(service) })
+  );
+
+/**
+ * Whether a plain 401 to a request with a key is one no among others: its service has no identity
+ * address and no check of its own to ask, so one that passes looks as one that lasts. Not on a key's
+ * first use, at a path that would have shown it to work: that one is told at once, as when a key is
+ * given.
+ */
+const canPass = (
+  service: Service,
+  record: AccountRecord,
+  request: ApiRequest
+) =>
+  service.auth.type === "api_key" &&
+  provingRequest(service) === undefined &&
+  !(
+    keyNeverWorked(record) &&
+    record.proved_at === undefined &&
+    service.api.key_check?.paths.includes(request.path) === true
+  );
+
+/**
+ * Notes such a 401, and answers whether it counts: only a second one does, minutes after the first
+ * (secondLookMs), with nothing that worked in between. A check of its suite, where one is free, is
+ * made by then. Judged on the record as it is written, as check.ts's saidNo is.
+ */
+const saidNoTo = Effect.fnUntraced(function* saidNoTo(
+  service: Service,
+  record: AccountRecord
+) {
+  const at = yield* now;
+  const members = yield* membersOf(record.service);
+  const checked = Option.getOrElse(
+    pickService(bestToProve(members), record),
+    () => service
+  );
+  let counts = false;
+  yield* modifyAccount(record, (stored) => {
+    counts = false;
+    if (
+      stored.status !== "connected" ||
+      !sameAccount(stored, record) ||
+      !sameKey(stored, record) ||
+      credentialOf(stored) !== credentialOf(record)
+    ) {
+      return Option.none();
+    }
+    const before = firstNo(stored.first_no, Date.parse(at));
+    const first =
+      before?.of === "credential" ? before : { at, of: "credential" as const };
+    const second = Date.parse(first.at) + secondLookMs(service);
+    counts = Date.parse(at) >= second;
+    if (counts || first === before) {
+      return Option.none();
+    }
+    const noted: Types.Mutable<AccountRecord> = {
+      ...stored,
+      ...proofKept(stored, checked),
+      first_no: first,
+    };
+    // What stands against it already is not taken back by a no that may pass.
+    if (!isRed(stored)) {
+      noted.last_error = refusedOnce(service);
+    }
+    if (canProve(checked) && !costsToProve(checked)) {
+      noted.check_retry = {
+        attempts: 1,
+        early: true,
+        next: second,
+        store: false,
+      };
+    }
+    return Option.some(noted);
+  });
+  return counts;
+});
+
 /** The description with an Amazon device sign-in's store in place of api.base_url, when one is named. */
 const atStore = (service: Service, store: string | undefined): Service =>
   store === undefined
@@ -1733,7 +1832,15 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     if (asked === undefined) {
       // Some sign-ins (Amazon devices, Identity Center, Maps keys) have no identity endpoint:
       // a declared key-specific refusal speaks, and a plain 401 does, but not a refusal read
-      // from a body alone.
+      // from a body alone. Where a 401 may pass, only its second does.
+      if (
+        !keyRefused &&
+        response.refusedInBody !== true &&
+        canPass(service, record, request)
+      ) {
+        const refused = yield* saidNoTo(service, record);
+        return { keyRefused, refused, response };
+      }
       return {
         keyRefused,
         refused: keyRefused || !response.refusedInBody,

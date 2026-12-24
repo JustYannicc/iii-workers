@@ -36,6 +36,7 @@ import {
   identityBound,
   identityOrigin,
   provingRequest,
+  refusedOnce,
   sendAs,
   tryProof,
   unknownCredential,
@@ -50,11 +51,12 @@ import {
   limitsCallers,
   missedCheck,
   MOST_PAID_AGAIN,
+  OWNER_READ_FLOOR_HOURS,
   OWNER_READ_WAITS,
   paidMiss,
   RED_AGAIN_MS,
   retryDue,
-  SECOND_NO_MS,
+  secondLookMs,
   SERVICE_WAITS,
 } from "./check-retry.ts";
 import type { Waits, Wake } from "./check-retry.ts";
@@ -302,17 +304,6 @@ const credentialAlone = Effect.fnUntraced(function* credentialAlone(
 });
 
 /**
- * The least time between two unforced checks of an account whose key only its owner reads: any
- * worker that can change connect's settings sets check_every_hours, so it never sends that key
- * more often than this, whatever the setting says.
- */
-export const OWNER_READ_FLOOR_HOURS = 1;
-
-/** How long after a first no a second one counts: a key only its owner reads is sent once an hour. */
-const secondLookMs = (service: Service) =>
-  readByOwner(service) ? OWNER_READ_FLOOR_HOURS * 3_600_000 : SECOND_NO_MS;
-
-/**
  * The service said no to a check. One no can pass, so the first only sets a second look, minutes
  * later, and one that says the same then counts: the account shows as refused, or its credential
  * is over. The time runs from the first, whatever came in between, unless something worked: then the
@@ -468,7 +459,14 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
       ...withoutMisses(withNamedPlaceholder(current)),
       checked_at: at,
     };
-    return canProve(service) ? workedNow(checked, service, at) : checked;
+    if (canProve(service)) {
+      return workedNow(checked, service, at);
+    }
+    // Nothing was asked of the service, so a first no it gave a request stands (api.ts's saidNoTo).
+    const { first_no: first } = current;
+    return first?.of === "credential"
+      ? { ...checked, first_no: first, last_error: refusedOnce(service) }
+      : checked;
   });
   if (asksKeyEnd(service)) {
     // The check is over, and shown. When the key ends is one more question, which may take a while.

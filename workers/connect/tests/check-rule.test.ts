@@ -13,7 +13,8 @@
 //   unauthorized_client, bad_refresh_token, bad_verification_code, invalid_code or
 //   invalid_refresh_token (renewal-answer.ts's FINAL), or what a description says means the same
 //   (auth.renewal_refused, as Twitch's message).
-// A key whose service means it by another status (a feed's 404) ends at the second.
+// A key whose service means it by another status (a feed's 404) ends at the second. So does one that
+// worked and whose service has no check of its own to ask about a request's 401 (UNCHECKED).
 // A 402 makes an account red at once: a service that says "pay" means it.
 // Limits, outages, silence and a store connect may not read say nothing, however often.
 import assert from "node:assert/strict";
@@ -798,6 +799,125 @@ test.each([
     );
   }
 );
+
+/** A request with a key at a service without a check of its own, or a round of connect's checks. */
+type Unchecked = readonly [
+  after: number,
+  did: "request" | "round",
+  answer: Answer,
+  stands: Stands,
+];
+
+const { suite: _suite, ...ALONE }: Service = { ...routes, id: "routes" };
+const NOTHING_CHECKS = "a service nothing checks";
+const SUITE_CHECKS = "one of a suite checked at another";
+type Where = typeof NOTHING_CHECKS | typeof SUITE_CHECKS;
+const BOTH = [NOTHING_CHECKS, SUITE_CHECKS] as const;
+
+const UNCHECKED = {
+  "one 401 is only a first no, and a request that works clears it": {
+    steps: [
+      [360, "request", "401", "quiet"],
+      [2, "request", "200", "works"],
+      [3, "request", "401", "quiet"],
+      [5, "request", "401", "signed out"],
+    ],
+    where: BOTH,
+  },
+  "a second 401 sooner than five minutes is still the first": {
+    steps: [
+      [360, "request", "401", "quiet"],
+      [1, "request", "401", "quiet"],
+      [3, "request", "401", "quiet"],
+      [1, "request", "401", "signed out"],
+    ],
+    where: BOTH,
+  },
+  "what says nothing in between neither hurries nor restarts the wait": {
+    steps: [
+      [360, "request", "401", "quiet"],
+      [1, "request", "503", "quiet"],
+      [2, "request", "403", "quiet"],
+      [2, "request", "401", "signed out"],
+    ],
+    where: BOTH,
+  },
+  "a round that asks the service nothing does not take the first no back": {
+    steps: [
+      [360, "request", "401", "quiet"],
+      [1440, "round", "200", "quiet"],
+      [1, "request", "401", "signed out"],
+    ],
+    where: [NOTHING_CHECKS],
+  },
+  "the suite's check is asked by itself five minutes later, and one that works clears it":
+    {
+      steps: [
+        [360, "request", "401", "quiet"],
+        [4, "round", "200", "quiet"],
+        [1, "round", "200", "works"],
+        [1, "request", "401", "quiet"],
+      ],
+      where: [SUITE_CHECKS],
+    },
+  "and one that refuses the key ends it": {
+    steps: [
+      [360, "request", "401", "quiet"],
+      [5, "round", "401", "signed out"],
+    ],
+    where: [SUITE_CHECKS],
+  },
+  "and one nobody answers leaves it to the next request": {
+    steps: [
+      [360, "request", "401", "quiet"],
+      [5, "round", "503", "quiet"],
+      [1, "request", "401", "signed out"],
+    ],
+    where: [SUITE_CHECKS],
+  },
+} as const satisfies Record<
+  string,
+  { readonly steps: readonly Unchecked[]; readonly where: readonly Where[] }
+>;
+
+for (const [name, { steps, where }] of Object.entries(UNCHECKED)) {
+  test.each(where)(`a key that worked, at %s: ${name}`, async (at) => {
+    const { answers, run, world } = stage();
+    const service = at === SUITE_CHECKS ? routes : ALONE;
+    const use = requestLive.handler({
+      method: "GET",
+      path: "/v1/route",
+      service: service.id,
+    });
+    await run(
+      Effect.gen(function* happens() {
+        if (at === SUITE_CHECKS) {
+          yield* services.set(places.id, places);
+        }
+        yield* paste(service);
+        if (at === SUITE_CHECKS) {
+          const origin = search.api.base_url;
+          world.changeAccount(suite.id, (yield* row).account, (stored) => ({
+            ...stored,
+            on: { [places.id]: origin, [routes.id]: origin },
+          }));
+        }
+        yield* use;
+        assert.equal(standsOf(yield* row), "works");
+        const seen: Unchecked[] = [];
+        for (const [after, did, answer] of steps) {
+          yield* TestClock.adjust(`${after} minutes`);
+          answers.reply = ANSWERS[answer];
+          yield* did === "request"
+            ? use.pipe(Effect.exit)
+            : retryChecks("timer").pipe(Effect.andThen(checkAll(false)));
+          seen.push([after, did, answer, standsOf(yield* row)]);
+        }
+        assert.deepEqual(seen, steps);
+      })
+    );
+  });
+}
 
 test.each([search, signsIn] as const)(
   "a store connect may not read, or that does not answer, is a check that did not work, however long: $name",

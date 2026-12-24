@@ -2,6 +2,8 @@
 import { Context, Predicate, Schema } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
+import { readByOwner } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
 import type { Saying } from "./said-spec.ts";
 
 // A check records the result itself. A renewal for an ordinary request records it here too.
@@ -51,6 +53,17 @@ export const OWNER_READ_WAITS: Waits = [60];
 
 /** How long after a service's first no a second one counts: one can pass, a firewall's or a hiccup's. */
 export const SECOND_NO_MS = 5 * 60_000;
+
+/**
+ * The least time between two unforced checks of an account whose key only its owner reads: any
+ * worker that can change connect's settings sets check_every_hours, so it never sends that key
+ * more often than this, whatever the setting says.
+ */
+export const OWNER_READ_FLOOR_HOURS = 1;
+
+/** How long after a first no a second one counts: a key only its owner reads is sent once an hour. */
+export const secondLookMs = (service: Pick<Service, "auth">) =>
+  readByOwner(service) ? OWNER_READ_FLOOR_HOURS * 3_600_000 : SECOND_NO_MS;
 
 /**
  * The first no a service said, where the one said now may follow it. One from later than now says
