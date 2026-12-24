@@ -27,6 +27,9 @@ export class Boxes extends Context.Service<
   }
 >()("command-line/Boxes") {}
 
+/** The longest line read: a request of the most bytes container/inside.ts passes on, and to spare. */
+const LONGEST_LINE = 16 * 1024 * 1024;
+
 /** The line to one program, started here and ended with the scope. */
 export const lineTo = (
   command: string,
@@ -50,6 +53,14 @@ export const lineTo = (
         child.once("close", ended);
         // Written to after it ended.
         child.stdin.on("error", ended);
+        let unended = 0;
+        child.stdout.on("data", (part: Buffer) => {
+          const end = part.lastIndexOf("\n");
+          unended = end === -1 ? unended + part.length : part.length - end;
+          if (unended > LONGEST_LINE) {
+            child.kill("SIGKILL");
+          }
+        });
         createInterface({ input: child.stdout }).on("line", (line) => {
           const read = readSaid(line);
           if (Option.isSome(read)) {
@@ -99,6 +110,8 @@ export const runArgv = (name: string, image: string, seconds: number) => [
   "--pull=never",
   "--name",
   name,
+  // What it prints is requests and answers: podman would copy it into the host's log.
+  "--log-driver=none",
   "--network=none",
   "--cap-drop",
   "all",

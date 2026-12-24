@@ -12,7 +12,7 @@ export const settings = defineSettings({
     check_hours: between(0, 168)
       .annotate({
         description:
-          "How often each tool is tried with each connected account; 0 tries it only when an account changes.",
+          "How often each tool is tried with each connected account; 0 tries it only at start and when an account changes.",
         title: "Try the tools every (hours)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(6))),

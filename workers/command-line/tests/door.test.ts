@@ -2,12 +2,18 @@
 // the container is the real one; connect, the service and the gate stand in.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/service-contract";
 import { wentTo } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
 import { beforeEach, test } from "vitest";
 
-import { NeedsPersonApproval, read, run } from "../src/contracts.ts";
+import {
+  NeedsPersonApproval,
+  read,
+  run,
+  ToolNotRun,
+} from "../src/contracts.ts";
 import { gate, world } from "./harness.ts";
 
 beforeEach(() => {
@@ -16,6 +22,8 @@ beforeEach(() => {
 
 const command = (...args: readonly string[]) =>
   ({ args, tool: "glab" }) as const;
+const changing = (...args: readonly string[]) =>
+  ({ ...command(...args), account: "work" }) as const;
 const fromSession = { metadata: { __harness_session: "s_1" } };
 
 test("a tool reads as the connected account, with a stand-in for a sign-in", async () => {
@@ -74,10 +82,12 @@ test("encoded names, queries and the next page arrive as the tool wrote them", a
 test("a run that reads stops every request that would change something", async () => {
   const { run: go, sent } = world();
   await Promise.all(
-    ["POST", "PUT", "PATCH", "DELETE"].map(async (method) => {
-      const result = await go(
-        call(read, command(method, "/api/v4/projects/1/star"))
-      );
+    [
+      ["POST", "/api/v4/projects/1/star"],
+      ["PUT", "/api/v4/projects/1/issues/2"],
+      ["DELETE", "/api/v4/projects/1/labels/x"],
+    ].map(async ([method = "", path = ""]) => {
+      const result = await go(call(read, command(method, path)));
       assert.ok(result._tag === "Success");
       const { exit_code, stopped } = result.success;
       assert.deepEqual(stopped, [{ method, why: "would_change" }]);
@@ -89,13 +99,13 @@ test("a run that reads stops every request that would change something", async (
 
 test("a change goes out only once the person approved exactly that command", async () => {
   const { run: go, sent } = world();
-  const asked = command("POST", "/api/v4/projects", '{"name":"x"}');
+  const asked = changing("POST", "/api/v4/projects/1/labels", '{"name":"x"}');
   const unasked = await go(call(run, asked, fromSession));
   assert.ok(unasked._tag === "Failure");
   assert.ok(unasked.failure instanceof NeedsPersonApproval);
   gate.allow(run, asked, "s_1");
   const other = await go(
-    call(run, command("DELETE", "/api/v4/projects/1"), fromSession)
+    call(run, changing("DELETE", "/api/v4/projects/1/labels/x"), fromSession)
   );
   assert.ok(other._tag === "Failure");
   assert.deepEqual(sent, []);
@@ -103,7 +113,7 @@ test("a change goes out only once the person approved exactly that command", asy
   gate.allow(run, asked, "s_1");
   const allowed = await go(call(run, asked, fromSession));
   assert.ok(allowed._tag === "Success");
-  assert.deepEqual(sent.map(wentTo), ["POST /api/v4/projects"]);
+  assert.deepEqual(sent.map(wentTo), ["POST /api/v4/projects/1/labels"]);
   assert.deepEqual(
     sent.map(({ body_base64 = "" }) =>
       Buffer.from(body_base64, "base64").toString()
@@ -113,6 +123,22 @@ test("a change goes out only once the person approved exactly that command", asy
   const again = await go(call(run, asked, fromSession));
   assert.ok(again._tag === "Failure");
   assert.equal(sent.length, 1);
+});
+
+test("a change whose answer never came is told as one that may have been made", async () => {
+  const { run: go } = world({
+    fails: new ServiceUnavailable({ reason: "away", service: "gitlab" }),
+  });
+  const asked = changing("POST", "/api/v4/projects/1/star");
+  gate.allow(run, asked, "s_1");
+  const change = await go(call(run, asked, fromSession));
+  assert.ok(change._tag === "Failure");
+  assert.ok(change.failure instanceof ToolNotRun);
+  assert.match(change.failure.message, /may have taken effect/u);
+
+  const reading = await go(call(read, command("GET", "/api/v4/user")));
+  assert.ok(reading._tag === "Failure");
+  assert.ok(reading.failure instanceof ServiceUnavailable);
 });
 
 /** Why each path was stopped, all asked side by side. */
@@ -133,21 +159,18 @@ const stoppedAt = async (
 const allAre = (paths: readonly string[], why: string) =>
   Object.fromEntries(paths.map((path) => [path, why]));
 
-test("addresses that hand out credentials are closed, however they are spelled", async () => {
+test("an address that is not on the list is not sent, however it is spelled", async () => {
   const { run: go, sent } = world();
   const closed = [
     "/api/v4/projects/1/variables",
     "/api/v4/projects/1/variables.json",
     "/api/v4/projects/1/VARIABLES/KEY",
-    "/api/v4/projects/1%2Fvariables",
-    "/api/v4/projects/1%2Fvariables/repository/files",
+    "/api/v4/projects/1%2Fvariables/x",
     "/api/v4/projects/1/terraform/state/main",
-    "/api/v4/personal_access_tokens",
+    "/api/v4/projects/1/releases/v1/downloads/x",
+    "/api/v4/user/support_pin",
   ];
-  assert.deepEqual(
-    await stoppedAt(go, closed),
-    allAre(closed, "holds_credentials")
-  );
+  assert.deepEqual(await stoppedAt(go, closed), allAre(closed, "not_open"));
   assert.deepEqual(sent, []);
 });
 
@@ -159,6 +182,7 @@ test("an address the service's API is not at, or that reads two ways, is not pas
     "/api/v4/projects/1/%2576ariables",
     "/api/v4/projects/1/x%2F..%2Fvariables",
     "/api/v4/projects?a=1&a=2",
+    "/api/v4/projects?sudo=1",
   ];
   assert.deepEqual(await stoppedAt(go, odd), allAre(odd, "not_passed"));
   assert.deepEqual(sent, []);
@@ -167,9 +191,9 @@ test("an address the service's API is not at, or that reads two ways, is not pas
 test("a project or a file may be called like something closed", async () => {
   const { run: go, sent } = world();
   const named = [
-    "/api/v4/projects/settings/issues",
-    "/api/v4/projects/settings%2Fapp/issues",
-    "/api/v4/projects/1/repository/files/settings.json",
+    "/api/v4/projects/variables/issues",
+    "/api/v4/projects/group%2Fvariables/issues",
+    "/api/v4/projects/1/repository/files/variables.json",
   ];
   assert.deepEqual(await stoppedAt(go, named), allAre(named, ""));
   assert.equal(sent.length, named.length);

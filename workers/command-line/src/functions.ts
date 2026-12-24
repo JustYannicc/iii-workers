@@ -93,17 +93,20 @@ export const runLive = implement(run, (input) =>
   })
 );
 
-/** One argument as a person would type it, so that its ends show. */
+/** Whatever a line would not show: every blank but a plain space, and what has no shape at all. */
+const HIDDEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Z}/gu;
+
+/** One argument as a person would type it, so that its ends and what is hidden in it show. */
 const shown = (argument: string) =>
   /^[\w@%+=:,./-]+$/u.test(argument)
     ? argument
     : JSON.stringify(argument).replaceAll(
-        /[\p{Cf}\p{Zl}\p{Zp}]/gu,
+        HIDDEN,
         (hidden) => `\\u{${(hidden.codePointAt(0) ?? 0).toString(16)}}`
       );
 
 export const describeRunLive = implementDescription(
   describeRun,
   ({ account, args, tool }: typeof run.input.Type) =>
-    `Run ${[tool, ...args].map(shown).join(" ")} as ${account === undefined ? "the default" : `the ${JSON.stringify(account)}`} ${TOOLS[tool].serviceName} account`
+    `Run ${[tool, ...args].map(shown).join(" ")} as the ${TOOLS[tool].serviceName} account ${shown(account)}`
 );

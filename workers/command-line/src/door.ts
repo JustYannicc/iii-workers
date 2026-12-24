@@ -12,7 +12,8 @@ import { ToolNotRun } from "./contracts.ts";
 import type { read, ToolName } from "./contracts.ts";
 import type { Ask, Reply } from "./frames.ts";
 import { maskedBody } from "./masking.ts";
-import { decoded, TEMPLATES, TOOLS } from "./tools.ts";
+import { isOpen } from "./open.ts";
+import { TEMPLATES, TOOLS } from "./tools.ts";
 
 export type Stopped = (typeof read.output.Type)["stopped"][number]["why"];
 
@@ -31,8 +32,8 @@ export type Broken =
   | ToolNotRun;
 
 const WHY: Readonly<Record<Stopped, string>> = {
-  holds_credentials:
-    "iii did not send this request: its answer would hold a key or a token.",
+  not_open:
+    "iii did not send this request: a tool may not reach this address, or not in this way.",
   not_passed: "iii cannot pass this form of request on.",
   too_large:
     "The request was sent, but its answer is larger than iii passes on.",
@@ -71,6 +72,15 @@ const isPlain = (part: string) =>
 // A base only to read the address by; nothing is fetched from it.
 const INSIDE = "http://127.0.0.1";
 
+/** Query names that make a request somebody else's, another method, or signed in another way. */
+const NEVER = new Set([
+  "_method",
+  "access_token",
+  "job_token",
+  "private_token",
+  "sudo",
+]);
+
 /** The query as connect takes it: every name once. */
 const queryOf = (search: URLSearchParams) => {
   const names = [...search.keys()];
@@ -107,17 +117,17 @@ export const passOn = (
   const { origin, pathname, searchParams } = new URL(ask.url, INSIDE);
   const at = tool.at(pathname);
   const query = queryOf(searchParams);
-  const parts = pathname.split("/").map(decoded);
   if (
     origin !== INSIDE ||
     at === undefined ||
     query === undefined ||
-    !parts.every(isPlain)
+    !at.parts.every(isPlain) ||
+    [...searchParams.keys()].some((name) => NEVER.has(name.toLowerCase()))
   ) {
     return Effect.succeed(refusal("not_passed"));
   }
-  if (tool.holdsCredentials(parts)) {
-    return Effect.succeed(refusal("holds_credentials"));
+  if (!isOpen(run.tool, METHODS[method], at.parts)) {
+    return Effect.succeed(refusal("not_open"));
   }
   if (!run.mayChange && METHODS[method] !== "GET") {
     return Effect.succeed(refusal("would_change"));
@@ -155,7 +165,7 @@ export const passOn = (
       CallFailed: () => Effect.fail(connectSilent(tool.serviceName)),
       // Whoever runs the engine has not listed this worker beside the service.
       NotOwner: () =>
-        Effect.fail(new ToolNotRun({ reason: "not_set_up", tool: run.tool })),
+        Effect.fail(new ToolNotRun({ reason: "not_listed", tool: run.tool })),
       RequestRefused: () => Effect.succeed(refusal("not_passed")),
       UnknownService: () =>
         Effect.fail(new ToolNotRun({ reason: "not_set_up", tool: run.tool })),

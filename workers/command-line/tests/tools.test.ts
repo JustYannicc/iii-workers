@@ -24,12 +24,12 @@ const command = (...args: readonly string[]) =>
 test("fields named like a credential are blanked in what a tool prints", async () => {
   const { run: go } = world({
     answer: () => ({
-      body: '{"id":12345678901234567890,"runnersToken":"r-1","hook":{"secret":"s-1"},"api_key":[{"of":"k-1"}],"next_page_token":"p-1","name":"kept"}',
+      body: '{"id":12345678901234567890,"runnersToken":"r-1","hook":{"secret":"s-1"},"api_key":[{"of":"k-1"}],"apiKeyString":"k-2","headers":{"Authorization":"Bearer k-3"},"next_page_token":"p-1","name":"kept"}',
     }),
   });
   const result = await go(call(read, command("GET", "/api/v4/projects/1")));
   assert.ok(result._tag === "Success");
-  assert.doesNotMatch(result.success.stdout, /r-1|s-1|k-1/u);
+  assert.doesNotMatch(result.success.stdout, /r-1|s-1|k-[123]/u);
   assert.match(result.success.stdout, /p-1.*kept/u);
 });
 
@@ -103,7 +103,8 @@ test("the person approving a command reads all of it, hidden characters too", as
   const line = await go(
     call(describeRun, {
       arguments: {
-        args: ["mr", "merge", "12", "--message", "a b\u202Ec"],
+        account: "work",
+        args: ["mr", "merge", "12", "--message", "a b\u202Ec\u0085d\u3164e"],
         tool: "glab",
       },
     })
@@ -111,6 +112,6 @@ test("the person approving a command reads all of it, hidden characters too", as
   assert.ok(line._tag === "Success");
   assert.match(
     JSON.stringify(line.success),
-    /Run glab mr merge 12 --message .*a b.*u\{202e\}c.* as the default GitLab account/u
+    /Run glab mr merge 12 --message .*a b.*u\{202e\}c.*u\{85\}d.*u\{3164\}e.* as the GitLab account work/u
   );
 });

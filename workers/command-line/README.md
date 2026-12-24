@@ -18,7 +18,7 @@ CONNECT_SENDERS='{"gitlab":["command-line"],"npm":["command-line"],"planetscale"
   pnpm engine --with cron --with "$dir/connect" --with "$dir/command-line"
 ```
 
-`CONNECT_SENDERS` is connect's own setting on the machine: it lists the workers that may send as a service's accounts beside the service's own worker. A tool whose service is not listed answers `ToolNotRun` with `not_set_up`. Each service is described to connect by its own worker (`gitlab`, `npm`, `planetscale`, `vercel`), so run those too.
+`CONNECT_SENDERS` is connect's own setting on the machine: it lists the workers that may send as a service's accounts beside the service's own worker. A tool whose service is not listed there answers `ToolNotRun` with `not_listed`. Each service is described to connect by its own worker (`gitlab`, `npm`, `planetscale`, `vercel`), so run those too.
 
 ## Quickstart
 
@@ -51,10 +51,9 @@ So a tool that prints its own token prints the placeholder, and nothing in a pro
 
 **What a request may do** is judged on the request, not on the command's name:
 
-- `command-line::read` sends reads (`GET`) and stops everything else.
-- `command-line::run` sends changes too, after a person approved exactly that command. One command may make several changes.
-- An address whose answer is a key or a token is closed for both, such as GitLab's CI/CD variables. So are GitLab's GraphQL, which can rename a field, and an address that could be read two ways.
-- In every JSON answer a field named like a credential is blanked, beside what connect withholds itself. A credential under a name that does not say so, or inside a text, would pass.
+- Only addresses on the list in `src/open.ts` are reached, each with the methods written there. Any other is stopped as `not_open`. Left out on purpose are keys, tokens and secret values, purchases and whatever else adds to a bill, new deployments and anything that runs code, and GitLab's GraphQL, release downloads and artifacts.
+- `command-line::read` sends only the list's reads. `command-line::run` sends its changes too, after a person approved exactly that command as the account it names. One command may make several changes.
+- In every JSON answer a field named like a credential is blanked, beside what connect withholds itself. A credential under a name that does not say so, or inside a text, such as a job's log or a file, would pass.
 - `npm` runs only the commands that talk to the registry, none that install or run a package.
 
 **What it does not do.** A tool sees no files of yours, so commands that deploy or publish a folder have nothing to work on. Answers above connect's limit, live streams and other hosts of a vendor (a log service, a database) are not reached. The command and what it printed are the caller's to read; the worker's events hold the tool, the account, the exit code and counts.
@@ -67,6 +66,6 @@ So a tool that prints its own token prints the placeholder, and nothing in a pro
 | --- | --- |
 | `command-line::tools::list` | The tools, and the accounts each was tried with |
 | `command-line::read` | One command that only reads |
-| `command-line::run` | One command that may change something, after a person's approval |
+| `command-line::run` | One command that may change something, as a named account, after a person's approval |
 
 `command-line::run` acts in the person's name: put it in the approval gate's `always_ask`.

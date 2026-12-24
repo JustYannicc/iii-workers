@@ -126,7 +126,7 @@ const cases: readonly {
   },
   {
     args: ["variable", "list", "-R", "group/project"],
-    stops: "holds_credentials",
+    stops: "not_open",
     tool: "glab",
   },
   { args: ["whoami"], prints: /sample-person/u, tool: "npm" },

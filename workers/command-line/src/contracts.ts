@@ -35,6 +35,7 @@ export type ToolName = typeof ToolName.Type;
 export class ToolNotRun extends Schema.TaggedError<ToolNotRun>()("ToolNotRun", {
   reason: Schema.Literals([
     "not_set_up",
+    "not_listed",
     "not_offered",
     "broke_off",
     "too_long",
@@ -47,6 +48,8 @@ export class ToolNotRun extends Schema.TaggedError<ToolNotRun>()("ToolNotRun", {
     }
     const why = {
       broke_off: "it stopped before it finished",
+      not_listed:
+        "this engine does not let command-line send for its service (connect's CONNECT_SENDERS)",
       not_set_up:
         "this machine has no container program or no image for it (the worker's README, Install)",
       too_long: "it took longer than the setting Longest run allows",
@@ -66,9 +69,14 @@ const Failure = Schema.Union([
 const MOST_ARGUMENTS = 60;
 const LONGEST_ARGUMENT = 4000;
 
+const AccountName = Schema.String.check(Schema.isMinLength(1)).annotate({
+  description:
+    "The connected account of the tool's service, by its name on Connections; command-line::tools::list has the names.",
+});
+
 const Command = Schema.Struct({
   account: Schema.optionalKey(
-    Schema.String.check(Schema.isMinLength(1)).annotate({
+    AccountName.annotate({
       description:
         "The connected account of the tool's service, by its name on Connections. Without it, the default account.",
     })
@@ -99,14 +107,14 @@ const Result = Schema.Struct({
       method: Schema.String,
       why: Schema.Literals([
         "would_change",
-        "holds_credentials",
+        "not_open",
         "not_passed",
         "too_large",
       ]),
     })
   ).annotate({
     description:
-      "Requests of the tool that did not go through: would_change (a change, in a run that only reads: use command-line::run), holds_credentials (its answer would be a key or a token), not_passed (a form of request this worker cannot pass on), none of them sent; or too_large (sent, but its answer is larger than iii passes on).",
+      "Requests of the tool that did not go through: would_change (a change, in a run that only reads: use command-line::run), not_open (an address or a change this worker has not opened to tools), not_passed (a form of request this worker cannot pass on), none of them sent; or too_large (sent, but its answer is larger than iii passes on).",
   }),
 });
 
@@ -158,7 +166,8 @@ export const run = defineFunction({
     "Runs one command of a command-line tool that may change something, as a connected account. It acts in the person's name, so it runs only after the person approves exactly this command.",
   error: Schema.Union([...Failure.members, NeedsPersonApproval]),
   id: RUN,
-  input: Command,
+  // Named, so that the person approves the account too, whatever becomes the default meanwhile.
+  input: Schema.Struct({ ...Command.fields, account: AccountName }),
   onBehalf: "sends",
   output: Result,
 });
