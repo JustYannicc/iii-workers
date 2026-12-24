@@ -12,12 +12,16 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: harness tests, commit: fe32119ddaa27dfa78bb9ff075bd4b82c94856ef, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: harness clippy, commit: fe32119ddaa27dfa78bb9ff075bd4b82c94856ef, dir: harness, run: "a=0; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: gate of step 1, commit: fe32119ddaa27dfa78bb9ff075bd4b82c94856ef, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: gate of step 2, commit: f6cfb9c0cf8572c36f5ce992362a337cb1aae9d4, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: eval, commit: fe32119ddaa27dfa78bb9ff075bd4b82c94856ef, dir: eval, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: console, commit: fe32119ddaa27dfa78bb9ff075bd4b82c94856ef, dir: ade/web, run: "pnpm exec biome check $CHANGED; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run; exit $((a + b + $?))" }
+          - { name: "harness tests, step 1", commit: 5a173963b905837a9a6e748ab8ff8d7e667be1a0, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy, step 1", commit: 5a173963b905837a9a6e748ab8ff8d7e667be1a0, dir: harness, run: "a=0; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "console, step 1", commit: 5a173963b905837a9a6e748ab8ff8d7e667be1a0, dir: ade/web, run: "pnpm exec biome check $CHANGED; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run; exit $((a + b + $?))" }
+          - { name: "gate, step 1", commit: 5a173963b905837a9a6e748ab8ff8d7e667be1a0, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "gate, step 2", commit: 33c01e2ca1019ccbadcdf11ae4c1fc09a27a4ea2, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "harness tests, step 3", commit: 76827d63ea3b467649f79a74220ae317c9ed29ae, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy, step 3", commit: 76827d63ea3b467649f79a74220ae317c9ed29ae, dir: harness, run: "a=0; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "console, step 3", commit: 76827d63ea3b467649f79a74220ae317c9ed29ae, dir: ade/web, run: "pnpm exec biome check $CHANGED; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run; exit $((a + b + $?))" }
+          - { name: "gate, step 3", commit: 76827d63ea3b467649f79a74220ae317c9ed29ae, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "eval", commit: 5a173963b905837a9a6e748ab8ff8d7e667be1a0, dir: eval, run: "cargo test --locked --all-features --no-fail-fast" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
