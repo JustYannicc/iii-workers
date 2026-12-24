@@ -7,13 +7,15 @@ export const settings = defineSettings({
     "How the Confluence functions pick a site and how much they read.",
   schema: Schema.Struct({
     default_site: Schema.String.annotate({
+      title: "Default site",
       description:
-        "The site a call uses when it names none and the account reaches several: its name, address or cloud id. Empty: such a call must name one.",
+        "The site to use when a call does not name one, or empty to refuse such calls when the account reaches several.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     page_size: Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 }))
       .annotate({
+        title: "Results per page",
         description:
-          "How many pages, spaces, comments or search results a list answers when the call does not say.",
+          "How many pages, blog posts, spaces, comments or search results a list returns when a call does not say.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
   }),

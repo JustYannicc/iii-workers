@@ -25,8 +25,8 @@ const Fields = Schema.Struct({
   most_answer_megabytes: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "The largest answer from a service connect passes on, in megabytes; a larger file fails as too large.",
-      title: "Largest answer",
+        "Refuse answers and files from a service that are larger than this.",
+      title: "Largest answer (MiB)",
     }),
     10
   ),
@@ -49,7 +49,7 @@ const Fields = Schema.Struct({
   public_url: withDefault(
     Schema.String.annotate({
       description:
-        "The https address your browser reaches this engine at, with no trailing slash; sign-in links and the address services send you back to are made from it. Empty works only in a browser on the engine's own machine.",
+        "The https address your browser reaches this engine at, used for sign-in links, or empty if you only sign in on the engine's own machine.",
       title: "Public address",
     }),
     ""
@@ -57,16 +57,16 @@ const Fields = Schema.Struct({
   renew_again_seconds: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "After a service could not be reached to renew a sign-in, how long, in seconds, calls for that account fail at once before it is asked again.",
-      title: "Wait before asking again",
+        "How long to wait before trying again to renew a sign-in when the service did not answer, while calls that need it are refused at once.",
+      title: "Wait before renewing again (seconds)",
     }),
     10
   ),
   renew_ahead_seconds: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "How long before a sign-in's token runs out it is renewed, in seconds, so a request never goes out with one about to expire.",
-      title: "Renew ahead by",
+        "How long before a sign-in expires it is renewed, so a request never goes out with one about to expire.",
+      title: "Renew sign-ins ahead by (seconds)",
     }),
     120
   ),
@@ -116,15 +116,15 @@ const Fields = Schema.Struct({
   sign_in_minutes: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "How long you have to finish signing in after you press Connect, in minutes.",
-      title: "Time to finish a sign-in",
+        "How long you have to finish signing in after you press Connect.",
+      title: "Time to finish a sign-in (minutes)",
     }),
     10
   ),
   tailnet_url: withDefault(
     Schema.String.annotate({
       description:
-        "This engine's https address on its tailnet (https://<host>.<tailnet>.ts.net, with a port if it has one, no path); when set, devices of that tailnet may be given as sites with a port whatever the public address is, and empty takes the tailnet from the public address.",
+        "This engine's https address on your tailnet, without a path, which lets devices there be added as sites with a port, or empty to use the public address when that is on the tailnet.",
       title: "Tailnet address",
     }),
     ""

@@ -15,36 +15,40 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 60_000, minimum: 500 })
       ).annotate({
+        title: "Minimum gap between requests (milliseconds)",
         description:
-          "Least time between two requests to the shop for one account, in milliseconds: never faster than a person clicking.",
+          "How long to wait between two requests to Migros for one account.",
       }),
       2000
     ),
     quoteMinutes: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 30, minimum: 1 })).annotate({
-        description:
-          "How long a quote from migros::checkout::prepare can be placed, in minutes.",
+        title: "Quote valid for (minutes)",
+        description: "How long a quote can be used before you need a new one.",
       }),
       10
     ),
     searchLimit: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 })).annotate({
+        title: "Search results",
         description:
-          "How many products a search or a list returns unless asked.",
+          "How many products a search, the offers or your favourites return when a call does not say.",
       }),
       20
     ),
     watch: withDefault(
       Schema.Boolean.annotate({
+        title: "Check for changes",
         description:
-          "Whether migros::watch::check looks for order changes, opened slots and products going out of stock in the cart.",
+          "Check Migros for order changes, free slots you watch for and products in your cart that go out of stock.",
       }),
       true
     ),
     watchAccounts: withDefault(
       Schema.Array(Schema.NonEmptyString).annotate({
+        title: "Accounts to watch",
         description:
-          "Which connected accounts the watch looks at, by name; the default account when empty.",
+          "The accounts whose orders and cart are checked for changes, or empty for the default account, with any account that watches for a slot always included.",
       }),
       []
     ),
@@ -52,8 +56,9 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 1440, minimum: 15 })
       ).annotate({
+        title: "Check interval (minutes)",
         description:
-          "Least time between two looks, in minutes; the schedule ticks every 15 and skips until this has passed.",
+          "How often to check Migros for changes, in steps of 15 minutes.",
       }),
       15
     ),

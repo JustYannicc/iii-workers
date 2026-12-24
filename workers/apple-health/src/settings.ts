@@ -11,7 +11,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "Records handed to health::ingest per call at most, 2 to 5000; no more than this ever wait to be handed in.",
+          "The largest number of records an import hands to the health worker at once, which also limits how many wait in memory.",
+        title: "Records per batch",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2000))),
     max_xml_mib: Schema.Int.check(
@@ -19,7 +20,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The most XML an import reads, in MiB, inflated from the zip or not, before it stops with inflated_too_large. 10240 (10 GiB) by default: twice the largest exports people report (a decade of Watch data is a few GB), while a zip bomb, which inflates up to a thousand times its size, stops there instead of keeping the worker busy for hours.",
+          "Stop an import once it has read more than this much unzipped data, keeping what was already imported.",
+        title: "Largest import (MiB)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10_240))),
     max_records: Schema.Int.check(
@@ -27,7 +29,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The most top-level records (Record, Workout, ActivitySummary) an import reads before it stops with too_many_records. 20 million by default: real exports hold 4 to 10 million.",
+          "Stop an import once it has read more than this many records, keeping what was already imported.",
+        title: "Most records per import",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20_000_000))),
     read_seconds: Schema.Int.check(
@@ -35,7 +38,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The longest one read of export.xml (Me, audiograms, vision prescriptions, HRV beats, workout events, metadata, other records) may take, in seconds, before it stops and fails: every page is read from the export's start. 900 (15 minutes) by default.",
+          "How long to search an export, such as for hearing tests or workout laps, before giving up.",
+        title: "Export search timeout (seconds)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(900))),
     read_max_mib: Schema.Int.check(
@@ -43,13 +47,15 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The most XML one read of export.xml (Me, audiograms, vision prescriptions, HRV beats, workout events, metadata, other records) reads, in MiB, before it fails: every page is read from the export's start, while every other read waits. 2048 (2 GiB) by default; audiograms and vision prescriptions are near the export's end, so reading them from a larger export needs this raised.",
+          "How much unzipped data to search in an export, such as for hearing tests, before giving up, so raise it if your export is larger.",
+        title: "Export search limit (MiB)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2048))),
     skip_types: Schema.Array(Schema.String)
       .annotate({
         description:
-          "Apple types not to import, such as HKQuantityTypeIdentifierHeartRate; counted as skipped.",
+          "The data types an import leaves out, by Apple's name such as HKQuantityTypeIdentifierHeartRate, without removing any already imported.",
+        title: "Data types to skip",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     sleep_gap_minutes: Schema.Int.check(
@@ -57,12 +63,14 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "Sleep spans of one source closer than this are one night.",
+          "How long a break in sleep can be before a new night starts, where importing again after a change can leave some sleep counted twice.",
+        title: "Longest break within a night (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(120))),
     time_zone: Schema.String.annotate({
       description:
-        "The person's usual IANA time zone, such as America/Chicago, for records without their own HKTimeZone. Empty: the offset written in the export, which is the phone's at export time.",
+        "The time zone used for imported data that comes without one, such as Europe/Berlin, or empty for your phone's UTC offset at the time of the export.",
+      title: "Time zone",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   }),
 });

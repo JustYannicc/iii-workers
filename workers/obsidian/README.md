@@ -38,10 +38,10 @@ Entry `default-obsidian` in the default Compose namespace (`obsidian` when start
 | --- | --- | --- |
 | `folder` | empty | Absolute path of the vault folder on the machine the worker runs on. Until it is set every function fails with `FolderNotSet` |
 | `agentName` | `Agent` | The name an agent's changes carry in history |
-| `maxFileBytes` | `52428800` | The largest file a device may push |
+| `maxFileBytes` | `52428800` | The largest file a device may push, in bytes; a larger one is refused and stays on the device. The plugin itself sends none above 8 MiB, so a higher value changes nothing for it |
 | `excluded` | `[]` | Folders left out of list, search, graph, tags and the notes scanned for backlinks, such as `Templates` |
-| `dailyFolder` | empty | The folder daily notes are in, such as `Daily`; empty for the top level |
-| `dailyFormat` | `YYYY-MM-DD` | A daily note's name: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, other characters as they are (`/` makes folders), letters in `[brackets]`. Month and weekday names (`MMMM`, `dddd`) are refused |
+| `dailyFolder` | empty | The folder daily notes are in, such as `Daily`; empty for the top level. Set it as in Obsidian's own Daily notes options, or agents and Obsidian use different notes |
+| `dailyFormat` | `YYYY-MM-DD` | A daily note's name: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, other characters as they are (`/` makes folders), letters in `[brackets]`. Month and weekday names (`MMMM`, `dddd`) are refused. Match the Date format in Obsidian's Daily notes options |
 | `timeZone` | `UTC` | Which day is today for the daily note, as an IANA name |
 | `searchLimit` | `20` | How many notes `obsidian::search` returns when the call does not say |
 

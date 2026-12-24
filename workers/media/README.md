@@ -33,14 +33,14 @@ Every setting can be changed while the worker runs, with `configuration::set` on
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `waitSeconds` | 20 | How long a call waits before answering `working` |
-| `speech` | true | Put audio into words when there are no captions |
+| `waitSeconds` | 20 | How long a call waits before answering `working`, when it does not say. Keep it under the callers' call timeout (30 seconds by default in iii) |
+| `speech` | true | Put audio into words when there are no captions. Off, a link without them and every stored file fail with `no_captions` |
 | `maxAudioMinutes`, `fineModelMinutes` | 120, 30 | The longest audio put into words; up to where the better model is used |
 | `maxDownloadMb` | 4096 | The largest file downloaded, or stored file read |
 | `timeoutMinutes`, `cpus`, `memoryGb` | 25, 8, 4 | Limits of one job and its container |
-| `bucket` | `media` | The storage worker's bucket downloads go into |
+| `bucket` | `media` | The storage worker's bucket downloads go into; it must exist. After a change, downloads left in the old bucket are no longer deleted |
 | `fileBuckets` | `["media"]` | The buckets `media::transcript` may read a file from |
-| `keepTextHours`, `keepFileHours` | 8760, 24 | How long details, captions and transcripts are kept; how long downloads stay in storage |
+| `keepTextHours`, `keepFileHours` | 8760, 24 | How long details, captions and transcripts are kept (0 keeps none; a stored file's transcript is never kept); how long downloads stay in storage (0 deletes them at the next hourly sweep) |
 
 ## Functions
 

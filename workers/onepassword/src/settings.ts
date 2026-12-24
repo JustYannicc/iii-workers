@@ -16,7 +16,7 @@ export const settings = defineSettings({
     logins_vault: Schema.String.annotate({
       title: "Vault with your website logins",
       description:
-        "Its logins can be suggested at sign-in forms in iii's browser. Leave empty to suggest none.",
+        "The name or ID of the vault whose logins are suggested at sign-in forms in iii's browser, or empty to suggest none.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   }),
 });

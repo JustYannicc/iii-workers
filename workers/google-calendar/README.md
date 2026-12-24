@@ -36,14 +36,14 @@ Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"defa
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `agendaDays` | 7 | How many days `google-calendar::agenda` and `google-calendar::free-busy` look ahead without `to` |
+| `agendaDays` | 7 | How many days `google-calendar::agenda` and `google-calendar::free-busy` look ahead without `to` or `days` |
 | `mostEvents` | 250 | The most events the agenda reads from one calendar; more and it says `truncated` |
 | `concurrency` | 4 | How many accounts are asked at once, and how many calendars of one account |
 | `pollSeconds` | 60 | Seconds between two questions to Calendar while something observes `google-calendar::on-event-changed` (10 to 3600) |
 | `eventAttempts` | 5 | Looks a calendar change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event (1 to 100) |
 | `dueLimit` | 1000 | How many calendar changes may wait to be sent before a look is held: the token stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
 | `watchAccount` | `""` | The account whose calendar the event watches; empty for the default account |
-| `watchCalendars` | `[{ "calendar": "primary", "label": "primary" }]` | The calendars the event watches, each a `calendar` (its id, from `google-calendar::calendars::list`) and a `label` (the person's own name for it, which the event carries instead of the id); each has its own record and lock, and a change takes effect at the next look |
+| `watchCalendars` | `[{ "calendar": "primary", "label": "primary" }]` | The calendars the event watches, each a `calendar` (its id, from `google-calendar::calendars::list`) and a `label` (the person's own name for it, which the event carries instead of the id); each has its own record and lock, and a change takes effect at the next look. Give each its own label: of two with the same one, only the first is watched. A new label starts from now, so earlier changes are not reported |
 
 ### Connect an account
 

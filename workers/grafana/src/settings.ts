@@ -11,19 +11,21 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     longestSilenceHours: between(1, 24 * 90)
       .annotate({
-        description:
-          "The longest silence grafana::silences::create sets, in hours. A longer one is refused.",
+        description: "Refuse to silence alerts for longer than this.",
+        title: "Longest silence (hours)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(24 * 7))),
     queryRows: between(1, 100_000)
       .annotate({
         description:
-          "How many rows of each frame grafana::datasources::query and grafana::datasources::run return when the caller does not say. The rest are counted, not returned.",
+          "How many rows of each series a query returns when a call does not say.",
+        title: "Rows per series",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(500))),
     silenceAuthor: Schema.NonEmptyString.annotate({
       description:
-        "Who a silence says created it when the caller does not say, as Grafana shows it.",
+        "The name Grafana shows as the creator of a silence when a call does not say.",
+      title: "Silence author",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("an agent"))),
   }),
 });

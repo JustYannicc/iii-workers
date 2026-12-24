@@ -27,12 +27,12 @@ export const settings = defineSettings({
     transcribeNewRecordings: Schema.Boolean.annotate({
       title: "Transcribe new recordings automatically",
       description:
-        "Queue new recordings through Voice, which may send audio to its configured provider. Older recordings stay untouched. Turning this off keeps pending requests.",
+        "Transcribe each new recording once it is saved, which may send its audio to the speech provider set up in Voice.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     cleanupModel: Schema.String.annotate({
       title: "Transcript clean-up model",
       description:
-        "Choose a model that removes fillers and fixes what was misheard in new transcripts, or leave blank to keep them as heard. The whole transcript and the words of your dictionary go to its provider. What was heard is kept too.",
+        "The model that removes fillers and fixes misheard words in new transcripts, which sends each whole transcript and your dictionary's words to its provider, or empty to keep transcripts as heard.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     cleanupInstructions: Schema.String.check(Schema.isMaxLength(8000))
       .annotate({

@@ -15,7 +15,7 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     defaultModel: Schema.String.annotate({
       description:
-        "The model a request without one is spoken with; it must be installed.",
+        "The installed model that speaks when a request does not name one.",
       title: "Default model",
     }).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed(FIRST_MODELS[0] ?? ""))
@@ -23,14 +23,14 @@ export const settings = defineSettings({
     installOnStart: Schema.Array(Schema.String)
       .annotate({
         description:
-          "Models installed when the worker starts and finds them missing, by id from provider::sherpa::models::list.",
+          "The models to install when the worker starts and finds them missing, by their IDs in the list of available models.",
         title: "Models to install at start",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(FIRST_MODELS))),
     keepLoaded: Schema.Int.check(Schema.isBetween({ maximum: 16, minimum: 1 }))
       .annotate({
         description:
-          "How many models stay in memory between requests; each takes about its download size or more.",
+          "How many models stay in memory between requests, each taking about its download size or more.",
         title: "Models kept loaded",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2))),
@@ -39,15 +39,15 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How much new speech is waited for before the text so far is read again. Less shows words sooner and keeps the processor busier.",
+          "How much new speech to wait for before the text shown so far is updated, with less showing words sooner but keeping the processor busier.",
         title: "Live text step (seconds)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(0.8))),
     threads: Schema.Int.check(Schema.isBetween({ maximum: 64, minimum: 1 }))
       .annotate({
-        description:
-          "Processor threads one request may use. More is faster, up to the number of processors the machine or its container has.",
         title: "Threads per request",
+        description:
+          "How many processor threads one request may use, with more answering sooner until the processor is full.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(4))),
     waitSeconds: Schema.Int.check(
@@ -55,7 +55,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How long models::install waits for an install before answering status working.",
+          "How long a call waits for a model to be installed before answering that it is still being worked on.",
         title: "Install wait (seconds)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),

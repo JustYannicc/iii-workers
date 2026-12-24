@@ -17,7 +17,7 @@ export const CallerKindSchema = Schema.Literals([
   "unidentified",
 ]).annotate({
   description:
-    "Who is asking. agent: an AI model acting (through the agent harness, or from outside through MCP). schedule: a timer or a queued message. web: a web request. program: something a person ran by hand. worker: another of our apps, for lines that name one (a name no line matches is unknown, which by default goes ahead the same). automation: an automation (none is named yet). unknown: a caller none of the names fit. unidentified: a caller with no name yet, only right after it connects.",
+    "Who is asking. agent: an AI model acting (through the agent harness, or from outside through MCP). schedule: a timer or a queued message. web: a web request. program: something a person ran by hand. worker: another of our apps, for lines that name one (a name no line matches is unknown, which by default is held). automation: an automation (none is named yet). unknown: a caller none of the names fit. unidentified: a caller with no name yet, only right after it connects.",
 });
 export type CallerKind = typeof CallerKindSchema.Type;
 
@@ -91,14 +91,17 @@ export const skips: RuleAnswer = {
 export const RuleMode = Schema.Literals(["on", "watch", "off"]);
 
 /** The parameters every rule has: which functions it looks at, and whether its answer counts. */
-const baseParams = (functions: readonly string[], described: string) => ({
+const baseParams = (
+  functions: readonly string[],
+  functionsMean: string,
+  modeMeans: string
+) => ({
   functions: Schema.Array(Schema.String)
-    .annotate({ description: described, title: "Functions it checks" })
+    .annotate({ description: functionsMean, title: "Functions it checks" })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([...functions]))),
   mode: RuleMode.annotate({
     title: "Mode",
-    description:
-      "on: the rule decides. watch: nothing is stopped; the log records what the rule would have done. off: the rule is not asked.",
+    description: modeMeans,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("on" as const))),
 });
 
@@ -129,12 +132,15 @@ export interface BaseParams {
  */
 export const defineRule = <const F extends Schema.Struct.Fields>(rule: {
   readonly id: string;
-  /** The rule's label in the settings form; its sentence is the description. */
+  /** The rule's label in the settings form, and the one sentence of help under it. */
   readonly title: string;
+  readonly help: string;
   readonly sentence: string;
   readonly functions: readonly string[];
   /** What its `functions` setting means for this rule, in words the settings form shows. */
   readonly functionsMean: string;
+  /** What each `mode` does to the calls this rule is about, in words the settings form shows. */
+  readonly modeMeans: string;
   readonly params: F;
   readonly examples: readonly Example<Schema.Struct.Type<F> & BaseParams>[];
   readonly decide: (
@@ -147,10 +153,10 @@ export const defineRule = <const F extends Schema.Struct.Fields>(rule: {
   }
   // Its default (every parameter at its own default) is given where the settings are built.
   const params = Schema.Struct({
-    ...baseParams(rule.functions, rule.functionsMean),
+    ...baseParams(rule.functions, rule.functionsMean, rule.modeMeans),
     ...rule.params,
   }).annotate({
-    description: rule.sentence,
+    description: rule.help,
     title: rule.title,
   });
   return {

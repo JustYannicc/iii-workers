@@ -8,61 +8,70 @@ export const settings = defineSettings({
     "What the patreon worker asks Patreon for, what counts as a subscription, and how it follows memberships.",
   schema: Schema.Struct({
     account: Schema.String.annotate({
+      title: "Account to watch",
       description:
-        "The connected Patreon account whose memberships are followed for patreon::on-membership; empty for the default account.",
+        "The account whose memberships are checked for changes, or empty for the default account.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     lapse_days: Schema.Int.check(Schema.isBetween({ maximum: 60, minimum: 0 }))
       .annotate({
+        title: "Notice before a membership lapses (days)",
         description:
-          "How many days before a cancelled or declined membership ends patreon::on-membership says it is lapsing; 0 says nothing ahead.",
+          "How many days before a cancelled or declined membership ends it is reported as lapsing, with 0 reporting none.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
     raise_attempts: Schema.Int.check(
       Schema.isBetween({ maximum: 50, minimum: 1 })
     )
       .annotate({
+        title: "Delivery attempts",
         description:
-          "How many tries a patreon::on-membership event may have in ways that may have landed (it timed out, was interrupted, or its answer was lost), counted beside the look's cursor across every copy of the worker and every restart, before the look gives it up and says gave_up with its id. A raise the engine refused (function_not_found, FORBIDDEN) gives its try back: it stays due.",
+          "Stop retrying a change after this many attempts with an uncertain result.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     max_due: Schema.Int.check(
       Schema.isBetween({ maximum: 100_000, minimum: 1 })
     )
       .annotate({
+        title: "Waiting changes",
         description:
-          "How many patreon::on-membership events may wait to be raised (tried, or refused by the engine, and neither raised nor given up). Once that many wait, the look takes no new change: the cursor stays where it is, and every look says due_full until the engine takes events again.",
+          "Hold back new changes while this many are waiting for delivery.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
     raises_per_look: Schema.Int.check(
       Schema.isBetween({ maximum: 1000, minimum: 1 })
     )
       .annotate({
+        title: "Changes sent per check",
         description:
-          "How many patreon::on-membership events one look raises, in the order they changed; the rest stay due, the look says more_due, and the next look comes a second later. Each raise is one write of the record of what is due, so this bounds how long one look runs and how often it writes.",
+          "How many waiting changes one check sends, leaving the rest for the next one.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
     poll_minutes: Schema.Int.check(
       Schema.isBetween({ maximum: 1440, minimum: 0 })
     )
       .annotate({
+        title: "Check interval (minutes)",
         description:
-          "How often the memberships are looked at for patreon::on-membership while something observes it, in minutes; 0 turns following off and leaves what the last look saw as it was. Each look is one request to Patreon, two when the request with tiers is given up; a refused look waits longer each time, up to 30 minutes.",
+          "How often to check Patreon for membership changes, with 0 stopping the checks.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     former_are_subscriptions: Schema.Boolean.annotate({
+      title: "Include ended memberships",
       description:
-        "Whether watching::subscriptions::list counts memberships the person has ended (former_patron). patreon::memberships::list always has them.",
+        "Count memberships you have ended among your subscriptions, while the list of Patreon memberships always shows them.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     tiers: Schema.Boolean.annotate({
+      title: "Ask for membership tiers",
       description:
-        "Whether to ask Patreon for each membership's tiers. Patreon has timed out on that question for people with hundreds of memberships; when it does, the worker asks again without tiers. Turn it off to skip the first try.",
+        "Ask Patreon for the tier of each membership, without which no tier is shown and tier changes are not reported.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     tiers_seconds: Schema.Int.check(
       Schema.isBetween({ maximum: 15, minimum: 1 })
     )
       .annotate({
+        title: "Tier request timeout (seconds)",
         description:
-          "How long the question with tiers may take before the worker asks again without them. The question without tiers needs the rest of the watching layer's service_timeout_seconds (20 unless set), so keep this well under it.",
+          "How long to wait for Patreon to answer with tiers before asking again without them.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(8))),
   }),

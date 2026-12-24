@@ -12,41 +12,53 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     embedBatch: between(1, 256)
       .annotate({
-        description: "How many passages one router::embed call carries.",
+        description:
+          "How many pieces of your conversations one request to the AI provider holds when preparing search by meaning.",
+        title: "Passages per request",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(32))),
     embeddingModel: Schema.String.annotate({
       description:
-        "The embedding model; empty for the provider's default. Changing it re-embeds everything.",
+        "The model used for search by meaning, or empty for the provider's default, with every change sending all your conversations to it again.",
+      title: "Model for search by meaning",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     embeddingProvider: Schema.String.annotate({
       description:
-        "The llm-router provider that embeds (openai, minilm, …); empty lets the router pick. The passages go to it.",
+        "The AI provider that receives all your conversations for search by meaning, such as openai, or empty to let iii choose, with every change sending them all again.",
+      title: "Provider for search by meaning",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     meaning: Schema.Boolean.annotate({
       description:
-        "Search by meaning: embed every conversation through llm-router's router::embed. Off by default: the router records what it embeds in its traces, so the conversations' text would be in them.",
+        "Find conversations by meaning and not only by words, which sends all your conversations and searches to an AI provider and leaves their text in iii's traces.",
+      title: "Search by meaning",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     passageCharacters: between(300, 8000)
       .annotate({
         description:
-          "How long a passage embedded for search by meaning is, in characters. Applies to conversations imported after a change.",
+          "How much text each piece of a conversation holds for search by meaning, applied only to conversations that are new or changed at the next import.",
+        title: "Passage length (characters)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1500))),
     readLimit: between(1, 200)
       .annotate({
         description:
-          "How many messages chat-history::read returns unless asked.",
+          "How many messages of a conversation are returned at once when a call does not say.",
+        title: "Messages per read",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(40))),
     searchLimit: between(1, 50)
       .annotate({
         description:
-          "How many conversations chat-history::search returns unless asked.",
+          "How many conversations a search returns when a call does not say.",
+        title: "Search results",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     snippetWords: between(4, 64)
-      .annotate({ description: "How many words a search snippet shows." })
+      .annotate({
+        description:
+          "How many words around the match each search result shows, except for results found only by meaning.",
+        title: "Snippet length (words)",
+      })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(24))),
   }),
 });

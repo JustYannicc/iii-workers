@@ -33,7 +33,7 @@ Entry `default-events` in the default Compose namespace (`events` when started d
 | --- | --- | --- |
 | `record` | `true` | Store wide events as they arrive. `false` stops storing; what is stored stays searchable until it ages out. |
 | `retentionDays` | `30` | Events older than this are removed. |
-| `maxMegabytes` | `2048` | How much disk the events and their index may take. At the limit the oldest events are removed to make room, so the store always holds the newest. |
+| `maxMegabytes` | `2048` | How much disk, in MiB, the events and their index may take. At the limit the oldest events are removed to make room, so the store always holds the newest. |
 | `neverStore` | `*password*`, `*passwd*`, `*secret*`, `*authorization*`, `*cookie*`, `*token`, `*api_key*`, `*apikey*`, `*private_key*` | Fields taken out of every event before it is stored, with everything under them. A dotted path; `*` stands for any run of characters; case is ignored. |
 | `searchSeconds` | `2` | How long one search may look before it answers with what it found and a `next`. |
 | `catchUp` | `true` | After a start, a reconnect, or when the engine reports it dropped records, read the engine's recent logs for wide events that did not arrive. |

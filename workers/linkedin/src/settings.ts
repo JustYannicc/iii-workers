@@ -15,16 +15,18 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 60_000, minimum: 250 })
     )
       .annotate({
+        title: "Minimum gap between requests (milliseconds)",
         description:
-          "The least time between two LinkedIn pages for one account, in milliseconds. web-sessions never goes faster than its own pace_ms, whatever this says.",
+          "How long to wait between two requests to LinkedIn for one account.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(PACE_MS))),
     save_wait_ms: Schema.Int.check(
       Schema.isBetween({ maximum: 60_000, minimum: 1000 })
     )
       .annotate({
+        title: "Wait for LinkedIn forms (milliseconds)",
         description:
-          "How long a step waits for LinkedIn to show something (a form, a suggestion, a confirmation, a post's menu) or to close a form after Save, in milliseconds, before it fails with PageChanged.",
+          "How long a profile edit waits for LinkedIn to show or close a form before giving up, which after saving can leave it unclear whether the change went through.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15_000))),
   }),

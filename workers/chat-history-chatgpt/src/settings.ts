@@ -8,24 +8,29 @@ export const settings = defineSettings({
     batchSize: Schema.Int.check(Schema.isBetween({ maximum: 500, minimum: 1 }))
       .annotate({
         description:
-          "How many conversations one chat-history::ingest::add call carries.",
+          "How many conversations an import adds to your chat history at a time.",
+        title: "Conversations per batch",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(50))),
     bucket: Schema.NonEmptyString.annotate({
       description:
-        "The storage worker's bucket the exports are uploaded to. It must be one of the storage worker's buckets.",
+        "The storage bucket you upload ChatGPT's exports to, which must already exist.",
+      title: "Storage bucket",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chat-history"))),
     deleteAfterImport: Schema.Boolean.annotate({
       description:
-        "Delete an export from the bucket once it is imported, so the person's conversations are not kept twice. Off keeps it, to import again later.",
+        "Delete an export from storage once all of it is imported, so importing it again means uploading it again.",
+      title: "Delete exports after import",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     importOnUpload: Schema.Boolean.annotate({
       description:
-        "Import an export as soon as it is uploaded under the prefix, without anyone calling chat-history::import.",
+        "Import an export as soon as you upload it, which also deletes conversations from your chat history that a complete export no longer has.",
+      title: "Import on upload",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     prefix: Schema.String.annotate({
       description:
-        "Where in the bucket ChatGPT's exports go, such as chatgpt/.",
+        "Where in the storage bucket you upload ChatGPT's exports, such as chatgpt/, or empty for the whole bucket.",
+      title: "Folder in the bucket",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chatgpt/"))),
   }),
 });

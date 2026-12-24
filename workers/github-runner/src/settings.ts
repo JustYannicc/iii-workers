@@ -10,7 +10,7 @@ export const settings = defineSettings({
     take_jobs: Schema.Boolean.annotate({
       title: "Take jobs",
       description:
-        "Turn off to take no new jobs. A job that is running ends as usual, and new ones wait at GitHub for up to a day.",
+        "Take new GitHub Actions jobs, which otherwise wait at GitHub for up to a day.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   }),
 });

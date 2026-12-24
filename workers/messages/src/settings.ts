@@ -13,7 +13,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many hours a file messages::attachments::get put into storage stays there; the hourly sweep deletes it after that.",
+          "How long a file someone sent you stays in storage before it is deleted.",
+        title: "Received files kept for (hours)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(24))),
     mostFileMegabytes: Schema.Int.check(
@@ -21,7 +22,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The largest file, in MiB, the hub moves between storage and a backend, either way. Storage takes at most 10 MiB through the engine.",
+          "Refuse files larger than this, whether you send or receive them.",
+        title: "Largest file (MiB)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     backendSeconds: Schema.Int.check(
@@ -29,7 +31,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How long the hub waits for a backend's answer before saying it is unavailable. A send that times out may still have gone out.",
+          "How long to wait for a messaging network before giving up, though a message may still have been sent.",
+        title: "Network timeout (seconds)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     backfillDays: Schema.Int.check(
@@ -37,8 +40,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How far back, in days, the history of each chat is copied into the store. Older messages are still read from the network when someone pages back that far.",
-        title: "History kept (days)",
+          "How far back each chat's history is copied, with older messages read from the network only when you ask for them.",
+        title: "History copied (days)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(90))),
     backfillPages: Schema.Int.check(
@@ -46,7 +49,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many pages of history one run of the background copy reads, across all chats; 0 turns the copy off.",
+          "How many pages of history one run of the background copy reads across all chats, with 0 stopping the copy.",
         title: "History pages per run",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
@@ -64,7 +67,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many chats may wait for their history to be read again because messages arrived while the history was unavailable. Past it, a new message in another chat is handed over again later.",
+          "How many chats can receive messages while the history is unavailable before new messages in other chats are held back and delivered later.",
         title: "Chats waiting while history is down",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
@@ -82,7 +85,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How long to wait before trying the history's database again after it first fails; each later try waits longer, up to the longest wait.",
+          "How long to wait before trying the history's database again after it first fails, with each later try waiting longer up to the longest wait.",
         title: "First wait for the history (seconds)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
@@ -100,7 +103,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The most messages, edits, reactions and other writes to people per account in an hour, whoever calls.",
+          "How many messages, edits, reactions and other visible actions one account can make in an hour before more are refused.",
+        title: "Sends per hour",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     sendsPerMinute: Schema.Int.check(
@@ -108,7 +112,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The most writes to people per account in a minute, whoever calls: a person's pace.",
+          "How many messages, edits, reactions and other visible actions one account can make in a minute before more are refused.",
+        title: "Sends per minute",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(6))),
   }),

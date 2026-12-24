@@ -27,7 +27,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Reviewed reads by service",
         description:
-          "Clear the list to stop all reads. Each account still requires a grant.",
+          "Let agents use only these tools of each service, on accounts you have granted access to, with an empty list stopping all reads.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(

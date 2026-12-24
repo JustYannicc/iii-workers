@@ -18,9 +18,9 @@ export const settings = defineSettings({
       Schema.isBetween({ minimum: 5, maximum: 1440 })
     )
       .annotate({
-        title: "Check the needed APIs every (minutes)",
+        title: "Check interval (minutes)",
         description:
-          "How often this worker checks by itself that every API our Google services need is switched on. A new sign-in or a new Google service is noticed at once, whatever this says.",
+          "How often to check for APIs your Google services need that are not on yet, and switch them on.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
   }),

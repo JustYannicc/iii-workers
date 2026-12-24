@@ -20,7 +20,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Waiting changes",
         description:
-          "Pause new checks when this many changes are waiting for delivery.",
+          "Hold back new changes while this many are waiting for delivery.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
     event_attempts: Schema.Int.check(

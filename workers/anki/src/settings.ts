@@ -15,27 +15,32 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     checkEveryMinutes: Minutes.annotate({
       description:
-        "How often what is due is compared with the last check, to raise anki::on-due and anki::on-deck-finished. 0: never.",
+        "How often to check which decks have cards due or are finished, with 0 checking only after a sync you ask for or a card answered here.",
+      title: "Due card check interval (minutes)",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     maxFileMegabytes: Schema.Int.check(
       Schema.isBetween({ maximum: 100, minimum: 1 })
     )
       .annotate({
         description:
-          "The largest media file, import or export handed over in one call, in megabytes. Every answer travels through the engine as one message.",
+          "Refuse media files, imports and exports larger than this.",
+        title: "Largest file (MiB)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
     serve: Schema.Boolean.annotate({
       description:
-        "Run Anki's own sync server for the sync account, at the address the account names, for Anki on a phone and a computer to sync with. It speaks plain HTTP: that address must be a private one.",
+        "Run a sync server for Anki on your phone and computer, which must stay on a private address because it is not encrypted.",
+      title: "Anki sync server",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     syncAfterWrites: Schema.Boolean.annotate({
       description:
-        "Sync within a minute after a write, so a card an agent added reaches the other devices at their next sync.",
+        "Sync within a minute of a change made here, so it reaches your other devices the next time they sync.",
+      title: "Sync after changes",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     syncEveryMinutes: Minutes.annotate({
       description:
-        "How often the collection syncs on its own, so changes made on other devices reach it. 0: only when anki::sync is called or after a write.",
+        "How often to sync with your Anki sync server, with 0 stopping the scheduled syncs.",
+      title: "Sync interval (minutes)",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
   }),
 });

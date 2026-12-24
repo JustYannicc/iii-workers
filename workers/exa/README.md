@@ -33,9 +33,9 @@ What a call gets when it does not say, and the most pages one call may ask for. 
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `searchType` | `auto` | `auto`, `lite` (cheapest, fastest), `deep-lite` or `deep` |
+| `searchType` | `auto` | `auto`, `lite` (cheapest, fastest), `deep-lite` or `deep` (several steps and a synthesis, at a higher price; `deep` can take longer than connect waits, 30 seconds) |
 | `results` | `10` | How many pages a search returns when the call does not say, never more than `pagesMost` |
-| `pagesMost` | `10` | Most pages one call may ask for, as results or as pages to read, 1 to 100. Exa charges for each |
+| `pagesMost` | `10` | Most pages one call may ask for, as results or as pages to read, 1 to 100. Exa charges for each page read, and for each search result past 10 |
 | `searchContents` | `highlights` | What each result carries: `none`, `highlights` or `text` |
 | `searchTextCharacters` | `4000` | Most characters of text per result when a search asks for text |
 | `pageCharacters` | `20000` | Most characters of text per page from `exa::pages::read` |

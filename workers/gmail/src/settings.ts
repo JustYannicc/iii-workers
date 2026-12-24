@@ -14,8 +14,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 25, minimum: 0 })
       ).annotate({
+        title: "Largest attachment (MiB)",
         description:
-          "The largest attachment whose bytes gmail::attachments::get returns, in megabytes; a larger one answers its size only. Each answer crosses the engine as base64, a third larger.",
+          "The largest attachment an answer includes as a file, while a larger one gives only its size and, for a text file, its text.",
       }),
       10
     ),
@@ -23,8 +24,9 @@ export const settings = defineSettings({
       Schema.Finite.check(
         Schema.isBetween({ maximum: 25, minimum: 1 })
       ).annotate({
+        title: "Largest message (MB)",
         description:
-          "The largest message a draft, import or insert may be, in megabytes; Gmail takes up to 25. A message crosses the engine and connect as base64, a third larger, within connect's 30-second call: raise it only where the uplink to Google is fast.",
+          "Refuse drafts and imported messages larger than this, attachments included.",
       }),
       10
     ),
@@ -32,16 +34,18 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 1_000_000, minimum: 500 })
       ).annotate({
+        title: "Text per message (characters)",
         description:
-          "Characters of a message's text that reading a message or a thread returns, per message; the rest is cut and the message says truncated.",
+          "How much text of each message or text attachment an answer holds before the rest is cut off.",
       }),
       20_000
     ),
     searchLimit: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
         {
+          title: "Search results",
           description:
-            "Messages a search returns from each account when the caller gives no limit.",
+            "How many messages a search returns from each account when a call does not say.",
         }
       ),
       20

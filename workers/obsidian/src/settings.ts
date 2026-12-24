@@ -28,8 +28,9 @@ export const settings = defineSettings({
     "Which folder of notes the worker offers, and how it finds daily notes.",
   schema: Schema.Struct({
     dailyFolder: Schema.String.annotate({
+      title: "Daily notes folder",
       description:
-        "The folder daily notes are in, relative to the notes folder, such as Daily. Empty for the top level. Obsidian's Daily notes option of the same name.",
+        "The vault folder daily notes are in, such as Daily, or empty for the top level.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     dailyFormat: Schema.String.check(
       // The engine's JSON Schema validator refuses `[` unescaped inside a class.
@@ -42,38 +43,44 @@ export const settings = defineSettings({
       )
     )
       .annotate({
+        title: "Daily note name",
         description:
-          "A daily note's name as a date pattern: YYYY, YY, MM, M, DD, D, other characters as they are (a / makes folders), letters in [brackets], such as YYYY-MM-DD. Obsidian's Daily notes Date format, in this subset.",
+          "How daily notes are named, as a date pattern such as YYYY-MM-DD, with / for folders and fixed words in [brackets].",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("YYYY-MM-DD"))),
     excluded: Schema.Array(Schema.String)
       .annotate({
+        title: "Excluded folders",
         description:
-          "Folders left out of list, search and backlinks, relative to the notes folder, such as Templates. Folders whose name starts with a dot are always left out.",
+          "Folders left out of lists, search, tags, the graph and backlinks, such as Templates, although their notes can still be opened by name.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     agentName: Schema.NonEmptyString.annotate({
+      title: "Agent name in history",
       description:
-        "The name an agent's changes carry in the vault's history, such as Agent or Claude.",
+        "The name the vault's history shows for changes agents make from now on.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("Agent"))),
     maxFileBytes: Schema.Int.check(
       Schema.isBetween({ maximum: 1_073_741_824, minimum: 1 })
     )
       .annotate({
+        title: "Largest file (bytes)",
         description:
-          "The largest file a device may push, in bytes; larger ones stay on the device.",
+          "Refuse files larger than this from your devices, so they stay on the device without syncing.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(52_428_800))),
     folder: Schema.String.annotate({
+      title: "Vault folder",
       description:
-        "The absolute path of the vault folder on the machine this worker runs on. The worker keeps it as a Git repository (made on first use) and is its only writer. Empty until set: every function fails with FolderNotSet.",
+        "The full path of your vault on the machine this worker runs on, which it turns into a Git repository, or empty to refuse every call.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     searchLimit: Schema.Int.check(
       Schema.isBetween({ maximum: 200, minimum: 1 })
     )
       .annotate({
+        title: "Search results",
         description:
-          "How many notes obsidian::search returns when the call does not say.",
+          "How many notes a search returns when a call does not say.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
     timeZone: Schema.String.check(
@@ -82,8 +89,9 @@ export const settings = defineSettings({
       )
     )
       .annotate({
+        title: "Time zone",
         description:
-          "The time zone that decides which day is today for the daily note, such as America/Chicago.",
+          "The time zone used for deciding which daily note is today's, such as Europe/Berlin.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("UTC"))),
   }),

@@ -5,9 +5,9 @@ import { Effect, Schema } from "effect";
 
 import { continues, defineRule, holds, skips } from "../rule.ts";
 
-const accounts = (description: string) =>
+const accounts = (title: string, description: string) =>
   Schema.Array(Schema.String)
-    .annotate({ description })
+    .annotate({ description, title })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));
 
 const HOME = { heldAccounts: ["home"], openAccounts: ["work"] };
@@ -105,17 +105,22 @@ export const heldAccountWrites = defineRule({
   ],
   functions: ["mail::*"],
   functionsMean:
-    "Which functions this rule checks, by name; normally mail::*. A * stands for any run of characters. Functions not listed here are never checked by this rule.",
+    "Check only calls to these functions, with * for any text, so a write to a held account by any other function is not held.",
+  modeMeans:
+    "on holds writes to held accounts, while watch only logs them and off ignores them, both letting them run unless something else stops them.",
   id: "held-account-writes",
   params: {
     heldAccounts: accounts(
-      "Accounts in which nothing may be sent, changed or deleted without a person deciding, whoever asks. Type each name exactly as the app names the account (home, not an email address); capitals count, and * does not work here. A name that matches no account does nothing. While any account is held, a write that leaves the account out waits too."
+      "Accounts to hold",
+      "Hold sends, changes and deletes in accounts with exactly these names, as the app spells them, and any write that names no account while this list is not empty."
     ),
     openAccounts: accounts(
-      "Accounts whose reads go ahead even where reads-go-ahead is off or does not cover the function. While reads-go-ahead covers a function, every read of it goes ahead anyway, held account or not. Same naming as above; writing to these accounts is not opened by this."
+      "Accounts open for reading",
+      "Let reads of accounts with exactly these names run unasked unless another rule stops them, which matters only where reads are not already let through."
     ),
   },
   title: "Held accounts",
+  help: "Hold sends, changes and deletes in the accounts you list until you decide, but not reads, nor agents' calls the approval gate already let through.",
   sentence:
     "Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead.",
 });

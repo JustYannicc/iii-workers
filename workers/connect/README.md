@@ -34,10 +34,10 @@ A person opens the `url`; `connect::accounts::list` then shows the account as `c
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `public_url` | the http worker's address | Where sign-in links point and where services send people back |
+| `public_url` | the http worker's address | Where sign-in links point and where services send people back. The default opens only in a browser on the engine's own machine |
 | `next_public_url` | empty | The public address after a planned move. Set it explicitly to see the next redirect URI. It never changes a sign-in. The same checks as for `public_url` in iii's browser apply. An empty or invalid address gives no preview |
 | `tailnet_url` | empty | This engine's https address on its tailnet, `https://<host>.<tailnet>.ts.net` with a port if it has one and no path. Set it when `public_url` is not on the tailnet (a front such as `https://auth.example.com`) and accounts are at devices of the tailnet with a port: connect then takes its tailnet from here, never from `public_url`, and refuses its own host at either address as a site, and the Allow page (`/connect/deliver`) is linked and answered at this address. Empty, or anything else (http, another domain, a path, a query), and connect takes its tailnet from `public_url` as before; a value it ignores is named on the invocation's wide event as `connect.tailnet_url_ignored` with why, not what it held |
-| `most_answer_megabytes` | `10` | The largest answer handed on. Every answer travels through the engine as one message; a larger one fails with `AnswerTooLarge` |
+| `most_answer_megabytes` | `10` | The largest answer handed on, in MiB. Every answer travels through the engine as one message; a larger one fails with `AnswerTooLarge` |
 | `app_name` | `iii` | The name on a service's consent page when the worker registers itself there. After a change the next sign-in registers a new app under the new name; accounts already connected keep renewing with the app they signed in with |
 | `check_every_hours` | `6` | How often each account is checked against its service |
 | `tell_person` | `true` | Whether connect tells you, through `notify`, that a connection ends soon or needs you |

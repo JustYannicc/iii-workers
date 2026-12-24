@@ -35,7 +35,7 @@ Changed in iii while the worker runs (the package README of `iii-effect`, "Setti
 | Setting | Default | For |
 | --- | --- | --- |
 | `slideLimit` | 50 | Most slides `google-slides::presentations::get` describes; the rest are counted, and read one at a time with `google-slides::pages::get` |
-| `elementTextLimit` | 200 | Most characters of each element's text in a description |
+| `elementTextLimit` | 200 | Most characters of each element's text in a description, by `google-slides::presentations::get` or `google-slides::pages::get` |
 | `textLimit` | 100,000 | Most characters `google-slides::presentations::read` answers, notes included |
 
 ### Connect an account

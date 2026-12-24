@@ -34,7 +34,7 @@ Entry `default-aws` in the default Compose namespace (`aws` when started directl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `production_words` | `["prod", "production"]` | An AWS account whose name contains one of these as a word of its own (`shop-prod`, `ShopProd`) starts out marked as production. A mark a person sets wins over the name |
+| `production_words` | `["prod", "production"]` | An AWS account whose name contains one of these as a word of its own (`shop-prod`, `ShopProd`) is marked as production; write them in lowercase letters and digits. A change applies at once to every account without a mark a person set, which wins over the name |
 | `tool_call_minutes` | `15` | How long a call to AWS's MCP server may take before the worker stops waiting. A call that gets no answer may still have run, and its failure says so |
 | `check_every_hours` | `6` | How often each sign-in's accounts and roles are read again, raising `aws::on-accounts-changed` for what changed |
 

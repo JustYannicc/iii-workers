@@ -17,85 +17,97 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     check_every_minutes: withDefault(
       between(0, 1440).annotate({
+        title: "Check interval (minutes)",
         description:
-          "How often the subscribed channels are looked at for youtube::on-upload and youtube::on-live while something observes them, in minutes; 0 stops the looks (no account is looked at, and every record stays as it was). Each look costs about as many quota units as releases_most_channels channels plus 5, per watched account: 100 channels every 60 minutes is about 2,500 units a day, and 400 every minute about 590,000.",
+          "How often to check YouTube for new uploads and live streams, which spends quota each time, with 0 stopping the checks.",
       }),
       60
     ),
     concurrency: withDefault(
       between(1, 20).annotate({
+        title: "Requests at once",
         description:
-          "How many requests one call sends to YouTube at once, such as the channels read for what is new.",
+          "How many requests one call sends to YouTube at the same time.",
       }),
       8
     ),
     daily_searches: withDefault(
       between(0, 100_000).annotate({
+        title: "Daily search limit",
         description:
-          "The most youtube::videos::search calls this engine makes a day; YouTube gives a project 100. Past it, a search is refused with QuotaBudgetSpent before it is sent.",
+          "How many YouTube searches all accounts together may make in a day before more are refused.",
       }),
       100
     ),
     daily_units: withDefault(
       between(0, 10_000_000).annotate({
+        title: "Daily quota limit (units)",
         description:
-          "The most quota units this engine spends on YouTube a day, counted in iii's state; YouTube gives a project 10,000. Past it, a call is refused with QuotaBudgetSpent before anything is sent.",
+          "How many YouTube quota units all accounts together may spend in a day before more requests are refused.",
       }),
       10_000
     ),
     event_attempts: withDefault(
       between(1, 100).annotate({
+        title: "Delivery attempts",
         description:
-          "Looks an event may be tried on when its raise may have landed (it timed out, or was raised and its record not saved) before it is passed over, said as gave_up with its event_id on the poll's wide event. A raise the engine refused does not count.",
+          "Stop retrying a change after this many attempts with an uncertain result.",
       }),
       3
     ),
     look_share_percent: withDefault(
       between(0, 100).annotate({
+        title: "Quota share for checks (percent)",
         description:
-          "The share of daily_units the look behind youtube::on-upload and youtube::on-live may spend in a day, in percent; the rest stays for the calls a person or an agent makes. Past it, a look is refused with QuotaBudgetSpent until midnight Pacific time.",
+          "How much of the daily quota limit the checks for new uploads and live streams may spend, leaving the rest for other calls.",
       }),
       50
     ),
     most_due: withDefault(
       between(1, 5000).annotate({
+        title: "Waiting changes",
         description:
-          "How many events of one account may wait to be raised again (a raise that failed) before the look holds: it moves its cursor no further, takes nothing new on, and says due_full, until the engine takes them. A held look reads the channels again from its cursor at each tick.",
+          "Hold back new changes while this many are waiting for delivery.",
       }),
       1000
     ),
     raises_per_look: withDefault(
       between(1, 1000).annotate({
+        title: "Changes sent per check",
         description:
-          "How many events one look raises at most: it bounds a look's time and its writes to iii's state. The rest wait, said as more_due, and the next look comes a second later.",
+          "How many waiting changes one check sends, leaving the rest for the next one.",
       }),
       25
     ),
     releases_cache_minutes: withDefault(
       between(0, 1440).annotate({
+        title: "New releases kept for (minutes)",
         description:
-          "How long a walk for what is new is kept, so its later pages read no channel again; 0 keeps none.",
+          "How long the list of new videos is kept for its later pages, with 0 reading the channels again and spending quota for every page.",
       }),
       30
     ),
     releases_most_channels: withDefault(
       between(1, 400).annotate({
+        title: "Channels per check",
         description:
-          "How many subscribed channels one call for what is new reads, most active first, and how many the look for new uploads reads. Each costs about 1 quota unit, so 100 is about 106 units. A call has to finish inside the watching layer's service_timeout_seconds (20): raise that with this, and concurrency.",
+          "How many subscribed channels, the most active first, are read for new videos in one check or one page of new releases, at about one quota unit each.",
       }),
       100
     ),
     search_results: withDefault(
       between(1, 50).annotate({
+        title: "Search results",
         description:
-          "How many videos youtube::videos::search returns unless the call says. Every search is one of the daily_searches.",
+          "How many videos a search returns when a call does not say.",
       }),
       10
     ),
     watch_accounts: withDefault(
       Schema.Array(Schema.String).annotate({
+        title: "Accounts to watch",
         description:
-          "The connected Google accounts looked at for youtube::on-upload and youtube::on-live, by name; the default account when empty.",
+          "The accounts whose subscribed channels are checked for changes, or empty for the default account.",
       }),
       []
     ),

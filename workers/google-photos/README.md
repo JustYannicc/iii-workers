@@ -44,7 +44,7 @@ Changed while the worker runs with `configuration::set` on the worker's entry.
 | --- | --- | --- |
 | `batchConcurrency` | 10 | How many items `google-photos::library-items::batch-get` reads at once. Google's `batchGet` repeats a query key, which connect cannot send, so each item is one request against the project's Library quota |
 | `exportBucket` | `photos` | Existing storage bucket for downloads under `media/` and Takeout files under `takeout/<archive id>/` |
-| `exportEntryMaxMegabytes` | 64 | The largest file one `google-photos::exports::read` call copies, in MB. Each 4 MB is one ranged read through `google-drive`, one after another within the call, so a caller should wait at least a second for each 4 MB |
+| `exportEntryMaxMegabytes` | 64 | The largest file one `google-photos::exports::read` call copies, in MiB. Each 4 MiB is one ranged read through `google-drive`, one after another within the call, so a caller should wait at least a second for each 4 MiB |
 
 ### Upgrading existing connections
 

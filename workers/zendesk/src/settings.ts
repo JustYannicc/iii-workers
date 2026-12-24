@@ -8,8 +8,9 @@ export const settings = defineSettings({
   description: "How the zendesk worker reads lists.",
   schema: Schema.Struct({
     pageSize: PageSize.annotate({
+      title: "Results per page",
       description:
-        "How many tickets, comments or search results one page holds when the caller does not say. Zendesk allows 100 at most.",
+        "How many tickets, comments or search results a list returns when a call does not say.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
   }),
 });

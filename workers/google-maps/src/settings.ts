@@ -5,29 +5,32 @@ import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
   description:
-    "The language, region and units google-maps answers in unless a call names its own, and how large a matrix may be.",
+    "The language and region google-maps answers in unless a call names its own, the units it uses, and how large a matrix may be.",
   schema: Schema.Struct({
     language: Schema.String.annotate({
+      title: "Language",
       description:
-        "The language of names, addresses and directions, as a language code such as en or fr-FR. Empty leaves it to Google.",
+        "The language of names, addresses, directions and weather when a call does not say, as a code such as en or fr-FR, or empty to leave it to Google.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("en"))),
     matrixTripsMost: Schema.Int.check(
       Schema.isBetween({ maximum: 250, minimum: 1 })
     )
       .annotate({
         description:
-          "The most trips one matrix may ask for, origins times destinations. Google charges for each, so a matrix asking more is refused before Google is called.",
+          "Refuse a travel-time matrix with more trips than this, counted as origins times destinations, since Google charges for each trip.",
         title: "Most trips per matrix",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(100))),
     region: Schema.String.annotate({
+      title: "Region",
       description:
-        "The region results lean towards and addresses are written for, as a two-letter code such as fr or us. Empty for none.",
+        "The country results lean towards and addresses are written for when a call does not say, as a two-letter code such as fr, or empty for none.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     units: Schema.Literals(["METRIC", "IMPERIAL"])
       .annotate({
+        title: "Units",
         description:
-          "The units of route instructions and of weather. Distances in numbers are always meters.",
+          "Choose METRIC for kilometers and degrees Celsius, or IMPERIAL for miles and degrees Fahrenheit, in route instructions and weather.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("METRIC" as const))),
   }),

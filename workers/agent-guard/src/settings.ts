@@ -90,20 +90,20 @@ export const settings = defineSettings({
         functions: Schema.String.annotate({
           title: "Functions",
           description:
-            "A function id, or a glob like deny's (* is any run of characters; namespace/pattern for one namespace). The first entry that matches a call is its limit.",
+            "The functions that share this limit, using * for any text and namespace/pattern for one namespace, with only the first matching entry counting for a call.",
         }),
         perMinute: Schema.optionalKey(
           Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
             title: "Calls a minute",
             description:
-              "How many calls agents may make in one minute (UTC), counted on this engine. Leave out for no limit a minute.",
+              "How many calls all agents together may make in one minute before more are refused, or leave it out for no limit per minute.",
           })
         ),
         perDay: Schema.optionalKey(
           Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
             title: "Calls a day",
             description:
-              "How many calls agents may make in one day, from 00:00 UTC, counted on this engine and kept across restarts. Leave out for no limit a day.",
+              "How many calls all agents together may make in one day, starting at 00:00 UTC, before more are refused, or leave it out for no limit per day.",
           })
         ),
       })
@@ -111,7 +111,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Limits on agents' calls",
         description:
-          "How often agents may call a function, a minute and a day, on this engine. A call counts when the guard lets it through, whether or not it then succeeds; a refused one does not. Past a limit the call is refused with which limit and when it resets. If the count cannot be read, the call is refused. A function no entry names has no limit.",
+          "How often agents may call a function before more calls are refused, with no limit on functions that no entry names.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_RATE_LIMITS))),
     mode: Schema.Literals(["list", "default_deny"])
@@ -123,9 +123,9 @@ export const settings = defineSettings({
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("list" as const))),
     ownSessionReads: Schema.Array(Schema.Literals(OWN_SESSION_READS))
       .annotate({
-        title: "Keep to the chat they are called from",
+        title: "Reads kept to the agent's own chat",
         description:
-          "Session reads an agent may use only on the chat it is in: reading another chat's files or messages is refused, telling the agent to open it in that chat or paste it. This only refuses; whether the read is open at all is decided by the other rules.",
+          "Refuse the reads you choose here when an agent uses them on another chat, since a read you leave out can reach any chat's files or messages if the other rules allow it.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(
@@ -147,7 +147,7 @@ export const settings = defineSettings({
     ),
     asks: ids(
       "Functions that need approval",
-      "Unless your Agent Guard choice overrides this list, calls to these IDs are blocked unless the approval gate is set to ask you every time."
+      "Unless your Agent Guard choice overrides this list, block these IDs until the approval gate is set to always ask for them, then let them run once you approve the call or choose Approve always in that chat."
     ),
   }),
 });

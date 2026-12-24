@@ -64,7 +64,7 @@ Entry `default-messages` in the default Compose namespace (`messages` when start
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `attachmentHours` | `24` | How long a file `messages::attachments::get` put into storage stays there; the hourly sweep deletes it after that |
-| `backfillDays` | `90` | How far back the backfill pages a chat's history into the store; a reader paging `messages::list` further back still reads older pages through the backend |
+| `backfillDays` | `90` | How far back the backfill pages a chat's history into the store; a reader paging `messages::list` further back still reads older pages through the backend. Nothing stored is deleted for being older, and raising it does not reach further back in chats the backfill already read that far |
 | `backfillPages` | `10` | How many backend pages (of an account's chats or a chat's history) one backfill run asks for, every 10 minutes; `0` turns the backfill off |
 | `historyPage` | `50` | How many messages one page of `messages::list` holds |
 | `historyRetrySeconds` | `5` | The first wait before trying again to create the history's tables when the database did not answer; it doubles each try |
