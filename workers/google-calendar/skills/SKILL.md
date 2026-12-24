@@ -34,7 +34,7 @@ It needs `connect` running on the same engine and a Google account with Calendar
 - `public_calendar` and `public_destination` are true when `google-calendar::acl::list` has a `default` rule, or the account may not read it.
 - The person reads every guest and every change a call names, whole, so only what fits one line goes in one call: change the rest with another `google-calendar::events::update-any`. Ask for that one only once the first is done, with the `version` the first one answered.
 - An update hands back what it replaced as `before`; give it back to undo it.
-- `google-calendar::calendar-list::remove` may lose a calendar until its owner shares it again: hide it with `google-calendar::calendar-list::update` instead.
+- `google-calendar::calendar-list::remove` may lose a calendar until its owner shares it again, asks the person and takes `name_now`, the list's `summary` of it: hide it with `google-calendar::calendar-list::update` instead, which is the only way for the account's own (`OnOwnersList`).
 - It is not told of changes as they happen yet: the watch functions refuse until a public address takes Google's notices. Meanwhile look again: `google-calendar::events::list` with `updated_since` for events; list sharing, the calendar list and settings whole. It reads settings but cannot change them.
 - `google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `scope_type` `default` makes a calendar public.
 - An all-day event's end is the day after its last day, in what it answers and what it takes.

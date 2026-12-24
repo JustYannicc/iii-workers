@@ -524,6 +524,17 @@ const cases: readonly Case[] = [
     }
   ),
   fields(
+    contracts.removeListEntry,
+    contracts.describeRemoveListEntry,
+    { calendar_id: TEAM_ID, name_now: "Team" },
+    {},
+    {
+      account,
+      calendar_id: onCalendar.calendar_id,
+      name_now: [{ name_now: "Garden" }],
+    }
+  ),
+  fields(
     contracts.shareCalendar,
     contracts.describeShare,
     {

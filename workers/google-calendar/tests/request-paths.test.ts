@@ -656,8 +656,18 @@ const cases: readonly Case[] = [
   ],
   [
     "taking a calendar off the list",
-    call(removeListEntry, { account: "work", calendar_id: HOLIDAY }),
-    [`DELETE ${V3}/users/me/calendarList/en.usa%23holiday%40example.net`],
+    once(removeListEntry, {
+      account: "work",
+      calendar_id: HOLIDAY,
+      name_now: "Team",
+    }),
+    [
+      `GET ${V3}/users/me/calendarList/en.usa%23holiday%40example.net`,
+      `GET ${V3}/calendars/primary`,
+      `DELETE ${V3}/users/me/calendarList/en.usa%23holiday%40example.net`,
+    ],
+    // Google keeps the account's own on its list, so this one is somebody else's.
+    () => ({ body: { ...ANSWER, dataOwner: "bo@example.com" }, status: 200 }),
   ],
   [
     "listing a calendar's sharing rules",
