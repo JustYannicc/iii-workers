@@ -513,22 +513,23 @@ const allocate = (routes: readonly Limit[][]) => {
   };
 };
 
-// Work of the accounts without a shorter limit may have nowhere to go while
-// another account can still serve. What it would cost there is unknown, so
-// this proves no lack of capacity now.
+// The weekly-only work that has another account to go to, by its group. What
+// it would cost there is unknown, so finding no place for it now proves no
+// lack of capacity. Balances decide, since an idle account can serve too.
 const servedElsewhere = (
-  { separate }: Pick<ReturnType<typeof estimateBurn>, "separate">,
-  groups: ReadonlyMap<string, readonly Limit[][]>,
-  blocked: string
-) => {
-  const model = [...separate.keys()].find((m) => weeklyKey(m) === blocked);
-  return (
-    model !== undefined &&
-    groups
-      .get(model)
-      ?.some((limits) => limits.every((l) => l.balance.left > 0)) === true
+  routes: readonly RouteReading[],
+  { separate }: Pick<ReturnType<typeof estimateBurn>, "separate">
+) =>
+  new Set(
+    routes.flatMap((r) =>
+      separate.has(r.model) &&
+      !weeklyOnly(r) &&
+      canAllocate(r) &&
+      r.windows.every((w) => w.remaining > w.reserved)
+        ? [weeklyKey(r.model)]
+        : []
+    )
   );
-};
 
 const simulate = (
   routes: readonly RouteReading[],
@@ -540,6 +541,8 @@ const simulate = (
     return;
   }
   const { balances, groups } = inventory;
+  const elsewhere = servedElsewhere(routes, burn);
+  const unplaced = new Set<string>();
   const nextResetAt = Math.min(...[...balances.values()].map((b) => b.reset));
   for (let offset = minute; offset <= horizon; offset += minute) {
     const at = now + offset;
@@ -556,15 +559,20 @@ const simulate = (
     }
     for (const [key, alternatives] of groups) {
       const gap = allocate(alternatives);
-      if (gap) {
-        if (offset === minute && servedElsewhere(burn, groups, key)) {
-          return;
-        }
-        return { ...gap, exhaustionAt: at };
+      if (!gap || unplaced.has(key)) {
+        continue;
       }
+      if (offset === minute && elsewhere.has(key)) {
+        // Other work can still run out, and does so at a known rate.
+        unplaced.add(key);
+        continue;
+      }
+      return { ...gap, exhaustionAt: at };
     }
   }
-  return { exhaustionAt: null, nextResetAt, deficit: null, unit: null };
+  return unplaced.size > 0
+    ? undefined
+    : { exhaustionAt: null, nextResetAt, deficit: null, unit: null };
 };
 
 const statusOf = (

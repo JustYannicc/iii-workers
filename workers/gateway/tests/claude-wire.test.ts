@@ -106,6 +106,13 @@ test("inventory and snapshots require an explicit null on complete Claude counte
     { ...slot, windows: slot.windows.slice(0, 1) },
     { ...slot, windows: slot.windows.slice(1) },
     { ...valid, noSession: true },
+    {
+      ...slot,
+      noSession: true,
+      windows: slot.windows
+        .slice(1)
+        .map((w) => ({ ...w, resetAt: w.observedAt })),
+    },
     { ...valid, noSession: true, windows: windows.slice(2) },
     { ...valid, noSession: false, windows: windows.slice(1) },
     { ...valid, windows: windows.slice(1) },
