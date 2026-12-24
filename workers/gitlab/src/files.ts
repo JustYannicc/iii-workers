@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 
 import { downloadArtifacts, downloadRepo } from "./contracts.ts";
+import { jobAt } from "./held.ts";
 import { below, projectAt, tooLarge } from "./requests.ts";
 import type { At } from "./requests.ts";
 import { note, service } from "./service.ts";
@@ -47,7 +48,7 @@ export const downloadArtifactsLive = implement(
         download(
           "Downloading artifacts this large",
           account,
-          below(projectAt(project), "/jobs/{job_id}/artifacts", { job_id })
+          below(jobAt(project, job_id), "/artifacts")
         )
       )
     )

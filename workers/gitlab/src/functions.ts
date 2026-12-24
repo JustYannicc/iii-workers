@@ -5,6 +5,7 @@ import * as api from "./api.ts";
 import * as ciChanges from "./ci-changes.ts";
 import * as ci from "./ci.ts";
 import * as describing from "./describing.ts";
+import * as fileDownload from "./file-download.ts";
 import * as files from "./files.ts";
 import * as inbox from "./inbox.ts";
 import * as issueChanges from "./issue-changes.ts";
@@ -24,6 +25,7 @@ export const functions = serve(
   ...Object.values(ci),
   ...Object.values(search),
   ...Object.values(files),
+  ...Object.values(fileDownload),
   ...Object.values(inbox),
   ...Object.values(planned),
   ...Object.values(api),

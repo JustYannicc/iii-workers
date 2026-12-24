@@ -112,6 +112,42 @@ export const WITHHELD = [
   },
 ];
 
+/**
+ * The names GitLab takes an encoded slash in: a project or group by its full path, a branch, and a
+ * file in a repository. It matches its routes with the slash still encoded.
+ * https://docs.gitlab.com/api/rest/#encoding
+ */
+const SLASHED = ["project", "group", "ref", "path"];
+
+/**
+ * The downloads that answer with a file, by the templates requests.ts and its callers make: connect
+ * hands each on as it came. The raw file of a repository is here for what Git LFS keeps.
+ */
+const FILES = [
+  ...["/projects/{project}", "/groups/{group}"].flatMap((place) =>
+    [
+      "/avatar",
+      "/export/download",
+      "/uploads/{secret}/{filename}",
+      "/uploads/{upload_id}",
+    ].map((path) => `${place}${path}`)
+  ),
+  ...[
+    "/jobs/artifacts/{ref}/download",
+    "/jobs/artifacts/{ref}/raw/{path*}",
+    "/jobs/{id}/artifacts",
+    "/jobs/{id}/artifacts/{path*}",
+    "/packages/generic/{name}/{version}/{path*}",
+    "/packages/{package_id}/package_files/{file_id}/download",
+    "/repository/archive.{format}",
+    "/repository/files/{path}/raw",
+  ].map((path) => `/projects/{project}${path}`),
+].map((path) => ({
+  method: "GET" as const,
+  path: v4(path),
+  slashes: SLASHED.filter((name) => path.includes(`{${name}}`)),
+}));
+
 export const pagingHeaders = ["x-next-page", "x-per-page"];
 /** When GitLab answered, by its own clock: what the events go on from (service-time.ts). */
 const ANSWERED = "date";
@@ -120,6 +156,7 @@ const ANSWERED = "date";
 export const service = defineService({
   api: {
     base_url: "https://{site}",
+    files: FILES,
     pass_headers: [...pagingHeaders, ANSWERED],
     withhold: WITHHELD,
   },

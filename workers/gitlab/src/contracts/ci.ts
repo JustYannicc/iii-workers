@@ -8,6 +8,7 @@ import {
   account,
   Failure,
   ArtifactPath,
+  blanked,
   Iid,
   maybe,
   NumericId,
@@ -170,6 +171,7 @@ export const jobArtifact = defineFunction({
     path: ArtifactPath,
   }),
   output: Schema.Struct({
+    blanked,
     content: Schema.String,
     content_type: Schema.NullOr(Schema.String),
     encoding: Schema.Literals(["text", "base64"]),

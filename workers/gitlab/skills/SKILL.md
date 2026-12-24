@@ -61,8 +61,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::branch::list` — branches with their last commit.
 - `gitlab::commit::list`, `gitlab::commit::view` — history, and one commit with its diff.
 - `gitlab::mr::list`, `gitlab::mr::view` — merge requests, and one with its pipeline and approvals.
-- `gitlab::mr::diff`, `gitlab::mr::discussions` — its changes, and its comments and threads.
-- `gitlab::mr::commits` — its commits.
+- `gitlab::mr::diff`, `gitlab::mr::commits`, `gitlab::mr::discussions` — its changes, its commits, and its comments and threads.
 - `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` — open, change or close, and merge one.
 - `gitlab::mr::approve` — approve, or take the approval back.
 - `gitlab::mr::comment`, `gitlab::mr::reply` — comment, on a line or in general; answer or resolve a thread.
@@ -77,6 +76,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::upload::create` — attach a file; returns the Markdown that shows it.
 - `gitlab::repo::commit` — commit file changes without a clone.
 - `gitlab::branch::create`, `gitlab::branch::delete` — make a branch, or delete one for good.
+- `gitlab::file::download` — a package's file, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job.
 - `gitlab::repo::archive`, `gitlab::job::artifacts` — a repository or a job's artifacts as one archive.
 - `gitlab::todo::list`, `gitlab::todo::done` — the account's to-dos; mark one done, without asking.
 - `gitlab::event::list` — the account's or a project's activity.
@@ -84,7 +84,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::on-merge-request-changed`, `gitlab::on-issue-changed`, `gitlab::on-pipeline-finished` — events: a merge request or an issue of the account's that changed, a pipeline of its that finished.
 - `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered`, saying why.
 - `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
-- `gitlab::api::get` — any REST read no other function covers, but secrets.
+- `gitlab::api::get` — any REST read no other function covers, but secrets and files that are no text.
 - `gitlab::api` — one everyday REST write no other function covers, once approved.
 
 Do not call `gitlab::on-config-change`: the engine calls it when the settings change.

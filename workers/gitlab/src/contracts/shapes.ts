@@ -22,9 +22,11 @@ export const optional = <S extends Schema.Top>(
 export const maybe = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(Schema.NullOr(schema));
 
+/** A part that names no file: a dot or two, each encoded or not, as whatever decodes it again reads them. */
+const DOTS = /^(?:\.|%2e){1,2}$/iu;
+export const isDots = (part: string) => DOTS.test(part);
 const notDots = (value: string) =>
-  value.split("/").every((part) => part !== "." && part !== "..") ||
-  "a path may not hold . or .. parts";
+  !value.split("/").some(isDots) || "a path may not hold . or .. parts";
 
 export const ProjectId = Schema.String.check(
   Schema.makeFilter(
@@ -59,9 +61,15 @@ export const GroupId = Schema.String.check(
   description: "The group: its full path such as group/subgroup, or its id.",
 });
 
+/** What a file's answer says when connect blanked something in it. */
+export const blanked = optional(
+  Schema.Literal(true),
+  "The account's own token stood in the file and was blanked, so it is not quite as GitLab has it."
+);
+
 /** A file's path in a repository, such as src/index.ts. */
 export const FilePath = Schema.NonEmptyString.check(
-  Schema.isPattern(/^[^\p{Cc}\\]+$/u),
+  Schema.isPattern(/^[^\p{Cc}\p{Cs}\\]+$/u),
   Schema.makeFilter(notDots)
 ).annotate({ description: "The path in the repository, such as src/a.ts." });
 
@@ -70,7 +78,7 @@ export const ArtifactPath = FilePath.check(
   Schema.makeFilter(
     (value: string) =>
       value.split("/").every((part) => part !== "") ||
-      "an artifact's path has no empty part: no leading, trailing or doubled /"
+      "a file's path has no empty part: no leading, trailing or doubled /"
   )
 ).annotate({
   description:
@@ -81,8 +89,11 @@ export const ArtifactPath = FilePath.check(
 export const Ref = Schema.NonEmptyString.check(
   Schema.makeFilter(
     (value: string) =>
-      (!/\p{Cc}/u.test(value) && !value.includes("..") && value !== ".") ||
-      "a ref holds no control characters and no .., and is not ."
+      (!/[\p{Cc}\p{Cs}]/u.test(value) &&
+        !value.includes("..") &&
+        !/^\/|\/\/|\/$/u.test(value) &&
+        !isDots(value)) ||
+      "a ref holds no control characters, no .. and no empty part between slashes, and is not ."
   )
 );
 
