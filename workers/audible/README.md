@@ -93,7 +93,7 @@ The pages and selectors in `src/web.ts` follow Audible's help pages (Account det
 | `audible::catalog::search` | `{ account?, marketplace?, keywords?, title?, author?, narrator?, sort?, limit?, page? }` | `products` with `marketplace`, `price` and `in_plus_catalog`, `total` |
 | `audible::book::get` | `{ account?, marketplace?, asin }` | The title in full: authors, narrators, length, series, summary, rating, `price` (`credits`, `list`, `lowest`, `on_sale`), `in_plus_catalog`, `marketplace`, `owned` |
 | `audible::wishlist::list` | `{ account?, marketplace?, limit?, page? }` | `items` with prices and `marketplace`, `total` |
-| `audible::wishlist::add`, `audible::wishlist::remove` | `{ account?, marketplace?, asin }` | `{ asin, wishlisted }`; repeating either changes nothing |
+| `audible::wishlist::add`, `audible::wishlist::remove` | `{ account?, marketplace?, asin }` | `{ asin, wishlisted }`; repeating either changes nothing. A title added again counts as newly added: the worker cannot read when it was first added |
 | `audible::account::get` | `{ account?, marketplace? }` | `marketplace`, `membership` (plan, status, next bill and credit) |
 | `audible::credits::get` | `{ account?, marketplace? }`: that marketplace's website, `us` unless given | `{ credits, marketplace }`, read off Audible's website |
 | `audible::book::buy` | `{ account?, marketplace?, asin, title, pay: { with: "credit", credits } \| { with: "card", price } }` | `{ asin, marketplace, title, paid, order_id? }` |
@@ -161,7 +161,7 @@ Every function can fail with connect's `AccountNotFound`, `SignInRequired` (both
 
 ## Permissions
 
-Reads, the credit balance and a return's preview are open to agents; a copy waits for the person's yes, and buying, returning, setting a position, marking finished, rating, Plus titles, collections and changing the wishlist need approval, and buying and returning run only on the person's approval of exactly that call, once ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audible/iii-permissions.yaml)). The worker keeps every function's input and output out of the engine's traces: they are a person's library and purchases.
+Reads, the credit balance and a return's preview are open to agents; a copy waits for the person's yes, and the wishlist is the person's own list, so an agent may change it; setting a position, marking finished, rating, Plus titles and collections refuse until they are built; and buying and returning run only on the person's approval of exactly that call, once ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audible/iii-permissions.yaml)). The worker keeps every function's input and output out of the engine's traces: they are a person's library and purchases.
 
 ## Observability
 

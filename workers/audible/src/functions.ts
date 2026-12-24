@@ -15,6 +15,7 @@ import {
   addPlusTitleLive,
   markFinishedLive,
   rateBookLive,
+  describeRatingLive,
   removePlusTitleLive,
   createCollectionLive,
   getStatsLive,
@@ -67,6 +68,7 @@ export const functions = serve(
   previewReturnLive,
   returnBookLive,
   describeReturnLive,
+  describeRatingLive,
   onPurchaseLive,
   onPreorderArrivedLive,
   onWishlistSaleLive
