@@ -2,13 +2,15 @@
 // file token or its feed's, and a revoked feed for nobody; nothing is served at a public address.
 // The routes run here through Effect's web handler, on the state the worker keeps tokens in.
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
-import { call, memoryState, serve, testLayer } from "iii-effect";
+import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
-import { test } from "vitest";
+import { afterAll, test } from "vitest";
 
 import {
   fileToken,
@@ -22,10 +24,48 @@ import { mintTokenLive, revokeTokenLive } from "../src/books.ts";
 import { mintToken, revokeToken } from "../src/contracts.ts";
 import { app } from "../src/routes.ts";
 import { settings } from "../src/settings.ts";
+import { presignUrl } from "../src/storage.ts";
 import { keptToken, save, SCOPE } from "../src/store.ts";
 
 const ASIN = "B0EXAMPLE1";
 const OTHER = "B0EXAMPLE2";
+
+// iii's storage worker as a feed meets it: a signed GET on a local listener, here one that never
+// finishes. `silent` sends nothing at all, `half` the start of the file.
+const unfinished = () => ({
+  arrived: Promise.withResolvers<null>(),
+  ended: Promise.withResolvers<null>(),
+});
+const transfers = { half: unfinished(), silent: unfinished() };
+const listener = createServer((request, response) => {
+  const kind = request.url === "/half" ? "half" : "silent";
+  response.on("close", () => {
+    transfers[kind].ended.resolve(null);
+  });
+  if (kind === "half") {
+    response.writeHead(200, {
+      "content-length": "1000",
+      "content-type": "audio/mp4",
+    });
+    response.write("the start");
+  }
+  transfers[kind].arrived.resolve(null);
+});
+listener.listen(0, "127.0.0.1");
+await once(listener, "listening");
+const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }))(
+  listener.address()
+);
+afterAll(() => {
+  listener.closeAllConnections();
+  listener.close();
+});
+const presignLive = implement(presignUrl, ({ key }) =>
+  Effect.succeed({
+    expires_at: "2099-01-01T00:00:00Z",
+    url: `http://127.0.0.1:${port}/${key}`,
+  })
+);
 
 test("a token matches only its own kept hash, compared whole", () => {
   const kept = hashOf("the token");
@@ -93,16 +133,19 @@ test("only names a private network reaches are private", () => {
   }
 });
 
-const book = (asin: string) => ({
+const book = (asin: string, keys: readonly string[] = ["k"]) => ({
   asin,
   book: {
     added_at: "2026-01-01T00:00:00.000Z",
     asin,
     authors: ["Ada Author"],
     chapters: [{ length_ms: 1000, start_ms: 0, title: "One" }],
-    files: [
-      { bucket: "media", bytes: 10, content_type: "audio/mp4", key: "k" },
-    ],
+    files: keys.map((key) => ({
+      bucket: "media",
+      bytes: 10,
+      content_type: "audio/mp4",
+      key,
+    })),
     narrators: [],
     title: `The Quiet Harbour ${asin}`,
   },
@@ -123,7 +166,9 @@ const services = (state: MemoryState, privateAddress: string) =>
     }),
     keyValueStore({ scope: SCOPE })
   ).pipe(Layer.provideMerge(testLayer({ state })), (deps) =>
-    serve(mintTokenLive, revokeTokenLive).pipe(Layer.provideMerge(deps))
+    serve(mintTokenLive, revokeTokenLive, presignLive).pipe(
+      Layer.provideMerge(deps)
+    )
   );
 
 /** The routes on fresh state with two books in the feeds; `run` calls functions on the same. */
@@ -147,6 +192,18 @@ const feeds = async (privateAddress = "https://localhost:8443") => {
       );
       return { body: await response.text(), status: response.status };
     },
+    open: async (
+      path: string,
+      headers: Record<string, string>,
+      signal: AbortSignal | null = null
+    ) =>
+      await web.handler(
+        new Request(new URL(path, "http://localhost").href, {
+          headers,
+          signal,
+        }),
+        context
+      ),
     run: runtime.runPromise,
     status: async (path: string, headers: Record<string, string> = {}) => {
       const response = await web.handler(
@@ -318,5 +375,32 @@ test("nothing is served to a request addressed to a public name, or with a publi
     assert.doesNotMatch(answer.body, /Quiet Harbour/u);
   } finally {
     await published.dispose();
+  }
+});
+
+test("a request interrupted before storage answers ends the transfer, and so does an app that stops halfway through the file", async () => {
+  const at = await feeds();
+  try {
+    await at.run(save(book(ASIN, ["silent", "half"])));
+    const { token } = await at.run(call(mintToken, { asin: ASIN }));
+    const audio = `/audiobooks/books/${ASIN}/audio`;
+
+    const early = new AbortController();
+    const waiting = at.open(`${audio}/0`, basic(token), early.signal);
+    await transfers.silent.arrived.promise;
+    early.abort();
+    await transfers.silent.ended.promise;
+    await waiting;
+
+    const playing = await at.open(`${audio}/1`, basic(token));
+    assert.equal(playing.status, 200);
+    const reader = playing.body?.getReader();
+    assert.ok(reader !== undefined);
+    const { done } = await reader.read();
+    assert.equal(done, false);
+    await reader.cancel();
+    await transfers.half.ended.promise;
+  } finally {
+    await at.dispose();
   }
 });

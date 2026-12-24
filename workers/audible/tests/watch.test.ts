@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { getAccount, request as connectRequest } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
+import { KeyValueStore } from "effect/persistence";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import {
@@ -541,6 +542,41 @@ test("a refused raise stays due past eventAttempts and goes out once the engine 
   ]);
   assert.ok(said(events, "gave_up").every((ids) => ids === null));
 });
+
+test.each(["not json", '{"checked_at":"yesterday"}'])(
+  "a last check kept as %s counts as none: the check runs, says so once and keeps a time that can be read",
+  async (kept) => {
+    const state: Account = {
+      library: ["B000000001"],
+      preorders: [],
+      wishlist: {},
+    };
+    const events: WideEvent[] = [];
+    const worker = watchingWhile(state, () => {}, [], events);
+    const result = await Effect.runPromise(
+      Effect.result(
+        Effect.gen(function* checks() {
+          const store = yield* KeyValueStore.KeyValueStore;
+          yield* TestClock.setTime(Date.UTC(2026, 0, 1));
+          yield* store.set("checked", kept);
+          yield* fire(watch, new Date(Date.UTC(2026, 0, 1)));
+          const now = yield* store.get("checked");
+          yield* fire(watch, new Date(Date.UTC(2026, 0, 1, 0, 5)));
+          return now;
+        }).pipe(Effect.provide(keyValueStore({ scope: SCOPE })))
+      ).pipe(Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))))
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success, '{"checked_at":"2026-01-01T00:00:00.000Z"}');
+    const checks = events.filter((event) => event.action === watch.spec.id);
+    assert.deepEqual(
+      checks.map((event) =>
+        JSON.stringify(event).includes("could not be read: checking now")
+      ),
+      [true, false]
+    );
+  }
+);
 
 test("a direct call of the check, a tick of the caller's own making included, does nothing", async () => {
   raised.length = 0;
