@@ -210,6 +210,25 @@ export const sendDetail = (
         yield* append(spool, '"');
       }
       const visibleTitle = title || displayTitle(opening, record.audio);
-      yield* append(spool, `,"title":${JSON.stringify(visibleTitle)}}`);
+      const { heard, marks, seconds, transcription, words } = record;
+      if (heard !== undefined) {
+        yield* append(spool, ',"heard":"');
+        yield* appendObjectText(spool, bucket, heard);
+        yield* append(spool, '"');
+      }
+      if (words !== undefined) {
+        // Kept as JSON by this worker, and checked against its digest on the way.
+        yield* append(spool, ',"words":');
+        yield* writeVerifiedText(bucket, words, async (chunk) => {
+          await spool.append(chunk);
+        }).pipe(Effect.mapError(mapUnavailable));
+      }
+      const status =
+        record.transcript === undefined ? transcription?.status : undefined;
+      const more = JSON.stringify({ marks, seconds, transcription: status });
+      yield* append(
+        spool,
+        `,"title":${JSON.stringify(visibleTitle)}${more === "{}" ? "" : `,${more.slice(1, -1)}`}}`
+      );
     })
   );

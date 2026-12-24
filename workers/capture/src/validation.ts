@@ -49,55 +49,67 @@ const readAt = async (
 /** Where the walk over a WAV's chunks is. */
 interface Walk {
   readonly chunks: number;
-  readonly data: boolean;
+  /** The length in seconds, once the samples were found. */
+  readonly seconds: number | undefined;
   readonly frame: number;
   readonly offset: number;
+  readonly rate: number;
 }
 
 const MAX_CHUNKS = 1024;
 
-const walk = async (audio: Recording | Buffer, at: Walk): Promise<boolean> => {
+const walk = async (
+  audio: Recording | Buffer,
+  at: Walk
+): Promise<number | undefined> => {
   if (at.offset + 8 > audio.byteLength || at.chunks >= MAX_CHUNKS) {
-    return at.data && at.offset === audio.byteLength;
+    return at.offset === audio.byteLength ? at.seconds : undefined;
   }
   const header = await readAt(audio, at.offset, 8);
   const name = header.toString("latin1", 0, 4);
   const size = header.readUInt32LE(4);
   const start = at.offset + 8;
   if (start + size > audio.byteLength) {
-    return false;
+    return undefined;
   }
   const isFormat = name === "fmt ";
   if (isFormat && (size < 16 || at.frame !== 0)) {
-    return false;
+    return undefined;
   }
-  const frame = isFormat
-    ? frameSize(await readAt(audio, start, 16), 0)
-    : at.frame;
+  const format = isFormat ? await readAt(audio, start, 16) : undefined;
+  const frame = format ? frameSize(format, 0) : at.frame;
+  const rate = format ? format.readUInt32LE(4) : at.rate;
   if (isFormat && frame === 0) {
-    return false;
+    return undefined;
   }
   const isData = name === "data";
-  if (isData && (at.data || frame === 0 || size === 0 || size % frame !== 0)) {
-    return false;
+  if (
+    isData &&
+    (at.seconds !== undefined ||
+      frame === 0 ||
+      size === 0 ||
+      size % frame !== 0)
+  ) {
+    return undefined;
   }
   return await walk(audio, {
     chunks: at.chunks + 1,
-    data: at.data || isData,
+    rate,
+    seconds: isData ? size / frame / rate : at.seconds,
     frame,
     offset: start + size + (size % 2),
   });
 };
 
 /**
- * Whether `audio` is a 16-bit PCM WAV of whole frames. It walks the RIFF chunks, since encoders
+ * How long `audio` is, when it is a 16-bit PCM WAV of whole frames. It walks the RIFF chunks, since encoders
  * may put optional metadata before the samples, reading only the chunks' headers and the format.
  */
-export const validAudio = async (
+export const audioSeconds = async (
   audio: Recording | Buffer
-): Promise<boolean> => {
+): Promise<number | undefined> => {
   if (audio.byteLength < 46 || audio.byteLength > maxAudio) {
-    return false;
+    return undefined;
   }
   const head = await readAt(audio, 0, 12);
   if (
@@ -105,7 +117,16 @@ export const validAudio = async (
     head.readUInt32LE(4) + 8 !== audio.byteLength ||
     head.toString("latin1", 8, 12) !== "WAVE"
   ) {
-    return false;
+    return undefined;
   }
-  return await walk(audio, { chunks: 0, data: false, frame: 0, offset: 12 });
+  return await walk(audio, {
+    chunks: 0,
+    frame: 0,
+    offset: 12,
+    rate: 0,
+    seconds: undefined,
+  });
 };
+
+export const validAudio = async (audio: Recording | Buffer) =>
+  (await audioSeconds(audio)) !== undefined;

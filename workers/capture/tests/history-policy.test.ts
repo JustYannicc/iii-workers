@@ -25,12 +25,16 @@ const configured = settings.of({
   transcribeNewRecordings: false,
   maxStoredMib: 65_536,
   titleModel: "test",
+  cleanupInstructions: "",
+  cleanupModel: "",
   titleOlderNotes: false,
 });
 const withOlder = settings.of({
   transcribeNewRecordings: false,
   maxStoredMib: 65_536,
   titleModel: "test",
+  cleanupInstructions: "",
+  cleanupModel: "",
   titleOlderNotes: true,
 });
 const submit = (item: Item) =>
@@ -196,6 +200,8 @@ test("enabling a model admits only new notes, even after retries and late transc
     transcribeNewRecordings: false,
     maxStoredMib: 65_536,
     titleModel: "",
+    cleanupInstructions: "",
+    cleanupModel: "",
     titleOlderNotes: false,
   });
   const off = admission.pipe(Layer.provide(disabled));
@@ -239,6 +245,8 @@ test("enabling a model admits only new notes, even after retries and late transc
           transcribeNewRecordings: false,
           maxStoredMib: 65_536,
           titleModel: "other",
+          cleanupInstructions: "",
+          cleanupModel: "",
           titleOlderNotes: false,
         })
       )

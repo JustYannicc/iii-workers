@@ -7,18 +7,25 @@ import type { CallFailed, IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
 import { putDerived, readText, titleContext, withSample } from "./history.ts";
+import { savePolicy } from "./settings.ts";
 import { removeObject } from "./store-objects.ts";
 import type { TransferFailed } from "./store-objects.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { enrich, updateTitle, getRef } from "./store-state.ts";
 import { StoreBucket } from "./store.ts";
 import { InvalidCaptureTitle } from "./titles.ts";
+import type { TimedWord } from "./words.ts";
 
 export const WakeTitles = Context.Reference<Effect.Effect<void>>(
   "capture/WakeTitles",
   {
     defaultValue: () => Effect.void,
   }
+);
+
+export const WakeCleanup = Context.Reference<Effect.Effect<void>>(
+  "capture/WakeCleanup",
+  { defaultValue: () => Effect.void }
 );
 
 const missing = new CaptureError({ reason: "missing" });
@@ -50,7 +57,16 @@ export const transcriptFor = (id: string) =>
     })
   );
 
-export const rememberTranscript = (id: string, text: string, lease?: string) =>
+type RecordDraft = {
+  -readonly [Key in keyof CaptureRecord]: CaptureRecord[Key];
+};
+
+export const rememberTranscript = (
+  id: string,
+  text: string,
+  lease?: string,
+  times: readonly TimedWord[] = []
+) =>
   Effect.gen(function* keepTranscript() {
     if (!text.trim()) {
       return yield* new CaptureError({ reason: "voice_unavailable" });
@@ -63,14 +79,29 @@ export const rememberTranscript = (id: string, text: string, lease?: string) =>
       "transcript",
       text
     );
+    const words =
+      times.length === 0
+        ? undefined
+        : yield* putDerived(
+            bucket,
+            lease === undefined ? id : `${id}/${lease}`,
+            "words",
+            JSON.stringify(times)
+          );
+    const policy = yield* yield* savePolicy;
     // One title may win just as the transcript arrives. Re-read before retrying.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const record = yield* voiceRecord(id);
       if (lease !== undefined && record.transcription?.lease !== lease) {
-        yield* removeObject(bucket, transcript.key).pipe(
-          Effect.catch(() =>
-            Effect.logWarning("Could not remove a cancelled transcript.")
-          )
+        yield* Effect.forEach(
+          words === undefined ? [transcript] : [transcript, words],
+          ({ key }) =>
+            removeObject(bucket, key).pipe(
+              Effect.catch(() =>
+                Effect.logWarning("Could not remove a cancelled transcript.")
+              )
+            ),
+          { discard: true }
         );
         return "";
       }
@@ -87,7 +118,14 @@ export const rememberTranscript = (id: string, text: string, lease?: string) =>
         titleRetryKey: _oldRetryKey,
         ...original
       } = record;
-      if (yield* enrich(record, { ...original, transcript })) {
+      const next: RecordDraft = { ...original, transcript };
+      if (words !== undefined) {
+        next.words = words;
+      }
+      if (policy?.cleanTranscripts === true) {
+        next.cleanup = { failures: 0, nextAt: 0 };
+      }
+      if (yield* enrich(record, next)) {
         if (record.title !== undefined) {
           yield* removeObject(bucket, record.title.key).pipe(
             Effect.catch(() =>
@@ -96,6 +134,7 @@ export const rememberTranscript = (id: string, text: string, lease?: string) =>
           );
         }
         yield* yield* WakeTitles;
+        yield* yield* WakeCleanup;
         return text;
       }
     }

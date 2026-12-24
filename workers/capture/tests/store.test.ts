@@ -223,6 +223,8 @@ const enabled = fillTitles.pipe(
       transcribeNewRecordings: false,
       maxStoredMib: 65_536,
       titleModel: "test",
+      cleanupInstructions: "",
+      cleanupModel: "",
       titleOlderNotes: true,
     })
   )
@@ -242,6 +244,8 @@ test("one bounded model request titles a note without changing the original", as
             transcribeNewRecordings: false,
             maxStoredMib: 65_536,
             titleModel: "",
+            cleanupInstructions: "",
+            cleanupModel: "",
             titleOlderNotes: true,
           })
         )

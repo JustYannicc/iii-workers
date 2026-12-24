@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
 import { Effect, Fiber, Layer } from "effect";
+import type { Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { Item } from "./contracts.ts";
@@ -15,6 +16,9 @@ import {
 } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
 import { downloadLimits, downloads } from "./downloads.ts";
+import { keepMarks, marksIn } from "./marks.ts";
+import { askedFor, page } from "./pages.ts";
+import type { Page } from "./pages.ts";
 import { ListenerFailed, listenerPlace } from "./place.ts";
 import type { Place } from "./place.ts";
 import { bindSocket, releaseSocket, SocketRefused } from "./socket.ts";
@@ -26,7 +30,7 @@ import {
   recentRefs,
   StoreBucket,
 } from "./store.ts";
-import { upload } from "./upload.ts";
+import { body, declared, upload } from "./upload.ts";
 import { validId } from "./validation.ts";
 
 const httpStatus = {
@@ -42,7 +46,7 @@ const reply = (
   res: ServerResponse,
   delivery: Delivery,
   code: number,
-  value?: Uint8Array | readonly Item[] | { readonly id: string }
+  value?: Uint8Array | readonly Item[] | Schema.JsonObject | Page
 ) => {
   if (res.destroyed || res.writableEnded) {
     return;
@@ -57,51 +61,92 @@ const reply = (
   sendBytes(res, data);
 };
 
+const MAX_MARKS_BYTES = 64 * 1024;
+const CAPTURES = "/v1/captures";
+const isCaptures = (path: string) =>
+  path === CAPTURES || path.startsWith(`${CAPTURES}?`);
+
+/** How many requests of a kind may prepare their answer at once. */
+const SLOTS = {
+  audio: 1,
+  // Several apps, and a person typing into a search field.
+  captures: 4,
+  history: 2,
+  marks: 2,
+  previews: 1,
+  upload: 1,
+};
+
+/** One capture: its contents, its recording and its marks. */
+const routeItem = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  delivery: Delivery,
+  id: string,
+  part: string | undefined
+) =>
+  Effect.gen(function* routeOneItem() {
+    switch (`${req.method} ${part ?? ""}`) {
+      case "GET ": {
+        const bucket = yield* StoreBucket;
+        yield* sendDetail(res, bucket, yield* originalRef(id), delivery);
+        return;
+      }
+      case "GET /audio": {
+        reply(res, delivery, 200, yield* audioBytes(id, delivery.reserve));
+        return;
+      }
+      case "PUT /marks": {
+        const length = yield* declared(req, MAX_MARKS_BYTES);
+        yield* keepMarks(id, yield* marksIn(yield* body(req, length)));
+        reply(res, delivery, 200, { id });
+        return;
+      }
+      case "PUT ": {
+        const receipt = yield* upload(req, id);
+        reply(res, delivery, receipt.created ? 201 : 200, { id: receipt.id });
+        return;
+      }
+      default: {
+        reply(res, delivery, 404);
+      }
+    }
+  });
+
 const route = (req: IncomingMessage, res: ServerResponse, delivery: Delivery) =>
   Effect.gen(function* routeDevice() {
     const path = req.url ?? "";
     if (req.method === "GET" && path === "/v1/recent") {
-      yield* sendOriginals(
-        res,
-        yield* StoreBucket,
-        yield* recentRefs,
-        delivery
-      );
+      const bucket = yield* StoreBucket;
+      yield* sendOriginals(res, bucket, yield* recentRefs, delivery);
       return;
     }
     if (req.method === "GET" && path === "/v1/previews") {
       reply(res, delivery, 200, yield* recent());
       return;
     }
-    const match = /^\/v1\/items\/(?<id>[^/]+)(?<suffix>\/audio)?$/u.exec(path);
+    if (req.method === "GET" && isCaptures(path)) {
+      const params = new URLSearchParams(path.slice(CAPTURES.length));
+      reply(res, delivery, 200, yield* page(yield* askedFor(params)));
+      return;
+    }
+    const match = /^\/v1\/items\/(?<id>[^/]+)(?<part>\/audio|\/marks)?$/u.exec(
+      path
+    );
     const id = match?.groups?.id;
-    const suffix = match?.groups?.suffix;
     if (id !== undefined && validId(id)) {
-      if (req.method === "GET" && suffix === undefined) {
-        yield* sendDetail(
-          res,
-          yield* StoreBucket,
-          yield* originalRef(id),
-          delivery
-        );
-        return;
-      }
-      if (req.method === "GET" && suffix === "/audio") {
-        reply(res, delivery, 200, yield* audioBytes(id, delivery.reserve));
-        return;
-      }
-      if (req.method === "PUT" && suffix === undefined) {
-        const receipt = yield* upload(req, id);
-        reply(res, delivery, receipt.created ? 201 : 200, { id: receipt.id });
-        return;
-      }
+      yield* routeItem(req, res, delivery, id, match?.groups?.part);
+      return;
     }
     reply(res, delivery, 404);
   });
 
 const transferKind = (req: IncomingMessage) => {
   if (req.method === "PUT") {
-    return "upload";
+    return req.url?.endsWith("/marks") === true ? "marks" : "upload";
+  }
+  if (isCaptures(req.url ?? "")) {
+    return "captures";
   }
   if (req.url === "/v1/previews") {
     return "previews";
@@ -113,7 +158,14 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
   Effect.gen(function* makeDeviceListener() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     const track = downloads(yield* downloadLimits);
-    const active = { upload: 0, audio: 0, history: 0, previews: 0 };
+    const active = {
+      audio: 0,
+      captures: 0,
+      history: 0,
+      marks: 0,
+      previews: 0,
+      upload: 0,
+    };
     return createServer(
       { maxHeaderSize: 65_536, requestTimeout: 600_000 },
       (req, res) => {
@@ -136,7 +188,7 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
           reply(res, delivery, 403);
           return;
         }
-        if (active[slot] >= (slot === "history" ? 2 : 1)) {
+        if (active[slot] >= SLOTS[slot]) {
           reply(res, delivery, 503);
           return;
         }
@@ -168,7 +220,7 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
             )
           )
         );
-        if (slot !== "upload") {
+        if (req.method === "GET") {
           res.once("close", () => {
             download?.finish();
             if (!res.writableFinished) {

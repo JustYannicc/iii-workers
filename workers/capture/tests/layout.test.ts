@@ -124,7 +124,8 @@ test("new captures keep original references and record the title setting (WIRE: 
   assert.deepEqual(
     new Map(records),
     new Map([
-      [ID, { ...first.record, titleEnabledAtSave: false }],
+      // 400 frames at 16 kHz.
+      [ID, { ...first.record, seconds: 0.03, titleEnabledAtSave: false }],
       [OTHER_ID, { ...second.record, titleEnabledAtSave: false }],
     ])
   );

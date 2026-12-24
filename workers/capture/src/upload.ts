@@ -12,7 +12,7 @@ import { maxAudio, validItem } from "./validation.ts";
 const refusal = (reason: "invalid" | "too_large") =>
   new CaptureError({ reason });
 
-const declared = (req: IncomingMessage, limit: number) => {
+export const declared = (req: IncomingMessage, limit: number) => {
   const length = Number(req.headers["content-length"]);
   if (!Number.isSafeInteger(length) || length <= 0) {
     return Effect.fail(refusal("invalid"));
@@ -22,7 +22,7 @@ const declared = (req: IncomingMessage, limit: number) => {
     : Effect.succeed(length);
 };
 
-const body = (req: IncomingMessage, length: number) =>
+export const body = (req: IncomingMessage, length: number) =>
   Effect.tryPromise({
     try: async () => {
       // Content-Length is a declaration, not authorization to reserve that much memory.

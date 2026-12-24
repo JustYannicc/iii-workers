@@ -2,13 +2,18 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
+import { DEFAULT_INSTRUCTIONS } from "./cleanup.ts";
+
 const DEFAULT_MIB = 65_536;
 const MIB = 1024 * 1024;
 
 export const settings = defineSettings({
   description:
-    "Limit stored originals and choose whether to transcribe recordings or generate titles.",
-  chatModels: { titleModel: "Capture titles off" },
+    "Limit stored originals and choose whether to transcribe recordings, clean transcripts up or generate titles.",
+  chatModels: {
+    cleanupModel: "Capture clean-up off",
+    titleModel: "Capture titles off",
+  },
   schema: Schema.Struct({
     maxStoredMib: Schema.Int.check(
       Schema.isBetween({ minimum: 1, maximum: 16_777_216 })
@@ -22,8 +27,21 @@ export const settings = defineSettings({
     transcribeNewRecordings: Schema.Boolean.annotate({
       title: "Transcribe new recordings automatically",
       description:
-        "Queue new WAVs up to 10 MiB through Voice, which may send audio to its configured provider. Older recordings stay untouched. Turning this off keeps pending requests.",
+        "Queue new recordings through Voice, which may send audio to its configured provider. Older recordings stay untouched. Turning this off keeps pending requests.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+    cleanupModel: Schema.String.annotate({
+      title: "Transcript clean-up model",
+      description:
+        "Choose a model that removes fillers and fixes what was misheard in new transcripts, or leave blank to keep them as heard. The whole transcript and the words of your dictionary go to its provider. What was heard is kept too.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    cleanupInstructions: Schema.String.check(Schema.isMaxLength(8000))
+      .annotate({
+        title: "Transcript clean-up instructions",
+        description: "How the model should edit what you said.",
+      })
+      .pipe(
+        Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_INSTRUCTIONS))
+      ),
     titleOlderNotes: Schema.Boolean.annotate({
       title: "Also title older notes",
       description:
@@ -38,6 +56,7 @@ export const settings = defineSettings({
 });
 
 interface SavePolicy {
+  readonly cleanTranscripts: boolean;
   readonly maxBytes: number;
   readonly transcribeNewRecordings: boolean;
   readonly titleEnabledAtSave: boolean;
@@ -49,6 +68,7 @@ export const savePolicy = Context.Reference<
 >("capture/SavePolicy", {
   defaultValue: () =>
     Effect.succeed({
+      cleanTranscripts: false,
       maxBytes: DEFAULT_MIB * MIB,
       titleEnabledAtSave: false,
       transcribeNewRecordings: false,
@@ -64,9 +84,14 @@ export const admission = Layer.effect(
       if (!(yield* settings.loaded)) {
         return;
       }
-      const { maxStoredMib, titleModel, transcribeNewRecordings } =
-        yield* settings.get;
+      const {
+        cleanupModel,
+        maxStoredMib,
+        titleModel,
+        transcribeNewRecordings,
+      } = yield* settings.get;
       return {
+        cleanTranscripts: cleanupModel.trim() !== "",
         maxBytes: maxStoredMib * MIB,
         transcribeNewRecordings,
         titleEnabledAtSave: titleModel.trim() !== "",

@@ -33,7 +33,11 @@ export const answered = (
 ) =>
   `HTTP/1.1 ${code} ${REASONS[code]}\r\ncache-control: no-store\r\ncontent-length: ${body.byteLength}\r\ncontent-type: ${type}\r\nx-content-type-options: nosniff\r\nDate: <date>\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\n\r\n${Buffer.from(body).toString("latin1")}`;
 
-type Detail = Item & { readonly title: string; readonly transcript?: string };
+type Detail = Item & {
+  readonly seconds?: number;
+  readonly title: string;
+  readonly transcript?: string;
+};
 type Preview = Detail & { readonly truncated: boolean };
 type Answer =
   | Item

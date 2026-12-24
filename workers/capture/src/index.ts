@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { cleanupWorker } from "./cleanup-worker.ts";
 import {
   getLive,
   listLive,
@@ -40,6 +41,7 @@ runMain(
   ).pipe(
     Layer.provide(transcriptionWorker),
     Layer.provide(titleWorker),
+    Layer.provide(cleanupWorker),
     Layer.provide(admission),
     Layer.provide(settings.layer),
     Layer.provide(
