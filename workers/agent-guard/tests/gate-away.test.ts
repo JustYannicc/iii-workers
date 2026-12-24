@@ -39,7 +39,10 @@ const fn = (
   },
 ];
 
-/** A reviewed worker's read, change and send, and three stock functions the deployment sorted. */
+/**
+ * A reviewed worker's read, change and send, a change of its own without a mark, which the deployment
+ * lets run by naming it in `reads`, and three stock functions the deployment sorted.
+ */
 const FUNCTIONS: Registry = new Map([
   fn("tasks::list", "tasks", {
     calledBy: false,
@@ -54,6 +57,11 @@ const FUNCTIONS: Registry = new Map([
   fn("tasks::share", "tasks", {
     calledBy: false,
     onBehalf: "sends",
+    readOnly: false,
+  }),
+  fn("tasks::draft", "tasks", {
+    calledBy: false,
+    onBehalf: undefined,
     readOnly: false,
   }),
   fn("stock::read", "stock", {
@@ -153,7 +161,7 @@ const run = async <A, E>(
         ownSessionReads: [],
         rateLimits: [],
         readOnlyOnly: [],
-        reads: ["stock::read"],
+        reads: ["stock::read", "tasks::draft"],
         reviewedWorkers: ["tasks"],
         trustedMcpServers: [],
       })
@@ -195,6 +203,7 @@ const EVERY = [
   "tasks::list",
   "stock::read",
   "tasks::add",
+  "tasks::draft",
   "tasks::share",
   "stock::ask",
   "stock::unsorted",
@@ -208,18 +217,36 @@ test("with the gate there, reads and changes go on and what asks goes on to it",
       { changesNeedGate: true },
       answers(EVERY)
     ),
-    ["continue", "continue", "continue", "continue", "continue", "deny", "deny"]
+    [
+      "continue",
+      "continue",
+      "continue",
+      "continue",
+      "continue",
+      "continue",
+      "deny",
+      "deny",
+    ]
   );
 });
 
 test("while the gate is away, what asks is refused, and changes too where the deployment says so", async () => {
   assert.deepEqual(
     await run(hooksOf(), { changesNeedGate: false }, answers(EVERY)),
-    ["continue", "continue", "continue", "away", "away", "deny", "deny"]
+    [
+      "continue",
+      "continue",
+      "continue",
+      "continue",
+      "away",
+      "away",
+      "deny",
+      "deny",
+    ]
   );
   assert.deepEqual(
     await run(hooksOf(), { changesNeedGate: true }, answers(EVERY)),
-    ["continue", "continue", "away", "away", "away", "deny", "deny"]
+    ["continue", "continue", "away", "away", "away", "away", "deny", "deny"]
   );
 });
 

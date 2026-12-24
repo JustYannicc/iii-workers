@@ -141,6 +141,37 @@ test("a stranger saying it reads decides nothing: kanban's read_only list is ref
   assert.equal(verdict.basis, "unclassified");
 });
 
+test("a reviewed worker's unmarked write is a change where reads names it, and a read where the person says so", () => {
+  const id = "todoist::comments::create";
+  const changes = (overrides: Partial<Known>, functionId = id) => {
+    const verdict = at(known(overrides), functionId);
+    return verdict.decision === "continue" && verdict.changes;
+  };
+  assert.equal(changes({ reads: [id] }), true);
+  assert.equal(changes({ reads: [`default/${id}`] }), true);
+  // A mark that is no read-only one doesn't make it a read, and no version of the worker does.
+  const marked = "todoist::tasks::create";
+  assert.equal(changes({ reads: [marked] }, marked), true);
+  for (const entry of ["todoist@1.0.0", "todoist@9.9.9"]) {
+    assert.equal(changes({ reads: [id], reviewedWorkers: [entry] }), true);
+  }
+  assert.equal(
+    changes({ reads: [id], reviewedWorkers: ["todoist-other"] }),
+    false
+  );
+  // Its own read stays one, and of a worker nobody reviewed the list alone says what reads.
+  assert.equal(
+    changes({ reads: ["todoist::tasks::list"] }, "todoist::tasks::list"),
+    false
+  );
+  assert.equal(
+    changes({ reads: ["kanban::ticket::create"] }, "kanban::ticket::create"),
+    false
+  );
+  const said = new Map([[keyOf("default", id), chose("reads", "todoist")]]);
+  assert.equal(changes({ classes: said, reads: [id] }), false);
+});
+
 test("a reviewed worker's marks let agents through; its unmarked write and what administers do not", () => {
   const k = known();
   assert.deepEqual(at(k, "todoist::tasks::list"), {

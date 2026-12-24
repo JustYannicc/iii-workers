@@ -104,7 +104,10 @@ export type Verdict =
       readonly decision: "continue";
       readonly basis: Basis;
       readonly asks: boolean;
-      /** False only for what the person, the definition or a reviewed worker's mark calls a read. */
+      /**
+       * False only for what the person or a reviewed worker's mark calls a read, or `reads` one of any
+       * other worker.
+       */
       readonly changes: boolean;
     }
   | {
@@ -165,6 +168,27 @@ export const classOf = (
   return undefined;
 };
 
+const isReviewed = (known: Known, fn: Registered): boolean =>
+  known.reviewedWorkers.includes(fn.worker) ||
+  known.reviewedWorkers.includes(releaseOf(fn));
+
+/**
+ * Whether a function that `reads` names changes something all the same. The list also opens changes
+ * that need no question, and a reviewed worker's own mark tells them apart: what it doesn't mark
+ * read-only is a change, whichever version `reviewedWorkers` names, so an update loosens nothing. Of
+ * any other worker, and where the person said it, the word read holds.
+ */
+const isListedChange = (
+  known: Known,
+  fn: Registered,
+  basis: "person" | "definition"
+): boolean =>
+  basis === "definition" &&
+  !fn.marks.readOnly &&
+  known.reviewedWorkers.some(
+    (entry) => entry === fn.worker || entry.startsWith(`${fn.worker}@`)
+  );
+
 /** What a registered function's own registration lets through, in mode `default_deny`. */
 export const decideRegistered = (known: Known, fn: Registered): Verdict => {
   // Before anyone's choice: the worker asks no approval of its own, so a yes given anywhere else, to
@@ -179,14 +203,13 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
       : {
           asks: classified.cls === "asks",
           basis: classified.basis,
-          changes: classified.cls !== "reads",
+          changes:
+            classified.cls !== "reads" ||
+            isListedChange(known, fn, classified.basis),
           decision: "continue",
         };
   }
-  if (
-    known.reviewedWorkers.includes(fn.worker) ||
-    known.reviewedWorkers.includes(releaseOf(fn))
-  ) {
+  if (isReviewed(known, fn)) {
     const mark = fn.marks.onBehalf;
     if (fn.marks.readOnly || MARKS_FOR_AGENTS.has(mark)) {
       return {
