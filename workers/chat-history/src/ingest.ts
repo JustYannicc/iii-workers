@@ -32,6 +32,8 @@ interface Open {
   readonly seen: Set<string>;
   readonly added: Set<string>;
   readonly changed: Set<string>;
+  kept: number;
+  repeated: number;
   unchanged: number;
   messages: number;
 }
@@ -76,10 +78,10 @@ export const ingestBeginLive = implement(
       const { open } = yield* Imports;
       const importId = randomUUID();
       const now = Date.now();
-      let latest = store.lastUpload(source) ?? -1;
+      let latest = store.lastUpload(source, now) ?? -1;
       for (const entry of (yield* Ref.get(open)).values()) {
         if (entry.source === source && now - entry.touched <= IDLE_MS) {
-          latest = Math.max(latest, entry.uploadedAt ?? -1);
+          latest = Math.max(latest, Math.min(entry.uploadedAt ?? -1, now));
         }
       }
       if (latest !== -1 && (uploadedAt ?? 0) < latest) {
@@ -100,7 +102,9 @@ export const ingestBeginLive = implement(
           added: new Set(),
           changed: new Set(),
           file,
+          kept: 0,
           messages: 0,
+          repeated: 0,
           seen: new Set(),
           source,
           touched: now,
@@ -122,11 +126,20 @@ export const ingestAddLive = implement(
       const value = yield* settings.get;
       const { store } = yield* Index;
       const target = yield* opened(importId);
-      target.touched = Date.now();
+      const now = Date.now();
+      if (target.seen.size === 0 && conversations.length > 0) {
+        store.noteUpload(
+          target.source,
+          Math.min(target.uploadedAt ?? now, now)
+        );
+      }
+      target.touched = now;
       // The first copy of an id wins, within a batch as across batches.
       const fresh: Conversation[] = [];
       for (const conversation of conversations) {
-        if (!target.seen.has(conversation.id)) {
+        if (target.seen.has(conversation.id)) {
+          target.repeated += 1;
+        } else {
           target.seen.add(conversation.id);
           fresh.push({ ...conversation, source: target.source });
         }
@@ -138,6 +151,7 @@ export const ingestAddLive = implement(
       for (const id of batch.changed) {
         target.changed.add(id);
       }
+      target.kept += batch.kept;
       target.unchanged += batch.unchanged;
       target.messages += batch.messages;
       log.set({
@@ -145,6 +159,7 @@ export const ingestAddLive = implement(
           added: batch.added.length,
           changed: batch.changed.length,
           importId,
+          kept: batch.kept,
           received: conversations.length,
         },
       });
@@ -153,6 +168,10 @@ export const ingestAddLive = implement(
 );
 
 const MAX_IDS = 500;
+
+/** How many conversations an import may remove of those a source had before it. */
+const mostRemoved = (percent: number, before: number) =>
+  percent === 0 ? 0 : Math.max(1, Math.floor((before * percent) / 100));
 
 const NOTHING_LEFT: NotKept = { files: 0, otherVersions: 0, toolTexts: 0 };
 
@@ -172,14 +191,18 @@ export const ingestFinishLive = implement(
         return next;
       });
       // What could not be read may be the only trace of a conversation that seems to be missing.
-      const removed =
+      const { notRemoved, removed } =
         keepMissing || skipped > 0
-          ? 0
-          : store.removeExcept(target.source, target.seen);
+          ? { notRemoved: 0, removed: 0 }
+          : store.removeExcept(target.source, target.seen, (stored) =>
+              mostRemoved(value.removeAtMostPercent, stored - target.added.size)
+            );
       store.recordImport({
         at: Date.now(),
         file: target.file,
+        kept: target.kept,
         notKept,
+        notRemoved,
         skipped,
         source: target.source,
         uploadedAt: target.uploadedAt,
@@ -216,7 +239,10 @@ export const ingestFinishLive = implement(
         conversations: {
           added: event.added,
           changed: event.changed,
+          kept: target.kept,
+          notRemoved,
           removed,
+          repeated: target.repeated,
           unchanged: target.unchanged,
         },
         file: target.file,

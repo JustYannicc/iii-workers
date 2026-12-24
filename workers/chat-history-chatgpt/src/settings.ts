@@ -19,7 +19,7 @@ export const settings = defineSettings({
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chat-history"))),
     deleteAfterImport: Schema.Boolean.annotate({
       description:
-        "Delete an export from storage once every conversation in it could be read, with everything in it that your chat history does not keep.",
+        "Delete an export once a newer whole one was imported, while the newest always stays and older ones stay until it could be read whole.",
       title: "Delete exports after import",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     importOnUpload: Schema.Boolean.annotate({

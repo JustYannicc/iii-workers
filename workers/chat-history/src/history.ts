@@ -42,4 +42,6 @@ export interface Conversation {
   readonly messages: readonly Message[];
   /** Part of it could not be read: it never replaces a stored copy. */
   readonly incomplete?: boolean | undefined;
+  /** Messages of versions the person did not last see, which can say why a copy got shorter. */
+  readonly otherVersions?: number | undefined;
 }

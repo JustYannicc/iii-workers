@@ -291,6 +291,8 @@ export interface RunOptions {
   readonly withoutSource?: boolean;
   /** The code every raise of on-conversations-changed fails with, as the engine answers it. */
   readonly raiseFails?: string;
+  /** The setting of that name, 10 unless given. */
+  readonly removeAtMostPercent?: number;
 }
 
 /** The payloads of chat-history::on-conversations-changed, as raised. */
@@ -346,6 +348,7 @@ export const run = async <A, E>(
         ...defaults,
         embeddingModel: options.embeddingModel ?? "",
         meaning: options.meaning ?? false,
+        removeAtMostPercent: options.removeAtMostPercent ?? 10,
       })
     ),
     Layer.provideMerge(

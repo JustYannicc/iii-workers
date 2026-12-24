@@ -17,6 +17,7 @@ import {
   chats,
   dataDir,
   failure,
+  lanterns,
   offer,
   raised,
   refuseNext,
@@ -34,7 +35,10 @@ test("an import goes through the source; a second changes only what changed", as
   assert.deepEqual(first.conversations, {
     added: 3,
     changed: 0,
+    kept: 0,
+    notRemoved: 0,
     removed: 0,
+    repeated: 0,
     unchanged: 0,
   });
   assert.equal(first.messages, 8);
@@ -52,7 +56,10 @@ test("an import goes through the source; a second changes only what changed", as
   assert.deepEqual(again.conversations, {
     added: 0,
     changed: 1,
+    kept: 0,
+    notRemoved: 0,
     removed: 1,
+    repeated: 0,
     unchanged: 1,
   });
   offer([taxes], "export-3.zip");
@@ -125,7 +132,10 @@ const importWhileRaiseFails = async (code: string) => {
   assert.deepEqual(result.success.conversations, {
     added: 3,
     changed: 0,
+    kept: 0,
+    notRemoved: 0,
     removed: 0,
+    repeated: 0,
     unchanged: 0,
   });
   assert.deepEqual(dispatched, ["remote"]);
@@ -237,7 +247,10 @@ test("the same conversation twice in one batch counts once, the first copy kept"
   assert.deepEqual(done.conversations, {
     added: 1,
     changed: 0,
+    kept: 0,
+    notRemoved: 0,
     removed: 0,
+    repeated: 1,
     unchanged: 0,
   });
   const found = await value(call(search, { mode: "words", query: "copy" }), {
@@ -345,6 +358,111 @@ test("an import of which something could not be read removes nothing, whatever t
     { folder }
   );
   assert.equal(done.conversations.removed, 0);
+});
+
+test("an export that lacks more than a small part of the index removes nothing, and the status says so", async () => {
+  const folder = dataDir();
+  const all = lanterns(30);
+  offer(all, "all.zip", 1000);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  const lastImport = async () => {
+    const { sources } = await value(call(status, {}), { folder });
+    return sources.find((entry) => entry.source === SOURCE)?.lastImport;
+  };
+  // Four of thirty are more than a tenth: none goes, and the new one is in.
+  const [extra] = chats();
+  assert.ok(extra !== undefined);
+  offer([...all.slice(4), extra], "fewer.zip", 2000);
+  const held = await value(call(importConversations, { source: SOURCE }), {
+    folder,
+  });
+  assert.deepEqual(
+    [held.conversations.removed, held.conversations.notRemoved],
+    [0, 4]
+  );
+  const last = await lastImport();
+  assert.equal(last?.notRemoved, 4);
+  const { total } = await value(call(list, {}), { folder });
+  assert.equal(total, 31);
+  // The person raises the setting and has the same export read again.
+  const letGo = await value(call(importConversations, { source: SOURCE }), {
+    folder,
+    removeAtMostPercent: 20,
+  });
+  assert.deepEqual(
+    [letGo.conversations.removed, letGo.conversations.notRemoved],
+    [4, 0]
+  );
+  // A tenth goes by itself.
+  offer([...all.slice(6), extra], "later.zip", 3000);
+  const small = await value(call(importConversations, { source: SOURCE }), {
+    folder,
+  });
+  assert.equal(small.conversations.removed, 2);
+});
+
+test("a copy with fewer messages stays out, and the answer and the status count it", async () => {
+  const folder = dataDir();
+  offer(chats(), "good.zip", 1000);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  const [sourdough, ...others] = chats();
+  assert.ok(sourdough !== undefined);
+  offer(
+    [{ ...sourdough, messages: sourdough.messages.slice(-1) }, ...others],
+    "worse.zip",
+    2000
+  );
+  const { read, result, sources } = await value(
+    Effect.gen(function* worse() {
+      return {
+        result: yield* call(importConversations, { source: SOURCE }),
+        read: yield* call(list, {}),
+        ...(yield* call(status, {})),
+      };
+    }),
+    { folder }
+  );
+  assert.equal(result.conversations.kept, 1);
+  assert.equal(result.conversations.changed, 0);
+  assert.equal(sources[0]?.lastImport?.kept, 1);
+  assert.equal(
+    read.conversations.find(
+      ({ conversationId }) => conversationId === sourdough.id
+    )?.messages,
+    4
+  );
+});
+
+test("an older export stays out after a restart in the middle of a newer one", async () => {
+  const folder = dataDir();
+  const [sourdough] = chats();
+  assert.ok(sourdough !== undefined);
+  await value(
+    Effect.gen(function* half() {
+      const { importId } = yield* begins("new.zip", 2000);
+      yield* call(ingestAdd, { conversations: [sourdough], importId });
+    }),
+    { folder }
+  );
+  // A new worker on the same index: the open import is gone, what it began is not.
+  const older = await failure(begins("old.zip", 1999), { folder });
+  assert.equal(older._tag, "OlderExport");
+  await value(begins("new.zip", 2000), { folder });
+});
+
+test("one upload dated years ahead does not keep the later ones out", async () => {
+  const folder = dataDir();
+  const ahead = Date.now() + 5 * 365 * 24 * 60 * 60 * 1000;
+  offer(chats(), "ahead.zip", ahead);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  // An export of today, seen a moment later, and one from before that import.
+  offer(chats(), "today.zip", Date.now() + 1000);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  offer(chats(), "old.zip", 1000);
+  const old = await failure(call(importConversations, { source: SOURCE }), {
+    folder,
+  });
+  assert.equal(old._tag, "OlderExport");
 });
 
 test("an import takes no keepMissing: false, so it never removes more than an upload would", async () => {

@@ -31,6 +31,8 @@ import type { TextSearch } from "./words.ts";
 export interface Batch {
   readonly added: readonly string[];
   readonly changed: readonly string[];
+  /** Stored copies that stayed, the one handed in being worse. */
+  readonly kept: number;
   readonly unchanged: number;
   readonly messages: number;
 }
@@ -43,7 +45,9 @@ export interface SourceStatus {
   readonly lastImport: {
     readonly at: number;
     readonly file: string;
+    readonly kept: number | null;
     readonly notKept: NotKept | null;
+    readonly notRemoved: number | null;
     readonly skipped: number | null;
   } | null;
 }
@@ -56,9 +60,14 @@ export interface Imported {
   readonly at: number;
   /** When its export was uploaded (Unix milliseconds), or null when the source did not say. */
   readonly uploadedAt: number | null;
+  readonly kept: number;
   readonly notKept: NotKept;
+  readonly notRemoved: number;
   readonly skipped: number;
 }
+
+/** Where the newest upload that began to go in is kept, for each source. */
+const UPLOAD = "upload:";
 
 const digestOf = (conversation: Conversation) =>
   createHash("sha256")
@@ -230,29 +239,36 @@ export const openStore = (location: string) => {
 
     /**
      * Puts conversations in: new ones added, changed ones replaced whole, the same ones left
-     * alone. One of which a part could not be read never replaces the copy that is there. One batch
-     * is one transaction.
+     * alone. A worse copy never replaces the one that is there, whatever made it so: one of which a
+     * part could not be read, or one with fewer messages than its other versions account for. One
+     * batch is one transaction.
      */
     put: (conversations: readonly Conversation[], passageSize: number): Batch =>
       transaction(db, () => {
         const find = db.prepare(
-          "SELECT key, digest FROM conversations WHERE source = ? AND id = ?"
+          "SELECT key, digest, messages FROM conversations WHERE source = ? AND id = ?"
         );
         const remove = db.prepare("DELETE FROM conversations WHERE key = ?");
         const added: string[] = [];
         const changed: string[] = [];
+        let kept = 0;
         let unchanged = 0;
         let messages = 0;
         for (const conversation of conversations) {
           messages += conversation.messages.length;
           const digest = digestOf(conversation);
           const before = find.get(conversation.source, conversation.id);
+          if (before !== undefined && text(before, "digest") === digest) {
+            unchanged += 1;
+            continue;
+          }
+          const lost = num(before, "messages") - conversation.messages.length;
           if (
             before !== undefined &&
             (conversation.incomplete === true ||
-              text(before, "digest") === digest)
+              lost > (conversation.otherVersions ?? 0))
           ) {
-            unchanged += 1;
+            kept += 1;
             continue;
           }
           if (before === undefined) {
@@ -263,23 +279,31 @@ export const openStore = (location: string) => {
           }
           add(conversation, digest, passageSize);
         }
-        return { added, changed, messages, unchanged };
+        return { added, changed, kept, messages, unchanged };
       }),
 
-    /** Removes a source's conversations whose ids are not in `keep`; how many it removed. */
-    removeExcept: (source: Source, keep: ReadonlySet<string>): number =>
+    /**
+     * Removes a source's conversations whose ids are not in `keep`, unless they are more than
+     * `mostOf` allows of all it holds: then none, and `notRemoved` says how many they are.
+     */
+    removeExcept: (
+      source: Source,
+      keep: ReadonlySet<string>,
+      mostOf: (stored: number) => number
+    ) =>
       transaction(db, () => {
-        const remove = db.prepare("DELETE FROM conversations WHERE key = ?");
-        let removed = 0;
-        for (const row of db
+        const rows = db
           .prepare("SELECT key, id FROM conversations WHERE source = ?")
-          .all(source)) {
-          if (!keep.has(text(row, "id"))) {
-            remove.run(num(row, "key"));
-            removed += 1;
-          }
+          .all(source);
+        const missing = rows.filter((row) => !keep.has(text(row, "id")));
+        if (missing.length > mostOf(rows.length)) {
+          return { notRemoved: missing.length, removed: 0 };
         }
-        return removed;
+        const remove = db.prepare("DELETE FROM conversations WHERE key = ?");
+        for (const row of missing) {
+          remove.run(num(row, "key"));
+        }
+        return { notRemoved: 0, removed: missing.length };
       }),
 
     /** Removes one conversation and all it holds (messages, words, passages), off the disk. */
@@ -305,10 +329,15 @@ export const openStore = (location: string) => {
           "n"
         );
         if (source === null) {
-          db.exec("DELETE FROM conversations; DELETE FROM imports;");
+          db.exec(
+            `DELETE FROM conversations; DELETE FROM imports; DELETE FROM meta WHERE key LIKE '${UPLOAD}%';`
+          );
         } else {
           db.prepare("DELETE FROM conversations WHERE source = ?").run(source);
           db.prepare("DELETE FROM imports WHERE source = ?").run(source);
+          db.prepare("DELETE FROM meta WHERE key = ?").run(
+            `${UPLOAD}${source}`
+          );
         }
         return count;
       });
@@ -329,15 +358,18 @@ export const openStore = (location: string) => {
     recordImport: ({
       at,
       file,
+      kept,
       notKept,
+      notRemoved,
       skipped,
       source,
       uploadedAt,
     }: Imported) => {
       db.prepare(
         `INSERT OR REPLACE INTO imports
-           (source, at, file, uploaded_at, skipped, files_left, versions_left, tool_texts_left)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+           (source, at, file, uploaded_at, skipped, files_left, versions_left, tool_texts_left,
+            kept, not_removed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         source,
         at,
@@ -346,23 +378,41 @@ export const openStore = (location: string) => {
         skipped,
         notKept.files,
         notKept.otherVersions,
-        notKept.toolTexts
+        notKept.toolTexts,
+        kept,
+        notRemoved
       );
     },
 
     /**
-     * When the export last imported from a source was uploaded, or when it was imported where that
-     * is not known (Unix milliseconds); null before any import.
+     * Keeps that an export uploaded then began to go in, so an older one stays out although this
+     * worker restarts before the import ends.
      */
-    lastUpload: (source: Source): number | null =>
-      numOrNull(
+    noteUpload: (source: Source, uploadedAt: number) => {
+      setMeta(db, `${UPLOAD}${source}`, String(uploadedAt));
+    },
+
+    /**
+     * When the newest export of a source that went in, or began to, was uploaded (Unix
+     * milliseconds): never later than its import, whatever its date says, and when it was imported
+     * where that is not known. Null before any. A time still to come is a clock that was wrong, and
+     * says nothing.
+     */
+    lastUpload: (source: Source, now: number): number | null => {
+      const imported = numOrNull(
         db
           .prepare(
-            "SELECT max(coalesce(uploaded_at, at)) AS at FROM imports WHERE source = ?"
+            "SELECT min(coalesce(uploaded_at, at), at) AS at FROM imports WHERE source = ?"
           )
           .get(source),
         "at"
-      ),
+      );
+      const begun = metaText(db, `${UPLOAD}${source}`);
+      const past = [imported, begun === null ? null : Number(begun)].flatMap(
+        (at) => (at !== null && at <= now ? [at] : [])
+      );
+      return past.length === 0 ? null : Math.max(...past);
+    },
 
     status: (sources: readonly Source[]): readonly SourceStatus[] =>
       sources.map((source) => {
@@ -382,6 +432,7 @@ export const openStore = (location: string) => {
               : {
                   at: num(last, "at"),
                   file: text(last, "file"),
+                  kept: numOrNull(last, "kept"),
                   notKept:
                     numOrNull(last, "files_left") === null
                       ? null
@@ -390,6 +441,7 @@ export const openStore = (location: string) => {
                           otherVersions: num(last, "versions_left"),
                           toolTexts: num(last, "tool_texts_left"),
                         },
+                  notRemoved: numOrNull(last, "not_removed"),
                   skipped: numOrNull(last, "skipped"),
                 },
           messages: num(counts, "m"),

@@ -1,8 +1,10 @@
 // Importing: the export comes down from storage to a temporary file, is read one conversations
 // file at a time, and goes to chat-history's index in batches (chat-history::ingest::*) as each
-// file is read. Once imported it is deleted from the bucket (setting deleteAfterImport), and
-// forget-exports deletes every export the bucket holds. Wide events carry the export's name and
-// counts, never a title or a message.
+// file is read. The export just read always stays: OpenAI does not document its form, so what this
+// worker missed can be read again once it knows better. Exports uploaded before it are deleted once
+// it was read whole and took nothing good away (setting deleteAfterImport), and forget-exports
+// deletes every export the bucket holds. Wide events carry the export's name and counts, never a
+// title or a message.
 import {
   ImportFailed,
   ingestAdd,
@@ -28,7 +30,13 @@ import {
 import { isPart, readExport, UnreadableError } from "./exports.ts";
 import type { Part } from "./exports.ts";
 import { settings } from "./settings.ts";
-import { deleteObject, download, exportsIn, isExport } from "./storage.ts";
+import {
+  deleteObject,
+  download,
+  exportsIn,
+  isDated,
+  isExport,
+} from "./storage.ts";
 import type { Stored } from "./storage.ts";
 
 const SOURCE = "chatgpt";
@@ -41,20 +49,36 @@ const layerFailed = (file: string) => (failure: CallFailed | ImportGone) =>
   failed(
     file,
     failure._tag === "ImportGone"
-      ? "chat-history restarted during the import; import again"
+      ? "it was not finished: a later upload took its place, or chat-history restarted; upload it again"
       : `chat-history did not answer (${failure.code})`
   );
 
 const storageFailed = (file: string | null) => (failure: CallFailed) =>
   failed(file, `the storage worker did not answer (${failure.code})`);
 
-/** Whether what the bucket holds under an export's key is still that upload. */
-const isStillThere = (bucket: string, chosen: Stored) =>
-  exportsIn(bucket, chosen.key).pipe(
-    Effect.map((found) =>
-      found.some(
-        ({ key, upload }) => key === chosen.key && upload === chosen.upload
-      )
+/**
+ * Deletes the exports uploaded before one that was read whole; how many. That one has to be in the
+ * bucket still, so the newest always stays, and one whose date says nothing is never older or newer
+ * than another. A delete that fails is said, never the import's.
+ */
+const deleteOlder = (bucket: string, prefix: string, read: Stored) =>
+  Effect.gen(function* deletingOlder() {
+    const there = yield* exportsIn(bucket, prefix);
+    if (!isDated(read) || !there.some(({ key }) => key === read.key)) {
+      return 0;
+    }
+    const older = there.filter(
+      (each) => isDated(each) && each.modified < read.modified
+    );
+    for (const { key } of older) {
+      yield* call(deleteObject, { bucket, key });
+    }
+    return older.length;
+  }).pipe(
+    Effect.catch(({ code }) =>
+      Effect.logWarning(
+        `the exports before the one imported were not all deleted: storage did not answer (${code})`
+      ).pipe(Effect.as(0))
     )
   );
 
@@ -168,13 +192,14 @@ export const importLive = implement(
         ).pipe(Stream.runForEach(handOver), Effect.result);
         if (read._tag === "Failure") {
           // A later file failed after earlier ones went in: close the import with what came in,
-          // removing nothing, so it is recorded and announced, then say what failed.
+          // removing nothing, so it is recorded and announced with the file it could not read, then
+          // say what failed.
           if (importId !== null) {
             yield* call(ingestFinish, {
               importId,
               keepMissing: true,
               notKept,
-              skipped,
+              skipped: skipped + 1,
             }).pipe(Effect.ignore);
           }
           return yield* read.failure;
@@ -192,21 +217,13 @@ export const importLive = implement(
           notKept,
           skipped,
         }).pipe(Effect.mapError(layerFailed(name)));
-        // Only an export read whole is deleted: one with something this worker could not read stays,
-        // since it is its only copy. So does one uploaded again under the name meanwhile, which
-        // nobody has read.
+        // An export that was not read whole, or that would have taken something good out of the
+        // index, does not stand in for the ones before it: they stay.
+        const { kept, notRemoved } = result.conversations;
         const deleted =
-          value.deleteAfterImport &&
-          skipped === 0 &&
-          (yield* isStillThere(value.bucket, chosen).pipe(
-            Effect.mapError(storageFailed(name))
-          ));
-        if (deleted) {
-          yield* call(deleteObject, {
-            bucket: value.bucket,
-            key: chosen.key,
-          }).pipe(Effect.mapError(storageFailed(name)));
-        }
+          value.deleteAfterImport && whole && kept === 0 && notRemoved === 0
+            ? yield* deleteOlder(value.bucket, value.prefix, chosen)
+            : 0;
         log.set({
           import: { ...result.conversations, deleted, notKept, skipped },
         });

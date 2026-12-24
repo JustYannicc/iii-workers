@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS imports (
   skipped INTEGER,
   files_left INTEGER,
   versions_left INTEGER,
-  tool_texts_left INTEGER
+  tool_texts_left INTEGER,
+  kept INTEGER,
+  not_removed INTEGER
 ) STRICT;
 CREATE VIRTUAL TABLE IF NOT EXISTS message_text USING fts5 (
   text, content = 'messages', content_rowid = 'rowid',
@@ -183,6 +185,8 @@ export const addColumns = (db: DatabaseSync) => {
     "files_left",
     "versions_left",
     "tool_texts_left",
+    "kept",
+    "not_removed",
   ]) {
     if (!has.has(name)) {
       db.exec(`ALTER TABLE imports ADD COLUMN ${name} INTEGER`);

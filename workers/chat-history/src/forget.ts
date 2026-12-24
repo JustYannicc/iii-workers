@@ -6,7 +6,7 @@ import { call, EvlogLogger, implement } from "iii-effect";
 import { forget, forgetAll, NotFound } from "./contracts.ts";
 import { Index } from "./host.ts";
 import { Imports } from "./ingest.ts";
-import { contractsOf, runningSources } from "./sources.ts";
+import { contractsOf, describeSource, runningSources } from "./sources.ts";
 
 export const forgetLive = implement(forget, (input) =>
   Effect.gen(function* forgetOne() {
@@ -25,8 +25,10 @@ export const forgetLive = implement(forget, (input) =>
       });
     }
     store.forget(found.key);
-    log.set({ forget: { forgotten: 1, source: found.source } });
-    return { forgotten: 1 };
+    const described = yield* describeSource(found.source);
+    const exports = described?.waiting.length ?? null;
+    log.set({ forget: { exports, forgotten: 1, source: found.source } });
+    return { exports, forgotten: 1 };
   })
 );
 

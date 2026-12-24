@@ -19,12 +19,12 @@ It keeps the branch of each conversation the person last saw, and only what they
 
 - As fresh as the last export: a conversation newer than it is not there until the person exports again.
 - It cannot rename, archive, delete or share in ChatGPT: chat-history's functions for those fail with `NeedsAnotherRoute`: a live source in the person's signed-in session, which OpenAI's terms forbid and is the account holder's choice.
-- An export upload under the bucket's prefix is imported on its own (setting `importOnUpload`), and its file deleted once every conversation in it could be read (setting `deleteAfterImport`). What the index does not keep goes with it: pictures and files, other versions of edited questions and answers, reasoning, and what went to and from tools. `chat-history::import` and `chat-history::status` say how much (`notKept`).
-- A whole export removes from the index what ChatGPT no longer has; one part of a split export, or one of which it cannot read everything, removes nothing, and the latter's file stays.
+- An export upload under the bucket's prefix is imported on its own (setting `importOnUpload`), and it stays in the bucket until a newer whole one was imported (setting `deleteAfterImport`): the newest export always stays. `chat-history::import` and `chat-history::status` say how much of it the index does not keep (`notKept`): pictures and files, other versions of edited questions and answers, and what ChatGPT sent to tools.
+- A whole export removes from the index what ChatGPT no longer has; a file taken out of the zip, or an export of which it cannot read everything, removes nothing, and no older export is deleted for it.
 
 ## Functions
 
 - `chat-history-chatgpt::describe` — what chat-history's status shows for ChatGPT: that it reads an export, and the exports it holds. chat-history calls it.
 - `chat-history-chatgpt::import` — reads the newest export (or the one named) and hands it to chat-history's index; fails with `ImportFailed` and the reason, or `OlderExport` for one uploaded before the one last imported or being imported. chat-history::import calls it.
-- `chat-history-chatgpt::forget-exports` — deletes every export the bucket holds under the prefix. chat-history::forget-all calls it.
+- `chat-history-chatgpt::forget-exports` — deletes every export the bucket holds under the prefix, the newest too. chat-history::forget-all calls it; a person calls it after chat-history::forget, since the exports still hold what was forgotten.
 - `chat-history-chatgpt::on-export-uploaded` — the storage worker's upload event, imported when it is an export under the prefix.
