@@ -66,12 +66,15 @@ const world = (
   {
     also = [],
     movedMeanwhile,
+    owner,
     vault = "answers",
   }: {
     readonly also?: readonly Service[];
     readonly vault?: "answers" | "down" | "off";
     /** Described anew, as here, while the vault hands out a key. */
     readonly movedMeanwhile?: Service;
+    /** The worker that registers the services of `also`; each its own unless given. */
+    readonly owner?: string;
   } = {}
 ) => {
   const events: WideEvent[] = [];
@@ -135,7 +138,9 @@ const world = (
               caller: {
                 function: undefined,
                 invocation: undefined,
-                worker: service.id,
+                worker: also.includes(service)
+                  ? (owner ?? service.id)
+                  : service.id,
               },
               functionId: "connect::services::register",
               invocationId: "test",
@@ -688,4 +693,83 @@ test("an account whose service asks who is signed in elsewhere now is not said t
     identity_origin: "https://old.example.com",
   }));
   assert.match(wordsOf(await run(use("Notes"))), /vault-keys\.another-key/u);
+});
+
+test("an account whose service began or ceased to say who is signed in is not joined by a second", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { identity: _, ...silent } = notes;
+  // At an address of its own, which an account is bound to beside the API's.
+  const asking: Service = {
+    ...notes,
+    identity: { id: "id", name: "email", url: `${API}/api/me` },
+  };
+  for (const [before, after] of [
+    [asking, silent],
+    [silent, asking],
+  ] as const) {
+    const { made, run } = world([{ title: "Notes", value: KEY }]);
+    // oxlint-disable-next-line no-await-in-loop -- a world of its own each
+    const exit = await run(
+      Effect.gen(function* twice() {
+        yield* services.set("notes", before);
+        yield* use("Notes");
+        yield* services.set("notes", after);
+        return yield* Effect.exit(use("Notes"));
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.match(wordsOf(exit.value), /vault-keys\.another-key/u);
+    assert.equal(
+      [...made.secrets.values()].filter((value) => value === KEY).length,
+      1
+    );
+  }
+});
+
+test("a sibling of the service gets the key only when the item names it too", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const suite = { id: "duo", name: "Duo" };
+  const first: Service = {
+    ...plain,
+    api: { base_url: "https://duo.example.com" },
+    connecting: { key_from: { url: "https://duo.example.com/keys" } },
+    id: "duo",
+    name: "Duo",
+    suite,
+  };
+  // The one the key would be tried at, at another address, which the item does not name.
+  const sibling: Service = {
+    ...first,
+    api: { base_url: API, check: { path: "/api/me" } },
+    connecting: { key_from: { url: "https://other.example.org/keys" } },
+    id: "duo-two",
+    name: "Second",
+  };
+  const before = provider.headers.length;
+  const { made, run } = world(
+    [{ title: "Work", value: KEY, websites: ["https://duo.example.com"] }],
+    { also: [first, sibling], owner: "duo" }
+  );
+  const exit = await run(use("Work", "duo"));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(provider.headers.length, before, "the sibling got nothing");
+  assert.equal(
+    JSON.stringify(made.records("connect.accounts")).includes("duo-two"),
+    false
+  );
+});
+
+test("a service that joins another worker's suite while the vault answers does not get the key", async () => {
+  const suite = { id: "pair", name: "Pair" };
+  const other: Service = { ...notes, id: "pair-one", name: "Pair One", suite };
+  const { made, run } = world(
+    [{ title: "Plain", value: KEY, websites: ["https://plain.example.net"] }],
+    {
+      also: [other],
+      movedMeanwhile: { ...plain, suite },
+    }
+  );
+  const exit = await run(use("Plain", "plain"));
+  assert.match(wordsOf(exit), /vault-keys\.not-for-service/u);
+  assert.equal([...made.secrets.values()].includes(KEY), false);
 });

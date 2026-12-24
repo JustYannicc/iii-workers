@@ -1,7 +1,8 @@
 // Accounts that are API keys. The person picks a key the secret store already holds; connect
 // keeps only its name, reads the key at each use, and is the only one that sends it anywhere.
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Exit, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 
 import {
   accountFor,
@@ -316,7 +317,9 @@ interface LinkOptions {
    */
   readonly onPage?: boolean;
   /** Judges the service as it is described now, before the key is sent: another read may differ. */
-  readonly allowed?: (service: Service) => Effect.Effect<void, SignInFailed>;
+  readonly allowed?: (
+    service: Service
+  ) => Effect.Effect<void, SignInFailed, IIIWorker>;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
   /** A key that replaces the named account's: refused if that account is gone by now. */
@@ -345,16 +348,24 @@ export const labelFrom = (who: string, taken: readonly string[]): string => {
   return label;
 };
 
-/** The suite's key services one key turns on: the same worker's, taking the key the same way. */
+const judged = (service: Service, { allowed }: LinkOptions) =>
+  allowed === undefined ? Effect.void : allowed(service);
+
+/**
+ * The suite's key services one key turns on: the same worker's, taking the key the same way, and
+ * each allowed the key by itself where the link judges that.
+ */
 const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
-  service: Service
+  service: Service,
+  options: LinkOptions
 ) {
   const together: Service[] = [];
   for (const member of yield* membersOf(suiteOf(service))) {
     if (
       member.id !== service.id &&
       canConnect(member) &&
-      (yield* takenTogether(member, service))
+      (yield* takenTogether(member, service)) &&
+      Exit.isSuccess(yield* Effect.exit(judged(member, options)))
     ) {
       together.push(member);
     }
@@ -521,9 +532,6 @@ const storedKeyForOwner = Effect.fnUntraced(function* storedKeyForOwner(
   );
 });
 
-const judged = (service: Service, { allowed }: LinkOptions) =>
-  allowed === undefined ? Effect.void : allowed(service);
-
 export const link = (
   input: typeof linkKey.input.Type,
   options: LinkOptions = {}
@@ -571,7 +579,7 @@ export const link = (
             site,
           });
     // The suite's services the key turns on with it, only at origins it was approved for.
-    const together = (yield* turnedOnTogether(given)).filter(
+    const together = (yield* turnedOnTogether(given, options)).filter(
       (member) =>
         approved === undefined ||
         destinationsOf(member).every((origin) => approved.includes(origin))
