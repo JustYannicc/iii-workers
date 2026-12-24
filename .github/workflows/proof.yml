@@ -11,7 +11,7 @@ jobs:
       matrix:
         include:
           - { name: found servers, commit: 7fc60436ccbd418cde448d049af65b91201d7b80, folder: mcp-client }
-          - { name: slack, commit: fab307b381630546f38965d5637c23c8476de4ae, folder: slack }
+          - { name: slack, commit: 77b83d219c1c484d1c9ce597b6168d58dec619a6, folder: slack }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
