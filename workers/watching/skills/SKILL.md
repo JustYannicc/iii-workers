@@ -20,7 +20,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - Put something on Watch Later or a watchlist, or take it off: `watching::list-items::add` / `remove` with the list's id.
 - "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself).
 - "What did I watch last week?": `watching::history::list` with `since`, `until`, `service`, `finished`.
-- A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`.
+- A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`, which asks the person.
 - A service was just connected: `watching::history::import` with its `service` to bring in its own history once.
 - A `problems` entry or a failure carries `sign_in_url`: hand it to the person; only they can sign in.
 
@@ -52,7 +52,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::history::list` — the watch history, newest first, by service, item, viewer, time and finished.
 - `watching::history::get` — one play from the watch history.
 - `watching::history::correct` — change a play's times, position, finished state, item or note.
-- `watching::history::forget` — take a play out of the history for good.
+- `watching::history::forget` — take a play out of the history for good, with `title_now` and `started_at_now` from `watching::history::get`; runs only on the person's approval of exactly that call.
 - `watching::history::import` — read a service's own history into the watch history without doubling plays.
 - `watching::on-watch` — the event raised at most once for each change to the history; observe it, never call it.
 

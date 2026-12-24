@@ -87,16 +87,17 @@ OPS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "sync": sync.sync,
     "sync.status": sync.status,
     "sync.full-download": sync.full_download,
+    "sync.full-download.preview": sync.full_download_preview,
     "sync.full-upload": sync.full_upload,
     "backups.list": transfer.backups_list,
     "backups.create": transfer.backups_create,
-    "backups.restore": transfer.backups_restore,
     "decks.list": decks.list_decks,
     "decks.create": decks.create,
     "decks.create-filtered": decks.create_filtered,
     "decks.rename": decks.rename,
     "decks.study": review.study,
     "decks.delete": decks.delete,
+    "decks.delete.preview": decks.delete_preview,
     "decks.options.get": decks.options_get,
     "decks.options.set": decks.options_set,
     "note-types.list": notetypes.list_types,
@@ -104,17 +105,22 @@ OPS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "note-types.create": notetypes.create,
     "note-types.edit": notetypes.edit,
     "note-types.delete": notetypes.delete,
+    "note-types.delete.preview": notetypes.delete_preview,
     "notes.find": notes.find,
     "notes.get": notes.get,
     "notes.add": notes.add,
     "notes.add-many": notes.add_many,
     "notes.update": notes.update,
     "notes.delete": notes.delete,
+    "notes.delete.preview": notes.delete_preview,
     "notes.change-type": notes.change_type,
+    "notes.change-type.preview": notes.change_type_preview,
     "notes.find-replace": notes.find_replace,
+    "notes.find-replace.preview": notes.find_replace_preview,
     "tags.list": notes.tags_list,
     "tags.add": notes.tags_add,
     "tags.remove": notes.tags_remove,
+    "tags.remove.preview": notes.tags_remove_preview,
     "tags.rename": notes.tags_rename,
     "cards.find": cards.find,
     "cards.get": cards.get,
@@ -125,7 +131,9 @@ OPS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "cards.move": cards.move,
     "cards.flag": cards.flag,
     "cards.reschedule": cards.reschedule,
+    "cards.reschedule.preview": cards.overwrite_preview,
     "cards.forget": cards.forget,
+    "cards.forget.preview": cards.overwrite_preview,
     "review.next": review.next_card,
     "review.answer": review.answer,
     "review.undo": review.undo,
@@ -138,10 +146,14 @@ OPS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "media.get": media.get,
     "media.list": media.list_media,
     "media.delete": media.delete,
+    "media.delete.preview": media.delete_preview,
     "media.check": media.check,
     "import": transfer.import_file,
     "export": transfer.export,
 }
+
+# What a person decides about while a full sync is owed.
+WHILE_OWED = {"sync.full-download.preview"}
 
 INPUT_ERRORS = (SearchError, InvalidInput, ExistsError, FilteredDeckError, CustomStudyError, TemplateError, CardTypeError)
 
@@ -162,6 +174,8 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
         return {"id": rid, "ok": False, "defect": f"unknown operation {request.get('op')!r}"}
     before = changed_at()
     try:
+        if request["op"].endswith(".preview") and request["op"] not in WHILE_OWED:
+            STORE.may_write()
         result = op(request.get("args") or {})
         return {"id": rid, "ok": True, "result": result, "wrote": changed_at() != before}
     except Fail as failure:

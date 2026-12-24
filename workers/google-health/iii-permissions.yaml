@@ -12,7 +12,7 @@
 # ::data-points::edit and ::settings::set, which the API offers and this worker has not run against
 # a real account; ::goals::set, ::devices::set, ::time-zone::set, ::export::start, ::account::delete
 # and ::changes::watch; and the sends ::friends::send, ::community::post and ::sharing::set, which
-# belong in the deployment's approval-gate always_ask. Whether the opt-in reads stay open to agents
+# belong in the deployment's approval-gate always_ask, as the two deletions do. Whether the opt-in reads stay open to agents
 # is the deployment's decision: see the README's Permissions. google-health::health::pull is the
 # health layer's (internal): agents call health::sync. google-health::on-config-change is the
 # settings reload hook: the engine calls it, agents may not.

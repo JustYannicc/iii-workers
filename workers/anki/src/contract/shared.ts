@@ -1,6 +1,11 @@
 // Shapes several contracts share: a note, a card, which items a bulk write acts on, and what a
 // bulk write or its dry run answers.
 import { Schema } from "effect";
+import { describeId, NeedsPersonApproval } from "person-approval/contract";
+import { cut, joined, line, nothing } from "person-approval/line";
+import type { Said } from "person-approval/line";
+
+import { AnkiFailure } from "./failures.ts";
 
 export const Time = Schema.String.annotate({
   description: "An ISO 8601 time in UTC",
@@ -67,6 +72,71 @@ export const Bulk = Schema.Struct({
     description: "The first 20 selected ids",
   }),
 });
+
+/** What a preview says of the notes or cards it found, which the change takes back unchanged. */
+export const Seen = Schema.Struct({
+  examples: Schema.Array(Schema.String).annotate({
+    description:
+      "The start of the first three: the first field that reads as something, else its picture",
+  }),
+  matched: Schema.Int.annotate({ description: "How many there are" }),
+  selection: Schema.String.annotate({
+    description: "A fingerprint of exactly these and all their text",
+  }),
+}).annotate({
+  description:
+    "seen of the function's ::preview, unchanged. The person approving reads it, and nothing changes when other notes or cards match by then, or one of them says something else.",
+});
+
+/** The notes or cards a call acts on, by the start of the first ones. */
+export const these = ({ examples, matched }: typeof Seen.Type): Said => {
+  const more = matched - examples.length;
+  return examples.length === 0
+    ? nothing
+    : line`: ${joined(examples.map(cut))}${more > 0 ? line` and ${more} more` : nothing}`;
+};
+
+/** What becomes of the reviews of cards that go: Anki keeps them in the history, without a card. */
+export const reviewsAfter = (cards: number): Said =>
+  cards === 0 ? nothing : line`. Their reviews no longer belong to any card`;
+
+export const Previewed = {
+  matched: Schema.Int.annotate({ description: "How many were selected" }),
+  sample: Schema.Array(Schema.Int).annotate({
+    description: "The first 20 selected ids",
+  }),
+  seen: Seen,
+};
+
+export const Changed = {
+  changed: Schema.Int.annotate({ description: "How many Anki changed" }),
+  matched: Schema.Int.annotate({ description: "How many were selected" }),
+  sample: Schema.Array(Schema.Int).annotate({
+    description: "The first 20 selected ids",
+  }),
+};
+
+/**
+ * What a change that loses something for good says of itself: it runs only on the person's
+ * approval of exactly that call. Anki has no bin, and a backup only comes back as the whole
+ * collection, in Anki on a computer.
+ */
+export const forGood = (id: string) => ({
+  approvalDescribe: describeId({ id }),
+  error: Schema.Union([AnkiFailure, NeedsPersonApproval]),
+  id,
+  onBehalf: "deletes_for_good" as const,
+});
+
+/** Its preview: what the call would change, changing nothing. */
+export const previewOf = (id: string) => ({
+  error: AnkiFailure,
+  id: `${id}::preview`,
+  readOnly: true as const,
+});
+
+export const APPROVED =
+  "Runs only on the person's approval of exactly this call.";
 
 export const Note = Schema.Struct({
   cards: Schema.Array(Schema.Int),

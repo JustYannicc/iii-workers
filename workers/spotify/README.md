@@ -52,7 +52,7 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::playlist-items::list` | A playlist's tracks and episodes, in order |  |
 | `spotify::playlist-items::add` | Adds up to 100 items at a position or at the end | yes |
 | `spotify::playlist-items::reorder` | Moves a run of items | yes |
-| `spotify::playlist-items::replace` | Sets all of a playlist's items at once: carries a line to ask the person with | yes |
+| `spotify::playlist-items::replace` | Sets all of a playlist's items at once (**asks**) | yes |
 | `spotify::playlist-items::remove` | Removes every place each item appears | yes |
 | `spotify::devices::list` | The Spotify Connect devices that can play now |  |
 | `spotify::playback::get` | What plays, where, progress, shuffle and repeat; `null` when nothing does |  |
@@ -64,7 +64,7 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::queue::get` | What plays now and what comes next |  |
 | `spotify::queue::add` | Adds a track or episode to the queue | yes |
 | `spotify::library::save` | Saves up to 40 tracks, albums, shows or episodes | yes |
-| `spotify::library::remove` | Takes up to 40 of them out, each with its name; when they were saved is lost: carries a line to ask the person with | yes |
+| `spotify::library::remove` | Takes up to 40 of them out, each with its name; when they were saved is lost (**asks**) | yes |
 | `spotify::library::check` | Which of up to 40 things are saved, and which artists are followed |  |
 | `spotify::saved-tracks::list` | The saved tracks (Liked Songs) |  |
 | `spotify::saved-albums::list`, `spotify::saved-shows::list`, `spotify::saved-episodes::list` | The saved albums, shows and episodes |  |
@@ -77,9 +77,9 @@ Functions that change nothing are marked `readOnly` in their contracts.
 
 Letting others into a playlist shows them what they could not see before, and shutting them out takes it from them, so `spotify::playlists::set-access`, marked **asks**, is a send (`onBehalf: "sends"`) in both directions: it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. It carries the playlist's name and who can open it as they are now (`name_now`, `access_now`), which the person reads and the worker checks against Spotify before it changes anything. Put it in approval-gate's `always_ask`.
 
-Two more change only what is the person's own, so the worker does not refuse them without an approval, but each carries a line for the gate to ask with, whose words it checks against Spotify first. Put both in `always_ask` too:
+Two more reach nobody else but are deletions for good (`onBehalf: "deletes_for_good"`), so they ask the same way, and check the words the person read against Spotify before they change anything. Put both in `always_ask` too:
 
-- `spotify::playlist-items::replace` swaps a whole playlist. It takes the playlist's name, how many items it holds and its version now (`name_now`, `items_now`, `snapshot_id`).
+- `spotify::playlist-items::replace` swaps a whole playlist, which always asks, though Spotify keeps the old one for 30 days. It takes the playlist's name, how many items it holds and its version now (`name_now`, `items_now`, `snapshot_id`).
 - `spotify::library::remove` loses when each thing was saved: Spotify's one path for saving [takes no date](https://developer.spotify.com/personal/documentation/web-api/references/changes/february-2026) since February 2026. It takes each thing's name (`name_now`), and reads each by itself first, since Spotify no longer reads several at once.
 
 Every other change runs without asking. Most can be taken back here; what `spotify::playlist-items::remove` takes out and what `spotify::playlists::remove` removes only the person brings back, from Spotify's own history or on its website. An update hands the old name or description back as `before`; a description that was empty cannot be given back, since Spotify takes no empty one, so a first description can only be removed in Spotify's app. What was in a playlist before a change of its items is not kept here: Spotify keeps a [30-day history](https://support.spotify.com/us/article/save-recover-playlists/) of each playlist the person made or is a collaborator on, and restores an earlier version from **History** in its app on a phone or tablet. `spotify::playlists::create` and `spotify::playlists::update` fail with `AsksFirst`, naming `spotify::playlists::set-access`, before anything is sent: the first when it is given `public: true` or `collaborative: true`, the second when it is given either at all.
@@ -134,7 +134,6 @@ Not proven: the real Spotify. Development-mode limits, Spotify's own error texts
 | `src/saved.contracts.ts`, `src/listening.contracts.ts`, `src/approved.contracts.ts` | The contracts of the library, of what the person listens to, and of who can open and change a playlist |
 | `src/library.ts`, `src/playback.ts`, `src/saved.ts`, `src/listening.ts`, `src/approved.ts` | The handlers |
 | `src/access.ts`, `src/other-access.ts` | Who can open and change a playlist, and the refusals about it |
-| `src/words.ts` | A person's words in the line they approve, shortened to fit |
 | `src/functions.ts` | Every function, served together |
 | `tests/` | The handlers against a stand-in for connect |
 | `live/` | A proof on a real engine with real connect against a local stand-in for Spotify |

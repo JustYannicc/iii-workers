@@ -19,6 +19,7 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
+    "person-approval": "workspace:*",
     "saxes": "6.0.0"
   },
   "devDependencies": {

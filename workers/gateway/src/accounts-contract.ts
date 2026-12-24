@@ -99,7 +99,8 @@ export const removeAccount = defineFunction({
   error: AccountFailure,
   id: "gateway::accounts::remove",
   input: Schema.Struct({ index: Index, instance: Instance }),
-  onBehalf: "nobody_else",
+  calledBy: "The person, by a button on the gateway's page, which no agent is",
+  onBehalf: "deletes_for_good",
   output: Schema.Struct({ index: Schema.String, removed: Schema.Boolean }),
   visibility: ["app"],
 });

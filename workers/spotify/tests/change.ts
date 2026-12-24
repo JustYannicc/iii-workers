@@ -29,6 +29,15 @@ const NOTHING = ok(null);
 /** A playlist as Spotify answers it, and the same id naming another. */
 const there = playlistAnswer("37i9dQZF1DXcBWIGoYBM5M");
 
+/** The person approves exactly this call, and the agent harness makes it. */
+export const approvedCall = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  input: I
+) => {
+  gate.allow(contract, input, SESSION);
+  return call(contract, input, fromSession);
+};
+
 export const standIn = (answer: Answer | ((sent: Sent) => Answer)) =>
   withConnect(Layer.mergeAll(functions, serve(gate.consume)), answer, {
     caller: { worker: "harness" },

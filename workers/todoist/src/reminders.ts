@@ -1,10 +1,10 @@
 // The person's reminders. Changing and deleting one first reads whom it reminds: only the
-// account's own person, as connect knows them, is ever affected here. Nothing here asks the person
-// itself, since it reaches nobody else; a deletion is for good, so it carries a line to ask with.
+// account's own person, as connect knows them, is ever affected here. A deletion is for good, so it
+// asks them first; the rest reaches nobody else and can be taken back.
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { heldTo, was } from "./approved.ts";
 import {
@@ -19,9 +19,9 @@ import {
   Reminder,
   updateReminder,
 } from "./contracts.ts";
+import { reminderDeletion } from "./reminder-contracts.ts";
 import { todoist } from "./service.ts";
 import { saysDue } from "./when.ts";
-import { fitted, plain, quoted } from "./words.ts";
 
 // Todoist calls the task an item here.
 const { task_id: _task, when: _when, ...kept } = Reminder.fields;
@@ -163,6 +163,7 @@ export const updateReminderLive = implement(updateReminder, (input) =>
 
 export const deleteReminderLive = implement(deleteReminder, (input) =>
   Effect.gen(function* deleting() {
+    yield* requirePersonApproval(deleteReminder);
     const { id, task_now, when_now } = input;
     const { account, reminder } = yield* theirs(input.account, id);
     const { content } = yield* todoist
@@ -188,16 +189,10 @@ export const deleteReminderLive = implement(deleteReminder, (input) =>
   })
 );
 
-/** What the person reads where the deployment asks before a deletion. */
+/** What the person approving a deletion reads. */
 export const describeDeleteReminderLive = implementDescription(
   describeDeleteReminder,
-  ({ account, id, task_now, when_now }: typeof deleteReminder.input.Type) =>
-    fitted(
-      (most) =>
-        `Delete your Todoist reminder of ${quoted(task_now, most)} for good; the task stays. It goes off ${plain(when_now, most)}`,
-      account,
-      id
-    )
+  reminderDeletion.line
 );
 
 export const remindersLive = [

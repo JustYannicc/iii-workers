@@ -3,6 +3,7 @@
 import { given, ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   aliasActivity,
@@ -11,11 +12,14 @@ import {
   createCustomAlias,
   createRandomAlias,
   deleteAlias,
+  describeDeleteAlias,
   getAlias,
   listAliases,
+  NotWhatWasApproved,
   setAliasEnabled,
   updateAlias,
 } from "./contracts.ts";
+import { aliasDeletion } from "./contracts/aliases.ts";
 import {
   activitiesPage,
   aliasesPage,
@@ -218,6 +222,21 @@ export const setAliasEnabledLive = implement(
     })
 );
 
-export const deleteAliasLive = implement(deleteAlias, ({ account, id }) =>
-  send({ account, method: "DELETE", ...alias(id) }).pipe(Effect.as({ id }))
+export const deleteAliasLive = implement(
+  deleteAlias,
+  ({ account, email_now, id }) =>
+    Effect.gen(function* deleting() {
+      yield* requirePersonApproval(deleteAlias);
+      const { email } = yield* readAlias(account, id);
+      if (email !== email_now) {
+        return yield* new NotWhatWasApproved({ id, what: "alias" });
+      }
+      yield* send({ account, method: "DELETE", ...alias(id) });
+      return { id };
+    })
+);
+
+export const describeDeleteAliasLive = implementDescription(
+  describeDeleteAlias,
+  aliasDeletion.line
 );

@@ -1,21 +1,23 @@
 // The handlers of the functions in contracts.ts, and every function the worker serves.
 import { given, ServiceRefused } from "connect/service";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement, serve } from "iii-effect";
-import { refusing } from "person-approval";
+import { implementDescription, refusing } from "person-approval";
 
 import { read, requireChannel, videosById, write } from "./api.ts";
 import { approved } from "./approved.ts";
 import {
   createPlaylist,
-  deletePlaylist,
+  describeRemoveFromHistory,
+  getPlaylist,
   getVideos,
+  Privacy,
   removeFromHistory,
   search,
   unsubscribe,
   updatePlaylist,
 } from "./contracts.ts";
-import { elsewhere, held } from "./elsewhere.ts";
+import { accountWords, elsewhere, held } from "./elsewhere.ts";
 import { notOffered, ON_ANOTHER_ROUTE } from "./failures.ts";
 import { describeReportLive, moves, reportVideoLive } from "./moves.ts";
 import { manage, service } from "./service.ts";
@@ -190,12 +192,28 @@ export const updatePlaylistLive = implement(updatePlaylist, (input) =>
   })
 );
 
-export const deletePlaylistLive = implement(deletePlaylist, ({ account, id }) =>
-  requireChannel(account).pipe(
-    Effect.andThen(write(account, "DELETE", "playlists", { id })),
-    Effect.andThen(note({ units: 51 })),
-    Effect.as({})
-  )
+export const getPlaylistLive = implement(getPlaylist, ({ account, id }) =>
+  Effect.gen(function* gettingPlaylist() {
+    const found = yield* read(
+      account,
+      "playlists",
+      { id, part: "snippet,status,contentDetails" },
+      Playlists
+    );
+    yield* note({ units: 1 });
+    const playlist = found.items.find((one) => one.id === id);
+    const privacy = Option.getOrUndefined(
+      Schema.decodeUnknownOption(Privacy)(playlist?.status?.privacyStatus)
+    );
+    if (playlist === undefined || privacy === undefined) {
+      return yield* new ServiceRefused({
+        reason: `YouTube finds no playlist ${id}, or does not say who can see it.`,
+        service: service.service.name,
+        status: 404,
+      });
+    }
+    return { ...listOfPlaylist(playlist), privacy };
+  })
 );
 
 export const unsubscribeLive = implement(
@@ -233,15 +251,22 @@ export const removeFromHistoryLive = implement(
   )
 );
 
+export const describeRemoveFromHistoryLive = implementDescription(
+  describeRemoveFromHistory,
+  ({ account, id }: typeof removeFromHistory.input.Type) =>
+    `Remove YouTube video ${id} from the watch history of ${accountWords(account)}; when it was watched is lost`
+);
+
 /** Every function the worker serves: its own, and the providers the watching layer finds. */
 export const functions = serve(
   searchLive,
   getVideosLive,
   createPlaylistLive,
   updatePlaylistLive,
-  deletePlaylistLive,
+  getPlaylistLive,
   unsubscribeLive,
   removeFromHistoryLive,
+  describeRemoveFromHistoryLive,
   ...moves,
   ...elsewhere,
   ...providers

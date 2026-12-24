@@ -518,6 +518,32 @@ test("a stored list it cannot read is refused, never overwritten", async () => {
   assert.ok(listed._tag === "Failure");
 });
 
+test("a removal hands back whole what it took, which adding it again brings back", async () => {
+  const world = makeWorld();
+  const whole = {
+    languages: ["en"],
+    replaces: ["signal box", "sig box"],
+    say: { ipa: "ˈsɪɡnəlbɒks" },
+    word: "Signalbox",
+  };
+  ok(await world.run(call(add, whole)));
+  ok(await world.run(call(used, { words: ["Signalbox"] })));
+  const before = ok(await world.run(call(list, {})));
+  const phrase = ok(await world.run(call(remove, { replace: "sig box" })));
+  assert.deepEqual(phrase.entries, before.entries);
+  assert.equal(phrase.entries[0]?.uses, 1);
+  ok(await world.run(call(add, { replaces: ["sig box"], word: "Signalbox" })));
+  const word = ok(await world.run(call(remove, { word: "Signalbox" })));
+  assert.deepEqual(word.entries, before.entries);
+  const [gone] = word.entries;
+  assert.ok(gone !== undefined);
+  const { added_at: _was, uses: _counted, last_used_at: _last, ...kept } = gone;
+  const { source: _who, status: _active, ...again } = kept;
+  ok(await world.run(call(add, again)));
+  const after = ok(await world.run(call(list, {})));
+  assert.partialDeepStrictEqual(after.entries[0], kept);
+});
+
 test("a removed word's use count goes with it", async () => {
   const world = makeWorld();
   ok(await world.run(call(add, { word: "Signalbox" })));

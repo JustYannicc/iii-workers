@@ -33,7 +33,7 @@ Nothing to configure. The list lives in iii's state worker; the **Dictionary** p
 | `dictionary::lookup` | Applies the active words to `text` (or `words`): the corrected text, each correction and its span, and the person's words it holds | `DictionaryRefused` |
 | `dictionary::add` | Adds a word or merges into its entry; active from the person, suggested from a device (`device`) or an agent | `DictionaryRefused` |
 | `dictionary::approve` | Makes a suggestion active, merged into the word's active entry | `DictionaryRefused` (`not_found`) |
-| `dictionary::remove` | Removes a word (or only its suggestion, with `status`), or one replacement phrase (`replace`) wherever it is | `DictionaryRefused` |
+| `dictionary::remove` | Removes a word (or only its suggestion, with `status`), or one replacement phrase (`replace`) wherever it is; answers with the `entries` as they were, to add again | `DictionaryRefused` |
 | `dictionary::used` | Counts that a device applied words, for capping hints by use; the version stays | `DictionaryRefused` |
 | `dictionary::import` | Seeds the list from a reviewed export, as one change | `DictionaryRefused` |
 

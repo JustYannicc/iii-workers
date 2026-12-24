@@ -84,10 +84,10 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   }
 }
 
-/** What a deletion of the person's own thing can fail with: it reaches nobody else, so it asks no one itself. */
+/** What a change of the person's own thing can fail with: it can be taken back, so it asks no one. */
 export const OwnFailure = Schema.Union([Failure, NotWhatWasApproved]);
 
-/** What a function that others may see the effect of can fail with. */
+/** What a function that asks the person first can fail with. */
 export const SendFailure = Schema.Union([
   Failure,
   NeedsPersonApproval,

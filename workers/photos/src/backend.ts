@@ -168,6 +168,8 @@ export const backend = (worker: string) => {
       description: `Takes photos out of an album of the ${worker} library; they stay in the library. Called by photos::albums::remove.`,
       error: LibraryFailure,
       id: id("albums::remove"),
+      keeps:
+        "The photos stay in the library and can be put in the album again.",
       input: Schema.Struct({ account, album_id: BackendId, photo_ids: Ids }),
       output: Schema.Struct({ count: Count }),
     }),

@@ -12,6 +12,8 @@ import {
   deleteAlbum,
   deleteForGood,
   describeDeleteAlbum,
+  describeDeleteForGood,
+  describeEmptyTrash,
   describeJoinSharedAlbum,
   describeLeaveSharedAlbum,
   describePartnerSharing,
@@ -82,6 +84,7 @@ export const plannedLive = [
       notOffered("moving photos to the trash", "google-photos::library::trash")
     )
   ),
+  // For good: person-approval's refusing answers until a library carries it.
   implement(
     deleteForGood,
     refusing(deleteForGood, () => notOffered("deleting photos for good"))
@@ -146,6 +149,16 @@ export const plannedLive = [
     refusing(setPartnerSharing, () =>
       notOffered("partner sharing", "google-photos::settings::update")
     )
+  ),
+  implementDescription(
+    describeDeleteForGood,
+    (input) =>
+      `Delete ${input.photo_ids.length === 1 ? "one photo" : `${input.photo_ids.length} photos`} for good, past the trash: ${input.photo_ids.slice(0, 3).join(", ")}${input.photo_ids.length > 3 ? " and more" : ""}`
+  ),
+  implementDescription(
+    describeEmptyTrash,
+    (input) =>
+      `Empty the trash of ${input.library ?? "the default library"}: everything in it is deleted for good`
   ),
   implementDescription(describeShare, (input) => {
     const what =

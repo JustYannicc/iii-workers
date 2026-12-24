@@ -1,9 +1,18 @@
 // Sync with the person's own Anki sync server, and the collection's backups.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract } from "person-approval/contract";
+import {
+  approvalLine,
+  asked,
+  count,
+  exact,
+  joined,
+  line,
+} from "person-approval/line";
 
 import { AnkiFailure, Pending } from "./failures.ts";
-import { DryRun, Time } from "./shared.ts";
+import { APPROVED, DryRun, forGood, previewOf, Time } from "./shared.ts";
 
 const Synced = Schema.Struct({
   at: Time,
@@ -60,20 +69,64 @@ export const syncStatus = defineFunction({
   readOnly: true,
 });
 
-export const fullDownload = defineFunction({
+const FULL_DOWNLOAD = "anki::sync::full-download";
+
+export const fullDownloadPreview = defineFunction({
+  ...previewOf(FULL_DOWNLOAD),
   description:
-    "Replaces the worker's collection with the server's copy, after a backup, when the server asks for a full sync. The dry run, the default, changes nothing: after a sync that failed with FullSyncRequired it lists the changes here that would be lost; the real run syncs normally instead when it can (NotOffered says so) and never takes an empty server's copy. While the server asks for a full sync, writes here are refused.",
-  error: AnkiFailure,
-  id: "anki::sync::full-download",
-  input: Schema.Struct({ dry_run: DryRun }),
-  onBehalf: "nobody_else",
+    "What anki::sync::full-download would lose: after a sync that failed with FullSyncRequired, the changes made here that the server does not have. It changes nothing.",
+  input: Schema.Struct({}),
   output: Schema.Struct({
-    discarded: Schema.optionalKey(Pending),
-    dry_run: Schema.Boolean,
-    last_sync: Schema.optionalKey(Schema.NullOr(Time)),
-    notes: Schema.optionalKey(Schema.Int),
-    would_discard: Schema.optionalKey(Pending),
+    last_sync: Schema.NullOr(Time),
+    notes: Schema.Int,
+    would_discard: Pending,
   }),
+});
+
+const FullDownloadInput = Schema.Struct({
+  discards_now: Pending.annotate({
+    description:
+      "would_discard of anki::sync::full-download::preview. The person approving reads it, and nothing is replaced when it is another.",
+  }),
+});
+
+/** What of the changes made here is lost, by how many of each kind. */
+const discarded = (pending: typeof Pending.Type) => {
+  const lost = [
+    [pending.cards, count(pending.cards, "card")],
+    [pending.config, count(pending.config, "collection setting")],
+    [pending.deck_config, count(pending.deck_config, "deck option")],
+    [pending.decks, count(pending.decks, "deck")],
+    [pending.graves, count(pending.graves, "deletion")],
+    [pending.notes, count(pending.notes, "note")],
+    [pending.notetypes, count(pending.notetypes, "note type")],
+    [pending.revlog, count(pending.revlog, "review")],
+    [pending.tags, count(pending.tags, "tag")],
+  ] as const;
+  const some = lost.flatMap(([many, said]) => (many === 0 ? [] : [said]));
+  return some.length === 0
+    ? line`Nothing made here is lost`
+    : line`Changes made here that never synced are lost: ${joined(some)}`;
+};
+
+const fullDownloadLine = ({ discards_now }: typeof FullDownloadInput.Type) =>
+  approvalLine(
+    line`Replace the Anki collection here with the sync server's copy. ${discarded(discards_now)}`
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const downloading = asked(FullDownloadInput, fullDownloadLine);
+
+export const fullDownload = defineFunction({
+  ...forGood(FULL_DOWNLOAD),
+  description: `Replaces the worker's collection with the server's copy, after a backup, when the server asks for a full sync; changes made here that never synced are lost. It syncs normally instead when it can (NotOffered says so) and never takes an empty server's copy. While the server asks for a full sync, writes here are refused. ${APPROVED}`,
+  input: downloading.input,
+  output: Schema.Struct({ discarded: Pending, notes: Schema.Int }),
+});
+
+export const describeFullDownload = describeContract({
+  ...fullDownload,
+  input: downloading.described,
 });
 
 export const fullUpload = defineFunction({
@@ -136,14 +189,31 @@ export const backupsCreate = defineFunction({
   }),
 });
 
+export const RESTORE_REFUSED =
+  "restoring a backup replaces the whole collection, so the next sync would have to overwrite the server and every device; restore it in Anki on a computer (File > Switch Profile > Open Backup), which asks before it uploads";
+
+const BackupName = Schema.Struct({ name: Schema.String });
+
+const restoreLine = ({ name }: typeof BackupName.Type) =>
+  approvalLine(
+    line`Replace the whole Anki collection with the backup ${exact(name)}`
+  );
+
+/** The input of the change, held to the line the person reads. */
+export const restoring = asked(BackupName, restoreLine);
+
 export const backupsRestore = defineFunction({
+  ...forGood("anki::backups::restore"),
   description:
     "Always refused (NotOffered): restoring a backup replaces the whole collection, so the next sync would overwrite every device. The answer says how to restore one in Anki on a computer.",
-  error: AnkiFailure,
-  id: "anki::backups::restore",
-  input: Schema.Struct({ name: Schema.String }),
-  onBehalf: "nobody_else",
+  input: restoring.input,
   output: Schema.Struct({}),
+  refuses: RESTORE_REFUSED,
+});
+
+export const describeBackupsRestore = describeContract({
+  ...backupsRestore,
+  input: restoring.described,
 });
 
 export const SyncedEvent = Schema.Struct({

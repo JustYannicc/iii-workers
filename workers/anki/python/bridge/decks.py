@@ -6,7 +6,7 @@ from typing import Any
 
 from anki.collection import Collection
 
-from .core import Fail, bad, not_found
+from .core import Fail, bad, not_approved, not_found, seen
 from .store import STORE
 
 
@@ -96,22 +96,36 @@ def rename(args: dict[str, Any]) -> dict[str, Any]:
     return STORE.write("decks::rename", run)
 
 
-def delete(args: dict[str, Any]) -> dict[str, Any]:
-    col = STORE.need()
-    did = deck_id(col, args["deck"])
+def going(col: Collection, name: str) -> tuple[int, list[int], list[str]]:
+    """The deck's id, the cards that go with it, and its subdecks by name."""
+    did = deck_id(col, name)
+    if deck_name(col, did) != name:
+        # Anki finds a deck in any case; the person reads the name the call gives.
+        raise not_found("deck", name)
     if did == 1:
         raise bad("the Default deck cannot be deleted")
     # By id, not by name: a name with quotes, _ or * would read as a search. Only normal decks'
     # cards go with them; a filtered deck only borrows its cards and gives them back.
     family = [each for each in col.decks.deck_and_child_ids(did) if not col.decks.is_filtered(each)]
-    cards = [int(each) for each in col.find_cards(f"did:{','.join(map(str, family))}")] if family else []
-    children = [name for name, _ in col.decks.children(did)]
-    if args.get("dry_run", True):
-        return {"dry_run": True, "deck": args["deck"], "cards": len(cards), "subdecks": children}
+    cards = col.find_cards(f"did:{','.join(map(str, family))}") if family else []
+    return did, [int(each) for each in cards], [child for child, _ in col.decks.children(did)]
+
+
+def delete_preview(args: dict[str, Any]) -> dict[str, Any]:
+    col = STORE.need()
+    _, cards, subdecks = going(col, args["deck"])
+    return {"deck": args["deck"], "seen": seen(col, cards, notes=False), "subdecks": subdecks}
+
+
+def delete(args: dict[str, Any]) -> dict[str, Any]:
+    col = STORE.need()
+    did, cards, subdecks = going(col, args["deck"])
+    if subdecks != args.get("subdecks_now") or seen(col, cards, notes=False) != args.get("seen"):
+        raise not_approved("deck")
 
     def run(col: Collection) -> dict[str, Any]:
         out = col.decks.remove([did])
-        return {"dry_run": False, "deck": args["deck"], "cards": int(out.count), "subdecks": children}
+        return {"deck": args["deck"], "cards": int(out.count), "subdecks": subdecks}
 
     return STORE.write("decks::delete", run)
 

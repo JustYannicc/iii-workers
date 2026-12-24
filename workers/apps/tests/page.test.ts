@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { waitFor } from "iii-effect";
 import { typedFailure, fakeConsole } from "iii-effect-ui/testing";
+import type { OnBehalf } from "iii-effect/contract";
 import { test } from "vitest";
 
 import { switchAutomation } from "../src/contracts.ts";
@@ -101,6 +102,35 @@ test("what a row and a tool say", () => {
     "Spends your money"
   );
   assert.equal(actsOf({ ...tool, only_reads: false }), undefined);
+});
+
+/** Every mark a contract can carry, so a new one has to be said here too. */
+const SAID: Readonly<Record<OnBehalf, string>> = {
+  acts_physically: "Acts in the real world",
+  administers: "Changes the whole setup",
+  deletes_for_good: "Deletes for good",
+  nobody_else: "Changes your own things",
+  sends: "Sends as you",
+  sends_to_person: "Tells you something",
+  spends: "Spends your money",
+};
+
+test("a tool says what it does in the person's name, whatever its contract marks", () => {
+  for (const [mark, words] of Object.entries(SAID)) {
+    const marked = snapshot.functions.map((one) =>
+      one.function_id === "guestbook::compose"
+        ? { ...one, metadata: { on_behalf: mark } }
+        : one
+    );
+    const app = describe(
+      indexOf({ ...snapshot, functions: marked }),
+      "guestbook"
+    );
+    const tool = app?.tools.find(
+      ({ function_id }) => function_id === "guestbook::compose"
+    );
+    assert.equal(tool && actsOf(tool), words, mark);
+  }
 });
 
 const until = async (what: string, done: () => boolean) => {

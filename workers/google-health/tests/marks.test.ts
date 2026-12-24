@@ -55,10 +55,9 @@ test("every function agents may call without approval is marked readOnly", async
 
 /** The refusals of writes and sends, as each is declared; each refuses with NotOffered. */
 const REFUSING = {
+  deletes_for_good: ["account::delete", "data-points::delete"],
   nobody_else: [
-    "account::delete",
     "changes::watch",
-    "data-points::delete",
     "data-points::edit",
     "devices::set",
     "exercises::log",
@@ -108,7 +107,7 @@ test("what is left to approval is the pull, the route, the describe lines and th
   const refusing = Object.values(REFUSING)
     .flat()
     .map((id) => `google-health::${id}`);
-  const describes = REFUSING.sends.map(
+  const describes = [...REFUSING.sends, ...REFUSING.deletes_for_good].map(
     (id) => `google-health::${id}::describe`
   );
   assert.deepEqual(

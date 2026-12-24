@@ -73,7 +73,7 @@ export class WouldForceFullSync extends Schema.TaggedError<WouldForceFullSync>()
   { operation: Schema.String, undone: Schema.Boolean }
 ) {
   override get message() {
-    return `${this.operation} would make the next sync a full sync that overwrites one side, so it was ${this.undone ? "undone" : "refused, but could not be undone: sync stops until a person decides"}; make this change in Anki on a computer`;
+    return `${this.operation} would make the next sync a full sync that overwrites one side, so it is refused${this.undone ? " and nothing is changed" : ", but could not be undone: sync stops until a person decides"}; make this change in Anki on a computer`;
   }
 }
 
@@ -124,6 +124,29 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   }
 }
 
+/**
+ * What the call would change is no longer what the person approving it read about. Nothing was
+ * changed. It holds none of their words, since a failure ends up in traces.
+ */
+export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
+  "NotWhatWasApproved",
+  {
+    what: Schema.Literals([
+      "cards",
+      "changes",
+      "deck",
+      "files",
+      "note_type",
+      "notes",
+      "tags",
+    ]),
+  }
+) {
+  override get message() {
+    return `The ${this.what.replace("_", " ")} the call names changed since its preview: nothing was changed here. Read the preview again and ask again.`;
+  }
+}
+
 /** Every way a call can fail; each function's description says which ones it meets. */
 export const AnkiFailure = Schema.Union([
   NotSetUp,
@@ -138,5 +161,6 @@ export const AnkiFailure = Schema.Union([
   SyncFailed,
   TooLarge,
   NotOffered,
+  NotWhatWasApproved,
 ]);
 export type Failure = typeof AnkiFailure.Type;

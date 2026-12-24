@@ -173,9 +173,17 @@ test("each log's request has its type's path, write-only scope and shape", () =>
 
 test("deleting, editing and changing settings refuse, and send nothing", async () => {
   const cases = [
-    { contract: deletePoints, route: /deletes the record/u },
-    { contract: editPoint, route: /edits the record/u },
-    { contract: setSettings, route: /settings/u },
+    {
+      contract: deletePoints,
+      mark: "deletes_for_good",
+      route: /deletes the record/u,
+    },
+    {
+      contract: editPoint,
+      mark: "nobody_else",
+      route: /edits the record/u,
+    },
+    { contract: setSettings, mark: "nobody_else", route: /settings/u },
   ] as const;
   await Promise.all(
     cases.map(async (each) => {
@@ -189,7 +197,7 @@ test("deleting, editing and changing settings refuse, and send nothing", async (
       assert.match(result.failure.route, each.route);
       assert.equal(sent.length, 0);
       // Declared as the write it would be.
-      assert.equal(each.contract.onBehalf, "nobody_else");
+      assert.equal(each.contract.onBehalf, each.mark);
     })
   );
 });
