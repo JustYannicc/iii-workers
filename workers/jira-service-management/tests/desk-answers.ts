@@ -105,6 +105,9 @@ export const THERE = {
   },
   [`${ASSETS}/icon/7`]: { id: "7", name: "Monitor" },
   [`${ASSETS}/importsource/imp-1`]: { id: "imp-1", name: "Laptops" },
+  [`${ASSETS}/importsource/imp-1/executions/run-1/status`]: {
+    status: "PROCESSING",
+  },
   [`${ASSETS}/importsource/imp-1/importschedule/is-1`]: {
     id: "is-1",
     importSourceId: "imp-1",

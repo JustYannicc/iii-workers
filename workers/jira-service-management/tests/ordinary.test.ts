@@ -54,7 +54,7 @@ test("six people take weekly turns through a working week", () => {
       names: { schedule: "Ops_schedule", whom: SIX },
       scheduleId: ID.schedule,
     }),
-    'Add the rotation "Weekdays" to the schedule "Ops_schedule" (id …1e9b42): 1-week turns, by "Ada Lovelace", "Bentley Cook", "Grace Hopper", "Alan Turing", "Mary Jackson", "Edsger Dijkstra", from 2027-01-04 08:00Z, only Mon–Fri 08:00–18:00. As default account'
+    'Add rotation "Weekdays" to schedule "Ops_sched…" (id …1e9b42): weekly turns, by "Ada Lovelace", "Bentley Cook", "Grace Hopper", "Alan Turing", "Mary Jackson", "Edsger Dijkstra" (no ids), from 2027-01-04 08:00Z, only Mon–Fri 08:00–18:00. As default account'
   );
 });
 
@@ -95,7 +95,7 @@ test("an escalation of five steps says whom each calls and when", () => {
       },
       teamId: ID.team,
     }),
-    'Add the escalation "Nights" to team "Roofers" (id …8e1b07): CALLS unless acknowledged: 0 min schedule "Ops_sch…" (id …1e9b42), 5 min next in the same, 10 min "Ada Lovelace", 15 min "Bentley Cook", unless closed: 30 min ALL of this team. As default account'
+    'Add escalation "Nights" to team "Roofers" (id …8e1b07): CALLS unless acknowledged: 0 min schedule "Ops_sched…" (id …1e9b42), 5 min next there, 10 min "Ada Lovelace", 15 min "Bentley Cook", unless closed: 30 min ALL of this team (no ids). As default account'
   );
 });
 
@@ -136,6 +136,58 @@ test("two of one name have their ids beside them, however full the line", () => 
   assert.match(
     line,
     /"Ada Lovelace" \(id …7d4e11\), "Ada Lovelace" \(id …7d4e22\)/u
+  );
+});
+
+test("two schedules whose names are cut to the same have their ids at every step", () => {
+  const ids = ["aaaaaa", "bbbbbb", "cccccc"];
+  const names = ids.map((id) => `Operations around the clock ${id}`);
+  const calling = (order: readonly number[]) =>
+    lineOf("ops::create-escalation", {
+      body: {
+        name: "Nights",
+        rules: order.map((at, place) =>
+          step(place * 5, "default", {
+            id: `${ID.schedule}${ids[at]}`,
+            type: "schedule",
+          })
+        ),
+      },
+      names: { team: "Roofers", whom: order.map((at) => names[at] ?? "") },
+      teamId: ID.team,
+    });
+  const [one, other] = [calling([0, 1, 0]), calling([0, 1, 1])];
+  assert.match(
+    one,
+    /"(?<cut>Operations [^"]*…)" \(id …aaaaaa\).*"\k<cut>" \(id …bbbbbb\).*"\k<cut>" \(id …aaaaaa\)/u
+  );
+  assert.notEqual(one, other);
+});
+
+test("a role says once what it allows and once what it does not, and that it may replace another", () => {
+  const role = {
+    may: ["alert-action", "alert-create"],
+    not: [
+      "alert-delete",
+      "alert-delete-note",
+      "alert-close",
+      "alert-close-all",
+    ],
+  };
+  assert.equal(
+    lineOf("ops::assign-custom-role", {
+      body: { accountId: someone(1).id, roleId: ID.team },
+      names: {
+        people: ["Bentley Cook"],
+        rights: [
+          "like user",
+          ...role.may.map((each) => `may ${each}`),
+          ...role.not.map((each) => `may not ${each}`),
+        ],
+        role: "FinanceRole",
+      },
+    }),
+    'WHOLE SITE: give "Bentley Cook" (id …7d4e11) the role "FinanceRole" (id …8e1b07), which may replace theirs: like user; may alert-action, alert-create; may not alert-delete, alert-delete-note, alert-close, alert-close-all. As default account'
   );
 });
 

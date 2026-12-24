@@ -165,7 +165,10 @@ const maintenance = {
   names: { ...team, whom: ["Pager", "Quiet hours"] },
   teamId: "team-1",
 };
-const thisMaintenance = { maintenance: "New disks", now: ["Pager"] };
+const thisMaintenance = {
+  maintenance: "New disks",
+  now: ["OFF integration Pager"],
+};
 const maintenanceOthers = {
   ...LATER,
   "body.rules.0.entity.type": "sync",
@@ -189,6 +192,7 @@ const OWN_RULE = {
     },
   ],
 };
+const EVERY = { criteria: { type: "match-all" } };
 const OWN_SCHEDULES = {
   actionType: "schedule-start",
   enabled: true,
@@ -200,11 +204,17 @@ const scheduleOthers = {
   "body.actionType": "schedule-end",
   "body.notificationTime.0": "1-day-ago",
 };
+const { order: _order, ...UNPLACED_RULE } = OWN_RULE;
 const OWN_CRITERIA = {
   actionType: "create-alert",
   criteria: SOME,
   enabled: true,
   name: "By day",
+};
+const BY_CRITERIA = {
+  body: OWN_CRITERIA,
+  id: "nr-1",
+  names: { rule: "By day" },
 };
 const MORE_OF_IT = {
   actionType: "create-alert",
@@ -412,7 +422,7 @@ export const examples = {
     call: {
       importExecutionId: "run-1",
       importSourceId: "imp-1",
-      names: { source: "Laptops" },
+      names: { now: "not ended", source: "Laptops" },
       workspaceId: "ws-1",
     },
   },
@@ -610,7 +620,7 @@ export const examples = {
   "ops::cancel-team-maintenance": {
     call: {
       id: "m-1",
-      names: { ...team, maintenance: "New disks" },
+      names: { ...team, ...thisMaintenance },
       teamId: "team-1",
     },
   },
@@ -1019,25 +1029,37 @@ export const examples = {
       others: scheduleOthers,
     },
     {
-      call: { body: OWN_RULE, id: "nr-1", names: { rule: "By day" } },
+      call: {
+        body: { ...UNPLACED_RULE, ...EVERY },
+        id: "nr-1",
+        names: { rule: "By day" },
+      },
+      instead: { "body.criteria.type": BY_CRITERIA },
       others: ruleOthers,
     },
     {
-      call: { body: OWN_CRITERIA, id: "nr-1", names: { rule: "By day" } },
+      call: BY_CRITERIA,
       instead: orderOf({
-        body: MORE_OF_IT,
+        body: { ...MORE_OF_IT, ...EVERY, order: 1 },
         id: "nr-1",
         names: { rule: "By day" },
       }),
       others: ownCriteriaOthers,
     },
     {
-      call: { body: MORE_OF_IT, id: "nr-1", names: { rule: "By day" } },
-      instead: kindOfHours({
-        body: OWN_RULE,
+      call: {
+        body: { ...MORE_OF_IT, ...EVERY, order: 1 },
         id: "nr-1",
         names: { rule: "By day" },
-      }),
+      },
+      instead: {
+        "body.criteria.type": BY_CRITERIA,
+        ...kindOfHours({
+          body: { ...UNPLACED_RULE, ...EVERY },
+          id: "nr-1",
+          names: { rule: "By day" },
+        }),
+      },
       others: moreOthers,
     },
   ],

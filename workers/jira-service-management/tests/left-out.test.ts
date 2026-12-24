@@ -2,33 +2,14 @@
 // thing made switched off, a time zone nobody chose, an id that reads like a text, two of one name.
 import assert from "node:assert/strict";
 
-import type { Given } from "atlassian";
 import { NotWhatWasApproved } from "atlassian";
 import type { Schema } from "effect";
 import { test } from "vitest";
 
-import { functions } from "../src/api.ts";
 import { BY_HAND } from "../src/by-hand.ts";
-import { ASSETS, changesIn, DESK, make, OPS, THERE } from "./desk-answers.ts";
-import type { There } from "./desk-answers.ts";
+import { ASSETS, changesIn, DESK, OPS } from "./desk-answers.ts";
 import { joined } from "./examples.ts";
-
-const WORKER = "jira-service-management";
-const lineOf = (key: string, given: Given) =>
-  functions.lineOf(`${WORKER}::${key}`, given) ?? assert.fail(key);
-const isRefused = (line: string, why: RegExp) => {
-  assert.match(line, /^This will be refused: /u);
-  assert.match(line, why);
-};
-const approved = async (key: string, input: Given, there: There = {}) => {
-  const contract =
-    functions.contracts.find(({ id }) => id === `${WORKER}::${key}`) ??
-    assert.fail(key);
-  const [made] = await make([
-    { allowed: true, contract, input, there: { ...THERE, ...there } },
-  ]);
-  return made ?? assert.fail(key);
-};
+import { approved, isRefused, lineOf } from "./lines-of.ts";
 
 const team = { team: "Roofers" };
 const TEAM = { teamId: "team-1" };
@@ -109,34 +90,35 @@ test("a field Atlassian puts back to its own value has to be given with every ch
   );
 });
 
+const startingOver = (repeat: Schema.JsonObject) =>
+  lineOf("ops::create-escalation", {
+    ...TEAM,
+    body: {
+      name: "Wake them",
+      repeat,
+      rules: [
+        {
+          condition: "if-not-acked",
+          delay: 0,
+          notifyType: "default",
+          recipient: { id: "u-1", type: "user" },
+        },
+      ],
+    },
+    names: { ...team, whom: ["Ada Lovelace"] },
+  });
+
 test("what Atlassian adds to a new alert, and to an escalation that starts over, is in the line", () => {
   assert.match(
     lineOf("ops::create-alert", { body: { message: "Disk full" } }),
     /priority "P3", from this worker's address, which CALLS whoever/u
   );
-  const again = (repeat: Schema.JsonObject) =>
-    lineOf("ops::create-escalation", {
-      ...TEAM,
-      body: {
-        name: "Wake them",
-        repeat,
-        rules: [
-          {
-            condition: "if-not-acked",
-            delay: 0,
-            notifyType: "default",
-            recipient: { id: "u-1", type: "user" },
-          },
-        ],
-      },
-      names: { ...team, whom: ["Ada Lovelace"] },
-    });
   assert.match(
-    again({ waitInterval: 10 }),
+    startingOver({ waitInterval: 10 }),
     /again after 10 min, 1 times, but not who acknowledged, then leaving it open/u
   );
-  assert.match(again({}), /not again, then leaving it open/u);
-  isRefused(again({ count: 3 }), /holds something no line can show/u);
+  assert.match(startingOver({}), /not again, then leaving it open/u);
+  isRefused(startingOver({ count: 3 }), /holds something no line can show/u);
 });
 
 test("a schedule needs a time zone, and says when it is no team's", async () => {
@@ -283,10 +265,39 @@ test("a custom field that lists its values, or takes a person, is not given a pl
     assert.match(result.failure.message, /a person as \{ accountId \}/u);
     assert.deepEqual(changesIn(sent), []);
   }
+  // A kind Atlassian does not say, or one that holds something else than what stands there.
+  for (const jiraSchema of [
+    undefined,
+    { items: "sd-customerorganization", type: "array" },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const { result } = await approved(
+      "api::create-customer-request",
+      call(5, "Organizations"),
+      {
+        [type]: {
+          requestTypeFields: [
+            {
+              fieldId: fields,
+              name: "Organizations",
+              ...(jiraSchema !== undefined && { jiraSchema }),
+            },
+          ],
+        },
+      }
+    );
+    assert.equal(result._tag, "Failure", JSON.stringify(jiraSchema));
+  }
   const free = await approved(
     "api::create-customer-request",
     call("101", "Room"),
-    { [type]: { requestTypeFields: [{ fieldId: fields, name: "Room" }] } }
+    {
+      [type]: {
+        requestTypeFields: [
+          { fieldId: fields, jiraSchema: { type: "string" }, name: "Room" },
+        ],
+      },
+    }
   );
   assert.equal(free.result._tag, "Success", JSON.stringify(free.result));
 });

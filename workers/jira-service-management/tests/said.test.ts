@@ -188,11 +188,11 @@ test("what is switched off is said in capitals", () => {
   }
   assert.match(
     lineOf("ops::create-team-maintenance", switching("disabled")),
-    /^SILENCES .*: OFF policy "Quiet hours" \(id pol-1\)/u
+    /^Add a maintenance .*; a policy that is OFF holds no alarm back: OFF policy "Quiet hours" \(id pol-1\)/u
   );
   assert.match(
     lineOf("ops::create-team-maintenance", switching("enabled")),
-    /^Add a maintenance .*: ON policy "Quiet hours" \(id pol-1\)/u
+    /^Add a maintenance .*; a policy that is ON can change, delay or SILENCE alarms: ON policy "Quiet hours" \(id pol-1\)/u
   );
 });
 

@@ -1,8 +1,9 @@
 // What reaches every team, or everybody at every desk, and still fits a line: a policy, a
 // maintenance or an escalation of the whole site, a role given to somebody, an organisation or a
 // customer who loses the portal. The line begins with whom it reaches. What no line can say is in
-// everyone.ts, and always refuses.
-import { listAt, whole, wholeList } from "atlassian";
+// everyone.ts, and always refuses. What follows is from Atlassian's own pages on alert policies,
+// maintenance, custom roles, organisations and portal-only customers.
+import { listAt, whole } from "atlassian";
 import type { LineOf } from "atlassian";
 
 import { changesNothing, lacks } from "../lacks.ts";
@@ -17,14 +18,22 @@ import {
   theirNames,
 } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
+import {
+  nowUnclear,
+  onceOver,
+  policiesDo,
+  policiesStay,
+  silencing,
+  switches,
+} from "../shows/maintenance.ts";
 import { withId } from "../shows/named.ts";
+import { rightsSaid } from "../shows/rights.ts";
 import { onDate } from "../shows/when.ts";
 import {
   DATES,
   maintenance,
   newEscalation,
   now,
-  silencing,
   theMaintenance,
   until,
 } from "./on-call.ts";
@@ -35,7 +44,12 @@ const DECIDES = "Decides for every team whom an alarm reaches.";
 
 const policy = { policy: sitePolicyName };
 const POLICY = { policy: "policyId" };
-const POLICY_DOES = "It can change, delay or SILENCE every team's alarms";
+const POLICY_DOES =
+  "It can change, delay or SILENCE every team's alarms, ahead of their own policies";
+/** Atlassian applies the first of the site's policies that fits an alarm, from the top. */
+const FIRST_FITS = "The first that fits an alarm is the one that applies";
+const NO_MORE =
+  "What it changed, delayed or silenced then meets the next policy that fits, or none";
 const thePolicy = (call: Pick<LineOf<"policy">, "most" | "name" | "text">) =>
   `the policy ${withId(call, "policy", "policyId")}`;
 const policyNow = now("/alerts/policies/{policy}", POLICY, [
@@ -50,8 +64,6 @@ const CHANGES = {
   "body.endDate": onDate("until"),
   "body.startDate": onDate("from"),
 };
-const switches = ({ names }: Pick<LineOf<"now">, "names">) =>
-  wholeList(names("now")) || "nothing";
 
 export const everyTeam: DeskMarks = {
   "api::delete-organization": {
@@ -59,7 +71,7 @@ export const everyTeam: DeskMarks = {
       names: { organization: organizationName("organizationId") },
       said: ["organizationId"],
       says: (call) =>
-        `Delete for good, at EVERY desk, the organisation ${withId(call, "organization", "organizationId")}. Everyone in it loses the desks and the requests they reach only through it`,
+        `Delete for good, at EVERY desk, the organisation ${withId(call, "organization", "organizationId")}. Everyone in it loses the desks and requests they reach only through it; their accounts stay`,
     }),
     mark: "sends",
     why: "Takes from everyone in it what it shares, for good.",
@@ -69,7 +81,7 @@ export const everyTeam: DeskMarks = {
       people: ["accountId"],
       said: ["accountId"],
       says: (call) =>
-        `Take the customer portal of EVERY desk from ${call.holder(call.text("accountId"))}. They can no longer sign in there, raise a request or see their own`,
+        `Take the customer portal of EVERY desk from ${call.holder(call.text("accountId"))}. They can no longer sign in there, raise a request or see their own, until an admin gives it back`,
     }),
     mark: "sends",
     why: "Takes somebody's way into every desk's portal.",
@@ -80,7 +92,7 @@ export const everyTeam: DeskMarks = {
       people: ["body.accountId"],
       said: ["body.accountId", "body.roleId"],
       says: (call) =>
-        `WHOLE SITE: give ${call.holder(call.text("body.accountId"))} the role ${withId(call, "role", "body.roleId")} over alarms and on-call: ${wholeList(call.names("rights"))}`,
+        `WHOLE SITE: give ${call.holder(call.text("body.accountId"))} the role ${withId(call, "role", "body.roleId")}, which may replace theirs: ${rightsSaid(call.names("rights"))}`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -95,9 +107,10 @@ export const everyTeam: DeskMarks = {
       names: thisOne,
       said: ["id"],
       says: (call) =>
-        `${EVERY_TEAM}: end now, for good, ${theMaintenance(call)}, which switches ${switches(call)}: that goes back to how it was, and its alarms come`,
+        `${EVERY_TEAM}: end now, for good, ${theMaintenance(call)}, which switches ${switches(call)}: ${onceOver(call)}`,
     }),
     mark: "sends",
+    refusedFor: nowUnclear,
     why: DECIDES,
   },
   "ops::create-global-escalation": {
@@ -118,7 +131,7 @@ export const everyTeam: DeskMarks = {
       names: rules,
       said: DATES,
       says: (call) =>
-        `${silencing(call.given)}${EVERY_TEAM}: add a maintenance, ${until(call)}`,
+        `${silencing(call)}${EVERY_TEAM}: add a maintenance, ${until(call)}${policiesDo(call)}`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -132,9 +145,10 @@ export const everyTeam: DeskMarks = {
       names: thisOne,
       said: ["id"],
       says: (call) =>
-        `${EVERY_TEAM}: delete for good ${theMaintenance(call)}, which switches ${switches(call)}. Atlassian does not say what becomes of that if it runs now`,
+        `${EVERY_TEAM}: delete for good ${theMaintenance(call)}, which switches ${switches(call)}: none of that happens then${policiesStay(call)}. One that runs now can only be ended`,
     }),
     mark: "sends",
+    refusedFor: nowUnclear,
     why: DECIDES,
   },
   "ops::delete-global-policies": {
@@ -142,7 +156,7 @@ export const everyTeam: DeskMarks = {
       names: policy,
       said: ["policyId"],
       says: (call) =>
-        `${EVERY_TEAM}: delete for good ${thePolicy(call)}. What it changed, delayed or silenced then comes as it is`,
+        `${EVERY_TEAM}: delete for good ${thePolicy(call)}. ${NO_MORE}`,
     }),
     mark: "sends",
     why: DECIDES,
@@ -152,7 +166,7 @@ export const everyTeam: DeskMarks = {
       names: policy,
       said: ["policyId"],
       says: (call) =>
-        `${EVERY_TEAM}: SWITCH OFF ${thePolicy(call)}. ${POLICY_DOES}`,
+        `${EVERY_TEAM}: SWITCH OFF ${thePolicy(call)}. ${NO_MORE}`,
     }),
     before: policyNow,
     mark: "sends",
@@ -177,7 +191,7 @@ export const everyTeam: DeskMarks = {
       },
       said: ["body.order", "policyId"],
       says: (call) =>
-        `${EVERY_TEAM}: move ${thePolicy(call)} from place ${call.name("place")} to ${call.text("body.order")}. ${POLICY_DOES}`,
+        `${EVERY_TEAM}: move ${thePolicy(call)} from place ${call.name("place")} to ${call.text("body.order")}. ${FIRST_FITS}, and can SILENCE it`,
     }),
     before: policyNow,
     mark: "sends",
@@ -190,7 +204,7 @@ export const everyTeam: DeskMarks = {
       names: { ...thisOne, ...rules },
       said: ["id"],
       says: (call) =>
-        `${silencing(call.given)}${EVERY_TEAM}: change ${theMaintenance(call)}, which now switches ${switches(call)}`,
+        `${silencing(call)}${EVERY_TEAM}: change ${theMaintenance(call)}, now ${switches(call)}${policiesDo(call)}`,
     }),
     before: now("/maintenances/{maintenance}", { maintenance: "id" }, [
       "description",
@@ -199,7 +213,7 @@ export const everyTeam: DeskMarks = {
       "startDate",
     ]),
     mark: "sends",
-    refusedFor: changesNothing(CHANGES),
+    refusedFor: (given) => nowUnclear(given) ?? changesNothing(CHANGES)(given),
     why: DECIDES,
   },
 };

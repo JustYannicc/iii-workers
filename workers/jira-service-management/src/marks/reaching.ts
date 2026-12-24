@@ -1,7 +1,16 @@
 // How the account itself is told of an alarm: its own addresses and rules. A team relies on
 // reaching whoever is on call, so these ask too: what silences an alarm is never only one's own.
-import { either, exact, exactList, shownId, textsAt, whole } from "atlassian";
-import type { LineOf, Show } from "atlassian";
+import {
+  either,
+  exact,
+  exactList,
+  shownId,
+  textAt,
+  textsAt,
+  valueAt,
+  whole,
+} from "atlassian";
+import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
@@ -57,6 +66,12 @@ const theRule = (
 ) => `this account's own notification rule ${withId(call, "rule", field)}`;
 
 const RELIED_ON = "A team relies on reaching whoever is on call.";
+/** Of whom is on call, not of alerts: such a rule has schedules, and no criteria. */
+const OF_SCHEDULES = new Set(["schedule-end", "schedule-start"]);
+/** Atlassian takes a rule without criteria for every alert, and the person has to read that. */
+const everyAlert = (given: Given) =>
+  valueAt(given, "body", "criteria") === undefined &&
+  !OF_SCHEDULES.has(textAt(given, "body", "actionType") ?? "");
 const ONLY_FIRST = "Only the first that fits counts";
 
 export const reaching: DeskMarks = {
@@ -85,8 +100,8 @@ export const reaching: DeskMarks = {
       also: RULE,
       names: { schedules: scheduleNames },
       said: ["body.name"],
-      says: ({ text }) =>
-        `Tell this account of alarms by the new rule ${whole(text("body.name"))}. ${ONLY_FIRST}: it can SILENCE another`,
+      says: ({ given, text }) =>
+        `Add this account's own alarm rule ${whole(text("body.name"))}${everyAlert(given) ? ", for EVERY alert" : ""}. ${ONLY_FIRST}: it can SILENCE another`,
     }),
     mark: "sends",
     why: RELIED_ON,
@@ -152,6 +167,10 @@ export const reaching: DeskMarks = {
       ]
     ),
     mark: "sends",
+    refusedFor: (given) =>
+      everyAlert(given)
+        ? "body.criteria has to be given, as they are or others: Atlassian documents EVERY alert otherwise"
+        : undefined,
     why: RELIED_ON,
   },
   "ops::update-notification-rule-step": {

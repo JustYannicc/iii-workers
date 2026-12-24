@@ -231,10 +231,16 @@ const fieldsOf = (at: Site, desk: string, type: string) =>
     );
 
 type Asked = Effect.Success<ReturnType<typeof fieldsOf>>[number];
-/** Whether a field takes one of the values Atlassian lists for it, or a person. */
-const isChosen = ({ jiraSchema, validValues }: Asked) =>
-  (validValues ?? []).length > 0 ||
-  [jiraSchema?.type, jiraSchema?.items].includes("user");
+const FREE = new Set(["date", "datetime", "number", "string"]);
+/**
+ * Whether a field holds what it is given as it stands: a text, a number, a date or labels. Of any
+ * other kind, or where Atlassian lists values or says no kind, a plain text or number can be an id.
+ */
+const isFree = ({ jiraSchema, validValues }: Asked) =>
+  (validValues ?? []).length === 0 &&
+  (jiraSchema?.type === "array"
+    ? jiraSchema.items === "string"
+    : FREE.has(jiraSchema?.type ?? ""));
 
 /** The names of what a call asks for by id: its custom fields, and the choices made in any. */
 export const askedFor = (desk: string, type: string, fields: string) => {
@@ -266,7 +272,7 @@ export const askedFor = (desk: string, type: string, fields: string) => {
       description:
         "What each custom field of the call (customfield_10023) is called, in order (jira-service-management::request-types::fields); left out when it has none.",
       instead:
-        "a value the field lists goes as { id } or { value }, a person as { accountId }, since a plain text or number can be an id the person cannot read",
+        "a choice goes as { id } or { value }, a person as { accountId }; a plain text or number only where Atlassian says that the field holds a text, a number, a date or labels, since elsewhere it can be an id the person cannot read",
       of: [],
       read: (given: Given, site: Site) =>
         fieldsOf(site, idAt(given, desk), idAt(given, type)).pipe(
@@ -275,7 +281,7 @@ export const askedFor = (desk: string, type: string, fields: string) => {
               customFieldsIn(at(given)).map((field) => {
                 const asked = known_.find(({ fieldId }) => fieldId === field);
                 return asked === undefined ||
-                  (isChosen(asked) && plainFieldsIn(at(given)).includes(field))
+                  (!isFree(asked) && plainFieldsIn(at(given)).includes(field))
                   ? undefined
                   : known(asked.name);
               })

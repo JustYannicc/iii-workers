@@ -121,6 +121,33 @@ export const typePlace: Reads = one({
     ),
 });
 
+const DONE = "DONE";
+/** Whether a run of an import is over, by the one status Atlassian documents for that. */
+export const RUN = { ended: "ended", going: "not ended" } as const;
+export const runNow: Reads = one({
+  description:
+    "Whether the run is over: ended when jira-service-management::assets::status-of-import-execution answers the status DONE, else: not ended.",
+  of: [],
+  read: (given, site) =>
+    site
+      .send({
+        method: "GET",
+        params: {
+          run: idAt(given, "importExecutionId"),
+          source: idAt(given, "importSourceId"),
+          workspace: idAt(given, "workspaceId"),
+        },
+        path: `${ASSETS}/importsource/{source}/executions/{run}/status`,
+      })
+      .pipe(
+        service.as(Schema.Struct({ status: text })),
+        Effect.map(({ status }) => {
+          const said = status === DONE ? RUN.ended : RUN.going;
+          return known(status) === undefined ? undefined : said;
+        })
+      ),
+});
+
 /** When an import runs by itself. */
 export const runsNow: Reads = one({
   description:

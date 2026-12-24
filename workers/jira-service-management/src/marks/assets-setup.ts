@@ -11,6 +11,8 @@ import {
   EVERY_SCHEMA,
   iconName,
   importName,
+  RUN,
+  runNow,
   runsNow,
   schemaName,
   statusName,
@@ -85,18 +87,33 @@ const forWhom = (
     ? "WHOLE SITE, for every schema"
     : `For the schema ${withId(call, "schema", "body.objectSchemaId")}`;
 
+/** Assets' own searches, automation and apps know a thing by its name. */
+const renamed = <K extends string>(
+  { given, name }: Pick<LineOf<K>, "given" | "name">,
+  key: K
+) => {
+  const next = valueAt(given, "body", "name");
+  return next === undefined || next === name(key)
+    ? ""
+    : ". Searches and rules by the old name may stop working";
+};
+
 const theImport = (call: Pick<LineOf<"source">, "most" | "name" | "text">) =>
   `the import ${withId(call, "source", "importSourceId")}`;
 
 export const assetsSetup: DeskMarks = {
   "assets::cancel-import": {
     asks: asks({
-      names: { source: importName("importSourceId") },
+      names: { now: runNow, source: importName("importSourceId") },
       said: ["importExecutionId", "importSourceId", "workspaceId"],
       says: (call) =>
-        `Stop ${theImport(call)}, which is running (run ${whole(call.text("importExecutionId"))}). What it has already changed may stay so, half done`,
+        `Stop ${theImport(call)}: its run ${whole(call.text("importExecutionId"))} has ${call.name("now")}. What it has already changed may stay so, half done`,
     }),
     mark: "sends",
+    refusedFor: (given) =>
+      valueAt(given, "names", "now") === RUN.ended
+        ? "the run has ended, so there is nothing to stop"
+        : undefined,
     why: "Objects everybody uses can be left half imported.",
   },
   "assets::delete-import-schedule": {
@@ -159,7 +176,7 @@ export const assetsSetup: DeskMarks = {
       names: { icon: iconName("body.iconId"), type: typeName() },
       said: ["id", "workspaceId"],
       says: (call) =>
-        `Change the object type ${withId(call, "type", "id")} for everybody who sees its objects`,
+        `Change the object type ${withId(call, "type", "id")} for everybody who sees its objects${renamed(call, "type")}`,
     }),
     before: now("/objecttype/{id}", [
       "description",
@@ -203,7 +220,7 @@ export const assetsSetup: DeskMarks = {
       names: { schema: schemaName() },
       said: ["id", "workspaceId"],
       says: (call) =>
-        `Change the Assets object schema ${withId(call, "schema", "id")} for everybody who sees it`,
+        `Change the Assets object schema ${withId(call, "schema", "id")} for everybody who sees it${renamed(call, "schema")}`,
     }),
     before: now("/objectschema/{id}", [
       "description",
@@ -232,7 +249,7 @@ export const assetsSetup: DeskMarks = {
       names: { ...schema, now: statusOf, status: statusName() },
       said: ["body.name", "body.objectSchemaId", "id", "workspaceId"],
       says: (call) =>
-        `${forWhom(call)}: change the status ${withId(call, "status", "id")} of ${whole(call.name("now"))}, on every object that has it, to ${whole(call.text("body.name"))}`,
+        `${forWhom(call)}: change the status ${withId(call, "status", "id")} of ${whole(call.name("now"))} to ${whole(call.text("body.name"))} everywhere${renamed(call, "status")}`,
     }),
     before: now("/config/statustype/{id}", [
       "category",

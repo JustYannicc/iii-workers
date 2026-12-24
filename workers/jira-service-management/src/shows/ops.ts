@@ -44,7 +44,7 @@ interface Party extends Ref {
 const NO_ONE: Party = { id: "", kind: "", name: "NOBODY" };
 
 /** Each of `values` with the name the call carries for it, in the order of `names`. */
-const partiesOf = (
+export const partiesOf = (
   values: readonly Schema.Json[],
   names: readonly string[]
 ) => {
@@ -72,26 +72,35 @@ const ROOM = 30;
 const isSame = (one: Party, other: Party) =>
   one.id === other.id && one.kind === other.kind;
 
+const isPerson = ({ kind }: Party) => kind === "user";
+/** What a line shows of one before its id: a thing's name may be cut there. */
+const shownName = (party: Party, most: number) =>
+  isPerson(party)
+    ? whole(party.name)
+    : `${party.kind} ${quoted(party.name, most)}`;
+
 /**
  * How they read. A thing has its id beside its name where it first stands, a person where there is
- * room for it; both always have it where the call names two of one name.
+ * room for it; both always have it where two read alike as the line shows them, cut or not.
  */
-const partiesSaid = (parties: readonly Party[], most: number) =>
+export const partiesSaid = (parties: readonly Party[], most: number) =>
   parties.map((party, place) => {
     if (party === NO_ONE) {
       return party.name;
     }
-    const { id, kind, name } = party;
-    const isPerson = kind === "user";
+    const said = shownName(party, most);
     const hasTwin = parties.some(
-      (other) => other.name === name && !isSame(other, party)
+      (other) => !isSame(other, party) && shownName(other, most) === said
     );
     const isFirst = parties.findIndex((one) => isSame(one, party)) === place;
-    const said = isPerson ? whole(name) : `${kind} ${quoted(name, most)}`;
-    return hasTwin || (isPerson ? most >= ROOM : isFirst)
-      ? `${said} (id ${shownId(id)})`
+    return hasTwin || (isPerson(party) ? most >= ROOM : isFirst)
+      ? `${said} (id ${shownId(party.id)})`
       : said;
   });
+
+/** Said after a list in which people stand by name alone: two of one name read the same there. */
+const leftOut = (parties: readonly Party[], most: number) =>
+  most < ROOM && parties.some(isPerson) ? " (no ids)" : "";
 
 /** The names a call carries for its refs, those `ahead` of these left out. */
 const namesFrom = (
@@ -107,8 +116,11 @@ export const whom =
       isList(value) ? value : [value],
       namesFrom(call, ahead)
     );
-    const said = parties && partiesSaid(parties, call.most);
-    return after(`${label} `, said?.length === 0 ? "NOBODY" : said?.join(", "));
+    if (parties === undefined) {
+      return;
+    }
+    const said = partiesSaid(parties, call.most).join(", ") || "NOBODY";
+    return `${label} ${said}${leftOut(parties, call.most)}`;
   };
 
 const WORD = /^[\w-]{1,40}$/u;
@@ -212,6 +224,9 @@ const OF_THEM = new Map([
   ["users", "users of "],
 ]);
 
+/** For a step that calls from where the one before it does; `next there` once it says whom of it. */
+const SAME = "the same";
+const BETWEEN = / (?:in|of) $/u;
 const STEP = ["condition", "delay", "notifyType", "recipient"];
 
 /**
@@ -231,8 +246,8 @@ export const steps: Show = (value, call) => {
     if (party.kind === "team" && party.id === own) {
       return "this team";
     }
-    return party.kind !== "user" && last !== undefined && isSame(last, party)
-      ? "the same"
+    return !isPerson(party) && last !== undefined && isSame(last, party)
+      ? SAME
       : said?.[place];
   });
   let before = "";
@@ -254,8 +269,14 @@ export const steps: Show = (value, call) => {
       }
       const isNew = until !== before;
       before = until;
-      return `${isNew ? `${until}: ` : ""}${wait} ${which}${who[place]}`;
-    })?.join(", ")
+      const whomOf =
+        who[place] === SAME && which !== ""
+          ? `${which.replace(BETWEEN, "")} there`
+          : `${which}${who[place]}`;
+      return `${isNew ? `${until}: ` : ""}${wait} ${whomOf}`;
+    })
+      ?.join(", ")
+      .concat(leftOut(parties ?? [], call.most))
   );
 };
 
@@ -369,21 +390,3 @@ export const properties: Show = (value) =>
         )?.join(", ")
       )
     : undefined;
-
-/** What a maintenance does to each integration, sync or policy, by its name. */
-export const switched: Show = (value, call) => {
-  const each: readonly Schema.Json[] = isList(value) ? value : [];
-  const parties = partiesOf(
-    each.map((rule) => valueAt(rule, "entity") ?? null),
-    call.names("whom")
-  );
-  const which = parties && partiesSaid(parties, call.most);
-  return eachOf(value, (rule, place) => {
-    const state = textAt(rule, "state");
-    return isRecord(rule) &&
-      hasOnly(rule, ["entity", "state"]) &&
-      (state === "disabled" || state === "enabled")
-      ? after(state === "disabled" ? "OFF " : "ON ", which?.[place])
-      : undefined;
-  })?.join(", ");
-};

@@ -6,12 +6,12 @@ import {
   exact,
   exactList,
   listAt,
+  quoted,
   shownId,
   textAt,
   textsAt,
   valueAt,
   whole,
-  wholeList,
   words,
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
@@ -37,8 +37,16 @@ import {
   turnsNow,
 } from "../names/ops.ts";
 import { asks, idsAt } from "../names/reads.ts";
+import {
+  nowUnclear,
+  onceOver,
+  policiesDo,
+  silencing,
+  switched,
+  switches,
+} from "../shows/maintenance.ts";
 import { calledWithId, eachNamed, named, withId } from "../shows/named.ts";
-import { criteria, startingOver, steps, switched, whom } from "../shows/ops.ts";
+import { criteria, startingOver, steps, whom } from "../shows/ops.ts";
 import { moment, onDate, onlyIn } from "../shows/when.ts";
 import { OPS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
@@ -128,11 +136,15 @@ const TURN = new Map([
   ["hourly", "hour"],
   ["weekly", "week"],
 ]);
-/** How long a turn is, `2-week turns`; one unit when the call leaves it out, as Atlassian takes it. */
+/** `weekly turns`, `2-week turns`; one unit when the call leaves it out, as Atlassian takes it. */
 const turns: Show = (value, { given }) => {
-  const unit = TURN.get(textAt({ value }, "value") ?? "");
+  const type = textAt({ value }, "value") ?? "";
+  const unit = TURN.get(type);
   const length = textAt(given, "body", "length") ?? "1";
-  return unit === undefined ? undefined : `${length}-${unit} turns`;
+  if (unit === undefined) {
+    return;
+  }
+  return length === "1" ? `${type} turns` : `${length}-${unit} turns`;
 };
 /** The length alone; beside a type it stands in `turns`. */
 const turnLength: Show = (value, { given }) =>
@@ -220,17 +232,15 @@ const pings: DeskMarks[string] = {
   why: "Nobody is called about a system that is said to be alive.",
 };
 
+/** Why, cut without its length: a maintenance says a lot in one line. */
+const because: Show = (value, { most }) => {
+  const why = textAt({ value }, "value");
+  return why === undefined ? undefined : `because ${quoted(why, most)}`;
+};
 export const maintenance = {
-  "body.description": words("because"),
+  "body.description": because,
   "body.rules": switched,
 } satisfies Readonly<Record<string, Show>>;
-/** Ahead of a line that switches something off: its alarms do not come. */
-export const silencing = (given: Given) =>
-  listAt(given, "body", "rules").some(
-    (rule) => textAt(rule, "state") === "disabled"
-  )
-    ? "SILENCES what it switches off. "
-    : "";
 export const theMaintenance = (call: Named<"maintenance">) =>
   call.name("maintenance") === ""
     ? `the maintenance without a description (id ${shownId(call.text("id"))})`
@@ -252,12 +262,17 @@ const ONE_TEAM = "Who hears a team's alarms, and when, follows from it.";
 export const onCall: DeskMarks = {
   "ops::cancel-team-maintenance": {
     asks: asks({
-      names: { maintenance: maintenanceName, team: teamName() },
+      names: {
+        maintenance: maintenanceName,
+        now: switchedNow,
+        team: teamName(),
+      },
       said: ["id", "teamId"],
       says: (call) =>
-        `End now, for good, ${theMaintenance(call)} of ${theTeam(call)}: what it switched off works again, and its alarms come`,
+        `End now, for good, ${theMaintenance(call)} of ${theTeam(call)}, which switches ${switches(call)}: ${onceOver(call)}`,
     }),
     mark: "sends",
+    refusedFor: nowUnclear,
     why: ONE_TEAM,
   },
   "ops::change-routing-rule-order": {
@@ -288,7 +303,7 @@ export const onCall: DeskMarks = {
       names: { team: teamName(), whom: theirNames("body.rules.recipient") },
       said: ["body.name", "teamId"],
       says: (call) =>
-        `Add the escalation ${whole(call.text("body.name"))} to team ${withId(call, "team", "teamId")}`,
+        `Add escalation ${whole(call.text("body.name"))} to team ${withId(call, "team", "teamId")}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.rules", "has to hold a step"),
@@ -353,7 +368,7 @@ export const onCall: DeskMarks = {
       said: ["body.name", "scheduleId"],
       says: (call) => {
         const called = call.text("body.name");
-        return `Add ${called === "" ? "a rotation" : `the rotation ${whole(called)}`} to ${theSchedule(call)}`;
+        return `Add rotation ${called === "" ? "" : `${whole(called)} `}to ${theSchedule(call).replace(/^the schedule/u, "schedule")}`;
       },
     }),
     mark: "sends",
@@ -398,7 +413,7 @@ export const onCall: DeskMarks = {
       names: { team: teamName(), whom: theirNames("body.rules.entity") },
       said: [...DATES, "teamId"],
       says: (call) =>
-        `${silencing(call.given)}Add a maintenance to ${theTeam(call)}, ${until(call)}`,
+        `${silencing(call)}Add a maintenance to team ${withId(call, "team", "teamId")}, ${until(call)}${policiesDo(call)}`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -657,7 +672,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `${silencing(call.given)}Change ${theMaintenance(call)} of ${theTeam(call)}, which now switches ${wholeList(call.names("now")) || "nothing"}`,
+        `${silencing(call)}Change ${theMaintenance(call)} of ${theTeam(call)}, now ${switches(call)}${policiesDo(call)}`,
     }),
     before: now(
       "/teams/{team}/maintenances/{maintenance}",
@@ -665,11 +680,13 @@ export const onCall: DeskMarks = {
       ["description", "endDate", "rules", "startDate"]
     ),
     mark: "sends",
-    refusedFor: changesNothing({
-      ...maintenance,
-      "body.endDate": exact(""),
-      "body.startDate": exact(""),
-    }),
+    refusedFor: (given) =>
+      nowUnclear(given) ??
+      changesNothing({
+        ...maintenance,
+        "body.endDate": exact(""),
+        "body.startDate": exact(""),
+      })(given),
     why: ONE_TEAM,
   },
 };

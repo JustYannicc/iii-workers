@@ -5,8 +5,10 @@ import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
+import { switchName } from "../shows/maintenance.ts";
 import { refsAt } from "../shows/ops.ts";
 import type { Ref } from "../shows/ops.ts";
+import { LIKE, MAY, MAY_NOT } from "../shows/rights.ts";
 import { OPS } from "../site.ts";
 import { all, has, idAt, idsAt, known, named, people, text } from "./reads.ts";
 import type { Fails, Needs, Reads, Site } from "./reads.ts";
@@ -504,22 +506,28 @@ export const maintenanceName: Reads = one({
     ),
 });
 
-/** What a maintenance switches off or on now, by name. */
+/** What a maintenance switches off or on now, each by its state, its kind and its name. */
 export const switchedNow: Reads = several({
   description:
-    "The name of each integration, sync or policy it switches now (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules).",
+    "Each integration, sync or policy it switches now: ON or OFF, its kind, its name, as in: OFF policy Quiet hours (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules: a state of disabled is OFF).",
   of: [],
   read: (given, at) =>
     maintenanceAt(at, given).pipe(
       service.as(
         Schema.Struct({
-          rules: Schema.Array(Schema.Struct({ entity: Party })),
+          rules: Schema.Array(Schema.Struct({ entity: Party, state: text })),
         })
       ),
       Effect.flatMap(({ rules }) =>
         Effect.all(
-          rules.map(({ entity }) =>
-            partyName(at, entity, idAt(given, "teamId"))
+          rules.map(({ entity, state }) =>
+            partyName(at, entity, idAt(given, "teamId")).pipe(
+              Effect.map((name) =>
+                name === undefined
+                  ? undefined
+                  : switchName(state ?? "", entity.type ?? "", name)
+              )
+            )
           )
         )
       ),
@@ -561,9 +569,9 @@ export const roleRights: Reads = several({
           })
         ),
         Effect.map(({ disallowedRights, extendedRole, grantedRights }) => [
-          `like ${extendedRole}`,
-          ...grantedRights.map((right) => `may ${right}`),
-          ...disallowedRights.map((right) => `may not ${right}`),
+          `${LIKE}${extendedRole}`,
+          ...grantedRights.map((right) => `${MAY}${right}`),
+          ...disallowedRights.map((right) => `${MAY_NOT}${right}`),
         ])
       ),
 });
