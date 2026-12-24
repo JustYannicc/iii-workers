@@ -99,6 +99,7 @@ const connect = serve(
       body: Buffer.from(body).toString("base64"),
       content_type: "application/json",
       headers: {},
+      redirect: null,
       status: found === undefined ? 404 : 200,
     });
   })

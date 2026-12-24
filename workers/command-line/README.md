@@ -53,6 +53,7 @@ So a tool that prints its own token prints the placeholder, and nothing in a pro
 
 - Only addresses on the list in `src/open.ts` are reached, each with the methods written there. Any other is stopped as `not_open`. Left out on purpose are keys, tokens and secret values, purchases and what else is known to add to a bill, new deployments, retried jobs and what else runs code, and GitLab's GraphQL, release downloads and artifacts.
 - `command-line::read` sends only the list's reads. `command-line::run` sends its changes too, after a person approved exactly that command as the account it names. One command may make several changes.
+- A redirect is held to the same rules as the first address: the tool asks for it itself, and it goes only where the list lets it.
 - In every JSON answer a field named like a credential is blanked, beside what connect withholds itself. A credential under a name that does not say so, or inside a text, such as a job's log or a file, would pass.
 - `npm` runs only the commands that talk to the registry, none that install or run a package.
 

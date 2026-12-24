@@ -101,15 +101,16 @@ const server = http.createServer((request, response) => {
 const answer = ({ body, headers, id, status }: Answer) => {
   const response = waiting.get(id);
   waiting.delete(id);
-  // The next page is found here too, not at the service's own address.
-  const link = headers.link?.replaceAll(
-    /<https?:\/\/[^/>]+/gu,
-    `<http://${here}`
-  );
-  response?.writeHead(
-    status,
-    link === undefined ? headers : { ...headers, link }
-  );
+  // The next page, and where a redirect leads, are found here too, not at the service's own address.
+  const { link, location, ...rest } = headers;
+  const given: Record<string, string> = rest;
+  if (link !== undefined) {
+    given.link = link.replaceAll(/<https?:\/\/[^/>]+/gu, `<http://${here}`);
+  }
+  if (location !== undefined) {
+    given.location = `http://${here}${location}`;
+  }
+  response?.writeHead(status, given);
   response?.end(Buffer.from(body, "base64"));
 };
 
