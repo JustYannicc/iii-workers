@@ -31,7 +31,7 @@ Entry `default-chat-history-chatgpt` in the default Compose namespace (`chat-his
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `bucket` | `chat-history` | The storage worker's bucket the exports are uploaded to |
-| `prefix` | `chatgpt/` | Where in the bucket ChatGPT's exports go |
+| `prefix` | `chatgpt/` | Where in the bucket ChatGPT's exports go. Keep nothing else there: every `.zip` and `.json` under it counts as an export, and forgetting all chat history deletes them all. Empty means the whole bucket |
 | `importOnUpload` | `true` | Import an export as soon as it is uploaded under the prefix; a whole export also removes from the index what ChatGPT no longer has ([The export](#the-export)) |
 | `deleteAfterImport` | `true` | Delete an export from the bucket once it is imported whole, so the conversations are not kept twice; one with entries it could not read stays |
 | `batchSize` | `50` | Conversations per `chat-history::ingest::add` call |

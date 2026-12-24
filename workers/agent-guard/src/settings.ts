@@ -147,7 +147,7 @@ export const settings = defineSettings({
     ),
     asks: ids(
       "Functions that need approval",
-      "Unless your Agent Guard choice overrides this list, block these IDs until the approval gate is set to always ask for them, then let them run once you approve the call or choose Approve always in that chat."
+      "In default_deny mode only, block these IDs until the approval gate always asks for them, then run them once you approve the call or choose Approve always in that chat, unless your Agent Guard choice says otherwise."
     ),
   }),
 });

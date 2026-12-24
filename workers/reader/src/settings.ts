@@ -89,7 +89,7 @@ export const settings = defineSettings({
       positive.annotate({
         title: "Largest page or file (MiB)",
         description:
-          "The largest page or file to fetch, with bigger documents refused and longer pages cut off.",
+          "The largest page or file to fetch, or the web worker's own limit when that is lower, with bigger documents refused and longer pages cut off.",
       }),
       40
     ),
