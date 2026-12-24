@@ -63,6 +63,8 @@ export const productTestWorker = (options: {
   readonly noDefault?: boolean;
   /** The scopes that mark a site as the product's, as the worker passes to `sitesLayer`. */
   readonly identifying?: readonly string[];
+  /** Who calls: `{ worker: "harness" }` for calls an agent makes and a person approves. */
+  readonly caller?: { readonly worker: string };
   /** What the account was granted, as connect lists it; nothing said unless given. */
   readonly scopes?: readonly string[];
 }) => {
@@ -150,6 +152,7 @@ export const productTestWorker = (options: {
   ).pipe(
     Layer.provideMerge(
       testLayer({
+        ...(options.caller && { caller: options.caller }),
         onEvent: (event) => {
           events.push(event);
         },

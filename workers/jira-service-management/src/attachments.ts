@@ -5,8 +5,10 @@
 import { multipart } from "atlassian";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
-import { addAttachments, downloadAttachment } from "./contracts/attachments.ts";
+import { addAttachments, addAttachmentsAsked } from "./contracts/asked.ts";
+import { downloadAttachment } from "./contracts/attachments.ts";
 import { service } from "./service.ts";
 import { below, LOG, siteOf } from "./site.ts";
 
@@ -27,8 +29,10 @@ const Attached = Schema.Struct({
 
 export const addAttachmentsLive = implement(addAttachments, (input) =>
   Effect.gen(function* addAttachmentsHandler() {
+    yield* requirePersonApproval(addAttachments);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { request: input.key });
+    yield* addAttachmentsAsked.heldTo(input, at);
     const { serviceDeskId } = yield* at
       .send({ method: "GET", ...at.request(input.key) })
       .pipe(service.as(Schema.Struct({ serviceDeskId: Schema.String })));
@@ -46,7 +50,7 @@ export const addAttachmentsLive = implement(addAttachments, (input) =>
           ...(input.comment === undefined
             ? {}
             : { additionalComment: { body: input.comment } }),
-          public: input.public ?? true,
+          public: input.public,
           temporaryAttachmentIds: uploaded.temporaryAttachments.map(
             (each) => each.temporaryAttachmentId
           ),

@@ -16,7 +16,8 @@ It needs [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/
 iii call jira-service-management::requests::list --json '{"ownership":"OWNED_REQUESTS","status":"OPEN_REQUESTS"}'
 # { "requests": [ { "key": "HELP-12", "status": "Waiting for support", "fields": [ … ], … } ], "next_start": null }
 
-iii call jira-service-management::comments::create --json '{"key":"HELP-12","text":"Thanks, that fixed it."}'
+# Asks the person first: PUBLIC, THE CUSTOMER READS THIS. Comment on HELP-12 "Screen broken": saying "Thanks, that fixed it."
+iii call jira-service-management::comments::create --json '{"key":"HELP-12","public":true,"text":"Thanks, that fixed it.","names":{"request":"Screen broken"}}'
 # { "id": "10520", "public": true, "text": "Thanks, that fixed it.", … }
 ```
 
@@ -74,6 +75,47 @@ An account that is a scoped API token serves the same functions once connect lin
 
 Every function takes `account`, the name of a connected Atlassian account (the default without it), and `site` (above). Functions that change nothing are marked `readOnly`.
 
+### What asks, what runs, what refuses
+
+`src/marks.ts` says for each of the 201 generated writes what it does in the person's name, and why; the 14 written by hand say it in their contracts. What the marks mean is in [person-approval](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval).
+
+|  | Generated | By hand | Which |
+| --- | --- | --- | --- |
+| Runs | 3 |  | The account's own mails about a request, and a file that is on no request yet |
+| Asks | 77 | 5 | Requests, comments, approvals, customers and organisations, alerts, one team's on-call set-up, how the account itself is told, integrations and syncs, Assets objects |
+| Refuses | 121 | 9 | See below |
+
+Nearly everything here is mailed to a customer or decides whom an alarm calls, so nearly every write asks. The line says it first, in capitals: who reads a comment, whom an alert CALLS, what it SILENCES, where NOBODY is called, what is SWITCHED OFF.
+
+**A call that asks carries names.** An id tells the person nothing, so the call says what each thing it names is called now, under `names`. Read them first; each function's contract lists the ones it wants and where to read them:
+
+```sh
+pnpm call jira-service-management::ops::ack-alert '{"id":"…","names":{"alert":"#1791 Disk full"}}'
+```
+
+Once the person approved, the worker reads each name from Atlassian again. If one is called otherwise by then, or Atlassian does not say, the call fails with `NotWhatWasApproved` and nothing is changed.
+
+- Names of people need the right `read:jira-user`, one of the [later ones](#later-rights). An account without it is told to sign in again before Atlassian is asked.
+- `public` has to be said by every comment and file: `true` and the customer reads it, `false` for an internal note. Atlassian does not say who reads the comment of a transition, so its line says that the customer may.
+- A field a function does not take is refused by its name, never dropped. `fields` of a new request takes neither `summary` nor `description`, which have inputs of their own.
+- A line holds 256 characters. People, teams, addresses and dates stand whole; titles and texts may be cut, visibly, with their length. What does not fit is refused: change a rotation, a rule or an escalation in two calls.
+- approval-gate's card shows a text of a call up to 256 characters. A call with a longer one needs the gate's receipt key ([signed receipts](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts)): without it, it fails as `NeedsPersonApproval` even after the person said yes.
+- `<function>::describe` answers the line a call would show, without calling anything.
+- A change that puts a new value in place of an old one answers `{ answer, before }`, with the fields it changed as they were; `requests::transition` puts `before` beside its key. A change whose old value cannot be read is not made. What is added, deleted, or given another place among actions has none.
+- An escalation is looked for in the call's team, or in the teams an alert already goes to, then among the site's own. One of another team cannot be named, and the call is refused.
+- An Assets attribute is shown by its name and what its value reads as: another object's label, a person's name, a status. One that holds a project is refused: Assets does not say what the id is called.
+
+**What always refuses**, unsent, with `NotOffered` naming another way:
+
+| Refuses | How many | Instead |
+| --- | --- | --- |
+| Whatever reaches every team, decides who may do what, takes somebody's login, opens a way onto a server, or changes what Assets objects are | 50, and `portal-password::set` | A Jira admin, in Jira. No agent ever calls these: `iii-permissions.yaml` and agent-guard's default list deny them |
+| Deleting what alarms go through, and changing status pages | 55 | The person, in Jira, until their lines are written |
+| Hidden properties, a comment with files by temporary ids, a team's policies, settings that can hold a key, an alert's services | 16 | `attachments::add` for the files; else the person, in Jira |
+| What Service Management's API lacks | 8 by hand | [Below](#not-offered-yet-functions-that-name-their-route) |
+
+Not proven on a real site: that Atlassian mails and calls after a change by its API as it does after a click in Jira. The lines assume that it does.
+
 ### Hand-written
 
 They read and write plain text, and answer the fields a person reads rather than Atlassian's whole JSON.
@@ -86,20 +128,20 @@ They read and write plain text, and answer the fields a person reads rather than
 | `jira-service-management::request-types::fields` | What a request type asks for: required fields, allowed values |  |
 | `jira-service-management::requests::list` | Customer requests by ownership, status, approval, desk or words in the summary |  |
 | `jira-service-management::requests::get` | One request, its status and what was asked |  |
-| `jira-service-management::requests::create` | Raise a request, optionally on behalf of a customer (by account id) | yes |
+| `jira-service-management::requests::create` | Raise a request, optionally on behalf of a customer (by account id) | asks |
 | `jira-service-management::comments::list` | A request's comments, public and internal |  |
-| `jira-service-management::comments::create` | A public reply, or an internal note with `public: false` | yes |
+| `jira-service-management::comments::create` | A public reply with `public: true`, or an internal note with `false` | asks |
 | `jira-service-management::transitions::list` | The transitions a request can take now |  |
-| `jira-service-management::requests::transition` | Move a request, optionally with a public comment | yes |
+| `jira-service-management::requests::transition` | Move a request, optionally with a comment the customer may read | asks |
 | `jira-service-management::approvals::list` | A request's approvals, and whether the account may answer |  |
-| `jira-service-management::approvals::answer` | Approve or decline | yes |
-| `jira-service-management::attachments::add` | Attach files (base64) to a request by its key, with a public or internal comment | yes |
+| `jira-service-management::approvals::answer` | Approve or decline | asks |
+| `jira-service-management::attachments::add` | Attach files (base64) to a request by its key, public or internal, with a comment | asks |
 | `jira-service-management::attachments::download` | An attachment of a request, or its thumbnail, as base64 with its type |  |
 | `jira-service-management::assets::search` | Assets objects matching an AQL query, in the site's workspace |  |
 
 ### Generated: Atlassian's three Service Management documents
 
-Every operation of three Atlassian documents is a function, 383 in all: the 71 of the [Service Management REST API](https://developer.atlassian.com/cloud/jira/service-desk/rest/) as `jira-service-management::api::<operation>`, the 64 of [Assets](https://developer.atlassian.com/cloud/assets/rest/) as `jira-service-management::assets::<operation>`, and the 248 of the [Operations API](https://developer.atlassian.com/cloud/jira/service-desk-ops/rest/v1/intro/) (on-call schedules, rotations, alerts, incidents, integrations, teams, status pages) as `jira-service-management::ops::<operation>`. The name is the operation's in kebab case: `getQueues` is `jira-service-management::api::get-queues`, `addRequestParticipants` is `jira-service-management::api::add-request-participants`. They are generated from Atlassian's own OpenAPI document by [`packages/atlassian`](https://github.com/JustYannicc/iii-workers/tree/main/packages/atlassian): the input is the operation's documented path and query parameters with Atlassian's names (`serviceDeskId`, `issueIdOrKey`), a JSON body as `body`, an upload as `files: [{ base64, content_type, name }]`, plus `account` and `site`; the answer is Atlassian's JSON, typed as its documentation describes it and read leniently so a real answer passes whole. GETs and the two POSTs that only check (`validate-customer-request`, `check-request-type-permissions`) are `readOnly`; the rest are writes. Callers import each contract from `jira-service-management/contracts` under its segment and name (`apiGetQueues`, `assetsObjectFind`, `opsGetOnCalls`).
+Every operation of three Atlassian documents is a function, 383 in all: the 71 of the [Service Management REST API](https://developer.atlassian.com/cloud/jira/service-desk/rest/) as `jira-service-management::api::<operation>`, the 64 of [Assets](https://developer.atlassian.com/cloud/assets/rest/) as `jira-service-management::assets::<operation>`, and the 248 of the [Operations API](https://developer.atlassian.com/cloud/jira/service-desk-ops/rest/v1/intro/) (on-call schedules, rotations, alerts, incidents, integrations, teams, status pages) as `jira-service-management::ops::<operation>`. The name is the operation's in kebab case: `getQueues` is `jira-service-management::api::get-queues`, `addRequestParticipants` is `jira-service-management::api::add-request-participants`. They are generated from Atlassian's own OpenAPI document by [`packages/atlassian`](https://github.com/JustYannicc/iii-workers/tree/main/packages/atlassian): the input is the operation's documented path and query parameters with Atlassian's names (`serviceDeskId`, `issueIdOrKey`), a JSON body as `body`, an upload as `files: [{ base64, content_type, name }]`, plus `account` and `site`; the answer is Atlassian's JSON, typed as its documentation describes it and read leniently so a real answer passes whole. GETs, but for a heartbeat's ping, and the POSTs that only check or search are `readOnly`; the rest are writes, which take the fields their contracts list. Callers import each contract from `jira-service-management/contracts` under its segment and name (`apiGetQueues`, `assetsObjectFind`, `opsGetOnCalls`).
 
 Every Assets operation takes `workspaceId`, the site's Assets workspace, which `jira-service-management::api::get-assets-workspaces` answers (`jira-service-management::assets::search` finds it itself). The Operations API lives under `api.atlassian.com/jsm/ops/api/<cloud id>/v1`; the cloud id is the chosen site's, filled in, never passed. Answers that are files (an on-call calendar, an attachment) come back as base64 through connect's download.
 
@@ -114,11 +156,11 @@ pnpm call jira-service-management::ops::get-on-calls '{"scheduleId":"…"}'
 
 96 of them are experimental at Atlassian: 15 of the REST API (a desk's customers, feedback, creating and deleting request types and their properties, a comment's attachments, all request types) and 81 of the Operations API. The worker sends `X-ExperimentalApi: opt-in` with every request, so they answer. It also sends `X-Atlassian-Token: no-check`, which uploads need. Neither is a credential.
 
-Attaching a file is one call, `jira-service-management::attachments::add` with the request's key, or Atlassian's two: `jira-service-management::api::attach-temporary-file` on the desk with `files` (sent as multipart), then `jira-service-management::api::create-comment-with-attachment` with the `temporaryAttachmentIds` it answered. `jira-service-management::attachments::download` reads one back through connect's download, which follows Atlassian's redirect to the file without the credential.
+Attaching a file is one call, `jira-service-management::attachments::add` with the request's key, which does Atlassian's two: an upload to the desk, then attaching it. `jira-service-management::api::attach-temporary-file` does the first alone; `jira-service-management::api::create-comment-with-attachment`, the second, refuses, since temporary ids tell the person asked nothing. `jira-service-management::attachments::download` reads one back through connect's download, which follows Atlassian's redirect to the file without the credential.
 
-An operation that its account was not granted the scope for, or that Atlassian offers only to an app's own credential or to basic authentication, fails before anything is sent: Atlassian would answer 401, and two of those make connect mark the sign-in broken. The first fails with `SignInRequired`, the second with `NotOffered`, naming why and what would let it. 53 reads need a [later right](#later-rights): 12 of Assets and 41 of the Operations API, most of them status pages and who follows them. 92 of the 383 always refuse with `NotOffered`: 88 writes only the later rights open (27 in Assets: schemas, object types, attributes, statuses and imports; 61 in the Operations API: deleting configuration and alerts, and changing status pages), since none says yet what it would do in the person's name; the 3 Assets operations that take no sign-in at all; and creating a JEC channel. A test keeps what a person does every day out of both.
+An operation that its account was not granted the scope for, or that Atlassian offers only to an app's own credential or to basic authentication, fails before anything is sent: Atlassian would answer 401, and two of those make connect mark the sign-in broken. The first fails with `SignInRequired`, the second with `NotOffered`, naming why and what would let it. 54 reads need a [later right](#later-rights): 12 of Assets and 42 of the Operations API, most of them status pages and who follows them. 3 Assets operations take no sign-in at all and always fail so. A test keeps what a person does every day out of both.
 
-What an answer hands out that works without the sign-in never reaches a function or an agent. The service withholds it (`WITHHELD` in `src/service.ts`), and connect answers `[withheld]` in its place: a JEC channel's `apiKey`; an Assets object avatar's `mediaJwtToken`; an integration's or a sync's `typeSpecificProperties` (a webhook's URL and headers, an API key); and a status page's `webhookEndpoint`, in every answer; an alert attachment's temporary download `url` and a status page's `webhook` only on those endpoints, being common names. The functions still answer the rest: a withheld field takes any JSON in their answers. A request whose body carries a withheld field (an integration's or an action's `typeSpecificProperties`, on `ops::integrations-create`, `ops::update-2`, `ops::create-1`, `ops::integration-actions-update-1`, `ops::sync-action-groups-create-1` or `ops::sync-action-groups-update-1`) fails with `NotOffered`, unsent: a credential is not taken in clear, and connect cannot yet put one named by `secret://` reference into a body. That refuses harmless settings beside a credential too (an email integration's flags), so setting those properties is the browser worker's for now. `jira-service-management::ops::get-jec-channel` also asks for approval like a write. `jira-service-management::ops::create-jec-channel` fails with `NotOffered`, unsent: a channel made here would have a key nobody could read. So does `jira-service-management::assets::generate-bearer-token`, which answers an Assets import source's bearer token, whatever scopes are added. Both wait until connect can keep such a credential in iii's secret store and answer its `secret://` reference. connect withholds inside a downloaded JSON file too: a file whose JSON has one of those keys comes back with it withheld.
+What an answer hands out that works without the sign-in never reaches a function or an agent. The service withholds it (`WITHHELD` in `src/service.ts`), and connect answers `[withheld]` in its place: a JEC channel's `apiKey`; an Assets object avatar's `mediaJwtToken`; an integration's or a sync's `typeSpecificProperties` (a webhook's URL and headers, an API key); and a status page's `webhookEndpoint`, in every answer; an alert attachment's temporary download `url` and a status page's `webhook` only on those endpoints, being common names. The functions still answer the rest: a withheld field takes any JSON in their answers. No function takes such a field in a call: a credential is not taken in clear, and connect cannot yet put one named by `secret://` reference into a body. `ops::update-2` refuses `typeSpecificProperties` by its name, and what needs it always refuses; the person sets it in Jira. `jira-service-management::ops::get-jec-channel` says in its contract that its answer is a credential (`returnsCredential`), and no agent calls it. `jira-service-management::ops::create-jec-channel` fails with `NotOffered`, unsent: a channel made here would have a key nobody could read. So does `jira-service-management::assets::generate-bearer-token`, which answers an Assets import source's bearer token, whatever scopes are added. Both wait until connect can keep such a credential in iii's secret store and answer its `secret://` reference. connect withholds inside a downloaded JSON file too: a file whose JSON has one of those keys comes back with it withheld.
 
 ### Not offered yet: functions that name their route
 
@@ -161,7 +203,7 @@ What a person does in the customer portal and the agent view, feature by feature
 | Portal: view a request and its status history | `jira-service-management::requests::get`, `jira-service-management::api::get-customer-request-by-id-or-key`, `jira-service-management::api::get-customer-request-status` |  |  |
 | Portal: read the conversation | `jira-service-management::comments::list`, `jira-service-management::api::get-request-comments`, `jira-service-management::api::get-request-comment-by-id` |  |  |
 | Portal: reply | `jira-service-management::comments::create`, `jira-service-management::api::create-request-comment` |  |  |
-| Portal: attach a file to a request or reply | `jira-service-management::attachments::add`, or `jira-service-management::api::attach-temporary-file` then `jira-service-management::api::create-comment-with-attachment` |  |  |
+| Portal: attach a file to a request or reply | `jira-service-management::attachments::add` |  |  |
 | Portal: see a request's and a comment's attachments | `jira-service-management::api::get-attachments-for-request`, `jira-service-management::api::get-comment-attachments` |  |  |
 | Portal: download an attachment or its thumbnail | `jira-service-management::attachments::download`, `jira-service-management::api::get-attachment-content`, `jira-service-management::api::get-attachment-thumbnail` (all three answer the file's bytes as base64 through connect's download) |  |  |
 | Portal: share a request with participants, or stop sharing | `jira-service-management::api::get-request-participants`, `jira-service-management::api::add-request-participants`, `jira-service-management::api::remove-request-participants` |  |  |
@@ -181,19 +223,19 @@ What a person does in the customer portal and the agent view, feature by feature
 | Agent: link a request to Jira issues, or raise a linked one | `jira::api::link-issues`, `jira::api::create-issue` |  |  |
 | Agent: a desk's customers: list, invite, remove, revoke portal-only access | `jira-service-management::api::get-customers`, `jira-service-management::api::invite-customer`, `jira-service-management::api::remove-customers`, `jira-service-management::api::revoke-portal-only-access-for-user` |  |  |
 | Agent: create a customer, or add existing customers to a desk |  | `jira-service-management::customers::create`, `jira-service-management::customers::add`: an API token account |  |
-| Agent: organisations: list, create, delete, their members, properties and desks | `jira-service-management::api::get-organizations`, `jira-service-management::api::get-organization`, `jira-service-management::api::create-organization`, `jira-service-management::api::delete-organization`, `jira-service-management::api::get-users-in-organization`, `jira-service-management::api::add-users-to-organization`, `jira-service-management::api::remove-users-from-organization`, `jira-service-management::api::get-properties-keys`, `jira-service-management::api::get-property`, `jira-service-management::api::set-property`, `jira-service-management::api::delete-property`, `jira-service-management::api::organization-get-organizations`, `jira-service-management::api::add-organization`, `jira-service-management::api::remove-organization` |  |  |
+| Agent: organisations: list, create, their members and desks; deleting one always refuses, as do hidden properties | `jira-service-management::api::get-organizations`, `jira-service-management::api::get-organization`, `jira-service-management::api::create-organization`, `jira-service-management::api::get-users-in-organization`, `jira-service-management::api::add-users-to-organization`, `jira-service-management::api::remove-users-from-organization`, `jira-service-management::api::get-properties-keys`, `jira-service-management::api::get-property`, `jira-service-management::api::organization-get-organizations`, `jira-service-management::api::add-organization`, `jira-service-management::api::remove-organization` |  |  |
 | Agent: write or edit a knowledge base article | `confluence::api::create-page` and Confluence's page functions in the linked space: articles are Confluence pages |  |  |
 | Agent: insert or save a canned response |  | `jira-service-management::canned-responses::list`, `jira-service-management::canned-responses::create`: Atlassian's GraphQL API, else the browser worker |  |
 | Agent: reports (workload, satisfaction, created versus resolved, SLA, custom) |  | `jira-service-management::reports::get`: the browser worker, Reports |  |
 | Agent: find Assets objects | `jira-service-management::assets::search`, `jira-service-management::api::get-assets-workspaces`, `jira-service-management::api::get-insight-workspaces` |  |  |
 | Agent: view, create, change or delete Assets objects, their attributes, history and the requests they are connected to; read schemas and object types | `jira-service-management::assets::object-find`, `jira-service-management::assets::object-create`, `jira-service-management::assets::object-update`, `jira-service-management::assets::object-delete`, `jira-service-management::assets::object-find-attributes`, `jira-service-management::assets::object-find-history-entries`, `jira-service-management::assets::object-connected-tickets`, `jira-service-management::assets::objects-by-aql`, `jira-service-management::assets::schema-list` and the other Assets reads |  |  |
-| Admin: Assets schemas, object types, attributes, statuses and imports |  | Served under `jira-service-management::assets::<operation>`, refused with `NotOffered` until each says what it does in the person's name; an import source's bearer token also needs connect to keep it in the secret store |  |
+| Admin: Assets schemas, object types, attributes, statuses and imports |  | Served under `jira-service-management::assets::<operation>`, always refused with `NotOffered`: an Assets admin does these in Jira |  |
 | Agent: who is on call, schedules, rotations and overrides; alerts: list, acknowledge, assign, escalate, snooze, note, close | `jira-service-management::ops::list-schedules`, `jira-service-management::ops::get-on-calls`, `jira-service-management::ops::get-next-on-calls`, `jira-service-management::ops::list-alerts`, `jira-service-management::ops::create-alert`, `jira-service-management::ops::ack-alert`, `jira-service-management::ops::assign-alert`, `jira-service-management::ops::escalate-alert`, `jira-service-management::ops::snooze-alert`, `jira-service-management::ops::add-alert-note`, `jira-service-management::ops::close-alert` and the other Operations functions |  |  |
 | Agent: open an alert's attachment |  | connect downloading the temporary URL an answer names, without passing it on (Needs from Connect); `jira-service-management::ops::get-attachment` answers the URL as `[withheld]` |  |
-| Admin: on-call configuration: teams, escalations, routing and notification rules, integrations (made by name and type, turned on or off), heartbeats, maintenance | The Operations functions of those areas under `jira-service-management::ops::<operation>`; deleting any is refused until it says what it does in the person's name |  |  |
-| Admin: see or set an integration's or an action's type-specific properties (a webhook's URL and headers, email and API settings) |  | The browser worker: Operations > Integrations; through the API once connect puts a secret named by `secret://` reference into a request body. `jira-service-management::ops::get-2` answers them as `[withheld]`, and `ops::integrations-create`, `ops::update-2`, `ops::create-1`, `ops::integration-actions-update-1`, `ops::sync-action-groups-create-1` and `ops::sync-action-groups-update-1` refuse a body carrying them, unsent: they may hold a credential |  |
-| Agent: status pages and stakeholder updates |  | Served under `jira-service-management::ops::<operation>`, the reads with the [later rights](#later-rights); changing them is refused with `NotOffered` until each says what it does in the person's name |  |
-| Admin: create or delete a request type, its properties, who may raise it | `jira-service-management::api::create-request-type`, `jira-service-management::api::delete-request-type`, `jira-service-management::api::servicedesk-get-properties-keys`, `jira-service-management::api::servicedesk-get-property`, `jira-service-management::api::servicedesk-set-property`, `jira-service-management::api::servicedesk-delete-property`, `jira-service-management::api::check-request-type-permissions` |  |  |
+| Admin: on-call configuration: teams, escalations, routing and notification rules, integrations (renamed, turned on or off), heartbeats, maintenance | The Operations functions of those areas under `jira-service-management::ops::<operation>`; deleting any always refuses for now, as does whatever reaches every team; a policy, an integration or an action is made in Jira |  |  |
+| Admin: see or set an integration's or an action's type-specific properties (a webhook's URL and headers, email and API settings) |  | The browser worker: Operations > Integrations; through the API once connect puts a secret named by `secret://` reference into a request body. `jira-service-management::ops::get-2` answers them as `[withheld]`, and no function takes them: they may hold a credential |  |
+| Agent: status pages and stakeholder updates |  | Served under `jira-service-management::ops::<operation>`, the reads with the [later rights](#later-rights); changing them always refuses with `NotOffered` for now |  |
+| Admin: create or delete a request type, read its properties, who may raise it | `jira-service-management::api::create-request-type`, `jira-service-management::api::delete-request-type`, `jira-service-management::api::servicedesk-get-properties-keys`, `jira-service-management::api::servicedesk-get-property`, `jira-service-management::api::check-request-type-permissions` |  |  |
 | Admin: change a request type's name, group, form and statuses |  | `jira-service-management::request-types::update`: the browser worker |  |
 | Admin: portal settings (name, introduction, announcement, logo) |  | `jira-service-management::portal-settings::update`: the browser worker |  |
 | Admin: SLA metrics, goals and calendars |  | `jira-service-management::sla-goals::list`, `jira-service-management::sla-goals::update`: the browser worker |  |
@@ -213,7 +255,7 @@ Every operation of Atlassian's Service Management document is a function under `
 pnpm --filter connect dev
 pnpm --filter jira-service-management dev
 pnpm call jira-service-management::requests::list '{"ownership":"OWNED_REQUESTS","status":"OPEN_REQUESTS"}'
-pnpm call jira-service-management::comments::create '{"key":"HELP-12","text":"Thanks, that fixed it."}'
+pnpm call jira-service-management::comments::list '{"key":"HELP-12"}'
 ```
 
 ## Failures
@@ -226,19 +268,24 @@ pnpm call jira-service-management::comments::create '{"key":"HELP-12","text":"Th
 | `ServiceRefused` | Service Management answered with an error: 404 for an unknown request, 400 for a missing field or a transition not open now, 403 for a scope or permission the person lacks | Its `status` and `reason` |
 | `UnexpectedAnswer` | An answer this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
-| `NotOffered` | The capability needs a route not built yet, or a generated operation needs a scope the service does not ask for; it says why and names the route | Tell the person; see "Not offered yet" |
+| `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
+| `NotWhatWasApproved` | Something the call names is called otherwise now, or Atlassian did not say; `what` says which (`names.alert`), `reason` whether it `reads_otherwise` or is `unreadable`. Nothing was changed | Read it again and ask anew |
+| `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
+| `NotOffered` | The capability needs a route not built yet, Atlassian offers the operation to no sign-in, or the function always refuses; it says why and names the route | Tell the person; see [What asks](#what-asks-what-runs-what-refuses) |
 | `NotPossible` | No route can do it for an agent; it says why and what to do instead | Its `reason` |
 
 ## Permissions
 
-Reads may run without approval: the hand-written ones, the generated operations Atlassian documents as reads (except `ops::get-jec-channel`, whose answer is a credential), and the functions that refuse with a route. Everything else writes in the person's name, where customers and agents see it, and needs approval. `iii-permissions.yaml` lists the reads and denies the settings hook; `pnpm --filter jira-service-management generate` writes it from the contracts and the table, and a test fails when it is out of date.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the 51 functions that decide for others, `ops::get-jec-channel`, whose answer is a key, and `ops::validate-stakeholder-comms-subscriber-token`, by which tokens could be tried out. Then it lists the 3 writes that run and every read. A write it does not list asks the person or refuses. `pnpm --filter jira-service-management generate` writes it, and the same denials into agent-guard's default deny list; a test fails when either is behind.
+
+On an engine whose approval gate gives no receipt of the person's answer, every function that asks refuses.
 
 ## Needs from Connect
 
 - **An API token account in the Atlassian suite.** Connect now sends an `in: "basic"` key, but a suite has one sign-in kind and Atlassian's is OAuth: every service of the suite must declare the same `auth`, so an account of the `atlassian` suite cannot be a scoped API token. `packages/atlassian` already treats an account with a `secret` as a token (no site list, the site's cloud id from its public tenant_info). Needed: a suite that allows a second credential kind per account (OAuth sign-in or `in: "basic"` key), sent to the same `api.atlassian.com`. That is the route of `customers::create` and `customers::add` (operations Atlassian offers to basic authentication only) and of the Automation REST API (`automation-rules::list`, `automation-rules::set-state`), which takes API tokens only. A separate service of its own suite would work today, but its accounts would not be the Atlassian accounts a person already connected.
 - **A credential an answer hands out, kept in the secret store.** Creating a JEC channel answers the channel's `apiKey`; connect withholds it, so the key is lost and `ops::create-jec-channel` is refused. `assets::generate-bearer-token` answers an Assets import source's bearer token and is refused for the same reason. Needed: a service naming a field connect stores in iii's secret store when an answer carries it, answering its `secret://` reference in its place.
 - **A download from a URL an answer names.** An alert attachment's answer is a temporary download URL, which reads the file by itself, so the service withholds it and the file cannot be fetched. Needed: connect fetching the file at a URL a named field of an answer holds, through `service.download`, and answering its bytes, never the URL.
-- **A secret named by reference, put into a request body.** An integration's or an action's `typeSpecificProperties` may hold a webhook's headers or an API key, so a body carrying them is refused rather than sent in clear. Needed: connect replacing a `secret://` reference in a request body with the secret's value as it sends, never answering it back.
+- **A secret named by reference, put into a request body.** An integration's or an action's `typeSpecificProperties` may hold a webhook's headers or an API key, so no function takes them. Needed: connect replacing a `secret://` reference in a request body with the secret's value as it sends, never answering it back.
 - Nothing else: bytes and downloads are on main and used, and the two headers this worker needs go in its own `api.headers`.
 
 ## Files
@@ -246,14 +293,20 @@ Reads may run without approval: the hand-written ones, the generated operations 
 | File | For |
 | --- | --- |
 | `src/service.ts` | Service Management in the Atlassian suite: its scopes, headers and the credentials withheld, through `atlassian` |
-| `src/contracts.ts`, `src/contracts/` | The contracts: shared fields and failures, the hand-written ones, attachments, Assets, the routes, and the generated ones of all three documents (`api.ts`, written by the script) |
+| `src/contracts.ts`, `src/contracts/` | The contracts: shared fields and failures, the hand-written ones, attachments, Assets, the routes, those that ask (`asked.ts`), and the generated ones of all three documents (`generated.ts`, written by the script) |
 | `src/site.ts`, `src/settings.ts` | Which site a call goes to; the settings |
 | `src/desks.ts`, `src/requests.ts`, `src/comments.ts`, `src/approvals.ts`, `src/attachments.ts`, `src/assets.ts` | The hand-written handlers |
-| `src/api.ts` | The generated functions, from `packages/atlassian`'s three tables, and the two refused for answering a credential |
+| `src/api.ts`, `src/generated-handlers.ts` | The generated functions, from `packages/atlassian`'s three tables; a handler per function that asks or refuses, written by the script |
+| `src/marks.ts`, `src/marks/` | What each generated write does in the person's name, its line and why; `by-hand.ts` for those written by hand |
+| `src/names/`, `src/before.ts` | What the things a call names are called now; what a change replaces |
+| `src/shows/` | How a request's fields, an on-call rule, a condition or a file reads in a line |
 | `src/routes.ts`, `src/impossible.ts` | The handlers that refuse with a route, or with why it cannot be done |
 | `src/shapes.ts` | The shapes of answers more than one handler reads |
 | `src/functions.ts`, `src/index.ts` | Everything served, and the worker |
-| `scripts/generate.ts` | Writes `src/contracts/api.ts`, its re-export in `src/contracts.ts`, the skill's catalog of generated functions, and `iii-permissions.yaml` |
+| `scripts/generate.ts` | Writes `src/contracts/generated.ts`, its re-export in `src/contracts.ts`, `src/generated-handlers.ts`, the skill's catalog of generated functions, `iii-permissions.yaml` and this worker's part of agent-guard's default deny list |
 | `tests/fake-service-management.ts` | A stand-in for Service Management's REST API, from Atlassian's published shapes |
 | `tests/functions.test.ts`, `tests/api.test.ts`, `tests/generated.test.ts` | The hand-written handlers; attachments, the generated ones, sites, Assets and the routes; the generated files being current |
+| `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
+| `tests/desk-answers.ts`, `tests/approved.test.ts` | Each of them made against an Atlassian that holds what it names: approved, not approved, renamed meanwhile, or by an account that may not look people up |
+| `tests/said.test.ts` | Who reads a comment, that nobody is called, what is switched off: a call that would hide it is refused |
 | `tests/stand-in.ts` | The fake and an OAuth server over HTTP, for a proof on an engine |

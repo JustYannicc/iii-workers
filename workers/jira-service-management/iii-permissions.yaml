@@ -1,11 +1,10 @@
 # Agent permissions for the jira-service-management worker. First match wins.
-# Written by scripts/generate.ts; run pnpm --filter jira-service-management generate after changing a contract.
+# Written by scripts/generate.ts; run pnpm --filter jira-service-management generate after changing a contract or
+# a mark.
 #
-# Reading changes nothing, so an agent may do it without approval: the hand-written reads, the
-# generated operations Atlassian documents as reads (and the POSTs that only query or check), and
-# the functions that refuse with a route until one is built. Everything that writes is left out and
-# needs approval: it acts in the person's name, and customers and agents see it. So is a read whose
-# answer is a credential (a JEC channel and its apiKey), though connect withholds the key.
+# Reading changes nothing, and three writes touch only what the person themselves is told and a file
+# nobody sees yet, so an agent may do both without approval. Everything else that writes is left
+# out: it asks the person, or always refuses (src/marks.ts says which, and why).
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -14,8 +13,67 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!jira-service-management::on-config-change"
+  # What reaches every team or decides who may do what, and what answers or tries out a key: no
+  # agent ever calls these.
+  - "!jira-service-management::api::delete-organization"
+  - "!jira-service-management::api::revoke-portal-only-access-for-user"
+  - "!jira-service-management::assets::cancel-import"
+  - "!jira-service-management::assets::create-failed-import-history"
+  - "!jira-service-management::assets::create-import-schedule"
+  - "!jira-service-management::assets::delete-import-schedule"
+  - "!jira-service-management::assets::general-configuration-update"
+  - "!jira-service-management::assets::generate-bearer-token"
+  - "!jira-service-management::assets::import-start"
+  - "!jira-service-management::assets::object-type-attribute-create"
+  - "!jira-service-management::assets::object-type-attribute-delete"
+  - "!jira-service-management::assets::object-type-attribute-update"
+  - "!jira-service-management::assets::object-type-change-position"
+  - "!jira-service-management::assets::object-type-create"
+  - "!jira-service-management::assets::object-type-delete"
+  - "!jira-service-management::assets::object-type-update"
+  - "!jira-service-management::assets::reference-type-create"
+  - "!jira-service-management::assets::schema-create"
+  - "!jira-service-management::assets::schema-delete"
+  - "!jira-service-management::assets::schema-update"
+  - "!jira-service-management::assets::start-data-ingestion"
+  - "!jira-service-management::assets::status-create"
+  - "!jira-service-management::assets::status-delete"
+  - "!jira-service-management::assets::status-update"
+  - "!jira-service-management::assets::submit-data-for-ingestion"
+  - "!jira-service-management::assets::submit-progress"
+  - "!jira-service-management::assets::submit-schema-and-mapping-configuration"
+  - "!jira-service-management::assets::update-import-schedule"
+  - "!jira-service-management::assets::update-schema-and-mapping-configuration"
+  - "!jira-service-management::ops::assign-custom-role"
+  - "!jira-service-management::ops::cancel-global-maintenance"
+  - "!jira-service-management::ops::create"
+  - "!jira-service-management::ops::create-custom-role"
+  - "!jira-service-management::ops::create-global-escalation"
+  - "!jira-service-management::ops::create-global-maintenance"
+  - "!jira-service-management::ops::create-global-policy"
+  - "!jira-service-management::ops::create-jec-channel"
+  - "!jira-service-management::ops::custom-user-roles-delete"
+  - "!jira-service-management::ops::custom-user-roles-update"
+  - "!jira-service-management::ops::delete"
+  - "!jira-service-management::ops::delete-global-maintenance"
+  - "!jira-service-management::ops::delete-global-policies"
+  - "!jira-service-management::ops::delete-jec-channel"
+  - "!jira-service-management::ops::disable-global-policy"
+  - "!jira-service-management::ops::enable-global-policy"
+  - "!jira-service-management::ops::get-jec-channel"
+  - "!jira-service-management::ops::policies-create-global-policy"
+  - "!jira-service-management::ops::put-global-policies"
+  - "!jira-service-management::ops::send-jec-action"
+  - "!jira-service-management::ops::update"
+  - "!jira-service-management::ops::update-global-maintenance"
+  - "!jira-service-management::ops::validate-stakeholder-comms-subscriber-token"
+  - "!jira-service-management::portal-password::set"
+  # The person's own mails about a request, and a file that is on none yet.
+  - jira-service-management::api::subscribe
+  - jira-service-management::api::unsubscribe
+  - jira-service-management::api::attach-temporary-file
+  # Hand-written reads, and the reads among the functions that name a route.
   - jira-service-management::approvals::list
-  - jira-service-management::assets::search
   - jira-service-management::attachments::download
   - jira-service-management::automation-rules::list
   - jira-service-management::canned-responses::list
@@ -29,7 +87,8 @@ rules:
   - jira-service-management::sites::list
   - jira-service-management::sla-goals::list
   - jira-service-management::transitions::list
-  # Atlassian's operations that only read, generated from its documents.
+  # The generated reads: 181 of Atlassian's documented operations.
+  - jira-service-management::assets::search
   - jira-service-management::api::get-assets-workspaces
   - jira-service-management::api::get-info
   - jira-service-management::api::get-insight-workspaces
@@ -91,6 +150,7 @@ rules:
   - jira-service-management::assets::object-find-history-entries
   - jira-service-management::assets::object-find-references
   - jira-service-management::assets::object-navigator-list
+  - jira-service-management::assets::object-navigator-list-deprecated
   - jira-service-management::assets::objects-by-aql
   - jira-service-management::assets::count-objects-by-aql
   - jira-service-management::assets::object-connected-tickets

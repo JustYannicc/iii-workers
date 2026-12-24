@@ -6,13 +6,12 @@ import { scopeRefusal } from "atlassian";
 import type { OperationTable } from "atlassian";
 import { tables } from "atlassian/tables";
 import { SignInRequired } from "connect/service";
-import { Schema } from "effect";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { api, REFUSED } from "../src/api.ts";
+import { functions } from "../src/api.ts";
 import {
   addAttachments,
   apiGetAssetsWorkspaces,
@@ -58,17 +57,20 @@ import {
   updateRequestType,
   updateSlaGoals,
 } from "../src/contracts.ts";
+import { marks } from "../src/marks.ts";
 import { MORE_SCOPES, service, TABLES, WITHHELD } from "../src/service.ts";
 import { GRANTED, ok, worker } from "./worker.ts";
 
+const PRINTER = { request: "Printer broken" };
+
 test("every operation of the three documents is served, under its own segment", () => {
   assert.equal(
-    api.length,
+    functions.contracts.length,
     TABLES.reduce((sum, table) => sum + table.operations.length, 0)
   );
-  assert.equal(api.length, 71 + 64 + 248);
+  assert.equal(functions.contracts.length, 71 + 64 + 248);
   const segments = new Set(
-    api.map((each) => String(each.spec.id.split("::")[1]))
+    functions.contracts.map(({ id }) => String(id.split("::")[1]))
   );
   assert.deepEqual(
     [...segments].toSorted((a, b) => a.localeCompare(b)),
@@ -122,7 +124,7 @@ test("no credential reaches a function: withheld wherever an answer carries one,
   assert.ok(
     created._tag === "Failure" && created.failure instanceof NotOffered
   );
-  assert.match(created.failure.reason, /apiKey, a credential/u);
+  assert.match(created.failure.reason, /its key, a credential/u);
   assert.match(created.failure.route, /secret store/u);
   // An Assets import source's bearer token: refused whatever scopes the service asks for.
   const token = await run(
@@ -141,14 +143,17 @@ test("no credential reaches a function: withheld wherever an answer carries one,
   };
   const bodies = await Promise.all([
     run(call(opsIntegrationsCreate, { body: hook })),
-    run(call(opsUpdate2, { body: hook, id: "int-1" })),
+    run(
+      call(opsUpdate2, {
+        body: { typeSpecificProperties: hook.typeSpecificProperties },
+        id: "int-1",
+        names: { integration: "Deploys", owner: "the whole site" },
+      })
+    ),
   ]);
   for (const result of bodies) {
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NotOffered
-    );
-    assert.match(result.failure.reason, /typeSpecificProperties/u);
-    assert.match(result.failure.route, /secret:\/\/ reference/u);
+    assert.ok(result._tag === "Failure");
+    assert.match(JSON.stringify(result), /not taken in clear/u);
   }
   assert.equal(sent.length, before);
 });
@@ -241,15 +246,15 @@ test("an account signed in since reads what the later rights open", async () => 
   assert.match(sent.at(-1)?.path ?? "", /stakeholder-comms/u);
 });
 
-test("a write only the later rights open goes on being refused, unsent, whatever the account was granted", async () => {
+test("a write only the later rights open always refuses, unsent, whatever the account was granted", async () => {
   const writes = TABLES.flatMap((table) =>
     beyond(table, GRANTED.before)
       .filter((each) => each.oauth && each.effect === "write")
       .map((each) => `${table.segment}::${each.name}`)
   );
-  assert.equal(writes.length, 88);
+  assert.equal(writes.length, 87);
   assert.deepEqual(
-    writes.filter((key) => !(key in REFUSED)),
+    writes.filter((key) => !("refuses" in (marks[key] ?? {}))),
     []
   );
   for (const granted of ["before", "since"] as const) {
@@ -286,26 +291,25 @@ test("a generated read: a desk's queues and the requests in one, and a request's
 });
 
 test("a generated write: sharing a request with participants, and an organisation created", async () => {
-  const { run, sent, fake } = worker();
+  const { approved, sent, fake } = worker({ granted: "since" });
   ok(
-    await run(
-      call(apiAddRequestParticipants, {
-        body: { accountIds: ["557058:customer-2"] },
-        issueIdOrKey: "HELP-1",
-      })
-    )
+    await approved(apiAddRequestParticipants, {
+      body: { accountIds: ["557058:customer-2"] },
+      issueIdOrKey: "HELP-1",
+      names: { people: ["Customer Two"], ...PRINTER },
+    })
   );
   assert.deepEqual(sent.at(-1)?.body, { accountIds: ["557058:customer-2"] });
   assert.equal(sent.at(-1)?.method, "POST");
   assert.deepEqual(fake.requests.get("HELP-1")?.participants, [
     "557058:customer-2",
   ]);
-  ok(await run(call(apiCreateOrganization, { body: { name: "Acme" } })));
+  ok(await approved(apiCreateOrganization, { body: { name: "Acme" } }));
   assert.deepEqual([...fake.organizations.values()], ["Acme"]);
 });
 
-test("an upload: multipart bytes to a temporary file in the desk, then attached to the request", async () => {
-  const { run, sent, fake } = worker();
+test("an upload: multipart bytes to a temporary file in the desk, on no request yet", async () => {
+  const { run, sent } = worker();
   const uploaded = ok(
     await run(
       call(apiAttachTemporaryFile, {
@@ -331,45 +335,35 @@ test("an upload: multipart bytes to a temporary file in the desk, then attached 
     Buffer.from(upload?.body_base64 ?? "", "base64").toString(),
     /filename="a.txt"\r\nContent-Type: text\/plain\r\n\r\nhello\r\n/u
   );
-  const { temporaryAttachments } = Schema.decodeUnknownSync(
-    Schema.Struct({
-      temporaryAttachments: Schema.Array(
-        Schema.Struct({ temporaryAttachmentId: Schema.String })
-      ),
+  assert.match(JSON.stringify(uploaded), /"temporaryAttachmentId":"temp-1"/u);
+  // Putting it on a request by that id says nothing to the person asked.
+  const before = sent.length;
+  const attached = await run(
+    call(apiCreateCommentWithAttachment, {
+      body: { public: true, temporaryAttachmentIds: ["temp-1"] },
+      issueIdOrKey: "HELP-1",
     })
-  )(uploaded);
-  const ids = temporaryAttachments.map((each) => each.temporaryAttachmentId);
-  ok(
-    await run(
-      call(apiCreateCommentWithAttachment, {
-        body: { public: true, temporaryAttachmentIds: ids },
-        issueIdOrKey: "HELP-1",
-      })
-    )
   );
-  assert.deepEqual(fake.requests.get("HELP-1")?.attachments, [
-    {
-      base64: Buffer.from("hello").toString("base64"),
-      name: "a.txt",
-      type: "text/plain",
-    },
-  ]);
+  assert.ok(
+    attached._tag === "Failure" && attached.failure instanceof NotOffered
+  );
+  assert.match(attached.failure.route, /attachments::add/u);
+  assert.equal(sent.length, before);
 });
 
 test("files are attached by the request's key in one call, with a comment, and downloaded back", async () => {
-  const { run, sent, fake } = worker();
+  const { approved, run, sent, fake } = worker();
   const report = Buffer.from("%PDF-1.7 report").toString("base64");
   const added = ok(
-    await run(
-      call(addAttachments, {
-        comment: "The log you asked for.",
-        files: [
-          { base64: report, content_type: "application/pdf", name: "log.pdf" },
-        ],
-        key: "HELP-1",
-        public: false,
-      })
-    )
+    await approved(addAttachments, {
+      comment: "The log you asked for.",
+      files: [
+        { base64: report, content_type: "application/pdf", name: "log.pdf" },
+      ],
+      key: "HELP-1",
+      names: PRINTER,
+      public: false,
+    })
   );
   assert.deepEqual(added, { attachments: [{ name: "log.pdf" }] });
   // The request's desk is read, the files uploaded there, then attached.
@@ -540,15 +534,15 @@ test("an Assets operation no sign-in may call is refused, unsent", async () => {
 });
 
 test("a generated operation that answers a file downloads it", async () => {
-  const { run, sent } = worker();
+  const { approved, run, sent } = worker();
   const bytes = Buffer.from("log line").toString("base64");
   ok(
-    await run(
-      call(addAttachments, {
-        files: [{ base64: bytes, content_type: "text/plain", name: "a.log" }],
-        key: "HELP-1",
-      })
-    )
+    await approved(addAttachments, {
+      files: [{ base64: bytes, content_type: "text/plain", name: "a.log" }],
+      key: "HELP-1",
+      names: PRINTER,
+      public: true,
+    })
   );
   const file = ok(
     await run(
@@ -564,20 +558,19 @@ test("a generated operation that answers a file downloads it", async () => {
 });
 
 test("a file is attached to an Operations alert as multipart", async () => {
-  const { run, sent } = worker();
+  const { approved, sent } = worker();
   ok(
-    await run(
-      call(opsAddAttachment, {
-        alertId: "al-1",
-        files: [
-          {
-            base64: Buffer.from("trace").toString("base64"),
-            content_type: "text/plain",
-            name: "trace.txt",
-          },
-        ],
-      })
-    )
+    await approved(opsAddAttachment, {
+      alertId: "al-1",
+      names: { alert: "#17 Disk full" },
+      files: [
+        {
+          base64: Buffer.from("trace").toString("base64"),
+          content_type: "text/plain",
+          name: "trace.txt",
+        },
+      ],
+    })
   );
   const upload = sent.at(-1);
   assert.equal(upload?.path, "/jsm/ops/api/cloud-1/v1/alerts/al-1/attachments");

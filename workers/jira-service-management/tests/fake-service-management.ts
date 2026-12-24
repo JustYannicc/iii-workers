@@ -164,6 +164,11 @@ export interface FakeServiceManagement {
 
 /** What the Operations API answers to a GET of these paths. */
 const OPS_ANSWERS: Readonly<Record<string, unknown>> = {
+  "/jsm/ops/api/cloud-1/v1/alerts/al-1": {
+    id: "al-1",
+    message: "Disk full",
+    tinyId: "17",
+  },
   // An alert attachment: a temporary URL that reads the file by itself; connect withholds it.
   "/jsm/ops/api/cloud-1/v1/alerts/al-1/attachments/at-1": {
     url: "https://files.example.com/at-1?signature=signed-1",
@@ -205,6 +210,10 @@ const outsideServiceDesk = (asked: Request): Answer | undefined => {
     return found === undefined
       ? refused(404, "No such object.")
       : ok({ ...found, attributes: [] });
+  }
+  // Jira's own look-up of a person.
+  if (asked.path === "/ex/jira/cloud-1/rest/api/3/user") {
+    return ok({ displayName: "Customer Two" });
   }
   // The Operations API, under api.atlassian.com with the site's cloud id in the path.
   const fixed = asked.method === "GET" ? OPS_ANSWERS[asked.path] : undefined;
@@ -319,6 +328,17 @@ export const fakeServiceManagement = (): FakeServiceManagement => {
     (asked: Request, groups: Readonly<Record<string, string>>) => Answer,
   ])[] = [
     ["GET", /^\/servicedesk$/u, ({ query }) => ok(paged(DESKS, query))],
+    ["GET", /^\/servicedesk\/1$/u, () => ok(DESKS[0])],
+    [
+      "GET",
+      /^\/servicedesk\/1\/requesttype\/(?<type>\d+)$/u,
+      (_asked, { type }) => {
+        const found = TYPES.find(({ id }) => id === type);
+        return found === undefined
+          ? refused(404, "The request type does not exist.")
+          : ok(found);
+      },
+    ],
     [
       "GET",
       /^\/servicedesk\/1\/requesttype$/u,
@@ -453,6 +473,11 @@ export const fakeServiceManagement = (): FakeServiceManagement => {
       onRequest((request, { query }) =>
         ok(paged([approvalOf(request)], query))
       ),
+    ],
+    [
+      "GET",
+      /^\/request\/(?<key>[^/]+)\/approval\/3$/u,
+      onRequest((request) => ok(approvalOf(request))),
     ],
     [
       "POST",

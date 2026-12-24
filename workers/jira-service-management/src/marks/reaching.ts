@@ -1,0 +1,174 @@
+// How the account itself is told of an alarm: its own addresses and rules. A team relies on
+// reaching whoever is on call, so these ask too: what silences an alarm is never only one's own.
+import { either, exact, exactList, textAt, whole, wholeList } from "atlassian";
+import type { LineOf, Show } from "atlassian";
+
+import { idOf, kept } from "../before.ts";
+import { changesNothing, lacks } from "../lacks.ts";
+import { contactNow, ownRuleName, scheduleNames } from "../names/ops.ts";
+import { asks } from "../names/reads.ts";
+import { again, criteria, onlyIn, ownSteps, reachedAt } from "../shows/ops.ts";
+import { OPS } from "../site.ts";
+import type { DeskMarks } from "./refusing.ts";
+
+const contact = { contact: contactNow };
+const theContact = ({ name }: Pick<LineOf<"contact">, "name">) =>
+  `this account's own contact ${whole(name("contact"))}`;
+
+const contactKept = (...fields: readonly string[]) =>
+  kept(
+    (at, given) =>
+      at.send({
+        method: "GET",
+        params: { contact: idOf(given) },
+        path: `${OPS}/users/contacts/{contact}`,
+      }),
+    fields
+  );
+
+const inSchedules: Show = (value, { names }) =>
+  Array.isArray(value) && value.length === names("schedules").length
+    ? `for the schedules ${wholeList(names("schedules")) || "none"}`
+    : undefined;
+
+const RULE = {
+  "body.actionType": exact("on"),
+  "body.criteria": criteria,
+  "body.enabled": either("switched on", "SWITCHED OFF"),
+  "body.notificationTime": exactList("told ahead"),
+  "body.order": exact("at the place"),
+  "body.repeat": again,
+  "body.schedules": inSchedules,
+  "body.steps": ownSteps,
+  "body.timeRestriction": onlyIn,
+} satisfies Readonly<Record<string, Show>>;
+
+const STEP = {
+  "body.contact": reachedAt,
+  "body.enabled": either("switched on", "SWITCHED OFF"),
+  "body.sendAfter": exact("after minutes"),
+} satisfies Readonly<Record<string, Show>>;
+
+const theRule = ({ name }: Pick<LineOf<"rule">, "name">) =>
+  `this account's own notification rule ${whole(name("rule"))}`;
+
+const RELIED_ON = "A team relies on reaching whoever is on call.";
+const ONLY_FIRST = "Only the first that fits counts";
+
+export const reaching: DeskMarks = {
+  "ops::activate": {
+    asks: asks({
+      names: contact,
+      said: ["id"],
+      says: (call) => `Use ${theContact(call)} for alarms again`,
+    }),
+    before: contactKept("status"),
+    mark: "sends",
+    why: RELIED_ON,
+  },
+  "ops::contacts-create": {
+    asks: asks({
+      said: ["body.method", "body.to"],
+      says: ({ text }) =>
+        `Have this account also reached by ${whole(text("body.method"))} at ${whole(text("body.to"))}. A code may be sent there, and whoever has it gets the alarms`,
+    }),
+    mark: "sends",
+    refusedFor: lacks("body.to", "has to be the address or number"),
+    why: "Something is sent there, and it may be somebody else's.",
+  },
+  "ops::create-notification-rule": {
+    asks: asks({
+      also: RULE,
+      names: { schedules: scheduleNames },
+      said: ["body.name"],
+      says: ({ text }) =>
+        `Tell this account of alarms by the new rule ${whole(text("body.name"))}. ${ONLY_FIRST}: it can SILENCE another`,
+    }),
+    mark: "sends",
+    why: RELIED_ON,
+  },
+  "ops::create-notification-rule-step": {
+    asks: asks({
+      also: STEP,
+      names: { rule: ownRuleName("ruleId") },
+      said: ["ruleId"],
+      says: (call) => `Add a step to ${theRule(call)}`,
+    }),
+    mark: "sends",
+    why: RELIED_ON,
+  },
+  "ops::deactivate": {
+    asks: asks({
+      names: contact,
+      said: ["id"],
+      says: (call) =>
+        `SILENCES ${theContact(call)}: no alarm reaches it any more`,
+    }),
+    before: contactKept("status"),
+    mark: "sends",
+    why: RELIED_ON,
+  },
+  "ops::update-1": {
+    asks: asks({
+      names: contact,
+      said: ["body.to", "id"],
+      says: (call) =>
+        `Change ${theContact(call)} to ${whole(call.text("body.to"))}. Whoever has that gets the alarms`,
+    }),
+    before: contactKept("method", "to"),
+    mark: "sends",
+    refusedFor: lacks("body.to", "has to be the new address"),
+    why: "Something is sent there, and it may be somebody else's.",
+  },
+  "ops::update-notification-rule": {
+    asks: asks({
+      also: { ...RULE, "body.name": exact("called") },
+      names: { rule: ownRuleName(), schedules: scheduleNames },
+      said: ["id"],
+      says: (call) => `Change ${theRule(call)}. ${ONLY_FIRST}`,
+    }),
+    before: kept(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { rule: idOf(given) },
+          path: `${OPS}/notification-rules/{rule}`,
+        }),
+      [
+        "actionType",
+        "criteria",
+        "enabled",
+        "name",
+        "notificationTime",
+        "order",
+        "repeat",
+        "schedules",
+        "steps",
+        "timeRestriction",
+      ]
+    ),
+    mark: "sends",
+    why: RELIED_ON,
+  },
+  "ops::update-notification-rule-step": {
+    asks: asks({
+      also: STEP,
+      names: { rule: ownRuleName("ruleId") },
+      said: ["id", "ruleId"],
+      says: (call) =>
+        `Change the step ${textAt(call.given, "id") ?? ""} of ${theRule(call)}`,
+    }),
+    before: kept(
+      (at, given) =>
+        at.send({
+          method: "GET",
+          params: { rule: idOf(given, "ruleId"), step: idOf(given) },
+          path: `${OPS}/notification-rules/{rule}/steps/{step}`,
+        }),
+      ["contact", "enabled", "sendAfter"]
+    ),
+    mark: "sends",
+    refusedFor: changesNothing(STEP),
+    why: RELIED_ON,
+  },
+};

@@ -17,6 +17,14 @@ export interface Where {
     | undefined;
 }
 
+/** What every path under the Jira site goes under, with connect putting the site's cloud id in. */
+const ROOT = "/ex/jira/{cloudId}";
+/** Service Management's own REST API, Jira's, Assets' and that of Operations. */
+export const DESK = `${ROOT}/rest/servicedeskapi`;
+export const JIRA = `${ROOT}/rest/api/3`;
+export const ASSETS = `${ROOT}/jsm/assets/workspace/{workspace}/v1`;
+export const OPS = "/jsm/ops/api/{cloudId}/v1";
+
 /** What lies below `above`: `rest` a template, its values in `params`. */
 export const below = (
   above: Where,
@@ -63,14 +71,14 @@ export const siteOf = Effect.fn("jira-service-management.siteOf")(
       yield* preferredSite
     );
     log.set({ [LOG]: { site: chosen.id } });
-    const root = "/ex/jira/{cloudId}";
-    const api = `${root}/rest/servicedeskapi`;
     return {
-      api,
-      root,
+      /** The account the call acts as, by its name on connect. */
+      account,
+      api: DESK,
+      root: ROOT,
       request: (key: string): Where => ({
         params: { key },
-        path: `${api}/request/{key}`,
+        path: `${DESK}/request/{key}`,
       }),
       send: (request: Omit<ServiceCall, "account">) =>
         service.send({ ...onSite(request, chosen.id), account }),

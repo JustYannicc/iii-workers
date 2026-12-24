@@ -16,7 +16,7 @@ It needs `connect` on the same engine and an Atlassian account with Jira Service
 
 - A person asks about their requests: `jira-service-management::requests::list` (their own with `ownership: "OWNED_REQUESTS"`, open ones with `status: "OPEN_REQUESTS"`), then `jira-service-management::requests::get` and `jira-service-management::comments::list`.
 - A person wants a request raised: `jira-service-management::service-desks::list`, `jira-service-management::request-types::list`, `jira-service-management::request-types::fields`, then `jira-service-management::requests::create`.
-- A person replies, or an agent leaves an internal note: `jira-service-management::comments::create`, with `public: false` for a note.
+- A person replies, or an agent leaves an internal note: `jira-service-management::comments::create`, with `public: true` for a reply and `public: false` for a note.
 - A request is solved or should be cancelled: `jira-service-management::transitions::list`, then `jira-service-management::requests::transition`.
 - Approvals are waiting: `jira-service-management::requests::list` with `ownership: "APPROVER"`, then `jira-service-management::approvals::answer`.
 - An agent works a queue or watches SLAs: `jira-service-management::api::get-queues`, `jira-service-management::api::get-issues-in-queue`, `jira-service-management::api::get-sla-information`.
@@ -28,13 +28,15 @@ It needs `connect` on the same engine and an Atlassian account with Jira Service
 
 ## Boundaries
 
-- Raising, replying, sharing, approving, transitioning and every generated write act in the person's name; customers and agents see them. Confirm with the person first.
+- Reads run, and so do the person's own mails about a request. Every other write asks the person before it does anything, or always refuses; its description says which.
+- A call that asks carries `names`: what each thing it names by id is called now (`names: { request: "Screen broken", people: ["Ada Lovelace"] }`), as its `request_format` lists. Read them first. `NotWhatWasApproved` means one is called otherwise by now, `what` says which: read it and ask again. A field a function does not take is refused by name; a call too long for the person's line is refused, so send less at once.
+- Say with every comment and file whether the customer reads it: `public: true` or `public: false`. A new value in place of an old one answers the old one as `before`; keep it to put things back.
 - A request is a Jira issue. To assign it, edit its fields, move it by the agent workflow, link it to other issues or search by JQL, use the `jira` worker on its key. Knowledge base articles are Confluence pages: write them with the `confluence` worker.
 - People are named by account id, never by email: `on_behalf_of`, `accountIds`. Find ids from a request's reporter, participants or a desk's customers.
 - Hand-written lists come in pages: pass `next_start` back as `start` until it is null. Generated ones take Atlassian's `start` and `limit`.
 - Status pages, their readers and Assets icons and imports are read only by an account signed in since those rights were asked for; an older one fails with `SignInRequired`: give the person its `sign_in_url`. Everything else goes on working for it.
 - Files go as base64: `jira-service-management::attachments::add` attaches by the request's key, `jira-service-management::attachments::download` reads one back.
-- Canned responses, reports, SLA goals, portal settings, editing request types and queues, automation rules, creating customers, Assets administration (schemas, object types, imports), deleting on-call configuration or alerts, changing status pages, and creating a JEC channel or an Assets import token (each answers a credential) answer `NotOffered` until their route is built. A credential in an answer (a JEC `apiKey`, an integration's `typeSpecificProperties`, an alert attachment's `url`, media tokens, status-page webhooks) reads as `[withheld]`; do not ask the person for it, and never send one in a body: a body carrying a withheld name fails with `NotOffered`, unsent.
+- Canned responses, reports, SLA goals, portal settings, editing request types and queues, automation rules, creating customers, Assets administration, anything over every team's alarms, deleting on-call configuration or alerts, changing status pages, and connecting other systems always refuse with `NotOffered`: tell the person the route it names. A credential in an answer (an integration's `typeSpecificProperties`, an alert attachment's `url`, media tokens, status-page webhooks) reads as `[withheld]`; do not ask the person for it, and never send one.
 
 ## Functions
 

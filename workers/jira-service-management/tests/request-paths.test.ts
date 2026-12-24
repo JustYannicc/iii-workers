@@ -1,7 +1,8 @@
 // Where each function whose path is a template sends its request, as connect fills the template:
 // the exact method, path and query, through connect's stand-in. Every path starts with the site's
-// cloud id, which the site's send fills in; the ids after it come from the call or, for a service
-// desk or an Assets workspace, from Atlassian's own answer.
+// cloud id, which the site's send fills in; the ids after it come from the call or, for an Assets
+// workspace, from Atlassian's own answer. What a function that asks sends once the person approved
+// is in approved.test.ts, for every one of them.
 import assert from "node:assert/strict";
 
 import { SiteLookup, TenantLookup } from "atlassian";
@@ -12,13 +13,9 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  addAttachments,
-  answerApproval,
   apiGetCustomerRequests,
   apiGetProperty,
   assetsObjectFind,
-  createComment,
-  createRequest,
   downloadAttachment,
   getRequest,
   listApprovals,
@@ -33,7 +30,6 @@ import {
   opsGetOverride,
   opsListSchedules,
   searchAssets,
-  transitionRequest,
 } from "../src/contracts.ts";
 import { served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
@@ -68,8 +64,7 @@ const functions = served.pipe(
 const ROOT = `/ex/jira/${SITE.id}`;
 const API = `${ROOT}/rest/servicedeskapi`;
 
-// Ids Atlassian answers with, a space and a slash in each, so how the next path encodes them shows.
-const DESK = "7 /x";
+// An id Atlassian answers with, a space and a slash in it, so how the next path encodes it shows.
 const WORKSPACE = "ws 1/a";
 
 /** What the fake Service Management answers: a file for a download, else what the path reads. */
@@ -90,15 +85,13 @@ const answer = ({ path }: Sent): Answer => {
       issueKey: "HELP-12",
       requestTypeFields: [],
       requestTypeId: "3",
-      serviceDeskId: DESK,
+      serviceDeskId: "7",
       temporaryAttachments: [{ temporaryAttachmentId: "tmp-1" }],
       values: [],
     },
     status: 200,
   };
 };
-
-const FILE = { base64: "AAAA", content_type: "text/plain", name: "a.txt" };
 
 const cases = [
   [
@@ -134,23 +127,9 @@ const cases = [
     [`GET ${API}/request/HELP-12`],
   ],
   [
-    "raising a request",
-    call(createRequest, {
-      request_type_id: "3",
-      service_desk_id: "7",
-      summary: "Q3 plan/draft",
-    }),
-    [`POST ${API}/request`],
-  ],
-  [
     "listing a request's comments",
     call(listComments, { key: "10001", public_only: true }),
     [`GET ${API}/request/10001/comment?internal=false&limit=25`],
-  ],
-  [
-    "commenting on a request",
-    call(createComment, { key: "HELP-12", text: "Q3 plan/draft" }),
-    [`POST ${API}/request/HELP-12/comment`],
   ],
   [
     "listing a request's transitions",
@@ -158,23 +137,9 @@ const cases = [
     [`GET ${API}/request/HELP-12/transition`],
   ],
   [
-    "moving a request",
-    call(transitionRequest, { key: "HELP-12", transition_id: "21" }),
-    [`POST ${API}/request/HELP-12/transition`],
-  ],
-  [
     "listing a request's approvals",
     call(listApprovals, { key: "HELP-12" }),
     [`GET ${API}/request/HELP-12/approval`],
-  ],
-  [
-    "answering an approval",
-    call(answerApproval, {
-      approval_id: "4",
-      decision: "approve",
-      key: "HELP-12",
-    }),
-    [`POST ${API}/request/HELP-12/approval/4`],
   ],
   [
     "searching Assets in the site's workspace",
@@ -182,15 +147,6 @@ const cases = [
     [
       `GET ${API}/assets/workspace`,
       `POST ${ROOT}/jsm/assets/workspace/ws%201%2Fa/v1/object/aql?includeAttributes=false&maxResults=25&startAt=10`,
-    ],
-  ],
-  [
-    "attaching files to a request, through its service desk",
-    call(addAttachments, { files: [FILE], key: "HELP-12" }),
-    [
-      `GET ${API}/request/HELP-12`,
-      `POST ${API}/servicedesk/7%20%2Fx/attachTemporaryFile`,
-      `POST ${API}/request/HELP-12/attachment`,
     ],
   ],
   [
