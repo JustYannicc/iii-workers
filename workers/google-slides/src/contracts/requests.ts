@@ -70,10 +70,22 @@ const ELSEWHERE: ReadonlyMap<string, string> = new Map([
 
 type Json = typeof Schema.Json.Type;
 
-/** A video from Drive is another file of the person's, shown to whoever has this one. */
+const isText = Schema.is(Schema.String);
+/** A video from YouTube, said so: Google does not say where it looks when that is left out. */
+const isFromYouTube = Schema.is(
+  Schema.Struct({ source: Schema.Literal("YOUTUBE") })
+);
+
+const ADDRESSES: ReadonlySet<string> = new Set([
+  "contentUrl",
+  "imageUrl",
+  "url",
+]);
+
+/** An address that is no text could not be read for what it is. */
 const whyNotHeld = (type: string, field: string, held: Json) =>
-  type === "CreateVideoRequest" && field === "source" && held !== "YOUTUBE"
-    ? "createVideo takes source YOUTUBE: a video from Drive is not offered yet"
+  ADDRESSES.has(field) && !isText(held)
+    ? `${field} in Google's ${type} is an address as text`
     : undefined;
 
 export const GoogleRequest = Schema.Record(Schema.String, Schema.Json).check(
@@ -88,6 +100,10 @@ export const GoogleRequest = Schema.Record(Schema.String, Schema.Json).check(
     }
     if (kinds.length !== 1) {
       return "each request has one key, its kind, such as createShape";
+    }
+    // A video from Drive is another file of the person's, shown to whoever has this one.
+    if (kinds[0] === "createVideo" && !isFromYouTube(request.createVideo)) {
+      return "createVideo takes source YOUTUBE: a video from Drive is not offered yet";
     }
     return whyNotTaken(FIELDS, "Request", request, whyNotHeld) ?? true;
   })
