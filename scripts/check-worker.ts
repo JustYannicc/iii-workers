@@ -83,7 +83,7 @@ import {
   runtimeImports,
   servesLayer,
 } from "./layers.ts";
-import { leftMain } from "./left-main.ts";
+import { askedOf, leftMain } from "./left-main.ts";
 import { lineHeldProblems } from "./line-held.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import { readBaseline } from "./on-behalf-baseline.ts";
@@ -798,10 +798,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   ];
 };
 
+const asked = askedOf(process.argv.slice(2));
 // A folder name, or its path (`workers/notes`, `workers/notes/`).
-const given = process.argv
-  .slice(2)
-  .map((arg) => arg.replace(/^(?:\.\/)?workers\//u, "").replace(/\/$/u, ""));
+const given = asked.folders.map((arg) =>
+  arg.replace(/^(?:\.\/)?workers\//u, "").replace(/\/$/u, "")
+);
 // Folders git tracks, and new ones with a manifest: a folder left with only ignored files
 // (node_modules) is no worker.
 const tracked = execFileSync("git", ["ls-files", "workers"], {
@@ -834,7 +835,7 @@ const layers = added.filter((folder) => {
 });
 /** What is wrong with the lists that only shrink, against where this branch left main. */
 const grownLists = (): string[] =>
-  Result.match(leftMain(root), {
+  Result.match(leftMain(root, asked.main), {
     onFailure: (problem) => [problem],
     onSuccess: (commit) => [
       ...pendingListProblems(

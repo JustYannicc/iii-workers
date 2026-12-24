@@ -4,7 +4,7 @@
 // whom it goes) last, as the step right before the commit, so what was read is what is committed.
 // Steps that build the cart come before it, are read by it, and only prepare.
 import type { Intent, Step } from "./contracts.ts";
-import { acts, commitsAt, termFields } from "./step-shape.ts";
+import { acts, commitsAt, termFields, unreadRequest } from "./step-shape.ts";
 
 /** Whether a preview names what a spend pays, to whom a send goes, or what it publishes. */
 const namesTerms = (step: Step) => termFields(step).length > 0;
@@ -39,6 +39,11 @@ const commitRefusal = (steps: readonly Step[]): string | undefined => {
   );
   if (both !== -1) {
     return `step ${both + 1} is marked both commits and prepares; a step either makes the write happen or builds what it acts on`;
+  }
+  // Refused before the preview, too: the person would be asked for what no approval lets run.
+  const unread = unreadRequest(steps);
+  if (unread !== undefined) {
+    return `step ${unread + 1} sends a request nothing compares with what the person is to approve: a write commits on the page its preview read, or goes through approvedJson`;
   }
   if (!steps.slice(0, commit).some((step) => step.do === "preview")) {
     return `a write run shows the person a preview before the step that commits it (step ${commit + 1})`;

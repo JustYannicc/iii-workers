@@ -104,7 +104,8 @@ try {
     ["check:public", "--staged", ...changed, "--since", "HEAD"],
     { cwd: root, env: staged, stdio: "inherit" }
   );
-  run("pnpm", "check:worker");
+  // The lists that only shrink are held against the source commit too, for the same reason.
+  run("pnpm", "check:worker", "--since", "HEAD");
   run("pnpm", "check:runners");
   for (const folder of [WORKER, SERVICE]) {
     // tsc, and tsrs with Effect's diagnostics beside it, as pnpm typecheck runs them.
