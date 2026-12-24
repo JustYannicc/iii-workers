@@ -16,6 +16,7 @@ import {
 import { hashOf, LIBRARY, mintToken as newToken } from "./access.ts";
 import {
   addBook,
+  FeedHasToken,
   importBook,
   listBooks,
   MissingFile,
@@ -40,6 +41,18 @@ import {
 } from "./store.ts";
 import { accountOf, isFor, startedFor } from "./whose.ts";
 
+/** Whether a feed has a token, and which one by its id; never the token or its hash. */
+const tokenOf = (
+  open: ReadonlyMap<string, string | undefined>,
+  feed: string
+) => {
+  const token_id = open.get(feed);
+  return {
+    has_token: open.has(feed),
+    ...(token_id === undefined ? {} : { token_id }),
+  };
+};
+
 export const listBooksLive = implement(listBooks, () =>
   Effect.gen(function* listing() {
     const { privateAddress } = yield* settings.get;
@@ -47,7 +60,7 @@ export const listBooksLive = implement(listBooks, () =>
     const books = (yield* entries)
       .map((each) => ({
         ...withFeed(each, privateAddress),
-        has_token: open.has(each.asin),
+        ...tokenOf(open, each.asin),
       }))
       .toSorted((a, b) => a.title.localeCompare(b.title));
     const log = yield* EvlogLogger;
@@ -55,7 +68,7 @@ export const listBooksLive = implement(listBooks, () =>
     return {
       books,
       library_feed: libraryFeedUrl(privateAddress),
-      library_has_token: open.has(LIBRARY),
+      library_token: tokenOf(open, LIBRARY),
       reach: reachOf(privateAddress),
     };
   })
@@ -217,22 +230,31 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
 
 // The token is returned this once and kept only as its hash. The worker keeps its payloads out of
 // traces, and agent-guard's default deny list keeps it from agents.
-export const mintTokenLive = implement(mintToken, ({ asin }) =>
+export const mintTokenLive = implement(mintToken, ({ asin, replace }) =>
   Effect.gen(function* minting() {
     const { privateAddress } = yield* settings.get;
     const feed = asin ?? LIBRARY;
+    const log = yield* EvlogLogger;
     const token = newToken();
-    yield* keepToken(feed, hashOf(token));
+    const token_id = randomUUID();
+    const isKept = yield* keepToken(feed, {
+      hash: hashOf(token),
+      id: token_id,
+      replace: replace ?? false,
+    });
+    log.set({ token: { feed, minted: isKept } });
+    if (!isKept) {
+      return yield* new FeedHasToken({ feed });
+    }
     const address =
       asin === undefined
         ? libraryFeedUrl(privateAddress)
         : bookFeedUrl(privateAddress, asin);
-    const log = yield* EvlogLogger;
-    log.set({ token: { feed, minted: true } });
     return {
       address,
       feed,
       token,
+      token_id,
       with_token: `${address}?key=${token}`,
     };
   })

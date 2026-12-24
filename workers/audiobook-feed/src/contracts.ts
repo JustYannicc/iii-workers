@@ -106,13 +106,24 @@ export const Entry = Schema.Struct({
 });
 export type Entry = typeof Entry.Type;
 
-/** A book as `audiobook-feed::books::list` answers it. */
-export const ListedEntry = Schema.Struct({
-  ...Entry.fields,
+const TokenId = Schema.String.annotate({
+  description:
+    "Which token the feed has: another with every token minted. It opens nothing and is not made from the token.",
+});
+
+/** Whether a feed has a token now, and which. */
+export const FeedToken = Schema.Struct({
   has_token: Schema.Boolean.annotate({
     description:
-      "Whether the book's own feed has a token now. Minting another ends that one, for every app that uses it.",
+      "Whether the feed has a token now. Minting another ends that one, for every app that uses it.",
   }),
+  token_id: Schema.optionalKey(TokenId),
+});
+
+/** A book as `audiobook-feed::books::list` answers it, with its own feed's token. */
+export const ListedEntry = Schema.Struct({
+  ...Entry.fields,
+  ...FeedToken.fields,
 });
 export type ListedEntry = typeof ListedEntry.Type;
 
@@ -171,9 +182,7 @@ export const listBooks = defineFunction({
       description:
         "The feed with every ready book. A podcast app adds it with the library feed's token (audiobook-feed::feeds::mint).",
     }),
-    library_has_token: Schema.Boolean.annotate({
-      description: "Whether the library feed has a token now.",
-    }),
+    library_token: FeedToken,
     reach: Reach,
   }),
   readOnly: true,
@@ -292,11 +301,30 @@ const feedInput = Schema.Struct({
   ),
 });
 
+/** The feed has a token and `replace` was not asked for: nothing was changed. */
+export class FeedHasToken extends Schema.TaggedError<FeedHasToken>()(
+  "FeedHasToken",
+  { feed: Schema.String }
+) {
+  override get message() {
+    return `the feed ${this.feed} has a token already, and a new one ends it for every app that uses it: pass replace: true to replace it`;
+  }
+}
+
 export const mintToken = defineFunction({
   description:
-    "Mints a new token for one feed, the library's unless a book is named, replacing the one before, and returns it this once: the person adds the feed in their podcast app with it. Only its hash is kept, so it is never shown again; mint another to replace it. For a person to call: agents are denied it.",
+    "Mints a token for one feed, the library's unless a book is named, and returns it this once: the person adds the feed in their podcast app with it. Only its hash is kept, so it is never shown again. A feed that has a token refuses with FeedHasToken unless replace is true, which ends the one before. For a person to call: agents are denied it.",
+  error: FeedHasToken,
   id: "audiobook-feed::feeds::mint",
-  input: feedInput,
+  input: Schema.Struct({
+    ...feedInput.fields,
+    replace: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "true: end the token the feed has, for every app that uses it, and mint another.",
+      })
+    ),
+  }),
   // An observer is handed what the call returned, and this returns a token.
   observable: false,
   returnsCredential:
@@ -310,6 +338,7 @@ export const mintToken = defineFunction({
       description: "library, or the book's ASIN.",
     }),
     token: Schema.String,
+    token_id: TokenId,
     with_token: Schema.String.annotate({
       description:
         "The address with the token in it, for an app that takes only an address.",

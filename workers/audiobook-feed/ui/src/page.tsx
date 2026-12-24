@@ -2,7 +2,12 @@
 // tab of its own so it is not pressed by accident, the same for one feed with every book. The console
 // draws the frame; inside it, Dashboard Blocks from console-blocks, drawn inside `Blocks`. State and
 // calls are the atoms in state.ts.
-import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
+import {
+  LiveRegion,
+  PageHeader,
+  PageMain,
+  PageShell,
+} from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import {
   BlockMessage,
@@ -42,10 +47,10 @@ import {
   AddressQuestion,
   NewAddress,
 } from "./address-panel.tsx";
-import { useAddresses } from "./addresses.ts";
+import { homeId, useAddresses } from "./addresses.ts";
 import { BookRow } from "./book-row.tsx";
 import { arranged, ORDERS } from "./books.ts";
-import { books, EVERY_BOOK, order, search } from "./state.ts";
+import { books, EVERY_BOOK, order, said, search } from "./state.ts";
 
 type Library = typeof listBooks.output.Type;
 
@@ -151,9 +156,14 @@ const Books = ({ library }: { readonly library: Library }) => {
 /** One feed with every book: always asked first, since its address opens all of them. */
 const EveryBook = ({ library }: { readonly library: Library }) => {
   const { ask, busy } = useAddresses();
-  const { library_has_token: hasAddress, reach } = library;
+  const { library_token, reach } = library;
+  const hasAddress = library_token.has_token;
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      className="flex flex-col gap-3 outline-none"
+      id={homeId(EVERY_BOOK)}
+      tabIndex={-1}
+    >
       <p className="text-sm text-pretty">
         One address for all your books. Your podcast app lists every ready book
         under it, newest first, and new ones as they are added.
@@ -165,7 +175,10 @@ const EveryBook = ({ library }: { readonly library: Library }) => {
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button
+          className="aria-disabled:opacity-50"
+          data-main-button
           disabled={busy || reach === "nowhere"}
+          focusableWhenDisabled
           onClick={() => {
             ask(hasAddress ? "replace" : "first", EVERY_BOOK);
           }}
@@ -177,7 +190,9 @@ const EveryBook = ({ library }: { readonly library: Library }) => {
         </Button>
         {hasAddress ? (
           <Button
+            className="aria-disabled:opacity-50"
             disabled={busy}
+            focusableWhenDisabled
             onClick={() => {
               ask("close", EVERY_BOOK);
             }}
@@ -244,6 +259,9 @@ const Content = () => {
   );
 };
 
+/** Says what a button did: there from the start, since one added with its text is often not read. */
+const Said = () => <LiveRegion announcement={useAtomValue(said) ?? null} />;
+
 export const Page = ({ onRequestClose }: PageRenderProps) => (
   <PageShell>
     <PageHeader
@@ -274,5 +292,6 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
         </Blocks>
       </PageScroll>
     </PageMain>
+    <Said />
   </PageShell>
 );

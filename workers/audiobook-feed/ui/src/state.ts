@@ -1,18 +1,19 @@
 // The page's state, data and calls, as Effect atoms: no React here, so tests read them directly.
 // Each call goes through the worker's own contract (src/contracts.ts). An address opens books, so
-// it is only ever in `given`, in this tab's memory, until the person puts it away: never in the
-// page's address, the browser's storage or a log.
-import * as Data from "effect/Data";
+// it is only ever in `given`, in this tab's memory, until the person puts it away or it opens
+// nothing any more: never in the page's address, the browser's storage or a log.
+import type { LiveAnnouncement } from "@iii-dev/console-ui";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import {
   consoleRuntime,
-  query,
+  live,
   requireConnected,
   tabReturn,
 } from "iii-effect-ui";
 import { call, configChangeId } from "iii-effect/client";
+import { CallFailed } from "iii-effect/contract";
 
 import {
   addBook,
@@ -33,50 +34,114 @@ export interface Feed {
 }
 export const EVERY_BOOK: Feed = { title: "all your books" };
 
-export const isSameFeed = (one: Feed | undefined, other: Feed) =>
-  one !== undefined && one.asin === other.asin;
+/** A feed's name, as the worker has it. */
+export const keyOf = ({ asin }: Feed) => asin ?? "library";
 
 const inputOf = ({ asin }: Feed) => (asin === undefined ? {} : { asin });
+
+/** An address made here, shown this once, and how its copy went. */
+export interface Given {
+  readonly address: string;
+  /** `earlier`: copied, and another one after it. `refused`: the browser did not take it. */
+  readonly copy: "copied" | "earlier" | "making" | "refused";
+  readonly token_id: string;
+}
+
+/** The addresses made here and not put away yet, by feed. */
+export const given = Atom.make<ReadonlyMap<string, Given>>(new Map());
+
+/** `all` without these feeds' addresses. */
+export const without = (
+  all: ReadonlyMap<string, Given>,
+  feeds: readonly string[]
+): ReadonlyMap<string, Given> =>
+  new Map([...all].filter(([feed]) => !feeds.includes(feed)));
+
+/** `all` once the browser took this feed's address, or not: then the one before is still there. */
+export const afterCopy = (
+  all: ReadonlyMap<string, Given>,
+  feed: string,
+  isCopied: boolean
+): ReadonlyMap<string, Given> =>
+  new Map(
+    [...all].map(([key, shown]) => {
+      if (key === feed) {
+        return [key, { ...shown, copy: isCopied ? "copied" : "refused" }];
+      }
+      return [
+        key,
+        isCopied && shown.copy === "copied"
+          ? { ...shown, copy: "earlier" }
+          : shown,
+      ];
+    })
+  );
+
+type Library = typeof listBooks.output.Type;
+
+const tokenIdOf = ({ books: all, library_token }: Library, feed: string) =>
+  feed === "library"
+    ? library_token.token_id
+    : all.find(({ asin }) => asin === feed)?.token_id;
+
+/**
+ * Reads the books, and drops each address shown here that its feed no longer has: closed or
+ * replaced in another tab or a terminal. Only one that was here before the read is judged by it.
+ */
+const readBooks = Effect.gen(function* readingBooks() {
+  const registry = yield* AtomRegistry;
+  const before = registry.get(given);
+  const library = yield* call(listBooks, {});
+  const now = registry.get(given);
+  const dead = [...before].flatMap(([feed, { token_id }]) =>
+    now.get(feed)?.token_id === token_id &&
+    tokenIdOf(library, feed) !== token_id
+      ? [feed]
+      : []
+  );
+  if (dead.length > 0) {
+    registry.set(given, without(now, dead));
+  }
+  return library;
+});
 
 /**
  * Every book, read again when one is added, copied, brought over or taken out, when an address is
  * closed, and when the settings change, wherever that happens. Making an address tells nobody (its
- * answer holds the address), so this page reads again after its own, and any other when the person
- * comes back to it.
+ * answer holds the address), so this page reads again after its own, and after another's when the
+ * person comes back to it.
  */
-export const books = query(listBooks, {}, [
-  addBook,
-  importBook,
-  onNewBook,
-  removeBook,
-  revokeToken,
-  sync,
-  configChangeId("audiobook-feed"),
-  tabReturn,
-]);
+export const books = live(
+  () => readBooks,
+  [
+    addBook,
+    importBook,
+    onNewBook,
+    removeBook,
+    revokeToken,
+    sync,
+    configChangeId("audiobook-feed"),
+    tabReturn,
+  ]
+);
 
 export const search = Atom.make("");
 export const order = Atom.make<Order>("newest");
-
-/** The feed has an address already, made after this page last looked: nothing was changed. */
-export class AlreadyHasAddress extends Data.TaggedError("AlreadyHasAddress") {}
-
-const hasAddress = (
-  { books: all, library_has_token }: typeof listBooks.output.Type,
-  { asin }: Feed
-) =>
-  asin === undefined
-    ? library_has_token
-    : all.some((book) => book.asin === asin && book.has_token);
 
 const readAgain = Effect.gen(function* readingAgain() {
   (yield* AtomRegistry).refresh(books);
 });
 
+const drop = (feed: Feed) =>
+  Effect.gen(function* dropping() {
+    const registry = yield* AtomRegistry;
+    registry.set(given, without(registry.get(given), [keyOf(feed)]));
+  });
+
 /**
- * Makes a feed's address. Making one ends the address before it, so without `replace` the worker is
- * asked first whether there is one by now, and nothing is made if so. Not sent while the console is
- * disconnected: it would go out once it is back, and end an address long after the click.
+ * Makes a feed's address and shows it. Making one ends the address before it, so the worker refuses
+ * (FeedHasToken) while there is one, unless `replace` says the person was asked. Not sent while the
+ * console is disconnected: it would go out once it is back, long after the click.
  */
 export const makeAddress = consoleRuntime.fn<{
   readonly feed: Feed;
@@ -84,19 +149,27 @@ export const makeAddress = consoleRuntime.fn<{
 }>()(({ feed, replace }) =>
   Effect.gen(function* making() {
     yield* requireConnected;
-    if (!replace) {
-      const now = yield* call(listBooks, {});
-      if (hasAddress(now, feed)) {
-        yield* readAgain;
-        return yield* new AlreadyHasAddress();
-      }
-      yield* requireConnected;
-    }
-    const made = yield* call(mintToken, inputOf(feed)).pipe(
-      // After a failure too: the answer may be lost and the address made.
-      Effect.ensuring(readAgain)
+    const { token_id, with_token: address } = yield* call(mintToken, {
+      ...inputOf(feed),
+      replace,
+    }).pipe(
+      // No answer: the address may be made all the same, and the one shown here ended by it.
+      Effect.tapError((error) =>
+        error instanceof CallFailed ? drop(feed) : Effect.void
+      ),
+      Effect.tapError(() => readAgain)
     );
-    return made.with_token;
+    const registry = yield* AtomRegistry;
+    registry.set(
+      given,
+      new Map(registry.get(given)).set(keyOf(feed), {
+        address,
+        copy: "making",
+        token_id,
+      })
+    );
+    yield* readAgain;
+    return address;
   })
 );
 
@@ -104,6 +177,7 @@ export const makeAddress = consoleRuntime.fn<{
 export const closeAddress = consoleRuntime.fn<Feed>()((feed) =>
   requireConnected.pipe(
     Effect.andThen(() => call(revokeToken, inputOf(feed))),
+    Effect.andThen(() => drop(feed)),
     Effect.ensuring(readAgain)
   )
 );
@@ -115,13 +189,8 @@ export interface Question {
 }
 export const question = Atom.make<Question | undefined>(undefined);
 
-/** The address just made, shown this once, and whether it is on the clipboard. */
-export interface Given {
-  readonly address: string;
-  readonly copied: boolean;
-  readonly feed: Feed;
-}
-export const given = Atom.make<Given | undefined>(undefined);
+/** An address is being made, copied or closed: the buttons wait until all of it is done. */
+export const working = Atom.make(false);
 
 /** What went wrong last, and for which feed. */
 export interface Problem {
@@ -129,3 +198,6 @@ export interface Problem {
   readonly text: string;
 }
 export const problem = Atom.make<Problem | undefined>(undefined);
+
+/** What was done last, for a screen reader: read out by the page's one live region. */
+export const said = Atom.make<LiveAnnouncement | undefined>(undefined);

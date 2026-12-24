@@ -4,7 +4,7 @@ import { Button } from "console-blocks/ui/button";
 import { Copy } from "lucide-react";
 
 import { AddressProblem, NewAddress } from "./address-panel.tsx";
-import { useAddresses } from "./addresses.ts";
+import { homeId, useAddresses } from "./addresses.ts";
 import { detailsOf, STATUS } from "./books.ts";
 import type { Listed } from "./books.ts";
 
@@ -22,7 +22,11 @@ export const BookRow = ({
   const { label, tone } = STATUS[status];
   const details = detailsOf(book);
   return (
-    <li className="flex flex-col gap-2 border-b py-3 last:border-b-0">
+    <li
+      className="flex flex-col gap-2 border-b py-3 outline-none last:border-b-0"
+      id={homeId(feed)}
+      tabIndex={-1}
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -36,7 +40,7 @@ export const BookRow = ({
           )}
           {status === "failed" && reason !== undefined ? (
             <span className="text-sm text-pretty break-words">
-              {`Not copied: ${reason}. It is tried again by itself.`}
+              {`Not copied: ${reason}.`}
             </span>
           ) : null}
         </div>
@@ -44,7 +48,9 @@ export const BookRow = ({
           {hasAddress ? (
             <Button
               aria-label={`Close the address of ${title}`}
+              className="aria-disabled:opacity-50"
               disabled={busy}
+              focusableWhenDisabled
               onClick={() => {
                 ask("close", feed);
               }}
@@ -61,7 +67,10 @@ export const BookRow = ({
                   ? `Replace the address of ${title}`
                   : `Copy an address for ${title}`
               }
+              className="aria-disabled:opacity-50"
+              data-main-button
               disabled={busy || !canOpen}
+              focusableWhenDisabled
               onClick={(event) => {
                 if (hasAddress) {
                   ask("replace", feed);
