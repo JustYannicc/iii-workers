@@ -230,6 +230,8 @@ export type Opens =
   | { readonly SiteUnavailable: SiteUnavailable["kind"] };
 
 export interface XBrowser {
+  /** What the ids of its hand-overs start with, where a test needs them unlike another's. */
+  readonly tabs?: string;
   /** A direct refusal before the first step, on either network. */
   readonly pinFailure?: { readonly status: number; readonly errcode: string };
   readonly flowsFailure?: { readonly status: number; readonly errcode: string };
@@ -278,6 +280,7 @@ export const xBrowser = async ({
   cookiesFailure,
   own,
   secretsFail,
+  tabs = "hand-over",
 }: XBrowser = {}) => {
   /** What waits in iii's secrets now, and every name deleted there, in order. */
   let held = own;
@@ -458,7 +461,7 @@ export const xBrowser = async ({
   const started: (typeof handOverStart.input.Type)[] = [];
   const statusRead: string[] = [];
   const cancelled: string[] = [];
-  let status: Status = { id: "hand-over-1", state: "waiting" };
+  let status: Status = { id: `${tabs}-1`, state: "waiting" };
   let gone = false;
   const web = {
     cancelled,
@@ -525,7 +528,7 @@ export const xBrowser = async ({
       Effect.gen(function* starting() {
         started.push(input);
         // Every hand-over has an id of its own.
-        status = { id: `hand-over-${started.length}`, state: "waiting" };
+        status = { id: `${tabs}-${started.length}`, state: "waiting" };
         if (
           opens !== "tab" &&
           opens !== "UnknownSite" &&

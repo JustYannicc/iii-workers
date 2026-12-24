@@ -52,8 +52,10 @@ export interface SignIn {
   own?: { readonly mark: string | undefined };
   /** The browser sign-in web-sessions holds for the bridge's cookies step, by its id, while it waits. */
   handOver?: { readonly id: string; readonly signIn: string } | undefined;
-  /** The hand-overs whose tab had the network's session, each noted as left (sign-in-left.ts), in order. */
+  /** The hand-overs whose tab had the network's session, each noted as left (sign-in-left.ts). */
   reached?: readonly string[];
+  /** The last of them: the login the sign-in finishes as goes on with its session. */
+  lastTab?: string;
 }
 
 /** What a step comes to: something connect draws, or the end of the sign-in, and why. */
