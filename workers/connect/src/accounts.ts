@@ -1965,23 +1965,42 @@ const askedShown = (
   return known.length === 0 ? {} : { inputs_asked: known };
 };
 
-/** Which of an account's services have their API switched off, and the page that switches it on. */
-const apisOffShown = (
-  record: AccountRecord,
-  registered: readonly Service[]
-): Pick<Account, "apis_off"> => {
+/** The services an account has on whose API last said that it is switched off. */
+const switchedOff = (record: AccountRecord, registered: readonly Service[]) => {
   const on = onOf(record);
-  const off = registered.filter(
+  return registered.filter(
     ({ api, id }) =>
       on[id] !== undefined &&
       api.switch !== undefined &&
       record.api_states?.[api.switch.name]?.off === true
   );
+};
+
+/**
+ * Which of an account's services have their API switched off, and the page that switches it on: with
+ * it what the suite's other accounts lack at the same app, whose project is theirs too, so that one
+ * press is enough for them all.
+ */
+const apisOffShown = (
+  record: AccountRecord,
+  registered: readonly Service[],
+  peers: readonly AccountRecord[]
+): Pick<Account, "apis_off"> => {
+  const off = switchedOff(record, registered);
   if (off.length === 0) {
     return {};
   }
+  const ofApp = peers.filter(
+    ({ client_id: client, service, status }) =>
+      service === record.service &&
+      client === record.client_id &&
+      status === "connected"
+  );
   const named = { services: off.map(({ id }) => id).toSorted() };
-  const url = switchOnAt(off, record.client_id);
+  const url = switchOnAt(
+    [...off, ...ofApp.flatMap((peer) => switchedOff(peer, registered))],
+    record.client_id
+  );
   return { apis_off: url === undefined ? named : { ...named, url } };
 };
 
@@ -2088,7 +2107,7 @@ const shown = (
     ...keyShown({ ...record, status }),
     ...proofShown(record, status, registered),
     ...askedShown(record, registered),
-    ...apisOffShown(record, registered),
+    ...apisOffShown(record, registered, peers),
     ...unconfirmedShown(record),
     ...(ends === undefined ? undefined : { ends }),
     status,

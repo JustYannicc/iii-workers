@@ -27,7 +27,6 @@ import type { MenuEntry } from "./flow.ts";
 import type { Account, Service } from "./service.ts";
 import { FIX_WORDS, STATE_WORDS, workedWords } from "./status.ts";
 import type { Fix, State } from "./status.ts";
-import { SwitchOn } from "./switch-on.tsx";
 
 const LOOKS: Readonly<
   Record<State, { readonly icon: ReactNode; readonly tone: StatusTone }>
@@ -113,12 +112,18 @@ const FixButton = ({
   readonly off: boolean;
   readonly onFix: () => void;
 }) =>
-  fix.does === "allow" ? (
+  "url" in fix ? (
     <Button
       nativeButton={false}
       render={
-        <a href={fix.url} rel="noopener noreferrer" target="_blank">
-          {FIX_WORDS.allow}
+        <a
+          aria-label={`${FIX_WORDS[fix.does]}: ${called}`}
+          href={fix.url}
+          onClick={onFix}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {FIX_WORDS[fix.does]}
         </a>
       }
       size="sm"
@@ -234,16 +239,7 @@ const LineFix = ({
   if (fix?.does === "check" && check !== undefined) {
     return <CheckNow called={called} check={check} look="button" />;
   }
-  if (fix?.does === "switch-on") {
-    return (
-      <SwitchOn
-        account={check !== undefined && "suite" in check ? check : undefined}
-        called={called}
-        url={fix.url}
-      />
-    );
-  }
-  return fix !== undefined && (actsOn || fix.does === "allow") ? (
+  return fix !== undefined && (actsOn || "url" in fix) ? (
     <FixButton
       called={called}
       fix={fix}

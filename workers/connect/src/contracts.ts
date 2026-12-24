@@ -1492,7 +1492,7 @@ export const Account = Schema.Struct({
       url: Schema.optionalKey(Schema.String),
     }).annotate({
       description:
-        "The services turned on for this account that cannot work now, because their API is switched off at the provider in the project of the OAuth app iii signs in with. Signing in again does not help. url opens the provider's page that switches exactly those on, for whoever owns that project; a worker or an agent cannot. Absent when none is known to be off.",
+        "The services turned on for this account that cannot work now, because their API is switched off at the provider in the project of the OAuth app iii signs in with. Signing in again does not help. url opens the provider's page that switches them on, with those the suite's other accounts lack at the same app, for whoever owns that project; a worker or an agent cannot. Absent when none is known to be off.",
     })
   ),
   checked_at: Schema.optionalKey(Schema.String),

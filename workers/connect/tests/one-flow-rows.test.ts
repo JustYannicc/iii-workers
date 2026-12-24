@@ -5,6 +5,7 @@ import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
 import { dayOf } from "../ui/src/declared.ts";
+import { done, needsAttention } from "../ui/src/look.ts";
 import { statusFrom } from "../ui/src/one-flow/account-status.ts";
 import { withEnd } from "../ui/src/one-flow/ends.ts";
 import { menuOf, opened } from "../ui/src/one-flow/flow.ts";
@@ -162,20 +163,20 @@ test("an account is in one of four states, what only the person can do first", (
   );
 });
 
-test("an account whose services' APIs are switched off is no working one, and has one button that opens their page", () => {
+test("an account whose services' APIs are all switched off is no working one, one with some stays connected, and both have the one button", () => {
   const google = suite("google");
   const row = { ...accountOf("google"), needsPerson: false };
   const url = "https://console.cloud.google.com/flows/enableapi?apiid=a,b";
   const statusOf = (names: readonly string[], more: Partial<AccountRow> = {}) =>
     statusFrom(google, {
       ...row,
-      apisOff: { names, url },
+      apisOff: { all: true, names, url },
       proof: "proved",
       ...more,
     });
   assert.deepEqual(statusOf(["Gmail"]), {
     fix: { does: "switch-on", url },
-    said: "Gmail can't work yet: its API is switched off in the Google project of the app iii signs in with. Switch it on with the account that owns that project. It can take a few minutes.",
+    said: "Gmail can't work yet: its API is switched off in the project of the app iii signs in with. Switch it on with the account that owns that project. It can take a few minutes.",
     state: "error",
   });
   const said = (names: readonly string[]) => statusOf(names).said ?? "";
@@ -184,9 +185,33 @@ test("an account whose services' APIs are switched off is no working one, and ha
   assert.match(said(["A", "B", "C", "D", "E"]), /^A, B and 3 more can't/u);
   // Without the project's page there is nothing to press.
   assert.equal(
-    statusOf(["Gmail"], { apisOff: { names: ["Gmail"] } }).fix,
+    statusOf(["Gmail"], { apisOff: { all: true, names: ["Gmail"] } }).fix,
     undefined
   );
+  const at = "2026-02-20T12:00:00Z";
+  const some = { apisOff: { all: false, names: ["Gmail"], url }, seenAt: at };
+  assert.deepEqual(statusOf(["Gmail"], some), {
+    ...statusOf(["Gmail"]),
+    state: "connected",
+    workedAt: Date.parse(at),
+  });
+  // Only one of which nothing works counts as no working one; both need the person.
+  const counted = (all: boolean) => {
+    const one = {
+      ...google,
+      accounts: [
+        {
+          ...row,
+          apisOff: { all, names: ["Gmail"], url },
+          proof: "proved" as const,
+          provedAt: at,
+        },
+      ],
+    };
+    return [needsAttention(one), done(one)];
+  };
+  assert.deepEqual(counted(true), [true, false]);
+  assert.deepEqual(counted(false), [true, true]);
   // What only the person can do for the account itself comes first.
   assert.equal(
     statusOf(["Gmail"], { needsPerson: true }).state,
