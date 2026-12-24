@@ -152,10 +152,16 @@ export const describeOrderLive = implementDescription(
 
 approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
 
-The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title, a note's text), `exact` for what two of may differ only in what would be left out (an address, a file's name, a person, a tag). `asked` holds the function to that line: its `input` refuses, before anyone is asked, a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit. The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
+The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (an address, a file's name, a person, a tag). `asked` holds the function to that line: its `input` refuses, before anyone is asked, a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit. The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
 
 ```ts
-import { approvalLine, asked, cut, exact, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutSized,
+  exact,
+  line,
+} from "person-approval/line";
 
 // contracts.ts
 const invite = asked(
@@ -166,7 +172,9 @@ const invite = asked(
     to: Email,
   }),
   ({ account, note, to }) =>
-    approvalLine(line`Invite ${exact(to)}, saying ${cut(note)}`, { account }),
+    approvalLine(line`Invite ${exact(to)}, saying ${cutSized(note)}`, {
+      account,
+    }),
   // What no approval helps, in the worker's own words: the failure repeats them.
   ({ paid }) => (paid ? "a paid event has its own function" : undefined)
 );
@@ -183,9 +191,9 @@ export const describeInviteLive = implementDescription(
 );
 ```
 
-A function that runs without asking takes `input: takesOnly(Schema.Struct({ … }))`, the same check alone: a struct drops a field it does not know in silence, and something else happens than the caller thinks. The failure names the field by its path (`guests[1].role`). A part that is the service's own to name (a JSON body, custom fields) is open: `Schema.Json` or a record.
+A function that runs without asking takes `input: takesOnly(Schema.Struct({ … }))`, the same check alone: a struct drops a field it does not know in silence, and something else happens than the caller thinks. The failure names the field by its path (`guests[1].role`). A part that is the service's own to name (a JSON body, custom fields) is open: `Schema.Json` or a record; a struct without fields takes none. The call is held to what the function's own codec keeps of it, so a schema that leaves open which fields a call may have (a struct without fields beside another in a union) throws where the contract is written.
 
-Every field that changes what the call does is in the line. `unshownFields` goes through the contract's input field by field, those inside its lists and objects too, so a test fails on a field the line does not say, until it does or the test names what holds it instead (a fingerprint the handler compares, a name the id has to have):
+Every field that changes what the call does is in the line. `unshownFields` goes through the contract's input field by field, those inside its lists and objects too, so a test fails on a field the line does not say, until it does or the test names what holds it instead (a fingerprint the handler compares, a name the id has to have). For each field there have to be two calls that differ in it alone; fields are named by their path (`guests[].name`):
 
 ```ts
 import { unshownFields } from "person-approval/testing";
@@ -275,7 +283,7 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal. Marked for `spec`, so `implement` takes no other handler for it |
 | `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, signed when given a key, for a worker's tests |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
-| ``line`…` ``, `cut(words)`, `exact(words)`, `cutList`, `exactList`, `joined`, `nothing`, `own`, `count`, `moment`, `approvalLine(what, { account, id? }?)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen) or `exact` (never shortened; the account is one always), or the worker's own (`own` and `count` take only what is a literal in the source). Cut texts are shortened alike until all of it fits, the id is left out first, and `approvalLine` answers undefined when the exact ones still do not fit. Control characters and characters that turn the text round are shown as what they are |
+| ``line`…` ``, `cut(words)`, `cutSized(words)`, `exact(words)`, `cutList`, `exactList`, `joined`, `nothing`, `own`, `count`, `moment`, `approvalLine(what, { account, id? }?)`, `shown(line)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen; `cutSized` says how long it is then) or `exact` (never shortened; the account is one always), or the worker's own (`own` and `count` take only what is a literal in the source, no template with a caller's words in it; a plural that is no plain `s` is given: `count(3, "entry", "entries")`). `moment` says a full ISO time with a zone in UTC, and any other text as it was given. Cut texts are shortened alike until all of it fits, the id is left out first (one that is not letters, digits, `-` and `_` stands in quotes), and `shown` answers undefined when the exact ones still do not fit. Characters nobody sees, control characters and those that turn the text round are shown by their number, but for the ones an emoji is made of |
 | `asked(struct, lineOf, wrong?)` (`person-approval/line`) | `input`, `described` and `line`: the input of a function that asks, held to its line, the input its describe function takes, and the line itself. |
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart; a test asserts there are none |
