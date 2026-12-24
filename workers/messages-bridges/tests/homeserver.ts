@@ -17,6 +17,8 @@ export const OWN_GHOST = `@whatsapp_41790000009:${SERVER}`;
 export const ROOM = `!alice:${SERVER}`;
 export const GROUP = `!group:${SERVER}`;
 export const MANAGEMENT = `!management:${SERVER}`;
+/** The space a bridge makes for each login, which holds its chats' rooms and no message. */
+export const SPACE = `!space:${SERVER}`;
 
 type Json = Schema.Json;
 interface Content {
@@ -55,8 +57,11 @@ class File {
 /** What a route answers: JSON, a file, or not found. */
 const MISSING = Symbol("not found");
 
-/** What a route answers: JSON, a file, or nothing there. */
-type Answer = Json | File | typeof MISSING;
+/** A room this account is not in. */
+const FORBIDDEN = Symbol("forbidden");
+
+/** What a route answers: JSON, a file, nothing there, or not this account's to read. */
+type Answer = Json | File | typeof MISSING | typeof FORBIDDEN;
 
 interface AfterUpload {
   run?: () => void;
@@ -113,6 +118,29 @@ const member = (
   state_key: user,
   type: "m.room.member",
 });
+
+/** The invitation of this account into a room, as a bridge's bot sends it. */
+const invited = (room: string, sender: string): Omit<Event, "seq"> => ({
+  content: { displayname: "iii", membership: "invite" },
+  event_id: `$member-${room}-${USER}`,
+  origin_server_ts: 0,
+  room_id: room,
+  sender,
+  state_key: USER,
+  type: "m.room.member",
+});
+
+const created = (room: string, type?: string): Omit<Event, "seq"> => ({
+  content: type === undefined ? {} : { type },
+  event_id: `$create-${room}`,
+  origin_server_ts: 0,
+  room_id: room,
+  sender: BOT,
+  state_key: "",
+  type: "m.room.create",
+});
+
+const membershipOf = (each: Event) => each.content.membership;
 
 const named = (room: string, name: string): Omit<Event, "seq"> => ({
   content: { name },
@@ -205,6 +233,7 @@ interface Refusal {
   readonly status: number;
   readonly errcode?: string;
   readonly error: string;
+  readonly retry_after_ms?: number;
 }
 
 /** The stand-in's refusal switch: every request is refused while `with` is set. */
@@ -216,6 +245,22 @@ interface Outage {
   now: boolean;
   since?: string | undefined;
 }
+
+/** What a sync asks: its token, and what of which rooms its filter names. */
+const askedOf = (query: Asked["query"]) => {
+  const filter = Option.getOrUndefined(
+    Schema.decodeUnknownOption(Filter)(query.filter ?? "{}")
+  )?.room;
+  const since = query.since === undefined ? undefined : Number(query.since);
+  return {
+    limit: filter?.timeline?.limit ?? 10,
+    rooms: filter?.rooms,
+    since,
+    // A sync since a token holds no state, only what is new.
+    stateTypes: since === undefined ? filter?.state?.types : [],
+    types: filter?.timeline?.types,
+  };
+};
 
 export const homeserver = (
   token: string,
@@ -235,6 +280,15 @@ export const homeserver = (
   const waiting = new Set<() => void>();
   /** Whether a sync since a token with nothing new waits up to its timeout, as a homeserver does. */
   const longPoll = { on: true };
+  /**
+   * What a room joined since a token gives: only what came after that token, as Tuwunel answers, or
+   * (`recent`) its recent history too, as others do.
+   */
+  const joins = { lost: false, most: 0, now: 0, recent: false };
+  /** The rooms whose invitation cannot be accepted, and what the homeserver says instead. */
+  const refusedJoins = new Map<string, Refusal>();
+  /** What reached the bridge as this account's own doing, not marked as the bridge's. */
+  const seenByBridge: string[] = [];
   const state = new Map<string, Event[]>();
   const timeline = new Map<string, Event[]>();
   const media = new Map<string, File>();
@@ -248,8 +302,16 @@ export const homeserver = (
   ) => {
     seq += 1;
     const event = { ...each, seq };
-    where.set(room, [...(where.get(room) ?? []), event]);
-    if (where === timeline) {
+    where.set(room, [
+      ...(where.get(room) ?? []).filter(
+        (one) =>
+          where === timeline ||
+          one.type !== event.type ||
+          one.state_key !== event.state_key
+      ),
+      event,
+    ]);
+    if (where === timeline || event.state_key === USER) {
       for (const release of waiting) {
         release();
       }
@@ -258,28 +320,46 @@ export const homeserver = (
   };
   for (const [room, direct, others, name] of PEOPLE) {
     add(room, bridgeInfo(room, direct, options.receiver), state);
-    for (const [who, shown] of [
-      [USER, "iii"],
-      [BOT, "WhatsApp bridge bot"],
-      ...others,
-    ]) {
+    add(room, invited(room, BOT), state);
+    for (const [who, shown] of [[BOT, "WhatsApp bridge bot"], ...others]) {
       add(room, member(room, who, shown), state);
     }
     add(room, named(room, name), state);
   }
-  add(MANAGEMENT, member(MANAGEMENT, USER, "iii"), state);
+  add(MANAGEMENT, member(MANAGEMENT, BOT, "WhatsApp bridge bot"), state);
+  add(MANAGEMENT, invited(MANAGEMENT, BOT), state);
+  // bridgev2 gives a login's space bridge info of its own, with the login as its receiver.
+  add(SPACE, created(SPACE, "m.space"), state);
+  add(
+    SPACE,
+    {
+      ...bridgeInfo(SPACE, false, "41790000009"),
+      content: {
+        ...bridgeInfo(SPACE, false, "41790000009").content,
+        "com.beeper.room_type.v2": "personal_filtering_space",
+      },
+    },
+    state
+  );
+  add(SPACE, member(SPACE, BOT, "WhatsApp bridge bot"), state);
+  add(SPACE, invited(SPACE, BOT), state);
 
   /** A direct portal room held by one login, as a bridge with split portals makes it. */
-  const portal = (room: string, receiver: string, title: string) => {
+  const portal = (
+    room: string,
+    receiver: string,
+    title: string,
+    inviter = BOT
+  ) => {
     add(room, bridgeInfo(room, true, receiver), state);
     for (const [who, shown] of [
-      [USER, "iii"],
       [BOT, "WhatsApp bridge bot"],
       [ALICE, "Alice Example"],
     ] as const) {
       add(room, member(room, who, shown), state);
     }
     add(room, named(room, title), state);
+    add(room, invited(room, inviter), state);
   };
 
   /** A message arriving in a room; its event. */
@@ -320,17 +400,39 @@ export const homeserver = (
     );
 
   const all = () =>
-    [...timeline.values()].flat().toSorted((a, b) => a.seq - b.seq);
+    [...timeline.values()]
+      .flat()
+      .filter((each) => each.type !== "m.room.member")
+      .toSorted((a, b) => a.seq - b.seq);
   const find = (id: string) => all().find((each) => each.event_id === id);
   const stateOf = (room: string) => state.get(room) ?? [];
+  /** This account's own member event in a room: invited, joined or gone. */
+  const own = (room: string) =>
+    stateOf(room).find(
+      (each) => each.type === "m.room.member" && each.state_key === USER
+    );
+  const isJoined = (room: string) => {
+    const mine = own(room);
+    return mine !== undefined && membershipOf(mine) === "join";
+  };
+  /** Another account changes this one's membership: a new invitation, or a removal. */
+  const setMembership = (
+    room: string,
+    membership: "invite" | "leave",
+    sender = BOT
+  ) => add(room, { ...invited(room, sender), content: { membership } }, state);
 
   const joinedOf = (
     room: string,
     events: readonly Event[],
     limit: number,
-    stateTypes: readonly string[] | undefined
+    stateTypes: readonly string[] | undefined,
+    types: readonly string[] | undefined,
+    joinedSince: boolean
   ): Json => {
-    const shown = limit === 0 ? [] : events.slice(-limit);
+    // As Tuwunel does: the newest events of any type first, and only then the types asked for.
+    const newest = limit === 0 ? [] : events.slice(-limit);
+    const shown = newest.filter((each) => types?.includes(each.type) ?? true);
     return {
       state: {
         events: stateOf(room)
@@ -339,39 +441,80 @@ export const homeserver = (
       },
       summary: {
         "m.joined_member_count": stateOf(room).filter(
-          (each) => each.type === "m.room.member"
+          (each) =>
+            each.type === "m.room.member" && membershipOf(each) === "join"
         ).length,
       },
       timeline: {
         events: shown.map(wire),
-        limited: shown.length < events.length,
+        limited: joinedSince || newest.length < events.length,
       },
       unread_notifications: { notification_count: room === ROOM ? 1 : 0 },
     };
   };
 
+  /** A room this account is not in, as a sync gives it: an invitation, or one it is gone from. */
+  const notJoined = (room: string, mine: Event) =>
+    membershipOf(mine) === "invite"
+      ? {
+          invite: {
+            [room]: {
+              invite_state: {
+                events: [
+                  ...stateOf(room).filter((each) =>
+                    ["m.room.create", "m.room.name"].includes(each.type)
+                  ),
+                  mine,
+                ].map(({ content, sender, state_key, type }) => ({
+                  content,
+                  sender,
+                  state_key: state_key ?? "",
+                  type,
+                })),
+              },
+            },
+          },
+          leave: {},
+        }
+      : { invite: {}, leave: { [room]: {} } };
+
   const syncAnswer = ({ query }: Pick<Asked, "query">) => {
-    const filter = Option.getOrUndefined(
-      Schema.decodeUnknownOption(Filter)(query.filter ?? "{}")
-    )?.room;
-    const since = query.since === undefined ? undefined : Number(query.since);
-    const types = filter?.timeline?.types;
-    const limit = filter?.timeline?.limit ?? 10;
-    // A sync since a token holds no state, only what is new.
-    const stateTypes = since === undefined ? filter?.state?.types : [];
+    const { limit, rooms, since, stateTypes, types } = askedOf(query);
     const join: Content = {};
+    const invite: Content = {};
+    const leave: Content = {};
     for (const room of new Set([...state.keys(), ...timeline.keys()])) {
-      const asked = filter?.rooms?.includes(room) ?? true;
+      const asked = rooms?.includes(room) ?? true;
+      const mine = own(room);
+      const changed = (mine?.seq ?? 0) > (since ?? 0);
+      if (mine === undefined || membershipOf(mine) !== "join") {
+        if (asked && changed && mine !== undefined) {
+          const gone = notJoined(room, mine);
+          Object.assign(invite, gone.invite);
+          Object.assign(leave, since === undefined ? {} : gone.leave);
+        }
+        continue;
+      }
+      const joinedSince = since !== undefined && changed;
       const events = (timeline.get(room) ?? []).filter(
         (each) =>
-          (since === undefined || each.seq > since) &&
-          (types?.includes(each.type) ?? true)
+          since === undefined ||
+          each.seq > since ||
+          (joinedSince && joins.recent)
       );
-      if (asked && (since === undefined || events.length > 0)) {
-        join[room] = joinedOf(room, events, limit, stateTypes);
+      const wanted = events.some((each) => types?.includes(each.type) ?? true);
+      if (asked && (since === undefined || joinedSince || wanted)) {
+        join[room] = joinedOf(
+          room,
+          events,
+          limit,
+          stateTypes,
+          types,
+          joinedSince
+        );
       }
     }
-    return { next_batch: String(seq), rooms: { join } };
+    return { next_batch: String(seq), rooms: { invite, join, leave } };
   };
   const syncOf = (asked: Asked): Answer => syncAnswer(asked);
 
@@ -386,7 +529,9 @@ export const homeserver = (
     path === SYNC &&
     query.since !== undefined &&
     Number(query.timeout ?? "0") > 0 &&
-    Object.keys(syncAnswer({ query }).rooms.join).length === 0;
+    Object.values(syncAnswer({ query }).rooms).every(
+      (rooms) => Object.keys(rooms).length === 0
+    );
 
   const historyOf = ({ found, query }: Asked): Answer => {
     const room = found.room ?? "";
@@ -431,7 +576,9 @@ export const homeserver = (
     const results = all()
       .filter(
         (each) =>
-          each.type === "m.room.message" && (bodyOf(each) ?? "").includes(words)
+          each.type === "m.room.message" &&
+          isJoined(each.room_id) &&
+          (bodyOf(each) ?? "").includes(words)
       )
       .toReversed()
       .map((each) => ({ result: wire(each) }));
@@ -462,6 +609,31 @@ export const homeserver = (
       found.type
     ).event_id,
   });
+
+  /** Accepts an invitation, as this account's own member event. */
+  const joined = ({ body, found }: Asked): Answer => {
+    const room = found.room ?? "";
+    const mine = own(room);
+    const content = Schema.decodeUnknownSync(AsContent)(body);
+    if (
+      found.user !== USER ||
+      content.membership !== "join" ||
+      mine === undefined ||
+      membershipOf(mine) === "leave"
+    ) {
+      return FORBIDDEN;
+    }
+    // A bridge drops only what carries its own name; anything else it handles as this person's doing.
+    const [, network] =
+      /^@(?<network>[a-z]+)(?:bot:|_)/u.exec(mine.sender) ?? [];
+    if (content["fi.mau.double_puppet_source"] !== `mautrix-${network}`) {
+      seenByBridge.push(room);
+    }
+    const event = add(room, { ...mine, content, sender: USER }, state);
+    // The join is an event of the room as any other, its newest one now.
+    timeline.set(room, [...(timeline.get(room) ?? []), event]);
+    return { event_id: event.event_id };
+  };
 
   /** Change room state after the upload reaches the server, before it answers. */
   const afterUpload: AfterUpload = {};
@@ -501,6 +673,11 @@ export const homeserver = (
     ],
     [
       "PUT",
+      new RegExp(`^${ROOMS}/state/m\\.room\\.member/(?<user>[^/]+)$`, "u"),
+      joined,
+    ],
+    [
+      "PUT",
       new RegExp(`^${ROOMS}/redact/(?<event>[^/]+)/(?<txn>[^/]+)$`, "u"),
       redact,
     ],
@@ -528,7 +705,12 @@ export const homeserver = (
             decodeURIComponent(value),
           ])
         );
-        return route({ ...asked, found: parts });
+        // A room's content is only for who is in it.
+        return parts.room !== undefined &&
+          parts.user === undefined &&
+          !isJoined(parts.room)
+          ? FORBIDDEN
+          : route({ ...asked, found: parts });
       }
     }
     return MISSING;
@@ -577,7 +759,27 @@ export const homeserver = (
       });
       return;
     }
+    const refusedJoin = [...refusedJoins].find(
+      ([room]) =>
+        request.method === "PUT" &&
+        url.pathname.includes(`/${encodeURIComponent(room)}/state/`)
+    )?.[1];
+    if (refusedJoin !== undefined) {
+      const { status, ...said } = refusedJoin;
+      send(response, status, said);
+      return;
+    }
+    const joining =
+      request.method === "PUT" &&
+      url.pathname.includes("/state/m.room.member/");
+    if (joining) {
+      joins.now += 1;
+      joins.most = Math.max(joins.most, joins.now);
+    }
     const respond = () => {
+      if (joining) {
+        joins.now -= 1;
+      }
       const answer = answerTo(
         request.method,
         { body, query, raw, type },
@@ -585,6 +787,8 @@ export const homeserver = (
       );
       if (answer === MISSING) {
         send(response, 404, { errcode: "M_NOT_FOUND", error: "Not found" });
+      } else if (answer === FORBIDDEN) {
+        send(response, 403, { errcode: "M_FORBIDDEN", error: "Not in it" });
       } else if (answer instanceof File) {
         response.writeHead(200, { "content-type": answer.type });
         response.end(answer.data);
@@ -592,6 +796,18 @@ export const homeserver = (
         send(response, 200, answer);
       }
     };
+    if (joining && joins.lost) {
+      // It is done, and the answer never comes back.
+      joins.now -= 1;
+      answerTo(request.method, { body, query, raw, type }, url.pathname);
+      send(response, 504, { error: "Took too long" });
+      return;
+    }
+    if (joining) {
+      // Answered a turn later, so requests made together are here together.
+      setImmediate(respond);
+      return;
+    }
     if (!holds(request.method, url.pathname, query)) {
       respond();
       return;
@@ -628,10 +844,15 @@ export const homeserver = (
     refusing,
     handle,
     held,
+    isJoined,
+    joins,
     longPoll,
     media,
     portal,
     recorded,
+    refusedJoins,
+    seenByBridge,
+    setMembership,
     setPortal: (room: string, network: string, receiver: string) => {
       const info = stateOf(room).find((each) => each.type === "m.bridge");
       assert.ok(info !== undefined);

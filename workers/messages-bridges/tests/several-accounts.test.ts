@@ -43,6 +43,7 @@ const keptSideBySide = async (count: number) => {
     });
     w.hs.portal(`!chat-${each.account}:example.org`, each.login, each.account);
   }
+  await w.acceptInvitations();
   await Promise.all(
     numbers.map(async (each) => {
       await w.keep(each.account, each.login);
@@ -133,6 +134,7 @@ test("each account of a network keeps its own line: a message sent between two k
     });
     w.hs.portal(`!chat-${each.account}:example.org`, each.login, each.account);
   }
+  await w.acceptInvitations();
   await w.keep(
     work.account,
     work.login,

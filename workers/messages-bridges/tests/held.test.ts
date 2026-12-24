@@ -41,6 +41,7 @@ const ready = async (timer?: Timer) => {
   await w.keep("signal", "s", "signal");
   w.hs.portal(signal, "s", "elsewhere");
   w.hs.setPortal(signal, "signal", "s");
+  await w.acceptInvitations();
   const first = await w.run(call(look, {}));
   assert.ok(first._tag === "Success" && first.success.first);
   w.hs.arrive(GROUP, ALICE, sample);

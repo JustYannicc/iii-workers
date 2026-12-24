@@ -185,8 +185,16 @@ const Info = Schema.Struct({
     Schema.Struct({ "fi.mau.receiver": Schema.optionalKey(Schema.String) })
   ),
   "com.beeper.room_type": Schema.optionalKey(Schema.String),
+  "com.beeper.room_type.v2": Schema.optionalKey(Schema.String),
   protocol: Schema.Struct({ id: Schema.String }),
 });
+
+/**
+ * Spaces hold rooms, never messages, and carry bridge info as a chat does: the bridge's own space
+ * for each login (mautrix-go v0.34.0 bridgev2/space.go L136-146, v0.33.0 L158-170), and a portal that
+ * is one, such as a WhatsApp community (bridgev2/portal.go L4953).
+ */
+const SPACES = new Set(["personal_filtering_space", "space"]);
 
 /** What a portal room's bridge info says: its network, the login holding it, and whether it is direct. */
 export const portalInfo = (state: readonly RoomEvent[]) => {
@@ -197,7 +205,8 @@ export const portalInfo = (state: readonly RoomEvent[]) => {
         : []
     )
     .find(Option.isSome);
-  return info === undefined
+  return info === undefined ||
+    SPACES.has(info.value["com.beeper.room_type.v2"] ?? "")
     ? undefined
     : {
         direct: info.value["com.beeper.room_type"] === "dm",
@@ -262,6 +271,10 @@ export const namesOf = (state: readonly RoomEvent[]) => {
   }
   return names;
 };
+
+/** The bridge bot of a network, which every portal of it holds. */
+export const botOf = (network: string) => (id: string) =>
+  id.startsWith(`@${network}bot:`);
 
 /** Who counts as the account's owner in a chat: the worker's user, and the login's own ghost. */
 export const selfOf = (user: string, account: string) => {

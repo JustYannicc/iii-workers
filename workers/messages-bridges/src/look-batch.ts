@@ -8,12 +8,18 @@ import { isEdit } from "./history-map.ts";
 import { Machine } from "./machine.ts";
 import { MESSAGE_TYPES, sync } from "./matrix.ts";
 import type { Joined, RoomEvent, Synced } from "./matrix.ts";
-import { accountId, networkName, portalInfo, selfOf } from "./portals.ts";
+import {
+  accountId,
+  botOf,
+  networkName,
+  portalInfo,
+  selfOf,
+} from "./portals.ts";
 import { accept, eventIdOf, newsOf } from "./record.ts";
 import type { FollowedRecord, Found } from "./record.ts";
+import { roomsNoted } from "./rooms-noted.ts";
 import { settings } from "./settings.ts";
 import {
-  botOf,
   fallbackLogins,
   isKept,
   keptLoginsByNetwork,
@@ -31,8 +37,71 @@ export const lookFilter = (limit: number) => ({
   },
 });
 
+/** The most events of one room a look asks for. */
+const PER_ROOM = 100;
+const MESSAGES: ReadonlySet<string> = new Set(MESSAGE_TYPES);
+
+/**
+ * What is new since a token in the rooms named, for rooms joined since then. A homeserver calls the
+ * timeline of every such room limited, however few events it has (Tuwunel v2.1.0
+ * src/api/client/sync/v3/joined/mod.rs L745), and may cut it to the newest events of any type before
+ * it leaves out the types not asked for (L462-479, L767-774), so messages can be missing from a short
+ * answer. So every type is asked for, and `limited` is said here: the events fill the answer and
+ * do not reach back to where raising the room's messages starts.
+ */
+export const pollRooms = (since: string, rooms: readonly string[]) =>
+  Effect.gen(function* polling() {
+    const { accepted } = yield* roomsNoted;
+    const { room, ...rest } = lookFilter(PER_ROOM);
+    const answer = yield* sync({
+      filter: {
+        ...rest,
+        room: { ...room, rooms: [...rooms], timeline: { limit: PER_ROOM } },
+      },
+      seconds: 0,
+      since,
+    });
+    const join: Record<string, Joined> = {};
+    for (const [id, each] of joined(answer)) {
+      const events = each.timeline?.events ?? [];
+      const line = accepted.get(id)?.line ?? 0;
+      join[id] = {
+        ...each,
+        timeline: {
+          events: events.filter(({ type }) => MESSAGES.has(type)),
+          limited:
+            events.length >= PER_ROOM &&
+            (events[0]?.origin_server_ts ?? 0) >= line,
+        },
+      };
+    }
+    return { ...answer, rooms: { ...answer.rooms, join } } satisfies Synced;
+  });
+
+/** What is new since a token in every room, those joined since then in full (pollRooms). */
 export const poll = (since: string, seconds: number) =>
-  sync({ filter: lookFilter(100), seconds, since });
+  Effect.gen(function* polling() {
+    const answer = yield* sync({
+      filter: lookFilter(PER_ROOM),
+      seconds,
+      since,
+    });
+    const { accepted } = yield* roomsNoted;
+    const joinedSince = joined(answer).flatMap(([id]) =>
+      accepted.get(id)?.before.has(since) === true ? [id] : []
+    );
+    if (joinedSince.length === 0) {
+      return answer;
+    }
+    const whole = yield* pollRooms(since, joinedSince);
+    return {
+      ...answer,
+      rooms: {
+        ...answer.rooms,
+        join: { ...answer.rooms?.join, ...whole.rooms.join },
+      },
+    } satisfies Synced;
+  });
 
 const joined = (answer: Synced) => Object.entries(answer.rooms?.join ?? {});
 
@@ -79,6 +148,7 @@ const batches = (
         rooms,
         deferred
       ),
+      rooms,
       next: main?.next_batch ?? current.since,
       deferred,
       retries,
@@ -161,6 +231,7 @@ const identify = (
 ) =>
   Effect.gen(function* identifying() {
     const { user } = yield* Machine;
+    const { accepted } = yield* roomsNoted;
     const found: Found[] = [];
     let older = 0;
     if (!accounts.byNetwork.has(network)) {
@@ -181,9 +252,14 @@ const identify = (
         continue;
       }
       const self = selfOf(user, account);
-      const line = accounts.since.get(account) ?? lineOf(account);
+      // From when the account was kept, and for a chat whose invitation waited, from when it was
+      // accepted: what came while nobody could read it is history, not news.
+      const line = Math.max(
+        accounts.since.get(account) ?? lineOf(account) ?? 0,
+        accepted.get(room.id)?.line ?? 0
+      );
       for (const each of room.events) {
-        if (line !== undefined && each.origin_server_ts < line) {
+        if (each.origin_server_ts < line) {
           older += 1;
           continue;
         }
@@ -201,10 +277,38 @@ const identify = (
     return { found, older };
   });
 
+/**
+ * Which new chats asked for beside the main answer (`late`) this look takes: not one whose network
+ * was held, so its rooms were skipped, or is held now, since its next retry starts at a token past
+ * the chat's beginning. Those stay to be asked for once the hold is over; asking twice is safe, since
+ * a message is known by its id.
+ */
+const lateTaken = (
+  late: ReadonlySet<string>,
+  rooms: Readonly<Record<string, Joined>>,
+  held: NonNullable<FollowedRecord["held"]>
+) =>
+  Effect.gen(function* sorting() {
+    const kept = yield* roomsNoted;
+    const taken: string[] = [];
+    for (const id of late) {
+      const network = portalInfo(rooms[id]?.state?.events ?? [])?.network;
+      const each = kept.late.get(id);
+      if (!held.some((one) => one.network === network)) {
+        taken.push(id);
+      } else if (each !== undefined) {
+        kept.late.set(id, { ...each, asked: false, network });
+      }
+    }
+    return taken;
+  });
+
 export const takeBatch = (
   current: FollowedRecord,
   room: number,
-  main: Synced | undefined,
+  main:
+    | { readonly answer: Synced; readonly late: ReadonlySet<string> }
+    | undefined,
   retry: boolean,
   lineOf: (id: string) => number | undefined
 ) =>
@@ -216,8 +320,11 @@ export const takeBatch = (
       taken: 0,
       retryAt: undefined,
       answers: new Map<string, Synced>(),
+      late: [],
     };
-    const read = yield* batches(current, main, retry).pipe(Effect.option);
+    const read = yield* batches(current, main?.answer, retry).pipe(
+      Effect.option
+    );
     if (Option.isNone(read)) {
       codes.add("homeserver_unavailable");
       return { ...unchanged, codes };
@@ -279,5 +386,9 @@ export const takeBatch = (
       ]),
       older,
       taken: chosen.length,
+      late: yield* lateTaken(main?.late ?? new Set(), read.value.rooms, [
+        ...(current.held ?? []),
+        ...held,
+      ]),
     };
   });

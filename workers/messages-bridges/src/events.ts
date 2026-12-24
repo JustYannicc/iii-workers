@@ -7,6 +7,9 @@ import * as c from "./contracts.ts";
 import { readRecord } from "./raising.ts";
 import { settings } from "./settings.ts";
 
+/** How often the bridges' invitations are accepted while new messages are not passed on. */
+const INVITATIONS_MS = 300_000;
+
 /** Whether a look ended with nothing to wait for: the next one may start at once. */
 const clean = (looked: Option.Option<typeof c.look.output.Type>) =>
   Option.isSome(looked) &&
@@ -62,6 +65,7 @@ const retryHeld = (changed: Latch.Latch) =>
 export const events = Layer.effectDiscard(
   Effect.gen(function* starting() {
     const changed = yield* Latch.make();
+    let accepted = Number.NEGATIVE_INFINITY;
     yield* Effect.forkScoped(retryHeld(changed));
     yield* Effect.forkScoped(
       Effect.forever(
@@ -72,6 +76,13 @@ export const events = Layer.effectDiscard(
             retrySeconds,
           } = yield* settings.get;
           const started = yield* Clock.currentTimeMillis;
+          // A chat is listed and read only once its invitation is accepted, passed on or not.
+          if (!on && started - accepted >= INVITATIONS_MS) {
+            accepted = started;
+            yield* call(c.look, { only: "invitations" }).pipe(
+              saidOnce("messages-bridges invitations")
+            );
+          }
           const looked = on
             ? yield* call(c.look, { only: "main" }).pipe(
                 saidOnce("messages-bridges look")

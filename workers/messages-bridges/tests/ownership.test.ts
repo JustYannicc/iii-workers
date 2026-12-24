@@ -76,6 +76,7 @@ test("an outage on one network leaves the other free to deliver all 101 events",
   await w.keep("signal", "s", "signal");
   w.hs.portal(room, "s", "elsewhere");
   w.hs.setPortal(room, "signal", "s");
+  await w.acceptInvitations();
   w.wa.whoamiFails.now = true;
   const held = w.hs.arrive(GROUP, ALICE, sample);
   const oldest = w.hs.arrive(room, ALICE, sample);

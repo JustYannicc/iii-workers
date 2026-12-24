@@ -44,8 +44,16 @@ class Failed {
   readonly status: number | undefined;
   readonly reason: string;
   readonly errcode: string | undefined;
-  constructor(status: number | undefined, reason: string, errcode?: string) {
+  /** How long a server that limits requests asks to be left alone. */
+  readonly retryAfterMs: number | undefined;
+  constructor(
+    status: number | undefined,
+    reason: string,
+    errcode?: string,
+    retryAfterMs?: number
+  ) {
     this.errcode = errcode;
+    this.retryAfterMs = retryAfterMs;
     this.status = status;
     this.reason = reason;
   }
@@ -66,6 +74,7 @@ const AnyJson = Schema.fromJsonString(Schema.Json);
 const ErrorBody = Schema.fromJsonString(
   Schema.Struct({
     errcode: Schema.optionalKey(Schema.String),
+    retry_after_ms: Schema.optionalKey(Schema.Finite),
   })
 );
 
@@ -78,9 +87,8 @@ const ERRCODE = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/u;
  * failure's fields reach the engine's traces.
  */
 const refusalOf = async (response: Response) => {
-  const code = Schema.decodeUnknownOption(ErrorBody)(
-    await response.text()
-  ).pipe(
+  const body = Schema.decodeUnknownOption(ErrorBody)(await response.text());
+  const code = body.pipe(
     Option.flatMap(({ errcode }) =>
       errcode === undefined ? Option.none() : Option.some(errcode)
     ),
@@ -91,7 +99,12 @@ const refusalOf = async (response: Response) => {
     code === undefined
       ? `it answered ${response.status}`
       : `it answered ${response.status} (${code})`;
-  return new Failed(response.status, reason, code);
+  // Seconds in the header; the body's milliseconds are the older form.
+  const header = Number(response.headers.get("retry-after") ?? "NaN");
+  const retryAfterMs = Number.isFinite(header)
+    ? header * 1000
+    : Option.getOrUndefined(body)?.retry_after_ms;
+  return new Failed(response.status, reason, code, retryAfterMs);
 };
 
 /** Reads the rest of a body; past `most` bytes it stops, refused. */
@@ -209,7 +222,11 @@ const settle = (where: Where, failure: Failed) => {
         backend: BACKEND,
         reason: `${where.what} did not answer: ${reason}`,
       }),
-      { errcode: failure.errcode, status }
+      {
+        errcode: failure.errcode,
+        retryAfterMs: failure.retryAfterMs,
+        status,
+      }
     );
   }
   // Keep the validated code for local callers. The public failure schema stays unchanged.

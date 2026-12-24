@@ -72,13 +72,13 @@ export const LookCode = Schema.Literals([
   "logins_unread",
 ]).annotate({
   description:
-    "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: a network keeps its earlier sync token until there is room for the rest of its events; cut_short: a room had more new messages than one sync answers (100), and the homeserver left the older ones out; accounts_unread: which accounts are kept here could not be read, so nothing new was taken and the sync token stays where it is (a found login's messages are never taken); logins_unread: a room without a receiver could not be assigned to one kept login. Only its network keeps the earlier sync token.",
+    "state_unavailable: iii's state could not be read, or a room could not be noted there before joining it, so nothing new was taken; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: a network keeps its earlier sync token until there is room for the rest of its events; cut_short: a room had more new events than one sync answers (100, reactions and the like among them), and the homeserver left the older ones out; accounts_unread: which accounts are kept here could not be read, so nothing new was taken and the sync token stays where it is (a found login's messages are never taken); logins_unread: a room without a receiver could not be assigned to one kept login. Only its network keeps the earlier sync token.",
 });
 
 /** One look for new messages. The worker schedules main and held looks independently. */
 export const look = defineFunction({
   description:
-    "Asks the homeserver for messages since the last look, retrying held networks from their own sync tokens, records them in iii's state and hands each to the messages hub, which raises messages::on-message. The worker calls it itself. Each event is raised at least once.",
+    "Asks the homeserver for messages since the last look, accepting the bridges' invitations into their rooms on the way and retrying held networks from their own sync tokens, records them in iii's state and hands each to the messages hub, which raises messages::on-message. The worker calls it itself. Each event is raised at least once.",
   error: BackendFailure,
   guard: {
     unguarded:
@@ -86,9 +86,11 @@ export const look = defineFunction({
   },
   id: "messages-bridges::events::look",
   input: Schema.Struct({
-    only: Schema.optionalKey(Schema.Literals(["main", "held"])).annotate({
+    only: Schema.optionalKey(
+      Schema.Literals(["main", "held", "invitations"])
+    ).annotate({
       description:
-        "Poll the main token or retry due holds. Omit to do both in one look.",
+        "main polls the main token, held retries due holds, and omitted does both in one look. invitations only accepts the bridges' invitations into their rooms: it reads, records and raises no message.",
     }),
   }),
   internal: true,
@@ -109,7 +111,7 @@ export const look = defineFunction({
     new: Schema.Int.annotate({ description: "Messages this look took." }),
     older: Schema.Int.annotate({
       description:
-        "Messages this look passed over as sent before their account was signed in here (the history a bridge copies in at a sign-in): never raised, and the sync token moves past them.",
+        "Messages this look passed over as sent before their account was signed in here (the history a bridge copies in at a sign-in), or before a chat whose invitation had been waiting could be read: never raised, and the sync token moves past them.",
     }),
     raised: Schema.Int.annotate({ description: "Events the engine took." }),
     waiting: Schema.Int.annotate({
@@ -191,6 +193,26 @@ export const accountCheck = defineFunction({
     }).annotate({
       description:
         "Networks whose bridge lists more than one login while some of their portal rooms name no receiver: the bridge sends into such a room from whichever of those logins it finds first, so none of them is any account's chat, and a further sign-in is refused, until the bridge splits portals per login. Apart from ok. Counts only.",
+    }),
+    waiting_rooms: Schema.Struct({
+      networks: Schema.Array(
+        Schema.Struct({
+          network: Schema.String.annotate({
+            description: "The network whose bridge sent the invitations.",
+          }),
+          rooms: Schema.Int.annotate({
+            description:
+              "How many of its chats this worker was invited into and has not joined.",
+          }),
+        })
+      ),
+      unchecked: Schema.Array(Schema.String).annotate({
+        description:
+          "Networks whose waiting chats could not be counted, because the homeserver did not answer.",
+      }),
+    }).annotate({
+      description:
+        "Chats that cannot be read although their account is connected: the bridge invited this worker into their room and the invitation is not accepted yet. The worker accepts them by itself within a look or two, so one that stays is one the homeserver refuses. Apart from ok. Counts only.",
     }),
   }),
   readOnly: true,

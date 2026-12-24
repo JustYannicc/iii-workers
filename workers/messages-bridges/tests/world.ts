@@ -8,6 +8,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
 import { reportAccount } from "connect/contracts";
 import { Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import {
   call,
@@ -22,6 +23,7 @@ import { deliver, NotRaised } from "messages/backend";
 import type { BackendEvent } from "messages/backend";
 import { onTestFinished } from "vitest";
 
+import * as c from "../src/contracts.ts";
 import type { MachineEnvironment } from "../src/environment.ts";
 import { functions } from "../src/functions.ts";
 import { Machine } from "../src/machine.ts";
@@ -109,6 +111,8 @@ export const world = async (
     readonly accepts?: string;
     /** The login the homeserver's own rooms name as their receiver: a bridge with split portals. */
     readonly receiver?: string;
+    /** Leaves the bridge's invitations unanswered: the worker has not looked yet. */
+    readonly invited?: boolean;
   } = {}
 ) => {
   const hs = homeserver(given.accepts ?? MATRIX_TOKEN, {
@@ -142,6 +146,8 @@ export const world = async (
   };
   const machine: MachineEnvironment =
     given.unset === undefined ? complete : { ...complete, unset: given.unset };
+  /** The machine as this process holds it: what the worker keeps in memory goes with it. */
+  const running = { machine };
   const memory = memoryState();
   /** State functions that fail while named here, as iii's state worker not answering. */
   const stateDown = new Set<string>();
@@ -238,7 +244,7 @@ export const world = async (
           ...given.settings,
         })
       ),
-      Layer.provideMerge(Layer.succeed(Machine, machine)),
+      Layer.provideMerge(Layer.succeed(Machine, running.machine)),
       Layer.provideMerge(
         testLayer({
           caller: { worker: caller },
@@ -294,8 +300,32 @@ export const world = async (
       throw new Error("the stand-in state did not keep the account");
     }
   };
+  /**
+   * The worker accepts the bridge's invitations that wait, before any message here was sent (the
+   * test clock starts at 0). What it took is left out of what the test then counts.
+   */
+  const acceptInvitations = async () => {
+    const before = { events: events.length, recorded: hs.recorded.length };
+    await Effect.runPromise(
+      call(c.look, { only: "invitations" }).pipe(
+        Effect.provide(
+          Layer.provideMerge(layerFor("messages"), TestClock.layer())
+        )
+      )
+    );
+    events.length = before.events;
+    hs.recorded.length = before.recorded;
+  };
+  if (given.invited !== true && given.unset === undefined) {
+    await acceptInvitations();
+  }
   return {
+    acceptInvitations,
     claimed,
+    /** The process starts again: what it kept in memory is gone, iii's state stays. */
+    restart: () => {
+      running.machine = { ...machine };
+    },
     keep,
     /** The worker's layer, as `run` builds it, for a test that provides more around it. */
     layer: layerFor,
