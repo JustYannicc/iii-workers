@@ -82,7 +82,7 @@ Every function takes `account`, the name of a connected PlanetScale account, and
 | `planetscale::databases::list`, `planetscale::databases::get` | An organization's databases, and one database |
 | `planetscale::branches::list`, `planetscale::branches::get` | A database's branches, and one branch |
 | `planetscale::branches::create` | Makes a development branch, which PlanetScale can bill; asks the person |
-| `planetscale::branches::delete` | Deletes a branch for good; asks the person |
+| `planetscale::branches::delete` | Deletes a branch for good, with its data and access to its backups; asks the person |
 | `planetscale::metrics::get` | A branch's metrics over a period, as time series |
 | `planetscale::metrics::instant` | A branch's current values per pod |
 | `planetscale::metrics::queries` | Time series for one query pattern, or the top ones |

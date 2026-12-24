@@ -247,8 +247,16 @@ export const crawling = asked(
       Schema.isBetween({ maximum: 100_000, minimum: 1 })
     ).annotate({
       description:
-        "The most pages, each of which costs a credit; at most the crawl_pages_most setting.",
+        "The most pages, each of which costs a credit, and a PDF one more for each of its pages; at most the crawl_pages_most setting.",
     }),
+    pdf_pages: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 10_000, minimum: 1 })
+      ).annotate({
+        description:
+          "The most pages read of each PDF, from its first; all of them unless given. Firecrawl charges a credit for each page of a PDF.",
+      })
+    ),
     sitemap: Schema.optionalKey(Sitemap),
     subdomains: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "Follow links to subdomains." })
@@ -261,7 +269,7 @@ export const crawling = asked(
 export const startCrawl = defineFunction({
   approvalDescribe: describeId({ id: "firecrawl::crawl" }),
   description:
-    "Starts reading a whole site, or a part of it, as Markdown, page by page, at Firecrawl, and returns at once with its crawl_id; read the pages with firecrawl::crawl::items. Every page costs a credit, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), with the most pages it may take. For a small crawl run on the engine's own machine, browser::crawl.",
+    "Starts reading a whole site, or a part of it, as Markdown, page by page, at Firecrawl, and returns at once with its crawl_id; read the pages with firecrawl::crawl::items. Every page costs a credit, and a PDF one more for each of its pages, so it runs only on the person's approval of exactly this call (NeedsPersonApproval otherwise), with the most pages it may take. For a small crawl run on the engine's own machine, browser::crawl.",
   error: Schema.Union([...Costly.members, NeedsPersonApproval]),
   id: "firecrawl::crawl",
   // Firecrawl charges the card for more credits when auto top-up is on.

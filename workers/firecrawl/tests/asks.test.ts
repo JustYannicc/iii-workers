@@ -108,6 +108,20 @@ test("an approved crawl reads pages as Markdown, up to its limit", async () => {
   assert.deepEqual(result.success, { crawl_id: "crawl-1", limit: 50 });
 });
 
+test("pages of a PDF past pdf_pages are not read, and images still are", async () => {
+  const { sent } = await asked(startCrawl, { ...crawl, pdf_pages: 5 });
+  assert.deepEqual(sent[0]?.body, {
+    excludePaths: ["blog/.*"],
+    limit: 50,
+    scrapeOptions: {
+      formats: [{ type: "markdown" }],
+      onlyMainContent: true,
+      parsers: [{ maxPages: 5, type: "pdf" }, "image"],
+    },
+    url: "https://docs.example.org",
+  });
+});
+
 test("nothing is crawled without the approval, or past crawl_pages_most", async () => {
   const held = await asked(startCrawl, crawl, false);
   assert.ok(held.result._tag === "Failure");
@@ -124,7 +138,7 @@ test("nothing is crawled without the approval, or past crawl_pages_most", async 
 test("the line says what is crawled and the most it can cost, field by field", async () => {
   assert.equal(
     await lineOf(describeCrawl, crawl),
-    'Crawl "https://docs.example.org" (not "blog/.*"): up to 50 pages, one Firecrawl credit each. With auto top-up on, Firecrawl charges the card for more credits. As account "work"'
+    'Crawl "https://docs.example.org" (not "blog/.*"): up to 50 pages, one Firecrawl credit each, one more for each page of a PDF. With auto top-up on, Firecrawl charges the card for more. As account "work"'
   );
   await showsEach(startCrawl, describeCrawl, {
     plain: crawl,
@@ -136,11 +150,33 @@ test("the line says what is crawled and the most it can cost, field by field", a
       { exclude_paths: [] },
       { include_paths: ["docs/.*"] },
       { limit: 51 },
+      { pdf_pages: 5 },
       { sitemap: "skip" },
       { subdomains: true },
       { url: "https://example.org" },
     ],
   });
+  // Nothing is filtered by an empty list, and one of a thing is said as one.
+  assert.match(
+    await lineOf(describeCrawl, {
+      ...crawl,
+      depth: 1,
+      exclude_paths: [],
+      include_paths: [],
+      limit: 1,
+      pdf_pages: 5,
+    }),
+    /^Crawl "https:\/\/docs\.example\.org" \(1 link deep\): up to 1 page, .* page of a PDF \(at most 5 read of each\)\. With/u
+  );
+  // An ordinary address with its filters fits.
+  assert.match(
+    await lineOf(describeCrawl, {
+      ...crawl,
+      include_paths: ["docs/.*"],
+      url: "https://docs.example.org/en/latest/guides/index.html",
+    }),
+    /^Crawl /u
+  );
   const long = await asked(
     startCrawl,
     { ...crawl, include_paths: ["docs/.*".repeat(40)] },
