@@ -30,6 +30,8 @@ const index = "fixture-1";
 /** The count of resets the fixture's first account has. */
 const COUNT = /2 · refills week/u;
 
+const RESET = { outcome: "reset", provider: "claude" } as const;
+
 type Tab = ReturnType<typeof engine>;
 /** Presses Use one on the first account that has a reset, and says yes. */
 const useOne = async (page: Awaited<ReturnType<Tab["visit"]>>) => {
@@ -313,7 +315,7 @@ test("changed settings take the usage history of the place before off the open p
 test("a use under way stays busy through changed settings, and is not sent again", async () => {
   const { answers, host, visit } = engine();
   const page = await visit();
-  const ends = Deferred.makeUnsafe<{ readonly outcome: "reset" }>();
+  const ends = Deferred.makeUnsafe<typeof RESET>();
   answers(resetUse, async () => await Effect.runPromise(Deferred.await(ends)));
   await useOne(page);
   assert.match(page.row(AMBER), /Using one…/u);
@@ -330,7 +332,7 @@ test("a use under way stays busy through changed settings, and is not sent again
       .every(({ disabled }) => disabled)
   );
   await act(async () => {
-    Deferred.doneUnsafe(ends, Effect.succeed({ outcome: "reset" }));
+    Deferred.doneUnsafe(ends, Effect.succeed(RESET));
     await Promise.resolve();
   });
   await settle();
@@ -347,4 +349,70 @@ test("while the resets are read again the row says when its count is from", asyn
   });
   await settle();
   assert.match(page.row(AMBER), /As of \d\d:\d\d/u);
+});
+
+/** Sends a use, changes the settings before it answers, and lets it answer. */
+const usedThroughSettings = async (after?: (tab: Tab) => void) => {
+  const tab = engine();
+  const page = await tab.visit();
+  const ends = Deferred.makeUnsafe<typeof RESET>();
+  tab.answers(
+    resetUse,
+    async () => await Effect.runPromise(Deferred.await(ends))
+  );
+  await useOne(page);
+  after?.(tab);
+  await act(async () => {
+    await tab.host.fire("gateway::on-config-change");
+  });
+  await settle();
+  await act(async () => {
+    Deferred.doneUnsafe(ends, Effect.succeed(RESET));
+    await Promise.resolve();
+  });
+  await settle();
+  return page;
+};
+
+test("a use that ends under changed settings says how it went on its own account", async () => {
+  const page = await usedThroughSettings();
+  assert.match(page.row(AMBER), /Reset used\./u);
+});
+
+test("a use that ends under changed settings says nothing on another place's account", async () => {
+  const page = await usedThroughSettings(({ answers }) => {
+    answers(resetsList, () => ({
+      accounts: [
+        {
+          account: "another-place",
+          index,
+          provider: "claude",
+          resets: [],
+          state: "read",
+        },
+      ],
+      readAt: stamp(0),
+    }));
+  });
+  assert.doesNotMatch(page.row(AMBER), /Using one…|Reset used/u);
+});
+
+test("a use refused for want of a connection says so also after changed settings", async () => {
+  const { host, visit } = engine();
+  const page = await visit();
+  await act(async () => {
+    await host.fire("gateway::on-config-change");
+  });
+  await settle();
+  await page.press("Use one");
+  await act(async () => {
+    host.connection("disconnected");
+    await Promise.resolve();
+  });
+  await page.press("Use the reset");
+  await settle();
+  assert.match(
+    page.row(AMBER),
+    /Nothing was sent: this page is not connected/u
+  );
 });

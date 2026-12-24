@@ -189,14 +189,21 @@ const LastUse = ({
   );
 };
 
-/** An account's last use: sent, under way, and how it went under the settings there are now. */
-const useLastUse = (index: string) => {
+/**
+ * An account's last use: sent, under way, and how it went. That is said only while the settings are
+ * those it ended under, and where they changed meanwhile, only on the account it was sent for:
+ * another place can have an account of its own under the same index.
+ */
+const useLastUse = (index: string, entry: AccountResets | undefined) => {
   const [result, send] = useAtom(State.useReset(index), { mode: "promise" });
   const ended = useAtomValue(State.resetEnded(index));
   const cleared = useAtomValue(clearings);
   const busy = result.waiting;
-  // How it went under settings from before says nothing of the account that has the row now.
-  if (busy || ended !== cleared) {
+  const isSamePlace =
+    ended?.cleared === cleared &&
+    (ended.sent === cleared ||
+      (entry?.state === "read" && entry.account === ended.account));
+  if (busy || !isSamePlace) {
     return { busy, failure: undefined, send, used: undefined };
   }
   return {
@@ -222,11 +229,11 @@ export const useResets = ({
 }) => {
   const list = useResetList();
   const now = useAtomValue(State.now);
-  const { busy, failure, send, used } = useLastUse(account.index);
-  const asking = useQuestion(account, confirm);
   const entry = list.shown?.accounts.find(
     ({ index }) => index === account.index
   );
+  const { busy, failure, send, used } = useLastUse(account.index, entry);
+  const asking = useQuestion(account, confirm);
   const name = accountName(account);
 
   const askAndUse = async (offer: string) => {

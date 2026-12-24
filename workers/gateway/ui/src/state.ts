@@ -329,9 +329,18 @@ export const checkResets = Atom.family((index: string) => {
   );
 });
 
-/** How often the page was cleared when an account's last use ended: how it went is of that place. */
+/** An account's last use that ended. */
+interface UseEnded {
+  /** The fingerprint of the account it was sent for. */
+  readonly account: string;
+  /** How often the page was cleared when it ended. */
+  readonly cleared: number;
+  /** The same when it was sent. */
+  readonly sent: number;
+}
+
 export const resetEnded = Atom.family((_index: string) =>
-  Atom.make(0).pipe(Atom.keepAlive)
+  Atom.make<UseEnded | undefined>(undefined).pipe(Atom.keepAlive)
 );
 
 /**
@@ -341,18 +350,29 @@ export const resetEnded = Atom.family((_index: string) =>
  */
 export const useReset = Atom.family((index: string) => {
   const send = action(resetUse, writeOptions);
-  return Atom.fn<typeof resetUse.input.Type>()((input, get) =>
-    Effect.gen(function* sendReset() {
+  return Atom.fn<typeof resetUse.input.Type>()((input, get) => {
+    const sent = get.registry.get(clearings);
+    return Effect.gen(function* sendReset() {
       // A call made while the tab is away would go out once it is back, long after the yes.
       yield* requireConnected;
       const answered = yield* Effect.exit(get.setResult(send, input));
       get.refresh(resets);
       get.refresh(accounts);
       yield* Effect.ignore(get.result(resets, { suspendOnWaiting: true }));
-      get.set(resetEnded(index), get.registry.get(clearings));
       return yield* answered;
-    })
-  ).pipe(Atom.keepAlive);
+    }).pipe(
+      // Before the answer is there, so the row never asks how a use went that has just ended.
+      Effect.ensuring(
+        Effect.sync(() => {
+          get.set(resetEnded(index), {
+            account: input.account,
+            cleared: get.registry.get(clearings),
+            sent,
+          });
+        })
+      )
+    );
+  }).pipe(Atom.keepAlive);
 });
 
 // Each sign-in call is a plain call, not an atom, so it settles after the panel closes. The
