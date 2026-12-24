@@ -12,6 +12,7 @@ import { onTestFinished, test } from "vitest";
 
 import {
   accountsOf,
+  deleteAccount,
   findAccount,
   onOf,
   services,
@@ -174,6 +175,43 @@ test("a page that stayed open goes on asking how it stands: waiting, then ran ou
     gone
   );
 });
+
+for (const [what, takeAway] of [
+  [
+    "a newer one replaced",
+    (state: string) => SignIns.use((signIns) => signIns.forget(state)),
+  ],
+  [
+    "another one overtook",
+    (state: string) =>
+      Effect.gen(function* overtakes() {
+        const other = yield* press();
+        yield* ends(answer(other.url).send);
+        const [record] = yield* accountsOf("google");
+        assert.ok(record !== undefined);
+        const signIns = yield* SignIns;
+        const ended = yield* signIns.overtaken(state, record);
+        yield* deleteAccount(record);
+        return ended;
+      }),
+  ],
+] as const) {
+  test(`a sign-in ${what} is not brought back by a restart: its answer connects nothing`, async () => {
+    const world = makeWorld({ consoles });
+    const { url } = await from(world)(
+      Effect.gen(function* takenAway() {
+        yield* setUp;
+        const started = yield* press();
+        const state = new URL(started.url).searchParams.get("state") ?? "";
+        assert.equal(yield* takeAway(state), true);
+        return started;
+      })
+    );
+    const page = await from(world)(ends(answer(url).send));
+    assert.match(page.headers.location ?? page.body, /expired|took too long/u);
+    assert.deepEqual(await from(world)(connected), []);
+  });
+}
 
 test("a sign-in is used once: its answer again after another restart changes nothing", async () => {
   const world = makeWorld({ consoles });
