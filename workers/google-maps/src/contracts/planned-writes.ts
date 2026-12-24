@@ -76,6 +76,8 @@ export const removeSaved = defineFunction({
     id: "google-maps::saved::remove",
     route: BROWSER,
   }),
+  keeps:
+    "The answer has the place and its note, and google-maps::saved::add saves it again.",
   input: Schema.Struct({ account, list: listName, place_id: PlaceId }),
   output: Schema.Struct({
     before: SavedPlace.annotate({
