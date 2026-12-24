@@ -5,6 +5,7 @@ import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { changedEvents, receivedEvents } from "./events.ts";
+import { forgetting } from "./forgetting.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -23,7 +24,12 @@ const worker = layer({
 // registered when the worker starts.
 runMain(
   Layer.mergeAll(
-    Layer.mergeAll(functions, receivedEvents.layer, changedEvents.layer).pipe(
+    Layer.mergeAll(
+      functions,
+      forgetting,
+      receivedEvents.layer,
+      changedEvents.layer
+    ).pipe(
       Layer.provide(settings.layer),
       Layer.provide(workflowLayer({ worker: manifest.name }))
     ),

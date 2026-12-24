@@ -48,6 +48,16 @@ export const settings = defineSettings({
       ),
       5
     ),
+    keepFinishedDays: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 365, minimum: 1 })).annotate(
+        {
+          title: "Keep finished sends and snoozes (days)",
+          description:
+            "Scheduled mail that was sent, cancelled or failed, and snoozes that ended, leave the worker's lists after this many days, while the mail itself stays in Gmail.",
+        }
+      ),
+      30
+    ),
     maxAttachmentMegabytes: withDefault(
       Schema.Finite.check(
         Schema.isBetween({ maximum: 25, minimum: 0 })

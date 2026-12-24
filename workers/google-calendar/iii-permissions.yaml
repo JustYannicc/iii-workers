@@ -31,6 +31,8 @@ rules:
   # The event: observed, never called. Its poll asks Calendar on the worker's own clock.
   - "!google-calendar::on-event-changed"
   - "!google-calendar::on-event-changed::poll"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!google-calendar::on-account-removed"
   # A calendar's secret iCal address opens all its events without signing in: a credential, for
   # the person adding it to another app, never an agent (agent-guard's default denies it too).
   - "!google-calendar::calendars::secret-address"

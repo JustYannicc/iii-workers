@@ -12,6 +12,7 @@ import { Duration, Effect, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { ownerOf } from "removed-accounts";
 
 import { sendDraft } from "./compose-contracts.ts";
 import { draftThere, newDraft } from "./drafts.ts";
@@ -32,9 +33,10 @@ import {
   Scheduled,
   ScheduleNotFound,
 } from "./scheduled-contracts.ts";
+import { service } from "./service.ts";
 
 /** The scheduled sends' rows. */
-const rows = rowsIn("gmail.scheduled", Scheduled);
+export const rows = rowsIn("gmail.scheduled", Scheduled);
 
 /** Tries of one send, waiting 2, 4, 8 and 16 seconds between them: about half a minute. */
 const TRIES = 5;
@@ -160,11 +162,19 @@ export const ScheduledSendLive = ScheduledSend.toLayer((payload) =>
   })
 );
 
+export const payloadOf = (row: Scheduled) => ({
+  account: row.account,
+  draft_id: row.draft_id,
+  id: row.id,
+  send_at: row.send_at,
+});
+
 export const createScheduledLive = implement(createScheduled, (input) =>
   Effect.gen(function* create() {
     const log = yield* EvlogLogger;
     const sendAt = yield* timeOf("send_at", input.send_at);
     const { draft_id: given, send_at: _, ...compose } = input;
+    const owner = ownerOf(yield* service.find(input.account));
     if (given !== undefined) {
       yield* draftThere(input.account, given);
     }
@@ -178,16 +188,8 @@ export const createScheduledLive = implement(createScheduled, (input) =>
       status: "waiting",
     };
     // The row first: a send due at once records its outcome over it, never under it.
-    yield* rows.put(row).pipe(Effect.mapError(unavailable));
-    yield* ScheduledSend.execute(
-      {
-        account: row.account,
-        draft_id: row.draft_id,
-        id: row.id,
-        send_at: row.send_at,
-      },
-      { discard: true }
-    );
+    yield* rows.put(row, owner).pipe(Effect.mapError(unavailable));
+    yield* ScheduledSend.execute(payloadOf(row), { discard: true });
     log.set({ gmail: { draft_id: draftId, scheduled_id: row.id } });
     return row;
   })
@@ -205,7 +207,7 @@ export const listScheduledLive = implement(listScheduled, (input) =>
 
 // A send still sending this long after the run claimed it was left there by a state outage longer
 // than the run's retries: it may or may not have gone out, and the person may dismiss it.
-const STALE_MS = 10 * 60 * 1000;
+export const STALE_MS = 10 * 60 * 1000;
 
 const stale = (row: Scheduled) =>
   row.status === "sending" &&
@@ -236,12 +238,7 @@ export const cancelScheduledLive = implement(cancelScheduled, ({ id }) =>
     }
     if (moved && before.value.status === "waiting") {
       yield* ScheduledSend.interrupt(
-        yield* ScheduledSend.executionId({
-          account: row.account,
-          draft_id: row.draft_id,
-          id: row.id,
-          send_at: row.send_at,
-        })
+        yield* ScheduledSend.executionId(payloadOf(row))
       );
     }
     return row;

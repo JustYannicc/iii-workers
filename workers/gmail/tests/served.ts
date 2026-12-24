@@ -15,6 +15,7 @@ export const served = functions.pipe(
       dueLimit: 1000,
       eventAccounts: [],
       eventAttempts: 5,
+      keepFinishedDays: 30,
       maxAttachmentMegabytes: 10,
       maxBodyChars: 20_000,
       maxMessageMegabytes: 25,

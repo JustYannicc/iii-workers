@@ -33,6 +33,7 @@ iii call gmail::messages::read account=work id=<id>
 | `maxBodyChars` | 20000 | Characters of a message's text, a text attachment or Show original returned; longer ones are cut and say `truncated` |
 | `maxAttachmentMegabytes` | 10 | The largest attachment, in MiB, whose bytes `gmail::attachments::get` returns; a larger one answers its size and, for a text file, its text. The bytes cross the engine as base64, a third larger |
 | `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be, in MB; Gmail takes up to 25. Raise it only where the uplink to Google is fast, since a message has to go out within connect's 30-second call |
+| `keepFinishedDays` | 30 | How long a finished scheduled send or snooze stays in the lists before the worker deletes what it kept of it |
 | `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
 | `pollSeconds` | 30 | Seconds between two looks at a mailbox while something observes its [events](#events) |
 | `eventAccounts` | empty | The accounts whose mail is reported, by their names on the Connections page; empty for every connected Gmail account |
@@ -190,6 +191,15 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 
 `gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`. If Gmail refuses the archive the row is taken back out; if the answer was lost the row stays `failed`, and cancelling it puts the conversation back. At the time the run moves the row `waiting` to `returning` before it puts the conversation back, and `gmail::snoozed::cancel` moves it `waiting` to `cancelled`, stops the run and puts the conversation back at once; a cancel asked again does both again, which is safe. They do not show in Gmail's own Snoozed folder.
 
+### What is kept, and when it goes
+
+For a scheduled send or a snooze the worker keeps a row in iii's `state`: the account's name in connect, its id and when it was connected, the draft's, message's or conversation's id, the times and the status. Never a subject, an address or a text. Beside it is the history of its run (`workflow.gmail/…`): the same ids and times.
+
+- **Removing the account on Connections** cancels what still waits and deletes the rows and their history at once, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). A mail Gmail is being asked to send at that moment is not stopped and never called cancelled: it goes out at most once, its row says what became of it, and both are deleted at a look soon after. A snoozed conversation stays archived in Gmail, since the account can no longer be asked to put it back. If the worker missed the removal, it notices by itself and deletes after a day.
+- **Finished ones** (sent, gone, failed, cancelled, back) are deleted with their history `keepFinishedDays` after they ended. Until then the lists show them as before.
+- **A renamed account, or one that needs a new sign-in, keeps everything.**
+- Rows from before the worker noted which account they belong to are not deleted with the account; they go `keepFinishedDays` after they finish.
+
 ### Blocking and unsubscribing
 
 `gmail::senders::block` adds a filter that takes the sender's mail out of the inbox into Spam, or into the trash where Gmail refuses Spam in a filter (`to` says which; Spam in a filter is not yet tried against Google itself); `gmail::senders::blocked` lists exactly those filters and `gmail::senders::unblock` deletes them. Gmail's own list of blocked addresses is not reachable through its API, so these show under Filters in Gmail. `gmail::messages::unsubscribe` reads the message's `List-Unsubscribe`: when it names an email address it sends the unsubscribe email; when it names only a web link it answers the link (`one_click` when the sender takes RFC 8058 one-click), for the caller to open.
@@ -285,6 +295,8 @@ Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's A
 | `src/spam.ts`, `src/asks.ts`, `src/takes.ts`, `src/words.ts` | Reporting spam; how a function leaves something to one that asks and holds a call to what the person read; fields not taken; the line the person reads |
 | `src/scheduled.ts`, `src/snooze.ts`, `src/workflows.ts`, `src/rows.ts` | Scheduled sends and snoozes on the workflow engine, and their rows |
 | `src/events.ts`, `src/event-contracts.ts` | New and changed mail as events |
+| `src/forgetting.ts` | Deleting them when the account is removed, and once they are old |
 | `src/refusals.ts` | What Google's API does not offer, refusing with its planned route |
+| `live/forgetting.ts` | The proof on a scratch engine that a removed account leaves nothing in state, its files included |
 | `tests/` | Every function against stand-ins for connect and Google; the message builder and reader on their own; the workflows on the in-memory state worker |
 | `live/` | Gmail in memory, for a proof on a local engine (`packages/google-suite`) |

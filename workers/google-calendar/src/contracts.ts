@@ -6,6 +6,7 @@
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { accountRemoved } from "removed-accounts/contract";
 
 import { Calendar } from "./calendar-shapes.ts";
 import { account, BadTimes, Failure } from "./common.ts";
@@ -269,3 +270,6 @@ export const freeBusy = defineFunction({
     to: Schema.String,
   }),
 });
+
+/** Deletes what the watch keeps about removed accounts. */
+export const onAccountRemoved = accountRemoved("google-calendar");

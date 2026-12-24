@@ -1,0 +1,190 @@
+// The proof on a scratch engine that what gmail keeps goes with the account: this plays connect and
+// Gmail, and schedules, renames and removes through the engine, while the real gmail worker runs.
+//
+//   pnpm engine --with cron
+//   node --env-file=.env --import ./scripts/engine-check.ts workers/gmail/live/forgetting.ts &
+//   pnpm --filter gmail dev
+//
+// It prints a line per check and exits non-zero on a failed one. What state holds is read from its
+// files (STATE_DIR), since gmail's scopes are its own. It refuses an engine that serves connect.
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { accountChanged, registerService, request } from "connect/contracts";
+import { asSent } from "connect/testing";
+import { Effect, Layer, Schedule } from "effect";
+import type { Schema } from "effect";
+import { call, implement, layer, raise, runMain, serve } from "iii-effect";
+import { connectAccounts } from "removed-accounts/testing";
+
+import { refuseSharedEngine } from "../../../packages/google-suite/live/own-engine.ts";
+import {
+  createScheduled,
+  listScheduled,
+  onAccountRemoved,
+} from "../src/contracts.ts";
+
+refuseSharedEngine();
+const { STATE_DIR = ".iii/engine/data/state" } = process.env;
+
+const connected = connectAccounts("gmail", "google");
+connected.add("work");
+connected.add("home");
+const sends: string[] = [];
+
+const connect = Layer.mergeAll(
+  connected.layer,
+  serve(
+    implement(registerService, ({ id }) =>
+      Effect.succeed({
+        service: id,
+        sign_in_url: "http://127.0.0.1/connect/start",
+      })
+    ),
+    implement(accountChanged, (event) => Effect.succeed(event)),
+    implement(request, (given) =>
+      Effect.gen(function* gmailAnswers() {
+        const sent = asSent(given);
+        const answer = (body: Schema.Json) => ({
+          account: sent.account ?? "work",
+          body,
+          content_type: "application/json",
+          headers: {},
+          labels: [],
+          status: 200,
+        });
+        if (!sent.path.endsWith("/drafts/send")) {
+          const id = sent.path.split("/").at(-1) ?? "";
+          return answer({ id, message: { id: `m-${id}`, threadId: "t1" } });
+        }
+        sends.push(JSON.stringify(sent.body));
+        // Long enough for the account to be removed while Gmail is asked.
+        yield* Effect.sleep("15 seconds");
+        return answer({ id: "m-sent", threadId: "t1" });
+      })
+    )
+  )
+);
+
+const said = (account: string) =>
+  raise(accountChanged, {
+    account,
+    at: new Date().toISOString(),
+    message: `Google (${account}) was removed.`,
+    service: "google",
+    status: "removed",
+  });
+
+const inState = (text: string) =>
+  readdirSync(STATE_DIR).some((name) =>
+    readFileSync(path.join(STATE_DIR, name)).includes(text)
+  );
+
+let failed = false;
+const check = (what: string, holds: boolean) =>
+  Effect.sync(() => {
+    console.log(`${holds ? "ok  " : "FAIL"} ${what}`);
+    failed ||= !holds;
+  });
+
+const schedule = (account: string, draft: string, ms: number) =>
+  call(createScheduled, {
+    account,
+    draft_id: draft,
+    send_at: new Date(Date.now() + ms).toISOString(),
+  });
+const rows = call(listScheduled, { all: true }).pipe(
+  Effect.map(({ scheduled }) => scheduled)
+);
+
+/** Waits up to four minutes for `holds`, asking every half second; not answering is not yet. */
+const until = <E, R>(what: string, holds: Effect.Effect<boolean, E, R>) =>
+  holds.pipe(
+    Effect.orElseSucceed(() => false),
+    Effect.filterOrFail(
+      (now) => now,
+      () => new Error(`waited in vain for ${what}`)
+    ),
+    Effect.retry(
+      Schedule.max([Schedule.spaced("500 millis"), Schedule.recurs(480)])
+    )
+  );
+
+const proof = Effect.gen(function* prove() {
+  yield* until("gmail to answer", rows.pipe(Effect.as(true)));
+  yield* schedule("work", "draft-waiting", 3_600_000);
+  yield* schedule("home", "draft-other", 3_600_000);
+  yield* schedule("work", "draft-in-flight", 65_000);
+  yield* until(
+    "state to be on disk",
+    Effect.sync(() => inState("draft-waiting"))
+  );
+  yield* check("what is kept is in state", inState("draft-in-flight"));
+
+  connected.rename("work", "office");
+  yield* said("work");
+  yield* Effect.sleep("3 seconds");
+  yield* check("a rename keeps every row", (yield* rows).length === 3);
+  connected.rename("office", "work");
+
+  yield* until(
+    "Gmail to be asked to send",
+    Effect.sync(() => sends.length === 1)
+  );
+  connected.remove("work");
+  yield* said("work");
+  const during = yield* until(
+    "the waiting send to go",
+    rows.pipe(
+      Effect.map(
+        (all) => !all.some(({ draft_id }) => draft_id === "draft-waiting")
+      )
+    )
+  ).pipe(Effect.andThen(rows));
+  yield* check(
+    "the one being sent stays, as sending",
+    during.some(
+      ({ draft_id, status }) =>
+        draft_id === "draft-in-flight" && status === "sending"
+    )
+  );
+  yield* until(
+    "only the other account's row to be left",
+    rows.pipe(Effect.map((all) => all.length === 1))
+  );
+  yield* check("the mail in flight went out once", sends.length === 1);
+  yield* until(
+    "state's files to hold nothing of the removed account's",
+    Effect.sync(() => !inState("draft-waiting") && !inState("draft-in-flight"))
+  );
+  yield* check("nothing of it is left on disk, the history included", true);
+  yield* check(
+    "the other account's send is still there",
+    inState("draft-other")
+  );
+  const again = yield* call(onAccountRemoved, {});
+  yield* check(
+    "a later look finds nothing to do",
+    again.forgotten === 0 && again.waiting === 0
+  );
+}).pipe(
+  Effect.catchCause((cause) =>
+    Effect.logError("the proof failed", cause).pipe(
+      Effect.andThen(check("the proof ran to its end", false))
+    )
+  ),
+  Effect.andThen(Effect.sync(() => process.exit(failed ? 1 : 0)))
+);
+
+runMain(
+  Layer.effectDiscard(Effect.forkScoped(proof)).pipe(
+    Layer.provideMerge(connect),
+    Layer.provide(
+      layer({
+        description: "Stands in for connect and Gmail.",
+        name: "connect",
+        version: "0.0.0",
+      })
+    )
+  )
+);

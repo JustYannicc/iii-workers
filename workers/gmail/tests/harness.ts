@@ -1,16 +1,18 @@
-import { listAccounts, request } from "connect/contracts";
+import { getAccount, listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
 // Google.
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
+import type { connectAccounts } from "removed-accounts/testing";
 
+import { forgetting } from "../src/forgetting.ts";
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
 import { workflowLayer } from "../src/workflows.ts";
@@ -32,6 +34,11 @@ export interface Options {
   /** The accounts connect lists; none unless given. */
   readonly accounts?: readonly Account[];
   readonly maxBodyChars?: number;
+  readonly keepFinishedDays?: number;
+  /** Holds Gmail's answer to a request until this is over, as a slow Gmail does. */
+  readonly holding?: (sent: Sent) => Effect.Effect<void>;
+  /** connect with accounts a test renames and removes, instead of `accounts`. */
+  readonly connected?: ReturnType<typeof connectAccounts>;
 }
 
 export const gmail = (
@@ -41,32 +48,43 @@ export const gmail = (
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const state = memoryState();
+  const journalState = withJournalScopes(state);
+  let onScope: ((scope: string) => void) | undefined;
   const connect = serve(
     implement(request, (given) =>
-      Effect.sync(() => {
+      Effect.gen(function* answered() {
         const input = asSent(given);
         sent.push(input);
         const named = input.account ?? "personal";
+        yield* options.holding?.(input) ?? Effect.void;
         return { account: named, ...answer({ ...input, account: named }) };
-      })
-    ),
-    implement(listAccounts, (given) =>
-      Effect.succeed({
-        accounts: (options.accounts ?? []).filter(
-          (each) =>
-            given.service === undefined || each.service === given.service
-        ),
       })
     )
   );
+  const accounts =
+    options.connected?.layer ??
+    serve(
+      implement(getAccount, (given) =>
+        Effect.succeed(account(given.account ?? "personal"))
+      ),
+      implement(listAccounts, (given) =>
+        Effect.succeed({
+          accounts: (options.accounts ?? []).filter(
+            (each) =>
+              given.service === undefined || each.service === given.service
+          ),
+        })
+      )
+    );
   const layer = Layer.mergeAll(
-    functions.pipe(
+    Layer.mergeAll(functions, forgetting).pipe(
       Layer.provide(
         settings.of({
           dueLimit: 1000,
           eventAccounts: [],
           eventAttempts: 5,
           pollSeconds: 30,
+          keepFinishedDays: options.keepFinishedDays ?? 30,
           maxAttachmentMegabytes: 10,
           maxBodyChars: options.maxBodyChars ?? 20_000,
           maxMessageMegabytes: 25,
@@ -76,11 +94,17 @@ export const gmail = (
       // No cron here: a clock's own timer calls the sweep when it is due.
       Layer.provide(workflowLayer({ sweep: false, worker: "gmail" }))
     ),
-    connect
+    connect,
+    accounts
   ).pipe(
     Layer.provideMerge(
       testLayer({
-        state: withJournalScopes(state),
+        state: (id, payload) => {
+          if (Predicate.hasProperty(payload, "scope")) {
+            onScope?.(String(payload.scope));
+          }
+          return journalState(id, payload);
+        },
         onEvent: (event) => {
           events.push(event);
         },
@@ -110,7 +134,8 @@ export const gmail = (
      * One worker that lives across calls, as a process does, for what waits (scheduled sends).
      * Dispose it at the end of the test.
      */
-    runtime: () => {
+    runtime: (seen?: (scope: string) => void) => {
+      onScope = seen;
       const runtime = ManagedRuntime.make(layer);
       return {
         dispose: async () => {
