@@ -3,7 +3,7 @@
 // kept only when they are exactly those words, one for one; otherwise the clip has none, and
 // the answer says why. Pure.
 
-/** How far past the audio's measured end a word may end: an MP3's trimmed delay and padding, and rounding. */
+/** How far past the audio's end a word may end: an MP3's trimmed delay and padding, and rounding. */
 const PAST_END = 0.1;
 
 /** An audio tag: anything in square brackets, which a voice acts on and does not say. */

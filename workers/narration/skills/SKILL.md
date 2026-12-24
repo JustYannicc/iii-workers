@@ -6,11 +6,11 @@ description: >-
 
 # narration
 
-Takes a list of lines (`clips: [{id, text}]`) and a voice (a preset of iii's voice worker, a voice and model, or a language), and renders every line through iii's model router into a file in iii's storage worker. Each clip comes back with its file, its length measured from the decoded file, and the time of each word when the provider gives them. A batch is always one voice: if any line fails, the whole batch moves to the preset's next voice or fails, as the preset says.
+Takes a list of lines (`clips: [{id, text}]`) and a voice (a preset of iii's voice worker, a voice and model, or a language), and renders every line through iii's model router into a file in iii's storage worker. Each clip comes back with its file, its length as the router gives it (the provider's figure, else read from the audio), and the time of each word when the provider gives them. A batch is always one voice: if any line fails, the whole batch moves to the preset's next voice or fails, as the preset says.
 
 ## When to Use
 
-- A voice-over for a video: one clip per script line, cut to the measured `duration_secs` and timed by `words`.
+- A voice-over for a video: one clip per script line, cut to its `duration_secs` and timed by `words`.
 - Any set of speech files that must be in one voice and have known lengths.
 - Following a long batch: call again with its `job`, or observe `narration::on-job`.
 

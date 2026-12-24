@@ -50,7 +50,7 @@ const failedOf = (answer: Answer): Failed => {
   return answer;
 };
 
-test("renders every clip in the preset's first voice, in input order, measured and timed", async () => {
+test("renders every clip in the preset's first voice, in input order, with its length and word times", async () => {
   const world = makeWorld({ presets: PRESETS });
   const result = await world.run(call(batch, { clips: CLIPS, preset: "calm" }));
   assert.ok(result._tag === "Success");
@@ -98,6 +98,54 @@ test("renders every clip in the preset's first voice, in input order, measured a
   );
 });
 
+test("a clip's length is the one the router answers", async () => {
+  const world = makeWorld({
+    presets: PRESETS,
+    // Not the 1.37 seconds the file itself plays.
+    speak: (request: SpeakRequest) =>
+      opusClip(request, { duration_secs: request.text.length / 10 }),
+  });
+  const result = await world.run(call(batch, { clips: CLIPS, preset: "calm" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    done(result.success).clips.map((clip) => clip.duration_secs),
+    CLIPS.map((clip) => clip.text.length / 10)
+  );
+});
+
+test.each([undefined, null, 0])(
+  "a clip the router answers with %s for its length fails, billed and not kept",
+  async (length) => {
+    const world = makeWorld({
+      presets: PRESETS,
+      speak: (request: SpeakRequest) => {
+        const { duration_secs: _, ...unmeasured } = opusClip(request);
+        if (!request.text.includes("second")) {
+          return opusClip(request);
+        }
+        return length === undefined
+          ? unmeasured
+          : { ...unmeasured, duration_secs: length };
+      },
+      settings: { concurrency: 1 },
+    });
+    const result = await world.run(
+      call(batch, { clips: CLIPS, preset: "fireship" })
+    );
+    assert.ok(result._tag === "Success");
+    const answer = failedOf(result.success);
+    assert.deepEqual(answer.failed, [
+      {
+        id: "middle",
+        message: "the router gave no length for audio of type audio/ogg",
+        reason: "unmeasurable",
+      },
+    ]);
+    assert.equal(answer.attempts[0]?.rendered, 2);
+    assert.equal(world.stored.size, 0);
+  }
+);
+
 test("asking again gives the same files, cached, with nothing rendered or billed again, after a restart too", async () => {
   const world = makeWorld({ presets: PRESETS });
   const first = await world.run(call(batch, { clips: CLIPS, preset: "calm" }));
@@ -144,6 +192,7 @@ test("one failing clip moves the whole batch to the next voice, and its files go
       }
       return {
         audio_base64: fixture("a.mp3").toString("base64"),
+        duration_secs: 1.37,
         mime: "audio/mpeg",
         model: "kokoro",
         provider: "test-speech",

@@ -38,13 +38,14 @@ export type Speak = (
   request: SpeakRequest
 ) => SpeakAnswer | Refusal | Effect.Effect<SpeakAnswer, CallFailed>;
 
-/** An Ogg Opus clip of 1.37 seconds, with a word time for every word of `text`. */
+/** An Ogg Opus clip of 1.37 seconds, as the router says, with a word time for every word of `text`. */
 export const opusClip = (
   request: SpeakRequest,
   extra: Partial<SpeakAnswer> = {}
 ): SpeakAnswer => ({
   audio_base64: fixture("c.ogg").toString("base64"),
   characters_billed: request.text.length,
+  duration_secs: 1.37,
   mime: "audio/ogg",
   model: request.model ?? "default",
   provider: "test-speech",

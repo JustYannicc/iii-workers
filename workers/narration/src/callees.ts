@@ -8,7 +8,8 @@ const optional = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(Schema.NullOr(schema));
 
 // https://github.com/iii-hq/workers/tree/main/llm-router (speech.rs), with word times and billed
-// characters, which a router that does not have them leaves out.
+// characters, which a router that does not have them leaves out. The length is the provider's own
+// figure, else read from the audio by the router (since 1.7.4), else left out.
 export const SpeakRequestSchema = Schema.Struct({
   format: Schema.optionalKey(Schema.String),
   language: Schema.optionalKey(Schema.String),

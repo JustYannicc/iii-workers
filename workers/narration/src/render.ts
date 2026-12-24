@@ -1,8 +1,8 @@
 // Rendering a batch: every clip in one voice, a few at once. When a clip fails, the clips not
 // yet started are not started, and the batch moves to the chain's next voice as a whole (or
 // stops, when the preset says fail): a batch never mixes voices. Entries a device renders
-// (`where: device`) are skipped, as the voice worker skips them. Each clip's file is measured
-// before it is kept, and every call the router answered counts as billed, kept or not.
+// (`where: device`) are skipped, as the voice worker skips them. A clip the router gave no length
+// for is not kept, and every call the router answered counts as billed, kept or not.
 //
 // What was billed and what was stored is written to a tally the caller owns, as it happens, so
 // a batch ended from outside (its time ran out, the worker stopped) still says what it cost and
@@ -22,7 +22,7 @@ import {
 } from "./callees.ts";
 import type { SpeakRequest } from "./callees.ts";
 import type { Attempt, ClipFailure, Reason } from "./contracts.ts";
-import { extensionOf, measure } from "./duration.ts";
+import { extensionOf } from "./extension.ts";
 import { answeredAnyway, reasonOf } from "./reasons.ts";
 import { attemptOf } from "./tally.ts";
 import type { ClipOutcome, Kept, Tally } from "./tally.ts";
@@ -149,9 +149,14 @@ const renderClip = (
       );
       return outcome;
     }
-    const measured = measure(bytes, answer.mime);
-    if (!measured.ok) {
-      outcome.failure = failure(clip.id, "unmeasurable", measured.why);
+    // The router reads 0 from a file whose header claims no sound.
+    const seconds = answer.duration_secs ?? 0;
+    if (seconds <= 0) {
+      outcome.failure = failure(
+        clip.id,
+        "unmeasurable",
+        `the router gave no length for audio of type ${answer.mime}`
+      );
       return outcome;
     }
     const object = {
@@ -188,7 +193,7 @@ const renderClip = (
       return outcome;
     }
     const kept: Types.Mutable<Kept> = {
-      duration_secs: measured.seconds,
+      duration_secs: seconds,
       id: clip.id,
       mime: answer.mime,
       model: answer.model,
@@ -200,11 +205,7 @@ const renderClip = (
       kept.characters_billed = charged;
     }
     if (request.words) {
-      const words = checkWords(
-        clip.text,
-        answer.words ?? undefined,
-        measured.seconds
-      );
+      const words = checkWords(clip.text, answer.words ?? undefined, seconds);
       if (words.ok) {
         kept.words = words.words;
       } else {
