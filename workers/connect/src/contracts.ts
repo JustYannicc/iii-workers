@@ -4904,6 +4904,12 @@ export const request = defineFunction({
         "A path under the service's base_url, such as /api/v1/tasks; with params, a template of one, such as /api/v1/projects/{project}/tasks.",
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    redirects: Schema.optionalKey(
+      Schema.Literal("away").annotate({
+        description:
+          "Follow a redirect only once it leaves the service, where nothing of the credential goes. One within the service is not followed: the answer names it in redirect. For a caller that has its own rules for a path, which hold for that one too. Without it, connect follows both. Not with media, sign or target, nor for a service that lists discovered origins.",
+      })
+    ),
     service: ServiceId,
     target: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1)).annotate({
@@ -4979,6 +4985,12 @@ export const request = defineFunction({
       Schema.Array(Schema.String).annotate({
         description:
           "The labels of the account the request was made as, such as personal or work.",
+      })
+    ),
+    redirect: Schema.optionalKey(
+      Schema.NullOr(Schema.String).annotate({
+        description:
+          "For a request with redirects away: the path and query within the service that this answer redirects to, which was not followed, or null when there is none. Absent when connect did not hold to redirects: such an answer may come from another path than the one asked for.",
       })
     ),
     status: Schema.Int,

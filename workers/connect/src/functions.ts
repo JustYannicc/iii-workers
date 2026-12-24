@@ -36,6 +36,7 @@ import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
 import { sharesApp } from "./apart.ts";
 import { sendAs, whyNotList } from "./api.ts";
+import type { ApiResponse } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import { checkAll, checkNow } from "./check.ts";
@@ -651,6 +652,22 @@ const limitLabel = (scope: string | undefined) =>
   scope === undefined ? {} : { limit_scope: scope };
 
 /**
+ * The answer's `redirect` for its caller. Not for a service that lists discovered items, whose
+ * tokens are blanked from the headers and the body and not from here; nor for a media origin's
+ * answer, whose address is not the service's.
+ */
+export const namedRedirect = (
+  service: Service,
+  { media }: Pick<typeof request.input.Type, "media">,
+  { redirect }: Pick<ApiResponse, "redirect" | "status">
+): Pick<ApiResponse, "redirect"> =>
+  service.api.discovered === undefined &&
+  media === undefined &&
+  redirect !== undefined
+    ? { redirect }
+    : {};
+
+/**
  * connect::request and connect::request-secret, one body: `secret` is the door it serves, and a
  * path the description's api.secret_answers selects goes through that door alone.
  */
@@ -728,6 +745,7 @@ const requestBody = (
       content_type: response.content_type,
       headers: response.headers,
       labels: record.labels ?? [],
+      ...namedRedirect(carried, input, response),
       status: response.status,
     };
   });

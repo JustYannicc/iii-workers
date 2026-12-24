@@ -61,6 +61,8 @@ export interface ApiRequest {
   readonly headers?: Readonly<Record<string, string>> | undefined;
   /** One of the service's api.media_origins, where the request goes in place of base_url. */
   readonly media?: { readonly origin: string } | undefined;
+  /** away: follow a redirect only once it leaves the service; one within it is the answer. */
+  readonly redirects?: "away" | undefined;
 }
 
 export interface ApiResponse {
@@ -72,6 +74,11 @@ export interface ApiResponse {
   readonly headers: Readonly<Record<string, string>>;
   /** Whether the credentialed request was answered directly, without a redirect. */
   readonly credentialed?: boolean;
+  /**
+   * For a request with `redirects: "away"`: the path and query within the service that the answer
+   * redirects to, not followed; null when it redirects nowhere within it.
+   */
+  readonly redirect?: string | null;
 }
 
 /** What send answers: the answer, and whether its body named a refusal. */
@@ -829,10 +836,31 @@ export const manual = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   });
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
+/** The path and query an answer from `at` redirects to when that is within the service, else null. */
+export const redirectWithin = (
+  service: Service,
+  at: URL,
+  status: number,
+  location: string | undefined
+): string | null => {
+  if (
+    !REDIRECTS.has(status) ||
+    location === undefined ||
+    !URL.canParse(location, at.href)
+  ) {
+    return null;
+  }
+  const next = new URL(location, at);
+  return next.origin === new URL(service.api.base_url).origin
+    ? `${next.pathname}${next.search}`
+    : null;
+};
+
 /**
  * Send a request, following redirects here rather than in fetch. A redirect within the
  * service's own origin is followed with the credential; one to anywhere else is followed with
  * nothing of it, as a pre-signed download link expects. A redirect to plain HTTP is not followed.
+ * With `redirects: "away"` one within the origin is the answer: its caller holds it to its own rules.
  */
 const follow = Effect.fnUntraced(function* follow(
   client: HttpClient.HttpClient,
@@ -861,6 +889,9 @@ const follow = Effect.fnUntraced(function* follow(
       break;
     }
     const next = new URL(location, at);
+    if (request.redirects === "away" && carried && next.origin === own) {
+      break;
+    }
     // A redirect never crosses between an answer holding key material and an ordinary one: the
     // door the request came through was chosen for its first path, so the redirect is the answer.
     if (crossesSecretDoor(service, at, next)) {
@@ -906,7 +937,7 @@ const follow = Effect.fnUntraced(function* follow(
     );
     at = next;
   }
-  return { at, redirected: response !== initial, response };
+  return { at, carried, redirected: response !== initial, response };
 });
 
 // UTF-16: a code point past the basic plane is written as two units, high then low.
@@ -1352,6 +1383,18 @@ const requestWorked = (
     : {};
 };
 
+/**
+ * Where an answer redirects to within the service, for a caller that asked to be told. It is read
+ * from the header as it is passed on, so nothing blanked there comes back here. Once a redirect
+ * has left the service, one back into it is no longer the service's own word.
+ */
+const toldWithin = (
+  request: ApiRequest,
+  carried: boolean,
+  redirect: () => string | null
+): Pick<ApiResponse, "redirect"> =>
+  request.redirects === "away" ? { redirect: carried ? redirect() : null } : {};
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -1404,11 +1447,12 @@ export const send = Effect.fn("connect.send")(function* send(
   };
   const exchanged = Effect.gen(function* exchange() {
     // Identity checks and requests carrying a person's input stop at the first response.
-    const { at, redirected, response } =
+    const { at, carried, redirected, response } =
       redirects && from === "request"
         ? yield* follow(client, service, token, request, outgoing)
         : {
             at: url,
+            carried: true,
             redirected: false,
             response: yield* manual(client.execute(outgoing)),
           };
@@ -1422,6 +1466,9 @@ export const send = Effect.fn("connect.send")(function* send(
       return yield* untrustedAnswer(service);
     }
     const headers = passedOn(service, response.headers, secrets, filled);
+    const within = toldWithin(request, carried, () =>
+      redirectWithin(service, at, response.status, headers.location)
+    );
     if (response.status === 429 && onRateLimit !== undefined) {
       yield* onRateLimit(headers["retry-after"]);
     }
@@ -1478,6 +1525,7 @@ export const send = Effect.fn("connect.send")(function* send(
       // Only a direct answer, which a redirect never is, speaks for the credential.
       credentialed: direct,
       ...evidence,
+      ...within,
       status,
     } satisfies SentAnswer;
     const judged: SentAnswer & { readonly credentialed: boolean } =

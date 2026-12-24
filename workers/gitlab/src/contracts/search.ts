@@ -156,12 +156,15 @@ export const viewRelease = defineFunction({
 
 /**
  * A path the URL parser leaves as it is: no dot segments in any spelling (.., .%2e, %2e.), no
- * backslashes, no query. Connect sends a token anywhere on the account's origin, so a path that
+ * backslashes, no query, and no % that begins no character, so every part can be read. Connect sends a token anywhere on the account's origin, so a path that
  * normalises elsewhere would carry it out of the API.
  */
 const settled = (path: string) => {
   try {
-    return new URL(path, "https://gitlab.example.com").pathname === path;
+    return (
+      new URL(path, "https://gitlab.example.com").pathname === path &&
+      decodeURIComponent(path) !== ""
+    );
   } catch {
     return false;
   }
@@ -172,50 +175,63 @@ const pathOf = (pattern: RegExp, description: string) =>
     Schema.makeFilter(
       (path: string) =>
         (settled(path) && !path.includes("\\")) ||
-        "a path may not hold . or .. parts or a backslash"
+        "a path may not hold . or .. parts, a backslash or a % that begins no character"
     )
   ).annotate({ description });
 
+/** A path's parts after /api/v4/, each decoded once; none of one that `settled` refuses. */
+const partsOf = (path: string) =>
+  settled(path)
+    ? path
+        .split("/")
+        .slice(3)
+        .map((part) => decodeURIComponent(part))
+    : [];
+
+/** What a path names below a project, an encoded / as good as one; undefined for any other path. */
+const belowProject = (path: string) => {
+  const [first, , ...below] = partsOf(path);
+  return first === "projects" ? below.join("/") : undefined;
+};
+
+/** A path whose first part holds more than its name: no way to write one that GitLab's docs know. */
+const isRunTogether = (path: string) =>
+  partsOf(path)[0]?.startsWith("projects/") === true;
+
 /**
  * Endpoints that hand over secrets whole rather than in a field: a project's secure files (signing
- * keys, keystores) and its Terraform state, which routinely holds provider credentials. Judged on
- * the path's segments as GitLab may read them, an encoded / split or not.
+ * keys, keystores) and its Terraform state, which routinely holds provider credentials. GitLab takes
+ * any ending for a format and drops it. A file or a branch of the same name lies deeper.
  */
-const holdsSecretsWhole = (path: string): boolean => {
-  const { pathname } = new URL(path, "https://gitlab.example.com");
-  const readings = [
-    pathname.split("/").map((part) => {
-      try {
-        return decodeURIComponent(part);
-      } catch {
-        return part;
-      }
-    }),
-    pathname.replaceAll(/%2f/giu, "/").split("/"),
-  ];
-  return readings.some((segments) =>
-    segments.some(
-      (segment, at) =>
-        (segment === "secure_files" &&
-          segments.slice(at).includes("download")) ||
-        (segment === "terraform" && segments[at + 1] === "state")
-    )
-  );
-};
+const SECRETS_WHOLE =
+  /^(?:secure_files(?:\.[^/]*)?\/.+\/download(?:[./]|$)|terraform(?:\.[^/]*)?\/state(?:[./]|$))/su;
+const holdsSecretsWhole = (path: string) =>
+  isRunTogether(path) || SECRETS_WHOLE.test(belowProject(path) ?? "");
 const noSecretsWhole = Schema.makeFilter(
   (path: string) =>
     !holdsSecretsWhole(path) ||
     "secure files and Terraform state hold secrets whole, and a secret never reaches an agent: read them in GitLab"
 );
 
+/** Paths that only name another address: a release's downloads, and what follows its latest one. */
+const ELSEWHERE =
+  /^releases\/(?:.+\/downloads(?:[./]|$)|permalink\/(?!latest$))/su;
+const leadsElsewhere = (path: string) =>
+  ELSEWHERE.test(belowProject(path) ?? "");
+const noElsewhere = Schema.makeFilter(
+  (path: string) =>
+    !leadsElsewhere(path) ||
+    "a release's downloads lead to another address: gitlab::release::view reads the release, and its links are under /releases/{tag}/assets/links"
+);
+
 const RestPath = pathOf(
   /^\/api\/v4\/[^?#]*$/u,
   "A path of GitLab's REST API, such as /api/v4/projects/group%2Fproject/wikis, with ids passed through encodeURIComponent. No ? or #: a query string does not pass through the path, it goes in query. No // and no trailing /."
-).check(noSecretsWhole);
+).check(noSecretsWhole, noElsewhere);
 const ApiPath = pathOf(
   /^\/api\/(?:v4\/[^?#]*|graphql)$/u,
-  "A path of GitLab's REST API, such as /api/v4/projects/group%2Fproject/wikis, with ids passed through encodeURIComponent; or /api/graphql. Not secure files or Terraform state. No ? or #: a query string does not pass through the path, it goes in query. No // and no trailing /."
-).check(noSecretsWhole);
+  "A path of GitLab's REST API, such as /api/v4/projects/group%2Fproject/wikis, with ids passed through encodeURIComponent; or /api/graphql. Not secure files, Terraform state or a release's downloads. No ? or #: a query string does not pass through the path, it goes in query. No // and no trailing /."
+).check(noSecretsWhole, noElsewhere);
 
 const ApiAnswer = Schema.Struct({
   body: Schema.Unknown.annotate({
@@ -234,7 +250,7 @@ const Query = optional(
 
 export const apiGet = defineFunction({
   description:
-    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked; GraphQL needs gitlab::api, and secure files and Terraform state are not offered.",
+    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked; GraphQL needs gitlab::api, and secure files, Terraform state and a release's downloads are not offered.",
   error: Refusal,
   id: "gitlab::api::get",
   input: Schema.Struct({

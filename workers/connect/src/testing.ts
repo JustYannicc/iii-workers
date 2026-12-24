@@ -21,6 +21,7 @@ import {
   judgeRequest,
   passedOn,
   protocolHeaders,
+  redirectWithin,
   statusOf,
   urlOf,
   withheldFor,
@@ -311,14 +312,15 @@ export const withConnect = (
       if (isFailure(reply)) {
         return yield* Effect.fail(reply);
       }
-      return {
+      const headers = passedHeaders(service, reply.headers);
+      const answered = {
         account: input.account ?? "work",
         body:
           at === undefined
             ? reply.body
             : withhold(reply.body, withheldFor(at, one.path)),
         content_type: reply.content_type ?? null,
-        headers: passedHeaders(service, reply.headers),
+        headers,
         labels,
         status:
           at === undefined
@@ -333,6 +335,14 @@ export const withConnect = (
                 )
               ),
       };
+      // Without a service there is no address to be within.
+      if (input.redirects === undefined || at === undefined) {
+        return answered;
+      }
+      const url = yield* sendsTo(at, input);
+      const { location } = headers;
+      const redirect = redirectWithin(at, url, reply.status, location);
+      return { ...answered, redirect };
     });
   // Key material goes only to the service's own worker, refused before anything is recorded, and
   // only while the test runs with payloads off, as the worker does (iii-effect/private): the kit
