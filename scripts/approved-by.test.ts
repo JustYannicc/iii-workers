@@ -94,6 +94,21 @@ test("a backend write that refuses every caller but its hub first, behind a hub 
   );
 });
 
+test("a hub no agent can call asks nobody, so nothing is approved by it", () => {
+  const onBehalf = "deletes_for_good";
+  const hub = hubFn({ calledBy: "The person, on its page", onBehalf });
+  const problems = onBehalfProblems(
+    [backend({ onBehalf })],
+    FROM_HUB,
+    context({ hub: () => ({ fn: hub, source: HUB_SOURCE }) })
+  );
+  assert.equal(problems.length, 1);
+  assert.match(
+    problems[0] ?? "",
+    /approvedBy messages::send, which says calledBy and so asks nobody/u
+  );
+});
+
 test("home's fromLayer refuses every caller but the layer, as fromHub does", () => {
   assert.deepEqual(
     onBehalfProblems(

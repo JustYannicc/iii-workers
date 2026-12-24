@@ -1166,11 +1166,40 @@ test("a deletion for good names what goes, and commits only when the page reads 
     commit,
   ];
   const approved = { name: "bob", seen: "Ada" };
+  const wipe = {
+    as: "wiped",
+    body: { all: true },
+    do: "json",
+    method: "POST",
+    path: "/api/cart",
+  } as const;
+  const upTo = naming.slice(0, 3);
   const result = await h.run(
     Effect.gen(function* flow() {
       yield* signedIn;
       return {
         approved: yield* forgetRun(naming, "bob", approved),
+        // A request of its own is not the page the person's facts were read from.
+        byJson: yield* forgetRun(
+          [...upTo, { ...wipe, commits: true }],
+          "bob",
+          approved
+        ),
+        byAddress: yield* forgetRun(
+          [...upTo, { commits: true, do: "go", path: "/account?forget=all" }],
+          "bob",
+          approved
+        ),
+        jsonAfter: yield* forgetRun([...naming, wipe], "bob", approved),
+        // Reading back afterwards sends nothing.
+        readBack: yield* forgetRun(
+          [
+            ...naming,
+            { as: "now", do: "json", method: "GET", path: "/api/cart" },
+          ],
+          "bob",
+          approved
+        ),
         // The page names another thing than the approved one: nothing goes.
         otherThing: yield* forgetRun(naming, "bobby", {
           ...approved,
@@ -1203,9 +1232,13 @@ test("a deletion for good names what goes, and commits only when the page reads 
     audience: "NotAllowed",
     bareId: "NotAllowed",
     blank: "NotAllowed",
+    byAddress: "NotAllowed",
+    byJson: "NotAllowed",
+    jsonAfter: "NotAllowed",
     notApproved: "NotAllowed",
     otherThing: "NotAsAgreed",
     published: "NotAllowed",
+    readBack: "ok",
     unnamed: "NotAllowed",
   });
 });

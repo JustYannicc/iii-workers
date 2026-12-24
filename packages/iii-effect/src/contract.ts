@@ -136,8 +136,9 @@ export interface FunctionSpec<I, O, E> {
  * where the service keeps the old one for a while; `sends_to_person`, to the person themselves at
  * the account's own address, or `nobody_else`: it changes the person's own things or shared ones in
  * a way that can be taken back, or the worker's own state, costs nothing, reaches nobody and shows
- * nobody anything new (`sends` when it cannot tell). The first four run only on a person's approval
- * of exactly that call (`requirePersonApproval`); `sends_to_person` takes its recipient from the
+ * nobody anything new. When it cannot tell whom it reaches it is `sends`; when it reaches nobody
+ * but cannot tell whether what it takes comes back, `deletes_for_good`. The first four run only on
+ * a person's approval of exactly that call (`requirePersonApproval`); `sends_to_person` takes its recipient from the
  * account (`thePerson`), never from an argument. `administers` is a write no single approval
  * bounds: running arbitrary code with an account's rights, replacing a whole system's setup,
  * changing who else may use it. It is never reachable through an agent, and for now it always
@@ -455,9 +456,10 @@ export const defineFunction = <I, O, E = never>(spec: {
    * `deletes_for_good` (the person cannot get back what it takes, also when it cannot tell, or it
    * swaps a whole collection),
    * `administers` (what no single approval bounds; never through an agent, refuses for now),
-   * `sends_to_person`, or `nobody_else` (it changes only the person's own things, the worker's own
-   * state, or something shared in a way that can be taken back, costs nothing, reaches nobody and
-   * shows nobody anything new; `sends` when it cannot tell). See `OnBehalf`; `pnpm check:worker`
+   * `sends_to_person`, or `nobody_else` (it changes only the person's own things or the worker's own
+   * state, and nothing the person cannot get back, or something shared in a way that can be taken
+   * back, costs nothing, reaches nobody and shows nobody anything new). When it cannot tell whom it
+   * reaches it `sends`; when it cannot tell whether what it takes comes back, `deletes_for_good`. See `OnBehalf`; `pnpm check:worker`
    * holds the handler to it.
    */
   readonly onBehalf?: OnBehalf | undefined;
