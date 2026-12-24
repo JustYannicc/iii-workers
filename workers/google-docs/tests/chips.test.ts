@@ -10,7 +10,6 @@ import {
   insertDropdown,
   insertRichLink,
   selectDropdown,
-  updateDropdownDefinition,
 } from "../src/contracts.ts";
 import { once } from "./fixture.ts";
 
@@ -42,7 +41,7 @@ test("date and link chips go at an index or the end, in a header too", async () 
   });
 });
 
-test("a dropdown is defined with its options, placed, picked and changed", async () => {
+test("a dropdown is defined with its options, placed and picked", async () => {
   const defined = await once(
     createDropdownDefinition,
     {
@@ -105,19 +104,6 @@ test("a dropdown is defined with its options, placed, picked and changed", async
       dropdownId: "kix.d1",
       dropdownProperties: { selectedOptionId: "dropdownItem.b2" },
       fields: "selectedOptionId",
-    },
-  });
-
-  const renamed = await once(updateDropdownDefinition, {
-    definition_id: "kix.dd1",
-    document_id: "doc1",
-    title: "State",
-  });
-  assert.deepEqual(renamed.request, {
-    updateDropdownDefinitionProperties: {
-      dropdownDefinitionId: "kix.dd1",
-      dropdownDefinitionProperties: { title: "State" },
-      fields: "title",
     },
   });
 

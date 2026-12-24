@@ -9,7 +9,7 @@ import { change } from "google-suite/asking";
 import { EDITS, EditRequest } from "./edit-kinds.ts";
 import {
   account,
-  documentId,
+  editedDocumentId,
   editedFields,
   Failure,
   requiredRevisionId,
@@ -191,12 +191,12 @@ export const createDocument = change({
 
 export const batchUpdate = change({
   description:
-    "Applies several edits to a Google Doc at once, all or none and in order, as Google's own batchUpdate requests: each an object with one key, such as { insertText: { text, location: { index } } }. It takes the kinds that change content or formatting; any other is refused, naming the function that does it. A person can bring back an earlier version under File > Version history. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
+    "Applies several edits to a Google Doc at once, all or none and in order, as Google's own batchUpdate requests: each an object with one key, such as { insertText: { text, location: { index } } }. It takes the kinds that change content or formatting, with the fields Google documents for them; any other is refused, naming the function that does it. A person can bring back an earlier version under File > Version history. A document published to the web shows the edits there by itself, unless whoever published it turned that off. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
   error: Failure,
   id: "google-docs::documents::batch-update",
   input: Schema.Struct({
     account,
-    document_id: documentId,
+    document_id: editedDocumentId,
     required_revision_id: requiredRevisionId,
     requests: Schema.Array(EditRequest)
       .check(Schema.isMinLength(1))

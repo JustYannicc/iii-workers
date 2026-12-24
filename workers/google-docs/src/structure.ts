@@ -7,7 +7,7 @@ import { change } from "google-suite/asking";
 
 import {
   account,
-  documentId,
+  editedDocumentId,
   Edited,
   editedFields,
   Failure,
@@ -28,7 +28,7 @@ import {
 /** A document without a tab: tabs are what these change. */
 const whole = {
   account,
-  document_id: documentId,
+  document_id: editedDocumentId,
   required_revision_id: requiredRevisionId,
   suggest: neverSuggested,
 };
@@ -59,6 +59,7 @@ export const updateDocumentStyle = change({
     ...plain,
     fields: fieldMask,
     style: styleOf(
+      "DocumentStyle",
       '{ "marginTop": { "magnitude": 36, "unit": "PT" } } or { "useFirstPageHeaderFooter": true }'
     ),
   }).check(styleChecked),
@@ -80,10 +81,13 @@ export const updateNamedStyle = change({
     ),
     named_style_type: NamedStyleType,
     paragraph_style: Schema.optionalKey(
-      styleOf('{ "spaceAbove": { "magnitude": 12, "unit": "PT" } }')
+      styleOf(
+        "ParagraphStyle",
+        '{ "spaceAbove": { "magnitude": 12, "unit": "PT" } }'
+      )
     ),
     text_style: Schema.optionalKey(
-      styleOf('{ "fontSize": { "magnitude": 20, "unit": "PT" } }')
+      styleOf("TextStyle", '{ "fontSize": { "magnitude": 20, "unit": "PT" } }')
     ),
   }).check(
     Schema.makeFilter(
@@ -128,6 +132,7 @@ export const updateSectionStyle = change({
     ...rangeFields,
     fields: fieldMask,
     style: styleOf(
+      "SectionStyle",
       '{ "columnProperties": [{}, {}] } for two columns, or { "marginLeft": { "magnitude": 36, "unit": "PT" } }'
     ),
   }).check(rangeChecked, styleChecked),
