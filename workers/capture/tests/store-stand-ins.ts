@@ -107,6 +107,8 @@ export const storeWorld = (
     },
     timeout: "none",
   };
+  /** While full, a durable write changes memory and then fails, as the state worker's does. */
+  const disk = { full: false };
   const claims = new Set<string>();
   const records = new Map<string, CaptureRecord>();
   const sent: Sent[] = [];
@@ -173,6 +175,20 @@ export const storeWorld = (
                 )
               : timeout;
           }
+          if (functionId === privateSwap.id && disk.full) {
+            return proceed.pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new CallFailed({
+                    code: "invocation_failed",
+                    functionId,
+                    message:
+                      "FLUSH_ERROR: private state could not be persisted",
+                  })
+                )
+              )
+            );
+          }
           const refusal = refusals.get(functionId);
           if (refusal !== undefined) {
             return Effect.fail(
@@ -233,6 +249,7 @@ export const storeWorld = (
   );
   return {
     claims,
+    disk,
     failures,
     layer,
     records,

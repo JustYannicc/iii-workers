@@ -57,6 +57,7 @@ export const startListener = async (
       await storage.close();
     },
     claims: world.claims,
+    disk: world.disk,
     itemHeader: "x-flint-item",
     port: address.port,
     records: world.records,

@@ -33,7 +33,7 @@ The request target must match exactly, including any query string. Only `/v1/cap
 
 **`/v1/items/{id}`** adds, when they exist: `transcript` (cleaned up when clean-up is on), `heard` (what the recognizer heard, only when `transcript` was cleaned), `words` (`{"text","start","end"}` in seconds, one per whitespace-separated word of `transcript`, in order), `marks` (seconds from the start, ascending), `seconds` and `transcription`. Recordings kept before these were added have no `seconds`.
 
-**`/v1/items/{id}/checksum`** lets a device delete its own copy safely: only when the length and SHA-256 equal those of the WAV it sent. `404` for an unknown capture or one without a recording, `503` when the stored recording is missing or damaged.
+**`/v1/items/{id}/checksum`** lets a device delete its own copy safely: only when the length and SHA-256 equal those of the WAV it sent. `404` for an unknown capture or one without a recording, `503` when the stored recording is missing or damaged, or its record can't be saved to disk.
 
 **`/v1/items/{id}/marks`** takes `{"marks":[12,95]}` with a `Content-Length` of at most 64 KiB: 1 to 1000 distinct whole seconds, ascending. `404` for an unknown capture, `400` for one without a recording. Marks aren't part of the original, so they never make a repeated `PUT` of it a conflict. See `captures.test.ts`.
 

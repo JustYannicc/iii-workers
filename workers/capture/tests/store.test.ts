@@ -102,7 +102,11 @@ test("an exact retry answers created: false and uploads nothing again", async ()
     id: ID,
   });
   const again = sent.slice(before).map((call) => call.functionId);
-  assert.deepEqual(again, ["capture::state::get"]);
+  // The second call only makes sure that the record is on disk.
+  assert.deepEqual(again, [
+    "capture::state::get",
+    "capture::state::compare-and-set",
+  ]);
 });
 
 test("the same id with other metadata, text or audio is a conflict and the winner stays", async () => {

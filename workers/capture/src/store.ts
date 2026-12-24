@@ -31,7 +31,7 @@ import {
 } from "./store-objects.ts";
 import { keysOf, requested, sameRecord } from "./store-record.ts";
 import type { CaptureRecord } from "./store-record.ts";
-import { createRef, getRef, listRefs } from "./store-state.ts";
+import { createRef, enrich, getRef, listRefs } from "./store-state.ts";
 
 /** The largest WAV kept: 256 MiB. */
 export const MAX_WAV_BYTES = 256 * 1024 * 1024;
@@ -151,6 +151,9 @@ export const save = (
     const kept = yield* recordAt(item.id);
     if (Option.isSome(kept)) {
       if (sameRecord(kept.value, original)) {
+        // The state worker keeps a record in memory even when saving it to disk failed, and this
+        // may be the retry of just that. Any durable write saves the scope, won or not.
+        yield* enrich(kept.value, kept.value);
         return { created: false, id: item.id };
       }
       return yield* conflict;
@@ -262,13 +265,17 @@ type DetailDraft = { -readonly [Key in keyof Detail]: Detail[Key] };
 
 /**
  * What the recording kept with `id` is in storage right now: read back for this answer, never from
- * the index. A device deletes its own copy on the strength of it.
+ * the index. A device deletes its own copy on the strength of it, so the record that points at the
+ * audio is saved to disk first: the state worker may hold it in memory only.
  */
 export const recordingChecksum = (id: string) =>
   Effect.gen(function* checkRecording() {
     const found = yield* recordAt(id);
     if (Option.isNone(found) || found.value.wav === null) {
       return yield* missing;
+    }
+    if (!(yield* enrich(found.value, found.value))) {
+      return yield* unavailable;
     }
     return yield* readBack(yield* StoreBucket, found.value.wav);
   }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
