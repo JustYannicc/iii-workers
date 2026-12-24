@@ -205,6 +205,7 @@ test("an older import still open when a newer one begins is replaced: it can no 
       const older = yield* call(ingestBegin, {
         file: "old.zip",
         source: SOURCE,
+        startedAt: Date.now(),
         uploadedAt: 1999,
       });
       yield* call(ingestAdd, {
@@ -214,6 +215,7 @@ test("an older import still open when a newer one begins is replaced: it can no 
       const newer = yield* call(ingestBegin, {
         file: "new.zip",
         source: SOURCE,
+        startedAt: Date.now(),
         uploadedAt: 2000,
       });
       yield* call(ingestAdd, {
@@ -297,7 +299,12 @@ test("an export uploaded before the one last imported is refused, and nothing in
 
 /** Opens an import of an export uploaded at that time. */
 const begins = (file: string, uploadedAt: number | null) =>
-  call(ingestBegin, { file, source: SOURCE, uploadedAt });
+  call(ingestBegin, {
+    file,
+    source: SOURCE,
+    startedAt: Date.now(),
+    uploadedAt,
+  });
 
 test("an older export that opens after a newer one went in is refused, whoever hands it over", async () => {
   const folder = dataDir();

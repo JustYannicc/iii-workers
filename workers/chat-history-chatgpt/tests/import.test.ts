@@ -15,6 +15,7 @@ import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { stateGet, stateSet } from "iii-effect/state";
 import { afterAll, test, vi } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
@@ -110,6 +111,7 @@ let begun = 0;
 /** Whether chat-history has a newer export in by the time the import opens. */
 let isOutrun = false;
 let uploadedAt: number | null | undefined;
+let startedAt = 0;
 let finished: {
   keepMissing: boolean;
   notKept: NotKept | undefined;
@@ -124,7 +126,7 @@ const ingestStandIn = [
       if (isOutrun) {
         return yield* new OlderExport({ file: input.file, source: "chatgpt" });
       }
-      ({ uploadedAt } = input);
+      ({ startedAt, uploadedAt } = input);
       begun += 1;
       handed = [];
       finished = null;
@@ -434,15 +436,62 @@ test.for(WHILE_READ)(
   async ({ change }) => {
     objects.clear();
     handed = [];
+    begun = 0;
     put("chatgpt/now.zip", exportZip());
     meanwhile = change;
     const { result } = await run(call(importExport, {}));
     assert.ok(result._tag === "Failure");
     assert.match(result.failure.message, /while it was read/u);
     assert.deepEqual(handed, []);
-    assert.equal(finished, null);
+    // It never opened, so it cut no other import off.
+    assert.equal(begun, 0);
   }
 );
+
+test("an import says when it started, before it looked for an export", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  objects.clear();
+  put("chatgpt/now.zip", exportZip());
+  vi.setSystemTime("2026-12-20T00:00:00Z");
+  meanwhile = () => {
+    vi.setSystemTime("2026-12-20T00:10:00Z");
+  };
+  await uploaded("now.zip");
+  assert.equal(startedAt, Date.parse("2026-12-20T00:00:00Z"));
+});
+
+/** The uploads dated ahead, as iii's state holds them. */
+const AHEAD = { key: "dated-ahead", scope: "chat-history-chatgpt" };
+
+test("an upload dated ahead is the same one although two listings first saw it at different times", async () => {
+  objects.clear();
+  put("chatgpt/ahead.zip", exportZip(), "2099-01-01T00:00:00Z");
+  meanwhile = () => {
+    const id = `${Date.parse("2099-01-01T00:00:00Z")} chatgpt/ahead.zip`;
+    state(stateSet.id, { ...AHEAD, value: { [id]: 1 } });
+  };
+  const { result } = await run(call(importExport, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});
+
+test("no name of an export that is gone stays in iii's state", async () => {
+  const names = async () => {
+    const { result } = await run(call(stateGet, AHEAD));
+    assert.ok(result._tag === "Success");
+    return JSON.stringify(result.success);
+  };
+  objects.clear();
+  put("chatgpt/ahead.zip", exportZip(), "2099-01-01T00:00:00Z");
+  await run(call(describe, {}));
+  assert.match(await names(), /ahead\.zip/u);
+  await run(call(forgetExports, {}));
+  assert.equal(await names(), "{}");
+});
 
 test("a stored configuration that still says deleteAfterImport opens", () => {
   const value = Schema.decodeUnknownSync(Schema.toCodecJson(settings.schema))({

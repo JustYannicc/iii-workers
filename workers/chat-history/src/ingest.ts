@@ -68,18 +68,23 @@ const IDLE_MS = 60 * 60 * 1000;
 /**
  * One open import per source: a new one replaces one still open, whose next batch or finish
  * answers ImportGone. An export uploaded before the one last imported, or before the one still
- * open, opens nothing: whichever of two is read first, the older never undoes the newer. An import
- * left unfinished for an hour is dropped.
+ * open, opens nothing: whichever of two is read first, the older never undoes the newer. Nor does an
+ * import that started before forget-all emptied the source. An import left unfinished for an hour is
+ * dropped.
  */
 export const ingestBeginLive = implement(
   ingestBegin,
-  ({ file, source, uploadedAt }) =>
+  ({ file, source, startedAt, uploadedAt }) =>
     Effect.gen(function* begin() {
       const log = yield* EvlogLogger;
       const { store } = yield* Index;
       const { open } = yield* Imports;
       const importId = randomUUID();
       const now = Date.now();
+      if (store.wasEmptiedSince(source, startedAt, now)) {
+        log.set({ ingest: { emptied: true, file, source } });
+        return yield* new ImportGone({ importId });
+      }
       let latest = store.lastUpload(source, now) ?? -1;
       for (const entry of (yield* Ref.get(open)).values()) {
         if (entry.source === source && now - entry.touched <= IDLE_MS) {

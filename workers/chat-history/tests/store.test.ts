@@ -137,6 +137,17 @@ test("an upload dated in the future is not the last one, however it was kept", (
   store.close();
 });
 
+test("an index emptied at a time still to come keeps no import out", () => {
+  const store = openStore(":memory:");
+  store.forgetAll("chatgpt", 100);
+  assert.equal(store.wasEmptiedSince("chatgpt", 100, 200), true);
+  assert.equal(store.wasEmptiedSince("chatgpt", 101, 200), false);
+  // The clock was ahead when every source was emptied.
+  store.forgetAll(null, 9000);
+  assert.equal(store.wasEmptiedSince("chatgpt", 101, 200), false);
+  store.close();
+});
+
 test("an older copy never replaces a newer one, as long as it is", () => {
   const store = openStore(":memory:");
   store.put([{ ...chat("a", "new"), updatedAt: 20 }], 1500);
