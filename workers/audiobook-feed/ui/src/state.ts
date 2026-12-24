@@ -42,8 +42,11 @@ const inputOf = ({ asin }: Feed) => (asin === undefined ? {} : { asin });
 /** An address made here, shown this once, and how its copy went. */
 export interface Given {
   readonly address: string;
-  /** `earlier`: copied, and another one after it. `refused`: the browser did not take it. */
-  readonly copy: "copied" | "earlier" | "making" | "refused";
+  /**
+   * `earlier`: copied, and another one after it. `moved`: copied, and the private address was changed
+   * since. `refused`: the browser did not take it.
+   */
+  readonly copy: "copied" | "earlier" | "making" | "moved" | "refused";
   readonly token_id: string;
 }
 
@@ -77,30 +80,72 @@ export const afterCopy = (
     })
   );
 
+/** What the person is asked before it happens. */
+export interface Question {
+  readonly about: "close" | "first" | "replace";
+  readonly feed: Feed;
+}
+export const question = Atom.make<Question | undefined>(undefined);
+
+/** What went wrong last, and for which feed. */
+export interface Problem {
+  readonly about: Question["about"];
+  readonly feed: Feed;
+  readonly text: string;
+}
+export const problem = Atom.make<Problem | undefined>(undefined);
+
 type Library = typeof listBooks.output.Type;
 
-const tokenIdOf = ({ books: all, library_token }: Library, feed: string) =>
+/** What the list says of a feed: where it is now, if it can be opened, and its token. */
+const listedOf = (
+  { books: all, library_feed, library_token }: Library,
+  feed: string
+) =>
   feed === "library"
-    ? library_token.token_id
-    : all.find(({ asin }) => asin === feed)?.token_id;
+    ? { ...library_token, feed: library_feed }
+    : all.find(({ asin }) => asin === feed);
+
+/** An address shown here, at the place its feed has now: the private address may have changed. */
+const atItsPlace = (shown: Given, place: string | undefined): Given => {
+  const key = shown.address.slice(shown.address.indexOf("?key="));
+  return place === undefined || shown.address === `${place}${key}`
+    ? shown
+    : { ...shown, address: `${place}${key}`, copy: "moved" };
+};
 
 /**
- * Reads the books, and drops each address shown here that its feed no longer has: closed or
- * replaced in another tab or a terminal. Only one that was here before the read is judged by it.
+ * Reads the books, and holds each address shown here to what they say: one its feed no longer has
+ * goes, closed or replaced in another tab or a terminal, and one whose place changed is shown at the
+ * new one. Only one that was here before the read is judged by it.
  */
 const readBooks = Effect.gen(function* readingBooks() {
   const registry = yield* AtomRegistry;
   const before = registry.get(given);
   const library = yield* call(listBooks, {});
   const now = registry.get(given);
-  const dead = [...before].flatMap(([feed, { token_id }]) =>
-    now.get(feed)?.token_id === token_id &&
-    tokenIdOf(library, feed) !== token_id
-      ? [feed]
-      : []
-  );
-  if (dead.length > 0) {
-    registry.set(given, without(now, dead));
+  const held = [...now].flatMap(([feed, shown]): [string, Given][] => {
+    const listed = listedOf(library, feed);
+    if (before.get(feed)?.token_id !== shown.token_id) {
+      return [[feed, shown]];
+    }
+    return listed?.token_id === shown.token_id
+      ? [[feed, atItsPlace(shown, listed.feed)]]
+      : [];
+  });
+  if (
+    held.length < now.size ||
+    held.some(([feed, at]) => now.get(feed) !== at)
+  ) {
+    registry.set(given, new Map(held));
+  }
+  // "The address may still work" is over once the feed has none.
+  const last = registry.get(problem);
+  if (
+    last?.about === "close" &&
+    listedOf(library, keyOf(last.feed))?.has_token !== true
+  ) {
+    registry.set(problem, undefined);
   }
   return library;
 });
@@ -153,9 +198,9 @@ export const makeAddress = consoleRuntime.fn<{
       ...inputOf(feed),
       replace,
     }).pipe(
-      // No answer: the address may be made all the same, and the one shown here ended by it.
+      // No answer to a replacing: it may be done all the same, and the address shown here ended.
       Effect.tapError((error) =>
-        error instanceof CallFailed ? drop(feed) : Effect.void
+        replace && error instanceof CallFailed ? drop(feed) : Effect.void
       ),
       Effect.tapError(() => readAgain)
     );
@@ -182,22 +227,8 @@ export const closeAddress = consoleRuntime.fn<Feed>()((feed) =>
   )
 );
 
-/** What the person is asked before it happens. */
-export interface Question {
-  readonly about: "close" | "first" | "replace";
-  readonly feed: Feed;
-}
-export const question = Atom.make<Question | undefined>(undefined);
-
 /** An address is being made, copied or closed: the buttons wait until all of it is done. */
 export const working = Atom.make(false);
-
-/** What went wrong last, and for which feed. */
-export interface Problem {
-  readonly feed: Feed;
-  readonly text: string;
-}
-export const problem = Atom.make<Problem | undefined>(undefined);
 
 /** What was done last, for a screen reader: read out by the page's one live region. */
 export const said = Atom.make<LiveAnnouncement | undefined>(undefined);

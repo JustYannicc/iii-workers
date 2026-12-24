@@ -49,6 +49,7 @@ export const BookRow = ({
             <Button
               aria-label={`Close the address of ${title}`}
               className="aria-disabled:opacity-50"
+              data-close-button
               disabled={busy}
               focusableWhenDisabled
               onClick={() => {
@@ -87,7 +88,8 @@ export const BookRow = ({
           ) : null}
         </div>
       </div>
-      <NewAddress feed={feed} />
+      {/* A book taken out or being copied again has no feed; its address is shown again with it. */}
+      {status === "ready" ? <NewAddress feed={feed} /> : null}
       <AddressProblem feed={feed} />
     </li>
   );

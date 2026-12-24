@@ -36,10 +36,19 @@ const failureIn = <A, E>(exit: Exit.Exit<A, E>) =>
 /** The id of what holds a feed's buttons on the page. */
 export const homeId = (feed: Feed) => `audiobook-feed-${keyOf(feed)}`;
 
-/** Where focus goes when what had it is gone: the feed's main button, else what holds it. */
-export const homeOf = (feed: Feed): HTMLElement | null => {
+/**
+ * Where focus goes when what had it is gone: the feed's main button, else what holds it. With
+ * `closing`, its Close address first, while that is there.
+ */
+export const homeOf = (feed: Feed, closing = false): HTMLElement | null => {
   const home = document.querySelector<HTMLElement>(`#${homeId(feed)}`);
-  return home?.querySelector<HTMLElement>("[data-main-button]") ?? home;
+  return (
+    (closing
+      ? home?.querySelector<HTMLElement>("[data-close-button]")
+      : undefined) ??
+    home?.querySelector<HTMLElement>("[data-main-button]") ??
+    home
+  );
 };
 
 /** The page's buttons for addresses; `busy` until all of what one started is done. */
@@ -94,6 +103,7 @@ export const useAddresses = () => {
     }
     const unanswered = replace ? NOT_REPLACED : NOT_MADE;
     setProblem({
+      about: replace ? "replace" : "first",
       feed,
       text: failure instanceof ConsoleNotConnected ? NOT_CONNECTED : unanswered,
     });
@@ -110,6 +120,7 @@ export const useAddresses = () => {
       return;
     }
     setProblem({
+      about: "close",
       feed,
       text:
         failureIn(exit) instanceof ConsoleNotConnected

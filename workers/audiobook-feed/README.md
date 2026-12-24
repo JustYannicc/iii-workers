@@ -75,7 +75,7 @@ An **Audiobooks** page in iii's console, on a phone too: every book with its aut
 - **Copy address** on a ready book makes its feed's address, with the token in it, and puts it on the clipboard. The page shows it until you press **Done** or leave, each book's beside the others', and nobody can show it again: it is not in the page's own address, the browser's storage or a log, and no other worker can observe `audiobook-feed::feeds::mint`.
 - A feed has one address at a time. Where a book has one already, the button is **Replace address** and asks first, since a podcast app that uses the old one can't load the feed until it has the new one. The worker itself refuses a second one that did not ask, so an address made in another tab or a terminal meanwhile is not replaced without the question.
 - **Close address** ends an address without a new one, and asks first too.
-- An address that opens nothing any more goes from the page: closed anywhere, at once; replaced in another tab or a terminal, when the page next reads the books, at the latest when you come back to it.
+- An address that is closed or replaced goes from the page: closed anywhere, at once; replaced in another tab or a terminal, when the page next reads the books, at the latest when you come back to it. While a book is taken out or being copied again its address is hidden, and it is back with the book. When the private address changes, the page shows the address at the new one and asks to copy it again.
 - The feed with every book has the same buttons in a tab of its own, **All in one feed**, and always asks.
 - While no private address is set, or the one set is public, the page says so and what to set.
 

@@ -191,6 +191,7 @@ const EveryBook = ({ library }: { readonly library: Library }) => {
         {hasAddress ? (
           <Button
             className="aria-disabled:opacity-50"
+            data-close-button
             disabled={busy}
             focusableWhenDisabled
             onClick={() => {
