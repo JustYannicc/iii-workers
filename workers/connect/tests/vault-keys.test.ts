@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import type { Layer } from "effect";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, CurrentInvocation, serve } from "iii-effect";
+import { call, CallFailed, CurrentInvocation, serve } from "iii-effect";
+import { stateGet } from "iii-effect/state";
 import { listKeys, releaseKey } from "onepassword/contracts";
 import { onTestFinished, test } from "vitest";
 
@@ -14,6 +15,7 @@ import { services } from "../src/accounts.ts";
 import { findVaultKeys, useVaultKey } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
+import { linkNewKeyLive } from "../src/keys.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { answersTo, isFor } from "../src/vault-key-match.ts";
 import {
@@ -21,7 +23,7 @@ import {
   MOST_FOUND,
   useVaultKeyLive,
 } from "../src/vault-keys.ts";
-import { makeWorld, open } from "./harness.ts";
+import { inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -65,6 +67,7 @@ const world = (
   items: readonly Item[],
   {
     also = [],
+    failsOwnerRead,
     movedMeanwhile,
     owner,
     vault = "answers",
@@ -73,12 +76,15 @@ const world = (
     readonly vault?: "answers" | "down" | "off";
     /** Described anew, as here, while the vault hands out a key. */
     readonly movedMeanwhile?: Service;
+    /** Which read of who owns a service, counted from when the key is out, gets no answer. */
+    readonly failsOwnerRead?: number;
     /** The worker that registers the services of `also`; each its own unless given. */
     readonly owner?: string;
   } = {}
 ) => {
   const events: WideEvent[] = [];
   const asked: string[] = [];
+  let ownerReads = 0;
   const made = makeWorld(
     {
       caller: { worker: "harness" },
@@ -87,6 +93,22 @@ const world = (
       },
     },
     ({ functionId, payload }, proceed) => {
+      if (
+        asked.includes(releaseKey.id) &&
+        functionId === stateGet.id &&
+        inScope("connect.service-owners")(payload)
+      ) {
+        ownerReads += 1;
+        if (ownerReads === failsOwnerRead) {
+          return Effect.fail(
+            new CallFailed({
+              code: "invocation_failed",
+              functionId,
+              message: "state is away",
+            })
+          );
+        }
+      }
       if (functionId !== listKeys.id && functionId !== releaseKey.id) {
         return proceed;
       }
@@ -772,4 +794,51 @@ test("a service that joins another worker's suite while the vault answers does n
   const exit = await run(use("Plain", "plain"));
   assert.match(wordsOf(exit), /vault-keys\.not-for-service/u);
   assert.equal([...made.secrets.values()].includes(KEY), false);
+});
+
+test("an account that no longer works keeps its key to itself, and one that works is answered before it", async () => {
+  provider.keys.set(KEY, { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world([{ title: "Notes", value: KEY }]);
+  const first = await run(use("Notes"));
+  assert.ok(Exit.isSuccess(first), String(first));
+  // As a check leaves one whose service asks elsewhere now.
+  made.changeAccount("notes", first.value.account, (stored) => ({
+    ...stored,
+    identity: { id: "u-before", name: "before" },
+    status: "needs_sign_in",
+  }));
+  assert.match(wordsOf(await run(use("Notes"))), /vault-keys\.another-key/u);
+  // The person pastes the same key again: that account works, whatever its neighbour does.
+  const pasted = await run(
+    linkNewKeyLive.handler({ key: KEY, service: "notes" })
+  );
+  assert.ok(Exit.isSuccess(pasted), String(pasted));
+  assert.ok("account" in pasted.value);
+  assert.notEqual(pasted.value.account, first.value.account);
+  const again = await run(use("Notes"));
+  assert.ok(Exit.isSuccess(again), String(again));
+  assert.equal(again.value.account, pasted.value.account);
+});
+
+test("whichever read fails while services are judged, none is left out unsaid", async () => {
+  const suite = { id: "duo", name: "Duo" };
+  const first: Service = { ...plain, id: "duo", name: "Duo", suite };
+  const sibling: Service = { ...first, id: "duo-two", name: "Second" };
+  const connected = async (failsOwnerRead: number) => {
+    const { made, run } = world([{ title: "Duo", value: KEY }], {
+      also: [first, sibling],
+      failsOwnerRead,
+      owner: "duo",
+    });
+    const exit = await run(use("Duo", "duo"));
+    const kept = JSON.stringify(made.records("connect.accounts"));
+    return Exit.isSuccess(exit) ? kept.includes("duo-two") : "failed";
+  };
+  const ended = await Promise.all(
+    Array.from({ length: 12 }, async (_, read) => await connected(read + 1))
+  );
+  assert.equal(ended.includes(false), false, JSON.stringify(ended));
+  // The reads were met, and past the last of them the call goes through.
+  assert.ok(ended.includes("failed"));
+  assert.equal(ended.at(-1), true);
 });

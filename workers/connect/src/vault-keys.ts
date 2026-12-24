@@ -154,27 +154,31 @@ const saysTheSame = (
   );
 };
 
+/** Whether calls of the service work with the account as it is: signed in, where it is asked now. */
+const worksFor = (service: Service, record: AccountRecord) =>
+  record.status === "connected" &&
+  onOf(record)[service.id] === boundOf(service) &&
+  identityBound(service, record);
+
 /**
- * The account that already holds this very key, so asking again (a lost answer, another chat) uses
- * it rather than making a second one. A key that cannot be read is no match.
+ * Who already holds this very key: an account that works with it, so asking again (a lost answer,
+ * another chat) uses that one, or only ones that do not work now, which the person looks at rather
+ * than getting a second beside them. A key that cannot be read is no match.
  */
-const alreadyWith = Effect.fnUntraced(function* alreadyWith(
+const holderOf = Effect.fnUntraced(function* holderOf(
   service: Service,
   site: string | undefined,
   key: Redacted.Redacted,
   input: typeof useVaultKey.input.Type
 ) {
   const store = yield* TokenStore;
-  let same: AccountRecord | undefined;
+  const holders: AccountRecord[] = [];
   for (const record of yield* accountsOf(suiteOf(service))) {
     const name =
       record.secret === undefined ? undefined : keyName(record.secret);
     if (
       name !== undefined &&
-      record.status === "connected" &&
       record.site === site &&
-      // One linked at an address the service has left is used by nothing until it is linked again.
-      onOf(record)[service.id] === boundOf(atSite(service, site)) &&
       saysTheSame(service, record, input)
     ) {
       const kept = yield* store.read(name).pipe(
@@ -187,12 +191,14 @@ const alreadyWith = Effect.fnUntraced(function* alreadyWith(
         Option.isSome(kept) &&
         Redacted.value(kept.value) === Redacted.value(key)
       ) {
-        same = record;
-        break;
+        holders.push(record);
       }
     }
   }
-  return same;
+  const working = holders.find((record) =>
+    worksFor(atSite(service, site), record)
+  );
+  return { held: holders.length > 0, working: working?.account };
 });
 
 const notFor = (service: Service) =>
@@ -319,21 +325,17 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
     }
     const connected = yield* changingLinks(
       Effect.gen(function* connectOnce() {
-        const same = yield* alreadyWith(
+        const { held, working } = yield* holderOf(
           service,
           site,
           Redacted.make(key),
           input
         );
-        if (same !== undefined) {
-          // One whose service asks elsewhere now who is signed in works only once the person confirms.
-          if (!identityBound(atSite(service, site), same)) {
-            return yield* anotherKey(service);
-          }
+        if (working !== undefined) {
           log.set({ connect: { vault_key_again: true } });
-          return same.account;
+          return working;
         }
-        if (yield* waitsForKey(service, site)) {
+        if (held || (yield* waitsForKey(service, site))) {
           return yield* anotherKey(service);
         }
         const { account } = yield* pasteNew(

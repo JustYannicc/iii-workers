@@ -1,6 +1,6 @@
 // Accounts that are API keys. The person picks a key the secret store already holds; connect
 // keeps only its name, reads the key at each use, and is the only one that sends it anywhere.
-import { Effect, Exit, Option, Redacted } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -365,7 +365,7 @@ const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
       member.id !== service.id &&
       canConnect(member) &&
       (yield* takenTogether(member, service)) &&
-      Exit.isSuccess(yield* Effect.exit(judged(member, options)))
+      (yield* Effect.isSuccess(judged(member, options)))
     ) {
       together.push(member);
     }
