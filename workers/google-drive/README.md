@@ -86,12 +86,12 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | --- | --- |
 | `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in My Drive or a folder that is [not shared](#what-asks-first). An organisation's default of opening new files to everyone in it is skipped |
 | `google-drive::files::create-any` | The same in a shared folder or a shared drive. Asks first |
-| `google-drive::files::update` | Rename, describe, star, color a folder, move between folders of the person's own, trash or untrash; while nobody else has the file also lock it, let editors share or not, let viewers download, print and copy or not. Answers how it was in `before` |
-| `google-drive::files::update-any` | Move into or out of a shared folder; lock, sharing by editors and downloads by viewers of a file others have; the bin where the account may not take the file out again. Asks first |
+| `google-drive::files::update` | Rename, describe, star, color a folder, move between folders of the person's own, trash or untrash; while nobody else has the file also lock it, let editors share or not, let viewers download, print and copy or not, unless a limit on its editors or an owner-only lock would be lost. Answers how it was in `before` |
+| `google-drive::files::update-any` | Move into or out of a shared folder or a shared drive, naming the shared drive that gets or loses it; lock, sharing by editors and downloads by viewers of a file others have; the bin where the account may not take the file out again. Asks first |
 | `google-drive::files::copy` | A copy, under a new name or in another folder that is [not shared](#what-asks-first); not of a Google Sheet, a Google Form or a shortcut |
 | `google-drive::files::copy-any` | Any copy, into a shared folder too, optionally made a Google Doc, Sheet or Slides. Asks first |
 | `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone). Asks first |
-| `google-drive::files::empty-trash::preview` | How many files are in the trash, and the names of the three changed last |
+| `google-drive::files::empty-trash::preview` | How many files are in the trash, the names of the three changed last, and a fingerprint of all of them. `google-drive::files::empty-trash` and `google-drive::drives::delete` have to be told it |
 | `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good, when it still holds what the preview said. Asks first |
 | `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
 | `google-drive::files::cse-key-service` | Which key service holds a file's client-side encryption keys, for Workspace accounts that use it; never the key service's token, a credential connect withholds before it leaves connect |
@@ -116,6 +116,7 @@ What stays the person's own, or can be taken back, runs. What reaches others, ta
 | `::create`, `::upload`, `::copy` | A folder that is shared, is in a shared drive, or that Drive says nothing of | Everyone the folder is shared with gets the file. A copy without `parent_id` goes next to its original, so that folder is looked at | `google-drive::files::create-any`; for an upload, `google-drive::files::copy-any` from My Drive |
 | `::update` | Moving a file out of or into such a folder, or a file that is somebody else's | Access comes with the folder: some get the file, others lose it | `google-drive::files::update-any` |
 | `::update` | Locking or unlocking a file, and who may share, download, print or copy it, once somebody else has it | It changes what they may do | `google-drive::files::update-any` |
+| `::update` | Locking or unlocking a file under a lock only its owner may take off; viewers' downloads where its editors' are limited too; either where Drive does not say | [Google drops both](https://developers.google.com/workspace/drive/api/guides/content-restrictions) with such a change, and this worker cannot set them back | `google-drive::files::update-any` |
 | `::update` | The bin, where the account may not take the file out again, or Drive does not say | After 30 days it is gone for good | `google-drive::files::update-any` |
 | `::upload` | A new version of an existing file (`replace_id`) | Everyone who can open the file gets it, through its public link too | `google-drive::files::replace` |
 | `::copy` | A Google Sheet | The copy brings a copy of the form it collects answers from. Google says which sheet a form fills, not the other way round, so every Sheet counts | `google-drive::files::copy-any` |
@@ -132,7 +133,7 @@ To replace a file's content or put new content into a shared folder, upload it t
 
 `google-drive::files::update` and `google-drive::drives::update` answer in `before` how what they changed was, to set it back with. A file put in the bin can be taken out for [30 days](https://support.google.com/drive/answer/2375102), which `restorable_until` says; emptying the bin ends that sooner. The account may take it out when Drive says so (`capabilities.canUntrash`), when the file is its own, or in a shared drive when it may put files in the bin, since [every role that may](https://support.google.com/a/users/answer/12380484) may also restore them. What Drive says of `canUntrash` while a file is in no bin is not documented, so a no there is not taken as an answer.
 
-A file moved into a shared drive belongs to the organisation from then on, and the line says so. A folder given away changes only its own owner: the files in it stay with theirs. A private Google account cannot give a file away through this worker, since Google wants the new owner's consent first; the person does it in Drive.
+A file moved into a shared drive belongs to that drive's organisation from then on, and one moved out of a shared drive [to whoever moves it](https://developers.google.com/workspace/drive/api/guides/transfer-file). The line says so, naming the drives, and the call has to say it too (`to_drive`, `from_drive`). A folder given away changes only its own owner: the files in it stay with theirs. A private Google account cannot give a file away through this worker, since Google wants the new owner's consent first; the person does it in Drive.
 
 `google-drive::files::empty-trash::preview` answers a fingerprint of every file in the bin, and `google-drive::files::empty-trash` deletes nothing when it has changed. Google empties the bin as it is at that moment, so a file put there between the last look and the deletion goes too.
 
@@ -173,7 +174,7 @@ A new file or copy starts out with nobody added by the organisation's default fo
 | `google-drive::drives::create` | A shared drive; the same `request_id` on a retry cannot make a second |
 | `google-drive::drives::update`, `::hide`, `::unhide` | Rename or recolor, answering how it was in `before`; hide from or show in the default view |
 | `google-drive::drives::update-any` | Restrict (members only, domain only, no downloads for viewers, who shares folders), give a theme, or change one as an administrator. Asks first |
-| `google-drive::drives::delete` | Delete a shared drive for good, with what is in its bin; `with_items` deletes everything in it (administrators). Asks first |
+| `google-drive::drives::delete` | Delete a shared drive for good, with what is in its bin, as `google-drive::files::empty-trash::preview` said it; `with_items` deletes everything in it (administrators). Asks first |
 | `google-drive::about::get` | Who the account is, its space and use |
 | `google-drive::apps::list`, `::get` | Apps connected to Drive, optionally only those that open some file types |
 | `google-drive::changes::start`, `::list` | What changed since a token, and the token for next time |

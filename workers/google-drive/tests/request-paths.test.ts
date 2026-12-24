@@ -284,7 +284,7 @@ const cases: readonly Case[] = [
     "renaming a file",
     call(updateFile, { id: FILE, name: "Q3 plan/draft" }),
     [
-      `GET /drive/v3/files/1Fi_le-A?fields=${DETAILS.replace("%28readOnly%29", "%28readOnly%2Creason%29")}%2Ccapabilities%28canTrash%2CcanUntrash%29&supportsAllDrives=true`,
+      `GET /drive/v3/files/1Fi_le-A?fields=${DETAILS.replace("%28readOnly%29", "%28ownerRestricted%2CreadOnly%2Creason%29")}%2Ccapabilities%28canTrash%2CcanUntrash%29%2CdownloadRestrictions%28itemDownloadRestriction%29&supportsAllDrives=true`,
       `PATCH /drive/v3/files/1Fi_le-A?fields=${DETAILS}&supportsAllDrives=true`,
     ],
   ],

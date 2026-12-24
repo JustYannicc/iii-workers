@@ -47,6 +47,11 @@ export const Email = Schema.String.check(
   Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)
 ).annotate({ description: "An email address, such as ada@example.com." });
 
+/** Of everything in a bin, by the ids. */
+export const Fingerprint = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{64}$/u)
+);
+
 /** What a delete answers: the id of what is gone. */
 export const Deleted = Schema.Struct({ id: Schema.String });
 

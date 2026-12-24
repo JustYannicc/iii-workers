@@ -35,6 +35,12 @@ import type { Said, There } from "./approvals.ts";
 
 const FILE = {
   capabilities: { canUntrash: true },
+  downloadRestrictions: {
+    itemDownloadRestriction: {
+      restrictedForReaders: false,
+      restrictedForWriters: false,
+    },
+  },
   id: "file1",
   mimeType: PDF,
   modifiedTime: "2026-12-08T10:00:00.000Z",
@@ -201,7 +207,11 @@ test("everything a change changed comes back as it was", async () => {
       viewers_can_copy: false,
     },
     own(
-      { contentRestrictions: [{ readOnly: true, reason: "Draft" }] },
+      {
+        contentRestrictions: [
+          { ownerRestricted: false, readOnly: true, reason: "Draft" },
+        ],
+      },
       { "files/home": HOME }
     )
   );
@@ -220,13 +230,63 @@ test("everything a change changed comes back as it was", async () => {
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success.before, {
     description: null,
+    editors_can_copy: true,
     editors_can_share: true,
     folder_color: null,
+    lock_owner_only: false,
     lock_reason: "Draft",
     locked: true,
     name: "report.pdf",
     parents: ["mine"],
     starred: false,
+    viewers_can_copy: true,
+  });
+});
+
+type Flags = Readonly<Record<string, boolean>>;
+const downloads = (limits: Flags): Said => ({
+  downloadRestrictions: { itemDownloadRestriction: limits },
+});
+const lock = (restriction: Flags): Said => ({
+  contentRestrictions: [{ readOnly: true, ...restriction }],
+});
+
+test("a limit or a lock that could not be set back is left to the function that asks", async () => {
+  for (const [rest, change] of [
+    [
+      downloads({ restrictedForReaders: true, restrictedForWriters: true }),
+      { viewers_can_copy: true },
+    ],
+    [
+      downloads({ restrictedForReaders: true, restrictedForWriters: true }),
+      { viewers_can_copy: false },
+    ],
+    // Drive does not say.
+    [downloads({}), { viewers_can_copy: true }],
+    [{ downloadRestrictions: undefined }, { viewers_can_copy: true }],
+    [lock({ ownerRestricted: true }), { locked: false }],
+    [lock({ ownerRestricted: true }), { locked: true }],
+    [lock({}), { locked: false }],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const { changes, failure } = await asked(
+      updateFile,
+      { id: "file1", ...change },
+      own(rest)
+    );
+    assert.equal(statusOf(failure), 403, JSON.stringify([rest, change]));
+    assert.match(String(failure), /files::update-any/u);
+    assert.equal(changes.length, 0);
+  }
+  // The file's own limit is what comes back, not one its organisation adds.
+  const { result } = await asked(
+    updateFile,
+    { id: "file1", viewers_can_copy: false },
+    own({ copyRequiresWriterPermission: true })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.before, {
+    editors_can_copy: true,
     viewers_can_copy: true,
   });
 });
@@ -304,6 +364,14 @@ test("a file moves between folders nobody else has, and no other way", async () 
   assert.equal(stays.changes[0]?.query?.addParents, undefined);
   assert.ok(stays.result._tag === "Success");
   assert.deepEqual(stays.result.success.before, { name: "report.pdf" });
+  // So is a file in My Drive that is moved to root, its other name.
+  const root = await asked(
+    updateFile,
+    { add_parents: ["root"], id: "file1", name: "Plan" },
+    own({}, { "files/root": { ...HOME, id: "mine" } })
+  );
+  assert.equal(root.changes[0]?.query?.addParents, undefined);
+  assert.equal(root.changes[0]?.query?.removeParents, undefined);
 });
 
 test("a move the person approved answers where the file was", async () => {
@@ -315,7 +383,6 @@ test("a move the person approved answers where the file was", async () => {
       from_folder: null,
       mime_type: PDF,
       to_folder: { id: "team", name: "Team" },
-      to_organisation: false,
     },
     own({ parents: undefined })
   );

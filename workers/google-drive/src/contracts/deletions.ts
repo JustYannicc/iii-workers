@@ -6,7 +6,14 @@ import { fitted, isShown, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { FileName, fileOf, isFolder, MimeType } from "./asks.ts";
-import { account, Deleted, Failure, FileId, Id } from "./common.ts";
+import {
+  account,
+  Deleted,
+  Failure,
+  FileId,
+  Fingerprint,
+  Id,
+} from "./common.ts";
 
 export const { contract: deleteFile, describe: describeDeleteFile } = asking({
   description:
@@ -26,7 +33,7 @@ export const { contract: deleteFile, describe: describeDeleteFile } = asking({
   line: (input) =>
     fitted(
       () =>
-        `DELETE FOR GOOD, not to the bin, ${fileOf({ file_name: input.name, mime_type: input.mime_type })}${isFolder(input.mime_type) ? " with EVERYTHING in it" : ""}${input.others_have_it ? ", for the others who have it too" : ""}`,
+        `DELETE FOR GOOD, not to the bin, ${fileOf({ file_name: input.name, mime_type: input.mime_type })}${isFolder(input.mime_type) ? " with EVERYTHING in it, also what others have of it" : ""}${input.others_have_it ? ", for the others who have it too" : ""}`,
       input.account
     ),
   output: Deleted,
@@ -39,9 +46,7 @@ const InBin = {
   files: Schema.Int.annotate({
     description: "How many files are in it, those in a folder there included.",
   }),
-  fingerprint: Schema.String.check(
-    Schema.isPattern(/^[0-9a-f]{64}$/u)
-  ).annotate({
+  fingerprint: Fingerprint.annotate({
     description: "Of the ids of all of them: other files have another one.",
   }),
   latest: Schema.Array(Schema.String).check(Schema.isMaxLength(3)).annotate({
@@ -83,7 +88,7 @@ const binLine = (input: {
 export const previewEmptyTrash = defineFunction({
   ...reads,
   description:
-    "Says what google-drive::files::empty-trash would delete for good, as that function has to be told: how many files, the names of the three changed last, and a fingerprint of all of them. With drive_id, files is also what google-drive::drives::delete has to be told.",
+    "Says what google-drive::files::empty-trash would delete for good, as that function has to be told: how many files, the names of the three changed last, and a fingerprint of all of them. With drive_id, files and fingerprint are also what google-drive::drives::delete has to be told.",
   error: Failure,
   id: "google-drive::files::empty-trash::preview",
   input: Schema.Struct({ account, drive_id }),

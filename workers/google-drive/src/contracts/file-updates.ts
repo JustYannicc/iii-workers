@@ -40,8 +40,10 @@ const Changed = Schema.Struct({
   ...FileDetails.fields,
   before: Schema.Struct({
     description: Kept,
+    editors_can_copy: KeptFlag,
     editors_can_share: KeptFlag,
     folder_color: Kept,
+    lock_owner_only: KeptFlag,
     lock_reason: Kept,
     locked: KeptFlag,
     name: Kept,
@@ -51,7 +53,7 @@ const Changed = Schema.Struct({
     viewers_can_copy: KeptFlag,
   }).annotate({
     description:
-      "What this call changed, as it was, to set it back with; null where Drive had none.",
+      "What this call changed, as it was, to set it back with; null where Drive had or said none. editors_can_copy, which viewers_can_copy true lifts too, and lock_owner_only, a lock only the owner may take off, are set back in Drive itself: google-drive::files::update refuses a change that would lose either.",
   }),
   restorable_until: Schema.NullOr(Schema.String).annotate({
     description:
@@ -61,7 +63,7 @@ const Changed = Schema.Struct({
 
 export const updateFile = change({
   description:
-    "Changes a file of a Google Drive account in ways that can be taken back, and answers how it was in before: renames, describes or stars it, colors a folder, moves it between folders nobody else has, or puts it in the bin and out of it. The bin takes a file, a shared drive's too, only where the account may take it out again. Locking it, and who may share, download, print or copy it, only while nobody else has the file. The rest is refused: google-drive::files::update-any asks the person. Its content is not touched.",
+    "Changes a file of a Google Drive account in ways that can be taken back, and answers how it was in before: renames, describes or stars it, colors a folder, moves it between folders nobody else has, or puts it in the bin and out of it. The bin takes a file, a shared drive's too, only where the account may take it out again. Locking it, and who may share, download, print or copy it, only while nobody else has the file, and no limit on its editors or owner's lock would be lost. The rest is refused: google-drive::files::update-any asks the person. Its content is not touched.",
   error: Failure,
   id: "google-drive::files::update",
   input: Schema.Struct({
@@ -95,6 +97,28 @@ export const updateFile = change({
   }).check(aReasonHasALock),
   output: Changed,
 });
+
+/**
+ * Who owns a file once it is moved, where that changes: a shared drive's files are its organisation's,
+ * and one moved out of it belongs to who moved it.
+ * https://developers.google.com/workspace/drive/api/guides/transfer-file
+ */
+const ownerThen = (move: {
+  readonly from_drive?: string;
+  readonly to_drive?: string;
+}) => {
+  const { from_drive, to_drive } = move;
+  if (to_drive === undefined) {
+    return from_drive === undefined
+      ? ""
+      : `YOU OWN IT THEN, shared drive ${whole(from_drive)} loses it; `;
+  }
+  const loses =
+    from_drive === undefined
+      ? "only a manager can move it out"
+      : `${whole(from_drive)} loses it`;
+  return `shared drive ${whole(to_drive)}'s ORGANISATION OWNS IT THEN, ${loses}; `;
+};
 
 const flagged = (
   flag: boolean | undefined,
@@ -135,10 +159,16 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           description: "The folder to move it to.",
         })
       ),
-      to_organisation: Schema.optionalKey(
-        Schema.Boolean.annotate({
+      from_drive: Schema.optionalKey(
+        FileName.annotate({
           description:
-            "With to_folder: true when that folder is in a shared drive (drive_id in google-drive::files::get) and the file is in none yet, so that it belongs to the organisation from then on. Said otherwise, the call is refused.",
+            "With to_folder, when it moves the file out of a shared drive (drive_id in google-drive::files::get): the name of that drive, which loses it. Not for a move within one. Said otherwise than Drive has it, the call is refused.",
+        })
+      ),
+      to_drive: Schema.optionalKey(
+        FileName.annotate({
+          description:
+            "With to_folder, when that folder is in a shared drive the file is not in yet: the name of that drive, whose organisation owns the file from then on. Said otherwise than Drive has it, the call is refused.",
         })
       ),
       trashed: Schema.optionalKey(Schema.Literal(true)),
@@ -147,11 +177,14 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
       aReasonHasALock,
       Schema.makeFilter((input) => {
         const moves = input.to_folder !== undefined;
+        if (moves !== (input.from_folder !== undefined)) {
+          return "to_folder and from_folder go together";
+        }
         if (
-          moves !== (input.from_folder !== undefined) ||
-          moves !== (input.to_organisation !== undefined)
+          !moves &&
+          (input.from_drive !== undefined || input.to_drive !== undefined)
         ) {
-          return "to_folder, from_folder and to_organisation go together";
+          return "from_drive and to_drive go with to_folder";
         }
         if ((input.trashed === true) !== (input.restorable !== undefined)) {
           return "restorable goes with trashed";
@@ -173,7 +206,7 @@ export const { contract: updateAnyFile, describe: describeUpdateAnyFile } =
           ...(input.to_folder === undefined
             ? []
             : [
-                `move it from ${whole(input.from_folder ?? "a folder Drive does not show")} to ${whole(input.to_folder.name)}: ${input.to_organisation === true ? "it BELONGS TO THE ORGANISATION from then on, only a manager can move it out; " : ""}who has that folder gets it, who had it only by the old one loses it`,
+                `move it from ${whole(input.from_folder ?? "a folder Drive does not show")} to ${whole(input.to_folder.name)}: ${ownerThen(input)}that folder's people get it, the old one's may lose it`,
               ]),
           ...flagged(
             input.locked,

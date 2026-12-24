@@ -25,6 +25,7 @@ import {
   PDF,
   THERE,
 } from "./approvals.ts";
+import type { Said } from "./approvals.ts";
 
 const LONG = "Road trip ".repeat(20);
 const AT = "2026-12-24T17:00:00Z";
@@ -481,7 +482,6 @@ const NO_FOLDER = { id: "doc1", name: "Garden plans" };
 const stays = {
   from_folder: undefined,
   to_folder: undefined,
-  to_organisation: undefined,
 };
 const DETAILS = new URLSearchParams({ fields: DETAIL_FIELDS }).toString();
 const NAMED = {
@@ -545,7 +545,8 @@ const files: readonly Case[] = [
       { from_folder: null },
       { to_folder: EVERYONE },
       { to_folder: NO_FOLDER },
-      { to_organisation: true },
+      { to_drive: "Team" },
+      { from_drive: "Team" },
       { to_folder: { id: "org", name: "Company" } },
       { ...stays, restorable: false, trashed: true },
     ],
@@ -553,10 +554,9 @@ const files: readonly Case[] = [
       ...onFile,
       from_folder: "Plans",
       to_folder: TEAM,
-      to_organisation: false,
     },
     keeps: NAME,
-    line: 'For the Drive file "report.pdf": move it from "Plans" to "Team": who has that folder gets it, who had it only by the old one loses it. As default account',
+    line: 'For the Drive file "report.pdf": move it from "Plans" to "Team": that folder\'s people get it, the old one\'s may lose it. As default account',
     nested: { id: KNOWN_BY_ITS_NAME, name: KNOWN_BY_ITS_NAME },
     samples: {
       ...file,
@@ -574,7 +574,11 @@ const files: readonly Case[] = [
         { to_folder: EVERYONE },
         { ...stays, locked: true, viewers_can_copy: true },
       ],
-      to_organisation: [{ to_organisation: true }],
+      from_drive: [
+        { from_drive: "Family" },
+        { from_drive: "Family", to_drive: "Team" },
+      ],
+      to_drive: [{ to_drive: "Team" }, { to_drive: "Family" }],
       restorable: [
         { ...stays, restorable: true, trashed: true },
         { ...stays, restorable: false, trashed: true },
@@ -814,16 +818,25 @@ const rest: readonly Case[] = [
       { name_now: "Everyone" },
       { files_in_bin: 0 },
       { files_in_bin: 5 },
+      { bin_fingerprint: "0".repeat(64) },
     ],
-    input: { ...DRIVE, files_in_bin: 4 },
+    input: { ...DRIVE, bin_fingerprint: FINGERPRINT, files_in_bin: 4 },
     keeps: /"Team"/u,
     line: 'DELETE FOR GOOD the shared drive "Team" and the 4 files in its bin, for everyone in it. As default account',
     samples: {
       ...aDrive,
-      as_admin: [{ as_admin: true, files_in_bin: undefined }],
+      as_admin: [
+        { as_admin: true, bin_fingerprint: undefined, files_in_bin: undefined },
+      ],
+      bin_fingerprint: KNOWN_BY_ITS_NAME,
       files_in_bin: [{ files_in_bin: 0 }, { files_in_bin: 1 }],
       with_items: [
-        { as_admin: true, files_in_bin: undefined, with_items: true },
+        {
+          as_admin: true,
+          bin_fingerprint: undefined,
+          files_in_bin: undefined,
+          with_items: true,
+        },
       ],
     },
     went: "DELETE /drive/v3/drives/sd1",
@@ -951,12 +964,28 @@ test("a call that says two things that do not go together is refused before the 
       },
     ],
     [contracts.updateAnyFile, { ...onFile, trashed: true }],
-    [
-      contracts.updateAnyFile,
-      { ...onFile, from_folder: "Plans", to_folder: TEAM },
-    ],
     [contracts.deleteDrive, DRIVE],
     [contracts.deleteDrive, { ...DRIVE, as_admin: true, files_in_bin: 4 }],
+    [contracts.deleteDrive, { ...DRIVE, files_in_bin: 4 }],
+    [
+      contracts.deleteDrive,
+      { ...DRIVE, as_admin: true, bin_fingerprint: FINGERPRINT },
+    ],
+    // Google publishes later edits of these whatever the call says.
+    ...["drawing", "presentation"].map(
+      (kind) =>
+        [
+          contracts.updateAnyRevision,
+          {
+            ...version,
+            mime_type: `application/vnd.google-apps.${kind}`,
+            publish_auto: false,
+            published: true,
+          },
+        ] as const
+    ),
+    [contracts.updateAnyFile, { ...onFile, from_drive: "Team", locked: true }],
+    [contracts.updateAnyFile, { ...onFile, locked: true, to_drive: "Team" }],
     [contracts.createComment, { ...onFile, content: `${ADA}@example.org` }],
     [contracts.updateAnyRevision, version],
     [contracts.updateAnyRevision, { ...version, published: true }],
@@ -991,46 +1020,170 @@ test("a call that says two things that do not go together is refused before the 
   }
 });
 
-test("what changes hands is said as it is: a folder without its files, a file to the organisation", async () => {
+const saying = (then: string) =>
+  `For the folder "Plans" with everything in it: move it from "Home" to "Company": ${then}; that folder's people get it, the old one's may lose it. As default account`;
+
+test("what changes hands is said as it is: a folder without its files, a file to an organisation or out of one", async () => {
   const folder = { ...onFile, file_name: "Plans", mime_type: FOLDER };
   const lines = await linesOf(contracts.describeCreatePermission, [
     { ...folder, ...giving, email: BO, type: "user" },
   ]);
+  const move = {
+    ...folder,
+    from_folder: "Home",
+    to_folder: { id: "org", name: "Company" },
+  };
   const moved = await linesOf(contracts.describeUpdateAnyFile, [
-    {
-      ...folder,
-      from_folder: "Home",
-      to_folder: { id: "org", name: "Company" },
-      to_organisation: true,
-    },
+    { ...move, to_drive: "Team" },
+    { ...move, from_drive: "Family" },
+    { ...move, from_drive: "Family", to_drive: "Team" },
   ]);
   assert.deepEqual(
     [...lines, ...moved],
     [
       `GIVE AWAY the folder "Plans" of "${ADA}" to "${BO}", who then owns it and can edit what is in it, whose files stay with their owners: only they can give it back. They get an email. As default account`,
-      'For the folder "Plans" with everything in it: move it from "Home" to "Company": it BELONGS TO THE ORGANISATION from then on, only a manager can move it out; who has that folder gets it, who had it only by the old one loses it. As default account',
+      saying(
+        'shared drive "Team"\'s ORGANISATION OWNS IT THEN, only a manager can move it out'
+      ),
+      saying('YOU OWN IT THEN, shared drive "Family" loses it'),
+      saying(
+        'shared drive "Team"\'s ORGANISATION OWNS IT THEN, "Family" loses it'
+      ),
     ]
   );
 });
 
-test("a file goes into a shared drive once the call says that the organisation owns it then", async () => {
-  const input = {
-    ...onFile,
-    from_folder: "Plans",
-    to_folder: { id: "org", name: "Company" },
-    to_organisation: true,
-  };
-  const { changes } = await asked(contracts.updateAnyFile, input);
-  assert.equal(changes[0]?.query?.addParents, "org");
-  // In the drive already, it is the organisation's already.
-  const within = {
-    there: { "files/file1": { ...THERE["files/file1"], driveId: "sd1" } },
-  };
-  const again = await asked(contracts.updateAnyFile, input, within);
-  assert.ok(again.failure instanceof contracts.NotWhatWasApproved);
-  const said = { ...input, to_organisation: false };
-  const done = await asked(contracts.updateAnyFile, said, within);
-  assert.equal(done.changes.length, 1);
+/** Where a file is and goes, and what the call then has to say of whose it is. */
+const MOVES = [
+  ["into a shared drive", undefined, "org", { to_drive: "Team" }],
+  ["out of a shared drive", "sd2", "team", { from_drive: "Family" }],
+  [
+    "from one shared drive to another",
+    "sd2",
+    "org",
+    { from_drive: "Family", to_drive: "Team" },
+  ],
+  ["within a shared drive", "sd1", "org", {}],
+  ["between folders in no shared drive", undefined, "team", {}],
+] as const;
+
+test.each(MOVES)(
+  "a file moves %s once the call says whose it is then, and not when it says otherwise",
+  async (_, driveId, id, drives) => {
+    const input = {
+      ...onFile,
+      from_folder: "Plans",
+      to_folder: { id, name: THERE[`files/${id}`].name },
+    };
+    const there = {
+      "drives/sd2": { ...THERE["drives/sd1"], id: "sd2", name: "Family" },
+      "files/file1": { ...THERE["files/file1"], driveId },
+    };
+    for (const said of MOVES.map((move) => move[3])) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+      const { changes, failure } = await asked(
+        contracts.updateAnyFile,
+        { ...input, ...said },
+        { there }
+      );
+      const isSo = JSON.stringify(said) === JSON.stringify(drives);
+      assert.equal(changes.length, isSo ? 1 : 0, JSON.stringify(said));
+      assert.equal(failure instanceof contracts.NotWhatWasApproved, !isSo);
+    }
+  }
+);
+
+test("a rule lifted says who gets back in at once", async () => {
+  const lines = await linesOf(
+    contracts.describeUpdateAnyDrive,
+    [{ domain_users_only: false }, { members_only: false }].map(
+      (restrictions) => ({ ...DRIVE, restrictions })
+    )
+  );
+  assert.deepEqual(lines, [
+    'Shared drive "Team": people outside the organisation may be given access, and whoever had it before gets it back. As default account',
+    'Shared drive "Team": people who are not members may be given its files, and whoever had them before gets them back. As default account',
+  ]);
+});
+
+test("an access whose role alone changes still ends when it did", async () => {
+  const change = { ...permission, role: "writer" } as const;
+  const lines = await linesOf(contracts.describeUpdatePermission, [
+    { ...change, expires_now: ENDS },
+    { ...change, expires_now: null },
+  ]);
+  assert.match(
+    lines[0] ?? "",
+    new RegExp(`edit then, still until ${ENDS}`, "u")
+  );
+  assert.match(lines[1] ?? "", /edit then\. As/u);
+});
+
+test("deleting a folder nobody else has says that what others have in it goes too", async () => {
+  const folder = { id: "mine", mime_type: FOLDER, name: "Plans" };
+  const lines = await linesOf(contracts.describeDeleteFile, [
+    { ...folder, others_have_it: false },
+    { ...folder, others_have_it: true },
+  ]);
+  assert.deepEqual(lines, [
+    'DELETE FOR GOOD, not to the bin, the folder "Plans" with EVERYTHING in it, also what others have of it. As default account',
+    'DELETE FOR GOOD, not to the bin, the folder "Plans" with EVERYTHING in it, also what others have of it, for the others who have it too. As default account',
+  ]);
+});
+
+test("a shared drive with one file in its bin says so", async () => {
+  const [line] = await linesOf(contracts.describeDeleteDrive, [
+    { ...DRIVE, bin_fingerprint: FINGERPRINT, files_in_bin: 1 },
+  ]);
+  assert.match(line ?? "", /"Team" and the one file in its bin, for/u);
+});
+
+/** Drive with a lock on the file, and a limit on everyone's downloads. */
+const lockedBy = (restriction: Said) => ({
+  there: {
+    "files/file1": {
+      ...THERE["files/file1"],
+      contentRestrictions: [{ readOnly: true, ...restriction }],
+      downloadRestrictions: {
+        itemDownloadRestriction: {
+          restrictedForReaders: true,
+          restrictedForWriters: true,
+        },
+      },
+    },
+  },
+});
+
+test("the owner's lock stays theirs when it is written anew, and the answer says what was", async () => {
+  const anew = await asked(
+    contracts.updateAnyFile,
+    { ...onFile, lock_reason: "Final", locked: true, viewers_can_copy: true },
+    lockedBy({ ownerRestricted: true })
+  );
+  assert.deepEqual(anew.changes[0]?.body, {
+    contentRestrictions: [
+      { ownerRestricted: true, readOnly: true, reason: "Final" },
+    ],
+    copyRequiresWriterPermission: false,
+  });
+  assert.ok(anew.result._tag === "Success");
+  assert.deepEqual(anew.result.success.before, {
+    editors_can_copy: false,
+    lock_owner_only: true,
+    lock_reason: null,
+    locked: true,
+    viewers_can_copy: false,
+  });
+  const unsaid = await asked(
+    contracts.updateAnyFile,
+    { ...onFile, locked: false },
+    lockedBy({})
+  );
+  assert.deepEqual(unsaid.changes[0]?.body, {
+    contentRestrictions: [{ readOnly: false }],
+  });
+  assert.ok(unsaid.result._tag === "Success");
+  assert.equal(unsaid.result.success.before.lock_owner_only, null);
 });
 
 test("a file already in the folder is not moved out of it", async () => {
@@ -1038,10 +1191,21 @@ test("a file already in the folder is not moved out of it", async () => {
     ...onFile,
     from_folder: "Plans",
     to_folder: { id: "mine", name: "Plans" },
-    to_organisation: false,
   });
   assert.match(String(failure), /in that folder already/u);
   assert.equal(changes.length, 0);
+  // My Drive by its other name.
+  const root = await asked(
+    contracts.updateAnyFile,
+    {
+      ...onFile,
+      from_folder: "Plans",
+      to_folder: { id: "root", name: "Plans" },
+    },
+    { there: { "files/root": THERE["files/mine"] } }
+  );
+  assert.match(String(root.failure), /in that folder already/u);
+  assert.equal(root.changes.length, 0);
 });
 
 test("a bin with other files than were counted is not emptied, though number and names are the same", async () => {

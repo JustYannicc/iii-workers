@@ -221,11 +221,14 @@ export const deleteDriveLive = implement(deleteDrive, (input) =>
     yield* requirePersonApproval(deleteDrive);
     yield* theDriveNow(input);
     if (input.files_in_bin !== undefined) {
-      const { files } = yield* inBin({
+      const { files, fingerprint } = yield* inBin({
         account: input.account,
         drive_id: input.id,
       });
-      yield* heldTo("what is in its bin", files === input.files_in_bin);
+      yield* heldTo(
+        "what is in its bin",
+        files === input.files_in_bin && fingerprint === input.bin_fingerprint
+      );
     }
     return yield* ask(Schema.Unknown, {
       account: input.account,
