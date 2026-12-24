@@ -3,12 +3,14 @@
 // the check a typed formula gets. What is not known to be harmless counts as a no.
 //
 // Two programs can read one zip differently: a file named twice, or one only its own header knows.
-// So the bytes given are never the ones sent on: `plainWorkbook` answers a new zip of exactly the
-// parts it read.
+// So the bytes given are never the ones sent on: `plainWorkbook` answers a new zip of the parts it
+// looked at. XML is read to its end, a picture has to begin as one, and a printer's settings, which
+// nobody here can read, go out empty.
+import { Effect, Option } from "effect";
 import { unzipSync, zipSync } from "fflate";
 import type { UnzipFileInfo } from "fflate";
-import { staysInside } from "google-suite/formulas";
-import { SaxesParser } from "saxes";
+
+import { readPart } from "./workbook-part.ts";
 
 export const EXCEL =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -18,14 +20,18 @@ const MOST_UNPACKED = 32 * 1024 * 1024;
 const MOST_PARTS = 2000;
 
 /**
- * The parts of a workbook that hold cells, their looks, tables, charts, pictures and notes. Left
- * out, and so a no: macros, data connections and queries, links to other workbooks, pictures from an address
- * (richData), pivot tables' stored sources, embedded files and add-ins.
+ * The parts of a workbook that hold cells, their looks, tables, charts, pictures and notes, and
+ * what Office notes of the file itself. Left out, and so a no: macros, data connections and
+ * queries, links to other workbooks, pictures from an address (richData), pivot tables' stored
+ * sources, embedded files and add-ins.
  */
 const KNOWN_PARTS = [
   /^\[content_types\]\.xml$/u,
   /^_rels\/\.rels$/u,
-  /^docprops\/(?:app|core|custom)\.xml$/u,
+  /^docprops\/(?:(?:app|core|custom)\.xml|thumbnail\.jpeg)$/u,
+  /^docmetadata\/labelinfo\.xml$/u,
+  /^customxml\/(?:_rels\/)?item(?:props)?\d*\.xml(?:\.rels)?$/u,
+  /^xl\/featurepropertybag\/featurepropertybag\.xml$/u,
   /^xl\/(?:workbook|styles|sharedstrings|calcchain|metadata)\.xml$/u,
   /^xl\/_rels\/workbook\.xml\.rels$/u,
   /^xl\/theme\/theme\d*\.xml$/u,
@@ -38,88 +44,25 @@ const KNOWN_PARTS = [
   /^xl\/media\/[a-z]+\d*\.(?:png|jpe?g|gif|bmp|emf|wmf|tiff?)$/u,
   /^xl\/printersettings\/printersettings\d*\.bin$/u,
 ];
-const ENCODING = /^\s*<\?xml[^>]*encoding=["'](?<name>[^"']*)["']/u;
 const XML = /\.(?:xml|rels|vml)$/u;
+/** `_rels/sheet1.xml.rels` holds the relationships of `sheet1.xml`. */
+const RELATIONS = /_rels\/(?<part>[^/]*)\.rels$/iu;
 
-/**
- * The elements whose text Excel reads as a formula: a cell's and a chart's `f`, a rule's
- * `formula`, `formula1` and `formula2`, a table's column formulas, a drawing's `fmlaLink` and
- * others, and a name's `definedName`.
- */
-const FORMULA_ELEMENT = /^f$|formula|^fmla|^definedname$/iu;
-/** Attributes that hold one: a picture's `macro` or a text box's `textlink`. */
-const FORMULA_ATTRIBUTE = /^(?:macro|textlink)$|^fmla/iu;
-/** Excel's mark before a function newer than the file format; the function is the same. */
-const NEWER = /_xlfn\.|_xlws\./giu;
-
-const formulaIsPlain = (text: string) =>
-  text.trim() === "" || staysInside(`=${text.replaceAll(NEWER, "")}`);
-
-const localName = (name: string) => name.slice(name.indexOf(":") + 1);
-
-/** A link to somewhere else that is opened by itself. A hyperlink waits for a click. */
-const opensOutside = (attributes: Readonly<Record<string, string>>) => {
-  const named = new Map(
-    Object.entries(attributes).map(([key, value]) => [
-      localName(key).toLowerCase(),
-      value,
-    ])
+/** How each kind of picture begins, in hex: `.` stands for any digit. */
+const PICTURES: readonly (readonly [RegExp, RegExp])[] = [
+  [/\.png$/u, /^89504e470d0a1a0a/u],
+  [/\.jpe?g$/u, /^ffd8ff/u],
+  [/\.gif$/u, /^47494638(?:37|39)61.{8}/u],
+  [/\.bmp$/u, /^424d.{8}00000000/u],
+  [/\.tiff?$/u, /^(?:49492a00|4d4d002a)/u],
+  [/\.emf$/u, /^01000000.{72}20454d46/u],
+  [/\.wmf$/u, /^(?:d7cdc69a|0[12]000900)/u],
+];
+const isPicture = (name: string, bytes: Uint8Array) => {
+  const start = Buffer.from(bytes.subarray(0, 64)).toString("hex");
+  return PICTURES.some(
+    ([kind, begins]) => kind.test(name) && begins.test(start)
   );
-  return (
-    named.get("targetmode")?.toLowerCase() === "external" &&
-    named.get("type")?.endsWith("/hyperlink") !== true
-  );
-};
-
-/** Whether every formula in one XML part stays in the sheet, and nothing in it is fetched. */
-const partIsPlain = (xml: string): boolean => {
-  let plain = true;
-  let formula: string | undefined;
-  let depth = 0;
-  const parser = new SaxesParser();
-  parser.on("error", (error) => {
-    throw error;
-  });
-  // Entities can put text together out of sight of whoever reads the elements.
-  parser.on("doctype", () => {
-    plain = false;
-  });
-  parser.on("opentag", ({ attributes, name }) => {
-    if (opensOutside(attributes)) {
-      plain = false;
-    }
-    for (const [key, value] of Object.entries(attributes)) {
-      if (FORMULA_ATTRIBUTE.test(localName(key)) && !formulaIsPlain(value)) {
-        plain = false;
-      }
-    }
-    if (formula !== undefined) {
-      depth += 1;
-    } else if (FORMULA_ELEMENT.test(localName(name))) {
-      formula = "";
-      depth = 0;
-    }
-  });
-  const text = (more: string) => {
-    if (formula !== undefined) {
-      formula += more;
-    }
-  };
-  parser.on("text", text);
-  parser.on("cdata", text);
-  parser.on("closetag", () => {
-    if (formula === undefined) {
-      return;
-    }
-    if (depth > 0) {
-      depth -= 1;
-      return;
-    }
-    plain &&= formulaIsPlain(formula);
-    formula = undefined;
-  });
-  parser.write(xml).close();
-  return plain;
 };
 
 /** The workbook's parts, or undefined when it holds one that is not known, or too much. */
@@ -128,12 +71,13 @@ const partsOf = (bytes: Uint8Array) => {
   let size = 0;
   let known = true;
   const parts = unzipSync(bytes, {
-    filter: ({ name, originalSize }: UnzipFileInfo) => {
+    filter: ({ name, originalSize, size: packed }: UnzipFileInfo) => {
       if (name.endsWith("/")) {
         return false;
       }
       const lower = name.toLowerCase();
-      size += originalSize;
+      // Each is only what the zip says of itself.
+      size += Math.max(originalSize, packed);
       known &&=
         !seen.has(lower) &&
         seen.size < MOST_PARTS &&
@@ -143,36 +87,53 @@ const partsOf = (bytes: Uint8Array) => {
       return known;
     },
   });
-  return known && seen.has("xl/workbook.xml") ? parts : undefined;
+  let unpacked = 0;
+  for (const { length } of Object.values(parts)) {
+    unpacked += length;
+  }
+  return known && unpacked <= MOST_UNPACKED && seen.has("xl/workbook.xml")
+    ? parts
+    : undefined;
 };
 
 /**
  * The workbook as a new file of the same parts when nothing in it can reach an address; undefined
  * when something can, or when it cannot be read to its end.
  */
-export const plainWorkbook = (base64: string): string | undefined => {
-  try {
-    const parts = partsOf(Buffer.from(base64, "base64"));
+export const plainWorkbook = (base64: string) =>
+  Effect.gen(function* plainWorkbookOf() {
+    const parts = yield* Effect.try(() =>
+      partsOf(Buffer.from(base64, "base64"))
+    );
     if (parts === undefined) {
-      return undefined;
+      return;
     }
     const utf8 = new TextDecoder("utf-8", { fatal: true });
-    for (const [name, bytes] of Object.entries(parts)) {
-      if (XML.test(name.toLowerCase())) {
-        const xml = utf8.decode(bytes);
-        // Another encoding named inside would have a reader take other letters from the same bytes.
-        const named = ENCODING.exec(xml)?.groups?.name;
-        if (
-          (named !== undefined && named.toLowerCase() !== "utf-8") ||
-          !partIsPlain(xml)
-        ) {
-          return undefined;
+    const names = Object.keys(parts);
+    const links = new Map<string, ReadonlySet<string>>();
+    // Relationships first: they say which ids of the part beside them are hyperlinks.
+    for (const name of [
+      ...names.filter((each) => RELATIONS.test(each)),
+      ...names.filter((each) => !RELATIONS.test(each)),
+    ]) {
+      const lower = name.toLowerCase();
+      const bytes = parts[name] ?? new Uint8Array();
+      if (lower.endsWith(".bin")) {
+        parts[name] = new Uint8Array();
+      } else if (XML.test(lower)) {
+        const xml = yield* Effect.try(() => utf8.decode(bytes));
+        const { hyperlinks, plain } = yield* readPart(xml, links.get(lower));
+        if (!plain) {
+          return;
         }
+        links.set(lower.replace(RELATIONS, "$<part>"), hyperlinks);
+      } else if (!isPicture(lower, bytes)) {
+        return;
       }
     }
-    return Buffer.from(zipSync(parts, { level: 6 })).toString("base64");
-  } catch {
+    return Buffer.from(zipSync(parts, { level: 3 })).toString("base64");
+  }).pipe(
     // Not a zip, not whole, or not XML: nobody has read it.
-    return undefined;
-  }
-};
+    Effect.option,
+    Effect.map(Option.getOrUndefined)
+  );
