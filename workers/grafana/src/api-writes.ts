@@ -1,8 +1,8 @@
 // A write through grafana::api::send: which entry of the table it is, what is wrong with it, and
 // what the person approving it reads. Pure.
-import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
+import { ELSEWHERE, goneFrom, itemsIn, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields } from "./api-table.ts";
-import { fieldName, fitted, listing, whole } from "./words.ts";
+import { fieldName, fitted, isShown, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
   readonly account?: string | undefined;
@@ -113,7 +113,9 @@ export const namedIn = (
   fields: Fields | undefined
 ) =>
   entry.named.filter(
-    ({ id }) => Object.hasOwn(params, id) || Object.hasOwn(fields ?? {}, id)
+    ({ id, replacedBy }) =>
+      (Object.hasOwn(params, id) || Object.hasOwn(fields ?? {}, id)) &&
+      (replacedBy === undefined || Object.hasOwn(fields ?? {}, replacedBy))
   );
 
 const wrongNames = (
@@ -122,7 +124,14 @@ const wrongNames = (
 ) => {
   const missing = named.find(({ thing }) => (now[thing] ?? "") === "");
   if (missing !== undefined) {
-    return `give now["${missing.thing}"]: its ${missing.by} as Grafana has it now, which the person reads when approving`;
+    return `give now["${missing.thing}"]: its ${missing.by} as Grafana has it now${missing.replacedBy === undefined ? "" : ", a list as JSON, since the new one takes its place"}, which the person reads when approving`;
+  }
+  const unread = named.find(
+    ({ replacedBy, thing }) =>
+      replacedBy !== undefined && itemsIn(now[thing] ?? "") === undefined
+  );
+  if (unread !== undefined) {
+    return `now["${unread.thing}"] takes the whole list as Grafana gives it, as JSON`;
   }
   const things = named.map(({ thing }) => thing);
   return Object.keys(now).every((thing) => things.includes(thing))
@@ -165,9 +174,21 @@ export const writeLine = (call: ApiWrite) => {
   );
   // An id that is named is said beside its name.
   const beside = namedIn(found, call.fields)
-    .filter(({ thing }) => !entry.says.includes(`{now:${thing}}`))
+    .filter(
+      ({ replacedBy, thing }) =>
+        replacedBy === undefined && !entry.says.includes(`{now:${thing}}`)
+    )
     .map(({ thing }) => `${thing} ${called(thing)}`);
-  return fitted((most) => {
+  /** What falls out of a list whose place the field's takes. */
+  const goneBy = (field: string) => {
+    const list = entry.named.find(({ replacedBy }) => replacedBy === field);
+    const gone =
+      list === undefined
+        ? []
+        : goneFrom(call.now?.[list.thing] ?? "", fields[field] ?? null);
+    return gone.length === 0 ? "" : `, NO LONGER ${gone.join(", ")}`;
+  };
+  const says = (effect: string) => (most: number) => {
     const given = listing(
       ...beside,
       // In the table's order, whatever the caller's.
@@ -179,9 +200,13 @@ export const writeLine = (call: ApiWrite) => {
         )
         .map(
           ([name, kind]) =>
-            `${name.replaceAll("_", " ")} ${kind.shown(fields[name] ?? null, most)}`
+            `${name.replaceAll("_", " ")} ${kind.shown(fields[name] ?? null, most)}${goneBy(name)}`
         )
     );
-    return `Grafana: ${does}${given === "" ? "" : `: ${given}`}. ${entry.effect}`;
-  }, call.account);
+    return `Grafana: ${does}${given === "" ? "" : `: ${given}`}. ${effect}`;
+  };
+  const full = fitted(says(entry.effect), call.account);
+  return entry.brief === undefined || isShown(full)
+    ? full
+    : fitted(says(entry.brief), call.account);
 };

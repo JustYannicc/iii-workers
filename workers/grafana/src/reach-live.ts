@@ -7,7 +7,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { refusing, requirePersonApproval } from "person-approval";
 
 import { datasourceIn, decoded } from "./api-reads.ts";
-import { plain } from "./api-table.ts";
+import { isListed, plain } from "./api-table.ts";
 import { matched, namedIn } from "./api-writes.ts";
 import { exactly, heldTo, isDatasource, notFound } from "./held.ts";
 import {
@@ -150,7 +150,7 @@ export const apiSendLive = implement(apiSend, (input) =>
       }).pipe(grafana.as(Schema.Json));
     yield* Effect.forEach(
       names,
-      ({ by, id, in: key, path, thing }) =>
+      ({ by, id, in: key, path, replacedBy, thing }) =>
         read(path).pipe(
           Effect.flatMap((answer) => {
             const there = thingIn(
@@ -158,6 +158,12 @@ export const apiSendLive = implement(apiSend, (input) =>
               ids[id] ?? ""
             );
             const name = fieldAt(there, by);
+            if (replacedBy !== undefined && name !== undefined) {
+              return heldTo(
+                "thing its path names",
+                isListed(now[thing] ?? "", name)
+              );
+            }
             return name === undefined || name === null
               ? notFound("thing its path names")
               : heldTo("thing its path names", plain(name) === now[thing]);

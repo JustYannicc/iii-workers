@@ -33,6 +33,13 @@ const VALUES = new Map<string, typeof Schema.Json.Type>([
   ["true or false", true],
 ]);
 
+/** The lists there.ts has where a field's list takes their place, by what `now` calls them. */
+export const LISTS = new Map([
+  ["its addresses", "bo@example.com"],
+  ["its tags", '["deploy","old"]'],
+  ["its time intervals", '[{"weekdays":["sunday"]}]'],
+]);
+
 /** The fullest call of an entry; each text holds its field's name, so it is found in the line. */
 export const callOf = (entry: Entry): Call => ({
   fields: Object.fromEntries(
@@ -43,10 +50,7 @@ export const callOf = (entry: Entry): Call => ({
   ),
   method: entry.method,
   now: Object.fromEntries(
-    entry.named.map(({ thing }) => [
-      thing,
-      thing === "its addresses" ? "bo@example.com" : "Platform",
-    ])
+    entry.named.map(({ thing }) => [thing, LISTS.get(thing) ?? "Platform"])
   ),
   path: entry.path.replaceAll(/\{(?<name>\w+)\}/gu, (_, name: string) =>
     encodeURIComponent(
