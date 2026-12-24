@@ -13,7 +13,7 @@ import { Effect, Layer, Schema } from "effect";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
-import { stateSet, stateSwap } from "iii-effect/state";
+import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -85,8 +85,11 @@ interface World {
   /** Calls to download per ASIN; a book answers working until its count reaches `readyAfter`. */
   readonly downloads: Map<string, number>;
   readyAfter: number;
-  /** When what `worker` was given runs, once: while a copy is made, or one of the others is asked. */
-  during: "connect" | "copy" | "library" | "storage" | null;
+  /**
+   * When what `worker` was given runs, once: while a copy is made, or one of the others is asked.
+   * `record`: right after a book's record was read, once connect was asked whose copy it is.
+   */
+  during: "connect" | "copy" | "library" | "record" | "storage" | null;
   /** Whether storage answers nothing. */
   silent: boolean;
   readonly failing: Set<string>;
@@ -134,11 +137,19 @@ const world = (extra: Partial<World> = {}): World => ({
   ...extra,
 });
 
+/** There is no worker to run a step in yet. */
+const beforeItRuns = (
+  _step: Effect.Effect<unknown, never, IIIWorker>
+): Effect.Effect<unknown> => Effect.void;
+
 const worker = (
   state: World,
   options: Partial<typeof defaults> = {},
   meanwhile: Effect.Effect<unknown, never, IIIWorker> = Effect.void
 ) => {
+  let isAsked = false;
+  /** Runs what a test does meanwhile as the worker under test. */
+  let inWorker = beforeItRuns;
   const at = (when: World["during"]) =>
     Effect.suspend(() => {
       if (state.during !== when) {
@@ -266,10 +277,28 @@ const worker = (
     )
   );
   const layer = Layer.mergeAll(functions, standIns).pipe(
-    Layer.provideMerge(testLayer())
+    Layer.provideMerge(
+      testLayer({
+        intercept: ({ functionId, payload }, proceed) => {
+          isAsked ||= functionId === getAccount.id;
+          const isRecord =
+            functionId === stateGet.id &&
+            JSON.stringify(payload).includes("book/");
+          return isAsked && isRecord
+            ? Effect.tap(proceed, () => inWorker(at("record")))
+            : proceed;
+        },
+      })
+    )
   );
   return async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
-    await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
+    await Effect.runPromise(
+      Effect.gen(function* running() {
+        const context = yield* Effect.context<IIIWorker>();
+        inWorker = Effect.provide(context);
+        return yield* Effect.result(effect);
+      }).pipe(Effect.provide(layer))
+    );
 };
 
 test("adding a book records it copying, then ready with its own feed address", async () => {
@@ -876,6 +905,46 @@ for (const { run, waits, what } of ENDS) {
     assert.deepEqual(books[0].book, before.book);
   });
 }
+
+test("a book imported right after a sync looked at its failed copy is not copied over", async () => {
+  const { asin } = IMPORTED;
+  const state = world({ stored: new Set(FILES) });
+  const imported: unknown[] = [];
+  const result = await worker(
+    state,
+    {},
+    call(importBook, IMPORTED).pipe(
+      Effect.map((entry) => imported.push(entry.status)),
+      Effect.ignore
+    )
+  )(
+    Effect.gen(function* racing() {
+      yield* call(stateSet, {
+        key: `book/${asin}`,
+        scope: SCOPE,
+        value: JSON.stringify({
+          account: "work",
+          account_id: WORK_ID,
+          asin,
+          marketplace: "us",
+          status: "failed",
+          title: "Tidewater",
+          // More than an hour ago, so the sync tries it again.
+          tried_at: "2026-01-01T00:00:00.000Z",
+        }),
+      });
+      state.during = "record";
+      yield* call(sync, {});
+      return yield* call(listBooks, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(imported, ["ready"]);
+  const [book] = result.success.books;
+  assert.equal(book?.status, "ready");
+  assert.equal(book.book?.files[0]?.key, "a.mp3");
+  assert.equal(state.downloads.size, 0, "nothing came from Audible");
+});
 
 test("a book whose first copy failed, or whose files are gone, is asked for the account and marketplace it had", async () => {
   const state = world({ ids: withHome(), stored: new Set(FILES) });
