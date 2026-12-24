@@ -216,20 +216,58 @@ test("adding and removing members reports who could not be removed or found", as
   });
 });
 
-test("who was in a group is not said when Google does not give every member, or how many", async () => {
-  const some = {
-    memberResourceNames: ["people/c1"],
-    resourceName: "contactGroups/a1",
-  };
-  for (const body of [{ ...some, memberCount: 2 }, some]) {
-    const { run } = withConnect(functions(), { body, status: 200 });
+const A1 = {
+  groupType: "USER_CONTACT_GROUP",
+  resourceName: "contactGroups/a1",
+};
+const IN_A1 = [
+  { contactGroupMembership: { contactGroupResourceName: A1.resourceName } },
+];
+
+test("when Google does not give every member, or how many, each contact named is asked", async () => {
+  for (const group of [
+    { ...A1, memberCount: 3, memberResourceNames: ["people/c1"] },
+    { ...A1, memberResourceNames: ["people/c1"] },
+    A1,
+  ]) {
+    const { run, sent } = withConnect(functions(), ({ path }) => {
+      if (path === "/v1/people/c9") {
+        return { body: { error: { code: 404 } }, status: 404 };
+      }
+      const resourceName = path.slice("/v1/".length);
+      const memberships = resourceName === "people/c3" ? [] : IN_A1;
+      return {
+        body: resourceName.startsWith("people/")
+          ? { memberships, resourceName }
+          : group,
+        status: 200,
+      };
+    });
     // oxlint-disable-next-line no-await-in-loop -- one call after the other.
     const result = await run(
-      call(modifyMembers, { add: ["people/c1"], group: "contactGroups/a1" })
+      call(modifyMembers, {
+        add: ["people/c1", "people/c3", "people/c9"],
+        group: "contactGroups/a1",
+        remove: ["people/c2"],
+      })
     );
-    assert.ok(result._tag === "Success");
-    assert.equal(result.success.were_in, null);
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success.were_in, ["people/c1", "people/c2"]);
+    assert.equal(sent.at(-1)?.method, "POST", "asked before the change");
   }
+});
+
+test("for more than a hundred contacts it is not said who was in the group then", async () => {
+  const { run, sent } = withConnect(functions(), { body: A1, status: 200 });
+  const result = await run(
+    call(modifyMembers, {
+      add: Array.from({ length: 101 }, (_, index) => `people/c${index}`),
+      group: "contactGroups/a1",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.were_in, null);
+  assert.equal(sent.length, 2);
 });
 
 test("group names that would leave the group's address are refused before anything is sent", async () => {

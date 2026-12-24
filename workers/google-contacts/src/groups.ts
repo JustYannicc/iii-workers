@@ -15,6 +15,8 @@ import {
   updateGroup,
 } from "./contracts.ts";
 import type { Group, GroupWithMembers } from "./contracts.ts";
+import { personAt } from "./people.ts";
+import { GooglePerson } from "./person.ts";
 import { service } from "./service.ts";
 import { takesAll } from "./takes.ts";
 
@@ -254,6 +256,34 @@ export const deleteGroupLive = implement(deleteGroup, (input) =>
   })
 );
 
+/** How many contacts are asked one by one which groups they are in. */
+const MOST_ASKED = 100;
+
+/** Whether a contact is in a group, by its own word; one Google does not know is in none. */
+const isMember = (account: string | undefined, group: string, name: string) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      ...personAt(name),
+      query: {
+        personFields: "memberships",
+        sources: "READ_SOURCE_TYPE_CONTACT",
+      },
+    })
+    .pipe(
+      service.as(GooglePerson),
+      Effect.map(({ memberships = [] }) =>
+        memberships.some(
+          ({ contactGroupMembership }) =>
+            contactGroupMembership?.contactGroupResourceName === group
+        )
+      ),
+      Effect.catchTag("ServiceRefused", (refused) =>
+        refused.status === 404 ? Effect.succeed(false) : Effect.fail(refused)
+      )
+    );
+
 export const modifyMembersLive = implement(modifyMembers, (input) =>
   Effect.gen(function* modify() {
     yield* takesAll(modifyMembers, input);
@@ -269,6 +299,17 @@ export const modifyMembersLive = implement(modifyMembers, (input) =>
     // to be all of them.
     const isAll =
       now.memberCount !== undefined && members.size >= now.memberCount;
+    const named = [...new Set([...add, ...remove])];
+    // Google may leave the count out, for a label without members perhaps: then each contact is asked.
+    const asked =
+      isAll || named.length > MOST_ASKED
+        ? []
+        : yield* Effect.filter(
+            named,
+            (name) => isMember(input.account, input.group, name),
+            { concurrency: 8 }
+          );
+    const isKnown = isAll || named.length <= MOST_ASKED;
     // https://developers.google.com/people/api/rest/v1/contactGroups.members/modify#response-body
     const answer = yield* service
       .send({
@@ -299,8 +340,8 @@ export const modifyMembersLive = implement(modifyMembers, (input) =>
     return {
       kept: answer.canNotRemoveLastContactGroupResourceNames ?? [],
       not_found: answer.notFoundResourceNames ?? [],
-      were_in: isAll
-        ? [...add, ...remove].filter((each) => members.has(each))
+      were_in: isKnown
+        ? named.filter((each) => members.has(each) || asked.includes(each))
         : null,
     };
   })
