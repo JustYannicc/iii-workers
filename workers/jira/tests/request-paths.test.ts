@@ -8,6 +8,7 @@ import { wentTo, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer, Option } from "effect";
 import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -118,7 +119,14 @@ const bodyOf = ({ method, path, query }: Sent) => {
 
 const answer = (sent: Sent): Answer => ({ body: bodyOf(sent), status: 200 });
 
-const cases = [
+/** A case: what it is, the call, and the lines it sends, in order. */
+type Case = readonly [
+  name: string,
+  effect: Effect.Effect<unknown, unknown, IIIWorker>,
+  expected: readonly string[],
+];
+
+const cases: readonly Case[] = [
   [
     "searching issues",
     call(searchIssues, { jql: "project = PROJ" }),
@@ -178,7 +186,10 @@ const cases = [
   [
     "changing a comment",
     call(updateComment, { id: "10100", key: "PROJ-1", text: "Q3 plan/draft" }),
-    [`PUT ${API}/issue/PROJ-1/comment/10100`],
+    [
+      `GET ${API}/issue/PROJ-1/comment/10100`,
+      `PUT ${API}/issue/PROJ-1/comment/10100`,
+    ],
   ],
   [
     "deleting a comment",
@@ -269,7 +280,7 @@ const cases = [
     call(agileGetBoard, { boardId: 7 }),
     [`GET /ex/jira/${SITE.id}/rest/agile/1.0/board/7`],
   ],
-] as const;
+];
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {

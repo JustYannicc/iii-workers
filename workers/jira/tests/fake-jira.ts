@@ -12,7 +12,9 @@ interface StoredComment {
   body: unknown;
   readonly created: string;
   readonly id: string;
+  jsdPublic?: unknown;
   updated: string;
+  visibility?: unknown;
 }
 interface StoredIssue {
   readonly comments: StoredComment[];
@@ -111,7 +113,10 @@ const TransitionBody = Schema.Struct({
     })
   ),
 });
-const CommentBody = Schema.Struct({ body: Schema.Unknown });
+const CommentBody = Schema.Struct({
+  body: Schema.Unknown,
+  visibility: Schema.optionalKey(Schema.Unknown),
+});
 const Ref = Schema.Struct({
   accountId: Schema.optionalKey(Schema.String),
   id: Schema.optionalKey(Schema.String),
@@ -390,6 +395,8 @@ export const fakeJira = (
       return invalid("comment", "Comment body can not be empty!");
     }
     found.body = ask.body;
+    // The stand-in stores the visibility it is sent.
+    found.visibility = ask.visibility ?? null;
     found.updated = now();
     return ok({ ...found, author: ME });
   });
@@ -414,6 +421,11 @@ export const fakeJira = (
     ["POST", new RegExp(`${ISSUE}/transitions$`, "u"), transition],
     ["GET", new RegExp(`${ISSUE}/comment$`, "u"), listComments],
     ["POST", new RegExp(`${ISSUE}/comment$`, "u"), addComment],
+    [
+      "GET",
+      new RegExp(String.raw`${ISSUE}/comment/(?<comment>\d+)$`, "u"),
+      onComment((_, found) => ok({ ...found, author: ME })),
+    ],
     [
       "PUT",
       new RegExp(String.raw`${ISSUE}/comment/(?<comment>\d+)$`, "u"),

@@ -107,6 +107,8 @@ Every function takes `account`, the name of a connected Atlassian account (the d
 
 Descriptions, comments and worklog comments are written as plain text (blank lines part paragraphs; `[~accountid:<account id>]` mentions a person, as in Jira's own markup) and read back as text; Jira's rich formatting is not kept. Custom fields go through `fields`, by id, in Jira's own shape; `jira::create-fields::list` says which exist.
 
+`jira::comments::update` changes a comment's text and leaves who sees it as it is: it reads the comment first, one small request more, and sends its restriction back with the text, as well as the mark of an internal note in Jira Service Management. A comment only a role or group can see carries `visible_to` in the answers (`role Administrators`, `group jira-users`), and changing it takes that same `visible_to`, so the person who approves the call reads who sees the comment. Without it, with another one, or when the comment can't be read, nothing is written. A reply takes who sees it from the comment it answers, and Jira refuses to change that; if it refuses the restriction sent back unchanged too, the text is not changed either.
+
 | Function | Does | Writes |
 | --- | --- | --- |
 | `jira::sites::list` | The Jira sites the account reaches |  |
@@ -313,6 +315,7 @@ Where an operator does want one, the route is an app credential through connect 
 | `UnexpectedAnswer` | Jira answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
 | `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer | Its message lists the ones there are |
+| `CommentNotChanged` | A comment only a role or group can see was to be changed without naming them, the call named somebody who is not who sees it, or the comment could not be read. Nothing was written | Pass the `visible_to` the failure carries, or leave it out for a comment that is not restricted |
 | `AnswerTooLarge` | An attachment is larger than connect passes on | Open it in Jira |
 | `NotOffered` | Atlassian's OAuth API does not offer this yet, or the operation needs a scope a person's sign-in does not hold; it names why and the route, and nothing was sent | Tell the person; see [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
@@ -353,6 +356,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/contracts.ts`, `src/contracts/` | The hand-written functions' contracts; what they share; worklogs; the routes not offered yet |
 | `src/site.ts`, `src/settings.ts` | Which site a call goes to; the settings |
 | `src/issues.ts`, `src/comments.ts`, `src/worklogs.ts`, `src/meta.ts` | The hand-written handlers |
+| `src/comment-visibility.ts` | Who sees a comment, kept while its text changes |
 | `src/rich-text.ts` | Plain text to Atlassian Document Format, with mentions |
 | `src/api.ts` | The generated functions of both documents, on the site lookup |
 | `src/routes.ts` | The handlers that refuse with `NotOffered` and a route |

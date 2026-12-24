@@ -1,4 +1,4 @@
-/* oxlint-disable max-classes-per-file -- one failure the worker's own functions share. */
+/* oxlint-disable max-classes-per-file -- the failures the worker's own functions share. */
 // What every contract of the worker shares: the account and site fields, the failures, and the
 // shapes of keys, pages and text. contracts.ts and the modules beside this one build on it.
 import { SiteNotFound } from "atlassian";
@@ -21,6 +21,24 @@ export class ChoiceNotFound extends Schema.TaggedError<ChoiceNotFound>()(
 ) {
   override get message() {
     return `There is no ${this.what} called ${this.given}. There is: ${this.available.join(", ") || "none"}.`;
+  }
+}
+
+/** A comment's text was not changed: who sees it is not as the call says, or could not be read. */
+export class CommentNotChanged extends Schema.TaggedError<CommentNotChanged>()(
+  "CommentNotChanged",
+  {
+    reason: Schema.String,
+    visible_to: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Who alone can see the comment: what to pass as visible_to to change its text.",
+      })
+    ),
+  }
+) {
+  override get message() {
+    return this.reason;
   }
 }
 

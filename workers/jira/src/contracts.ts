@@ -9,6 +9,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
+  CommentNotChanged,
   Extra,
   Failure,
   fieldsToSet,
@@ -26,7 +27,12 @@ import {
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { SiteNotFound } from "atlassian";
-export { ChoiceNotFound, Failure, Person } from "./contracts/shared.ts";
+export {
+  ChoiceNotFound,
+  CommentNotChanged,
+  Failure,
+  Person,
+} from "./contracts/shared.ts";
 export { downloadAttachment } from "./contracts/attachments.ts";
 export {
   exportIssues,
@@ -95,6 +101,12 @@ export const Comment = Schema.Struct({
     description: "The comment as plain text; formatting is not kept.",
   }),
   updated: Schema.String,
+  visible_to: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Who alone can see the comment, such as role Administrators; absent when it is not restricted. jira::comments::update takes it.",
+    })
+  ),
 });
 export type Comment = typeof Comment.Type;
 
@@ -312,8 +324,9 @@ export const createComment = defineFunction({
 });
 
 export const updateComment = defineFunction({
-  description: "Replaces the text of a comment on a Jira issue.",
-  error: Failure,
+  description:
+    "Replaces the text of a comment on a Jira issue; the same people see it afterwards. For a comment only a role or group can see, the call names them in visible_to.",
+  error: Schema.Union([Failure, CommentNotChanged]),
   id: "jira::comments::update",
   input: Schema.Struct({
     account,
@@ -322,6 +335,15 @@ export const updateComment = defineFunction({
     site,
     text: text("Plain text; blank lines part paragraphs.").check(
       Schema.isMinLength(1)
+    ),
+    visible_to: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(300)
+      ).annotate({
+        description:
+          "Who alone can see the comment, exactly as jira::comments::list gives it, such as role Administrators or group jira-users. Needed for a restricted comment, which then stays visible only to them; left out for any other. It does not change who sees a comment.",
+      })
     ),
   }),
   output: Comment,

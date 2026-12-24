@@ -4,6 +4,12 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
+  sameReaders,
+  visibilityFields,
+  visibleTo,
+  WhoSees,
+} from "./comment-visibility.ts";
+import {
   createComment,
   deleteComment,
   listComments,
@@ -21,6 +27,7 @@ const RawComment = Schema.Struct({
   created: Schema.String,
   id: Schema.String,
   updated: Schema.String,
+  ...visibilityFields,
 });
 
 const commentOf = (raw: typeof RawComment.Type): Comment => ({
@@ -29,6 +36,7 @@ const commentOf = (raw: typeof RawComment.Type): Comment => ({
   id: raw.id,
   text: fromAdf(raw.body) ?? "",
   updated: raw.updated,
+  ...visibleTo(raw),
 });
 
 export const listCommentsLive = implement(listComments, (input) =>
@@ -83,11 +91,16 @@ export const createCommentLive = implement(createComment, (input) =>
 export const updateCommentLive = implement(updateComment, (input) =>
   Effect.gen(function* updateCommentHandler() {
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
+    const where = below(at.issue(input.key), "/comment/{id}", { id: input.id });
+    const readers = yield* sameReaders(
+      at.send({ method: "GET", ...where }).pipe(service.as(WhoSees)),
+      input.visible_to
+    );
     const changed = yield* at
       .send({
-        body: { body: textToAdf(input.text) },
+        body: { body: textToAdf(input.text), ...readers },
         method: "PUT",
-        ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
+        ...where,
       })
       .pipe(service.as(RawComment));
     return commentOf(changed);
