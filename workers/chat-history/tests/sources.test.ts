@@ -154,6 +154,12 @@ test("status names each source, what it says of itself, and what the index holds
   assert.equal(row.conversations, 3);
   assert.equal(row.messages, 8);
   assert.equal(row.lastImport?.file, "export-1.zip");
+  assert.deepEqual(row.lastImport.notKept, {
+    files: 0,
+    otherVersions: 0,
+    toolTexts: 0,
+  });
+  assert.equal(row.lastImport.skipped, 0);
   assert.equal(row.newest, "2026-09-20T07:30:05.000Z");
   assert.equal(row.running?.route, "export");
   assert.deepEqual(row.running?.waiting, ["export-1.zip"]);
@@ -183,6 +189,7 @@ test("an older import still open when a newer one begins is replaced: it can no 
       const older = yield* call(ingestBegin, {
         file: "old.zip",
         source: SOURCE,
+        uploadedAt: 1999,
       });
       yield* call(ingestAdd, {
         conversations: [sourdough],
@@ -191,6 +198,7 @@ test("an older import still open when a newer one begins is replaced: it can no 
       const newer = yield* call(ingestBegin, {
         file: "new.zip",
         source: SOURCE,
+        uploadedAt: 2000,
       });
       yield* call(ingestAdd, {
         conversations: [sourdough, taxes, puppy],
@@ -266,6 +274,77 @@ test("an export uploaded before the one last imported is refused, and nothing in
     folder,
   });
   assert.equal(newer.conversations.removed, 1);
+});
+
+/** Opens an import of an export uploaded at that time. */
+const begins = (file: string, uploadedAt: number | null) =>
+  call(ingestBegin, { file, source: SOURCE, uploadedAt });
+
+test("an older export that opens after a newer one went in is refused, whoever hands it over", async () => {
+  const folder = dataDir();
+  const [sourdough, taxes, puppy] = chats();
+  assert.ok(
+    sourdough !== undefined && taxes !== undefined && puppy !== undefined
+  );
+  offer([taxes, puppy], "new.zip", 2000);
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  const before = await value(call(list, {}), { folder });
+  const older = await failure(begins("old.zip", 1999), { folder });
+  assert.equal(older._tag, "OlderExport");
+  // One whose upload time nobody knows may be older too.
+  const undated = await failure(begins("undated.zip", null), { folder });
+  assert.equal(undated._tag, "OlderExport");
+  assert.deepEqual(await value(call(list, {}), { folder }), before);
+  // The same upload again, and a newer one, open.
+  await value(begins("new.zip", 2000), { folder });
+  await value(begins("newer.zip", 2001), { folder });
+});
+
+test("an older export that opens while a newer one is going in is refused, and the newer one goes on", async () => {
+  const folder = dataDir();
+  const [sourdough, taxes] = chats();
+  assert.ok(sourdough !== undefined && taxes !== undefined);
+  const { refused, total } = await value(
+    Effect.gen(function* overlap() {
+      const newer = yield* begins("new.zip", 2000);
+      yield* call(ingestAdd, {
+        conversations: [sourdough],
+        importId: newer.importId,
+      });
+      const late = yield* Effect.flip(begins("old.zip", 1999));
+      yield* call(ingestAdd, {
+        conversations: [taxes],
+        importId: newer.importId,
+      });
+      yield* call(ingestFinish, {
+        importId: newer.importId,
+        keepMissing: false,
+        skipped: 0,
+      });
+      return { refused: late._tag, ...(yield* call(list, {})) };
+    }),
+    { folder }
+  );
+  assert.equal(refused, "OlderExport");
+  assert.equal(total, 2);
+});
+
+test("an import of which something could not be read removes nothing, whatever the source asks", async () => {
+  const folder = dataDir();
+  offer(chats());
+  await value(call(importConversations, { source: SOURCE }), { folder });
+  const done = await value(
+    Effect.gen(function* half() {
+      const { importId } = yield* begins("half.zip", Date.now());
+      return yield* call(ingestFinish, {
+        importId,
+        keepMissing: false,
+        skipped: 1,
+      });
+    }),
+    { folder }
+  );
+  assert.equal(done.conversations.removed, 0);
 });
 
 test("an import takes no keepMissing: false, so it never removes more than an upload would", async () => {

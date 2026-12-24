@@ -35,7 +35,7 @@ const filesIn = (names: readonly string[]): number =>
 /** What one conversations file of an export holds. */
 export interface Part extends Parsed {
   /** The export's pictures and other files, counted with its first part. */
-  readonly notKept: number;
+  readonly files: number;
 }
 
 const parse = (bytes: Buffer, where: string): Parsed => {
@@ -73,7 +73,7 @@ export const readExport = async function* readExport(
     if (size > constants.MAX_STRING_LENGTH) {
       throw new UnreadableError(`${where} is too large to read in one piece`);
     }
-    yield { ...parse(await readFile(file), where), notKept: 0 };
+    yield { ...parse(await readFile(file), where), files: 0 };
     return;
   }
   if (!/\.zip$/iu.test(name)) {
@@ -92,7 +92,7 @@ export const readExport = async function* readExport(
       throw new UnreadableError("the zip has no conversations.json");
     }
     let total = 0;
-    let notKept = filesIn(zip.names);
+    let files = filesIn(zip.names);
     for (const entry of names) {
       // oxlint-disable-next-line no-await-in-loop -- one after another is the point: one file's text in memory at a time.
       const bytes = await zip.read(entry, constants.MAX_STRING_LENGTH);
@@ -102,8 +102,8 @@ export const readExport = async function* readExport(
           "its conversations inflate past what an export holds"
         );
       }
-      yield { ...parse(bytes, path.posix.basename(entry)), notKept };
-      notKept = 0;
+      yield { ...parse(bytes, path.posix.basename(entry)), files };
+      files = 0;
     }
   } catch (error) {
     if (error instanceof ZipUnreadableError) {

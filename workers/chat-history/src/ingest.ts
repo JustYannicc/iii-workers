@@ -13,8 +13,10 @@ import {
   ingestAdd,
   ingestBegin,
   ingestFinish,
+  OlderExport,
   onConversationsChanged,
 } from "./contracts.ts";
+import type { NotKept } from "./contracts.ts";
 import { Backfill } from "./embedder.ts";
 import type { Conversation, Source } from "./history.ts";
 import { Index } from "./host.ts";
@@ -60,18 +62,30 @@ const opened = (importId: string) =>
 const IDLE_MS = 60 * 60 * 1000;
 
 /**
- * One open import per source: a new one replaces any still open, whose next batch or finish
- * answers ImportGone, so an older import can never remove what a newer one brought in. An
- * import left unfinished for an hour is dropped.
+ * One open import per source: a new one replaces one still open, whose next batch or finish
+ * answers ImportGone. An export uploaded before the one last imported, or before the one still
+ * open, opens nothing: whichever of two is read first, the older never undoes the newer. An import
+ * left unfinished for an hour is dropped.
  */
 export const ingestBeginLive = implement(
   ingestBegin,
   ({ file, source, uploadedAt }) =>
     Effect.gen(function* begin() {
       const log = yield* EvlogLogger;
+      const { store } = yield* Index;
       const { open } = yield* Imports;
       const importId = randomUUID();
       const now = Date.now();
+      let latest = store.lastUpload(source) ?? -1;
+      for (const entry of (yield* Ref.get(open)).values()) {
+        if (entry.source === source && now - entry.touched <= IDLE_MS) {
+          latest = Math.max(latest, entry.uploadedAt ?? -1);
+        }
+      }
+      if (latest !== -1 && (uploadedAt ?? 0) < latest) {
+        log.set({ ingest: { file, older: true, source } });
+        return yield* new OlderExport({ file, source });
+      }
       const replaced = yield* Ref.modify(open, (current) => {
         const next = new Map<string, Open>();
         let dropped = 0;
@@ -140,9 +154,11 @@ export const ingestAddLive = implement(
 
 const MAX_IDS = 500;
 
+const NOTHING_LEFT: NotKept = { files: 0, otherVersions: 0, toolTexts: 0 };
+
 export const ingestFinishLive = implement(
   ingestFinish,
-  ({ importId, keepMissing, notKept = 0, skipped }) =>
+  ({ importId, keepMissing, notKept = NOTHING_LEFT, skipped }) =>
     Effect.gen(function* finish() {
       const log = yield* EvlogLogger;
       const value = yield* settings.get;
@@ -155,15 +171,19 @@ export const ingestFinishLive = implement(
         next.delete(importId);
         return next;
       });
-      const removed = keepMissing
-        ? 0
-        : store.removeExcept(target.source, target.seen);
-      store.recordImport(
-        target.source,
-        target.file,
-        Date.now(),
-        target.uploadedAt
-      );
+      // What could not be read may be the only trace of a conversation that seems to be missing.
+      const removed =
+        keepMissing || skipped > 0
+          ? 0
+          : store.removeExcept(target.source, target.seen);
+      store.recordImport({
+        at: Date.now(),
+        file: target.file,
+        notKept,
+        skipped,
+        source: target.source,
+        uploadedAt: target.uploadedAt,
+      });
       if (value.meaning) {
         yield* backfill.kick;
       }
@@ -206,7 +226,9 @@ export const ingestFinishLive = implement(
         skipped,
         source: target.source,
       };
-      log.set({ ingest: { importId, ...result.conversations, skipped } });
+      log.set({
+        ingest: { importId, ...result.conversations, notKept, skipped },
+      });
       return result;
     })
 );

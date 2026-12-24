@@ -13,6 +13,7 @@ import {
   Count,
   Hit,
   Message,
+  NotKept,
   optional,
   Retrieval,
   SearchMode,
@@ -142,7 +143,18 @@ export const status = defineFunction({
       Schema.Struct({
         conversations: Count,
         lastImport: Schema.NullOr(
-          Schema.Struct({ at: Time, file: Schema.String })
+          Schema.Struct({
+            at: Time,
+            file: Schema.String,
+            notKept: Schema.NullOr(NotKept).annotate({
+              description:
+                "What that export held that the index does not keep; null for an import made before this was counted.",
+            }),
+            skipped: Schema.NullOr(Count).annotate({
+              description:
+                "Its entries that could not be read, or not whole; null for an import made before this was kept.",
+            }),
+          })
         ),
         messages: Count,
         newest: Schema.NullOr(Time).annotate({

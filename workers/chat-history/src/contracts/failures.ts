@@ -108,12 +108,12 @@ export class ImportGone extends Schema.TaggedError<ImportGone>()("ImportGone", {
   }
 }
 
-/** An export uploaded before the one last imported: it would undo what that one brought in. */
+/** An export uploaded before the one last imported, or being imported: it would undo that one. */
 export class OlderExport extends Schema.TaggedError<OlderExport>()(
   "OlderExport",
   { file: Schema.String, source: SourceName }
 ) {
   override get message() {
-    return `${this.source}'s export ${this.file} was uploaded before the one last imported: importing it could put old text over newer and remove newer conversations. Only the person can bring it in, by uploading it again`;
+    return `${this.source}'s export ${this.file} was uploaded before the one last imported, or one being imported: importing it could put old text over newer and remove newer conversations. Only the person can bring it in, by uploading it again`;
   }
 }

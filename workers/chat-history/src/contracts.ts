@@ -63,6 +63,7 @@ export {
   Incoming,
   MEANING_OFF,
   Message,
+  NotKept,
   optional,
   Retrieval,
   SearchMode,
