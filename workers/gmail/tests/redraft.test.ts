@@ -1,0 +1,337 @@
+// A change of a draft keeps what it does not name: Gmail here holds a draft as it is written and
+// answers what a real one answers of it, so each change is read back from what it was sent.
+import assert from "node:assert/strict";
+
+import type { Sent } from "connect/testing";
+import { Schema } from "effect";
+import { test } from "vitest";
+
+import { NotKept, updateDraft } from "../src/contracts.ts";
+import { fieldOf, treeOf } from "../src/mime-tree.ts";
+import type { Node } from "../src/mime-tree.ts";
+import { runs } from "./approvals.ts";
+
+const lines = (...all: readonly string[]) => all.join("\r\n");
+const HEAD = [
+  "From: Bo <team@example.com>",
+  "To: Ada <ada@example.com>",
+  "Cc: =?UTF-8?Q?C=C3=A9sar?= <cesar@example.com>,",
+  " di@example.com",
+  "Bcc: eve@example.com",
+  "Reply-To: desk@example.com",
+  "Subject: Re: Plans",
+  "In-Reply-To: <a1@example.com>",
+  "References: <a0@example.com> <a1@example.com>",
+  "Date: Thu, 24 Dec 2026 08:00:00 +0100",
+  "Message-ID: <old@example.com>",
+  "MIME-Version: 1.0",
+];
+const PLAIN = lines(
+  "Content-Type: text/plain; charset=UTF-8",
+  "",
+  "Half a tho"
+);
+const HTML = lines(
+  "Content-Type: text/html; charset=UTF-8",
+  "Content-Transfer-Encoding: quoted-printable",
+  "",
+  '<p>Half a tho</p><img src=3D"cid:pic1">'
+);
+const PICTURE = lines(
+  'Content-Type: image/png; name="a.png"',
+  "Content-Disposition: inline",
+  "Content-ID: <pic1>",
+  "Content-Transfer-Encoding: base64",
+  "",
+  "iVBORw0KGgo="
+);
+const PDF = lines(
+  "Content-Type: application/pdf",
+  "Content-Disposition: attachment; filename*=UTF-8''Pl%C3%A4ne.pdf",
+  "Content-Transfer-Encoding: base64",
+  "",
+  "JVBERi0="
+);
+const MAIL = lines(
+  "Content-Type: message/rfc822",
+  "Content-Disposition: attachment",
+  "",
+  "Subject: Inner",
+  "",
+  "Hello"
+);
+const multi = (kind: string, name: string, ...parts: readonly string[]) =>
+  lines(
+    `Content-Type: multipart/${kind}; boundary="${name}"`,
+    "",
+    ...parts.flatMap((part) => [`--${name}`, part]),
+    `--${name}--`,
+    ""
+  );
+const ALTERNATIVE = multi("alternative", "alt", PLAIN, HTML);
+const WITH_PICTURE = multi(
+  "alternative",
+  "alt",
+  PLAIN,
+  multi("related", "rel", HTML, PICTURE)
+);
+const draftOf = (content: string) => lines(...HEAD, content);
+
+type Json = typeof Schema.Json.Type;
+/** A part as Gmail gives it in a full answer. */
+const partOf = (node: Node): Json => ({
+  body:
+    node.parts === null
+      ? {
+          data: Buffer.from(node.body, "latin1").toString("base64url"),
+          size: node.body.length,
+        }
+      : { size: 0 },
+  filename: /name\*?=/u.test(
+    `${fieldOf(node, "content-disposition") ?? ""}${fieldOf(node, "content-type") ?? ""}`
+  )
+    ? "file"
+    : "",
+  headers: node.fields.map(({ written }) => {
+    const colon = written.indexOf(":");
+    return {
+      name: written.slice(0, colon),
+      value: written.slice(colon + 1).trim(),
+    };
+  }),
+  mimeType: node.type,
+  ...(node.parts !== null && { parts: node.parts.map(partOf) }),
+});
+
+const Put = Schema.Struct({
+  message: Schema.Struct({ raw: Schema.String, threadId: Schema.String }),
+});
+const gmailWith =
+  (raw: string) =>
+  ({ body, method, path, query }: Sent): Json | undefined => {
+    if (path.endsWith("/settings/sendAs")) {
+      return {
+        sendAs: [
+          { isDefault: true, isPrimary: true, sendAsEmail: "bo@example.com" },
+        ],
+      };
+    }
+    if (path.endsWith("/messages/m1")) {
+      return {
+        id: "m1",
+        payload: {
+          headers: [
+            { name: "From", value: "fay@example.com" },
+            { name: "Subject", value: "News" },
+            { name: "Message-ID", value: "<b1@example.com>" },
+          ],
+          mimeType: "text/plain",
+        },
+        threadId: "t5",
+      };
+    }
+    const now =
+      method === "PUT"
+        ? Schema.decodeUnknownSync(Put)(body).message
+        : {
+            raw: Buffer.from(raw, "latin1").toString("base64url"),
+            threadId: "t9",
+          };
+    return {
+      id: "r1",
+      message: {
+        id: "m9",
+        threadId: now.threadId,
+        ...(query?.format === "raw"
+          ? { raw: now.raw }
+          : { payload: partOf(treeOf(raw)) }),
+      },
+    };
+  };
+
+type Change = Omit<
+  Parameters<typeof runs<typeof updateDraft.input.Type, unknown, never>>[1],
+  "id"
+>;
+const change = async (content: string, input: Change) =>
+  await runs(updateDraft, { ...input, id: "r1" }, gmailWith(draftOf(content)));
+
+/** What a change makes of a draft: its message taken apart, and its conversation. */
+const changed = async (content: string, input: Change) => {
+  const { changes, result } = await change(content, input);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { message } = Schema.decodeUnknownSync(Put)(changes[0]?.body);
+  const tree = treeOf(Buffer.from(message.raw, "base64url").toString("latin1"));
+  return { before: result.success.before, thread: message.threadId, tree };
+};
+const written = (tree: Node, ...names: readonly string[]) =>
+  names.map(
+    (name) => tree.fields.find((field) => field.name === name)?.written
+  );
+const leaves = (node: Node): readonly Node[] =>
+  node.parts?.flatMap(leaves) ?? [node];
+const typesOf = (tree: Node) => leaves(tree).map(({ type }) => type);
+
+const KEPT = [
+  "from",
+  "to",
+  "cc",
+  "bcc",
+  "reply-to",
+  "in-reply-to",
+  "references",
+] as const;
+const OLD = treeOf(draftOf(PLAIN));
+
+test("a new subject leaves everything else as it was written, files and pictures included", async () => {
+  for (const content of [
+    PLAIN,
+    ALTERNATIVE,
+    WITH_PICTURE,
+    multi("mixed", "mix", WITH_PICTURE, PDF, MAIL),
+    multi("signed", "sig", PLAIN, PDF),
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const { thread, tree } = await changed(content, { subject: "Plans, new" });
+    assert.deepEqual(written(tree, "subject"), ["Subject: Plans, new"]);
+    assert.deepEqual(written(tree, ...KEPT), written(OLD, ...KEPT));
+    assert.equal(tree.body, treeOf(draftOf(content)).body);
+    assert.equal(thread, "t9");
+    // Gmail writes these anew.
+    assert.deepEqual(written(tree, "date", "message-id"), [
+      undefined,
+      undefined,
+    ]);
+    assert.equal(
+      tree.fields.filter(({ name }) => name === "mime-version").length,
+      1
+    );
+  }
+});
+
+test("another text keeps the files, the copies and the conversation", async () => {
+  const { before, thread, tree } = await changed(
+    multi("mixed", "mix", ALTERNATIVE, PDF, MAIL),
+    { body: "A whole thought" }
+  );
+  assert.deepEqual(typesOf(tree), [
+    "text/plain",
+    "application/pdf",
+    "message/rfc822",
+  ]);
+  assert.deepEqual(
+    leaves(tree)
+      .slice(1)
+      .map(({ source }) => source),
+    [PDF, MAIL]
+  );
+  assert.deepEqual(
+    written(tree, "subject", ...KEPT),
+    written(OLD, "subject", ...KEPT)
+  );
+  assert.equal(thread, "t9");
+  assert.equal(before.thread_id, "t9");
+  assert.equal(before.files.length, 2);
+  assert.equal(
+    Buffer.from(leaves(tree)[0]?.body ?? "", "base64").toString(),
+    "A whole thought"
+  );
+});
+
+test("a list given is all of that field, and an empty one takes it away", async () => {
+  const { tree } = await changed(multi("mixed", "mix", ALTERNATIVE, PDF), {
+    attachments: [],
+    bcc: [],
+    cc: ["fay@example.com"],
+  });
+  assert.deepEqual(written(tree, "bcc", "cc", "to"), [
+    undefined,
+    "Cc: fay@example.com",
+    "To: Ada <ada@example.com>",
+  ]);
+  assert.deepEqual(typesOf(tree), ["text/plain", "text/html"]);
+  const file = { data: "aGk=", filename: "b.txt", mime_type: "text/plain" };
+  const other = await changed(multi("mixed", "mix", WITH_PICTURE, PDF), {
+    attachments: [file],
+  });
+  // The picture is part of the text, which stays.
+  assert.deepEqual(typesOf(other.tree), [
+    "text/plain",
+    "text/html",
+    "image/png",
+    "text/plain",
+  ]);
+  assert.match(leaves(other.tree)[3]?.source ?? "", /b\.txt/u);
+});
+
+test("a picture in the text stays where the new HTML shows it, and is refused where it would go", async () => {
+  const content = multi("mixed", "mix", WITH_PICTURE, PDF);
+  const { tree } = await changed(content, {
+    html: '<p>Done</p><img src="cid:pic1">',
+  });
+  assert.deepEqual(typesOf(tree), [
+    "text/plain",
+    "text/html",
+    "image/png",
+    "application/pdf",
+  ]);
+  for (const input of [{ html: "<p>Done</p>" }, { body: "Done" }]) {
+    // oxlint-disable-next-line no-await-in-loop -- one change after the other.
+    const { changes, failure } = await change(content, input);
+    assert.ok(failure instanceof NotKept, String(failure));
+    assert.deepEqual(failure.fields, ["attachments"]);
+    assert.match(failure.message, /Nothing was changed/u);
+    assert.deepEqual(changes, []);
+  }
+  const without = await changed(content, { attachments: [], body: "Done" });
+  assert.deepEqual(typesOf(without.tree), ["text/plain"]);
+});
+
+test("what cannot be taken apart or found again is refused by name", async () => {
+  for (const [content, input, fields] of [
+    [multi("signed", "sig", PLAIN, PDF), { body: "x" }, ["attachments"]],
+    [multi("signed", "sig", PLAIN, PDF), { attachments: [] }, ["body or html"]],
+    [
+      multi("mixed", "mix", PLAIN, PDF).replace("--mix--", ""),
+      { body: "x" },
+      ["attachments"],
+    ],
+    [PLAIN, { forward_message_id: "m1" }, ["body or html"]],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one change after the other.
+    const { changes, failure } = await change(content, input);
+    assert.ok(failure instanceof NotKept, String(failure));
+    assert.deepEqual(failure.fields, fields);
+    assert.deepEqual(changes, []);
+  }
+  // Gmail says that there are blind copies, and its message as written does not.
+  const hidden = gmailWith(
+    draftOf(PLAIN).replace("Bcc: eve@example.com\r\n", "")
+  );
+  const { failure } = await runs(
+    updateDraft,
+    { id: "r1", subject: "x" },
+    (sent) =>
+      sent.query?.format === "raw"
+        ? hidden(sent)
+        : gmailWith(draftOf(PLAIN))(sent)
+  );
+  assert.ok(failure instanceof NotKept);
+  assert.deepEqual(failure.fields, ["bcc"]);
+});
+
+test("a draft made a reply to another mail goes to its sender and conversation, blind copies kept", async () => {
+  const { thread, tree } = await changed(PLAIN, { reply_to_message_id: "m1" });
+  assert.equal(thread, "t5");
+  assert.deepEqual(
+    written(tree, "to", "subject", "in-reply-to", "references", "bcc", "from"),
+    [
+      "To: fay@example.com",
+      "Subject: Re: News",
+      "In-Reply-To: <b1@example.com>",
+      "References: <b1@example.com>",
+      "Bcc: eve@example.com",
+      "From: Bo <team@example.com>",
+    ]
+  );
+});

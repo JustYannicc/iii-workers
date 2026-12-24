@@ -18,11 +18,8 @@ import {
   describeReportSpam,
   describeStartWatch,
   describeUnsubscribe,
-  describeUpdateAnyImap,
-  describeUpdateAnyPop,
   describeUpdateAutoForwarding,
   describeUpdateSendAs,
-  describeUpdateVacation,
 } from "../src/contracts.ts";
 import { lineOf, linesOf, runs } from "./approvals.ts";
 import { b64 } from "./harness.ts";
@@ -34,118 +31,6 @@ const saidOf = async (...asked: Parameters<typeof linesOf>) => {
   const lines = await linesOf(...asked);
   return lines.map((line) => line.replace(/\. As default account$/u, ""));
 };
-
-test("a vacation reply says whom it reaches, until when, and which text goes out", async () => {
-  const back = { enableAutoReply: true, responseBodyPlainText: "Back soon" };
-  const [plain, both, few, off, empty, wrong] = await linesOf(
-    describeUpdateVacation,
-    [
-      back,
-      { ...back, responseBodyHtml: "<b>Away</b>" },
-      {
-        ...back,
-        endTime: "1798700000000",
-        responseBodyPlainText: LONG,
-        responseSubject: LONG,
-        restrictToContacts: true,
-        restrictToDomain: true,
-        startTime: "1798600000000",
-      },
-      { ...back, enableAutoReply: false },
-      {},
-      { ...back, endTime: "1798600000000", startTime: "1798700000000" },
-    ]
-  );
-  assert.equal(
-    plain,
-    'Answer whoever writes, by itself: text "Back soon", a signature, if one is set, below it, with NO END until it is turned off. It replaces the whole vacation reply set now. As default account'
-  );
-  assert.match(both ?? "", /text \(NOT used beside HTML\) "Back soon", HTML/u);
-  assert.match(
-    few ?? "",
-    /^Answer mail by itself: only contacts, only the own domain \(if Workspace\), subject .* (?:until|to) 2026-12-31/u
-  );
-  assert.doesNotMatch(few ?? "", /NO END/u);
-  assert.match(off ?? "", /turned OFF: text "Back soon"\. It replaces/u);
-  assert.match(empty ?? "", /turned OFF: nothing in it\./u);
-  assert.match(wrong ?? "", /REFUSED.*ends before it starts/u);
-});
-
-test("an ordinary full vacation reply fits, and its short form drops nobody it reaches", async () => {
-  const full = {
-    account: "ada-lovelace-at-example-com",
-    enableAutoReply: true,
-    responseBodyHtml: `<p>${LONG}</p>`,
-    responseBodyPlainText: LONG,
-    responseSubject: "Away until January, back after the holidays",
-    restrictToContacts: true,
-    restrictToDomain: true,
-    startTime: "1798599600000",
-  };
-  const [open, ended, short] = await linesOf(describeUpdateVacation, [
-    full,
-    { ...full, endTime: "1799204400000" },
-    {
-      ...full,
-      account: "a-long-name-of-thirty-two-letter",
-      endTime: "1799204450000",
-      responseSubject: LONG,
-      startTime: "1798599650000",
-    },
-  ]);
-  for (const line of [open, ended, short]) {
-    assert.ok((line ?? "").length <= 256, line);
-    assert.match(
-      line ?? "",
-      /^Answer mail by itself: only contacts, only the own domain \(if Workspace\), subject "Away|^Answer mail by itself: only contacts, only the own domain \(if Workspace\), subject "Plants/u
-    );
-    assert.match(line ?? "", /UNUSED/u);
-    assert.match(line ?? "", /HTML "<p>.*signature if set/u);
-  }
-  assert.match(open ?? "", /from 2026-12-30T03:00Z, (?:with )?NO END/u);
-  assert.match(ended ?? "", /2026-12-30T03:00Z.* 2027-01-06T03:00Z/u);
-});
-
-test("IMAP and POP say what goes, on, off and not said", async () => {
-  const expungeBehavior = "deleteForever" as const;
-  const imap = await linesOf(describeUpdateAnyImap, [
-    { enabled: true, expungeBehavior },
-    { enabled: false, expungeBehavior },
-    { expungeBehavior },
-  ]);
-  assert.match(
-    imap[0] ?? "",
-    /^IMAP: from now on mail that a mail program deletes from the last folder it is in is gone FOR GOOD, .* IMAP on\./u
-  );
-  assert.match(
-    imap[1] ?? "",
-    /^Turn IMAP OFF \(Workspace only\)\. Where it is on, mail/u
-  );
-  assert.match(imap[2] ?? "", /does not say whether IMAP stays on/u);
-  const full = await lineOf(describeUpdateAnyImap, {
-    account: "a-long-name-of-thirty-two-letters".slice(0, 32),
-    autoExpunge: false,
-    enabled: false,
-    expungeBehavior,
-    maxFolderSize: 10_000,
-  });
-  assert.match(full, /gone FOR GOOD\. .*at most 10000 mails a folder/u);
-  const disposition = "trash" as const;
-  const pop = await linesOf(describeUpdateAnyPop, [
-    { accessWindow: "allMail", disposition },
-    { accessWindow: "disabled", disposition },
-    { disposition },
-  ]);
-  assert.match(
-    pop[0] ?? "",
-    /^POP: from now on every mail a mail program fetches, sent ones too, goes to the BIN, .* ALL mail, old mail too/u
-  );
-  assert.match(
-    pop[1] ?? "",
-    /^Turn POP OFF\. Once it is on again, every mail/u
-  );
-  assert.match(pop[2] ?? "", /does not say whether POP stays on/u);
-});
 
 test("a filter says what Gmail's own labels do", async () => {
   assert.deepEqual(

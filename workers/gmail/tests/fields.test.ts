@@ -163,6 +163,19 @@ const NOTHING_ELSE = {
   subject: null,
   to: null,
 };
+/** Settings as they are before the call. */
+const LIMITED = {
+  enableAutoReply: true,
+  restrictToContacts: true,
+  restrictToDomain: true,
+};
+const IMAP = {
+  autoExpunge: true,
+  enabled: true,
+  expungeBehavior: "archive",
+  maxFolderSize: 0,
+} as const;
+const POP = { accessWindow: "allMail", disposition: "archive" } as const;
 const rawOf = (text: string) => Buffer.from(text).toString("base64");
 const RAW =
   "From: ada@example.com\r\nTo: bo@example.com\r\nSubject: Hi\r\n\r\n";
@@ -287,58 +300,66 @@ const cases: readonly Case[] = [
   fields(
     contracts.updateVacation,
     contracts.describeUpdateVacation,
-    { enableAutoReply: true, responseBodyPlainText: "Back soon" },
+    {
+      enableAutoReply: true,
+      now: LIMITED,
+      responseBodyPlainText: "Back soon",
+    },
     { responseBodyPlainText: TEXT },
     {
       account,
       enableAutoReply: [{ enableAutoReply: false }],
       endTime: [{ endTime: "1798700000000" }],
+      now: [
+        { now: { ...LIMITED, enableAutoReply: false } },
+        { now: { ...LIMITED, restrictToDomain: false } },
+        { now: { ...LIMITED, endTime: "1798900000000" } },
+        { now: { ...LIMITED, responseSubject: "Gone" } },
+      ],
       responseBodyHtml: [
         { responseBodyHtml: "<b>Away</b>" },
         { responseBodyHtml: "" },
       ],
       responseBodyPlainText: [{ responseBodyPlainText: "At sea" }],
       responseSubject: [{ responseSubject: "Away" }],
-      restrictToContacts: [
-        { restrictToContacts: true },
-        { restrictToContacts: false },
-      ],
-      restrictToDomain: [
-        { restrictToDomain: true },
-        { restrictToDomain: false },
-      ],
+      // Both are on now, so that alone changes nothing.
+      restrictToContacts: [{ restrictToContacts: false }],
+      restrictToDomain: [{ restrictToDomain: false }],
       startTime: [{ startTime: "1798600000000" }],
     }
   ),
   fields(
     contracts.updateAnyImap,
     contracts.describeUpdateAnyImap,
-    { expungeBehavior: "deleteForever" },
+    { expungeBehavior: "deleteForever", now: IMAP },
     {},
     {
       account,
-      autoExpunge: [{ autoExpunge: true }, { autoExpunge: false }],
-      enabled: [{ enabled: true }, { enabled: false }],
+      autoExpunge: [{ autoExpunge: false }],
+      enabled: [{ enabled: false }],
       // Only one value is taken, and the line is about it.
       expungeBehavior: KNOWN_BY_WHAT_IS_IN_IT,
-      maxFolderSize: [{ maxFolderSize: 0 }, { maxFolderSize: 1000 }],
+      maxFolderSize: [{ maxFolderSize: 1000 }],
+      now: [
+        { now: { ...IMAP, enabled: false } },
+        { now: { ...IMAP, maxFolderSize: 2000 } },
+      ],
     }
   ),
   fields(
     contracts.updateAnyPop,
     contracts.describeUpdateAnyPop,
-    { disposition: "trash" },
+    { disposition: "trash", now: POP },
     {},
     {
       accessWindow: [
-        { accessWindow: "accessWindowUnspecified" },
-        { accessWindow: "allMail" },
         { accessWindow: "disabled" },
         { accessWindow: "fromNowOn" },
       ],
       account,
       // Only one value is taken, and the line is about it.
       disposition: KNOWN_BY_WHAT_IS_IN_IT,
+      now: [{ now: { accessWindow: "disabled", disposition: "archive" } }],
     }
   ),
   fields(

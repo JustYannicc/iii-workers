@@ -67,7 +67,7 @@ export const thinWrite = <
     )
   );
 
-/** A write that hands back what it replaces, which `look` reads just before. */
+/** A write that hands back what it replaces, which `look` reads just before the request is made of both. */
 export const replacing = <
   I extends { readonly account?: string | undefined },
   O,
@@ -77,7 +77,7 @@ export const replacing = <
   spec: FunctionSpec<I, O, WriteFails>,
   look: Request<I>,
   now: Schema.Codec<B, unknown>,
-  request: Request<I>,
+  request: (input: I, before: B) => ReturnType<Request<I>>,
   answer: Schema.Codec<A, unknown>,
   into: (answer: A, before: B, input: I) => O
 ) =>
@@ -89,7 +89,7 @@ export const replacing = <
         .send({ ...look(input), account })
         .pipe(service.as(now));
       const changed = yield* service
-        .send({ ...request(input), account })
+        .send({ ...request(input, before), account })
         .pipe(service.as(answer));
       return into(changed, before, input);
     })

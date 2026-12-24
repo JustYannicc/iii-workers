@@ -1,12 +1,12 @@
 // Drafts: created, replaced, read, listed and sent; deletes.ts deletes them. A draft's message is composed in
 // compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell "gone" from a refusal.
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { filesOf, htmlOf, isReadWhole, textAsWritten } from "./body.ts";
 import type { Compose } from "./compose-contracts.ts";
-import { prepare } from "./compose.ts";
+import { counted, outgoingOf, prepare, rawOf } from "./compose.ts";
 import {
   createDraft,
   describeSendDraft,
@@ -15,6 +15,7 @@ import {
   HasHiddenParts,
   listDrafts,
   NotHandedBack,
+  NotKept,
   sendDraft,
   updateDraft,
 } from "./contracts.ts";
@@ -24,6 +25,7 @@ import { AT_ONCE, Draft, DraftList, header, ME } from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
 import { readHtml } from "./html-text.ts";
 import { readOf, summaryOf } from "./messages.ts";
+import { openIn, redrafted } from "./redraft.ts";
 import { alone, gone, sendApproved } from "./send-approved.ts";
 import { sendableOf } from "./sendable-now.ts";
 import { service } from "./service.ts";
@@ -32,6 +34,9 @@ import { describing, takesAll } from "./takes.ts";
 import { messageRequest } from "./upload.ts";
 
 const DRAFT = `${ME}/drafts/{id}`;
+const RawDraft = Schema.Struct({
+  message: Schema.Struct({ raw: Schema.String }),
+});
 
 export const listDraftsLive = implement(listDrafts, (input) =>
   Effect.gen(function* list() {
@@ -167,8 +172,26 @@ const beforeOf = Effect.fnUntraced(function* beforeOf(
     html: htmlOf(payload),
     subject: written("Subject"),
     text: textAsWritten(payload),
+    thread_id: message.threadId,
     to: written("To"),
   };
+});
+
+/** The draft's message as it is written, byte by byte, and which message that is. */
+const writtenOf = Effect.fnUntraced(function* writtenOf(
+  account: string | undefined,
+  id: string
+) {
+  const { message } = yield* service
+    .send({
+      account,
+      method: "GET",
+      params: { id },
+      path: DRAFT,
+      query: { format: "raw" },
+    })
+    .pipe(Effect.mapError(gone(id)), service.as(RawDraft));
+  return Buffer.from(message.raw, "base64url").toString("latin1");
 });
 
 export const updateDraftLive = implement(updateDraft, (given) =>
@@ -177,9 +200,15 @@ export const updateDraftLive = implement(updateDraft, (given) =>
     const { id, ...input } = given;
     yield* withoutHidden(input);
     const before = yield* beforeOf(input.account, id);
-    const message = yield* prepare(input);
-    const thread =
-      message.threadId === undefined ? {} : { threadId: message.threadId };
+    const old = yield* writtenOf(input.account, id);
+    const open = openIn(old, before, input);
+    if (open.length > 0) {
+      return yield* new NotKept({ fields: open, id });
+    }
+    const { message, threadId } = yield* outgoingOf(input);
+    yield* counted(input, message);
+    const written = yield* rawOf(() => redrafted(old, input, message));
+    const thread = { threadId: threadId ?? before.thread_id };
     // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/update
     const draft = yield* service
       .send(
@@ -190,7 +219,7 @@ export const updateDraftLive = implement(updateDraft, (given) =>
           method: "PUT",
           params: { id },
           path: DRAFT,
-          raw: message.raw,
+          raw: written,
         })
       )
       .pipe(Effect.mapError(gone(id)), service.as(Draft));

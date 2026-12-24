@@ -69,6 +69,22 @@ export class NotHandedBack extends Schema.TaggedError<NotHandedBack>()(
 }
 
 /**
+ * A change would lose something of the draft that the call does not name and that could not be taken
+ * over as it is. Nothing was changed.
+ */
+export class NotKept extends Schema.TaggedError<NotKept>()("NotKept", {
+  fields: Schema.Array(Schema.String).annotate({
+    description:
+      "What to give, such as attachments: all there should be, or an empty list for none.",
+  }),
+  id: Schema.String,
+}) {
+  override get message() {
+    return `Nothing was changed: draft ${this.id} holds something the call does not name and that could not be kept as it is. Read the draft and give ${this.fields.join(" and ")} too, or change it in Gmail.`;
+  }
+}
+
+/**
  * No such draft: it was sent or deleted, in Gmail or by another call. A caller that kept a draft
  * to send later reads this as "nothing left to do".
  */
@@ -175,12 +191,13 @@ export const createDraft = defineFunction({
 
 export const updateDraft = defineFunction({
   ...writes,
-  description: `Replaces a draft of a Gmail account with a new message, composed as gmail::drafts::create composes it; the draft keeps its id. Gmail destroys the old message: its headers and text come back as before once Gmail confirms the change, its files only by name, so attach again the ones that should stay. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
+  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files, other headers and conversation stay as they are otherwise. A list given is all of that field: attachments, given, are all its files, and [] takes them away. body or html, given, is all of its text: body alone leaves no HTML, so with a signature or a quoted mail give html. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
   error: Schema.Union([
     ComposeFailure,
     HasHiddenParts,
     DraftNotFound,
     NotHandedBack,
+    NotKept,
   ]),
   id: "gmail::drafts::update",
   onBehalf: "nobody_else",
@@ -197,10 +214,11 @@ export const updateDraft = defineFunction({
       html: Schema.NullOr(Schema.String),
       subject: Schema.NullOr(Schema.String),
       text: Schema.String,
+      thread_id: Schema.String,
       to: Schema.NullOr(Schema.String),
     }).annotate({
       description:
-        "The message it replaced: every header as Gmail gives it, its text and HTML whole, and its files' names and sizes. This worker sets no Reply-To, and In-Reply-To and References only from reply_to_message_id.",
+        "The message it replaced: every header as Gmail gives it, its text and HTML whole, its files' names and sizes, and its conversation.",
     }),
     id: Schema.String,
     message_id: Schema.String,

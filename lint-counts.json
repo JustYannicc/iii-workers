@@ -150,7 +150,7 @@
     "workers/gateway/src/relay.ts": 5,
     "workers/gitlab/src/mrs.ts": 1,
     "workers/gmail/live/fake.ts": 3,
-    "workers/gmail/src/compose.ts": 7,
+    "workers/gmail/src/compose.ts": 3,
     "workers/gmail/src/labels.ts": 6,
     "workers/gmail/src/senders.ts": 1,
     "workers/gmail/src/upload.ts": 1,

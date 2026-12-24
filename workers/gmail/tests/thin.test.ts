@@ -79,16 +79,23 @@ test("a setting is read as Gmail keeps it, and changed with a PUT of the fields 
 });
 
 test("the vacation responder takes its times as text, as Gmail does", async () => {
-  const { run, sent } = gmail(() => ok({ enableAutoReply: true }));
+  const now = {
+    enableAutoReply: false,
+    restrictToContacts: false,
+    restrictToDomain: false,
+  };
+  const { run, sent } = gmail(() => ok(now));
   await run(
     once(updateVacation, {
       account: "work",
       enableAutoReply: true,
       endTime: "1767225600000",
+      now,
       responseBodyPlainText: "Back in January.",
     })
   );
   assert.deepEqual(sent[1]?.body, {
+    ...now,
     enableAutoReply: true,
     endTime: "1767225600000",
     responseBodyPlainText: "Back in January.",
@@ -434,6 +441,7 @@ test("a draft read as text, and replaced in place; a gone draft is DraftNotFound
           headers: [{ name: "Subject", value: "Hi" }],
           mimeType: "text/plain",
         },
+        raw: b64("Subject: Hi\r\n\r\nDraft text"),
         threadId: "t9",
       },
     });
@@ -455,9 +463,10 @@ test("a draft read as text, and replaced in place; a gone draft is DraftNotFound
     html: null,
     subject: "Hi",
     text: "Draft text",
+    thread_id: "t9",
     to: null,
   });
-  assert.equal(sent[2]?.method, "PUT");
+  assert.equal(sent[3]?.method, "PUT");
   const gone = await run(call(updateDraft, { body: "x", id: "gone" }));
   assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
 });

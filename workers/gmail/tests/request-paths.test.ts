@@ -87,6 +87,10 @@ const message = {
       },
     ],
   },
+  // The same as it is written, which a change of a draft is made from.
+  raw: Buffer.from(
+    'From: Ada <ada@example.com>\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\n\r\nhi\r\n--b\r\nContent-Type: application/pdf; name="a.pdf"\r\n\r\nx\r\n--b--\r\n'
+  ).toString("base64url"),
   threadId: "t1",
 };
 
@@ -123,7 +127,15 @@ const listAt = (path: string) => {
 };
 
 /** Gmail's answer to each request, enough for every follow-up request to be made. */
+const NO_REPLY = {
+  enableAutoReply: false,
+  restrictToContacts: true,
+  restrictToDomain: false,
+};
 const gmail = (sent: Sent): Answer => {
+  if (sent.path.endsWith("/settings/vacation")) {
+    return { body: NO_REPLY, status: 200 };
+  }
   const list = sent.method === "GET" ? listAt(sent.path) : null;
   if (list !== null) {
     return { body: list, status: 200 };
@@ -234,6 +246,7 @@ const cases: readonly Case[] = [
     call(updateDraft, { ...compose, account: "work", id: "r_1-a" }),
     [
       "GET /gmail/v1/users/me/drafts/r_1-a?format=full",
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=raw",
       "PUT /gmail/v1/users/me/drafts/r_1-a",
     ],
   ],
@@ -247,6 +260,7 @@ const cases: readonly Case[] = [
     }),
     [
       "GET /gmail/v1/users/me/drafts/r_1-a?format=full",
+      "GET /gmail/v1/users/me/drafts/r_1-a?format=raw",
       "PUT /upload/gmail/v1/users/me/drafts/r_1-a?uploadType=multipart",
     ],
   ],
@@ -464,7 +478,11 @@ const cases: readonly Case[] = [
   ],
   [
     "changing the vacation reply",
-    once(updateVacation, { account: "work", enableAutoReply: false }),
+    once(updateVacation, {
+      account: "work",
+      enableAutoReply: false,
+      now: NO_REPLY,
+    }),
     [
       "GET /gmail/v1/users/me/settings/vacation",
       "PUT /gmail/v1/users/me/settings/vacation",

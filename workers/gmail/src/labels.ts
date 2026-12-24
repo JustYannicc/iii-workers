@@ -117,6 +117,21 @@ export const LooksNow = Schema.Struct({
   name: Schema.String,
 });
 
+/**
+ * Both colours where a call gives one: Google calls each "required in order to set the color of a
+ * label", so the other is sent as it is now.
+ */
+const bothColors = (
+  { background_color, text_color }: Looks,
+  color: (typeof LooksNow.Type)["color"]
+) =>
+  background_color === undefined && text_color === undefined
+    ? {}
+    : {
+        background_color: background_color ?? color?.backgroundColor,
+        text_color: text_color ?? color?.textColor,
+      };
+
 /** How a label looks, in the words of a change. */
 export const looksOf = (now: typeof LooksNow.Type) => ({
   background_color: now.color?.backgroundColor ?? null,
@@ -151,8 +166,8 @@ export const labelFunctions = [
       path: `${ME}/labels/{id}`,
     }),
     LooksNow,
-    (input) => ({
-      body: labelBody(input),
+    (input, { color }) => ({
+      body: labelBody({ ...input, ...bothColors(input, color) }),
       method: "PATCH",
       params: { id: input.id },
       path: `${ME}/labels/{id}`,
