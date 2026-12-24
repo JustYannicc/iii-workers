@@ -3,16 +3,16 @@
 // only when the function is served by the worker meant to serve it, and the address is https
 // (or the engine's own address) at an origin the service or the engine declares.
 import { Effect, Option } from "effect";
-import { call } from "iii-effect";
+import { call, saidOnce } from "iii-effect";
 
 import { functionsList, workersList } from "./callees.ts";
 
 /**
  * The worker that serves a function now: listed once, by a worker connected under that name. None
  * when nobody does, when it is listed more than once (one per namespace), or when the engine cannot
- * say; a function the engine cannot tie to a worker it names after the id, so a name is believed
- * only when a worker by that name is connected. An internal function is found only with
- * `internal`, since the engine leaves those out of its list unless asked.
+ * say, which is logged once per change; a function the engine cannot tie to a worker it names after
+ * the id, so a name is believed only when a worker by that name is connected. An internal function is
+ * found only with `internal`, since the engine leaves those out of its list unless asked.
  */
 export const servedBy = Effect.fn("connect.servedBy")(function* servedBy(
   functionId: string,
@@ -24,8 +24,10 @@ export const servedBy = Effect.fn("connect.servedBy")(function* servedBy(
       call(
         functionsList,
         internal === true ? { include_internal: true } : {}
-      ).pipe(Effect.option),
-      call(workersList, {}).pipe(Effect.option),
+      ).pipe(saidOnce("listing the engine's functions", { say: "kind" })),
+      call(workersList, {}).pipe(
+        saidOnce("listing the engine's workers", { say: "kind" })
+      ),
     ],
     { concurrency: "unbounded" }
   );

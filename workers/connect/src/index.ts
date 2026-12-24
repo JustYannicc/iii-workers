@@ -187,7 +187,7 @@ import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import { webCancelLive } from "./web-cancel.ts";
 import {
-  syncWebSessions,
+  startWebSessions,
   WEB_OBSERVER_ID,
   webAccountChangedLive,
 } from "./web-reconcile.ts";
@@ -416,7 +416,7 @@ const observers = Layer.effectDiscard(
       Effect.forkScoped
     );
     // At start, only what web sessions need; the cron does the rest of the scheduled check.
-    yield* syncWebSessions.pipe(
+    yield* startWebSessions.pipe(
       // One wide event of its own, as an invocation would be.
       withLogger("connect.start"),
       Effect.delay("5 seconds"),
