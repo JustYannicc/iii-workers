@@ -6,14 +6,16 @@
 //     -> 200 {"token", "expires_at"}
 //   refused -> {"error"}: bad-request 400, not-switched-on 403, not-private 403, repository-changed
 //   409 (renamed, moved, or another one under the name: the list has to be corrected), sign-in-again
-//   409, not-connected 503, github 502 (GitHub did not give it, and connect's log says why)
+//   409, not-connected 503, github 502 (GitHub did not give it, and connect's log says why),
+//   too-many 429 with "retry_after_s", the seconds until it may be asked again
 //
 // Whoever holds such a token can register a machine of their own and get the repository's jobs,
 // secrets included, for as long as GitHub takes it (an hour). So only for the repositories whoever
 // runs the engine names (CONNECT_GITHUB_RUNNER_REPOSITORIES), each with GitHub's number, so that
 // another one under its name gets nothing, and only while GitHub says that it is private: anybody
-// can send a public one a pull request, whose code would then run here.
-import { Effect, Option, Schema } from "effect";
+// can send a public one a pull request, whose code would then run here. One token does for the whole
+// hour, however often it is used, so each repository has a limit.
+import { Clock, Effect, Option, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -36,7 +38,13 @@ const STATUS = {
   "not-switched-on": 403,
   "repository-changed": 409,
   "sign-in-again": 409,
+  "too-many": 429,
 } as const;
+
+/** How often one repository may be asked about in any hour, whatever the answers were. */
+const MOST_ASKED = 10;
+const HOUR = 3_600_000_000_000n;
+const SECOND = 1_000_000_000n;
 
 const refused = (error: keyof typeof STATUS): Answer => ({
   body: { error },
@@ -187,9 +195,30 @@ const registration = Effect.fnUntraced(function* registration(
   return { body, status: 200 } satisfies Answer;
 });
 
+/**
+ * Counts a question about a repository and answers 0, or in how many seconds there is room for one.
+ * By a clock nobody can set; in memory, so a connect that starts again counts from nothing.
+ */
+const limiter = () => {
+  const asked = new Map<string, readonly bigint[]>();
+  return Effect.fnUntraced(function* roomIn(repository: string) {
+    const now = yield* Clock.monotonicTimeNanos;
+    const known = asked.get(repository) ?? [];
+    const lately = known.filter((at) => now - at < HOUR);
+    const [first] = lately;
+    if (first !== undefined && lately.length >= MOST_ASKED) {
+      // Rounded up: asked again then, there is room.
+      return Number((first + HOUR - now + SECOND - 1n) / SECOND);
+    }
+    asked.set(repository, [...lately, now]);
+    return 0;
+  });
+};
+
 /** One question and its answer. The wide event says the repository, never a token or the login. */
-const answerRunner = (switchedOn: ReadonlyMap<string, number>) =>
-  Effect.fn("github.runnerSocket")(function* answerOne(
+const answerRunner = (switchedOn: ReadonlyMap<string, number>) => {
+  const roomIn = limiter();
+  return Effect.fn("github.runnerSocket")(function* answerOne(
     method: string,
     url: string,
     body: string | undefined
@@ -211,6 +240,12 @@ const answerRunner = (switchedOn: ReadonlyMap<string, number>) =>
       log.set({ connect: { github: { repository } } });
       const say = (why: string | undefined) =>
         sayOnChange(handingOut(repository.toLowerCase()), why);
+      const wait = yield* roomIn(repository.toLowerCase());
+      if (wait > 0) {
+        yield* say(`it was asked for more than ${MOST_ASKED} times in an hour`);
+        const { body: said, status } = refused("too-many");
+        return { body: { ...said, retry_after_s: wait }, status };
+      }
       return yield* registration(repository, number).pipe(
         Effect.tap(({ status }) =>
           status === 200 ? say(undefined) : Effect.void
@@ -240,6 +275,7 @@ const answerRunner = (switchedOn: ReadonlyMap<string, number>) =>
     log.set({ connect: { status: answer.status } });
     return answer;
   });
+};
 
 /** Serves the socket at `given` for the repositories in `list`. None named: no socket. */
 export const listenForRunners = Effect.fnUntraced(function* listenForRunners(

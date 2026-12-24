@@ -24,7 +24,7 @@ const LOOK_EVERY = "1 minute";
 
 export interface Answer {
   readonly status: number;
-  readonly body: Readonly<Record<string, string>>;
+  readonly body: Readonly<Record<string, string | number>>;
 }
 
 /** What is handed out where, and how a question is answered. */

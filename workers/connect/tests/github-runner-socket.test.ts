@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 
 import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
 import { accountsOf } from "../src/accounts.ts";
@@ -228,6 +229,73 @@ test("the log says of each repository by itself what changed, and nothing while 
   assert.deepEqual(gone, refusal("not-connected", 503));
   assert.equal(said("works again"), 0);
   assert.equal(github.calls.length, 6);
+});
+
+/** Asks `times` times, one after the other. */
+const often = (times: number, asking: ReturnType<typeof ask>) =>
+  Effect.all(Array.from({ length: times }, () => asking));
+const tooMany = (seconds: number) => ({
+  body: { error: "too-many", retry_after_s: seconds },
+  status: 429,
+});
+
+test("a repository is asked about ten times in any hour, whatever a clock is set to, and the refusal says when again", async () => {
+  const { at, github, lines, run } = await opened();
+  await run(
+    Effect.scoped(
+      Effect.gen(function* hours() {
+        yield* listenForRunners(at, LIST).pipe(Effect.forkScoped);
+        yield* ready(at).pipe(TestClock.withLive);
+        yield* often(4, ask(at));
+        yield* TestClock.adjust("30 minutes");
+        // Another way to write the name is the same repository.
+        const shout = JSON.stringify({ repository: JOBS.toUpperCase() });
+        yield* often(6, ask(at, shout));
+        const asked = github.calls.length;
+        yield* TestClock.adjust("500 millis");
+        assert.deepEqual(yield* ask(at), tooMany(1800));
+        // The clock on the wall goes back; the hour does not.
+        yield* TestClock.setTime(0);
+        yield* TestClock.adjust("1799 seconds");
+        assert.deepEqual(yield* ask(at), tooMany(1));
+        assert.equal(github.calls.length, asked);
+        yield* TestClock.adjust("1 second");
+        // Room for the first four, and what was refused has used up none of it.
+        const later = yield* often(5, ask(at));
+        assert.deepEqual(
+          later.map(({ status }) => status),
+          [200, 200, 200, 200, 429]
+        );
+      })
+    ).pipe(Effect.provide(TestClock.layer()))
+  );
+  const said = (words: string) =>
+    lines.filter((line) => line.includes(words)).length;
+  assert.equal(said("more than 10 times in an hour"), 2);
+  for (const secret of [FIRST, registrationOf(JOBS).token]) {
+    assert.ok(!lines.some((line) => line.includes(secret)));
+  }
+});
+
+test("questions at once count one by one, failed ones too, and each repository by itself", async () => {
+  const { at, during, github } = await opened();
+  const list = JSON.stringify({ [JOBS]: NUMBER, "Ada/site": 2 });
+  const site = ask(at, JSON.stringify({ repository: "Ada/site" }));
+  const [answers, other] = await during(
+    Effect.gen(function* atOnce() {
+      // This one is not at GitHub.
+      const all = yield* Effect.all(
+        Array.from({ length: 12 }, () => site),
+        { concurrency: "unbounded" }
+      );
+      return [all.map(({ status }) => status), yield* ask(at)] as const;
+    }),
+    list
+  );
+  assert.equal(answers.filter((status) => status === 502).length, 10);
+  assert.equal(answers.filter((status) => status === 429).length, 2);
+  assert.equal(other.status, 200);
+  assert.equal(github.calls.length, 12);
 });
 
 test("without a repository, or with a list that does not read, there is no socket", async () => {
