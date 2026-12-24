@@ -5,8 +5,14 @@
 // read. What the list says is applied by web-accounts.ts.
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { Effect, Option, Schedule } from "effect";
+import {
+  call,
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+  saidOnce,
+} from "iii-effect";
 
 import { accountsOf, services, suiteOf } from "./accounts.ts";
 import { webAccountsList } from "./callees.ts";
@@ -26,7 +32,8 @@ export const WEB_OBSERVER_ID = `connect-web-sessions-${randomUUID()}`;
 /**
  * Reads web-sessions' accounts (one site's, or all) and keeps what it says. Only from the worker
  * that keeps web sessions (CONNECT_WEB_SESSION_KEEPERS), by the engine's name for the worker that
- * serves the list; with no web service described, nothing is read.
+ * serves the list; with no web service described, nothing is read. False when no keeper serves the
+ * list, or the engine does not say who does: then nothing was learnt.
  */
 export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
   function* reconcileWebAccounts(site: string | undefined) {
@@ -34,13 +41,13 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
     const known = yield* services.list;
     const sites = webSites(known);
     if (sites.length === 0 || (site !== undefined && !sites.includes(site))) {
-      return;
+      return true;
     }
     if (!(yield* servedByKeeper(webAccountsList.id))) {
       log.set({
         connect: { ignored: "web-sessions' list is not served by a keeper" },
       });
-      return;
+      return false;
     }
     const before = yield* accountsOf();
     const pending = pendingBeforeRead(before);
@@ -105,6 +112,7 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
         }),
       { discard: true }
     );
+    return true;
   }
 );
 
@@ -185,6 +193,13 @@ export const webAccountChangedLive = implement(webAccountChanged, ({ input }) =>
   })
 );
 
+/** Who may read each web session, set again. */
+const setReaders = keepWebReaders().pipe(
+  Effect.catchCause((cause) =>
+    Effect.logWarning("who may read web sessions was not checked", cause)
+  )
+);
+
 /**
  * What web-sessions says of every account, so events lost while connect was away are made up
  * for, and who may read each session: at start and with every scheduled check. One failing leaves
@@ -197,11 +212,28 @@ export const syncWebSessions = Effect.all(
         Effect.logWarning("web-sessions' accounts were not read", cause)
       )
     ),
-    keepWebReaders().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("who may read web sessions was not checked", cause)
-      )
+    setReaders,
+  ],
+  { concurrency: "unbounded", discard: true }
+);
+
+/**
+ * The same as connect starts, when web-sessions or the engine may not answer yet: the list is asked
+ * for again after 5, 10, 20, 40 and 80 seconds, until the first answer. From then on, and where
+ * nothing keeps web sessions, the scheduled check reads it.
+ */
+export const startWebSessions = Effect.all(
+  [
+    reconcileWebAccounts(undefined).pipe(
+      saidOnce("reading web-sessions' accounts after the start"),
+      Effect.map(Option.getOrElse(() => false)),
+      Effect.repeat({
+        schedule: Schedule.exponential("5 seconds"),
+        times: 5,
+        while: (answered) => !answered,
+      })
     ),
+    setReaders,
   ],
   { concurrency: "unbounded", discard: true }
 );
