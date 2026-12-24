@@ -39,7 +39,7 @@ export const settings = defineSettings({
     importBuckets: withDefault(
       Schema.Array(Schema.NonEmptyString).annotate({
         description:
-          "The storage buckets whose audio files can be added as books, with an empty list refusing every such import.",
+          "The storage buckets whose files can be added as books, or empty to refuse adding any book from storage.",
         title: "Storage buckets for imports",
       }),
       ["media"]
