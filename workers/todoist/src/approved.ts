@@ -5,7 +5,7 @@ import { SignInRequired } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { NotWhatWasApproved } from "./fields.ts";
-import { refuse } from "./places.ts";
+import { isPersonal, refuse } from "./places.ts";
 import { todoist } from "./service.ts";
 import { page, Section, Task } from "./shapes.ts";
 
@@ -14,6 +14,7 @@ const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
 /** A project, and what Todoist says of where it is. */
 const Placed = Schema.Struct({
   ...Named.fields,
+  inbox_project: Schema.optionalKey(Schema.Boolean),
   parent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   workspace_id: Schema.optionalKey(Schema.Unknown),
 });
@@ -190,18 +191,24 @@ const belowIn = (id: string, projects: readonly (typeof Placed.Type)[]) =>
     ? Effect.succeed(below(id, projects))
     : Effect.fail(unclear);
 
-/** Why a project that is in use would not come back from the archive as it was; nothing when it would. */
+/**
+ * Why archiving a project that is in use asks first: it goes away for others, or would not come back
+ * as it was. Nothing when neither holds.
+ */
 export const lostInArchive = Effect.fnUntraced(function* lostInArchive(
   account: string | undefined,
   id: string
 ) {
   const projects = yield* projectsAt(account, "/api/v1/projects");
+  const project = projects.find((one) => one.id === id);
+  if (project !== undefined && !isPersonal(project)) {
+    return "others_lose_it";
+  }
   const under = yield* belowIn(id, projects);
   if (under.length > 0) {
     return "projects_below";
   }
-  const above = projects.find((project) => project.id === id)?.parent_id;
-  return (above ?? null) === null ? undefined : "below_another";
+  return (project?.parent_id ?? null) === null ? undefined : "below_another";
 });
 
 const sorted = (names: readonly string[]) => JSON.stringify(names.toSorted());

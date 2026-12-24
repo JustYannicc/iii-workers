@@ -7,8 +7,8 @@
 # The worker itself holds these to the person's approval of exactly that call (package
 # person-approval), and refuses without it, since they reach someone, let others see something, or
 # take something others share away for good: the `…-shared` functions, todoist::tasks::assign and ::delete,
-# todoist::comments::update and ::delete, todoist::projects::archive-whole, ::unarchive-shared and
-# ::delete, todoist::sections::archive-whole and ::delete, and todoist::labels::delete. Keep them in
+# todoist::comments::update and ::delete, todoist::projects::archive-shared, ::archive-whole,
+# ::unarchive-shared and ::delete, todoist::sections::archive-whole and ::delete, and todoist::labels::delete. Keep them in
 # approval-gate's always_ask, where no mode or grant lifts it.
 #
 # Keep todoist::reminders::delete and todoist::filters::delete there too: they reach nobody else, so
@@ -49,6 +49,7 @@ rules:
   - todoist::filters::list
   - todoist::tasks::assign::describe
   - todoist::tasks::delete::describe
+  - todoist::projects::archive-shared::describe
   - todoist::projects::archive-whole::describe
   - todoist::projects::unarchive-shared::describe
   - todoist::projects::delete::describe

@@ -2,6 +2,7 @@
 import type { Sent } from "connect/testing";
 
 import {
+  archiveSharedProject,
   archiveWholeProject,
   archiveWholeSection,
   assignTask,
@@ -10,6 +11,7 @@ import {
   deleteProject,
   deleteSection,
   deleteTask,
+  describeArchiveSharedProject,
   describeArchiveWholeProject,
   describeArchiveWholeSection,
   describeAssignTask,
@@ -111,7 +113,7 @@ export const changes: readonly Change[] = [
     describe: describeArchiveWholeProject,
     expected: {
       answer: { ...PROJECT_KEPT, is_archived: true },
-      line: 'Archive the Todoist project "Launch", a workspace\'s for everyone in it. The 2 projects below it go too: "Print shop", "Posters". What comes back comes back alone, below no other. As account "work" (6XGgm6PHrGgMpCFX)',
+      line: 'Archive the Todoist project "Launch" for you alone. The 2 projects below it go too: "Print shop", "Posters". What comes back comes back alone, below no other. As account "work" (6XGgm6PHrGgMpCFX)',
       paths: [
         "GET /api/v1/projects/6XGgm6PHrGgMpCFX",
         "GET /api/v1/projects?limit=200",
@@ -121,6 +123,23 @@ export const changes: readonly Change[] = [
     found: withSubProjects(PROJECT),
     input: { ...project, sub_projects: ["Print shop", "Posters"] },
     other: withSubProjects(otherProject),
+  }),
+  change({
+    answers: ok({ ...TEAM_PROJECT, is_archived: true }),
+    contract: archiveSharedProject,
+    describe: describeArchiveSharedProject,
+    expected: {
+      answer: { ...TEAM_KEPT, is_archived: true },
+      line: 'Archive the Todoist project "Launch". Everyone in its workspace sees it now, and it goes away for all of them. As account "work" (6XGgm6PHrGgMpCFX)',
+      paths: [
+        "GET /api/v1/projects/6XGgm6PHrGgMpCFX",
+        "POST /api/v1/projects/6XGgm6PHrGgMpCFX/archive",
+      ],
+    },
+    found: always(TEAM_PROJECT),
+    input: { ...project, visibility_now: "team" },
+    other: always({ ...TEAM_PROJECT, name: "Holidays" }),
+    shownWhole: ["name_now"],
   }),
   change({
     answers: ok({ ...TEAM_PROJECT }),

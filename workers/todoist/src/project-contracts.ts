@@ -1,8 +1,8 @@
 // Projects: made, changed, put away and deleted, the archived ones, and who shares one. What can be
 // taken back runs (`onBehalf: "nobody_else"`), though others in a shared project may notice it.
-// Archiving with projects below, which cannot be brought back whole, unarchiving a workspace's,
-// which others then see again, and deleting run only on the person's approval of exactly that call
-// (`onBehalf: "sends"`).
+// Archiving with projects below, which cannot be brought back whole, archiving a workspace's, which
+// takes it away from others, unarchiving one, which others then see again, and deleting run only on
+// the person's approval of exactly that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -26,6 +26,7 @@ import {
   SendFailure,
 } from "./fields.ts";
 import { Collaborator, NextCursor, Project } from "./shapes.ts";
+import { whole } from "./words.ts";
 
 const looks = {
   color: optional(Color, "The project's color."),
@@ -98,24 +99,54 @@ export const updateProject = defineFunction({
   }),
 });
 
+/** Who sees a project, as the person reads it; `when` says of which moment. */
+const visibilityNow = (when: string) =>
+  Schema.Literals(["restricted", "team", "public", "unknown"]).annotate({
+    description: `Who sees it ${when}: access.visibility of todoist::projects::get, or unknown when Todoist gives none. The person reads it when approving, and nothing changes when it is another.`,
+  });
+
+const ARCHIVE = "todoist::projects::archive";
+const ARCHIVE_SHARED = "todoist::projects::archive-shared";
 const ARCHIVE_WHOLE = "todoist::projects::archive-whole";
 const UNARCHIVE = "todoist::projects::unarchive";
 const UNARCHIVE_SHARED = "todoist::projects::unarchive-shared";
 
 export const archiveProject = defineFunction({
-  description: `Archives one project of a Todoist account that has no project below it and is below none, a workspace's for everyone in it; ${UNARCHIVE} brings it back, and ${UNARCHIVE_SHARED} a workspace's. One with projects below it, or that is below another and would lose its place, fails with AsksFirst, changing nothing: ${ARCHIVE_WHOLE} does that. When Todoist's list does not tell what is below it, nothing is changed either.`,
+  description: `Archives one personal project of a Todoist account that has no project below it and is below none, for the person alone: others it is shared with keep it, and ${UNARCHIVE} brings it back. A workspace's, which would go away for others too, and one Todoist does not say it of, fail with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that. So does one with projects below it, or that is below another and would lose its place: ${ARCHIVE_WHOLE} does that. When Todoist's list does not tell what is below it, nothing is changed either.`,
   error: Schema.Union([Failure, AsksFirst]),
-  id: "todoist::projects::archive",
+  id: ARCHIVE,
   input: ById,
   onBehalf: "nobody_else",
   output: Project,
 });
 
+/** The longest name, in quotes, that a line saying who loses the project has room for. */
+const NAME_SHOWN = 116;
+
+export const archiveSharedProject = defineFunction({
+  approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
+  description: `Archives one project of a workspace in a Todoist account. It goes away for everyone who sees it, and ${UNARCHIVE_SHARED}, which brings it back, asks too, so it runs only after the person approves exactly this call. It refuses a personal project: ${ARCHIVE} puts that away for the person alone.`,
+  error: SendFailure,
+  id: ARCHIVE_SHARED,
+  input: Schema.Struct({
+    ...Named.fields,
+    name_now: Named.fields.name_now.check(
+      Schema.makeFilter(
+        (name) =>
+          whole(name).length <= NAME_SHOWN ||
+          "the name is too long for the person to read whole, so this one has to be archived in Todoist"
+      )
+    ),
+    visibility_now: visibilityNow("now"),
+  }),
+  onBehalf: "sends",
+  output: Project,
+});
+
 export const archiveWholeProject = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_WHOLE }),
-  description:
-    "Archives one project of a Todoist account, a sub-project too, with every project below it. todoist::projects::unarchive brings back one at a time, without its place below another, so it runs only after the person approves exactly this call.",
-  error: SendFailure,
+  description: `Archives one personal project of a Todoist account, a sub-project too, with every project below it, for the person alone. ${UNARCHIVE} brings back one at a time, without its place below another, so it runs only after the person approves exactly this call. A workspace's project has none below it: this fails with AsksFirst for one, changing nothing, and ${ARCHIVE_SHARED} archives it.`,
+  error: Schema.Union([SendFailure, AsksFirst]),
   id: ARCHIVE_WHOLE,
   input: WithSubProjects,
   onBehalf: "sends",
@@ -139,15 +170,7 @@ export const unarchiveSharedProject = defineFunction({
   id: UNARCHIVE_SHARED,
   input: Schema.Struct({
     ...Named.fields,
-    visibility_now: Schema.Literals([
-      "restricted",
-      "team",
-      "public",
-      "unknown",
-    ]).annotate({
-      description:
-        "Who sees it once it is back: access.visibility of todoist::projects::get, or unknown when Todoist gives none. The person reads it when approving, and nothing changes when it is another.",
-    }),
+    visibility_now: visibilityNow("once it is back"),
   }),
   onBehalf: "sends",
   output: Project,
@@ -190,6 +213,8 @@ export const listCollaborators = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
+export const describeArchiveSharedProject =
+  describeContract(archiveSharedProject);
 export const describeArchiveWholeProject =
   describeContract(archiveWholeProject);
 export const describeUnarchiveSharedProject = describeContract(

@@ -16,10 +16,12 @@ import {
 import { AsksFirst } from "./asks-first.ts";
 import {
   archiveProject,
+  archiveSharedProject,
   archiveWholeProject,
   Collaborator,
   createProject,
   deleteProject,
+  describeArchiveSharedProject,
   describeArchiveWholeProject,
   describeDeleteProject,
   describeUnarchiveSharedProject,
@@ -34,7 +36,7 @@ import {
 import { isPersonal, placeAt } from "./places.ts";
 import { projectAt } from "./projects.ts";
 import { todoist } from "./service.ts";
-import { fitted, listed, quoted } from "./words.ts";
+import { fitted, listed, quoted, whole } from "./words.ts";
 
 export const createProjectLive = implement(
   createProject,
@@ -86,12 +88,18 @@ const sendArchive = (account: string | undefined, id: string) =>
     })
     .pipe(todoist.as(Project));
 
+// "For personal projects, this will archive it just for the initiating user (leaving it visible to
+// any other collaborators). For workspace projects, this will archive it for all workspace users":
+// https://developer.todoist.com/openapi.json
 export const archiveProjectLive = implement(archiveProject, ({ account, id }) =>
   Effect.gen(function* archiving() {
     const reason = yield* lostInArchive(account, id);
     if (reason !== undefined) {
       return yield* new AsksFirst({
-        function_id: archiveWholeProject.id,
+        function_id:
+          reason === "others_lose_it"
+            ? archiveSharedProject.id
+            : archiveWholeProject.id,
         id,
         reason,
       });
@@ -100,12 +108,57 @@ export const archiveProjectLive = implement(archiveProject, ({ account, id }) =>
   })
 );
 
+/** The project has the name, and is seen by those, that the person read about. */
+const isSeenAs = Effect.fnUntraced(function* isSeenAs({
+  account,
+  id,
+  name_now,
+  visibility_now,
+}: typeof unarchiveSharedProject.input.Type) {
+  const project = yield* placeAt(account, id);
+  yield* heldTo("project", id, project.name === name_now);
+  yield* heldTo(
+    "project",
+    id,
+    (project.access?.visibility ?? "unknown") === visibility_now,
+    "seen_by_others"
+  );
+  return project;
+});
+
+export const archiveSharedProjectLive = implement(
+  archiveSharedProject,
+  (input) =>
+    Effect.gen(function* archiving() {
+      yield* requirePersonApproval(archiveSharedProject);
+      const { account, id } = input;
+      const project = yield* isSeenAs(input);
+      // A personal one would stay with the others in it, which is not what the person read.
+      yield* heldTo("project", id, !isPersonal(project), "seen_by_others");
+      // A workspace's has none below it; one Todoist does not say it of may.
+      yield* hasSubProjects({
+        account,
+        archivedToo: false,
+        names: [],
+        project,
+      });
+      return yield* sendArchive(account, id);
+    })
+);
+
 export const archiveWholeProjectLive = implement(
   archiveWholeProject,
   ({ account, id, name_now, sub_projects }) =>
     Effect.gen(function* archiving() {
       yield* requirePersonApproval(archiveWholeProject);
       const project = yield* isProject({ account, id, name: name_now });
+      if (!isPersonal(project)) {
+        return yield* new AsksFirst({
+          function_id: archiveSharedProject.id,
+          id,
+          reason: "others_lose_it",
+        });
+      }
       yield* hasSubProjects({
         account,
         archivedToo: false,
@@ -145,18 +198,11 @@ export const unarchiveProjectLive = implement(
 
 export const unarchiveSharedProjectLive = implement(
   unarchiveSharedProject,
-  ({ account, id, name_now, visibility_now }) =>
+  (input) =>
     Effect.gen(function* unarchiving() {
       yield* requirePersonApproval(unarchiveSharedProject);
-      const { access, name } = yield* placeAt(account, id);
-      yield* heldTo("project", id, name === name_now);
-      yield* heldTo(
-        "project",
-        id,
-        (access?.visibility ?? "unknown") === visibility_now,
-        "seen_by_others"
-      );
-      return yield* sendUnarchive(account, id);
+      yield* isSeenAs(input);
+      return yield* sendUnarchive(input.account, input.id);
     })
 );
 
@@ -234,6 +280,31 @@ const under = (names: readonly string[], most: number) => {
   return `${go}: ${listed(names, most)}`;
 };
 
+/** Who sees a workspace's project, and that it goes away for them. */
+const LOSERS = {
+  public: "ANYONE with its link sees it now, and it goes away for everyone",
+  restricted: "The people in it see it now, and it goes away for all of them",
+  team: "Everyone in its workspace sees it now, and it goes away for all of them",
+  unknown: "It goes away for everyone; Todoist does not say who sees it now",
+} as const;
+
+// The name is shown whole: the contract takes none the line has no room for.
+export const describeArchiveSharedProjectLive = implementDescription(
+  describeArchiveSharedProject,
+  ({
+    account,
+    id,
+    name_now,
+    visibility_now,
+  }: typeof archiveSharedProject.input.Type) =>
+    fitted(
+      () =>
+        `Archive the Todoist project ${whole(name_now)}. ${LOSERS[visibility_now]}`,
+      account,
+      id
+    )
+);
+
 export const describeArchiveWholeProjectLive = implementDescription(
   describeArchiveWholeProject,
   ({
@@ -244,7 +315,7 @@ export const describeArchiveWholeProjectLive = implementDescription(
   }: typeof archiveWholeProject.input.Type) =>
     fitted(
       (most) =>
-        `Archive the Todoist project ${quoted(name_now, most)}, a workspace's for everyone in it. ${under(sub_projects, most)}. What comes back comes back alone, below no other`,
+        `Archive the Todoist project ${quoted(name_now, most)} for you alone. ${under(sub_projects, most)}. What comes back comes back alone, below no other`,
       account,
       id
     )
@@ -289,12 +360,14 @@ export const projectChangesLive = [
   createProjectLive,
   updateProjectLive,
   archiveProjectLive,
+  archiveSharedProjectLive,
   archiveWholeProjectLive,
   unarchiveProjectLive,
   unarchiveSharedProjectLive,
   deleteProjectLive,
   listArchivedProjectsLive,
   listCollaboratorsLive,
+  describeArchiveSharedProjectLive,
   describeArchiveWholeProjectLive,
   describeUnarchiveSharedProjectLive,
   describeDeleteProjectLive,
