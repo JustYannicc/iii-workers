@@ -1273,3 +1273,28 @@ test.each(["acts_physically", "deletes_for_good", "sends", "spends"] as const)(
     });
   }
 );
+
+test("a run that would commit by a request of its own is refused in the preview run, before anyone is asked", () => {
+  const steps = nickSteps("bob").slice(0, 3);
+  const write = { write: "Change bob" };
+  const post = {
+    as: "sent",
+    do: "json",
+    method: "POST",
+    path: "/api/cart",
+  } as const;
+  const runs: readonly (readonly Step[])[] = [
+    [...steps, { ...post, commits: true }],
+    [...steps, { commits: true, do: "go", path: "/account?change=all" }],
+    [...nickSteps("bob"), post],
+  ];
+  assert.deepEqual(
+    runs.map((run) => stepsRefusal(run, write)?.split(" nothing")[0]),
+    [
+      "step 4 sends a request",
+      "step 4 sends a request",
+      "step 5 sends a request",
+    ]
+  );
+  assert.equal(stepsRefusal(nickSteps("bob"), write), undefined);
+});
