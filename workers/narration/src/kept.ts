@@ -7,6 +7,7 @@
 import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
+import { storageError } from "iii-effect-adapters/storage-error";
 import { stateGet, stateSwap } from "iii-effect/state";
 
 import { deleteObject, headObject, putObject } from "./callees.ts";
@@ -264,27 +265,13 @@ export const claimFirst = (
     return swapped.swapped;
   }).pipe(Effect.catchTag("CallFailed", () => Effect.succeed(false)));
 
-const StorageErrorSchema = Schema.Struct({ code: Schema.String });
-const decodeStorageError = Schema.decodeUnknownOption(
-  Schema.fromJsonString(StorageErrorSchema)
-);
-
-/** iii's storage worker's own code: in its JSON message, at the start of it, else the call's. */
-export const storageCode = (failed: CallFailed) =>
-  Option.match(decodeStorageError(failed.message), {
-    onNone: () =>
-      /^(?<code>[A-Z][A-Z_]{2,40})\b/u.exec(failed.message)?.groups?.code ??
-      failed.code,
-    onSome: ({ code }) => code,
-  });
-
 /**
  * Gone means iii's storage worker said there is no such object (`OBJECT_NOT_FOUND`), nothing
  * else: a provider failing in words that mention something missing is not the file gone, and
  * rendering again would bill again.
  */
 const goneSaid = (failed: CallFailed) =>
-  storageCode(failed) === "OBJECT_NOT_FOUND";
+  storageError(failed).code === "OBJECT_NOT_FOUND";
 
 const readKept = (job: string, status: "done" | "failed") =>
   call(stateGet, { key: keyOf(job, status), scope: SCOPE }).pipe(
@@ -411,7 +398,7 @@ export const bucketReady = (bucket: string, job: string) => {
           message:
             failed.code === "function_not_found"
               ? "iii's storage worker is not on this engine; nothing was rendered"
-              : `the bucket ${bucket} does not take files (${storageCode(failed)}); nothing was rendered`,
+              : `the bucket ${bucket} does not take files (${storageError(failed).code}); nothing was rendered`,
           reason: "unavailable",
         })
       )
