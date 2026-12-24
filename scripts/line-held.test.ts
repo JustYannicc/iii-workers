@@ -62,6 +62,23 @@ test("a contract that takes described is named, with the fix", () => {
   );
 });
 
+test("a contract whose input was changed without defineFunction is named, since the one before runs", () => {
+  const base = contractOf(Commit);
+  const [problem, ...rest] = lineHeldProblems(
+    [{ ...base, input: commit.input }, describer],
+    []
+  );
+  assert.deepEqual(rest, []);
+  assert.match(problem ?? "", /is not the one that asked returned/u);
+  // With defineFunction it runs, and describeContract is one.
+  const changed = defineFunction({ ...base, input: commit.input });
+  const describes = describeContract({ ...changed, input: commit.described });
+  assert.deepEqual(lineHeldProblems([changed, describes], []), []);
+  // A describe contract that was changed so still tells which line the person reads.
+  const raw = { ...describeContract(base), input: describer.input };
+  assert.equal(lineHeldProblems([base, raw], []).length, 1);
+});
+
 const wrapped = <I>(schema: Schema.Codec<I, unknown>) =>
   takesOnly(Schema.Struct({ commit: schema }));
 const wrappedOf = (input: Schema.Codec<unknown, unknown>) =>
@@ -168,6 +185,11 @@ test.each([
     "beside a question about it",
     "const commit = asked(Commit, lineOf);",
     "if (commit) { commit.line(input); } while (commit) {} return (commit);",
+  ],
+  [
+    "beside its type",
+    "const commit = asked(Commit, lineOf);\ntype Committed = typeof commit.input.Type;",
+    'type Other = (typeof commit)["input"] | typeof commit["input"]; commit.line',
   ],
   [
     "under two names that name each other",
