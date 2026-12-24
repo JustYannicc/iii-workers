@@ -28,6 +28,7 @@ Runs sherpa-onnx speech models on the engine's machine, without a graphics card 
 
 - `provider::sherpa::speak` — text to audio on an installed model; what `router::speak` calls. Fails with `reason` `not_installed`, `unknown_voice`, `unknown_model`, `no_text`, `engine_unavailable` or `synthesis_failed`.
 - `provider::sherpa::transcribe` — a 16-bit PCM WAV to text and a timed segment per word; what `router::transcribe` calls. Fails with `reason` `invalid_audio`, `not_installed`, `unknown_model`, `engine_unavailable` or `transcription_failed`.
+- `provider::sherpa::transcribe_live` — speech to text while it is said, over two streams; what `router::transcribe_live` calls. Fails with `reason` `audio_stopped` when the sound was given up, else as `transcribe`.
 - `provider::sherpa::voices` — the installed models' voices with their languages and gender, filtered by `model` and `language`.
 - `provider::sherpa::models::list` — every model it can run, with installed, download size, languages, licence and notes; filter by `language`, `family`, `installed`.
 - `provider::sherpa::models::install` — download, verify and unpack a model, then tell the router. Answers `done` or `working`; `checksum_mismatch` and `download_failed` mean try again, `installing` that the model is being removed, `disk_failed` that the model folder is not writable.

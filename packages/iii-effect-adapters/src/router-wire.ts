@@ -3,12 +3,10 @@
 // schemas are larger; fields are kept loose where it promises to add more.
 import { DateTime, Duration, Option, Predicate, Schema } from "effect";
 import { AiError } from "effect/ai";
-import { constUndefined } from "effect/Function";
 import { defineFunction } from "iii-effect/contract";
 import type { CallFailed } from "iii-effect/contract";
-import { OutputStream } from "iii-sdk";
 
-import { IIIStream } from "./stream.ts";
+import { IIIOutputStream, IIIStream } from "./stream.ts";
 
 /** The router's budget for one turn (`stream_timeout_ms`), plus room for its answer. */
 export const TURN_TIMEOUT = Duration.seconds(1520);
@@ -16,17 +14,6 @@ export const TURN_TIMEOUT = Duration.seconds(1520);
 export const TRANSCRIBE_TIMEOUT = Duration.seconds(310);
 /** The router's budget for one embedding call (30 s), plus room for its answer. */
 export const EMBED_TIMEOUT = Duration.seconds(35);
-
-/** The write end of an engine pipe: travels as its ref when sent on unread. */
-export const IIIOutputStream = Schema.declare(
-  (input: unknown): input is OutputStream => input instanceof OutputStream,
-  {
-    description:
-      "The write end of an iii stream (0.27): a stream ref on the wire.",
-    identifier: "IIIOutputStream",
-    toCodecJson: constUndefined,
-  }
-);
 
 const Finite = Schema.optionalKey(Schema.Finite);
 

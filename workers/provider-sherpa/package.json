@@ -12,12 +12,14 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "sh -c 'command -v uv >/dev/null 2>&1 || exit 0; python/.venv/bin/python -c \"import sherpa_onnx\" >/dev/null 2>&1 || pnpm run --silent python >/dev/null 2>&1 || echo \"provider-sherpa: python/.venv could not be made (pnpm --filter provider-sherpa python says why); the tests that need it are skipped, or fail in CI\"' && vitest run --config ../../vitest.config.ts",
     "python": "uv venv --allow-existing --python 3.12 python/.venv && uv pip sync --python python/.venv/bin/python --require-hashes python/requirements.txt",
-    "catalog": "node scripts/catalog.ts"
+    "catalog": "node scripts/catalog.ts",
+    "live": "node --env-file-if-exists=../../.env live/dictation.ts"
   },
   "dependencies": {
     "effect": "4.2.1",
     "evlog": "2.39.0",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

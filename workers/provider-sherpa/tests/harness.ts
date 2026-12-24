@@ -27,6 +27,7 @@ import {
   voicesLive,
 } from "../src/handlers.ts";
 import { installsLive } from "../src/install.ts";
+import { followLive } from "../src/live.ts";
 import { reconcile, register, routerLive } from "../src/router.ts";
 import { settings } from "../src/settings.ts";
 import { MARKER, modelsLive } from "../src/store.ts";
@@ -152,7 +153,7 @@ export const HEARD = {
   transcription_ms: 4000,
 };
 
-/** The engine, standing in for python/run.py: speaks a second of silence, hears HEARD, unpacks a Kitten bundle. */
+/** The engine, standing in for python/run.py: speaks a second of silence, hears HEARD, follows live speech by its bytes, unpacks a Kitten bundle. */
 export const engineStandIn = (calls: EngineCall[]) =>
   Layer.succeed(Engine, {
     run: (op, args, model) =>
@@ -163,6 +164,16 @@ export const engineStandIn = (calls: EngineCall[]) =>
         }
         if (op === "transcribe") {
           return Effect.succeed(HEARD);
+        }
+        if (op === "follow") {
+          const pcm = Schema.decodeUnknownSync(Schema.String)(args.pcm16);
+          return Effect.succeed({
+            settled: "",
+            settled_samples: 0,
+            text: `${Buffer.from(pcm, "base64").length} bytes.`,
+            transcription_ms: 10,
+            words: [{ start_secs: 0, text: "bytes" }],
+          });
         }
         if (op === "unpack") {
           const into = Schema.decodeUnknownSync(Schema.String)(args.into);
@@ -208,6 +219,8 @@ export interface Run {
   readonly catalog?: readonly CatalogEntry[];
   readonly engine?: Layer.Layer<Engine>;
   readonly calls?: EngineCall[];
+  /** The handler of live speech, when the worker's own is not the one. */
+  readonly follow?: typeof followLive;
   readonly router?: RouterSeen;
   readonly events?: WideEvent[];
   /** Around every call the worker sends, as testLayer's `intercept`. */
@@ -240,6 +253,7 @@ export const run = async <A, E>(
   const worker = serve(
     speakLive,
     transcribeLive,
+    options.follow ?? followLive,
     voicesLive,
     modelsListLive,
     modelsInstallLive,
@@ -255,6 +269,7 @@ export const run = async <A, E>(
         defaultModel: KITTEN.id,
         installOnStart: [],
         keepLoaded: 2,
+        liveSeconds: 0.5,
         threads: 2,
         waitSeconds: 20,
       })

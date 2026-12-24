@@ -170,6 +170,7 @@ test("the router hears of the installed models on its ready event and on a refre
     credential_optional: true,
     display_name: "sherpa-onnx (local)",
     id: "sherpa",
+    locality: "local",
     models: [
       {
         context_window: 0,
