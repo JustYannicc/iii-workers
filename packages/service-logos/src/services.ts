@@ -73,6 +73,7 @@ export const SERVICES = {
   },
   // The networks messages-bridges signs in, each a service of its own.
   "messages-bridges-signal": { icon: "signal", title: "Signal" },
+  "messages-bridges-telegram": { icon: "telegram", title: "Telegram" },
   "messages-bridges-twitter": { icon: "x", title: "X" },
   "messages-bridges-whatsapp": { icon: "whatsapp", title: "WhatsApp" },
   migros: { site: "https://www.migros.ch/", title: "Migros" },

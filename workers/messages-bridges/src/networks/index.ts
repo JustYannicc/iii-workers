@@ -3,10 +3,11 @@
 import { resolved } from "./network.ts";
 import type { Network, NetworkModule } from "./network.ts";
 import { signal } from "./signal.ts";
+import { telegram } from "./telegram.ts";
 import { twitter } from "./twitter.ts";
 import { whatsapp } from "./whatsapp.ts";
 
-const MODULES: readonly NetworkModule[] = [whatsapp, twitter, signal];
+const MODULES: readonly NetworkModule[] = [whatsapp, twitter, signal, telegram];
 
 /** A network by its id, with its module's choices or the defaults. */
 export const networkOf = (network: string): Network =>

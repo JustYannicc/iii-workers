@@ -184,24 +184,31 @@ test("connect not there yet: asked again every 5 seconds, said once", async () =
   );
 });
 
-test("Signal registers with Connect for several accounts on this machine", async () => {
-  const { attempts } = await run("today", 1, {
-    ...machine,
-    bridges: [
+for (const [network, name] of [
+  ["signal", "Signal"],
+  ["telegram", "Telegram"],
+] as const) {
+  test(`${name} registers with Connect for several accounts on this machine`, async () => {
+    const { attempts } = await run("today", 1, {
+      ...machine,
+      bridges: [
+        {
+          network,
+          secret: "secret://SECOND",
+          url: "http://127.0.0.1:1",
+        },
+      ],
+    });
+    assert.equal(attempts.length, 1);
+    assert.deepEqual(
+      Schema.decodeUnknownSync(StepsDescription)(
+        JSON.parse(attempts[0] ?? "{}")
+      ),
       {
-        network: "signal",
-        secret: "secret://SIGNAL",
-        url: "http://127.0.0.1:1",
-      },
-    ],
+        auth: { accounts: "several", kept: "on_machine", type: "worker_steps" },
+        id: `messages-bridges-${network}`,
+        name,
+      }
+    );
   });
-  assert.equal(attempts.length, 1);
-  assert.deepEqual(
-    Schema.decodeUnknownSync(StepsDescription)(JSON.parse(attempts[0] ?? "{}")),
-    {
-      auth: { accounts: "several", kept: "on_machine", type: "worker_steps" },
-      id: "messages-bridges-signal",
-      name: "Signal",
-    }
-  );
-});
+}
