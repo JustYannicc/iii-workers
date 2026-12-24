@@ -22,6 +22,7 @@ const WHY = {
 const What = Schema.Literals([
   "agent",
   "API token",
+  "file",
   "group",
   "macro",
   "OAuth client",

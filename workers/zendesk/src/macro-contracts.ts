@@ -44,9 +44,17 @@ const planned = {
       text: Schema.String.annotate({
         description: "What it says, as it is sent: HTML when formatted.",
       }),
+      uploads: Schema.Array(Said).annotate({
+        description:
+          "What Zendesk hands out to attach those files with. Nothing is saved when it would hand out others; the person reads the files.",
+      }),
     }).annotate({ parseOptions: { onExcessProperty: "error" } })
   ).annotate({
     description: "The comment the macro adds; null when it adds none.",
+  }),
+  left_out: Schema.Array(Said).annotate({
+    description:
+      "What the macro does that this worker cannot do. When there is anything, zendesk::macros::apply refuses, and a person applies the macro in Zendesk.",
   }),
   macro_name: Said.annotate({ description: "What the macro is called." }),
 };
@@ -93,7 +101,10 @@ export const { contract: applyMacro, describe: describeApplyMacro } = asking({
       input.account
     ),
   output: Ticket,
-  wrong: ({ changes, comment }) => {
+  wrong: ({ changes, comment, left_out: left }) => {
+    if (left.length > 0) {
+      return `the macro also does what cannot be done here (${left.join(", ")}): a person applies it in Zendesk`;
+    }
     if (comment === null && changes.length === 0) {
       return "the macro changes nothing on this ticket";
     }

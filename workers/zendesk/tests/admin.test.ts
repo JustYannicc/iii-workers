@@ -77,11 +77,13 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
   ]);
   const clients = success(await run(call(listOAuthClients, {})));
   assert.deepEqual(Object.keys(clients.clients[0] ?? {}).toSorted(), [
+    "company",
     "created_at",
     "id",
     "identifier",
     "name",
     "redirect_uris",
+    "user_id",
   ]);
   const signIns = success(await run(call(listOAuthTokens, { all: true })));
   assert.deepEqual(signIns.tokens[0]?.scopes, ["read", "write"]);

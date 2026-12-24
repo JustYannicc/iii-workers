@@ -14,7 +14,7 @@ import {
   updateApiToken,
   updateOAuthClient,
 } from "./credential-contracts.ts";
-import { heldTo, notFound, peopleOf, sameSet } from "./held.ts";
+import { heldTo, notFound, peopleOf, sameAddress, sameSet } from "./held.ts";
 import { listAll } from "./paging.ts";
 import { maybe } from "./raw.ts";
 import { service } from "./service.ts";
@@ -58,9 +58,10 @@ export const listApiTokensLive = implement(listApiTokens, ({ account }) =>
   )
 );
 
-/** The API token of an id is called what the person read. */
+/** The API token of an id is the one the person read. */
 const isApiToken = Effect.fnUntraced(function* isApiToken(input: {
   readonly account?: string | undefined;
+  readonly created_now?: string;
   readonly description_now: string;
   readonly id: number;
 }) {
@@ -75,7 +76,8 @@ const isApiToken = Effect.fnUntraced(function* isApiToken(input: {
   }
   return yield* heldTo(
     "API token",
-    (now.description ?? "") === input.description_now
+    (now.description ?? "") === input.description_now &&
+      (input.created_now ?? now.created_at) === now.created_at
   );
 });
 
@@ -102,9 +104,11 @@ const Clients = Schema.Struct({
     Schema.Struct({
       created_at: Schema.String,
       id: Schema.Int,
+      company: maybe(Schema.String),
       identifier: Schema.String,
       name: Schema.String,
       redirect_uri: maybe(Schema.Array(Schema.String)),
+      user_id: maybe(Schema.Int),
     })
   ),
 });
@@ -117,11 +121,13 @@ export const listOAuthClientsLive = implement(listOAuthClients, ({ account }) =>
   ).pipe(
     Effect.map(({ complete, items }) => ({
       clients: items.map((raw) => ({
+        company: raw.company === "" ? null : (raw.company ?? null),
         created_at: raw.created_at,
         id: raw.id,
         identifier: raw.identifier,
         name: raw.name,
         redirect_uris: raw.redirect_uri ?? [],
+        user_id: raw.user_id ?? null,
       })),
       complete,
     }))
@@ -170,10 +176,12 @@ export const listOAuthTokensLive = implement(
 
 const OneClient = Schema.Struct({
   client: Schema.Struct({
+    company: maybe(Schema.String),
     id: Schema.Int,
     identifier: Schema.String,
     name: Schema.String,
     redirect_uri: maybe(Schema.Array(Schema.String)),
+    user_id: maybe(Schema.Int),
   }),
 });
 
@@ -194,8 +202,20 @@ export const deleteOAuthClientLive = implement(deleteOAuthClient, (input) =>
   Effect.gen(function* deleteOAuthClientHandler() {
     yield* requirePersonApproval(deleteOAuthClient);
     const { account, id } = input;
-    const { name } = yield* clientNow(account, id);
-    yield* heldTo("OAuth client", name === input.name_now);
+    const now = yield* clientNow(account, id);
+    const { user_id: maker = null } = now;
+    const [madeBy = ""] = yield* peopleOf(
+      account,
+      "OAuth client",
+      maker === null ? [] : [maker]
+    );
+    yield* heldTo(
+      "OAuth client",
+      now.name === input.name_now &&
+        now.identifier === input.identifier_now &&
+        (now.company ?? "") === (input.company_now ?? "") &&
+        sameAddress(madeBy, input.made_by_now ?? "")
+    );
     return yield* remove(account, "/api/v2/oauth/clients/{id}.json", id);
   })
 );

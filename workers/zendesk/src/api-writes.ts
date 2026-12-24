@@ -88,7 +88,7 @@ const wrongFields = (
     if (!kind.is(value)) {
       return `its field ${name} takes ${kind.takes}`;
     }
-    if (kind.filled === true && PLACEHOLDER.test(plain(value))) {
+    if (PLACEHOLDER.test(plain(value))) {
       return `its field ${name} holds a {{placeholder}} or a {% tag %}, which Zendesk replaces after the person approved: write what it should say`;
     }
   }

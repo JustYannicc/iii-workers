@@ -53,6 +53,8 @@ const change = <I extends object, O, E>(row: {
   readonly input: NoInfer<I>;
   readonly expected: Change["expected"];
   readonly otherwise?: readonly Partial<World>[];
+  /** What has to have happened before it, such as the upload of a file it names. */
+  readonly first?: () => Promise<Ran>;
   /** The call the samples change, where `input` gives too much to add to. */
   readonly plain?: NoInfer<I>;
   readonly fields: { readonly [K in keyof I]-?: readonly Partial<I>[] };
@@ -61,11 +63,15 @@ const change = <I extends object, O, E>(row: {
   const start = row.plain ?? input;
   const samples = Object.values<readonly Partial<I>[]>(row.fields).flat();
   return {
-    approved: async () => await allowed(contract, input, has(world())),
+    approved: async () => {
+      await row.first?.();
+      return await allowed(contract, input, has(world()));
+    },
     denied: async () => await denied(contract, input, has(world())),
-    elsewhere: (row.otherwise ?? []).map(
-      (one) => async () => await allowed(contract, input, has(world(one)))
-    ),
+    elsewhere: (row.otherwise ?? []).map((one) => async () => {
+      await row.first?.();
+      return await allowed(contract, input, has(world(one)));
+    }),
     expected,
     id: contract.id,
     line: async () => await lineOf(describe, input),
@@ -132,7 +138,17 @@ const comment = {
   formatted: true,
   public: true,
   text: "<p>Thanks!</p>",
+  uploads: ["macro-file"],
 };
+
+const file = {
+  base64: "aGk=",
+  content_type: "text/plain",
+  file_name: "a.txt",
+};
+/** The file a reply names, uploaded by the worker as up1. */
+const uploadFirst = async () =>
+  await allowed(contracts.createUpload, file, has(world()));
 
 export const changes: readonly Change[] = [
   change({
@@ -235,6 +251,7 @@ export const changes: readonly Change[] = [
   }),
   change({
     contract: contracts.createComment,
+    first: uploadFirst,
     describe: contracts.describeCreateComment,
     expected: {
       body: {
@@ -245,7 +262,7 @@ export const changes: readonly Change[] = [
           updated_stamp: "2026-12-02T10:00:00Z",
         },
       },
-      line: 'Reply in PUBLIC on the Zendesk ticket "Printer jam" (7) of "ada@example.com": "Fixed.", files said to be "a.txt" ("up1"), status solved. They are mailed. As account "work"',
+      line: 'Reply in PUBLIC on the Zendesk ticket "Printer jam" (7) of "ada@example.com": "Fixed.", files "a.txt" ("up1"), status solved. They are mailed. As account "work"',
       paths: [...TICKET, "PUT /api/v2/tickets/7.json"],
     },
     fields: {
@@ -316,6 +333,7 @@ export const changes: readonly Change[] = [
         { comment: { ...comment, text: "Else" } },
       ],
       id: [{ id: 55 }],
+      left_out: [],
       macro_name: [{ macro_name: "Else" }],
       ticket_id: [{ ticket_id: 55 }],
     },
@@ -327,6 +345,7 @@ export const changes: readonly Change[] = [
       ],
       comment,
       id: 3,
+      left_out: [],
       macro_name: "Support",
       ...on,
       ticket_id: 7,
@@ -336,6 +355,7 @@ export const changes: readonly Change[] = [
       changes: ['status "solved"'],
       comment,
       id: 3,
+      left_out: [],
       macro_name: "Thank",
       ...on,
       ticket_id: 7,
@@ -426,7 +446,7 @@ export const changes: readonly Change[] = [
     expected: {
       // Zendesk removes only a token that is off.
       body: { api_token: { active: false } },
-      line: 'Delete FOR GOOD the Zendesk API token "Support" (4): whatever uses it is cut off. As account "work"',
+      line: `Delete FOR GOOD the Zendesk API token "Support" (4), made "2026-01-01": everything signing in with it stops at once. Zendesk doesn't say who uses it. As account "work"`,
       paths: [
         "GET /api/v2/api_tokens.json",
         "PUT /api/v2/api_tokens/4.json",
@@ -435,10 +455,16 @@ export const changes: readonly Change[] = [
     },
     fields: {
       account,
+      created_now: [{ created_now: "2026-02-02" }],
       description_now: [{ description_now: "Else" }],
       id: [{ id: 55 }],
     },
-    input: { account: "work", description_now: "Support", id: 4 },
+    input: {
+      account: "work",
+      created_now: "2026-01-01",
+      description_now: "Support",
+      id: 4,
+    },
     otherwise: [{ name: "Sales" }],
   }),
   change({
@@ -446,19 +472,30 @@ export const changes: readonly Change[] = [
     describe: contracts.describeDeleteOAuthClient,
     expected: {
       body: undefined,
-      line: 'Delete FOR GOOD the Zendesk OAuth client "Support" (9): EVERYBODY signed in through it is cut off, this account too when connect uses it. As account "work"',
+      line: `Delete FOR GOOD the Zendesk OAuth client "Support" ("agents", 9) of "Acme", made by "ada@example.com": everything signing in with it stops at once, iii too if it is iii's. As account "work"`,
       paths: [
         "GET /api/v2/oauth/clients/9.json",
+        PEOPLE(901),
         "DELETE /api/v2/oauth/clients/9.json",
       ],
     },
     fields: {
       account,
+      company_now: [{ company_now: "Else" }],
       id: [{ id: 55 }],
+      identifier_now: [{ identifier_now: "else" }],
+      made_by_now: [{ made_by_now: "di@example.com" }],
       name_now: [{ name_now: "Else" }],
     },
-    input: { account: "work", id: 9, name_now: "Support" },
-    otherwise: [{ name: "Sales" }],
+    input: {
+      account: "work",
+      company_now: "Acme",
+      id: 9,
+      identifier_now: "agents",
+      made_by_now: "ada@example.com",
+      name_now: "Support",
+    },
+    otherwise: [{ name: "Sales" }, { address: "grace@example.com" }],
   }),
   change({
     contract: contracts.updateApiToken,

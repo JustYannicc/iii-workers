@@ -117,15 +117,18 @@ const commentOf = (
   // Files without any words, or that Zendesk hands no upload for, are not carried: what it takes for
   // a comment with no body is unverified.
   if (html === null && plain === null) {
-    return { left_out: files.length, read: null, sent: undefined };
+    return { left_out: files, read: null, sent: undefined };
   }
   return {
-    left_out: uploads.length === 0 ? files.length : 0,
+    left_out: uploads.length === 0 ? files : [],
     read: {
       files: uploads.length === 0 ? [] : files,
       formatted: html !== null,
       public: raw?.public ?? null,
       text: html ?? plain ?? "",
+      uploads: uploads.map((upload) =>
+        isText(upload) ? upload : JSON.stringify(upload)
+      ),
     },
     sent: given({
       body: html === null ? (plain ?? undefined) : undefined,
@@ -353,19 +356,25 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
   );
   // Collaborators are the CCs and followers under their older name: they go as one or the other.
   const isOlder = !("email_cc_ids" in then || "follower_ids" in then);
+  const isTold =
+    isOlder ||
+    changed.includes("email_cc_ids") ||
+    changed.includes("follower_ids");
   const changes = CHANGEABLE.filter(
-    (key) => changed.includes(key) && (key !== "collaborator_ids" || isOlder)
+    (key) =>
+      changed.includes(key) &&
+      (key !== "collaborator_ids" || isOlder) &&
+      // Zendesk changes no CCs in the same update as an internal note.
+      (key !== "email_cc_ids" || !isNote)
   );
   const words = yield* Effect.all(
-    changes.map((key) =>
-      key === "email_cc_ids" && isNote
-        ? Effect.succeed([
-            "leave the CCs as they are, as Zendesk does with a note",
-          ])
-        : wordsOf(account, key, now[key], then[key])
-    )
+    changes.map((key) => wordsOf(account, key, now[key], then[key]))
   );
-  const left = changed.filter((key) => !CHANGEABLE.some((one) => one === key));
+  const left = changed.filter(
+    (key) =>
+      !changes.some((one) => one === key) &&
+      (key !== "collaborator_ids" || !isTold)
+  );
   const {
     email_cc_ids: _cc,
     follower_ids: _followers,
@@ -374,25 +383,28 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
   return {
     changes: given({
       ...plain,
-      email_ccs:
-        changes.includes("email_cc_ids") && !isNote
-          ? movesOf(now.email_cc_ids, then.email_cc_ids)
-          : undefined,
+      email_ccs: changes.includes("email_cc_ids")
+        ? movesOf(now.email_cc_ids, then.email_cc_ids)
+        : undefined,
       followers: changes.includes("follower_ids")
         ? movesOf(now.follower_ids, then.follower_ids)
         : undefined,
     }),
     comment,
+    left_out: [
+      ...left.map((key) =>
+        key === "email_cc_ids"
+          ? "CCs with an internal note"
+          : key.replaceAll("_", " ")
+      ),
+      ...comment.left_out.map(
+        ({ name }) => `file ${whole(name)} without words`
+      ),
+    ],
     macro_name: macro.title,
     stamp,
-    words: [
-      // custom_fields and fields are two names of the same values.
-      ...new Set(words.flat()),
-      ...left.map((key) => `leave out ${key.replaceAll("_", " ")}`),
-      ...(comment.left_out === 0
-        ? []
-        : [`leave out its ${comment.left_out} files`]),
-    ],
+    // custom_fields and fields are two names of the same values.
+    words: [...new Set(words.flat())],
   };
 });
 
@@ -409,6 +421,7 @@ export const previewMacroLive = implement(previewMacro, (input) =>
       ...on,
       changes: plan.words,
       comment: plan.comment.read,
+      left_out: plan.left_out,
       macro_name: plan.macro_name,
     };
   })
@@ -416,7 +429,9 @@ export const previewMacroLive = implement(previewMacro, (input) =>
 
 /** A comment's files, each always written the same way. */
 const filesIn = (comment: typeof applyMacro.input.Type.comment) =>
-  comment?.files.map(({ id, name }) => [id, name]) ?? null;
+  comment === null
+    ? null
+    : [comment.files.map(({ id, name }) => [id, name]), comment.uploads];
 
 export const applyMacroLive = implement(applyMacro, (input) =>
   Effect.gen(function* applyMacroHandler() {
@@ -430,6 +445,7 @@ export const applyMacroLive = implement(applyMacro, (input) =>
       plan.stamp === now.updated_at &&
         plan.macro_name === input.macro_name &&
         !differs(plan.words, input.changes) &&
+        !differs(plan.left_out, input.left_out) &&
         plan.comment.read?.text === input.comment?.text &&
         plan.comment.read?.formatted === input.comment?.formatted &&
         plan.comment.read?.public === input.comment?.public &&

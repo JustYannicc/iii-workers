@@ -193,7 +193,15 @@ export const { contract: createTicket, describe: describeCreateTicket } =
     output: Ticket,
     wrong: (input) =>
       together(input) ??
-      noPlaceholder(input.subject, input.body, ...textsOf(input)),
+      noPlaceholder(
+        input.subject,
+        input.body,
+        input.requester !== undefined && "name" in input.requester
+          ? input.requester.name
+          : undefined,
+        ...(input.tags ?? []),
+        ...textsOf(input)
+      ),
   });
 
 export const { contract: updateTicket, describe: describeUpdateTicket } =
@@ -265,7 +273,11 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
         "updated_at",
       ]) ??
       together(input) ??
-      noPlaceholder(input.subject, ...textsOf(input)),
+      noPlaceholder(
+        input.subject,
+        ...(input.add_tags ?? []),
+        ...textsOf(input)
+      ),
   });
 
 export const { contract: createComment, describe: describeCreateComment } =
@@ -289,10 +301,11 @@ export const { contract: createComment, describe: describeCreateComment } =
           Schema.Struct({
             file_name: Said.annotate({
               description:
-                "The file's name as it was uploaded. The person reads that this call says so, since Zendesk offers no way to check it.",
+                "The file's name, as zendesk::uploads::create answered it. The person reads it when approving, and nothing is sent when that upload was called otherwise.",
             }),
             upload: Said.annotate({
-              description: "The token zendesk::uploads::create gave for it.",
+              description:
+                "The token zendesk::uploads::create gave for it. One this worker did not upload since it started, or longer than an hour ago, is refused: upload the file again.",
             }),
           }).annotate({ parseOptions: { onExcessProperty: "error" } })
         ),
@@ -305,7 +318,7 @@ export const { contract: createComment, describe: describeCreateComment } =
           `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most)}${copied(input)}: ${saying(input.body, most)}${
             (input.uploads ?? []).length === 0
               ? ""
-              : `, files said to be ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`
+              : `, files ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`
           }${input.status === undefined ? "" : `, status ${input.status}`}. ${input.public ? "They are mailed" : "Agents may be mailed"}`,
         input.account
       ),

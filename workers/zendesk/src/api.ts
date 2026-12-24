@@ -111,8 +111,9 @@ const fieldAt = (row: typeof Answer.Type, dotted: string) => {
   return inner === "" || inner === null ? undefined : inner;
 };
 
-// Zendesk lists 100 deleted tickets at a time and answers ten such lists a minute.
-const MOST_PAGES = 5;
+// Zendesk lists 100 deleted tickets at a time. Past ten lists a minute it refuses (429), and the call
+// fails with that; past a hundred pages it slows further.
+const MOST_PAGES = 100;
 
 /** The one thing of an id: the answer's own, or its row in the list, the newest deletion first. */
 const rowOf = Effect.fnUntraced(function* rowOf(
