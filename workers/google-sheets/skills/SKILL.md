@@ -49,7 +49,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::tabs::copy-any` — copy a tab into another spreadsheet, once the person approves the call.
 - `google-sheets::values::get`, `google-sheets::values::batch-get` and `google-sheets::values::batch-get-by-data-filter` — the values of one range, several, or what data filters select.
 - `google-sheets::values::update`, `google-sheets::values::batch-update` and `google-sheets::values::batch-update-by-data-filter` — overwrite one range, several, or what data filters select.
-- `google-sheets::values::update-any-formula` — overwrite one range with formulas that may reach outside the spreadsheet, once the person approves the call.
+- `google-sheets::values::update-any-formula` — overwrite one range, given with its tab (`Costs!B2`), with formulas that may reach outside the spreadsheet, once the person approves the call.
 - `google-sheets::values::append` — add rows after the last row of the table in a range.
 - `google-sheets::values::clear`, `google-sheets::values::batch-clear` and `google-sheets::values::batch-clear-by-data-filter` — empty one range, several, or what data filters select.
 - `google-sheets::cells::get` — what a person sees in cells beyond values: formula, note, link, format, rule, smart chips.

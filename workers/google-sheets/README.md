@@ -72,7 +72,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-sheets::values::batch-get` | The values of several ranges at once |
 | `google-sheets::values::batch-get-by-data-filter` | The values data filters select |
 | `google-sheets::values::update` | Overwrites a range with rows of values (writes) |
-| `google-sheets::values::update-any-formula` | Overwrites a range with formulas that may reach outside the spreadsheet, each call approved by the person |
+| `google-sheets::values::update-any-formula` | Overwrites a range, given with its tab, with formulas that may reach outside the spreadsheet, each call approved by the person |
 | `google-sheets::values::batch-update` | Overwrites several ranges in one request (writes) |
 | `google-sheets::values::batch-update-by-data-filter` | Overwrites what data filters select (writes) |
 | `google-sheets::values::append` | Adds rows after the last row of a table (writes) |
