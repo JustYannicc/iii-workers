@@ -210,7 +210,8 @@ export const setLanguage = defineFunction({
     "Sets the language Jira shows the person (Personal settings > Language), such as de_DE."
   ),
   onBehalf: "nobody_else",
-  refuses: "Atlassian offers setting the language to an API token only",
+  refuses:
+    "Atlassian took away the address that set it; the person sets it in their Atlassian account",
   id: "jira::preferences::set-language",
   input: Schema.Struct({
     account,

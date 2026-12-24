@@ -34,7 +34,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - Hand-written text is plain both ways; Jira's formatting is not kept. For rich text, call the generated function with an Atlassian Document Format body.
 - A generated function answers Jira's JSON as it comes, and refuses an input that does not match Atlassian's documented parameters before sending it.
 - A download larger than connect's answer limit fails with `AnswerTooLarge`.
-- Atlassian refuses OAuth apps the automation rules, the language and redaction; those functions fail with `NotOffered` naming an API token account as the route, which connect cannot hold beside a sign-in in one suite yet. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
+- Atlassian refuses OAuth apps the automation rules and redaction; those functions fail with `NotOffered` naming an API token account as the route, which connect cannot hold beside a sign-in in one suite yet. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
 - The 44 `jira::agile::*` functions for builds, deployments, development information, feature flags, remote links, security, operations and DevOps components need a provider app's credential, not a person's: they fail with `NotOffered` before sending, naming the scope or credential.
 - Confluence pages and Service Management requests are other workers of the Atlassian suite.
 
@@ -60,7 +60,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - `jira::boards::set-columns` — a board's columns and their statuses; not offered yet.
 - `jira::filters::subscribe` — email a filter's issues on a schedule; not offered yet.
 - `jira::notifications::list` — the person's notification inbox; not offered yet.
-- `jira::preferences::set-language` — the language Jira shows the person; not offered yet.
+- `jira::preferences::set-language` — the language Jira shows the person; Atlassian took the address away, so the person sets it in their Atlassian account.
 - `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` — automation rules: list, run a manual one on issues, turn one on or off; not offered yet.
 
 Every generated function, by the area Atlassian files it under; its contract gives the arguments:

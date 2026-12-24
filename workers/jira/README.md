@@ -100,7 +100,7 @@ Their route is a provider credential through connect ([Needs from Connect](#need
 
 ### An API token instead of a sign-in
 
-The worker is written for an account that is a scoped Atlassian API token as well as a sign-in: the addresses are the same, only the credential differs. Such an account cannot list its sites, so its calls name the site (`site: "example"`) or the `default_site` setting does, and the worker reads the site's cloud id from its public `https://<site>.atlassian.net/_edge/tenant_info`, with no credential. A token also reaches what Atlassian refuses OAuth apps: Jira's automation rules, setting the language and redaction. Connect sends such a token as Atlassian's `Basic` email-and-token header (`auth.type: "api_key"`, `in: "basic"`), but a suite has one sign-in kind and the Atlassian suite's is OAuth, so no account of it can be a token yet ([Needs from Connect](#needs-from-connect)).
+The worker is written for an account that is a scoped Atlassian API token as well as a sign-in: the addresses are the same, only the credential differs. Such an account cannot list its sites, so its calls name the site (`site: "example"`) or the `default_site` setting does, and the worker reads the site's cloud id from its public `https://<site>.atlassian.net/_edge/tenant_info`, with no credential. A token also reaches what Atlassian refuses OAuth apps: Jira's automation rules and redaction. Connect sends such a token as Atlassian's `Basic` email-and-token header (`auth.type: "api_key"`, `in: "basic"`), but a suite has one sign-in kind and the Atlassian suite's is OAuth, so no account of it can be a token yet ([Needs from Connect](#needs-from-connect)).
 
 ## Functions
 
@@ -201,7 +201,7 @@ What a person can do in Jira and Atlassian's OAuth API cannot is a function all 
 | `jira::boards::set-columns` | yes | Browser worker: Board settings > Columns. The API reads a board's configuration only |
 | `jira::filters::subscribe` | yes | Browser worker: the filter's Subscribe |
 | `jira::notifications::list` |  | Browser worker: the bell. Atlassian's notification inbox has no public API |
-| `jira::preferences::set-language` | yes | An API token account: `PUT /rest/api/3/mypreferences/locale`, basic authentication only |
+| `jira::preferences::set-language` | yes | The person, in their Atlassian account: [Account preferences > Language](https://support.atlassian.com/atlassian-account/docs/manage-your-language-preferences/). Atlassian's documentation has `PUT /rest/api/3/mypreferences/locale` as removed since 16 February 2026 |
 | `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` | run and set-enabled | An API token account on Atlassian's [Automation REST API](https://developer.atlassian.com/cloud/automation/rest/), which refuses OAuth 2.0 and Forge apps |
 
 An API token route needs connect to hold a token account in the Atlassian suite beside the sign-ins ([Needs from Connect](#needs-from-connect)). A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
@@ -304,7 +304,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | --- | --- | --- | --- |
 | Who am I, what may I do | `jira::api::get-current-user`, `jira::api::get-my-permissions` |  |  |
 | Preferences: keyboard shortcuts, autowatch, default sharing | `jira::api::get-preference`, `jira::api::set-preference`; `jira::api::set-default-share-scope` for sharing |  |  |
-| Language |  | `jira::preferences::set-language`, an API token account; `jira::api::get-locale` reads it now |  |
+| Language |  |  | The person sets it in their Atlassian account, for every Atlassian app; Atlassian took the address away, and `jira::preferences::set-language` says so. `jira::api::get-locale` reads it |
 | The notification inbox |  | `jira::notifications::list`, browser worker |  |
 | Email notification settings |  | Browser worker: Personal settings > Notifications; the older keys go through `jira::api::set-preference` |  |
 | Profile: name, picture, time zone |  | Browser worker on the Atlassian account's profile; it is the Atlassian account's, not Jira's |  |
@@ -340,11 +340,11 @@ Atlassian's Jira platform document has 35 more operations that `openapi/sources.
 
 Where an operator does want one, the route is an app credential through connect (a client-credentials account, in a suite that takes one beside the sign-in, or a Forge app of their own); none is offered here.
 
-**7 Atlassian offers to basic authentication only.** The route is an API token account through connect (`in: "basic"`), in a suite that takes one beside the sign-in:
+**7 Atlassian offers to basic authentication only,** one of them no longer. The route of the others is an API token account through connect (`in: "basic"`), in a suite that takes one beside the sign-in:
 
 | Operation | Route |
 | --- | --- |
-| `setLocale` | `jira::preferences::set-language`, which names the route |
+| `setLocale` | None: marked as removed since 16 February 2026. `jira::preferences::set-language` says where the person sets it |
 | `redact`, `getRedactionStatus` | `jira::issues::redact`, which names the route |
 | `getUserEmail`, `getUserEmailBulk` | A token account. A person's email as Jira shows it, within their profile visibility, is in `jira::api::get-user` now |
 | `deleteWorkflowTransitionRuleConfigurations` | A token account; it deletes an app's transition rules, as above |
@@ -379,7 +379,7 @@ On an engine whose approval gate gives no receipt of the person's answer, every 
 
 Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads (`service.download`), Atlassian API tokens (`auth.type: "api_key"`, `in: "basic"`) and client credentials. Attaching and downloading files work through it now. What is still missing:
 
-- **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it, and neither can Jira's OAuth credentials for on-premises tools. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `jira::issues::redact`, `jira::preferences::set-language` and the three `jira::automation::rules::*` functions (Atlassian's Automation API refuses OAuth apps), and, with client credentials as a third kind, the 44 refused provider functions.
+- **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it, and neither can Jira's OAuth credentials for on-premises tools. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `jira::issues::redact` and the three `jira::automation::rules::*` functions (Atlassian's Automation API refuses OAuth apps), and, with client credentials as a third kind, the 44 refused provider functions.
 - A second registration of Jira as a token-only service in a suite of its own would work today, but it would split one person's Atlassian accounts in two and their sites with them; this worker does not do it.
 
 ## Prove it without an Atlassian account

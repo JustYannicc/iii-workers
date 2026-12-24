@@ -32,6 +32,10 @@ const BROWSER =
 const TOKEN =
   "an API token account of the Atlassian suite, once connect lets a suite take either a sign-in or an API token (api_key with in: basic) per account; connect sends such a token already, but a suite has one sign-in kind and the Atlassian suite's is OAuth";
 
+/** https://support.atlassian.com/atlassian-account/docs/manage-your-language-preferences/ */
+const LANGUAGE_PAGE =
+  "The person, in their Atlassian account: their avatar > Profile > Manage your account > Account preferences > Language. It holds for every Atlassian app.";
+
 const AUTOMATION =
   "Atlassian's Automation REST API (api.atlassian.com/automation/public/jira/<cloud id>/rest/v1), which refuses OAuth 2.0 and Forge apps and takes an API token";
 
@@ -114,8 +118,8 @@ export const routes = [
       setLanguage,
       notOffered(
         "set the language",
-        "Atlassian offers setting the language (PUT /rest/api/3/mypreferences/locale) to basic authentication only, not to OAuth 2.0. jira::api::get-locale reads it now.",
-        `${TOKEN}: PUT /rest/api/3/mypreferences/locale; or ${BROWSER}: Personal settings > Language.`
+        "Atlassian's documentation has the address that set it (PUT /rest/api/3/mypreferences/locale) as removed since 16 February 2026. What it names instead is for whoever manages an organization's accounts. jira::api::get-locale reads the language now.",
+        LANGUAGE_PAGE
       ),
       () => Effect.succeed({ not_offered: "set the language" })
     )

@@ -11,6 +11,6 @@
     {"id":"jira::api::submit-bulk-unwatch","to":"nobody_else","why":"the account itself stops watching the issues it names; takes no field for anybody else"},
     {"id":"jira::api::submit-bulk-watch","to":"nobody_else","why":"the account itself watches the issues it names; takes no field for anybody else"},
     {"id":"jira::api::suggested-priorities-for-mappings","to":"readOnly","why":"lists the priorities a change of a priority scheme would need mapped; changes nothing"},
-    {"id":"jira::preferences::set-language","to":"nobody_else","why":"refuses: Atlassian offers setting the language to an API token only; it would set the language Jira shows the account"}
+    {"id":"jira::preferences::set-language","to":"nobody_else","why":"always refuses; it would set the language Jira shows the account"}
   ]
 }
