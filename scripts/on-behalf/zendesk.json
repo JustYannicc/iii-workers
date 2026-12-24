@@ -1,25 +1,9 @@
 {
-  "sendsOrSpends": {
-    "zendesk::api::write": "any write request as the account",
-    "zendesk::calls::place": "places a phone call (refuses until its route is built)",
-    "zendesk::comments::create": "a reply or note on a ticket; a public reply reaches the requester",
-    "zendesk::conversations::reply": "replies to a customer",
-    "zendesk::macros::apply": "can post a reply to the requester",
-    "zendesk::tickets::create": "opens a ticket, which can email the requester",
-    "zendesk::tickets::update": "Unsure: assignee and status changes notify people"
-  },
   "backlog": [
-    "zendesk::api-tokens::create",
     "zendesk::api-tokens::delete",
-    "zendesk::api-tokens::update",
-    "zendesk::me::password::change",
-    "zendesk::me::two-factor::set-up",
-    "zendesk::oauth-clients::create",
-    "zendesk::oauth-clients::delete",
-    "zendesk::oauth-clients::new-secret",
-    "zendesk::oauth-clients::update",
-    "zendesk::oauth-tokens::revoke",
-    "zendesk::uploads::create",
-    "zendesk::webhooks::signing-secret"
+    "zendesk::oauth-clients::delete"
+  ],
+  "exits": [
+    {"id":"zendesk::webhooks::signing-secret","to":"nobody_else","why":"refuses every call for now; it would only copy a webhook's signing secret into the person's own secret store, changing nothing at Zendesk"}
   ]
 }

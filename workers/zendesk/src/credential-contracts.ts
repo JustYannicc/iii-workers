@@ -6,10 +6,14 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { asking, AskFailure, changesNothing } from "./asking.ts";
 import { service } from "./service.ts";
 import { ZendeskId } from "./shapes.ts";
+import { fitted, listing, quoted, whole } from "./words.ts";
 
 const { account, Failure } = service;
+const addresses = (uris: readonly string[]) =>
+  uris.length === 0 ? "nowhere" : uris.map(whole).join(", ");
 const Removed = Schema.Struct({ removed: Schema.Boolean });
 const Complete = Schema.Boolean.annotate({
   description:
@@ -44,23 +48,48 @@ export const deleteApiToken = defineFunction({
   output: Removed,
 });
 
-export const updateApiToken = defineFunction({
-  description:
-    "Changes what a Zendesk API token is described as, or turns it off or on again. Never shows its value.",
-  error: Failure,
-  id: "zendesk::api-tokens::update",
-  input: Schema.Struct({
-    account,
-    active: Schema.optionalKey(Schema.Boolean),
-    description: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
-    id: ZendeskId,
-  }),
-  output: Schema.Struct({
-    active: Schema.Boolean,
-    description: Schema.String,
-    id: Schema.Int,
-  }),
-});
+const NOW =
+  "The person reads it when approving, and nothing changes when Zendesk has it otherwise.";
+const Said = Schema.String.check(Schema.isMinLength(1));
+
+export const { contract: updateApiToken, describe: describeUpdateApiToken } =
+  asking({
+    description:
+      "Renames a Zendesk API token, or turns it off or on: off, whatever uses it can no longer reach the account; on, whoever holds it can again.",
+    error: AskFailure,
+    id: "zendesk::api-tokens::update",
+    input: Schema.Struct({
+      account,
+      active: Schema.optionalKey(Schema.Boolean),
+      description: Schema.optionalKey(Said),
+      description_now: Schema.String.annotate({
+        description: `What the token is called now, from zendesk::api-tokens::list. ${NOW}`,
+      }),
+      id: ZendeskId,
+    }),
+    line: (input) => {
+      const access =
+        input.active === true
+          ? "turn it ON, so whoever holds it can reach the account"
+          : "turn it OFF, so whatever uses it is cut off";
+      return fitted(
+        (most) =>
+          `Change the Zendesk API token ${whole(input.description_now)} (${input.id}): ${listing(
+            input.active !== undefined && access,
+            input.description !== undefined &&
+              `rename it to ${quoted(input.description, most)}`
+          )}`,
+        input.account
+      );
+    },
+    output: Schema.Struct({
+      active: Schema.Boolean,
+      description: Schema.String,
+      id: Schema.Int,
+    }),
+    wrong: (input) =>
+      changesNothing(Object.keys(input), ["account", "description_now", "id"]),
+  });
 
 export const listOAuthClients = defineFunction({
   description:
@@ -92,23 +121,68 @@ export const deleteOAuthClient = defineFunction({
   output: Removed,
 });
 
-export const updateOAuthClient = defineFunction({
+const Address = Schema.String.check(
+  Schema.makeFilter(
+    (value: string) =>
+      URL.canParse(value) ||
+      "a whole address, such as https://example.com/callback"
+  )
+);
+
+export const {
+  contract: updateOAuthClient,
+  describe: describeUpdateOAuthClient,
+} = asking({
   description:
-    "Changes a Zendesk OAuth client's name or the addresses it may send people back to. Never shows its secret.",
-  error: Failure,
+    "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. Never shows its secret.",
+  error: AskFailure,
   id: "zendesk::oauth-clients::update",
   input: Schema.Struct({
     account,
     id: ZendeskId,
-    name: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
-    redirect_uris: Schema.optionalKey(Schema.Array(Schema.String)),
+    name: Schema.optionalKey(Said),
+    name_now: Said.annotate({
+      description: `What the client is called now, from zendesk::oauth-clients::list. ${NOW}`,
+    }),
+    redirect_uris: Schema.optionalKey(
+      Schema.Array(Address).annotate({
+        description: "Every address it may send people back to from now on.",
+      })
+    ),
+    redirect_uris_now: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: `Every address it may send people back to now; needed with redirect_uris. ${NOW}`,
+      })
+    ),
   }),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Change the Zendesk OAuth client ${whole(input.name_now)} (${input.id}): ${listing(
+          input.name !== undefined &&
+            `rename it to ${quoted(input.name, most)}`,
+          input.redirect_uris !== undefined &&
+            `send sign-ins to ${addresses(input.redirect_uris)} instead of ${addresses(input.redirect_uris_now ?? [])}`
+        )}`,
+      input.account
+    ),
   output: Schema.Struct({
     id: Schema.Int,
     identifier: Schema.String,
     name: Schema.String,
     redirect_uris: Schema.Array(Schema.String),
   }),
+  wrong: (input) =>
+    changesNothing(Object.keys(input), [
+      "account",
+      "id",
+      "name_now",
+      "redirect_uris_now",
+    ]) ??
+    ((input.redirect_uris === undefined) ===
+    (input.redirect_uris_now === undefined)
+      ? undefined
+      : "redirect_uris and redirect_uris_now go together"),
 });
 
 export const listOAuthTokens = defineFunction({
@@ -141,11 +215,29 @@ export const listOAuthTokens = defineFunction({
   readOnly: true,
 });
 
-export const revokeOAuthToken = defineFunction({
+export const {
+  contract: revokeOAuthToken,
+  describe: describeRevokeOAuthToken,
+} = asking({
   description:
-    "Ends one sign-in an OAuth client holds on the Zendesk account, as removing an app from a profile does. If it is the sign-in connect holds for this account, this account's own connection ends too, until the person signs in again.",
-  error: Failure,
+    "Ends one sign-in an OAuth client holds on the Zendesk account, the person's own or, for an admin, somebody else's, as removing an app from a profile does. If it is the sign-in connect holds for this account, this account's own connection ends too, until the person signs in again.",
+  error: AskFailure,
   id: "zendesk::oauth-tokens::revoke",
-  input: Schema.Struct({ account, id: ZendeskId }),
+  input: Schema.Struct({
+    account,
+    client_name: Said.annotate({
+      description: `What the client holding it is called, from zendesk::oauth-clients::list. ${NOW}`,
+    }),
+    id: ZendeskId,
+    user_email: Said.annotate({
+      description: `Whose sign-in it is, by email address (zendesk::users::get), or by name when Zendesk has none. ${NOW}`,
+    }),
+  }),
+  line: (input) =>
+    fitted(
+      () =>
+        `End the sign-in of ${whole(input.user_email)} through ${whole(input.client_name)} at Zendesk (${input.id}): that app can no longer act for them until they sign in again`,
+      input.account
+    ),
   output: Removed,
 });

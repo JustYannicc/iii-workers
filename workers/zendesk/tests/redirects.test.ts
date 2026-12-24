@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 
 import { ServiceUnavailable } from "connect/contracts";
 import { ServiceRefused } from "connect/service";
+import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { apiRead, apiWrite, NotOffered } from "../src/contracts.ts";
 import { service } from "../src/service.ts";
+import { allowed, unasked, untyped } from "./gate.ts";
 import { ok, zendesk } from "./harness.ts";
+import { CREDENTIALS, NO_PATHS } from "./refused-paths.ts";
 
 const moved = (location: string, status = 302) => ({
   body: null,
@@ -34,12 +37,9 @@ test("a redirect within Zendesk is held to the same rules as the first address",
   );
   await Promise.all(
     [
-      "/api/v2/api_tokens.json",
-      "/api/v2/oauth/tokens.json",
-      "/api/v2/webhooks/1/signing_secret",
-      "/api/v2/%6Fauth/clients.json",
+      ...CREDENTIALS,
+      ...NO_PATHS,
       "/api/v2/groups.json?a=1&a=2",
-      "/hc/en-us",
       "https://acme.zendesk.com/access/x",
     ].map(async (to) => {
       const { run, sent } = zendesk({
@@ -65,34 +65,57 @@ test("a redirect within Zendesk is held to the same rules as the first address",
   assert.equal(circle.sent.length, 6);
 });
 
-/** What a POST that is redirected sends, one request after the other. */
-const postRedirected = async (status: number, to: string) => {
-  const { run, sent } = zendesk({
-    "POST /api/v2/organizations.json": moved(to, status),
-  });
-  await run(
-    call(apiWrite, {
-      body: { name: "x" },
-      method: "POST",
-      path: "/api/v2/organizations.json",
-    })
+/** A change of an organization, with one of its three requests redirected: how many were sent. */
+const changeRedirected = async (
+  moves: (sent: Sent, nth: number) => boolean,
+  status: number,
+  to: string
+) => {
+  let asked = 0;
+  const { failure, said } = await allowed(
+    apiWrite,
+    {
+      fields: { notes: "New" },
+      method: "PUT",
+      now: { organization: "Support" },
+      path: "/api/v2/organizations/12",
+    },
+    (sent) => {
+      asked += 1;
+      return moves(sent, asked)
+        ? moved(to, status)
+        : ok({ organization: { id: 12, name: "Support", notes: "Old" } });
+    }
   );
-  return sent.map(({ body, method, path }) => ({ body, method, path }));
+  assert.equal(failure, "ServiceRefused");
+  assert.ok(said.includes(`"status":${status}`), said);
+  return asked;
 };
 
-test("no write is repeated at an address Zendesk redirects it to", async () => {
-  const first = {
-    body: { name: "x" },
-    method: "POST",
-    path: "/api/v2/organizations.json",
-  };
-  assert.deepEqual(await postRedirected(307, "/api/v2/groups.json"), [first]);
-  assert.deepEqual(await postRedirected(308, "/api/v2/groups.json"), [first]);
-  // The others lead to a read of what the write made.
-  assert.deepEqual(await postRedirected(303, "/api/v2/groups.json"), [
-    first,
-    { body: undefined, method: "GET", path: "/api/v2/groups.json" },
-  ]);
+test("neither a write nor a read it is held to is followed, not even to a path api::read reads", async () => {
+  const redirects = [301, 302, 303, 307, 308].flatMap((status) =>
+    [
+      "/api/v2/organizations/13",
+      "/api/v2/organizations/12.json",
+      "/api/v2/groups.json",
+      "/api/v2/oauth/tokens.json",
+    ].map((to) => [status, to] as const)
+  );
+  const counts = await Promise.all(
+    redirects.map(
+      async ([status, to]) =>
+        await Promise.all([
+          // Its name, what it was before, and the change itself.
+          changeRedirected((_, nth) => nth === 1, status, to),
+          changeRedirected((_, nth) => nth === 2, status, to),
+          changeRedirected(({ method }) => method === "PUT", status, to),
+        ])
+    )
+  );
+  assert.deepEqual(
+    counts,
+    redirects.map(() => [1, 2, 3])
+  );
 });
 
 test("a connect that does not say where an answer is from gives nothing", async () => {
@@ -110,51 +133,53 @@ test("a connect that does not say where an answer is from gives nothing", async 
   );
 });
 
-test("a path of a credential refuses whatever its ending, and a write that names one in its query", async () => {
+test("a path of a credential refuses whatever its ending, and one in no known form", async () => {
   const { run, sent } = zendesk({});
-  const reads = [
-    "/api/v2/api_tokens.xml",
-    "/api/v2/api_tokens.json.json",
-    "/api/v2/webhooks/1/signing_secret.xml",
-    "/api/v2/help_center/integration/token",
-    "/api/v2/help_center/integration/token.json",
-    "/api/v2/Help_Center/integration/token.x",
-    "/api/v2/help_center/en-us/integration/token",
-    "/api/v2/help_center.json/integration/token",
-    "/api/v2/help_center/integration.json/token",
-  ].map((path) => call(apiRead, { path }));
-  const writes = [
-    "password",
-    "user[password]",
-    "user[Password]",
-    "user[password][]",
-    "user[password]]",
-    "webhook[authentication][data][value]",
-    "token",
-  ].map((name) =>
-    call(apiWrite, {
-      method: "PUT",
-      path: "/api/v2/users/1.json",
-      query: { [name]: "x" },
-    })
-  );
-  // An upload's own token goes to an upload alone.
-  const elsewhere = [
-    "/api/v2/targets/uploads.json",
-    "/api/v2/targets/1/uploads",
-    "/api/v2/custom_objects/uploads/records",
-  ].map((path) =>
-    call(apiWrite, { method: "POST", path, query: { token: "x" } })
-  );
   await Promise.all(
-    [...reads, ...writes, ...elsewhere].map(async (asks) => {
-      const result = await run(asks);
+    CREDENTIALS.map(async (path) => {
+      const result = await run(call(apiRead, { path }));
       assert.ok(
-        result._tag === "Failure" && result.failure instanceof NotOffered
+        result._tag === "Failure" && result.failure instanceof NotOffered,
+        path
       );
     })
   );
+  const others = await Promise.all(
+    NO_PATHS.map(async (path) => await run(call(apiRead, { path })))
+  );
+  assert.deepEqual(
+    others.map(({ _tag }) => _tag),
+    NO_PATHS.map(() => "Failure")
+  );
   assert.deepEqual(sent, []);
+});
+
+test("no write takes a body or a query, whose fields could hold a credential, nor a credential's path", async () => {
+  const change = {
+    fields: { notes: "New" },
+    method: "PUT",
+    now: { organization: "Support" },
+    path: "/api/v2/organizations/12",
+  };
+  const calls = [
+    { ...change, body: { password: "x" } },
+    { ...change, query: { "user[password]": "x" } },
+    { ...change, fields: { password: "x" } },
+    { ...change, fields: { token: "x" } },
+    ...[...CREDENTIALS, ...NO_PATHS, "/api/v2/users/1/password.json"].map(
+      (path) => ({ ...change, path })
+    ),
+  ];
+  const all = await Promise.all(
+    calls.map(
+      async (input) =>
+        await unasked(untyped(apiWrite), input, () => ok({ done: true }))
+    )
+  );
+  for (const { paths, said } of all) {
+    assert.doesNotMatch(said, /^$|not_through_harness/u);
+    assert.deepEqual(paths, []);
+  }
 });
 
 test("what only shares a name with a credential goes out, and a session's own token stays here", async () => {
@@ -163,7 +188,6 @@ test("what only shares a name with a credential goes out, and a session's own to
     "GET /api/v2/users/me/session.json": ok({
       session: { authenticity_token: "made-up-secret", id: 1 },
     }),
-    "POST /api/v2/uploads.json": ok({ upload: {} }),
   });
   const records = await run(
     call(apiRead, { path: "/api/v2/custom_objects/token/records" })
@@ -174,15 +198,7 @@ test("what only shares a name with a credential goes out, and a session's own to
   );
   assert.ok(session._tag === "Success");
   assert.doesNotMatch(JSON.stringify(session.success.body), /made-up-secret/u);
-  const upload = await run(
-    call(apiWrite, {
-      method: "POST",
-      path: "/api/v2/uploads.json",
-      query: { filename: "a.txt", token: "u1" },
-    })
-  );
-  assert.equal(upload._tag, "Success");
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 2);
 });
 
 test("the worker's event says how many redirects were followed, and not where to", async () => {

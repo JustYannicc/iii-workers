@@ -19,8 +19,8 @@ iii call zendesk::views::list
 iii call zendesk::views::tickets id=50
 # { "next": null, "tickets": [ { "id": 7, "subject": "Printer jam", "status": "open", "link": "https://acme.zendesk.com/agent/tickets/7", … } ] }
 
-iii call zendesk::comments::create ticket_id=7 public=false body='Looking into it.' status=pending
-# { "id": 7, "status": "pending", … }   (a write: it waits for approval)
+iii call zendesk::comments::create ticket_id=7 subject_now='Printer jam' requester_now=ada@example.com public=false body='Looking into it.' status=pending
+# { "id": 7, "status": "pending", … }   (a write: it runs once the person approved it)
 ```
 
 ## Configuration
@@ -48,38 +48,63 @@ Zendesk answers a token request with `201 Created`, which connect takes like any
 
 ## Functions
 
-Every function takes `account`, the name of a connected Zendesk account, and uses the default account without it. Reads are `readOnly` and open to agents; the rest act in the person's name and wait for approval.
+Every function takes `account`, the name of a connected Zendesk account, and uses the default account without it. Reads are `readOnly` and open to agents; the rest act in the person's name and run only once the person approved exactly that call, but for the two deletes ([Permissions](#permissions)).
 
 | Function | Does | Writes |
 | --- | --- | --- |
 | `zendesk::me::get` | The connected person's own Zendesk user and role |  |
 | `zendesk::tickets::list` | The tickets the person can see, by cursor; archived ones only through `zendesk::search` |  |
 | `zendesk::tickets::get` | One ticket with every field a person sees, and its `link` |  |
-| `zendesk::tickets::create` | Open a ticket, for the person or a requester by user id or email | yes |
-| `zendesk::tickets::update` | Status, priority, type, assignee, group, tags, subject, due date, custom fields; `updated_at` refuses a stale change | yes |
+| `zendesk::tickets::create` | Open a ticket, for the person, a requester by email, or a user by id and what they are `called` | yes |
+| `zendesk::tickets::update` | Status, priority, type, assignee, group, tags, subject, due date, custom fields; `updated_at` refuses a stale change; `before` hands back what the ticket was | yes |
 | `zendesk::comments::list` | A ticket's conversation, replies and internal notes, with their files |  |
 | `zendesk::comments::create` | A reply the requester gets by email, or an internal note, with a status and files | yes |
 | `zendesk::attachments::download` | One file from a comment, as base64 |  |
-| `zendesk::uploads::create` | Upload a file for the next comment | yes |
+| `zendesk::uploads::create` | Upload a file for the next comment; its token holds for 60 minutes, and until it is used anybody signed in to that Zendesk can open the file by its address | yes |
 | `zendesk::search` | Zendesk's search syntax across tickets, users, organizations and groups |  |
 | `zendesk::views::list` | The person's active views; `complete` is false past 2000 |  |
 | `zendesk::views::tickets` | The tickets in one view, in its order |  |
 | `zendesk::users::get` | One user: contact details, role, organization, agents' notes |  |
 | `zendesk::ticket-fields::list` | The ticket fields and the choices of their drop-downs |  |
 | `zendesk::macros::list` | The macros the person can use |  |
-| `zendesk::macros::apply` | Apply a macro and save the ticket, refused if it changed meanwhile | yes |
+| `zendesk::macros::preview` | What a macro would do to a ticket, in words, changing nothing |  |
+| `zendesk::macros::apply` | Apply a macro and save the ticket: takes what `::preview` answered, and saves nothing when the macro would do anything else by then | yes |
 | `zendesk::api::read` | Any other GET of the Support API v2 |  |
-| `zendesk::api::write` | Any other POST, PUT, PATCH or DELETE of the Support API v2 | yes |
+| `zendesk::api::write` | One of the writes [below](#the-writes-zendeskapiwrite-sends) | yes |
 | `zendesk::api-tokens::list`, `zendesk::oauth-clients::list`, `zendesk::oauth-tokens::list` | The account's API tokens, OAuth clients and the sign-ins they hold (the person's own, or every user's with `all` for admins), never a token or secret |  |
 | `zendesk::api-tokens::update`, `zendesk::oauth-clients::update` | Describe, turn off or on, rename, change where a client sends people back | yes |
 | `zendesk::api-tokens::delete`, `zendesk::oauth-clients::delete`, `zendesk::oauth-tokens::revoke` | Remove one (an API token is turned off first, as Zendesk requires). Removing the client or sign-in connect itself uses ends this account's connection | yes |
 
-The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` and `zendesk::api::write` reach the rest with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is. The path goes to Zendesk as it was given, while connect's span and failures record it as `/api/v2/<raw path>`.
+The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` reaches every other read with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is. The path goes to Zendesk as it was given, while connect's span and failures record it as `/api/v2/<raw path>`.
 
-No credential passes through either:
+### The writes zendesk::api::write sends
 
-- Paths of Zendesk's own credentials (`api_tokens`, `oauth`, `signing_secret`) refuse with `NotOffered`, reading or writing; the typed credential functions cover them and never return one.
-- A write to a `password` path refuses, and so does a write whose body holds a credential at any depth: `password`, `token`, `secret`, `api_token`, `access_token`, `refresh_token`, `client_secret`, `shared_secret`, `private_key`, `signing_secret`, or a webhook's `authentication` with its `data`. Creating a user with a password, an HTTP target with one, or a webhook with a bearer token is therefore refused; a credential reaches Zendesk only by `secret://` reference, which waits on connect.
+Only these, since a person can agree only to a write whose effect somebody knows. The path is under `/api/v2`, without `.json`; `fields` go in as named here, without Zendesk's wrapper object; `now` says what each id stands for, and nothing changes when Zendesk has it otherwise. Bold fields are needed.
+
+| Write | `fields` | `now` | What follows |
+| --- | --- | --- | --- |
+| [`POST /tickets/{ticket_id}/merge`](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#merge-tickets-into-target-ticket) | **`merged_ticket_id`**, `source_comment`, **`source_comment_is_public`**, `target_comment`, **`target_comment_is_public`** | `ticket`: its subject; `merged ticket`: its subject | A merge cannot be undone |
+| [`DELETE /tickets/{ticket_id}`](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#delete-ticket) |  | `ticket`: its subject | It can be brought back for 30 days |
+| [`PUT /deleted_tickets/{ticket_id}/restore`](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#restore-a-previously-deleted-ticket) |  | `ticket`: its subject | Agents see it again |
+| [`POST /tickets/{ticket_id}/side_conversations`](https://developer.zendesk.com/api-reference/ticketing/side_conversation/side_conversation/#create-side-conversation) | **`body`**, **`subject`**, **`to`** | `ticket`: its subject | They are mailed |
+| [`POST /tickets/{ticket_id}/side_conversations/{side_conversation_id}/reply`](https://developer.zendesk.com/api-reference/ticketing/side_conversation/side_conversation/#reply-to-side-conversation) | **`body`**, **`to`** | `ticket`: its subject; `side conversation`: its subject | They are mailed |
+| [`PUT /tickets/{ticket_id}/side_conversations/{side_conversation_id}`](https://developer.zendesk.com/api-reference/ticketing/side_conversation/side_conversation/#update-side-conversation) | `state`, `subject` | `ticket`: its subject; `side conversation`: its subject | Agents see it |
+| [`POST /organizations`](https://developer.zendesk.com/api-reference/ticketing/organizations/organizations/#create-organization) | `details`, `external_id`, **`name`**, `notes` |  | All agents see it |
+| [`PUT /organizations/{organization_id}`](https://developer.zendesk.com/api-reference/ticketing/organizations/organizations/#update-organization) | `details`, `external_id`, `name`, `notes` | `organization`: its name | All agents see it |
+| [`PUT /groups/{group_id}`](https://developer.zendesk.com/api-reference/ticketing/groups/groups/#update-group) | `description`, `name` | `group`: its name | All agents see it |
+| [`PUT /macros/{macro_id}`](https://developer.zendesk.com/api-reference/ticketing/business-rules/macros/#update-macro) | `active`, `description`, `title` | `macro`: its title | It changes for every agent who has it; active false takes it from them |
+| [`DELETE /macros/{macro_id}`](https://developer.zendesk.com/api-reference/ticketing/business-rules/macros/#delete-macro) |  | `macro`: its title | It is gone for good, for everyone |
+| [`PUT /views/{view_id}`](https://developer.zendesk.com/api-reference/ticketing/business-rules/views/#update-view) | `active`, `title` | `view`: its title | It changes for every agent who has it; active false takes it from them |
+| [`DELETE /views/{view_id}`](https://developer.zendesk.com/api-reference/ticketing/business-rules/views/#delete-view) |  | `view`: its title | It is gone for good, for everyone |
+| [`PUT /suspended_tickets/{suspended_ticket_id}/recover`](https://developer.zendesk.com/api-reference/ticketing/tickets/suspended_tickets/#recover-suspended-ticket) |  | `suspended ticket`: its subject | It becomes a ticket with this account as its requester, and agents may be mailed |
+| [`DELETE /suspended_tickets/{suspended_ticket_id}`](https://developer.zendesk.com/api-reference/ticketing/tickets/suspended_tickets/#delete-suspended-ticket) |  | `suspended ticket`: its subject | It is gone for good, for everyone |
+
+People and their roles, triggers, automations, webhooks, targets, SLAs, settings, marking as spam and deleting tickets permanently are left to a person in Zendesk.
+
+No credential passes through `zendesk::api::read` or `zendesk::api::write`:
+
+- Paths of Zendesk's own credentials (`api_tokens`, `oauth`, `signing_secret`) refuse; the typed credential functions cover them and never return one.
+- No write in the list takes a password, a token or a secret; a credential reaches Zendesk only by `secret://` reference, which waits on connect.
 - Connect blanks credentials in every answer: `secret`, `full_token`, `refresh_token`, `access_token`, `client_secret`, `shared_secret` and `private_key` everywhere; `token` from API and OAuth tokens; `token`, `password` and `api_token` from targets; `raw_request` from target failures; a webhook's `authentication.data`. An upload's `token`, which is not a credential, stays.
 
 Zendesk ended API tokens: none can be created since 2026-10-27, and every remaining one is turned off on 2027-04-30, when the `zendesk::api-tokens::*` calls stop working. OAuth clients do what tokens did.
@@ -102,7 +127,7 @@ These refuse with `NotOffered` (`capability`, `route`, and `why`: `not_in_api`, 
 Zendesk runs an MCP server of its own, through Zendesk Bridge, at `https://<subdomain>.zendesk.com/mcp`: over 400 tools for tickets, messaging, knowledge and users, each under the signed-in person's permissions. Where an account has it, it comes in through iii's [`mcp-client`](https://github.com/iii-hq/workers/tree/main/mcp-client) as `mcp::zendesk-<account>::<tool>` ([docs/mcp-servers.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/mcp-servers.md)). This worker is for what that server does not offer today:
 
 - **It is in early access** (since 2026-11-10): an account enrolls in Admin Center, and an admin creates a connection for each external agent and chooses its tools and groups. An account that has not done so has no server; this worker needs only an OAuth client.
-- **During early access it blocks destructive actions, bulk exports and changes to admin settings.** Deleting and restoring tickets, merging, bulk edits, triggers, automations, SLAs, fields, forms, webhooks, targets, API tokens and OAuth clients are here (`zendesk::api::write`, `zendesk::api-tokens::*`, `zendesk::oauth-*`).
+- **During early access it blocks destructive actions, bulk exports and changes to admin settings.** Deleting and restoring tickets, merging, API tokens and OAuth clients are here (`zendesk::api::write` for the ones it lists, `zendesk::api-tokens::*`, `zendesk::oauth-*`).
 - **Answers shaped and stripped of credentials**, and typed contracts an agent can read before calling.
 - **Accounts kept apart through connect**, each at its own subdomain, with the same accounts and labels every other service worker uses.
 
@@ -115,19 +140,29 @@ When the server leaves early access, what it offers that this worker repeats mov
 | `AccountNotFound` | No Zendesk account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | Zendesk ended the sign-in, or the account lacks a scope | A person signs in again at the link it carries |
 | `ServiceUnavailable` | Zendesk or connect could not be reached | Try again later |
-| `ServiceRefused` | Zendesk answered with an error: 403 for what the role does not allow, 404, 409 for a ticket changed meanwhile, 422 for a value Zendesk will not take, 429 for its rate limit | Read its `reason` and `status` |
+| `ServiceRefused` | Zendesk answered with an error: 403 for what the role does not allow, 404, 409 for a ticket changed meanwhile, 422 for a value Zendesk will not take, 429 for its rate limit, or 301 to 308 for a redirect that is not followed: `zendesk::api::read` follows one only to a path it reads itself, and `zendesk::api::write` follows none | Read its `reason` and `status`. A write that was redirected may have happened: look before sending it again |
 | `UnexpectedAnswer` | Zendesk answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `NeedsPersonApproval` | The person has not approved exactly this call | Ask through the approval gate; do not retry it unasked |
+| `NotWhatWasApproved` | What the call names reads otherwise in Zendesk or was not found (`what`, `reason`); nothing was changed | Read it again, and ask with what it says now |
 | `NotOffered` | The capability's route is not built, or cannot be | Its `route` says which way it goes |
 
 ## Permissions
 
-Reads, including `zendesk::api::read` and the credential lists, are open to agents in `iii-permissions.yaml`; everything that writes needs approval, and `zendesk::on-config-change` is denied to agents. A test holds the file to the contracts' `readOnly` marks.
+Reads, including `zendesk::api::read` and the credential lists, are open to agents in `iii-permissions.yaml`, and `zendesk::on-config-change` is denied to them. A test holds the file to the contracts' `readOnly` marks.
+
+Any change to a ticket runs the account's triggers, which can mail the requester, the people copied in, the assignee or a group, an internal note's change included. So the worker holds every write but two to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
+
+> Reply in PUBLIC on the Zendesk ticket "Printer jam" (7) of "ada@example.com": "Fixed, closing.", status solved. They are mailed. As account "work"
+
+The line names every field the call sends, with its value. A long text is cut where that shows, with its length; people, groups, files, tags and accounts never are, and a call that does not fit in the 256 characters the gate shows is refused, as is a field the function does not take. A `{{placeholder}}` in a text is refused too, since Zendesk would replace it after the person read it. A number says nothing to a person, so a call also carries the ticket's subject, its requester and everyone copied in, and the names of an agent, a group or a field it sets; the worker reads those from Zendesk after the approval and fails with `NotWhatWasApproved`, changing nothing, when Zendesk has it otherwise. One thing cannot be checked: the name of an uploaded file, which Zendesk does not give back for its token.
+
+`zendesk::api-tokens::delete` and `zendesk::oauth-clients::delete` delete for good and are not held to an approval by the worker yet: keep both in the deployment's `always_ask`. `zendesk::me::password::change` and `zendesk::me::two-factor::set-up` would change how the person's own account is signed in to: they are never offered to agents, and refuse.
 
 ## Proving it without a Zendesk
 
 `live/fake-zendesk.ts` is a stand-in Zendesk with two accounts on two loopback ports, each its own subdomain with its own tickets, agent and sign-ins: OAuth with PKCE and a client secret, rotating refresh tokens, and the Support API calls this worker makes, shaped as Zendesk documents them. It proves the wiring (sites, sign-in, renewal, every function through engine and connect), not that Zendesk takes each request as written: that waits for a real account.
 
-`live/prove.ts` registers the service with connect at `http://localhost:{site}` (the one plain-HTTP address connect takes, the port being the site) and gives connect the stand-in's client for each site in turn. It signs the first account in by calling connect's pages as the http worker would, calls every function as it, then signs in the second and checks it sees only its own Zendesk. Afterwards it removes the accounts, the client and the secret, and registers the worker's real description again. It refuses to run on an engine that already has a Zendesk client or account, because it replaces both while it runs. The worker's settings entry stays. Only a service id's owner may register it, so run it on a scratch engine whose connect has `CONNECT_SERVICE_OWNERS={"zendesk":"zendesk-proof"}` in its environment, and restart the zendesk worker once that is gone.
+`live/prove.ts` registers the service with connect at `http://localhost:{site}` (the one plain-HTTP address connect takes, the port being the site) and gives connect the stand-in's client for each site in turn. It signs the first account in by calling connect's pages as the http worker would, reads everything as it and checks that writes refuse without the person's approval, then signs in the second and checks it sees only its own Zendesk. Afterwards it removes the accounts, the client and the secret, and registers the worker's real description again. It refuses to run on an engine that already has a Zendesk client or account, because it replaces both while it runs. The worker's settings entry stays. Only a service id's owner may register it, so run it on a scratch engine whose connect has `CONNECT_SERVICE_OWNERS={"zendesk":"zendesk-proof"}` in its environment, and restart the zendesk worker once that is gone.
 
 ```sh
 export FAKE_ZENDESK_CLIENT_SECRET=$(openssl rand -hex 16)
@@ -145,6 +180,10 @@ The stand-in answers token requests with `201`, as Zendesk does. `--short-tokens
 | --- | --- |
 | `src/service.ts` | How Zendesk signs people in, where its API is, whose a token is |
 | `src/contracts.ts`, `src/shapes.ts`, `src/credential-contracts.ts`, `src/planned-contracts.ts` | The functions' contracts and what they return |
+| `src/ticket-change-contracts.ts`, `src/ticket-changes.ts` | Opening, changing and answering tickets, applying macros, uploading: what asks the person |
+| `src/asking.ts`, `src/words.ts`, `src/describing.ts` | A contract that asks, its line, and the lines served |
+| `src/held.ts` | What an id in an approved call has to name, read from Zendesk before anything changes |
+| `src/api-table.ts`, `src/api-writes.ts` | The writes `zendesk::api::write` sends, and how a call is held to them |
 | `src/not-offered.ts` | `NotOffered`, and the shape of a function whose route is not built |
 | `src/raw.ts` | Zendesk's answers as read, and how they become the shapes |
 | `src/paging.ts` | Zendesk's two kinds of paging: by cursor for tickets and comments, by page number for configuration |

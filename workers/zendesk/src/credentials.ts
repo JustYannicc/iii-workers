@@ -2,6 +2,7 @@ import { given } from "connect/service";
 // API tokens, OAuth clients and the tokens they gave out: listed and removed, never shown.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   deleteApiToken,
@@ -13,6 +14,7 @@ import {
   updateApiToken,
   updateOAuthClient,
 } from "./credential-contracts.ts";
+import { heldTo, notFound, peopleOf } from "./held.ts";
 import { listAll } from "./paging.ts";
 import { maybe } from "./raw.ts";
 import { service } from "./service.ts";
@@ -146,9 +148,72 @@ export const listOAuthTokensLive = implement(
     )
 );
 
-export const revokeOAuthTokenLive = implement(
-  revokeOAuthToken,
-  ({ account, id }) => remove(account, "/api/v2/oauth/tokens/{id}.json", id)
+const OneClient = Schema.Struct({
+  client: Schema.Struct({
+    id: Schema.Int,
+    identifier: Schema.String,
+    name: Schema.String,
+    redirect_uri: maybe(Schema.Array(Schema.String)),
+  }),
+});
+
+const clientNow = (account: string | undefined, id: number) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      params: { id },
+      path: `/api/v2/oauth/clients/{id}.json`,
+    })
+    .pipe(
+      service.as(OneClient),
+      Effect.map((found) => found.client)
+    );
+
+/**
+ * The sign-in of an id, from the list it is in: the person's own, or every user's for an admin. Not
+ * from its own address, whose answer keeps all of it under `token`, which connect blanks there.
+ */
+const tokenNow = Effect.fnUntraced(function* tokenNow(
+  account: string | undefined,
+  id: number
+) {
+  for (const query of [{}, { all: "true" }]) {
+    const { items } = yield* listAll(
+      { account, path: "/api/v2/oauth/tokens.json", query },
+      Tokens,
+      (page) => page.tokens
+    );
+    const found = items.find((one) => one.id === id);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return yield* notFound("sign-in");
+});
+
+export const revokeOAuthTokenLive = implement(revokeOAuthToken, (input) =>
+  Effect.gen(function* revokeOAuthTokenHandler() {
+    yield* requirePersonApproval(revokeOAuthToken);
+    const { account, id } = input;
+    const { client_id: client, user_id: user } = yield* tokenNow(account, id);
+    if (
+      client === undefined ||
+      client === null ||
+      user === undefined ||
+      user === null
+    ) {
+      return yield* notFound("sign-in");
+    }
+    const [email = ""] = yield* peopleOf(account, "sign-in", [user]);
+    const { name } = yield* clientNow(account, client);
+    yield* heldTo(
+      "sign-in",
+      email.toLowerCase() === input.user_email.toLowerCase() &&
+        name === input.client_name
+    );
+    return yield* remove(account, "/api/v2/oauth/tokens/{id}.json", id);
+  })
 );
 
 const OneToken = Schema.Struct({
@@ -161,8 +226,22 @@ const OneToken = Schema.Struct({
 
 export const updateApiTokenLive = implement(updateApiToken, (input) =>
   Effect.gen(function* updateApiTokenHandler() {
+    yield* requirePersonApproval(updateApiToken);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { api_token: input.id } });
+    const { api_tokens: all } = yield* read(
+      input.account,
+      "/api/v2/api_tokens.json",
+      ApiTokens
+    );
+    const now = all.find(({ id }) => id === input.id);
+    if (now === undefined) {
+      return yield* notFound("API token");
+    }
+    yield* heldTo(
+      "API token",
+      (now.description ?? "") === input.description_now
+    );
     const { api_token: token } = yield* service
       .send({
         account: input.account,
@@ -185,19 +264,20 @@ export const updateApiTokenLive = implement(updateApiToken, (input) =>
   })
 );
 
-const OneClient = Schema.Struct({
-  client: Schema.Struct({
-    id: Schema.Int,
-    identifier: Schema.String,
-    name: Schema.String,
-    redirect_uri: maybe(Schema.Array(Schema.String)),
-  }),
-});
-
 export const updateOAuthClientLive = implement(updateOAuthClient, (input) =>
   Effect.gen(function* updateOAuthClientHandler() {
+    yield* requirePersonApproval(updateOAuthClient);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { oauth_client: input.id } });
+    const now = yield* clientNow(input.account, input.id);
+    const uris = now.redirect_uri ?? [];
+    yield* heldTo(
+      "OAuth client",
+      now.name === input.name_now &&
+        (input.redirect_uris_now === undefined ||
+          (uris.length === input.redirect_uris_now.length &&
+            input.redirect_uris_now.every((uri) => uris.includes(uri))))
+    );
     const { client } = yield* service
       .send({
         account: input.account,

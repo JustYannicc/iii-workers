@@ -1,0 +1,302 @@
+// Changing tickets. Every change to one runs the account's triggers, which mail the requester, the
+// people copied in, the assignee or a group, so each asks the person first and says in one line
+// what is sent, on which ticket, and whom it can reach.
+import { Schema } from "effect";
+
+import { AskFailure, asking, changesNothing } from "./asking.ts";
+import {
+  READS,
+  about,
+  copied,
+  named,
+  noPlaceholder,
+  onTicket,
+  ticketId,
+} from "./on-ticket.ts";
+import { service } from "./service.ts";
+import { Ticket, ZendeskId } from "./shapes.ts";
+import { fitted, listing, quoted, whole } from "./words.ts";
+
+const { account } = service;
+const optional = <S extends Schema.Top>(schema: S, description: string) =>
+  Schema.optionalKey(schema.annotate({ description }));
+const Said = Schema.String.check(Schema.isMinLength(1));
+
+const Status = Schema.Literals(["new", "open", "pending", "hold", "solved"]);
+const Priority = Schema.Literals(["low", "normal", "high", "urgent"]);
+const Kind = Schema.Literals(["problem", "incident", "question", "task"]);
+const Tags = Schema.Array(Said);
+const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
+
+const FieldValue = Schema.Union([
+  Schema.String,
+  Schema.Finite,
+  Schema.Boolean,
+  Schema.Null,
+  Schema.Array(Schema.String),
+]);
+const CustomFields = Schema.Array(
+  Schema.Struct({
+    id: ZendeskId,
+    title: Said.annotate({
+      description: `What the field is called, from zendesk::ticket-fields::list. ${READS}`,
+    }),
+    value: FieldValue.annotate({
+      description:
+        "Text, a number, true or false, a drop-down option's value, a list of values for a multi-select, or null to clear it.",
+    }),
+  }).annotate({ parseOptions: { onExcessProperty: "error" } })
+);
+
+/** Whom the ticket is assigned to, by id and by what the person reads. */
+const assigned = {
+  assignee_email: optional(
+    Said,
+    `The agent's email address; needed with assignee_id. ${READS}`
+  ),
+  group_name: optional(
+    Said,
+    `What the group is called; needed with group_id. ${READS}`
+  ),
+};
+
+interface Set {
+  readonly assignee_email?: string | undefined;
+  readonly assignee_id?: number | null | undefined;
+  readonly custom_fields?: typeof CustomFields.Type | undefined;
+  readonly group_id?: number | null | undefined;
+  readonly group_name?: string | undefined;
+  readonly priority?: string | undefined;
+  readonly status?: string | undefined;
+  readonly type?: string | undefined;
+}
+
+const isText = Schema.is(Schema.String);
+const isList = Schema.is(Schema.Array(Schema.String));
+const isId = Schema.is(ZendeskId);
+
+const valueOf = (value: typeof FieldValue.Type, most: number) => {
+  if (isText(value)) {
+    return quoted(value, most);
+  }
+  return isList(value) ? named(value) : String(value ?? "nothing");
+};
+
+/** Whom or what an id stands for, or that it is taken away. */
+const standsFor = (
+  id: number | null | undefined,
+  name: string | undefined,
+  what: string,
+  none: string
+) => {
+  if (id === undefined) {
+    return;
+  }
+  return id === null ? none : `${what} ${whole(name ?? "")} (${id})`;
+};
+
+const setting = (input: Set, most: number) =>
+  listing(
+    input.status !== undefined && `status ${input.status}`,
+    input.priority !== undefined && `priority ${input.priority}`,
+    input.type !== undefined && `type ${input.type}`,
+    standsFor(
+      input.assignee_id,
+      input.assignee_email,
+      "assignee",
+      "assigned to nobody"
+    ),
+    standsFor(input.group_id, input.group_name, "group", "no group"),
+    ...(input.custom_fields ?? []).map(
+      ({ id, title, value }) =>
+        `${whole(title)} (${id}) ${valueOf(value, most)}`
+    )
+  );
+
+/** An id and its name go together; null names nobody. */
+const together = (input: Set) => {
+  if (isId(input.assignee_id) !== (input.assignee_email !== undefined)) {
+    return "assignee_id and assignee_email go together";
+  }
+  return isId(input.group_id) === (input.group_name !== undefined)
+    ? undefined
+    : "group_id and group_name go together";
+};
+
+const Requester = Schema.Union([
+  Schema.Struct({
+    email: Email,
+    name: Schema.optionalKey(Said),
+  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
+  Schema.Struct({
+    called: Said.annotate({
+      description: `Their email address, or their name when Zendesk has none. ${READS}`,
+    }),
+    id: ZendeskId,
+  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
+]);
+
+const requesterOf = (requester: typeof Requester.Type | undefined) => {
+  if (requester === undefined) {
+    return "you";
+  }
+  return "id" in requester
+    ? `${whole(requester.called)} (${requester.id})`
+    : `${whole(requester.email)}${requester.name === undefined ? "" : ` (${whole(requester.name)})`}`;
+};
+
+export const { contract: createTicket, describe: describeCreateTicket } =
+  asking({
+    description:
+      "Opens a Zendesk ticket. The first comment is public unless public is false; without a requester, the person is the requester. Zendesk mails whoever the account's triggers say, the requester among them.",
+    error: AskFailure,
+    id: "zendesk::tickets::create",
+    input: Schema.Struct({
+      account,
+      assignee_id: optional(ZendeskId, "The agent to assign it to."),
+      ...assigned,
+      body: Said.annotate({ description: "The first comment." }),
+      custom_fields: optional(CustomFields, "Custom fields to set."),
+      group_id: optional(ZendeskId, "The group to assign it to."),
+      priority: optional(Priority, "How urgent it is."),
+      public: optional(
+        Schema.Boolean,
+        "false to make the first comment an internal note. true unless given."
+      ),
+      requester: optional(
+        Requester,
+        "Who it is for: an email address (and name) Zendesk finds the user by, or adds one with; or a user's id and what they are called."
+      ),
+      status: optional(Status, "new unless given."),
+      subject: Said,
+      tags: optional(Tags, "Tags to put on it."),
+      type: optional(Kind, "What kind of ticket it is."),
+    }),
+    line: (input) =>
+      fitted((most) => {
+        const more = listing(
+          setting(input, most),
+          input.tags !== undefined && `tags ${named(input.tags)}`
+        );
+        return `Open the Zendesk ticket ${quoted(input.subject, most)} for ${requesterOf(input.requester)}, ${input.public === false ? "with the internal note" : "saying in PUBLIC"} ${quoted(input.body, most)}${more === "" ? "" : `; ${more}`}. Zendesk may mail them and its agents`;
+      }, input.account),
+    output: Ticket,
+    wrong: (input) =>
+      together(input) ?? noPlaceholder(input.subject, input.body),
+  });
+
+export const { contract: updateTicket, describe: describeUpdateTicket } =
+  asking({
+    description:
+      "Changes a Zendesk ticket's fields: status, priority, type, assignee, group, tags, subject, due date and custom fields. Any change can make Zendesk mail the requester, those copied in, the assignee or a group. What the ticket was comes back in before. To reply or add a note, use zendesk::comments::create.",
+    error: AskFailure,
+    id: "zendesk::tickets::update",
+    input: Schema.Struct({
+      account,
+      add_tags: optional(Tags, "Tags to add, keeping the others."),
+      assignee_id: optional(
+        Schema.NullOr(ZendeskId),
+        "The agent to assign it to; null to unassign."
+      ),
+      ...assigned,
+      ...onTicket,
+      custom_fields: optional(CustomFields, "Custom fields to set."),
+      due_at: optional(
+        Schema.NullOr(Schema.String),
+        "When a task is due, as an ISO 8601 time; null to clear."
+      ),
+      group_id: optional(
+        Schema.NullOr(ZendeskId),
+        "The group to assign it to."
+      ),
+      id: ticketId,
+      priority: optional(Priority, "How urgent it is."),
+      remove_tags: optional(Tags, "Tags to take off."),
+      status: optional(Status, "Its new status."),
+      subject: optional(Said, "A new subject."),
+      type: optional(Kind, "What kind of ticket it is."),
+      updated_at: optional(
+        Schema.String,
+        "The ticket's updated_at as it was read. When given, Zendesk refuses the change (409) if someone changed the ticket since."
+      ),
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Change ${about(input.id, input, most)}${copied(input.cc_now)}: ${listing(
+            setting(input, most),
+            input.subject !== undefined &&
+              `subject ${quoted(input.subject, most)}`,
+            input.due_at !== undefined &&
+              (input.due_at === null
+                ? "no due date"
+                : `due ${whole(input.due_at)}`),
+            input.add_tags !== undefined && `add tags ${named(input.add_tags)}`,
+            input.remove_tags !== undefined &&
+              `take off tags ${named(input.remove_tags)}`
+          )}${input.updated_at === undefined ? "" : `, if unchanged since ${whole(input.updated_at)}`}. They and agents may be mailed`,
+        input.account
+      ),
+    output: Schema.Struct({
+      ...Ticket.fields,
+      before: Ticket.annotate({
+        description: "The ticket as it was before the change.",
+      }),
+    }),
+    wrong: (input) =>
+      changesNothing(Object.keys(input), [
+        "account",
+        "cc_now",
+        "id",
+        "requester_now",
+        "subject_now",
+        "updated_at",
+      ]) ??
+      together(input) ??
+      noPlaceholder(input.subject),
+  });
+
+export const { contract: createComment, describe: describeCreateComment } =
+  asking({
+    description:
+      "Replies on a Zendesk ticket, or adds an internal note: public true sends the requester and those copied in an email, public false is seen by agents only, who may be mailed. It may set the status in the same update, as Submit as Solved does.",
+    error: AskFailure,
+    id: "zendesk::comments::create",
+    input: Schema.Struct({
+      account,
+      body: Said.annotate({ description: "What to say, as text." }),
+      ...onTicket,
+      public: Schema.Boolean.annotate({
+        description:
+          "true for a reply the requester sees, false for an internal note.",
+      }),
+      status: optional(Status, "The status to set with it."),
+      ticket_id: ticketId,
+      uploads: optional(
+        Schema.Array(
+          Schema.Struct({
+            file_name: Said.annotate({
+              description:
+                "The file's name as it was uploaded. The person reads it when approving; Zendesk offers no way to check it.",
+            }),
+            upload: Said.annotate({
+              description: "The token zendesk::uploads::create gave for it.",
+            }),
+          }).annotate({ parseOptions: { onExcessProperty: "error" } })
+        ),
+        "Files to attach, each with its token from zendesk::uploads::create."
+      ),
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most)}${copied(input.cc_now)}: ${quoted(input.body, most)}${
+            (input.uploads ?? []).length === 0
+              ? ""
+              : `, files ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`
+          }${input.status === undefined ? "" : `, status ${input.status}`}. ${input.public ? "They are mailed" : "Agents may be mailed"}`,
+        input.account
+      ),
+    output: Ticket,
+    wrong: (input) => noPlaceholder(input.body),
+  });

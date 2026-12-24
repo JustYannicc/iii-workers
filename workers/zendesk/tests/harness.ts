@@ -6,19 +6,50 @@ import { withConnect } from "connect/testing";
 import type { Answer, Sent, StandInOptions } from "connect/testing";
 import { Layer, Result } from "effect";
 import { serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
+/** The worker with every request answered by one function, and who calls it. */
+export const answering = (
+  answer: (sent: Sent) => Answer,
+  {
+    caller,
+    others,
+    pageSize = 25,
+    site = "acme",
+  }: {
+    readonly caller?: string;
+    /** Stand-ins for other workers' functions, such as the gate's. */
+    readonly others?: Layer.Layer<never, never, IIIWorker>;
+    readonly pageSize?: number;
+    readonly site?: string;
+  } = {},
+  /** What the stand-in for connect knows, in place of an account at Zendesk. */
+  known?: StandInOptions
+) => {
+  const served = serve(...functions).pipe(
+    Layer.provide(settings.of({ pageSize }))
+  );
+  const connected = known ?? { account: { site }, service: service.service };
+  return withConnect(
+    others === undefined ? served : Layer.mergeAll(served, others),
+    answer,
+    caller === undefined
+      ? connected
+      : { ...connected, caller: { worker: caller } }
+  );
+};
+
 export const zendesk = (
   answers: Readonly<Record<string, Answer | ((sent: Sent) => Answer)>>,
-  { pageSize = 25, site = "acme" } = {},
-  options?: StandInOptions
+  options: Parameters<typeof answering>[1] = {},
+  known?: StandInOptions
 ) =>
-  withConnect(
-    serve(...functions).pipe(Layer.provide(settings.of({ pageSize }))),
-    (sent: Sent) => {
+  answering(
+    (sent) => {
       const answer = answers[`${sent.method} ${sent.path}`];
       if (answer === undefined) {
         return {
@@ -28,7 +59,8 @@ export const zendesk = (
       }
       return typeof answer === "function" ? answer(sent) : answer;
     },
-    options ?? { account: { site }, service: service.service }
+    options,
+    known
   );
 
 export const ok = (body: unknown, status = 200): Answer => ({ body, status });
