@@ -1,5 +1,6 @@
-// The rule behind every write: a file that is there is replaced only when its old bytes are in the
-// vault's history. Whatever keeps a file out of it, each write leaves the file or has its text.
+// A file that is there is replaced only when its old bytes are in the vault's history. Here a file
+// is put in the folder in thirteen ways, eleven of which keep it out of the history, and each of
+// eight writes is tried on it, on a vault of its own. Settling a conflict is not among them.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -13,10 +14,10 @@ import {
 } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { Effect } from "effect";
+import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { test, vi } from "vitest";
+import { beforeAll, test, vi } from "vitest";
 
 import {
   append,
@@ -57,7 +58,7 @@ const ruled = (file: string, rule: string, path = NAME): Way => ({
   },
 });
 
-/** Every way a file can be on disk and not in the history, or its last edit not be seen. */
+/** Thirteen ways to put the file there. */
 const WAYS = {
   "nothing keeps it out": { path: NAME, put: theirs },
   "a .gitignore": ruled(".gitignore", `${NAME}\n`),
@@ -145,7 +146,11 @@ type Write = (
   head: string
 ) => Effect.Effect<unknown, unknown, IIIWorker>;
 
-/** The writes, each aimed at the path; `revision` is one that had a note there. */
+/**
+ * Eight writes, aimed at the path. Two are not what they seem: `daily::append` writes to the top
+ * folder, wherever the path is, and `edit` always ends as a conflict, since the note it edits was
+ * deleted after `revision`.
+ */
 const WRITES = {
   append: (path: string) => call(append, { path, text: "more" }),
   create: (path: string) => call(create, { content: "new\n", path }),
@@ -174,21 +179,11 @@ const blob = execFileSync("git", ["hash-object", "--stdin"], {
 const holds = (root: string) =>
   gitIn(root, "rev-list", "--objects", "main").includes(blob);
 
-/** The writes that add a note where the vault has none, which `why` has to refuse. */
-const ADDS: ReadonlySet<string> = new Set([
-  "create",
-  "move",
-  "push",
-  "restore",
-]);
-/** Two rounds, each on a copy of its own, so none is long. */
-const ROUNDS = [
-  ["append", "create", "daily::append", "delete"],
-  ["edit", "move", "push", "restore"],
-] as const;
-
-/** One vault per path, in which a note was there once, so there is a revision to restore and edit. */
-const prepared = new Map<string, Promise<Prepared>>();
+/** Whether a write adds a note at the path, so the way that keeps the file out has to refuse it. */
+const adds = (write: string, path: string) =>
+  ["create", "move", "push", "restore"].includes(write) ||
+  (write === "daily::append" && path === NAME);
+/** A vault in which a note was at the path once, so there is a revision to restore and edit. */
 interface Prepared {
   readonly head: string;
   readonly revision: string;
@@ -206,53 +201,57 @@ const prepare = async (path: string): Promise<Prepared> => {
   await rm(at(root, "Sub"), { force: true, recursive: true });
   return { head, revision, root };
 };
-const copyOf = async (path: string): Promise<Prepared> => {
-  const made = prepared.get(path) ?? prepare(path);
-  prepared.set(path, made);
-  const { head, revision, root } = await made;
-  const copy = await vault();
-  await cp(root, copy, { recursive: true });
-  return { head, revision, root: copy };
-};
+
+// One per path, copied for each case.
+const prepared = new Map<string, Prepared>();
+beforeAll(async () => {
+  const paths = [...new Set(Object.values(WAYS).map(({ path }) => path))];
+  const vaults = await Promise.all(paths.map(prepare));
+  for (const [index, made] of vaults.entries()) {
+    prepared.set(paths[index] ?? "", made);
+  }
+});
 
 for (const [name, way] of Object.entries<Way>(WAYS)) {
-  for (const round of ROUNDS) {
-    test(`with ${name}, no write loses the text that is there (${round.join(", ")})`, async ({
+  for (const [write, make] of Object.entries<Write>(WRITES)) {
+    test(`with ${name}, ${write} does not lose the text that is there`, async ({
       onTestFinished,
     }) => {
       const { path, put, why } = way;
-      const { head, revision, root } = await copyOf(path);
+      const made = prepared.get(path);
+      assert.ok(made !== undefined);
+      const { head, revision } = made;
+      const root = await vault();
+      await cp(made.root, root, { recursive: true });
       onTestFinished(() => {
         vi.unstubAllEnvs();
       });
       await put(root);
-      const { result } = await run(
-        root,
-        Effect.all(
-          round.map((write) => {
-            const made: Write = WRITES[write];
-            return Effect.result(made(path, revision, head)).pipe(
-              Effect.map((done) => ({ done, write }))
-            );
-          })
-        )
-      );
-      assert.ok(result._tag === "Success");
-      for (const { done, write } of result.success) {
-        if (why !== undefined && ADDS.has(write)) {
-          assert.ok(
-            done._tag === "Failure" && done.failure instanceof BadPath,
-            `${write}: ${JSON.stringify(done)}`
-          );
-          assert.match(done.failure.message, why, write);
-        }
-      }
+      const { result } = await run(root, make(path, revision, head));
       await chmod(at(root, path), 0o644).catch(() => null);
       const now = await readFile(at(root, path), "utf-8").catch(() => null);
-      const said = JSON.stringify(result.success);
-      assert.ok(now === THEIRS || holds(root), said);
-      // Only what the vault may take in is ever replaced.
-      assert.equal(holds(root), why === undefined, said);
+      const main = gitIn(root, "rev-parse", "main");
+      if (why === undefined) {
+        // The file came into the history first, so whatever the write did, its text is there.
+        assert.ok(holds(root));
+        assert.notEqual(main, head);
+        return;
+      }
+      assert.equal(now, THEIRS);
+      assert.ok(!holds(root));
+      if (adds(write, path)) {
+        assert.ok(
+          result._tag === "Failure" && result.failure instanceof BadPath,
+          JSON.stringify(result)
+        );
+        assert.match(result.failure.message, why);
+      }
+      // Main stays where it was, but for the daily note, which is another file for these paths.
+      if (write === "daily::append" && path !== NAME) {
+        assert.equal(result._tag, "Success");
+      } else {
+        assert.equal(main, head, "main has moved");
+      }
     });
   }
 }
