@@ -54,7 +54,7 @@ export const noneYet = (canBuild: boolean | undefined): string => {
   }
   return canBuild
     ? "None yet. Describe one in a chat, such as “Every weekday at 8, send me my calendar for the day”."
-    : "None yet. Building automations comes with the next update.";
+    : "None yet. Building automations comes with a later update.";
 };
 
 /** How a run stands. */
