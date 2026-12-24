@@ -1,0 +1,215 @@
+// The words the lines share: which thing a call is about, whom GitLab tells, what may follow.
+import { isString as isText } from "effect/Predicate";
+
+import { closesIn, mentionsIn } from "./texts.ts";
+import { listing, quoted, whole } from "./words.ts";
+import type { Phrase, Say } from "./words.ts";
+
+/** People by username, whole: two may differ only in what a cut would leave out. */
+export const people = (usernames: readonly string[]) =>
+  usernames.length === 0
+    ? "nobody"
+    : usernames.map((username) => `@${username}`).join(", ");
+
+/** The same as `listing`, after a comma when there is any. */
+export const after = (...parts: readonly (string | false | undefined)[]) => {
+  const said = listing(...parts);
+  return said === "" ? "" : `, ${said}`;
+};
+
+type Texts = readonly (string | undefined)[];
+/** How much of a call's texts is searched for names and issues, in characters. */
+const SEARCHED = 10_000;
+/** Dots, dashes or blanks in a row, of which no name and no issue has as many. */
+const RUNS = /(?<=[./-]{8})[./-]+|(?<=\s{8})\s+/gu;
+
+/**
+ * What is searched of the texts: their start, up to a blank, since half a name would be another's.
+ * `isMore` when there is more, which a line then says.
+ */
+const searched = (texts: Texts) => {
+  const all = texts.filter((text) => text !== undefined).join("\n");
+  const isMore = all.length > SEARCHED;
+  const start = all.slice(0, SEARCHED);
+  const until = Math.max(start.lastIndexOf(" "), start.lastIndexOf("\n"), 0);
+  return {
+    isMore,
+    text: (isMore ? start.slice(0, until) : all).replaceAll(RUNS, ""),
+  };
+};
+
+/** A project's path says where it is: a short line leaves out whose service it is. */
+export const GITLAB: Phrase = { brief: "", full: "GitLab ", spare: "" };
+
+type Follows = Phrase | string | false | undefined;
+/** What follows a call, sentence by sentence, or word by word in a short line: `. May deploy, …`. */
+export const ending = (say: Say, ...follows: readonly Follows[]) => {
+  const said = follows
+    .map((one) =>
+      one === undefined || one === false || isText(one) ? one : say(one)
+    )
+    .filter((one) => isText(one) && one !== "");
+  return said.length === 0
+    ? ""
+    : `. ${said.join(say({ brief: ", ", full: ". " }))}`;
+};
+
+/**
+ * Which issues the texts close once they are on the default branch: `Merging closes #4`. GitLab
+ * reads a title as it reads a description, so both are given.
+ */
+export const closes = (what: string, ...texts: Texts): Phrase | undefined => {
+  const { isMore, text } = searched(texts);
+  const issues = closesIn(text).join(", ");
+  if (issues === "") {
+    return isMore
+      ? { brief: "MAY CLOSE ISSUES", full: `${what} may close issues` }
+      : undefined;
+  }
+  return {
+    brief: `CLOSES ${issues}${isMore ? ", MAYBE MORE" : ""}`,
+    full: `${what} closes ${issues}${isMore ? ", maybe more" : ""}`,
+  };
+};
+
+/** Whom a text tells, in words; `isMore` when the rest of it was not searched. */
+const tellsSaid = (names: readonly string[], isMore: boolean): Phrase => {
+  const said = names.join(", ");
+  return {
+    brief: `TELLS ${said}${isMore ? ", MAYBE OTHERS" : ""}`,
+    full: `Tells ${said}${isMore ? ", maybe others its long text names" : ""}`,
+  };
+};
+
+/** Everyone the texts mention, whole, or nothing: `Tells @ada`. */
+export const tells = (...texts: Texts): Phrase | undefined => {
+  const { isMore, text } = searched(texts);
+  const names = mentionsIn(text);
+  if (names.length > 0) {
+    return tellsSaid(names, isMore);
+  }
+  return isMore
+    ? { brief: "MAY TELL PEOPLE", full: "Its long text may tell people" }
+    : undefined;
+};
+
+/**
+ * Who is told: `others`, and everyone the texts mention. A line short of room names only those: that
+ * GitLab tells who follows a thing is so for every change of it.
+ */
+export const told = (others: string, ...texts: Texts): Phrase => {
+  const { isMore, text } = searched(texts);
+  const mentioned = tells(...texts);
+  return {
+    brief: mentioned?.brief ?? "",
+    full: tellsSaid([...mentionsIn(text), others], isMore).full,
+    spare: mentioned?.full ?? "",
+  };
+};
+export const WATCHERS = "watchers";
+export const FOLLOWERS = "followers";
+
+/** What a pipeline that starts, or may start, can do. */
+export const MAY_RUN: Phrase = {
+  brief: "MAY DEPLOY, PAID CI",
+  full: "May deploy, use paid CI",
+};
+/** What finishing a pipeline can bring: GitLab then looks at the merges set to wait for it. */
+export const FOLLOWS: Phrase = {
+  brief: "MAY MERGE",
+  full: "A set merge may follow",
+};
+/** What follows when the last thing a set merge waited for is gone. */
+export const MERGES: Phrase = {
+  brief: "MAY MERGE",
+  full: "If set to, it then merges by itself",
+};
+/**
+ * A pipeline of a fork's merge request runs in the parent project, where the account may start one and
+ * the project has not turned that off; GitLab warns of it on its page, never through its API.
+ */
+export const SECRETS: Phrase = {
+  brief: "FORK GETS SECRETS",
+  full: "Runs even a fork's code with project secrets",
+};
+/** The same for what already ran: only a merge request's pipeline can be a fork's. */
+export const secretsOn = (ref: string) =>
+  ref.startsWith("refs/merge-requests/") && SECRETS;
+/** What stopping something in the middle can do. */
+export const HALFWAY: Phrase = {
+  brief: "HALTS A DEPLOY",
+  full: "A deploy it is doing stops halfway",
+};
+/**
+ * What a push does beside starting a pipeline: GitLab looks again at every merge request from that
+ * branch and into it, and merges one that was set to wait and now can be. Whoever takes part in one
+ * from it is told.
+ */
+export const PUSHES: Phrase = {
+  brief: "MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI",
+  full: "A set merge into it may go, one from it is cancelled, approvals may go. May deploy, use paid CI. Tells who is in its MRs",
+  spare: "May merge, cancel a set merge, undo approvals, deploy, use paid CI",
+};
+/** The same for a branch that is new: nothing was agreed about it, and nobody is told. */
+export const PUSHES_NEW: Phrase = {
+  brief: "MAY MERGE, DEPLOY, PAID CI",
+  full: "A set merge into it may go. May deploy, use paid CI",
+  spare: "May merge, deploy, use paid CI",
+};
+/** The same for a merge, which pushes to its target. */
+export const PUSHES_ON: Phrase = {
+  brief: "MAY MERGE OTHERS, DEPLOY, PAID CI",
+  full: "Other set merges into it may go. May deploy, use paid CI",
+  spare: "May merge others, deploy, use paid CI",
+};
+export const CANCELS: Phrase = {
+  brief: "CANCELS SET MERGE",
+  full: "Cancels a set merge",
+};
+
+/** Names of labels, whole, or that there are none. */
+export const labels = (names: readonly string[]) =>
+  names.length === 0 ? "none" : names.map(whole).join(", ");
+
+/** The same for labels put on something: GitLab makes one that does not exist yet. */
+export const putOn = (names: readonly string[]) =>
+  `${labels(names)}${names.length === 0 ? "" : " (made if missing)"}`;
+
+const strict = new TextDecoder("utf-8", { fatal: true });
+/** How much of a file is read to show its start: more than a line has room for. */
+const START = 400;
+
+/** The start of a file's bytes, when they are a text. */
+const textOf = (base64: string): string | undefined => {
+  let start: string | undefined;
+  try {
+    const bytes = Uint8Array.from(
+      atob(base64.slice(0, START)),
+      (byte) => byte.codePointAt(0) ?? 0
+    );
+    // A character cut in half at the end of what is read is no reason to call it no text.
+    const text = strict.decode(bytes, { stream: base64.length > START });
+    start = text.includes("\0") ? undefined : text;
+  } catch {
+    // No text: its size says what can be said.
+  }
+  return start;
+};
+
+/** A file as the person reads it: how large, and how it begins when it is a text. */
+export const fileOf = (base64: string, most: number) => {
+  const size = Math.floor((base64.replaceAll("=", "").length * 3) / 4);
+  const text = textOf(base64);
+  return `${size} bytes${text === undefined ? "" : `, ${quoted(text, most)}`}`;
+};
+
+/** CI/CD variables as the person reads them. */
+export const withVariables = (
+  variables: Readonly<Record<string, string>> | undefined,
+  most: number
+) => {
+  const given = Object.entries(variables ?? {});
+  return given.length === 0
+    ? ""
+    : ` with ${listing(...given.map(([key, value]) => `${key}=${quoted(value, most)}`))}`;
+};

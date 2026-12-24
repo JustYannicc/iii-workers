@@ -25,11 +25,19 @@ export const Project = Schema.Struct({
     description: "None for an empty repository.",
   }),
   description: Schema.NullOr(Schema.String),
+  enforce_auth_checks_on_uploads: maybe(Schema.Boolean).annotate({
+    description:
+      "true: only who sees the project opens an uploaded image, video or audio file. Otherwise anyone with its address may.",
+  }),
   id: Schema.Int,
   last_activity_at: Schema.String,
   name: Schema.String,
   open_issues_count: Schema.optionalKey(Schema.Int),
   path_with_namespace: Schema.String,
+  squash_option: maybe(Schema.String).annotate({
+    description:
+      "Whether merging squashes commits: never, always, default_on or default_off.",
+  }),
   star_count: Schema.optionalKey(Schema.Int),
   visibility: Schema.optionalKey(Schema.String),
   web_url: Schema.String,

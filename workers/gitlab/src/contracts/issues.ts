@@ -1,5 +1,5 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Issues: find, read, open, change, close and comment on them.
+// Issues: find and read them. Opening, changing, closing and commenting are in issue-changes.ts.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -13,12 +13,10 @@ import {
   maybe,
   Milestone,
   Note,
-  NumericId,
   optional,
   paging,
   ProjectId,
   User,
-  UserIds,
   NextPage,
 } from "./shapes.ts";
 
@@ -44,7 +42,6 @@ export const Issue = Schema.Struct({
 export type Issue = typeof Issue.Type;
 
 const issue = { account, iid: Iid, project: ProjectId };
-const DueDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
 
 export const listIssues = defineFunction({
   description:
@@ -121,80 +118,4 @@ export const listIssueNotes = defineFunction({
     next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
-});
-
-const assignees = optional(
-  UserIds,
-  "The user ids to assign; replaces the ones it has."
-);
-
-export const createIssue = defineFunction({
-  description: "Opens a GitLab issue in a project.",
-  error: Failure,
-  id: "gitlab::issue::create",
-  input: Schema.Struct({
-    account,
-    assignee_ids: assignees,
-    confidential: optional(Schema.Boolean, "Only project members may see it."),
-    description: optional(Schema.String, "The description, Markdown."),
-    due_date: optional(DueDate, "When it is due, as YYYY-MM-DD."),
-    labels: optional(Labels, "Labels to put on it."),
-    milestone_id: optional(NumericId, "The milestone to put it in."),
-    project: ProjectId,
-    title: Schema.NonEmptyString,
-  }),
-  output: Issue,
-});
-
-export const editIssue = defineFunction({
-  description:
-    "Changes a GitLab issue: its title, description, labels, assignees, due date or milestone; closes or reopens it. Fields left out stay as they are.",
-  error: Failure,
-  id: "gitlab::issue::edit",
-  input: Schema.Struct({
-    ...issue,
-    add_labels: optional(Labels, "Labels to add."),
-    assignee_ids: assignees,
-    confidential: optional(Schema.Boolean, "Only project members may see it."),
-    description: optional(Schema.String, "The new description, Markdown."),
-    due_date: optional(
-      Schema.NullOr(DueDate),
-      "When it is due, as YYYY-MM-DD; null clears it."
-    ),
-    milestone_id: optional(
-      Schema.NullOr(NumericId),
-      "The milestone; null takes it out."
-    ),
-    remove_labels: optional(Labels, "Labels to take off."),
-    state: optional(
-      Schema.Literals(["close", "reopen"]),
-      "Close or reopen it."
-    ),
-    title: optional(Schema.NonEmptyString, "The new title."),
-  }),
-  output: Issue,
-});
-
-export const closeIssue = defineFunction({
-  description: "Closes a GitLab issue, with a comment first if one is given.",
-  error: Failure,
-  id: "gitlab::issue::close",
-  input: Schema.Struct({
-    ...issue,
-    comment: optional(Schema.NonEmptyString, "Why it is closed, Markdown."),
-  }),
-  output: Issue,
-});
-
-export const commentIssue = defineFunction({
-  description: "Comments on a GitLab issue as the account.",
-  error: Failure,
-  id: "gitlab::issue::comment",
-  input: Schema.Struct({
-    ...issue,
-    body: Schema.NonEmptyString.annotate({
-      description: "The comment, Markdown.",
-    }),
-  }),
-  output: Note,
 });

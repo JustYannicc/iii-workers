@@ -1,0 +1,152 @@
+// The line a person approves, and their words in it. The gate cuts a line at 256 characters, so a
+// long text is shortened here, where it can be seen, and never pushes out what the call does. People,
+// projects, addresses and accounts are never shortened: two may differ only in what would be left out.
+// A branch the call's id settles is, last (`Room`). A line that does not fit then refuses the call
+// (contracts/asking.ts).
+const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
+const TURNING =
+  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+
+/** A whole text in quotes, with what could pass for the end of it escaped. */
+export const whole = (words: string) =>
+  JSON.stringify(words).replaceAll(
+    TURNING,
+    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
+  );
+
+/** The start of a text in quotes, at most `room` characters as shown, cut between characters. */
+export const quoted = (words: string, room: number) => {
+  const most = Math.max(room, LEAST);
+  if (words.length <= most && whole(words).length <= most) {
+    return whole(words);
+  }
+  let start = "";
+  // One more than fits, so a long text is not taken apart to its end.
+  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
+    if (whole(`${start}${segment}…`).length > most) {
+      break;
+    }
+    start += segment;
+  }
+  return whole(`${start}…`);
+};
+
+/** Which account a call acts for, its name whole: another of the person's may begin the same. */
+const asAccount = (account: string | undefined, say: Say) => {
+  if (account === undefined) {
+    // No account can be called that: a name has no blank.
+    return say({
+      brief: "the default",
+      full: "default account",
+      spare: "the default",
+    });
+  }
+  return say({
+    // A name in connect is letters, digits and -, so nothing in it could pass for the end of the line.
+    brief: PLAIN.test(account) ? account : whole(account),
+    full: `account ${whole(account)}`,
+    spare: whole(account),
+  });
+};
+
+/**
+ * Words of the line itself: in full, still in plain words but fewer where that has no room, and in
+ * capitals where that has none either. Without `spare` the full words stand in for it.
+ */
+export interface Phrase {
+  readonly brief: string;
+  readonly full: string;
+  readonly spare?: string;
+}
+/** Which of them a line is being written with. */
+export type Say = (phrase: Phrase) => string;
+
+/** What holds nothing that could be read as something else than a name: no blank, quote or comma. */
+const PLAIN = /^[A-Za-z0-9][\w./+-]*$/u;
+/** A branch, a tag, a folder or a file, whole: short of room without quotes, where it can do without. */
+export const refSaid = (say: Say, ref: string) => {
+  const bare = PLAIN.test(ref) ? ref : whole(ref);
+  return say({ brief: bare, full: whole(ref), spare: bare });
+};
+
+/** What a line may still leave out once its words are short and its texts are at their shortest. */
+export interface Room {
+  /** How long a branch the call's id already settles may be. */
+  readonly names: number;
+  /** Whether what is written into files is shown. */
+  readonly texts: boolean;
+}
+
+/**
+ * A branch that the call's own id settles, and that is read again before anything changes: where
+ * there is no room, its two ends. Any other branch is whole (`refSaid`). One of a merge request
+ * (`refs/…`) or in quotes is whole too.
+ */
+export const settledRef = (say: Say, ref: string, { names }: Room) => {
+  if (ref.length <= names || !PLAIN.test(ref) || ref.startsWith("refs/")) {
+    return refSaid(say, ref);
+  }
+  const start = Math.ceil((names - 1) / 2);
+  return `${ref.slice(0, start)}…${ref.slice(start + 1 - names)}`;
+};
+
+/** Whether a line has no room even in short words, and names are being cut. */
+export const isTight = ({ names }: Room) => Number.isFinite(names);
+
+/** What the gate shows of a line. */
+const SHOWN = 256;
+
+/** The shortest a text that is said at all gets. */
+const LEAST = 8;
+
+/** How long each text of a line may be, the longest that fits first. */
+const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
+/** The shortest a text gets before the line's own words do. */
+const ENOUGH = 20;
+
+/** How long a name that may be cut may be, the longest that fits first. */
+const NAMES = [60, 45, 36, 30, 24, 20] as const;
+const WHOLE: Room = { names: Number.POSITIVE_INFINITY, texts: true };
+
+const FULL: Say = ({ full }) => full;
+const SPARE: Say = ({ full, spare }) => spare ?? full;
+const BRIEF: Say = ({ brief }) => brief;
+
+/** Whether the gate shows all of a line. */
+export const isShown = (line: string) => line.length <= SHOWN;
+
+/**
+ * The line a person approves: what the call does, then whose account it is. In full words with the
+ * longest texts that leave the whole line shown; where even short texts do not, in fewer words, then in
+ * the short ones the README explains. Then the names that may be are cut, and last what goes into files
+ * is left out.
+ */
+export const fitted = (
+  says: (most: number, say: Say, room: Room) => string,
+  account: string | undefined
+) => {
+  const line = (say: Say, most: number, room: Room) =>
+    `${says(most, say, room)}. As ${asAccount(account, say)}`;
+  const enough = LENGTHS.filter((most) => most >= ENOUGH);
+  const lines = [
+    ...enough.map((most) => line(FULL, most, WHOLE)),
+    ...enough.map((most) => line(SPARE, most, WHOLE)),
+    ...LENGTHS.map((most) => line(BRIEF, most, WHOLE)),
+    ...[true, false].flatMap((texts) =>
+      NAMES.map((names) => line(BRIEF, LEAST, { names, texts }))
+    ),
+  ];
+  return lines.find(isShown) ?? lines.at(-1) ?? "";
+};
+
+/** What a call changes, only what was given: `rename it to "Home", close it`. */
+export const listing = (...parts: readonly (string | false | undefined)[]) =>
+  parts
+    .filter((part) => part !== undefined && part !== false && part !== "")
+    .join(", ");
+
+/** A field's name for a message, when it is one: anything else a caller wrote is not repeated. */
+export const fieldName = (name: string) =>
+  /^[a-z][a-z0-9_]{0,40}$/iu.test(name) ? name : "of that name";

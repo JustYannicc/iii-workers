@@ -4,6 +4,7 @@
 // person reads in GitLab's API docs holds here; fields not named are dropped.
 import { Schema } from "effect";
 
+import { isGroup, isNamedProject, isProject, isPlainBranch } from "../paths.ts";
 import { service } from "../service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -21,30 +22,46 @@ export const optional = <S extends Schema.Top>(
 export const maybe = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(Schema.NullOr(schema));
 
-const PROJECT = /^(?:[0-9]+|[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+)$/u;
-const GROUP = /^(?:[0-9]+|[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)$/u;
 const notDots = (value: string) =>
   value.split("/").every((part) => part !== "." && part !== "..") ||
   "a path may not hold . or .. parts";
 
 export const ProjectId = Schema.String.check(
-  Schema.isPattern(PROJECT),
-  Schema.makeFilter(notDots)
+  Schema.makeFilter(
+    (value: string) =>
+      isProject(value) ||
+      "a project is its full path such as group/project, or its numeric id"
+  )
 ).annotate({
   description:
     "The project: its full path such as group/subgroup/project, or its numeric id.",
 });
 
+/** The same for a function that asks: a number says nothing to the person approving it. */
+export const NamedProject = Schema.String.check(
+  Schema.makeFilter(
+    (value: string) =>
+      isNamedProject(value) ||
+      "name the project by its full path such as group/project (path_with_namespace of gitlab::repo::view), not by its number: the person approving reads it"
+  )
+).annotate({
+  description:
+    "The project's full path such as group/subgroup/project, never its number: the person reads it when approving.",
+});
+
 export const GroupId = Schema.String.check(
-  Schema.isPattern(GROUP),
-  Schema.makeFilter(notDots)
+  Schema.makeFilter(
+    (value: string) =>
+      isGroup(value) ||
+      "a group is its full path such as group/subgroup, or its numeric id"
+  )
 ).annotate({
   description: "The group: its full path such as group/subgroup, or its id.",
 });
 
 /** A file's path in a repository, such as src/index.ts. */
 export const FilePath = Schema.NonEmptyString.check(
-  Schema.isPattern(/^[^\0\\]+$/u),
+  Schema.isPattern(/^[^\p{Cc}\\]+$/u),
   Schema.makeFilter(notDots)
 ).annotate({ description: "The path in the repository, such as src/a.ts." });
 
@@ -68,6 +85,14 @@ export const Ref = Schema.NonEmptyString.check(
       "a ref holds no control characters and no .., and is not ."
   )
 );
+
+const plainName = Schema.makeFilter(
+  (value: string) =>
+    isPlainBranch(value) ||
+    "give the branch's plain name: main, not refs/heads/main"
+);
+/** The same for a function that asks, where one branch has one name: it is compared, and read. */
+export const PlainRef = Ref.check(plainName);
 
 export const Iid = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 export const NumericId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -174,5 +199,32 @@ export const Milestone = Schema.Struct({
 });
 
 /** Labels to put on an item, by name. */
-export const Labels = Schema.Array(Schema.NonEmptyString);
-export const UserIds = Schema.Array(NumericId);
+export const Labels = Schema.Array(
+  Schema.NonEmptyString.check(
+    Schema.makeFilter(
+      (label: string) =>
+        !label.includes(",") ||
+        "a label's name holds no comma, where GitLab ends one label and begins the next: give each on its own"
+    )
+  )
+);
+/** Somebody's username, without the @. */
+export const Username = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/u)
+);
+/** People by username, which the person approving reads. */
+export const Usernames = Schema.Array(Username);
+
+/** A commit by its whole hash, as GitLab compares it with the head. */
+export const Sha = Schema.String.check(
+  Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)
+);
+
+/** What a thing is called now, for the person approving a change of it. */
+const asNow = (what: string) => ({
+  description: `The ${what} as it is now. The person reads it when approving, and nothing changes when it is another.`,
+});
+export const nameNow = (what: string) =>
+  Schema.NonEmptyString.annotate(asNow(what));
+export const refNow = (what: string) =>
+  Schema.NonEmptyString.check(plainName).annotate(asNow(what));
