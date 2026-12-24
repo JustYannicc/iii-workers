@@ -672,10 +672,11 @@ const routed = (
 const limitLabel = (scope: string | undefined) =>
   scope === undefined ? {} : { limit_scope: scope };
 
-/** What an answer says of a redirect that was not followed, filled one field at a time. */
+/** What an answer says of redirects, filled one field at a time. */
 interface NamedRedirect {
   redirect?: string | null;
   redirect_host?: string | null;
+  became_read?: true;
 }
 
 /**
@@ -688,10 +689,11 @@ export const namedRedirect = (
   service: Service,
   { media, redirects }: Pick<typeof request.input.Type, "media" | "redirects">,
   {
+    became_read: becameRead,
     redirect,
     redirect_host: host,
-  }: Pick<ApiResponse, "redirect" | "redirect_host" | "status">
-): Pick<ApiResponse, "redirect" | "redirect_host"> => {
+  }: Pick<ApiResponse, "became_read" | "redirect" | "redirect_host" | "status">
+): NamedRedirect => {
   const isNamed = service.api.discovered === undefined && media === undefined;
   if (redirects === "none") {
     return {
@@ -705,6 +707,9 @@ export const namedRedirect = (
   }
   if (isNamed && host !== undefined) {
     named.redirect_host = host;
+  }
+  if (becameRead === true) {
+    named.became_read = becameRead;
   }
   return named;
 };

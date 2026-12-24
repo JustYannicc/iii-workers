@@ -75,7 +75,7 @@ export interface Answer {
   /**
    * The answer's paging, redirect and rate-limit headers; none unless given. A redirect is one with
    * its status and `location`: the stand-in follows none, and tells a write and a
-   * request with `redirects` of it.
+   * request with `redirects` of it. Connect would read the result of one with `redirects: "result"`.
    */
   readonly headers?: Readonly<Record<string, string>>;
 }

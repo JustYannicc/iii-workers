@@ -28,26 +28,26 @@ import { codeIn, refusalBody } from "./error-code.ts";
 import type { Refusal } from "./error-code.ts";
 import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
 import { GOOGLE_APIS_PAGE, googleApiOf } from "./google-apis.ts";
+import { asksFor, REDIRECTS } from "./http-redirects.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
+import type { Said } from "./said.ts";
 import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
 import { wordsOf } from "./service-choice.ts";
 import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
 
-const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+/** What a write leaves open, said after `first`: whether it was done. */
+const leftOpen = (first: Said) =>
+  say("said.joined", { first, rest: say("kit.redirected-write") });
 
 /** Whether an answer says neither that a write was done nor that it was refused: any 3xx. */
-const isUndecided = (status: number, method: ServiceCall["method"]) =>
-  method !== "GET" && status >= 300 && status < 400;
+const isUndecided = (status: number) => status >= 300 && status < 400;
 
 /** Why an answer is no 2xx, in connect's words: by its status, and for a write by what that leaves open. */
 const meantFor = (status: number, method: ServiceCall["method"]) =>
-  isUndecided(status, method)
-    ? say("said.joined", {
-        first: say(REDIRECTS.has(status) ? "kit.redirected" : "kit.undecided"),
-        rest: say("kit.redirected-write"),
-      })
+  method !== "GET" && isUndecided(status)
+    ? leftOpen(say(REDIRECTS.has(status) ? "kit.redirected" : "kit.undecided"))
     : meantBy(status);
 
 /**
@@ -167,13 +167,17 @@ export interface ServiceCall {
   readonly media?: { readonly origin: string } | undefined;
   /**
    * Left out, a redirect within the service is followed, and for a GET one out of it too, as a file at
-   * another host needs; a write follows none out of the service. `none`: none is followed at all.
-   * `result`: for a service that keeps the result of a write at another host, a 301, 302 or 303 that
-   * leaves the service is read there, without the credential or anything the write carried. One that is
-   * not followed is a `ServiceRefused` with its status, naming another host it leads to when that has a
-   * name on the internet; for a write it says that nobody can tell whether the change was made.
+   * another host needs; a write follows none out of the service, and a PUT, a PATCH or a DELETE no 301
+   * or 302 at all. `none`: none is followed at all.
+   * `result`: for a service that keeps the result of a write at another host, a 303, and for a POST a
+   * 301 or 302, that leaves the service is read there, without the credential or anything the
+   * write carried. One that is not followed is a `ServiceRefused` with its status, naming another host
+   * it leads to when that has a name on the internet; for a write it says that nobody can tell whether
+   * the change was made, as does any refusal of the read that a redirect made of it.
    */
   readonly redirects?: "none" | "result" | undefined;
+  /** Only on a POST that reads: see ReadingPost. */
+  readonly reads?: undefined;
 }
 
 /**
@@ -186,6 +190,12 @@ export interface AccountCall extends Omit<ServiceCall, "account"> {
   readonly account?: string | ExactAccount | undefined;
 }
 
+/** A POST that only reads, such as a search: a refusal of it speaks of no change. */
+export interface ReadingPost extends Omit<AccountCall, "method" | "reads"> {
+  readonly method: "POST";
+  readonly reads: true;
+}
+
 /** Where a redirect within the service leads: always a read. */
 export interface RedirectedTo {
   readonly path: string;
@@ -196,8 +206,9 @@ export interface RedirectedTo {
 const MOST_REDIRECTS = 5;
 
 /**
- * What a redirect asks for. 307 and 308 repeat the request: a write is never repeated at an address
- * nobody asked for. A name given twice in a query has no place in ours.
+ * The read a redirect asks for; undefined for one that would send a write again, since none is repeated
+ * at an address nobody asked for, or that asks for nothing. A name given twice in a query has no place
+ * in ours.
  */
 const redirectedTo = (
   redirect: string,
@@ -209,12 +220,23 @@ const redirectedTo = (
     ...new URLSearchParams(at === -1 ? "" : redirect.slice(at)).entries(),
   ];
   const query = Object.fromEntries(pairs);
-  const repeats = status === 307 || status === 308;
-  return (repeats && method !== "GET") ||
+  return (method !== "GET" && asksFor(status, method) !== "read") ||
     Object.keys(query).length !== pairs.length
     ? undefined
     : { path: at === -1 ? redirect : redirect.slice(0, at), query };
 };
+
+/** An answer with the headers connect passes back. */
+export interface WithHeaders {
+  readonly body: unknown;
+  readonly headers: Readonly<Record<string, string>>;
+  /**
+   * A redirect made a GET of a request that changes something, and this is the answer to that GET. A
+   * service that makes a thing and points to it answers so, and so does one that points to its start
+   * page having done nothing: only the worker can tell which, by what the body holds.
+   */
+  readonly becameRead?: true;
+}
 
 /** A file or an image as the service answered it. */
 export interface Download {
@@ -244,7 +266,10 @@ const secondsIn = (retryAfter: string | undefined) =>
  * which connect holds to the description; and that it goes no further than there, when it says so.
  * Any other goes as it always has.
  */
-const aimedAt = <A extends object>(input: AccountCall, sent: A) => {
+const aimedAt = <A extends object>(
+  input: AccountCall | ReadingPost,
+  sent: A
+) => {
   const targeted =
     input.target === undefined ? sent : { ...sent, target: input.target };
   const stored =
@@ -272,7 +297,7 @@ export const defineService = (service: Service) => {
   // A GET as one exact account through connect::request-exact: a connect from before it has no such
   // function, so nothing is sent. The worker's event has the status alone.
   const exactly = Effect.fnUntraced(function* exactly(
-    input: AccountCall,
+    input: AccountCall | ReadingPost,
     account: ExactAccount,
     answer: "json" | "base64"
   ) {
@@ -324,7 +349,7 @@ export const defineService = (service: Service) => {
 
   /** One request as the account it names, or the default. */
   const asNamed = Effect.fnUntraced(function* asNamed(
-    input: AccountCall,
+    input: AccountCall | ReadingPost,
     account: string | undefined,
     answer: "json" | "base64",
     reportLimits?: true,
@@ -399,10 +424,13 @@ export const defineService = (service: Service) => {
     return response;
   });
 
-  /** The answer, or `ServiceRefused` when it is not a 2xx. */
+  /**
+   * The answer, or `ServiceRefused` when it is not a 2xx. `isOpen`: the answer is to a read that a
+   * write became, so that its status does not say whether the write was done.
+   */
   const accepted = Effect.fnUntraced(function* accepted<
     A extends Pick<typeof request.output.Type, "body" | "headers" | "status">,
-  >(response: A, answer: "json" | "base64") {
+  >(response: A, answer: "json" | "base64", isOpen: boolean) {
     if (response.status < 200 || response.status >= 300) {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
@@ -414,7 +442,7 @@ export const defineService = (service: Service) => {
       return yield* serviceRefused(
         service.name,
         response.status,
-        reason,
+        isOpen ? leftOpen(say("kit.became-read")) : reason,
         code,
         secondsIn(response.headers?.["retry-after"])
       );
@@ -423,37 +451,36 @@ export const defineService = (service: Service) => {
   });
 
   /**
-   * Fails with a redirect that was not followed: any that comes back for a write or for a call with
-   * `redirects: "none"`. A write answered with any other 3xx says as little of whether it was done, and
-   * fails so too.
+   * Fails with a redirect that was not followed: any that comes back for a request that is no GET, or
+   * for a call with `redirects: "none"`. A write answered with any other 3xx says as little of whether
+   * it was done, and fails so too.
    */
   const stopped = Effect.fnUntraced(function* stopped(
-    { account, method, redirects }: AccountCall,
+    { account, method, reads, redirects }: AccountCall | ReadingPost,
     response: Pick<
       typeof request.output.Type,
       "body" | "redirect" | "redirect_host" | "status"
     >
   ) {
-    const isRead = method === "GET";
-    if (isRead && redirects !== "none") {
-      return;
-    }
+    const isHeld = redirects === "none";
     // An exact account's request follows none, and says nothing of one.
     if (
-      redirects === "none" &&
+      isHeld &&
       response.redirect === undefined &&
       !Predicate.isObject(account)
     ) {
       return yield* unavailable(service.id, say("kit.redirect-unknown"));
     }
     const { status } = response;
-    if (!(isRead ? REDIRECTS.has(status) : isUndecided(status, method))) {
+    const isWrite = method !== "GET" && reads !== true;
+    const isStopped = REDIRECTS.has(status) && (isHeld || method !== "GET");
+    if (!(isStopped || (isWrite && isUndecided(status)))) {
       return;
     }
     return yield* serviceRefused(
       service.name,
       status,
-      isRead ? say("kit.redirected") : meantFor(status, method),
+      isWrite ? meantFor(status, method) : say("kit.redirected"),
       undefined,
       undefined,
       response.redirect_host ?? undefined
@@ -462,7 +489,7 @@ export const defineService = (service: Service) => {
 
   // One request through connect; a non-2xx answer is `ServiceRefused`.
   const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
-    input: AccountCall,
+    input: AccountCall | ReadingPost,
     answer: "json" | "base64",
     reportLimits?: true
   ) {
@@ -471,7 +498,9 @@ export const defineService = (service: Service) => {
       ? exactly(input, account, answer)
       : asNamed(input, account, answer, reportLimits);
     yield* stopped(input, response);
-    return yield* accepted(response, answer);
+    const isOpen =
+      "became_read" in response && response.became_read && input.reads !== true;
+    return yield* accepted(response, answer, isOpen);
   });
 
   /**
@@ -508,7 +537,11 @@ export const defineService = (service: Service) => {
       const where = to === undefined ? undefined : held(to);
       if (to === undefined || where === undefined) {
         yield* stopped(input, response);
-        const { body } = yield* accepted(response, "json");
+        const { body } = yield* accepted(
+          response,
+          "json",
+          asked.method !== input.method
+        );
         return body;
       }
       const log = yield* EvlogLogger;
@@ -526,19 +559,24 @@ export const defineService = (service: Service) => {
   });
 
   /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
-  const send = (input: AccountCall) =>
+  const send = (input: AccountCall | ReadingPost) =>
     exchange(input, "json").pipe(Effect.map((response) => response.body));
 
   /**
    * Send a request and return the answer's body with the headers connect passes back: `link` for
    * the next page, the rate limits, and those the description's api.pass_headers names.
    */
-  const sendWithHeaders = (input: AccountCall) =>
+  const sendWithHeaders = (input: AccountCall | ReadingPost) =>
     exchange(input, "json").pipe(
-      Effect.map((response) => ({
-        body: response.body,
-        headers: response.headers ?? {},
-      }))
+      Effect.map((response): WithHeaders => {
+        const answer = {
+          body: response.body,
+          headers: response.headers ?? {},
+        };
+        return "became_read" in response && response.became_read
+          ? { ...answer, becameRead: true }
+          : answer;
+      })
     );
 
   /**
