@@ -26,6 +26,7 @@ HOST_FILES = ("restart.py", "restart_files.py", "restart_loop.py", "restart_stop
               "launch.py", "installed.py", "docker_task.py", "task_files.py", "failure_modes.py",
               "trace_policy.py", "trace_admission.py",
               "console_port.py",
+              "slack_alarms.py",
               "front_control.py",
               "front_dispatch.py",
               "front_history.py",
@@ -147,7 +148,7 @@ def stage(args):
         root.mkdir()
         workers = HERE.parents[2] / "workers"
         stage_engine(root / "engine", workers, args.iii, args.tailscale, args.tailscale_sha256,
-                     args.backend, args.vault, args.archives, args.receipts)
+                     args.backend, args.vault, args.archives, args.receipts, args.slack)
         stage_proxy(root / "proxy", args.proxy)
         for name in (*WORKERS, "gateway"):
             stage_worker(root / name, workers, name)
@@ -209,7 +210,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(required=True, dest="operation")
     prepare = actions.add_parser("stage")
-    for key in ("iii", "tailscale", "proxy", "archives", "receipts", "output"):
+    for key in ("iii", "tailscale", "slack", "proxy", "archives", "receipts", "output"):
         prepare.add_argument("--" + key, required=True, type=Path)
     for key in ("tailscale-sha256", "backend", "runtime"):
         prepare.add_argument("--" + key, required=True)

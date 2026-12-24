@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 POOL_RUNTIME = HERE.parent
 sys.path.insert(0, str(POOL_RUNTIME))
 import assemble
-from managed import console_port
+from managed import console_port, slack_alarms
 from managed.failure_modes import check_bindings
 from offline_stock import locked_packages, seed
 
@@ -188,6 +188,7 @@ def stage_engine(
     vault: str | None,
     archives: Path,
     receipts: Path,
+    slack: Path,
 ) -> None:
     """Create a frozen, standalone engine build context at a new path."""
     context = Path(context)
@@ -205,6 +206,9 @@ def stage_engine(
     tailscale = _regular(Path(tailscale), executable=True)
     if _digest(tailscale) != tailscale_sha256:
         raise ValueError("Unexpected Tailscale worker digest")
+    slack = _regular(Path(slack), executable=True)
+    if _digest(slack) != slack_alarms.BINARY_SHA256:
+        raise ValueError("Unexpected pinned Linux ARM64 slack worker")
     pin = RELEASES["0.28.0"]["platforms"]["linux-arm64"]["binarySha256"]
     if _digest(iii) != pin:
         raise ValueError("Unexpected pinned Linux ARM64 iii binary")
@@ -228,12 +232,16 @@ def stage_engine(
     ):
         _copy_worker(workers, project, name, required)
     assemble.copy(tailscale, project / "workers/tailscale/tailscale", executable=True)
-    (project / "workers/tailscale").chmod(0o755)
+    assemble.copy(slack, project / "workers/slack/slack", executable=True)
+    for name in ("tailscale", "slack"):
+        (project / "workers" / name).chmod(0o755)
 
     lock = POOL_RUNTIME / "worker-compose.lock"
-    assemble.copy(lock, project / "worker-compose.lock")
-    (project / "worker-compose.yaml").write_text(compose, encoding="utf-8")
-    (project / "worker-compose.yaml").chmod(0o444)
+    for name, text in (("worker-compose", compose), (slack_alarms.PROJECT, slack_alarms.project(compose))):
+        # Compose reads the lock beside each project. Slack is pinned above, not in the lock.
+        assemble.copy(lock, project / (name + ".lock"))
+        (project / (name + ".yaml")).write_text(text, encoding="utf-8")
+        (project / (name + ".yaml")).chmod(0o444)
     _mkdir(project / "config", 0o700)
 
     image_home = context / "image-home"

@@ -15,7 +15,7 @@ MANAGED = HERE.parents[1]
 sys.path.insert(0, str(MANAGED.parent))
 import fixtures
 import offline_stock
-from managed import engine_release, release
+from managed import engine_release, release, slack_alarms
 from managed.failure_modes import child_modes
 
 REGISTRY = "127.0.0.1:5057"
@@ -86,6 +86,10 @@ def stock(work, backend, source):
         (receipts / name).mkdir(parents=True)
         shutil.copyfile(directory / offline_stock.RECEIPT, receipts / name / offline_stock.RECEIPT)
     print("Frozen installation supplied all three original receipts")
+    package = work / "slack.tar.gz"
+    download(slack_alarms.URL, package, slack_alarms.ARCHIVE_SHA256)
+    run("tar", "-xzf", package, "-C", work, "slack")
+    assert release.digest(work / "slack") == slack_alarms.BINARY_SHA256
 
 
 def proxy(root, path):
@@ -173,6 +177,7 @@ def assemble(work, number, backend, base, source, proxy_dir):
                    "--iii", work / "iii", "--tailscale", work / "tailscale",
                    "--tailscale-sha256", release.digest(work / "tailscale"),
                    "--archives", work / "archives", "--receipts", work / "receipts",
+                   *(["--slack", work / "slack"] if (builder[-1].parent / "slack_alarms.py").exists() else []),
                    "--proxy", proxy_dir, "--backend", backend, cwd=source)
     assert re.fullmatch(r"Stage SHA256 [0-9a-f]{64}", response)
     fingerprint = response.split()[-1]

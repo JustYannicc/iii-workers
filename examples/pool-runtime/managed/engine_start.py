@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import sys
 
 PROJECT = Path("/opt/pool/project")
@@ -13,6 +15,8 @@ IMAGE_PACKAGES = Path("/opt/pool/image-home/.iii/compose/packages")
 RUNTIME_HOME = Path("/run/pool/home")
 RUNTIME_PACKAGES = RUNTIME_HOME / ".iii/compose/packages"
 III = "/usr/local/bin/iii"
+SLACK_SETTINGS = PROJECT / "config/default-slack.yaml"
+PROJECTS = {None: "worker-compose.yaml", "1": "worker-compose.slack.yaml"}
 
 
 def _directory(path: Path, *, writable: bool = False) -> None:
@@ -56,7 +60,7 @@ def prepare_home() -> None:
     _validate_cache(RUNTIME_PACKAGES)
 
 
-def command() -> list[str]:
+def command(project: str) -> list[str]:
     return [
         III,
         "--no-update-check",
@@ -64,7 +68,7 @@ def command() -> list[str]:
         "--up",
         "--frozen",
         "--file",
-        str(PROJECT / "worker-compose.yaml"),
+        str(PROJECT / project),
     ]
 
 
@@ -77,9 +81,19 @@ def main() -> None:
         raise SystemExit("The frozen managed engine package cache is unavailable") from None
 
     if sys.argv[1:] == ["build"]:
-        os.execv(III, [III, "--no-update-check", "compose", "build", "--frozen"])
+        for project in PROJECTS.values():
+            subprocess.run([III, "--no-update-check", "compose", "build", "--frozen", "--file", project], check=True)
+        return
     if sys.argv[1:]:
         raise SystemExit("Unexpected managed engine arguments")
+    project = PROJECTS.get(os.environ.get("POOL_SLACK"))
+    if project is None:
+        raise SystemExit("Unexpected managed engine project")
+    if project == PROJECTS["1"]:
+        # Compose merges the project's settings into stored ones. A leftover could add a token
+        # or keep Slack from starting, so Slack begins without any. Failing here stops nothing.
+        with contextlib.suppress(OSError):
+            SLACK_SETTINGS.unlink()
     state = Path("/run/pool/state/worker-state")
     state.mkdir(mode=0o700, exist_ok=True)
     _directory(state, writable=True)
@@ -88,7 +102,7 @@ def main() -> None:
     environment["III_TELEMETRY_ENABLED"] = "false"
     # The configuration worker rewrites its entry on each registration.
     os.umask(0o077)
-    os.execve(III, command(), environment)
+    os.execve(III, command(project), environment)
 
 
 if __name__ == "__main__":

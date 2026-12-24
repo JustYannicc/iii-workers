@@ -17,6 +17,7 @@ class ManagedEngine(unittest.TestCase):
         self.workers = Path()
         self.iii = Path()
         self.tailscale = Path()
+        self.slack = Path()
         self.archives = Path()
         self.receipts = Path()
         self.events = Path()
@@ -37,6 +38,9 @@ class ManagedEngine(unittest.TestCase):
         self.tailscale = self.root / "tailscale"
         self.tailscale.write_bytes(b"synthetic tailscale worker")
         self.tailscale.chmod(0o555)
+        self.slack = self.root / "slack"
+        self.slack.write_bytes(b"synthetic slack worker")
+        self.slack.chmod(0o555)
         self.archives = self.root / "archives"
         self.receipts = self.root / "receipts"
         self.archives.mkdir()
@@ -76,9 +80,11 @@ class ManagedEngine(unittest.TestCase):
     def stage(self, backend="keeper", vault=None):
         pin = hashlib.sha256(self.iii.read_bytes()).hexdigest()
         tail_pin = hashlib.sha256(self.tailscale.read_bytes()).hexdigest()
+        slack_pin = hashlib.sha256(b"synthetic slack worker").hexdigest()
         release = {"0.28.0": {"platforms": {"linux-arm64": {"binarySha256": pin}}}}
         with patch.dict(engine_release.RELEASES, release), \
                 patch.object(engine_release, "seed", side_effect=self.seed), \
+                patch.object(engine_release.slack_alarms, "BINARY_SHA256", slack_pin), \
                 patch.object(engine_release.assemble, "ONEPASSWORD_WASM_SHA256",
                              hashlib.sha256(b"synthetic wasm").hexdigest()):
             engine_release.stage_engine(
@@ -91,6 +97,7 @@ class ManagedEngine(unittest.TestCase):
                 vault,
                 self.archives,
                 self.receipts,
+                self.slack,
             )
 
     def test_stages_the_external_engine_and_pinned_stock_packages(self):
@@ -117,6 +124,13 @@ class ManagedEngine(unittest.TestCase):
         self.assertIn("EVENTS_ADMIN_KEY_FILE: /identity/admin.key", compose)
         self.assertEqual((project / "worker-compose.lock").read_bytes(),
                          (engine_release.POOL_RUNTIME / "worker-compose.lock").read_bytes())
+        # The second frozen project adds the pinned Slack worker and shares the stock lock.
+        self.assertEqual((project / "worker-compose.slack.yaml").read_text(),
+                         engine_release.slack_alarms.project(compose))
+        self.assertEqual((project / "worker-compose.slack.lock").read_bytes(),
+                         (project / "worker-compose.lock").read_bytes())
+        self.assertEqual((project / "workers/slack/slack").read_bytes(), self.slack.read_bytes())
+        self.assertTrue((project / "workers/slack/slack").stat().st_mode & 0o111)
         self.assertEqual((project / "config").stat().st_mode & 0o777, 0o700)
         self.assertFalse((project / "managed-engine.yaml").exists())
         self.assertFalse((project / "workers/state").exists())
@@ -168,6 +182,13 @@ class ManagedEngine(unittest.TestCase):
             self.stage("onepassword", "not/a/label")
         self.assertFalse(self.context.exists())
 
+    def test_another_slack_worker_fails_before_context_creation(self):
+        self.slack.chmod(0o755)
+        self.slack.write_bytes(b"another slack worker")
+        with self.assertRaisesRegex(ValueError, "slack worker"):
+            self.stage()
+        self.assertFalse(self.context.exists())
+
     def test_tail_digest_mismatch_fails_before_context_creation(self):
         pin = hashlib.sha256(self.iii.read_bytes()).hexdigest()
         with patch.dict(engine_release.RELEASES, {
@@ -175,7 +196,7 @@ class ManagedEngine(unittest.TestCase):
         }), self.assertRaisesRegex(ValueError, "Tailscale worker digest"):
             engine_release.stage_engine(
                 self.context, self.workers, self.iii, self.tailscale, "0" * 64,
-                "keeper", None, self.archives, self.receipts,
+                "keeper", None, self.archives, self.receipts, self.slack,
             )
         self.assertFalse(self.context.exists())
 
@@ -223,7 +244,7 @@ class EngineStart(unittest.TestCase):
             engine_start.prepare_home()
 
     def test_cli_uses_the_frozen_project_and_one_integrated_engine(self):
-        args = engine_start.command()
+        args = engine_start.command("worker-compose.yaml")
         self.assertEqual(args[:5], [engine_start.III, "--no-update-check", "compose", "--up", "--frozen"])
         self.assertEqual(args[5:], ["--file", "/opt/pool/project/worker-compose.yaml"])
 

@@ -29,6 +29,7 @@ Skip to step 2 if you received an approved archive. Use a clean Linux ARM64 GNU 
 - `RUNTIME` names a reviewed Linux ARM64 GNU image by repository and SHA-256 digest, with a shell, coreutils, Node 26.15.0, Python 3.10 or newer at `/usr/bin/python3`, CA certificates and matching Tailscale CLI and daemon. Use a clean image without inherited startup options, volumes or credentials. Include Python’s standard `ctypes` module for the build check.
 - Supply the shared libraries too. The pinned Linux GNU Node binary needs `libatomic.so.1`, `libstdc++.so.6`, `libgcc_s.so.1` and glibc (the loader, libc, libm, libdl and libpthread). On Debian and Ubuntu install `libatomic1 libstdc++6 libgcc-s1 libc6` when preparing the base, before pinning its digest. The pinned engine and stock workers also use glibc and libgcc. Verify `node --version` prints `v26.15.0` in that image and on each host that runs the commands. All seven image builds run the same offline check and report a missing runtime library by name. Correct the base, pin its new digest and stage again.
 - `III` is the pinned Linux ARM64 iii 0.28.0 executable. `TAILSCALE_WORKER` and `TAILSCALE_SHA256` are the executable and independently obtained lowercase digest from the [pinned Tailscale worker build](https://github.com/JustYannicc/workers/tree/273bfc052768c9721b105ce431c0c188b3ad20ba). Supply the [three stock archives and original receipts](../README.md#use-verified-stock-packages-offline) in `ARCHIVES` and `RECEIPTS`. No live cache or home directory.
+- `SLACK_WORKER` is the executable `slack` from the stock slack 0.2.10 package for Linux ARM64. The address and both checksums are in `managed/slack_alarms.py`. The build refuses any other file. Every release carries it. It runs only after [an administrator turns it on](#send-watchs-alarms-to-slack).
 - `NOTICES` names the reviewed dependency notices for the two proxy binaries. Check license and distribution rights separately. `VAULT_LABEL` is a public 1Password vault label safe to embed in an image. For a different compatible self-contained backend with independent workload identity, pack that worker instead, change `--backend` and omit `--vault`.
 - `REPOSITORY` is a private registry and namespace, without tag or trailing slash. Configure registry authentication separately. Preserve untagged manifests. Keep all credential files and deployment inputs outside the build.
 
@@ -50,7 +51,8 @@ cc -O2 -static -o "$work/proxy/restrict" examples/pool-runtime/restrict.c
 cp examples/cliproxy/CLIProxyAPI-LICENSE "$work/proxy/"
 cp "$NOTICES" "$work/proxy/DEPENDENCY-NOTICES.txt"
 python3 -IBS "$builder" stage --output "$work/stage" --runtime "$RUNTIME" \
-  --iii "$III" --tailscale "$TAILSCALE_WORKER" --tailscale-sha256 "$TAILSCALE_SHA256" \
+  --iii "$III" --slack "$SLACK_WORKER" \
+  --tailscale "$TAILSCALE_WORKER" --tailscale-sha256 "$TAILSCALE_SHA256" \
   --archives "$ARCHIVES" --receipts "$RECEIPTS" --proxy "$work/proxy" \
   --backend onepassword --vault "$VAULT_LABEL"
 ```
@@ -127,7 +129,7 @@ python3 -IBS managed/installed.py start --engine "$ENGINE" --limits "$LIMITS" \
   --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME" --origin "$ORIGIN"
 ```
 
-Record the project and generation. Read the [private host history](supervisor.md#read-the-private-host-history) during startup and after shutdown, even if Pools never registers. Readiness does not confirm a quota capture. Verify a regular reading separately when sampling is expected. Expect the engine dependencies first, then proxy liveness, Pools recovery, Access readiness, startup grants, Ledger and Watch, then `Managed pool ready at generation N. Gateway remains stopped.` The foreground supervisor closes readiness on loss. Follow [supervisor step 4](supervisor.md#4-observe-and-stop) from a separate terminal for independent observers, alarms, TERM, deadlines and failure cleanup. Set up the packaged [outside reader](outside-reader.md) before the first start. Confirm a missing or stale reading and a reported delivery failure reach the alarm destination. Watch reports capacity and delivery separately. The bundle includes the sender. The Slack worker and its destination are external prerequisites for actual posts. Start with `delivery` set to `null` until you have provisioned and checked them as in `guides/watch.md`. A false `deliveryFailed` flag alone does not confirm a post. For minute quota history follow the procedure below.
+Record the project and generation. Read the [private host history](supervisor.md#read-the-private-host-history) during startup and after shutdown, even if Pools never registers. Readiness does not confirm a quota capture. Verify a regular reading separately when sampling is expected. Expect the engine dependencies first, then proxy liveness, Pools recovery, Access readiness, startup grants, Ledger and Watch, then `Managed pool ready at generation N. Gateway remains stopped.` The foreground supervisor closes readiness on loss. Follow [supervisor step 4](supervisor.md#4-observe-and-stop) from a separate terminal for independent observers, alarms, TERM, deadlines and failure cleanup. Set up the packaged [outside reader](outside-reader.md) before the first start. Confirm a missing or stale reading and a reported delivery failure reach the alarm destination. Watch reports capacity and delivery separately. The bundle includes the sender. Actual posts need [the packaged Slack worker turned on](#send-watchs-alarms-to-slack) and a destination. Start with `delivery` set to `null` until you have provisioned and checked them as in `guides/watch.md`. A false `deliveryFailed` flag alone does not confirm a post. For minute quota history follow the procedure below.
 
 ### Opt in to a supervised Gateway
 
@@ -170,6 +172,48 @@ While the port is published the supervisor reads the pool's registrations by nam
 - Sessions share the `console` namespace and are not protected from each other. One can call another tab's handlers or take the console's own name while the console is down.
 
 To cut sessions off, stop cleanly and start without `--console`.
+
+### Send Watch's alarms to Slack
+
+Off by default. Without `--slack` the engine runs the same processes, with the same mounts and ports, as a release without it. With it, Watch's alarms and weekly digests go to one private channel. The [outside reader](outside-reader.md) is still needed: a dead pool cannot send anything.
+
+1. **In Slack,** create an app for this pool alone. Give its bot the single right `chat:write` and install it. Leave Socket Mode, events, interactivity and user rights off. Create a private channel for administrators, invite the bot and copy the channel ID from the channel's details. It starts with `C` or `G`.
+
+2. **Store the bot token** as the host administrator. The command reads it without showing it. The folder belongs to the engine's user.
+
+```sh
+install -d -o 10001 -g 10001 -m 700 "$ENGINE/slack"
+(umask 077 && read -rsp "Bot token: " token && printf '%s\n' "$token" > "$ENGINE/slack/token")
+chown 10001:10001 "$ENGINE/slack/token"
+```
+
+3. **Name the channel** in `delivery` in `$INPUTS/watch.json`, as described under Operations channel in `guides/watch.md`. Watch binds its queue to the first channel. It refuses to start with another one later.
+
+4. **Stop cleanly** and start with `--slack` added to your usual command and a fresh task directory. It works with every other option. Repeat it on every later start.
+
+5. **Send a test.** Set `PROJECT` to the `managed-…` name the supervisor printed and use your channel ID. Expect `"ok": true` and the message in the channel.
+
+```sh
+engine=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+  --filter "label=com.docker.compose.service=engine")
+docker exec "$engine" iii --no-update-check call slack::chat::post-message \
+  --json '{"channel":"C0123456789","text":"Test from the pool. No action needed."}' \
+  --engine ws://127.0.0.1:39869 --no-follow
+```
+
+**Slack never holds the pool up.** With a wrong token, no token or no connection to Slack the pool starts, serves and replaces its writer as usual. The start says `Slack has no usable token` if the file is missing, empty, larger than 512 bytes or not private to UID 10001. Watch keeps each message, tries again after 30 seconds and doubles the wait up to six hours. Until the message is accepted its health file shows `deliveryFailed: true` and the outside reader says `Watch could not deliver a notice`. After twelve attempts Watch gives that message up. Its guide says how to reconcile the queue.
+
+| The test answers | Do this |
+| --- | --- |
+| `invalid_auth`, `token_revoked`, `account_inactive` | Store a valid token, then stop and start |
+| `missing_scope` | Give the bot `chat:write`, reinstall the app, store the new token, then stop and start |
+| `not_in_channel`, `channel_not_found` | Invite the bot to the private channel and check the ID |
+| `error sending request` | Allow outbound HTTPS from the engine container to `slack.com`. An intercepting proxy does not work, because the worker trusts public certificate authorities only |
+| `function_not_found` | The worker has no usable token, or the pool was started without `--slack` |
+
+**Only a start reads the token,** an automatic replacement included. To change it, replace the file, then stop and start. Leave the `slack` folder itself in place while the pool runs. To turn Slack off, set `delivery` to `null`, stop cleanly, start without `--slack` and delete the token. Revoke it in Slack too. A release from before this option refuses `--slack`. Leave it out for such a rollback.
+
+**What this adds.** One more process in the engine container holds the token and reaches `slack.com`. The token is in that process's environment and in the file, not in settings, arguments, logs or task files. The worker is the complete stock one. Everything trusted on the engine can call all its functions, but only with the rights the token has. That is why the app gets one right and is used for nothing else. Members, the console port and Gateway's routes do not reach it. Nothing comes in from Slack: each start with `--slack` drops the worker's stored settings and blanks everything that could let messages in. Keep the engine's settings closed to others, because a caller already trusted there could set them again until the next start. Messages say what the Watch guide describes. The request to Slack also carries the random ID of Watch's connection, which the message does not show.
 
 ### Turn on minute sampling
 

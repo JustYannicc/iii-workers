@@ -17,7 +17,9 @@ from managed import engine_release, task_files
 work, context, route = map(Path, sys.argv[1:])
 engine_release.stage_engine(context, Path.cwd() / "workers", work / "iii", route,
                             engine_release._digest(route), "onepassword", "offline",
-                            work / "archives", work / "receipts")
+                            work / "archives", work / "receipts",
+                            # Only a revision with Slack stages it.
+                            *([work / "slack"] if hasattr(engine_release, "slack_alarms") else []))
 env = task_files.child_modes("onepassword") if hasattr(task_files, "child_modes") else {}
 print(json.dumps(env))
 """

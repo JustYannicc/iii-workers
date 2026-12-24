@@ -83,6 +83,18 @@ Use one fresh hosted ARM64 VM per crash. Allow 45 minutes each.
 
 Each run installs the [reader](../../outside-reader.md) as the systemd service from the packaged guide, with a webhook and heartbeat receiver on loopback. A snapshot-only run and a sampled run of more than four minutes must stay silent, and so must a planned stop. The crash must give exactly one message. The harness then takes the shell blocks of [Restart by hand after a crash](../../supervisor.md#restart-by-hand-after-a-crash) from the packaged guide and runs them unchanged. The next start needs a higher generation and must give exactly one message that the problems cleared. The journal must not contain the receiver's address. No external destination is involved.
 
+## Check Slack delivery
+
+```sh
+python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-with-slack "$EARLIER_SHA" "$LATER_SHA"
+```
+
+Use a fresh hosted ARM64 VM and allow 60 minutes. The run refuses to start between Sunday 22:00 and Monday 09:00 UTC, when Watch may have no digest to send. The stock Slack worker is the packaged one. It talks to a [stand-in](slack.mjs) on loopback inside the engine container, which only the test's own [launcher](slack_loopback.py) permits. Tokens and messages are synthetic.
+
+Without `--slack` the engine must have the processes, mounts and listeners of the earlier release, so the earlier revision needs the same listeners. With it, exactly one process and one read-only folder are added. The run starts with a token the stand-in refuses and with stored Slack settings that must have no effect. The pool must serve, Watch must show `deliveryFailed` and the installed [outside reader](../../outside-reader.md) must say so. An automatic replacement after writer exit 81 then picks up the corrected token and delivers last week's digest.
+
+Next the stand-in stops answering and the fixture stops new readings, so Watch opens two incidents by its own rules. Both must arrive after the stand-in answers again. The fixture moves only the time of the last notice back six hours to get Watch's reminder, then lets readings resume. Each incident must arrive as opened, updated and recovered, once each, in order and in one thread. After a second replacement a new incident must arrive and no closed one may be repeated. Every message is matched whole. Neither token may appear in settings, logs, arguments, container records, task files or host records.
+
 ## Check the supervised Gateway
 
 Use `--build-supervised-front` with a six-service predecessor and a candidate that declares `managedGateway`. Allow 45 minutes on a fresh hosted ARM64 runner. The harness boots the actual Gateway on the pool engine. It checks private readiness before provisioning, host loopback after provisioning, both private managers, administrator and member sign-in, one synthetic turn and the panel reads by an app caller.

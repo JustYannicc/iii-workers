@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from managed import console_port, launch
+from managed import console_port, launch, slack_alarms
 from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import RESERVATION, RESERVED_PORTS, UID, bind, require
 from supervise import unique_fields
@@ -77,8 +77,9 @@ def checking(code):
         raise InvalidStart(code) from None
 
 
-def base(images, backend, root, origin, limits, *, supervised_front=False, console=False):
-    require(type(supervised_front) is bool and type(console) is bool and (supervised_front or not console))
+def base(images, backend, root, origin, limits, *, supervised_front=False, console=False, slack=False):
+    require(all(type(option) is bool for option in (supervised_front, console, slack))
+            and (supervised_front or not console))
     with checking("origin_invalid"):
         url = urlsplit(origin)
         require(url.scheme == "https" and url.hostname and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", url.hostname))
@@ -111,6 +112,9 @@ def base(images, backend, root, origin, limits, *, supervised_front=False, conso
         tmpfs=[path + ":uid=10001,gid=10001,mode=0700,nosuid,nodev,exec"
                for path in ("/run/pool/home", "/opt/pool/project/.iii", "/tmp")],
     )
+    if slack:
+        services["engine"]["volumes"].append(slack_alarms.mount(root))
+        services["engine"]["environment"] = dict(slack_alarms.ENGINE_ENV)
     if supervised_front:
         # Gateway shares the engine namespace, so publish its listener on the
         # namespace owner rather than on the Gateway service.
@@ -123,7 +127,7 @@ def base(images, backend, root, origin, limits, *, supervised_front=False, conso
         }
     if console:
         services["engine"]["ports"].append(dict(console_port.PUBLISHED))
-        services["engine"]["environment"] = dict(console_port.ENGINE_ENV)
+        services["engine"].setdefault("environment", {}).update(console_port.ENGINE_ENV)
         services["gateway"]["environment"].update(console_port.GATEWAY_ENV)
     return {"services": services}
 
@@ -207,6 +211,8 @@ def main():
                        help="start the ordinary Gateway behind the supervised loopback listener")
     start.add_argument("--console", action="store_true",
                        help="with supervised-front, publish the restricted console port on host loopback")
+    start.add_argument("--slack", action="store_true",
+                       help="let Watch post its alarms and digests through the packaged Slack worker")
     launch.sampling_options(start)
     commands.add_parser("start", parents=[start])
     upgrade = commands.add_parser("upgrade", parents=[start])
@@ -248,11 +254,14 @@ def main():
                 if args.action == "upgrade" else None)
     try:
         plan = base(images, backend, args.engine, args.origin, limits,
-                    supervised_front=supervised_front, console=args.console)
+                    supervised_front=supervised_front, console=args.console, slack=args.slack)
     except InvalidStart:
         raise
     except (OSError, ValueError):
         raise InvalidStart("engine_layout_invalid") from None
+    if args.slack and not slack_alarms.token_readable(args.engine):
+        print("Slack has no usable token. The pool starts without it and Watch reports deliveryFailed.",
+              file=sys.stderr, flush=True)
     os.environ["POOLS_IMAGE"] = images["pools"]
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "base.json"
