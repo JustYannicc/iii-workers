@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { WriteFailure } from "../asks.ts";
 import { PersonDetails } from "./person.ts";
 import { account, Changed, ContactName, Failure } from "./shared.ts";
 
@@ -60,7 +61,7 @@ export const mergePeople = defineFunction({
   ...writes,
   description:
     "Merges saved contacts of one person into the first one named, as Google Contacts' Merge does: email addresses, phone numbers, addresses, websites, labels and the other lists are combined without repeats, the first contact's name, birthday and gender win where it has them (another's fill in where it has none), notes are joined, and the other contacts are deleted. Photos are not carried over.",
-  error: Schema.Union([Failure, Changed]),
+  error: Schema.Union([WriteFailure, Changed]),
   id: "google-contacts::people::merge",
   input: Schema.Struct({
     account,

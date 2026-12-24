@@ -165,6 +165,9 @@ test("an update reads the contact, then sends it back with the change and only t
   assert.deepEqual(result.success.emails, [
     { type: null, value: "new@example.com" },
   ]);
+  assert.deepEqual(result.success.before, {
+    emails: [{ type: "home", value: "7@example.com" }],
+  });
 });
 
 test("an update with an etag that is no longer the contact's writes nothing and fails with Changed", async () => {
@@ -231,6 +234,13 @@ test("updating many sends one mask for all, each contact keeping what it does no
     updateMask: "biographies,names",
   });
   assert.equal(result.success.people.length, 2);
+  assert.deepEqual(result.success.before, [
+    {
+      fields: { name: [{ displayName: "Person 1", givenName: "Person" }] },
+      resource_name: "people/c1",
+    },
+    { fields: { notes: [] }, resource_name: "people/c2" },
+  ]);
 });
 
 test("deleting one or many contacts", async () => {
@@ -267,7 +277,12 @@ test("setting and removing a photo", async () => {
     photos: [{ url: "https://example.com/photo.png" }],
   });
   const { run, sent } = withConnect(functions(), (asked) => ({
-    body: { person: asked.method === "PATCH" ? withPhoto : saved("7", "e7") },
+    body:
+      asked.method === "GET"
+        ? saved("7", "e7", {
+            photos: [{ default: true, url: "https://example.com/default.png" }],
+          })
+        : { person: asked.method === "PATCH" ? withPhoto : saved("7", "e7") },
     status: 200,
   }));
   const set = await run(
@@ -275,13 +290,13 @@ test("setting and removing a photo", async () => {
   );
   const removed = await run(call(deletePhoto, { resource_name: "people/c7" }));
   assert.ok(set._tag === "Success" && removed._tag === "Success");
-  assert.deepEqual(sent[0]?.body, {
+  assert.deepEqual(sent[1]?.body, {
     personFields: DETAIL_FIELDS,
     photoBytes: "iVBORw0KGgo=",
   });
-  assert.equal(sent[0]?.path, "/v1/people/c7:updateContactPhoto");
+  assert.equal(sent[1]?.path, "/v1/people/c7:updateContactPhoto");
   assert.equal(set.success.photo_url, "https://example.com/photo.png");
-  assert.equal(sent[1]?.path, "/v1/people/c7:deleteContactPhoto");
+  assert.equal(sent[2]?.path, "/v1/people/c7:deleteContactPhoto");
   assert.equal(removed.success.photo_url, null);
 });
 

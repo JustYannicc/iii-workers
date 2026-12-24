@@ -2,12 +2,23 @@
 #
 # The reads show other people's names, email addresses, phone numbers, postal addresses,
 # birthdays and notes, and a Workspace organization's directory. Until a rule decides what an
-# agent may read unattended, none is listed here, so each call needs approval. Every write
-# (creating, changing or deleting contacts, photos and groups, copying an other contact) changes
-# the person's address book: it always needs approval.
+# agent may read unattended, none is listed here, so each call needs approval.
+#
+# The worker itself holds google-contacts::photos::replace to the person's approval of exactly that
+# call (package person-approval), and refuses without it, since the old photo is gone for good. Keep
+# it in approval-gate's always_ask, where no mode or grant lifts it. The ::describe functions are
+# what the person reads there; they change nothing.
+#
+# google-contacts::people::delete, ::delete-many and ::merge, google-contacts::groups::delete and
+# google-contacts::photos::delete delete, or may, for good, and do not ask by themselves yet: keep
+# them in always_ask too. Every other write changes only the person's own address book and can be
+# taken back; whether an agent's call of one waits is up to the deployment's gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules: []
+rules:
+  - google-contacts::delegates::add::describe
+  - google-contacts::delegates::remove::describe
+  - google-contacts::photos::replace::describe

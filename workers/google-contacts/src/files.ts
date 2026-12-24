@@ -13,6 +13,7 @@ import {
 import { readEveryone, readPerson } from "./people.ts";
 import { DETAIL_FIELDS, detailsOf, Text } from "./person.ts";
 import { service } from "./service.ts";
+import { takesAll } from "./takes.ts";
 
 // https://developers.google.com/people/api/rest/v1/contactGroups/list#response-body
 const Groups = Schema.Struct({
@@ -142,6 +143,7 @@ const labelFor = (account: string | undefined, name: string) =>
 
 export const importPeopleLive = implement(importPeople, (input) =>
   Effect.gen(function* importFile() {
+    yield* takesAll(importPeople, input);
     const log = yield* EvlogLogger;
     const { contacts, skipped } = readFile(input.text, input.format);
     const start = input.start_at ?? 0;

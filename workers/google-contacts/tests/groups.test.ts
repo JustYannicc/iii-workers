@@ -133,6 +133,7 @@ test("creating, renaming and deleting a group", async () => {
       renamed._tag === "Success" &&
       deleted._tag === "Success"
   );
+  assert.equal(renamed.success.before.name, "Friends");
   assert.deepEqual(sent[0]?.body, {
     contactGroup: { name: "Friends" },
     readGroupFields: "groupType,metadata,name",
@@ -177,13 +178,20 @@ test("renaming with a stale etag writes nothing and fails with Changed", async (
 });
 
 test("adding and removing members reports who could not be removed or found", async () => {
-  const { run, sent } = withConnect(functions(), {
-    body: {
-      canNotRemoveLastContactGroupResourceNames: ["people/c3"],
-      notFoundResourceNames: ["people/c9"],
-    },
+  const { run, sent } = withConnect(functions(), (asked) => ({
+    body:
+      asked.method === "GET"
+        ? {
+            memberCount: 2,
+            memberResourceNames: ["people/c1", "people/c3"],
+            resourceName: "contactGroups/myContacts",
+          }
+        : {
+            canNotRemoveLastContactGroupResourceNames: ["people/c3"],
+            notFoundResourceNames: ["people/c9"],
+          },
     status: 200,
-  });
+  }));
   const result = await run(
     call(modifyMembers, {
       add: ["people/c1", "people/c9"],
@@ -191,7 +199,7 @@ test("adding and removing members reports who could not be removed or found", as
       remove: ["people/c3"],
     })
   );
-  assert.deepEqual(sent[0], {
+  assert.deepEqual(sent[1], {
     body: {
       resourceNamesToAdd: ["people/c1", "people/c9"],
       resourceNamesToRemove: ["people/c3"],
@@ -204,7 +212,24 @@ test("adding and removing members reports who could not be removed or found", as
   assert.deepEqual(result.success, {
     kept: ["people/c3"],
     not_found: ["people/c9"],
+    were_in: ["people/c1", "people/c3"],
   });
+});
+
+test("who was in a group is not said when Google does not give every member, or how many", async () => {
+  const some = {
+    memberResourceNames: ["people/c1"],
+    resourceName: "contactGroups/a1",
+  };
+  for (const body of [{ ...some, memberCount: 2 }, some]) {
+    const { run } = withConnect(functions(), { body, status: 200 });
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const result = await run(
+      call(modifyMembers, { add: ["people/c1"], group: "contactGroups/a1" })
+    );
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.were_in, null);
+  }
 });
 
 test("group names that would leave the group's address are refused before anything is sent", async () => {

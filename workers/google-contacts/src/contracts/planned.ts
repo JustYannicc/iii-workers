@@ -4,6 +4,11 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import { Person } from "./person.ts";
 import { account, ContactName, Failure, OtherContactName } from "./shared.ts";
@@ -17,6 +22,8 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
     return `Google's People API does not offer ${this.capability}; planned route: ${this.route}.`;
   }
 }
+
+const NO_API = "Google's People API does not offer it.";
 
 const error = Schema.Union([Failure, NotOffered]);
 const Limit = (most: number, fallback: number) =>
@@ -62,6 +69,8 @@ export const restoreTrash = defineFunction({
   id: "google-contacts::trash::restore",
   input: Schema.Struct({ account, resource_names: Names(ContactName) }),
   output: Schema.Struct({ restored: Schema.Array(ContactName) }),
+  onBehalf: "nobody_else",
+  refuses: NO_API,
 });
 
 export const emptyTrash = defineFunction({
@@ -171,6 +180,8 @@ export const updateSettings = defineFunction({
     sort_by: Schema.optionalKey(Settings.fields.sort_by),
   }),
   output: Settings,
+  onBehalf: "nobody_else",
+  refuses: NO_API,
 });
 
 const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
@@ -189,21 +200,29 @@ export const addDelegate = defineFunction({
   ...writes,
   description:
     "Lets another person of the same Workspace organization manage this account's contacts. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
-  error,
+  approvalDescribe: describeId({ id: "google-contacts::delegates::add" }),
+  error: Schema.Union([error, NeedsPersonApproval]),
   id: "google-contacts::delegates::add",
   input: Schema.Struct({ account, email: Email }),
   output: Schema.Struct({ delegates: Schema.Array(Email) }),
+  onBehalf: "sends",
+  refuses: NO_API,
 });
+export const describeAddDelegate = describeContract(addDelegate);
 
 export const removeDelegate = defineFunction({
   ...writes,
   description:
     "Stops another person managing this account's contacts. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
-  error,
+  approvalDescribe: describeId({ id: "google-contacts::delegates::remove" }),
+  error: Schema.Union([error, NeedsPersonApproval]),
   id: "google-contacts::delegates::remove",
   input: Schema.Struct({ account, email: Email }),
   output: Schema.Struct({ delegates: Schema.Array(Email) }),
+  onBehalf: "sends",
+  refuses: NO_API,
 });
+export const describeRemoveDelegate = describeContract(removeDelegate);
 
 export const getFileAs = defineFunction({
   ...reads,
@@ -227,4 +246,6 @@ export const updateFileAs = defineFunction({
     resource_name: ContactName,
   }),
   output: Schema.Struct({ file_as: Schema.NullOr(Schema.String) }),
+  onBehalf: "nobody_else",
+  refuses: NO_API,
 });
