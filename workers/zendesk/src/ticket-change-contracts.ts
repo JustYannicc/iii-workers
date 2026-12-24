@@ -324,7 +324,7 @@ export const { contract: createComment, describe: describeCreateComment } =
     line: (input) =>
       fittedOrBrief(
         (most, isBrief) =>
-          `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most)}${copied(input)}: ${saying(input.body, most)}${
+          `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most, isBrief)}${copied(input)}: ${saying(input.body, most)}${
             (input.uploads ?? []).length === 0
               ? ""
               : `, files ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`

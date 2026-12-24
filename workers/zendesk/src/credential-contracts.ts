@@ -111,7 +111,7 @@ export const { contract: deleteApiToken, describe: describeDeleteApiToken } =
 export const { contract: updateApiToken, describe: describeUpdateApiToken } =
   asking({
     description:
-      "Renames a Zendesk API token, or turns it off or on: off, whatever uses it can no longer reach the account; on, whoever holds it can again.",
+      "Renames a Zendesk API token, or turns it off or on: off, whatever uses it can no longer reach the account, and Zendesk deletes it for good once it was off for 60 days; on, whoever holds it can again.",
     error: AskFailure,
     id: "zendesk::api-tokens::update",
     input: Schema.Struct({
@@ -126,13 +126,18 @@ export const { contract: updateApiToken, describe: describeUpdateApiToken } =
         input.active === true
           ? "turn it ON, so whoever holds it can reach the account"
           : "turn it OFF, so whatever uses it is cut off";
+      // https://support.zendesk.com/hc/en-us/articles/10840968198042
+      const later =
+        input.active === false
+          ? ". Off for 60 days, Zendesk deletes it for good"
+          : "";
       return fitted(
         (most) =>
           `Change the Zendesk API token ${whole(input.description_now)} (${input.id}): ${listing(
             input.active !== undefined && access,
             input.description !== undefined &&
               `rename it to ${quoted(input.description, most)}`
-          )}`,
+          )}${later}`,
         input.account
       );
     },
