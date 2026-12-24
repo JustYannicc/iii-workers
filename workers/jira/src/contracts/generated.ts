@@ -1721,6 +1721,9 @@ export const describeApiCopyDashboard = lineOf(
 export const describeApiCreateComponent = lineOf(
   "jira::api::create-component::describe"
 );
+export const describeApiCreateCustomFieldOption = lineOf(
+  "jira::api::create-custom-field-option::describe"
+);
 export const describeApiCreateDashboard = lineOf(
   "jira::api::create-dashboard::describe"
 );
@@ -1836,14 +1839,23 @@ export const describeApiRemoveGadget = lineOf(
 export const describeApiRemoveProjectCategory = lineOf(
   "jira::api::remove-project-category::describe"
 );
+export const describeApiRemoveTemplate = lineOf(
+  "jira::api::remove-template::describe"
+);
 export const describeApiRemoveVote = lineOf("jira::api::remove-vote::describe");
 export const describeApiRemoveWatcher = lineOf(
   "jira::api::remove-watcher::describe"
+);
+export const describeApiReorderCustomFieldOptions = lineOf(
+  "jira::api::reorder-custom-field-options::describe"
 );
 export const describeApiResetColumns = lineOf(
   "jira::api::reset-columns::describe"
 );
 export const describeApiRestore = lineOf("jira::api::restore::describe");
+export const describeApiSaveTemplate = lineOf(
+  "jira::api::save-template::describe"
+);
 export const describeApiSetActors = lineOf("jira::api::set-actors::describe");
 export const describeApiSetBanner = lineOf("jira::api::set-banner::describe");
 export const describeApiSetColumns = lineOf("jira::api::set-columns::describe");
@@ -1871,6 +1883,9 @@ export const describeApiUpdateComment = lineOf(
 );
 export const describeApiUpdateComponent = lineOf(
   "jira::api::update-component::describe"
+);
+export const describeApiUpdateCustomFieldOption = lineOf(
+  "jira::api::update-custom-field-option::describe"
 );
 export const describeApiUpdateDashboard = lineOf(
   "jira::api::update-dashboard::describe"

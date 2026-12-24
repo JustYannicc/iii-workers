@@ -80,7 +80,7 @@ export const routes = [
     getReport,
     "a board's report",
     "Jira Software's API lists a board's reports (jira::agile::get-reports-for-board) but not their figures; the charts are drawn from an internal API the web app uses.",
-    `${BROWSER}: the board > Reports. Sprint figures can also be counted from jira::agile::get-issues-for-sprint and each issue's changelog.`
+    `${BROWSER}: the board > Reports. Sprint figures can also be counted from jira::agile::get-issues-for-sprint-jsis and each issue's changelog.`
   ),
   implement(
     setBoardColumns,

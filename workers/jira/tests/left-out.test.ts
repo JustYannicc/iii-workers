@@ -278,6 +278,8 @@ test("whatever puts a new value in place of an old one hands the old one back", 
         : []
     ),
     [
+      // The order Jira shows the choices of a field in is one list, and can be put back.
+      "api::reorder-custom-field-options",
       // A share with everyone takes the place of the others.
       "api::add-share-permission",
       // It updates a link of the same globalId, else it makes one, and then there was none.

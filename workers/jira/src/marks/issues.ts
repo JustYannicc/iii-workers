@@ -73,6 +73,12 @@ export const mailing = ({ given }: Pick<LineOf<string>, "given">) =>
     ? "asking for no mail"
     : "mailing its followers";
 
+/** What Jira does with an issue's time left where a call does not say: it moves by what was logged. */
+export const timeLeft = (
+  { given }: Pick<LineOf<string>, "given">,
+  field = "adjustEstimate"
+) => (valueAt(given, field) === undefined ? ", moving its time left" : "");
+
 /** The same of many issues at once. */
 const mailingMany = ({ given }: Pick<LineOf<string>, "given">) =>
   valueAt(given, "body", "sendBulkNotification") === false

@@ -129,6 +129,24 @@ export const THERE = {
     { id: "customfield_10023", name: "Colour" },
     { id: "customfield_10024", name: "Points" },
   ],
+  [`${API}/field/customfield_10023/context`]: {
+    isLast: true,
+    values: [{ id: "700", isGlobalContext: false, name: "Two of them" }],
+  },
+  [`${API}/field/customfield_10023/context/700/option`]: {
+    isLast: true,
+    values: [
+      { disabled: false, id: "501", value: "Red" },
+      { disabled: false, id: "502", value: "Green" },
+    ],
+  },
+  [`${API}/field/customfield_10023/context/projectmapping`]: {
+    isLast: true,
+    values: [
+      { contextId: "700", projectId: "10000" },
+      { contextId: "700", projectId: "10001" },
+    ],
+  },
   [`${API}/filter/10001`]: {
     ...SHARED,
     id: "10001",
@@ -142,6 +160,10 @@ export const THERE = {
     type: "group",
   },
   [`${API}/filter/defaultShareScope`]: { scope: "PRIVATE" },
+  [`${API}/filter/search`]: {
+    isLast: true,
+    values: [{ ...SHARED, id: "10001", name: "All of it", owner: BENTLEY }],
+  },
   [`${API}/issue/PROJ-1`]: titled("PROJ-1", "Fix the roof"),
   [`${API}/issue/PROJ-1/comment/100`]: {
     author: BENTLEY,
@@ -194,6 +216,12 @@ export const THERE = {
   [`${API}/plans/plan/3`]: { id: 3, name: "2027" },
   [`${API}/plans/plan/3/team/planonly/4`]: { id: 4, name: "Roofers" },
   [`${API}/project/10000`]: PROJECT,
+  [`${API}/project/10001`]: { id: "10001", key: "APP", name: "App" },
+  [`${API}/project-template/live-template`]: {
+    liveTemplateProjectIdReference: 10_000,
+    name: "Roofs",
+    projectTemplateKey: { key: "t-1" },
+  },
   [`${API}/project/10000/email`]: { emailAddress: "jira@example.com" },
   [`${API}/project/APP`]: { id: "10001", key: "APP", name: "App" },
   [`${API}/project/WEB`]: PROJECT,
@@ -318,12 +346,12 @@ export const make = async (calls: readonly Asked[]) => {
   const answer = ({ body, method, path, query }: Sent) => {
     const asked = path.replace(PREFIX, "");
     sent.push(`${method} ${asked}`);
+    if (query !== undefined) {
+      queries.push(`${asked}?${said(query)}`);
+    }
     if (method !== "GET") {
       bodies.push(body);
       return { body: made ?? madeBy(asked), status: 200 };
-    }
-    if (query !== undefined) {
-      queries.push(`${asked}?${said(query)}`);
     }
     // A later page of a list is held under its own start.
     const held =

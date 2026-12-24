@@ -1100,10 +1100,6 @@
     "why": "Many projects share it, and no line can say which. It always refuses."
   },
   {
-    "glob": "jira::api::create-custom-field-option",
-    "why": "Many projects share it, and no line can say which. It always refuses."
-  },
-  {
     "glob": "jira::api::create-field-association-scheme",
     "why": "Many projects share it, and no line can say which. It always refuses."
   },
@@ -1432,10 +1428,6 @@
     "why": "Many projects share it, and no line can say which. It always refuses."
   },
   {
-    "glob": "jira::api::remove-template",
-    "why": "It reaches the whole site. It always refuses."
-  },
-  {
     "glob": "jira::api::remove-user",
     "why": "Changes other people's rights, and no line can say whose. It always refuses."
   },
@@ -1445,10 +1437,6 @@
   },
   {
     "glob": "jira::api::rename-screen-tab",
-    "why": "Many projects share it, and no line can say which. It always refuses."
-  },
-  {
-    "glob": "jira::api::reorder-custom-field-options",
     "why": "Many projects share it, and no line can say which. It always refuses."
   },
   {
@@ -1466,10 +1454,6 @@
   {
     "glob": "jira::api::restore-custom-field",
     "why": "Many projects share it, and no line can say which. It always refuses."
-  },
-  {
-    "glob": "jira::api::save-template",
-    "why": "It reaches the whole site. It always refuses."
   },
   {
     "glob": "jira::api::select-time-tracking-implementation",
@@ -1545,10 +1529,6 @@
   },
   {
     "glob": "jira::api::update-custom-field-context",
-    "why": "Many projects share it, and no line can say which. It always refuses."
-  },
-  {
-    "glob": "jira::api::update-custom-field-option",
     "why": "Many projects share it, and no line can say which. It always refuses."
   },
   {
