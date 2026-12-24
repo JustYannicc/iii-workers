@@ -4,12 +4,12 @@
 // in its place on every issue, is in shared-setup.ts and always refuses.
 import {
   either,
-  exact,
   listAt,
+  quoted,
   textAt,
   textsAt,
+  valueAt,
   whole,
-  words,
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
@@ -19,18 +19,21 @@ import { lacks } from "../lacks.ts";
 import {
   ALL_PROJECTS,
   coveredProjects,
+  namesBelow,
   optionNames,
   optionsNow,
   orderNow,
+  parentOf,
   templateName,
   templateProject,
   theFieldName,
+  tooManyProjects,
 } from "../names/options.ts";
 import { projectName } from "../names/places.ts";
 import { asks } from "../names/reads.ts";
 import { eachOf, hasOnly, isRecord } from "../shows/parts.ts";
 import type { JiraMarks } from "./refusing.ts";
-import { withId } from "./with-id.ts";
+import { named } from "./with-id.ts";
 
 const OPTIONS = "body.options";
 const options = (given: Given) => listAt(given, "body", "options");
@@ -47,9 +50,9 @@ const theField = ({
   const covered = names("projects");
   const where =
     covered[0] === ALL_PROJECTS
-      ? ALL_PROJECTS
+      ? `${ALL_PROJECTS} without choices of their own`
       : `${covered.length === 1 ? "the project" : "the projects"} ${covered.map(whole).join(", ") || "NONE"}`;
-  return `the field ${withId({ most, name, text }, "field", "fieldId")} in ${where}`;
+  return `the field ${named(name("field"), text("fieldId").replace("customfield_", ""), most)} in ${where}`;
 };
 const CONTEXT = { field: theFieldName, projects: coveredProjects };
 const PLACE = ["contextId", "fieldId"];
@@ -125,11 +128,24 @@ const movedAndAfter = (given: Given) => {
   return place === undefined ? moved(given) : [...moved(given), place];
 };
 
+const noChoice = lacks(OPTIONS, "has to hold a choice");
+const switchedOff = (given: Given) =>
+  options(given).flatMap((option) =>
+    valueAt(option, "disabled") === true ? (textAt(option, "id") ?? []) : []
+  );
+
 const SEEN =
   "Everybody who fills in the field sees it, in every project it is for.";
 
-/** Whether a template takes a project's set-up along, or keeps to what the project itself uses. */
+/**
+ * Whether a template copies a project's set-up or goes on sharing it. Atlassian: later changes to
+ * settings apply to every project made with it, unless they are copied.
+ * https://support.atlassian.com/jira-software-cloud/docs/use-a-custom-template-to-create-a-new-project/
+ */
+const TYPES = new Set(["LIVE", "SNAPSHOT"]);
 const COPIES = "body.templateFromProjectRequest.templateGenerationOptions";
+const SCREENS = `${COPIES}.enableScreenDelegatedAdminSupport`;
+const WORKFLOWS = `${COPIES}.enableWorkflowDelegatedAdminSupport`;
 
 export const choices: JiraMarks = {
   "api::create-custom-field-option": {
@@ -140,7 +156,7 @@ export const choices: JiraMarks = {
       says: (call) => `Add choices to ${theField(call)}, for everyone`,
     }),
     mark: "sends",
-    refusedFor: lacks(OPTIONS, "has to hold a choice"),
+    refusedFor: (given) => tooManyProjects(given) ?? noChoice(given),
     why: SEEN,
   },
   "api::remove-template": {
@@ -148,14 +164,18 @@ export const choices: JiraMarks = {
       names: { project: templateProject, template: templateName },
       said: ["templateKey"],
       says: ({ name, text }) =>
-        `Delete the project template ${whole(name("template"))} (key ${whole(text("templateKey"))}), made from the project ${whole(name("project"))}, for everyone, perhaps for good: Atlassian does not say that it can be brought back`,
+        `Delete the project template ${whole(name("template"))} (key ${whole(text("templateKey"))}), made from ${name("project") === "" ? "a project Jira does not name" : `the project ${whole(name("project"))}, which stays`}, for everyone, perhaps for good: Atlassian does not say that it can be brought back`,
     }),
     mark: "sends",
     why: "Nobody can make a project from it any more.",
   },
   "api::reorder-custom-field-options": {
     asks: asks({
-      names: { ...CONTEXT, options: optionNames(movedAndAfter) },
+      names: {
+        ...CONTEXT,
+        options: optionNames(movedAndAfter),
+        parent: parentOf(movedAndAfter),
+      },
       said: [
         ...PLACE,
         "body.after",
@@ -169,16 +189,19 @@ export const choices: JiraMarks = {
           .map((id, at) => called(names[at], id) ?? "")
           .join(", ");
         const place = call.text("body.position");
+        const parent = call.name("parent");
+        const under = parent === "" ? "" : ` under ${whole(parent)}`;
         const where =
           place === ""
             ? `right after ${called(names[ids.length], after(call.given)) ?? ""}`
             : `to be ${place.toLowerCase()}`;
-        return `Move the choices ${each} ${where} in ${theField(call)}, for everyone`;
+        return `Move the choices ${each} ${where}${under} in ${theField(call)}, for everyone`;
       },
     }),
-    before: orderNow,
+    before: orderNow(moved),
     mark: "sends",
     refusedFor: (given) =>
+      tooManyProjects(given) ??
       lacks("body.customFieldOptionIds", "has to name the choices")(given) ??
       ((after(given) === undefined) ===
       (textAt(given, "body", "position") === undefined)
@@ -189,23 +212,21 @@ export const choices: JiraMarks = {
   "api::save-template": {
     asks: asks({
       also: {
-        "body.templateDescription": words("about"),
-        "body.templateFromProjectRequest.templateType": exact("of the type"),
-        [`${COPIES}.enableScreenDelegatedAdminSupport`]: either(
-          "with copies of its screens",
-          "sharing its screens"
-        ),
-        [`${COPIES}.enableWorkflowDelegatedAdminSupport`]: either(
-          "with copies of its workflows",
-          "sharing its workflows"
-        ),
+        "body.templateDescription": (value, { most }) =>
+          `about ${quoted(textAt({ value }, "value") ?? "", most)}`,
+        "body.templateFromProjectRequest.templateType": (value) =>
+          TYPES.has(textAt({ value }, "value") ?? "")
+            ? `${textAt({ value }, "value")}, unexplained by Atlassian`
+            : undefined,
+        [SCREENS]: either("copying its screens", "sharing its screens"),
+        [WORKFLOWS]: either("copying its workflows", "sharing its workflows"),
       },
       names: {
         project: projectName("body.templateFromProjectRequest.projectId"),
       },
       said: ["body.templateFromProjectRequest.projectId", "body.templateName"],
       says: ({ name, text }) =>
-        `Save the project ${whole(name("project"))} as the project template ${whole(text("body.templateName"))}, for everyone who may make projects`,
+        `Save the project ${whole(name("project"))} as template ${whole(text("body.templateName"))}, for whom Jira admins let. Later changes to what it shares reach all projects made from it`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -217,20 +238,39 @@ export const choices: JiraMarks = {
       lacks(
         "body.templateFromProjectRequest.templateType",
         "has to be LIVE or SNAPSHOT"
-      )(given),
+      )(given) ??
+      lacks(SCREENS, "has to say whether the screens are copied")(given) ??
+      lacks(WORKFLOWS, "has to say whether the workflows are copied")(given),
     why: "Others make projects from it.",
   },
   "api::update-custom-field-option": {
     asks: asks({
       also: { [OPTIONS]: renamed },
-      names: { ...CONTEXT, options: optionNames(changed) },
+      names: {
+        ...CONTEXT,
+        below: namesBelow(switchedOff),
+        options: optionNames(changed),
+      },
       said: PLACE,
-      says: (call) =>
-        `Change choices of ${theField(call)}${options(call.given).some((option) => textAt(option, "value") !== undefined) ? ". A new name shows on EVERY issue that has the choice" : ", for everyone"}`,
+      says: (call) => {
+        const below = call.names("below");
+        const isRenaming = options(call.given).some(
+          (option) => textAt(option, "value") !== undefined
+        );
+        return [
+          `Change choices of ${theField(call)}${isRenaming ? "" : ", for everyone"}`,
+          isRenaming &&
+            "EVERY issue shows the new name; filters, boards, rules by the old may break",
+          below.length > 0 &&
+            `Atlassian does not say what becomes of those below: ${below.map(whole).join(", ")}`,
+        ]
+          .filter((part) => part !== false)
+          .join(". ");
+      },
     }),
     before: optionsNow(changed),
     mark: "sends",
-    refusedFor: lacks(OPTIONS, "has to hold a choice"),
+    refusedFor: (given) => tooManyProjects(given) ?? noChoice(given),
     why: "Every issue that has the choice shows its new name.",
   },
 };

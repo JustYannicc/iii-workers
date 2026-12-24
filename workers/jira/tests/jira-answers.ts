@@ -216,6 +216,7 @@ export const THERE = {
   [`${API}/project-template/live-template`]: {
     liveTemplateProjectIdReference: 10_000,
     name: "Roofs",
+    projectTemplateKey: { key: "t-1" },
   },
   [`${API}/project/10000/email`]: { emailAddress: "jira@example.com" },
   [`${API}/project/APP`]: { id: "10001", key: "APP", name: "App" },

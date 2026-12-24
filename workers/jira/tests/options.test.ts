@@ -70,11 +70,11 @@ const BOTH = ["Website", "App"];
 test("a choice's new name says that every issue shows it, and where", () => {
   assert.equal(
     lineOf(UPDATE, renaming(BOTH)),
-    'Change choices of the field "Colour" (id customfield_10023) in the projects "Website", "App". A new name shows on EVERY issue that has the choice: "Red" (id 501) to "Crimson". As default account'
+    'Change choices of the field "Colour" (id 10023) in the projects "Website", "App". EVERY issue shows the new name; filters, boards, rules by the old may break: "Red" (id 501) to "Crimson". As default account'
   );
   assert.match(
     lineOf(UPDATE, renaming(["ALL PROJECTS"])),
-    / in ALL PROJECTS\. A new name/u
+    / in ALL PROJECTS without choices of their own\. EVERY issue/u
   );
   assert.match(lineOf(UPDATE, renaming([])), / in the projects NONE\./u);
 });
@@ -154,7 +154,8 @@ test("projects on a second page are read too, and a list that stops early is not
   for (const [each, reason] of [
     [short, "reads_otherwise"],
     [cutOff, "unreadable"],
-    [many, "unreadable"],
+    // Not that Jira did not say: it said more than a line can name.
+    [many, "reads_otherwise"],
   ] as const) {
     const failure = stopped(each);
     assert.ok(failure instanceof NotWhatWasApproved);
@@ -193,7 +194,12 @@ const shown = (
   lineOf(key, {
     ...place,
     body,
-    names: { field: "Colour", options: names, projects: BOTH },
+    names: {
+      field: "Colour",
+      options: names,
+      projects: BOTH,
+      ...(key === MOVE && { parent: "" }),
+    },
   });
 
 test("every choice shows with what happens to it; one that says nothing or too much is refused", () => {
@@ -268,7 +274,7 @@ test("choices are moved to one place, and the order before comes back whole", as
   const input = {
     ...place,
     body: { customFieldOptionIds: ["501"], position: "Last" },
-    names: { field: "Colour", options: ["Red"], projects: BOTH },
+    names: { field: "Colour", options: ["Red"], parent: "", projects: BOTH },
   };
   const [moved, cutOff] = await run(MOVE, [
     {
@@ -289,39 +295,204 @@ test("choices are moved to one place, and the order before comes back whole", as
   assert.ok(moved?.result._tag === "Success", JSON.stringify(moved));
   assert.match(
     JSON.stringify(moved.result.success),
-    /"before":\{"customFieldOptionIds":\["501","502","503"\]\}/u
+    /"before":\{"customFieldOptionIds":\["501","502","503"\],"position":"First"\}/u
   );
   assert.ok(cutOff);
   stopped(cutOff);
 });
+
+const ROOFS = { liveTemplateProjectIdReference: 10_000, name: "Roofs" };
+const KEY = { projectTemplateKey: { key: "t-1" } };
 
 test("a template is deleted only when Jira says what it is called and what it is made from", async () => {
   const input = {
     names: { project: "Website", template: "Roofs" },
     templateKey: "t-1",
   };
-  const [deleted, nameless, unmade] = await run("api::remove-template", [
-    { input },
-    {
-      input,
-      there: { [TEMPLATE]: { liveTemplateProjectIdReference: 10_000 } },
-    },
-    { input, there: { [TEMPLATE]: { name: "Roofs" } } },
-  ]);
+  const [deleted, nameless, unmade, other, unsaid] = await run(
+    "api::remove-template",
+    [
+      { input },
+      {
+        input,
+        there: {
+          [TEMPLATE]: { ...KEY, liveTemplateProjectIdReference: 10_000 },
+        },
+      },
+      { input, there: { [TEMPLATE]: { ...KEY, name: "Roofs" } } },
+      // Jira answers another template than the one asked for, or does not say which.
+      {
+        input,
+        there: { [TEMPLATE]: { ...ROOFS, projectTemplateKey: { key: "t-2" } } },
+      },
+      { input, there: { [TEMPLATE]: ROOFS } },
+    ]
+  );
   assert.equal(deleted?.result._tag, "Success");
   assert.deepEqual(deleted?.changes, [
     `DELETE ${API}/project-template/remove-template`,
   ]);
-  for (const [each, what] of [
-    [nameless, "names.template"],
-    [unmade, "names.project"],
+  for (const [each, what, reason] of [
+    [nameless, "names.template", "unreadable"],
+    [unmade, "names.project", "reads_otherwise"],
+    [other, "names.project", "unreadable"],
+    [unsaid, "names.project", "unreadable"],
   ] as const) {
     assert.ok(each);
     const failure = stopped(each);
     assert.ok(failure instanceof NotWhatWasApproved);
     assert.deepEqual(
       { reason: failure.reason, what: failure.what },
-      { reason: "unreadable", what }
+      { reason, what }
     );
   }
+  // A snapshot may name no project: it can be deleted once the person read that.
+  const alone = { ...input, names: { project: "", template: "Roofs" } };
+  assert.match(
+    lineOf("api::remove-template", alone),
+    /made from a project Jira does not name, for everyone/u
+  );
+  const [snapshot] = await run("api::remove-template", [
+    { input: alone, there: { [TEMPLATE]: { ...KEY, name: "Roofs" } } },
+  ]);
+  assert.equal(snapshot?.result._tag, "Success", JSON.stringify(snapshot));
+});
+
+/** Two countries, each with an "Other", as Jira lists them: the first step, then the second. */
+const COUNTRIES = {
+  isLast: true,
+  values: [
+    { disabled: false, id: "500", value: "Germany" },
+    { disabled: false, id: "600", value: "France" },
+    { disabled: false, id: "503", optionId: "500", value: "Other" },
+    { disabled: false, id: "603", optionId: "600", value: "Other" },
+    { disabled: false, id: "504", optionId: "500", value: "Berlin" },
+  ],
+};
+const inCountries = (body: Schema.JsonObject, names: Schema.JsonObject) => ({
+  input: {
+    ...place,
+    body,
+    names: joined({ field: "Colour", projects: BOTH }, names),
+  },
+  there: { [OPTIONS]: COUNTRIES },
+});
+
+test("a choice under another shows with it, and is held to it", async () => {
+  const body = { options: [{ id: "503", value: "Elsewhere" }] };
+  const right = inCountries(body, { options: ["Germany > Other"] });
+  assert.match(
+    lineOf(UPDATE, right.input),
+    /"Germany > Other" \(id 503\) to "Elsewhere"/u
+  );
+  const [renamed, wrong, alone] = await run(UPDATE, [
+    right,
+    inCountries(body, { options: ["France > Other"] }),
+    inCountries(body, { options: ["Other"] }),
+  ]);
+  assert.equal(renamed?.result._tag, "Success", JSON.stringify(renamed));
+  for (const each of [wrong, alone]) {
+    assert.ok(each);
+    const failure = stopped(each);
+    assert.ok(failure instanceof NotWhatWasApproved);
+    assert.equal(failure.what, "names.options");
+  }
+});
+
+test("a choice that is switched off names those under it", async () => {
+  const body = { options: [{ disabled: true, id: "500" }] };
+  const names = { options: ["Germany"] };
+  const below = ["Germany > Other", "Germany > Berlin"];
+  const said = inCountries(body, joined(names, { below }));
+  assert.match(
+    lineOf(UPDATE, said.input),
+    /does not say what becomes of those below: "Germany > Other", "Germany > Berlin": "Germany" \(id 500\) SWITCHED OFF/u
+  );
+  const [done, silent, on] = await run(UPDATE, [
+    said,
+    inCountries(body, names),
+    inCountries({ options: [{ disabled: false, id: "500" }] }, names),
+  ]);
+  assert.equal(done?.result._tag, "Success", JSON.stringify(done));
+  assert.ok(silent);
+  const failure = stopped(silent);
+  assert.ok(failure instanceof NotWhatWasApproved);
+  assert.equal(failure.what, "names.below");
+  assert.equal(on?.result._tag, "Success", JSON.stringify(on));
+});
+
+test("choices move among those under the same one, and come back in one call", async () => {
+  const body = { customFieldOptionIds: ["504"], position: "First" };
+  const names = { options: ["Germany > Berlin"], parent: "Germany" };
+  const right = inCountries(body, names);
+  assert.match(lineOf(MOVE, right.input), /to be first under "Germany" in/u);
+  const [moved, top, mixed] = await run(MOVE, [
+    right,
+    inCountries(body, joined(names, { parent: "" })),
+    inCountries(joined(body, { customFieldOptionIds: ["504", "600"] }), {
+      options: ["Germany > Berlin", "France"],
+      parent: "Germany",
+    }),
+  ]);
+  assert.ok(moved?.result._tag === "Success", JSON.stringify(moved));
+  assert.match(
+    JSON.stringify(moved.result.success),
+    /"before":\{"customFieldOptionIds":\["503","504"\],"position":"First"\}/u
+  );
+  for (const each of [top, mixed]) {
+    assert.ok(each);
+    const failure = stopped(each);
+    assert.ok(failure instanceof NotWhatWasApproved);
+    assert.equal(failure.what, "names.parent");
+  }
+});
+
+test("a team-managed field is for its one project, and more than thirty are refused with the reason", async () => {
+  const there = {
+    [CONTEXTS]: {
+      isLast: true,
+      values: [{ id: "700", isGlobalContext: true }],
+    },
+    [`${API}/field`]: [
+      {
+        id: "customfield_10023",
+        name: "Colour",
+        scope: { project: { id: "10000" }, type: "PROJECT" },
+      },
+    ],
+  };
+  const [own, all] = await run(UPDATE, [
+    { input: renaming(["Website"]), there },
+    { input: renaming(["ALL PROJECTS"]), there },
+  ]);
+  assert.equal(own?.result._tag, "Success", JSON.stringify(own));
+  assert.ok(all);
+  assert.ok(stopped(all) instanceof NotWhatWasApproved);
+  isRefused(
+    lineOf(UPDATE, renaming(Array.from({ length: 31 }, (_, at) => `P${at}`))),
+    /more than 30 projects, and no line can name them all/u
+  );
+});
+
+const saving = (templateGenerationOptions: Schema.JsonObject) =>
+  lineOf("api::save-template", {
+    body: {
+      templateFromProjectRequest: {
+        projectId: 10_000,
+        templateGenerationOptions,
+        templateType: "LIVE",
+      },
+      templateName: "Roofs",
+    },
+    names: { project: "Website" },
+  });
+
+test("a template says who can use it and what goes on being shared, or is not saved", () => {
+  const screens = { enableScreenDelegatedAdminSupport: true };
+  isRefused(saving({}), /whether the screens are copied/u);
+  isRefused(saving(screens), /whether the workflows are copied/u);
+  assert.equal(
+    saving(joined(screens, { enableWorkflowDelegatedAdminSupport: false })),
+    'Save the project "Website" as template "Roofs", for whom Jira admins let. Later changes to what it shares reach all projects made from it: LIVE, unexplained by Atlassian, copying its screens, sharing its workflows. As default account'
+  );
 });
