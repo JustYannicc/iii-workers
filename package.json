@@ -37,6 +37,7 @@
     "layers:listed": "node scripts/layers-listed.ts",
     "lint:counts": "node scripts/lint-counts.ts",
     "schema-number": "node scripts/schema-number.ts",
+    "tool-schemas": "node scripts/tool-schemas.ts",
     "ui-sdk-effect:pin": "node packages/ui-sdk-effect/scripts/pin.ts"
   },
   "devDependencies": {

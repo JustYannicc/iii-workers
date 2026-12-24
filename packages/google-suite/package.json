@@ -11,6 +11,7 @@
     "./mentions": "./src/mentions.ts",
     "./fields": "./src/fields.ts",
     "./testing": "./src/testing.ts",
+    "./testing/tools": "./src/testing/tools.ts",
     "./words": "./src/words.ts"
   },
   "scripts": {

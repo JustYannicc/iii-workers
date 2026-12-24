@@ -232,6 +232,8 @@ A message's text is its plain-text part; a message with only HTML has it turned 
 - What else does not fit beside the numbers is refused, and the person sends the mail in Gmail. So is a `gmail::scheduled::create` whose people do not fit: it has no such line.
 - A field it does not take is refused by its name, not as `FieldNotTaken`, and nothing is sent.
 
+`gmail::messages::search` and `gmail::drafts::send` can also go through Google's own Gmail tools ([its MCP server](https://developers.google.com/workspace/gmail/api/reference/mcp)) instead of the API, with the same inputs and answers. That way is switched off: both go through the API, and nothing in the worker or its settings changes it. What differs there: Google searches conversations and gives up to five messages of each, so a search can hold a message beside the one that matched; one search counts as ten of the day's 5,000 calls; `date` is the time in UTC instead of the header as it was written; and `ToolRefused` says who refused (the person, an administrator, a limit).
+
 ### Sending later and undo send
 
 `gmail::scheduled::create` takes what `gmail::drafts::send` takes and a `send_at` with its offset, and asks the person once, for that mail at that time. The draft stays in Gmail. At the time the worker sends it, if it is still the one approved:

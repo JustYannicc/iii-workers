@@ -55,6 +55,12 @@ Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send"
 
 A call that names no account uses the suite's default account, which the facts cannot name: the rules see `effect: "write"` without `account` for such a call. A rule that holds writes on one account has to resolve the default itself, or hold every write that names none.
 
+## `googleTools({ url, names, counts })`
+
+The `api.tools` of a Google service whose worker calls Google's own tools ([connect's README](../../workers/connect/README.md#tools-of-the-services-own)): how a person's no, an administrator's block and a spent quota read, and the day Google counts in (midnight Pacific, 5,000 calls for each product). `counts` names the tools Google counts as several, from the product's quota page.
+
+`google-suite/testing` has the schemas Google publishes (`gmailTools`, written by `pnpm tool-schemas` from the list Google's servers answer without a sign-in) and Google's refusals as it documents them (`googleDeclined`, `googleBlocked`, `googleRefusal`).
+
 ## Proving a Google worker without a Google account
 
 `live/stand-in.ts` plays connect and Google on this worktree's scratch engine (`pnpm engine`): it serves `connect::request`, `connect::accounts::get`, `connect::accounts::list` and `connect::services::register`, and answers each request from a fake of the service's API (`live/fake.ts`: the service id, and an answer per request, in the shapes Google documents). Two accounts, `personal` and `work`, have every faked service on; `STAND_IN_ACCOUNTS=a,b` names others.

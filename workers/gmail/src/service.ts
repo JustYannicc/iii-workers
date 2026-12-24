@@ -1,6 +1,7 @@
 // How Gmail signs people in and where its API lives. Gmail is one service of the Google suite:
 // one Google sign-in serves Gmail, Drive and any other Google service a person turns on.
 import { defineService, suites } from "connect/service";
+import { googleTools } from "google-suite";
 
 const google = suites.google({
   limits: {
@@ -30,6 +31,12 @@ const google = suites.google({
     },
   ],
 });
+
+/** Google's own Gmail tools the worker calls (tools.ts), each with what doing it twice means. */
+export const TOOL_MARKS = {
+  search_threads: "reads",
+  send_message: "once",
+} as const;
 
 /** Where an S/MIME certificate is uploaded, as the request writes it. */
 export const SMIME_PATH =
@@ -86,6 +93,12 @@ export const service = defineService({
   ],
   api: {
     ...google.api,
+    tools: googleTools({
+      // https://developers.google.com/workspace/gmail/api/reference/quota, "Gmail MCP toolset quotas"
+      counts: { search_threads: 10 },
+      names: Object.keys(TOOL_MARKS),
+      url: "https://gmailmcp.googleapis.com/mcp/v1",
+    }),
     // What only the person holds: given once on the Connections page, put in the request by
     // connect, gone after the upload that carried it. No caller, and no function input, sees it.
     inputs: [
