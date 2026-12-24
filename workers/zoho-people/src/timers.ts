@@ -20,6 +20,7 @@ import {
 } from "./contracts/timers.ts";
 import type { RunningTimer } from "./contracts/timers.ts";
 import { dayOf } from "./dates.ts";
+import { ownTimer } from "./owner.ts";
 import { ask, emailOf } from "./people.ts";
 import { service } from "./service.ts";
 
@@ -108,16 +109,22 @@ export const startTimerLive = implement(startTimer, (input) =>
   })
 );
 
-// Zoho's own words: stop pauses a timer, start resumes it.
+// Zoho's own words: stop pauses a timer, start resumes it. Zoho takes any time log's id here, so
+// whose it is is read first.
 const toggle =
   (timer: "start" | "stop") =>
   (input: { account?: string; time_log_id: string }) =>
-    ask({
-      account: input.account,
-      method: "POST",
-      path: TIMER,
-      query: { timeLogId: input.time_log_id, timer },
-    }).pipe(Effect.as({ ok: true as const }));
+    ownTimer(input).pipe(
+      Effect.andThen(
+        ask({
+          account: input.account,
+          method: "POST",
+          path: TIMER,
+          query: { timeLogId: input.time_log_id, timer },
+        })
+      ),
+      Effect.as({ ok: true as const })
+    );
 
 export const pauseTimerLive = implement(pauseTimer, toggle("stop"));
 export const resumeTimerLive = implement(resumeTimer, toggle("start"));

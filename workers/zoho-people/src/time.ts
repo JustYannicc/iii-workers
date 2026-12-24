@@ -31,6 +31,7 @@ import {
 } from "./contracts/time.ts";
 import type { Job, Project, TimeLog, Timesheet } from "./contracts/time.ts";
 import { clockOf, clockOfMinutes, dayOf, hoursOf } from "./dates.ts";
+import { timeLogOwnedBy } from "./owner.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
 import { service } from "./service.ts";
 
@@ -184,6 +185,8 @@ const update = (
   employee: string | undefined
 ) =>
   Effect.gen(function* changeTime() {
+    // The address below names somebody to Zoho; it does not say whose the time log is.
+    yield* timeLogOwnedBy({ account: input.account, employee, id: input.id });
     const user = yield* emailOf(input.account, employee);
     const body = yield* ask({
       account: input.account,
@@ -273,12 +276,21 @@ export const describeUpdateForLive = implementDescription(
 );
 
 export const deleteTimeLogsLive = implement(deleteTimeLogs, (input) =>
-  ask({
-    account: input.account,
-    method: "POST",
-    path: "/people/api/timetracker/deletetimelog",
-    query: { timeLogId: input.ids.join(",") },
-  }).pipe(Effect.as({ deleted: input.ids.length }))
+  Effect.gen(function* deleteOwn() {
+    const ids = [...new Set(input.ids)];
+    yield* Effect.forEach(
+      ids,
+      (id) => timeLogOwnedBy({ account: input.account, id }),
+      { concurrency: 5, discard: true }
+    );
+    yield* ask({
+      account: input.account,
+      method: "POST",
+      path: "/people/api/timetracker/deletetimelog",
+      query: { timeLogId: ids.join(",") },
+    });
+    return { deleted: ids.length };
+  })
 );
 
 const listOf = (body: typeof Listed.Type) => ({
