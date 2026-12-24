@@ -28,13 +28,25 @@ import { account, ok, refused } from "./harness.ts";
 const ME = "/gmail/v1/users/me";
 type Gmail = (sent: Sent & { readonly account: string }) => Answer;
 
+/** When every message here arrived, unless a test says otherwise. */
+const AT = "2026-12-24T08:00:00.000Z";
+const TIME_ONLY = { fields: "internalDate,labelIds", format: "minimal" };
+/** What Gmail answers when asked for a message's time; undefined for any other request. */
+const timeAt = (path: string): Answer | undefined =>
+  path.startsWith(`${ME}/messages/`)
+    ? ok({ internalDate: String(Date.parse(AT)), labelIds: ["INBOX"] })
+    : undefined;
+
 const mailbox = (
   gmail: Gmail,
   options: {
     readonly accounts?: Account[];
     readonly eventAccounts?: readonly string[];
+    /** In place of the time every message arrived at. */
+    readonly message?: (path: string) => Answer | undefined;
   } = {}
 ) => {
+  const messageAt = options.message ?? timeAt;
   const accounts = options.accounts ?? [account("work")];
   const sent: Sent[] = [];
   const raised: { readonly event: string; readonly input: unknown }[] = [];
@@ -53,7 +65,10 @@ const mailbox = (
         const input = asSent(given);
         const named = input.account ?? "work";
         sent.push(input);
-        return { account: named, ...gmail({ ...input, account: named }) };
+        return {
+          account: named,
+          ...(messageAt(input.path) ?? gmail({ ...input, account: named })),
+        };
       })
     )
   );
@@ -154,6 +169,7 @@ test("the first look starts from now, then each message that arrives is one even
         event: messageReceived.id,
         input: {
           account: "work",
+          at: AT,
           event_id: "work/m1/101",
           label_ids: ["UNREAD", "INBOX"],
           message_id: "m1",
@@ -165,6 +181,7 @@ test("the first look starts from now, then each message that arrives is one even
         event: messageReceived.id,
         input: {
           account: "work",
+          at: AT,
           event_id: "work/m2/102",
           label_ids: ["SPAM", "UNREAD"],
           message_id: "m2",
@@ -176,6 +193,7 @@ test("the first look starts from now, then each message that arrives is one even
         event: messageReceived.id,
         input: {
           account: "work",
+          at: AT,
           event_id: "work/m3/102",
           label_ids: ["Label_7", "UNREAD"],
           message_id: "m3",
@@ -187,6 +205,7 @@ test("the first look starts from now, then each message that arrives is one even
         event: messageReceived.id,
         input: {
           account: "work",
+          at: AT,
           event_id: "work/m6/105",
           label_ids: ["SENT", "INBOX"],
           message_id: "m6",
@@ -204,10 +223,15 @@ test("the first look starts from now, then each message that arrives is one even
         path: `${ME}/history`,
         query: {
           historyTypes: "messageAdded",
-          maxResults: "100",
+          maxResults: "25",
           startHistoryId: "100",
         },
       },
+      // Only a time and the labels, for each message that arrived: never its first words.
+      ...["m1", "m2", "m3", "m6"].map((id) => ({
+        path: `${ME}/messages/${id}`,
+        query: TIME_ONLY,
+      })),
     ]
   );
 });
@@ -267,6 +291,50 @@ test("a message read, archived and deleted is an event each, a draft being writt
       },
     },
   ]);
+});
+
+test("a message deleted since is no event, and one the history gives no labels has its own", async () => {
+  const { raised, run } = mailbox(
+    ({ path }) =>
+      path === `${ME}/profile`
+        ? profile("100")
+        : ok({
+            history: [
+              {
+                id: "101",
+                messagesAdded: [
+                  { message: ref("gone") },
+                  { message: ref("bare") },
+                  { message: ref("draft") },
+                ],
+              },
+            ],
+            historyId: "110",
+          }),
+    {
+      message: (path) => {
+        if (path === `${ME}/messages/gone`) {
+          return refused(404, "Not Found");
+        }
+        return path === `${ME}/messages/draft`
+          ? ok({ internalDate: "0", labelIds: ["DRAFT"] })
+          : timeAt(path);
+      },
+    }
+  );
+  const [, second] = await run(
+    Effect.all([call(receivedEvents.spec, {}), call(receivedEvents.spec, {})])
+  );
+  assert.equal(second.emitted, 1);
+  assert.deepEqual(raised[0]?.input, {
+    account: "work",
+    at: AT,
+    event_id: "work/bare/101",
+    label_ids: ["INBOX"],
+    message_id: "bare",
+    place: "inbox",
+    thread_id: "t-bare",
+  });
 });
 
 test("a long history is read on from its last record, and an empty page by its token", async () => {

@@ -3,16 +3,25 @@
 // `gmail::on-message-changed`. Gmail pushes changes only to a Google Cloud Pub/Sub topic, so the
 // worker reads each mailbox's history from the last id it saw
 // (https://developers.google.com/workspace/gmail/api/guides/sync), one request per account and
-// tick, 2 of the 6,000 quota units Google gives an account a minute, while something observes.
+// tick, 2 of the 6,000 quota units Google gives an account a minute, while something observes. The
+// history has no times, so each message that arrived is one more request, for its time alone (20
+// units), one after another with a pause: a week of waiting mail takes a third of the account's
+// units while it is read, never all of them.
 // Each event has a poll and a cursor of its own, so new mail never waits behind a thousand messages
 // archived at once.
 import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
+import type { Duration } from "effect";
 import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 import { changes, refusedPoll } from "iii-effect-adapters/changes";
-import type { Change, Poll, RestartReason } from "iii-effect-adapters/changes";
+import type {
+  Change,
+  Poll,
+  PollFailed,
+  RestartReason,
+} from "iii-effect-adapters/changes";
 
 import { messageChanged, messageReceived } from "./event-contracts.ts";
 import type { MessageChanged, MessageReceived } from "./event-contracts.ts";
@@ -22,6 +31,12 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 type HistoryRecord = typeof History.Type;
+interface Added {
+  readonly message: NonNullable<
+    HistoryRecord["messagesAdded"]
+  >[number]["message"];
+  readonly record: HistoryRecord;
+}
 
 const HistoryPage = Schema.Struct({
   history: Schema.optionalKey(Schema.Array(History)),
@@ -42,7 +57,16 @@ const Cursor = Schema.fromJsonString(
 type Cursor = typeof Cursor.Type;
 
 const NOT_FOUND = 404;
-const MOST_PER_PAGE = 100;
+// Records a look reads: of arrivals as many as a look raises, since each costs a request of its own.
+const MOST_ARRIVALS = 25;
+const MOST_CHANGES = 100;
+const BETWEEN_MESSAGES = "500 millis";
+
+// The two fields asked for, so no first words of a message come with them.
+const Arrival = Schema.Struct({
+  internalDate: Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)),
+  labelIds: Schema.optionalKey(Schema.Array(Schema.String)),
+});
 
 const mailboxOf = (identity: string) =>
   createHash("sha256").update(identity).digest("hex").slice(0, 16);
@@ -57,32 +81,80 @@ const placeOf = (labels: readonly string[]): MessageReceived["place"] => {
   return labels.includes("INBOX") ? "inbox" : "elsewhere";
 };
 
-/** The messages a record says arrived: not drafts, nor what was sent and is not also in the inbox. */
-export const receivedIn = (
-  record: HistoryRecord,
-  account: string
-): readonly MessageReceived[] =>
-  (record.messagesAdded ?? []).flatMap(({ message }) => {
-    const labels = message.labelIds ?? [];
-    const own =
-      labels.includes("DRAFT") ||
-      (labels.includes("SENT") && !labels.includes("INBOX"));
-    return own
-      ? []
-      : [
-          {
-            account,
-            event_id: eventIdOf(account, message.id, record),
-            label_ids: labels,
-            message_id: message.id,
-            place: placeOf(labels),
-            thread_id: message.threadId,
-          },
-        ];
+/** The person's own writing: a draft, or a message sent that is not also in the inbox. */
+const isOwn = (labels: readonly string[]) =>
+  labels.includes("DRAFT") ||
+  (labels.includes("SENT") && !labels.includes("INBOX"));
+
+/** One of Gmail's answers, or nothing when it says 404: the history or the message is gone. */
+const readOrGone = <A>(
+  request: Parameters<typeof service.send>[0],
+  answer: Schema.Codec<A, unknown>
+) =>
+  service.send(request).pipe(
+    service.as(answer),
+    Effect.catchTag("ServiceRefused", (refusal) =>
+      refusal.status === NOT_FOUND ? Effect.undefined : Effect.fail(refusal)
+    ),
+    Effect.mapError(refusedPoll)
+  );
+
+/** One message that arrived, with its time; none when it was deleted since or is the person's own. */
+const readArrival = (
+  { message, record }: Added,
+  account: string,
+  pause: Duration.Input
+) =>
+  readOrGone(
+    {
+      account,
+      method: "GET",
+      params: { id: message.id },
+      path: `${ME}/messages/{id}`,
+      query: { fields: "internalDate,labelIds", format: "minimal" },
+    },
+    Arrival
+  ).pipe(
+    Effect.delay(pause),
+    Effect.map((arrival): readonly MessageReceived[] => {
+      // What it arrived with; what it has now only where the history did not say.
+      const labels = message.labelIds ?? arrival?.labelIds ?? [];
+      return arrival === undefined || isOwn(labels)
+        ? []
+        : [
+            {
+              account,
+              at: new Date(Number(arrival.internalDate)).toISOString(),
+              event_id: eventIdOf(account, message.id, record),
+              label_ids: labels,
+              message_id: message.id,
+              place: placeOf(labels),
+              thread_id: message.threadId,
+            },
+          ];
+    })
+  );
+
+/** The messages the records say arrived, read one after another. */
+const receivedIn = (records: readonly HistoryRecord[], account: string) =>
+  Effect.gen(function* readArrivals() {
+    const found: MessageReceived[] = [];
+    let pause: Duration.Input = 0;
+    for (const record of records) {
+      for (const { message } of record.messagesAdded ?? []) {
+        if (!isOwn(message.labelIds ?? [])) {
+          found.push(
+            ...(yield* readArrival({ message, record }, account, pause))
+          );
+          pause = BETWEEN_MESSAGES;
+        }
+      }
+    }
+    return found;
   });
 
 /** The messages a record says were relabelled or deleted, each once; not drafts being written. */
-export const changedIn = (
+const changedIn = (
   record: HistoryRecord,
   account: string
 ): readonly MessageChanged[] => {
@@ -154,11 +226,17 @@ const startAt = (
     };
   });
 
-/** One poll of one account's mailbox: `find` reads the event's changes out of each record. */
+/** One poll of one account's mailbox: `find` reads the event's changes out of a page's records. */
 const pollHistory =
-  <C extends Change>(
-    find: (record: HistoryRecord, account: string) => readonly C[],
-    historyTypes?: "messageAdded"
+  <C extends Change, R>(
+    find: (
+      records: readonly HistoryRecord[],
+      account: string
+    ) => Effect.Effect<readonly C[], PollFailed, R>,
+    asked: {
+      readonly historyTypes?: "messageAdded";
+      readonly maxResults: number;
+    }
   ) =>
   (stored: string | undefined, account: string) =>
     Effect.gen(function* readHistory() {
@@ -180,32 +258,24 @@ const pollHistory =
           at === undefined ? "token_dropped" : "account_changed"
         );
       }
-      const page = yield* service
-        .send({
+      // Gmail keeps history for a week or longer: an id from before that answers 404.
+      const page = yield* readOrGone(
+        {
           account,
           method: "GET",
           path: `${ME}/history`,
           query: {
-            historyTypes,
-            maxResults: MOST_PER_PAGE,
+            ...asked,
             pageToken: at.page,
             startHistoryId: at.history,
           },
-        })
-        .pipe(
-          service.as(HistoryPage),
-          // Gmail keeps history for a week or longer: an id from before that answers 404.
-          Effect.catchTag("ServiceRefused", (error) =>
-            error.status === NOT_FOUND ? Effect.undefined : Effect.fail(error)
-          ),
-          Effect.mapError(refusedPoll)
-        );
+        },
+        HistoryPage
+      );
       if (page === undefined) {
         return yield* startAt(account, mailbox, "token_dropped");
       }
-      const found = (page.history ?? []).flatMap((record) =>
-        find(record, account)
-      );
+      const found = yield* find(page.history ?? [], account);
       log.set({ mailbox: { account, changed: found.length } });
       return {
         changes: found,
@@ -214,8 +284,15 @@ const pollHistory =
       } satisfies Poll<C>;
     });
 
-export const pollReceived = pollHistory(receivedIn, "messageAdded");
-export const pollChanged = pollHistory(changedIn);
+const pollReceived = pollHistory(receivedIn, {
+  historyTypes: "messageAdded",
+  maxResults: MOST_ARRIVALS,
+});
+const pollChanged = pollHistory(
+  (records, account) =>
+    Effect.succeed(records.flatMap((record) => changedIn(record, account))),
+  { maxResults: MOST_CHANGES }
+);
 
 // Every connected account with Gmail on, unless the person named some.
 const watched = settings.get.pipe(
