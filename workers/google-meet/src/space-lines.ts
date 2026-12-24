@@ -16,7 +16,7 @@ const SAID = {
     ],
     TRUSTED: [
       "the organisation, invited people and phones join without knocking",
-      "organisation, invited, phones join",
+      "organisation/invited/phones join",
     ],
   },
   attendance_report: {
@@ -141,6 +141,49 @@ const inWords = (config: SpaceConfigInput, room: Room): Said => ({
 const joined = (parts: readonly (string | undefined)[]) =>
   parts.filter((each) => each !== undefined).join(", ");
 
+/** What host controls limit: it holds only while they are on, and turning them off resets it. */
+export const LIMITS = [
+  "chat_restriction",
+  "default_join_as_viewer",
+  "present_restriction",
+  "reaction_restriction",
+] as const;
+
+/** What only hosts may do, or everyone: together where room is short. */
+const together = (config: SpaceConfigInput) => {
+  const doing = [
+    ["chat", config.chat_restriction],
+    ["present", config.present_restriction],
+    ["react", config.reaction_restriction],
+  ] as const;
+  const whoMay = (who: string, value: "HOSTS_ONLY" | "NO_RESTRICTION") => {
+    const may = doing.flatMap(([what, set]) => (set === value ? [what] : []));
+    return may.length === 0 ? undefined : `${who} ${may.join("/")}`;
+  };
+  return [whoMay("only hosts", "HOSTS_ONLY"), whoMay("all", "NO_RESTRICTION")];
+};
+
+/** The limits a config gives. */
+const limitsSaid = (config: SpaceConfigInput, room: Room) => {
+  const words = inWords(config, room);
+  return room.isAmple
+    ? LIMITS.map((field) => words[field])
+    : [...together(config), words.default_join_as_viewer];
+};
+
+/** Everything a config gives but who joins, which each line says in its own way. */
+const othersSaid = (config: SpaceConfigInput, room: Room) => {
+  const {
+    access_type: _access,
+    chat_restriction: _chat,
+    default_join_as_viewer: _viewer,
+    present_restriction: _present,
+    reaction_restriction: _reaction,
+    ...others
+  } = inWords(config, room);
+  return [...Object.values(others), ...limitsSaid(config, room)];
+};
+
 /** Whether the meeting would record, transcribe or take notes without anybody starting it. */
 export const recordsItself = (config: SpaceConfigInput = {}) =>
   BY_ITSELF.some((field) => config[field] === "ON");
@@ -163,14 +206,6 @@ interface OnMeeting extends Whose {
   readonly meeting_code_now: string;
 }
 
-/** What host controls limit: it holds only while they are on, and turning them off resets it. */
-export const LIMITS = [
-  "chat_restriction",
-  "default_join_as_viewer",
-  "present_restriction",
-  "reaction_restriction",
-] as const;
-
 /** That a limit the call sets does nothing by itself, unless it turns the host controls on too. */
 const needsControls = (config: SpaceConfigInput, { isAmple }: Room) => {
   const isLimited = LIMITS.some((field) =>
@@ -190,13 +225,20 @@ export const createSpaceLine = (
   account: input.account,
   says: (room) => {
     const { config } = input;
-    const { access_type = "who joins: as the account has it", ...others } =
-      inWords(madeWith(config), room);
+    const made = madeWith(config);
+    const {
+      access_type = room.isAmple
+        ? "who joins: as the account has it"
+        : "who joins: as account has it",
+    } = inWords(made, room);
     const isLeftOpen =
       config.moderation === "ON" &&
       LIMITS.some((field) => config[field] === undefined);
-    const limits = isLeftOpen ? ", other limits as the account has them" : "";
-    return `Make a ${room.isAmple ? "Google Meet" : "Meet"} meeting: ${joined([access_type, ...Object.values(others)])}${limits}${needsControls(config, room)}${recorded(config, room)}`;
+    const rest = room.isAmple
+      ? ", other limits as the account has them"
+      : ", other limits as account has";
+    const limits = isLeftOpen ? rest : "";
+    return `Make a ${room.isAmple ? "Google Meet" : "Meet"} meeting: ${joined([access_type, ...othersSaid(made, room)])}${limits}${needsControls(config, room)}${recorded(config, room)}`;
   },
   tooLong: "Too many settings to show at once",
 });
@@ -214,17 +256,20 @@ const limitsThen = (
   config_now: SpaceConfigInput,
   room: Room
 ) => {
-  const now = inWords(config_now, room);
   if (config.moderation === "OFF") {
-    return `. That resets ${joined(LIMITS.map((field) => now[field]))}`;
+    return `. That resets ${joined(limitsSaid(config_now, room))}`;
   }
   const others = LIMITS.filter((field) => config[field] === undefined);
   if (config.moderation === undefined || others.length === 0) {
     return "";
   }
   const unsaid = others.filter((field) => config_now[field] === undefined);
-  return `. Then also: ${joined([
-    ...others.map((field) => now[field]),
+  // Those the call changes are said as they become.
+  const kept = Object.fromEntries(
+    others.map((field) => [field, config_now[field]])
+  );
+  return `. Then${room.isAmple ? " also" : ""}: ${joined([
+    ...limitsSaid(kept, room),
     unsaid.length === 0
       ? undefined
       : `limits on ${unsaid.map((field) => NAMED[field]).join(", ")} Google does not say`,
@@ -244,8 +289,11 @@ export const updateSpaceLine = (
     const access =
       then.access_type === undefined
         ? undefined
-        : `${then.access_type} (now ${now.access_type ?? "unsaid"})`;
-    return `Change the meeting ${input.meeting_code_now} for ${room.isAmple ? "everyone who has its link" : "all"}: ${joined(Object.values({ ...then, access_type: access }))}${limitsThen(config, config_now, room)}${needsControls(config, room)}${recorded(config, room)}`;
+        : `${then.access_type} (now ${(now.access_type ?? "unsaid").replace(/ join$/u, "")})`;
+    const which = room.isAmple
+      ? `the meeting ${input.meeting_code_now} for everyone who has its link`
+      : `meeting ${input.meeting_code_now}`;
+    return `Change ${which}: ${joined([access, ...othersSaid(config, room)])}${limitsThen(config, config_now, room)}${needsControls(config, room)}${recorded(config, room)}`;
   },
   tooLong: "Too many settings to show at once",
 });
