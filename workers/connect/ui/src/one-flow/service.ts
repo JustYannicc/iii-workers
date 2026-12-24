@@ -45,6 +45,8 @@ export interface Asked {
   /** The values there are, when they are known. */
   readonly options?: readonly {
     readonly label: string;
+    /** What else it is found by when typed. */
+    readonly names?: readonly string[];
     readonly value: string;
   }[];
   /** Nothing but those values is taken. */
