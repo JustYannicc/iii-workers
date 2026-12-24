@@ -88,12 +88,15 @@ export const maskedBody = (base64: string): string => {
   const lines = text.split("\n");
   // Lines of JSON, one value each, as a log comes: told by the first two, never by a search of all.
   const begun = lines.filter((line) => line.trim() !== "").slice(0, 2);
-  if (begun.length < 2 || !begun.every((line) => /^\s*\{/u.test(line))) {
+  if (
+    begun.length < 2 ||
+    !begun.every((line) => /^[{[]/u.test(line.trimStart()))
+  ) {
     return base64;
   }
   const shown = lines.map((line) =>
     // Read only when it can be a whole value: a failed read costs far more than this look.
-    /\}\s*$/u.test(line.slice(-8)) ? (maskedJson(line) ?? line) : line
+    /[\]}]/u.test(line.trimEnd().slice(-1)) ? (maskedJson(line) ?? line) : line
   );
   return shown.some((line, at) => line !== lines[at])
     ? Buffer.from(shown.join("\n")).toString("base64")

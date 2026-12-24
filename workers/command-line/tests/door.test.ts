@@ -233,6 +233,7 @@ test("an address the service's API is not at, or that reads two ways, is not pas
     "/api/v4/projects?a=1&a=2",
     "/api/v4/projects?sudo=1",
     "/api/v4/projects?[sudo]=1",
+    "/api/v4/projects?format=lines",
     "/api/v4/projects/%zz",
     "/api/v4/pr%6Fjects/%31%2Fvariables",
     "/api/v4/projects/1%2Fvariables",
