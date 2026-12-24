@@ -3,8 +3,9 @@
 // after keepFinishedDays too, a failed snooze aside. First the wait is stopped, then the run's
 // history goes, then the row, which is what says there is more to delete: cut short anywhere, the
 // next look finds the row and goes on.
-import { Effect, Schedule } from "effect";
-import { saidOnce } from "iii-effect";
+import { fromConnect } from "connect/removal-costs";
+import { Effect, Layer, Schedule } from "effect";
+import { EvlogLogger, implement, saidOnce, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { Owner } from "iii-effect-adapters/owner";
 import { History } from "iii-effect-workflow";
@@ -13,7 +14,7 @@ import type { CallFailed } from "iii-effect/contract";
 import { forgetsRemoved } from "removed-accounts";
 import type { Kept } from "removed-accounts";
 
-import { onAccountRemoved } from "./contracts.ts";
+import { accountRemovalCosts, onAccountRemoved } from "./contracts.ts";
 import { watchesKept } from "./events.ts";
 import type { Scheduled } from "./scheduled-contracts.ts";
 import * as scheduled from "./scheduled.ts";
@@ -220,8 +221,37 @@ const expire = Effect.gen(function* expireFinished() {
   }
 });
 
+/** How many of one account's rows still wait. */
+const waitingOf = (
+  entries: readonly {
+    readonly owner: Owner | undefined;
+    readonly row: { readonly status: string };
+  }[],
+  accountId: string
+) =>
+  entries.filter(
+    ({ owner, row }) =>
+      owner?.account_id === accountId && row.status === "waiting"
+  ).length;
+
+/** What `forgetting` would stop for an account, before the person removes it. */
+const accountRemovalCostsLive = implement(
+  accountRemovalCosts,
+  ({ account_id }) =>
+    Effect.gen(function* countWaiting() {
+      yield* fromConnect;
+      // By the kinds the service's description has words for (service.ts).
+      const counts = {
+        conversations: waitingOf(yield* snoozed.rows.entries, account_id),
+        mails: waitingOf(yield* scheduled.rows.entries, account_id),
+      };
+      (yield* EvlogLogger).set({ removal_costs: counts });
+      return { counts };
+    })
+);
+
 // The rows need the workflow engine and the watches do not, so what all of it needs is said here.
-export const forgetting = forgetsRemoved<
+const forgetsAccounts = forgetsRemoved<
   IIIWorker | Effect.Services<typeof expire>
 >({
   contract: onAccountRemoved,
@@ -243,3 +273,9 @@ export const forgetting = forgetsRemoved<
   ],
   service: service.service,
 });
+
+/** Deleting what is kept about removed accounts, and saying beforehand what that ends. */
+export const forgetting = Layer.mergeAll(
+  forgetsAccounts,
+  serve(accountRemovalCostsLive)
+);

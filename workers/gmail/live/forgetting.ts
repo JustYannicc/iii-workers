@@ -27,6 +27,7 @@ import { connectAccounts } from "removed-accounts/testing";
 
 import { refuseSharedEngine } from "../../../packages/google-suite/live/own-engine.ts";
 import {
+  accountRemovalCosts,
   createScheduled,
   listScheduled,
   messageReceived,
@@ -37,7 +38,7 @@ refuseSharedEngine();
 const { STATE_DIR = ".iii/engine/data/state" } = process.env;
 
 const connected = connectAccounts("gmail", "google");
-connected.add("work");
+const work = connected.add("work");
 connected.add("home");
 const sends: string[] = [];
 
@@ -125,8 +126,12 @@ const schedule = (account: string, draft: string, ms: number) =>
     draft_id: draft,
     send_at: new Date(Date.now() + ms).toISOString(),
   });
+/** When this run began: rows of a run before it, in the same state, are not this one's. */
+const began = new Date().toISOString();
 const rows = call(listScheduled, { all: true }).pipe(
-  Effect.map(({ scheduled }) => scheduled)
+  Effect.map(({ scheduled }) =>
+    scheduled.filter(({ scheduled_at }) => scheduled_at >= began)
+  )
 );
 
 class WaitedInVain extends Schema.TaggedError<WaitedInVain>()("WaitedInVain", {
@@ -160,6 +165,14 @@ const proof = Effect.gen(function* prove() {
   yield* until(
     "both mailboxes to be watched",
     Effect.sync(() => inState("read-to-work") && inState("read-to-home"))
+  );
+
+  const { counts } = yield* call(accountRemovalCosts, {
+    account_id: work.account_id,
+  });
+  yield* check(
+    "gmail tells connect, and it alone, what a removal would stop",
+    counts.mails === 2 && counts.conversations === 0
   );
 
   // The other account, which stays renamed: a send that is due after a rename fails, as the README

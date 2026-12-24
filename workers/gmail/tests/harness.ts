@@ -37,6 +37,8 @@ export interface Options {
   readonly keepFinishedDays?: number;
   /** As a worker is before the configuration worker answered it: on the defaults. */
   readonly settingsUnread?: boolean;
+  /** The worker the calls come from; none unless given. */
+  readonly caller?: string;
   /** Holds Gmail's answer to a request until this is over, as a slow Gmail does. */
   readonly holding?: (sent: Sent) => Effect.Effect<void>;
   /** connect with accounts a test renames and removes, instead of `accounts`. */
@@ -107,6 +109,7 @@ export const gmail = (
   ).pipe(
     Layer.provideMerge(
       testLayer({
+        caller: { worker: options.caller ?? "test" },
         state: (id, payload) => {
           if (Predicate.hasProperty(payload, "scope")) {
             onScope?.(String(payload.scope));

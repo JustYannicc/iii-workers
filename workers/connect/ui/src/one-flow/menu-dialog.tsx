@@ -4,6 +4,8 @@ import { Dialog } from "console-blocks/dialog";
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
+import type * as Atom from "effect/reactivity/Atom";
+import { useAtomValue } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -12,6 +14,8 @@ import { AccountLimits } from "../limits.tsx";
 import { nameOnRow, removalWords } from "../look.ts";
 import { whyNotRename } from "../manage.ts";
 import type { Manage } from "../manage.ts";
+import { goesWith, nothingElse } from "../removal.ts";
+import type { GoesToo } from "../removal.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { tidyName } from "../suites.ts";
 import { Said } from "./app-form.tsx";
@@ -118,6 +122,7 @@ export interface Instead {
 const Ask = ({
   children,
   does,
+  goes = nothingElse,
   instead,
   logo,
   onClose,
@@ -127,6 +132,8 @@ const Ask = ({
 }: {
   readonly children: ReactNode;
   readonly does: string;
+  /** What else comes of it, asked while the dialog is open. */
+  readonly goes?: Atom.Atom<GoesToo> | undefined;
   /** Something less to do in its place. */
   readonly instead?: Instead | undefined;
   readonly logo: ReactNode;
@@ -134,49 +141,58 @@ const Ask = ({
   readonly onYes: () => void;
   readonly risky?: boolean;
   readonly title: string;
-}) => (
-  <Dialog
-    footer={
-      <>
-        <Button onClick={onClose} variant="ghost">
-          Cancel
-        </Button>
-        {instead !== undefined && (
+}) => {
+  const { asking, says } = useAtomValue(goes);
+  return (
+    <Dialog
+      footer={
+        <>
+          <Button onClick={onClose} variant="ghost">
+            Cancel
+          </Button>
+          {instead !== undefined && (
+            <Button
+              onClick={() => {
+                instead.onPress();
+                onClose();
+              }}
+              variant="outline"
+            >
+              {instead.does}
+            </Button>
+          )}
           <Button
+            disabled={asking}
             onClick={() => {
-              instead.onPress();
+              onYes();
               onClose();
             }}
-            variant="outline"
+            variant={risky ? "destructive" : "default"}
           >
-            {instead.does}
+            {does}
           </Button>
-        )}
-        <Button
-          onClick={() => {
-            onYes();
-            onClose();
-          }}
-          variant={risky ? "destructive" : "default"}
-        >
-          {does}
-        </Button>
-      </>
-    }
-    logo={logo}
-    onClose={onClose}
-    open
-    title={title}
-  >
-    <p className="text-pretty">{children}</p>
-    {instead !== undefined && (
-      <p className="text-muted-foreground text-pretty">{instead.said}</p>
-    )}
-  </Dialog>
-);
+        </>
+      }
+      logo={logo}
+      onClose={onClose}
+      open
+      title={title}
+    >
+      <p className="text-pretty">{children}</p>
+      <div aria-live="polite" className="contents">
+        {says !== undefined && <p className="text-pretty">{says}</p>}
+      </div>
+      {instead !== undefined && (
+        <p className="text-muted-foreground text-pretty">{instead.said}</p>
+      )}
+    </Dialog>
+  );
+};
 
 /** What a removal does, said before the person agrees. */
 export interface Removal {
+  /** What goes with the account besides, where a service may have more to say. */
+  readonly goes?: Atom.Atom<GoesToo>;
   readonly instead?: Instead | undefined;
   readonly onRemove: () => void;
   readonly says: string;
@@ -194,7 +210,7 @@ export const AccountMenu = ({
   name,
   onClose,
   onRename,
-  removal: { instead, onRemove: handleRemove, says },
+  removal: { goes, instead, onRemove: handleRemove, says },
   renames,
   unnamed = false,
   uses,
@@ -232,6 +248,7 @@ export const AccountMenu = ({
       return (
         <Ask
           does={MENU_WORDS.remove}
+          goes={goes}
           instead={instead}
           logo={logo}
           onClose={onClose}
@@ -311,6 +328,7 @@ export const MenuDialog = ({
         return why;
       }}
       removal={{
+        goes: goesWith(suite, row),
         instead:
           row.unconfirmed === undefined
             ? undefined

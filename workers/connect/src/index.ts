@@ -145,6 +145,7 @@ import { operatorLayer } from "./operator.ts";
 import { PAGE_ROUTES } from "./page-routes.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
 import { refusalsLive } from "./refused-registrations.ts";
+import { accountRemovalCostsLive } from "./removal-asked.ts";
 import { reportAccountLive } from "./report.ts";
 import {
   callbackPageLive,
@@ -363,6 +364,7 @@ const functions = serve(
   agentKeyPageLive,
   agentKeyMadePageLive,
   markerPageLive,
+  accountRemovalCostsLive,
   stepsListLive,
   stepsStepLive,
   stepsCancelLive,

@@ -1254,6 +1254,30 @@ export const Service = Schema.Struct({
         "What may keep it from working though it is on, such as a provider that refuses it beside other access. Shown in the list and on every account that has it on. The same plain words as about.",
     })
   ),
+  removal_costs: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String.check(
+          Schema.isPattern(/^[a-z][a-z0-9_]*$/u)
+        ).annotate({
+          description: "What the worker counts it under, such as mails.",
+        }),
+        one: Schema.String.annotate({
+          description:
+            "The sentence for exactly one, such as This also cancels 1 planned mail. The same plain words as about.",
+        }),
+        several: Schema.String.annotate({
+          description:
+            "The sentence for more, with {count} once where the number goes, such as This also cancels {count} planned mails. The same plain words as about.",
+        }),
+      })
+    )
+      .check(Schema.isMinLength(1), Schema.isMaxLength(5))
+      .annotate({
+        description:
+          "For a worker that acts later for an account: each kind of thing that ends when the person removes it, and what the Connections page then says. Before a removal connect asks <worker>::accounts::removal-costs how many there are.",
+      })
+  ),
   opt_in: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
@@ -2871,6 +2895,26 @@ export const removeAccount = defineFunction({
     key: Schema.optionalKey(Schema.Literals(["deleted", "kept", "later"])),
     service: ServiceId,
   }),
+});
+
+export const accountRemovalCosts = defineFunction({
+  description:
+    "What ends with an account when the person removes it: the numbers its services' workers give, in the words of the services' descriptions (removal_costs), never what the things are. For the Remove dialog of the Connections page; it removes nothing.",
+  error: Schema.Union([UnknownService, AccountNotFound]),
+  id: "connect::accounts::removal-costs",
+  callers: "app",
+  input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
+  internal: true,
+  observable: false,
+  output: Schema.Struct({
+    complete: Schema.Boolean.annotate({
+      description: "Whether every worker that was asked answered in time.",
+    }),
+    says: Schema.Array(Schema.String).annotate({
+      description: "One sentence for each kind there is any of.",
+    }),
+  }),
+  readOnly: true,
 });
 
 /** An input that cannot be given or removed as asked: not declared, not the person's, too large. */

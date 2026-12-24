@@ -33,6 +33,19 @@ const ADDING_SMIME = "add an S/MIME certificate to Gmail";
 
 export const service = defineService({
   ...google,
+  // Scheduled sends and snoozes end with the account (src/forgetting.ts).
+  removal_costs: [
+    {
+      id: "mails",
+      one: "This also cancels 1 planned mail.",
+      several: "This also cancels {count} planned mails.",
+    },
+    {
+      id: "conversations",
+      one: "1 snoozed conversation stays archived in Gmail.",
+      several: "{count} snoozed conversations stay archived in Gmail.",
+    },
+  ],
   api: {
     ...google.api,
     // What only the person holds: given once on the Connections page, put in the request by
