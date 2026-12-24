@@ -72,6 +72,10 @@ const DeviceNow = Schema.Struct({
   serial_number_now: SerialNumber,
 });
 const Devices = Schema.Array(DeviceNow).check(Schema.isBetweenLength(1, 50));
+/** What Google takes in these lists; nobody has to approve them, so an id will do. */
+const OneOrgUnit = Schema.String.annotate({
+  description: "An org unit's full path, such as /Sales, or its id.",
+});
 const Annotations = {
   annotatedAssetId: optional,
   annotatedLocation: optional,
@@ -99,7 +103,7 @@ export const listChromeOs = defineFunction({
         "status",
       ])
     ),
-    org_unit: Schema.optionalKey(OrgUnitPlace),
+    org_unit: Schema.optionalKey(OneOrgUnit),
     page_token: PageToken,
     query: Schema.optionalKey(
       Schema.String.annotate({
@@ -219,7 +223,7 @@ export const countChromeOs = defineFunction({
     account,
     filter: Schema.optionalKey(Schema.String),
     include_child_org_units: Schema.optionalKey(Schema.Boolean),
-    org_unit: Schema.optionalKey(OrgUnitPlace),
+    org_unit: Schema.optionalKey(OneOrgUnit),
   }),
   output: Schema.Struct({ count: Schema.Int }),
 });
