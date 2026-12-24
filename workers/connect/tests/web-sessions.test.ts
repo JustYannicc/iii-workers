@@ -2509,8 +2509,9 @@ test("a list that does not say which sign-in is open keeps no account at the mer
       const answer = yield* cancel("one");
       return { answer, left: (yield* accountsOf()).length };
     }).pipe(
-      Effect.provide(keeperAs("web-sessions", { forgotten })),
-      Effect.provide(TestClock.layer())
+      Effect.provide(
+        Layer.merge(keeperAs("web-sessions", { forgotten }), TestClock.layer())
+      )
     )
   );
   await close();
