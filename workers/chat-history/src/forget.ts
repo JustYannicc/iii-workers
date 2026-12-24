@@ -26,7 +26,7 @@ export const forgetLive = implement(forget, (input) =>
     }
     store.forget(found.key);
     const described = yield* describeSource(found.source);
-    const exports = described?.waiting.length ?? null;
+    const exports = described?.exports?.length ?? null;
     log.set({ forget: { exports, forgotten: 1, source: found.source } });
     return { exports, forgotten: 1 };
   })
@@ -41,18 +41,6 @@ export const forgetAllLive = implement(forgetAll, (input) =>
       input.source === undefined
         ? [...new Set([...store.sources(), ...(yield* runningSources)])]
         : [input.source];
-    // An import still running would put conversations back with its next batch: drop it first,
-    // so its next call answers ImportGone and adds nothing.
-    yield* Ref.update(open, (now) => {
-      const next = new Map(now);
-      for (const [id, entry] of now) {
-        if (input.source === undefined || entry.source === input.source) {
-          next.delete(id);
-        }
-      }
-      return next;
-    });
-    const conversations = store.forgetAll(input.source ?? null);
     // Each source deletes the exports it holds. One that does not answer keeps them, and is
     // named, so nobody is told everything is gone when it is not.
     let exports = 0;
@@ -74,6 +62,20 @@ export const forgetAllLive = implement(forgetAll, (input) =>
         });
       }
     }
+    // An import still running would put conversations back with its next batch: drop it before the
+    // index is emptied, so its next call answers ImportGone and adds nothing. One still reading its
+    // export has not opened yet; it looks whether the export is there once it has, and the exports
+    // are gone by now.
+    yield* Ref.update(open, (now) => {
+      const next = new Map(now);
+      for (const [id, entry] of now) {
+        if (input.source === undefined || entry.source === input.source) {
+          next.delete(id);
+        }
+      }
+      return next;
+    });
+    const conversations = store.forgetAll(input.source ?? null);
     log.set({
       forget: { conversations, exports, notReached: notReached.length },
     });

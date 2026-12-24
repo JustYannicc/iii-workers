@@ -1,10 +1,8 @@
 // Importing: the export comes down from storage to a temporary file, is read one conversations
 // file at a time, and goes to chat-history's index in batches (chat-history::ingest::*) as each
-// file is read. The export just read always stays: OpenAI does not document its form, so what this
-// worker missed can be read again once it knows better. Exports uploaded before it are deleted once
-// it was read whole and took nothing good away (setting deleteAfterImport), and forget-exports
-// deletes every export the bucket holds. Wide events carry the export's name and counts, never a
-// title or a message.
+// file is read. An import deletes no export: OpenAI does not document its form, so what this worker
+// missed can be read again once it knows better. Only forget-exports deletes them, when the person
+// asks. Wide events carry the export's name and counts, never a title or a message.
 import {
   ImportFailed,
   ingestAdd,
@@ -30,13 +28,7 @@ import {
 import { isPart, readExport, UnreadableError } from "./exports.ts";
 import type { Part } from "./exports.ts";
 import { settings } from "./settings.ts";
-import {
-  deleteObject,
-  download,
-  exportsIn,
-  isDated,
-  isExport,
-} from "./storage.ts";
+import { deleteObject, download, exportsIn, isExport } from "./storage.ts";
 import type { Stored } from "./storage.ts";
 
 const SOURCE = "chatgpt";
@@ -54,47 +46,39 @@ const layerFailed = (file: string) => (failure: CallFailed | ImportGone) =>
   );
 
 const storageFailed = (file: string | null) => (failure: CallFailed) =>
-  failed(file, `the storage worker did not answer (${failure.code})`);
+  failed(file, `${failure.functionId} did not answer (${failure.code})`);
 
-/**
- * Deletes the exports uploaded before one that was read whole; how many. That one has to be in the
- * bucket still, so the newest always stays, and one whose date says nothing is never older or newer
- * than another. A delete that fails is said, never the import's.
- */
-const deleteOlder = (bucket: string, prefix: string, read: Stored) =>
-  Effect.gen(function* deletingOlder() {
-    const there = yield* exportsIn(bucket, prefix);
-    if (!isDated(read) || !there.some(({ key }) => key === read.key)) {
-      return 0;
-    }
-    const older = there.filter(
-      (each) => isDated(each) && each.modified < read.modified
-    );
-    for (const { key } of older) {
-      yield* call(deleteObject, { bucket, key });
-    }
-    return older.length;
-  }).pipe(
-    Effect.catch(({ code }) =>
-      Effect.logWarning(
-        `the exports before the one imported were not all deleted: storage did not answer (${code})`
-      ).pipe(Effect.as(0))
+/** Whether the bucket still holds that very upload. */
+const isStillThere = (bucket: string, prefix: string, upload: Stored) =>
+  exportsIn(bucket, prefix).pipe(
+    Effect.map((found) =>
+      found.some(
+        ({ key, modified, size }) =>
+          key === upload.key &&
+          modified === upload.modified &&
+          size === upload.size
+      )
     )
   );
 
 export const describeLive = implement(describe, () =>
   Effect.gen(function* describeSource() {
     const value = yield* settings.get;
-    const waiting = yield* exportsIn(value.bucket, value.prefix).pipe(
+    const exports = yield* exportsIn(value.bucket, value.prefix).pipe(
       Effect.map((found) =>
-        found.map((item) => item.key.slice(value.prefix.length))
+        found.map(({ key, modified, size }) => ({
+          name: key.slice(value.prefix.length),
+          size,
+          uploadedAt: modified === 0 ? null : new Date(modified).toISOString(),
+        }))
       ),
-      Effect.orElseSucceed(() => [])
+      // Said as such: nobody may take it for a bucket that holds none.
+      Effect.orElseSucceed(() => null)
     );
     const description: SourceDescription = {
+      exports,
       name: "ChatGPT",
       route: "export",
-      waiting,
     };
     return description;
   })
@@ -155,6 +139,19 @@ export const importLive = implement(
                     : layerFailed(name)(failure)
                 )
               );
+              // Looked at once it is open: whatever deletes the exports first, as forget-all does,
+              // is seen here, and what closes the open imports after that closes this one too.
+              const isThere = yield* isStillThere(
+                value.bucket,
+                value.prefix,
+                chosen
+              ).pipe(Effect.mapError(storageFailed(name)));
+              if (!isThere) {
+                return yield* failed(
+                  name,
+                  "it was deleted, or uploaded again, while it was read"
+                );
+              }
               ({ importId } = opened);
             }
             const id = importId;
@@ -217,16 +214,7 @@ export const importLive = implement(
           notKept,
           skipped,
         }).pipe(Effect.mapError(layerFailed(name)));
-        // An export that was not read whole, or that would have taken something good out of the
-        // index, does not stand in for the ones before it: they stay.
-        const { kept, notRemoved } = result.conversations;
-        const deleted =
-          value.deleteAfterImport && whole && kept === 0 && notRemoved === 0
-            ? yield* deleteOlder(value.bucket, value.prefix, chosen)
-            : 0;
-        log.set({
-          import: { ...result.conversations, deleted, notKept, skipped },
-        });
+        log.set({ import: { ...result.conversations, notKept, skipped } });
         return result;
       })
     )
@@ -255,13 +243,16 @@ export const onExportUploadedLive = implement(
     Effect.gen(function* uploaded() {
       const log = yield* EvlogLogger;
       const value = yield* settings.get;
-      const ours =
-        value.importOnUpload &&
+      const isExportOfOurs =
         bucket === value.bucket &&
         key.startsWith(value.prefix) &&
         isExport(key);
-      log.set({ upload: { ours } });
-      if (!ours) {
+      log.set({ upload: { ours: isExportOfOurs } });
+      if (isExportOfOurs && !value.importOnUpload) {
+        // Nobody reads it yet, but a date that lies ahead has to be noticed now.
+        yield* exportsIn(value.bucket, value.prefix).pipe(Effect.ignore);
+      }
+      if (!isExportOfOurs || !value.importOnUpload) {
         return { imported: false };
       }
       // Its failure is on this invocation's wide event; the upload itself is not the caller's.

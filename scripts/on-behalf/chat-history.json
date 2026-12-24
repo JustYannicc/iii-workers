@@ -8,7 +8,7 @@
   "exits": [
     {"id":"chat-history::archive","to":"nobody_else","why":"would hide a conversation from the assistant's list, which unarchive shows again; refuses until a source that acts in the assistant is built"},
     {"id":"chat-history::embed","to":"nobody_else","why":"computes the search vectors of the worker's own index; with search by meaning on, a setting that is off by default, the text goes to the model provider"},
-    {"id":"chat-history::import","to":"nobody_else","why":"brings an export into the person's own chat-history index, as an upload does by itself; an older one than the last is refused; conversations a newer export no longer has can leave the index; the source may delete exports older than the one it read, a setting"},
+    {"id":"chat-history::import","to":"nobody_else","why":"brings an export into the person's own chat-history index, as an upload does by itself; an older one than the last is refused; conversations a newer export no longer has can leave the index"},
     {"id":"chat-history::ingest::add","to":"nobody_else","why":"a source's worker puts conversations into the worker's own index; denied to agents"},
     {"id":"chat-history::ingest::begin","to":"nobody_else","why":"a source's worker opens an import into the worker's own index; an older export than the last is refused; denied to agents"},
     {"id":"chat-history::rename","to":"nobody_else","why":"would change the title of the person's own conversation, which can be changed back; refuses until a source that acts in the assistant is built"},

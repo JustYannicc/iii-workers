@@ -330,6 +330,14 @@ const UNREADABLE: readonly (readonly [string, Raw])[] = [
     "nodes that all say they have no message",
     retold((node) => ({ ...node, message: null })),
   ],
+  [
+    "a last message with later ones below it",
+    talk([question, { content: said("Because."), id: "a" }], "q"),
+  ],
+  [
+    "a first node that is said to be the last",
+    talk([question, { content: said("Because."), id: "a" }], "root"),
+  ],
   ["no nodes at all", { ...talk([question]), mapping: {} }],
   ["a last message that is missing", talk([question], "gone")],
 ];

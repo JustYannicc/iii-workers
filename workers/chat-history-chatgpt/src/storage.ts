@@ -9,8 +9,9 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
+import { stateGet, stateSet } from "iii-effect/state";
 
 export const presignUrl = defineFunction({
   description: "A signed address for one object (iii's storage worker).",
@@ -63,20 +64,49 @@ export const isExport = (key: string) => /\.(?:zip|json)$/iu.test(key);
 
 export interface Stored {
   readonly key: string;
-  /** When it was uploaded (Unix milliseconds); 0 when storage gave no date this worker can read. */
+  /**
+   * When it was uploaded (Unix milliseconds), or when this worker first saw it if storage's date lay
+   * ahead then; 0 when storage gave no date this worker can read.
+   */
   readonly modified: number;
+  readonly size: number;
 }
 
-/** How far storage's clock may be ahead of this one before a date it gave is not to be trusted. */
-const SKEW_MS = 5 * 60 * 1000;
+/** Where the uploads that were dated ahead are kept, each with when it was first seen. */
+const AHEAD = { key: "dated-ahead", scope: "chat-history-chatgpt" };
+const decodeAhead = Schema.decodeUnknownOption(
+  Schema.Record(Schema.String, Schema.Finite)
+);
 
-/** Whether storage says when it was uploaded, and that is not a time still to come. */
-export const isDated = ({ modified }: Stored) =>
-  modified > 0 && modified <= Date.now() + SKEW_MS;
+/**
+ * The same uploads, one whose date lay ahead with when it was first seen: a clock that was wrong
+ * must not make it the newest once that date has passed.
+ */
+const asFirstSeen = (found: readonly Stored[]) =>
+  Effect.gen(function* firstSeen() {
+    const now = Date.now();
+    const known = Option.getOrElse(
+      decodeAhead(yield* call(stateGet, AHEAD)),
+      (): Readonly<Record<string, number>> => ({})
+    );
+    const uploads = found.map((stored) => {
+      const id = `${stored.modified} ${stored.key}`;
+      const seen = known[id] ?? (stored.modified > now ? now : undefined);
+      return { id, seen, stored };
+    });
+    const ahead = uploads.flatMap(({ id, seen }) =>
+      seen === undefined ? [] : [[id, seen] as const]
+    );
+    if (ahead.some(([id]) => known[id] === undefined)) {
+      yield* call(stateSet, { ...AHEAD, value: Object.fromEntries(ahead) });
+    }
+    return uploads.map(({ seen, stored }) => ({
+      ...stored,
+      modified: seen ?? stored.modified,
+    }));
+  });
 
-const orderOf = (stored: Stored) => (isDated(stored) ? stored.modified : 0);
-
-/** The exports under `prefix`, newest first; those whose date says nothing come last. */
+/** The exports under `prefix`, newest first; those without a date come last. */
 export const exportsIn = (bucket: string, prefix: string) =>
   Effect.gen(function* list() {
     const found: Stored[] = [];
@@ -93,6 +123,7 @@ export const exportsIn = (bucket: string, prefix: string) =>
           found.push({
             key: object.key,
             modified: Date.parse(object.last_modified) || 0,
+            size: object.size,
           });
         }
       }
@@ -102,7 +133,8 @@ export const exportsIn = (bucket: string, prefix: string) =>
       }
       cursor = next;
     }
-    return found.toSorted((a, b) => orderOf(b) - orderOf(a));
+    const uploads = yield* asFirstSeen(found);
+    return uploads.toSorted((a, b) => b.modified - a.modified);
   });
 
 /** The object could not be fetched from its signed address. */

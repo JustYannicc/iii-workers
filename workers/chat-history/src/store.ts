@@ -240,13 +240,13 @@ export const openStore = (location: string) => {
     /**
      * Puts conversations in: new ones added, changed ones replaced whole, the same ones left
      * alone. A worse copy never replaces the one that is there, whatever made it so: one of which a
-     * part could not be read, or one with fewer messages than its other versions account for. One
-     * batch is one transaction.
+     * part could not be read, an older one, or one with fewer messages than its other versions
+     * account for. One batch is one transaction.
      */
     put: (conversations: readonly Conversation[], passageSize: number): Batch =>
       transaction(db, () => {
         const find = db.prepare(
-          "SELECT key, digest, messages FROM conversations WHERE source = ? AND id = ?"
+          "SELECT key, digest, messages, updated_at FROM conversations WHERE source = ? AND id = ?"
         );
         const remove = db.prepare("DELETE FROM conversations WHERE key = ?");
         const added: string[] = [];
@@ -266,6 +266,7 @@ export const openStore = (location: string) => {
           if (
             before !== undefined &&
             (conversation.incomplete === true ||
+              conversation.updatedAt < num(before, "updated_at") ||
               lost > (conversation.otherVersions ?? 0))
           ) {
             kept += 1;
@@ -283,28 +284,33 @@ export const openStore = (location: string) => {
       }),
 
     /**
-     * Removes a source's conversations whose ids are not in `keep`, unless they are more than
-     * `mostOf` allows of all it holds: then none, and `notRemoved` says how many they are.
+     * The conversations of a source whose ids are not in `seen`, by key, how many it has in all, and
+     * when the newest was last active.
      */
-    removeExcept: (
-      source: Source,
-      keep: ReadonlySet<string>,
-      mostOf: (stored: number) => number
-    ) =>
+    missing: (source: Source, seen: ReadonlySet<string>) => {
+      const rows = db
+        .prepare(
+          "SELECT key, id, updated_at FROM conversations WHERE source = ? ORDER BY updated_at DESC"
+        )
+        .all(source);
+      return {
+        keys: rows.flatMap((row) =>
+          seen.has(text(row, "id")) ? [] : [num(row, "key")]
+        ),
+        newest: num(rows[0], "updated_at"),
+        stored: rows.length,
+      };
+    },
+
+    /** Removes these conversations, all of them or none. */
+    remove: (keys: readonly number[]) => {
       transaction(db, () => {
-        const rows = db
-          .prepare("SELECT key, id FROM conversations WHERE source = ?")
-          .all(source);
-        const missing = rows.filter((row) => !keep.has(text(row, "id")));
-        if (missing.length > mostOf(rows.length)) {
-          return { notRemoved: missing.length, removed: 0 };
-        }
         const remove = db.prepare("DELETE FROM conversations WHERE key = ?");
-        for (const row of missing) {
-          remove.run(num(row, "key"));
+        for (const key of keys) {
+          remove.run(key);
         }
-        return { notRemoved: 0, removed: missing.length };
-      }),
+      });
+    },
 
     /** Removes one conversation and all it holds (messages, words, passages), off the disk. */
     forget: (key: number) => {

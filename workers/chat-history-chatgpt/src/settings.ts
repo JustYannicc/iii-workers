@@ -15,10 +15,6 @@ export const settings = defineSettings({
       description:
         "The storage worker's bucket the exports are uploaded to. It must be one of the storage worker's buckets.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("chat-history"))),
-    deleteAfterImport: Schema.Boolean.annotate({
-      description:
-        "Delete an export once a newer whole one was imported. The newest always stays, and so do the older ones while the newest could not be read whole or would have taken something good out of the index. Off keeps them all.",
-    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     importOnUpload: Schema.Boolean.annotate({
       description:
         "Import an export as soon as it is uploaded under the prefix, without anyone calling chat-history::import.",

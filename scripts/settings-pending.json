@@ -47,13 +47,7 @@
     "searchLimit",
     "snippetWords"
   ],
-  "chat-history-chatgpt": [
-    "batchSize",
-    "bucket",
-    "deleteAfterImport",
-    "importOnUpload",
-    "prefix"
-  ],
+  "chat-history-chatgpt": ["batchSize", "bucket", "importOnUpload", "prefix"],
   "confluence": ["default_site", "page_size"],
   "events": [
     "catchUp",

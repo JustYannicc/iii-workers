@@ -119,16 +119,26 @@ export type Action = typeof Action.Type;
 
 /** What a source says of itself: how it reaches the assistant, and the exports it holds. */
 export const SourceDescription = Schema.Struct({
+  exports: Schema.NullOr(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        size: Count.annotate({ description: "Bytes." }),
+        uploadedAt: Schema.NullOr(Time).annotate({
+          description: "Null when the source cannot tell.",
+        }),
+      })
+    )
+  ).annotate({
+    description:
+      "The exports the source stores, newest first; null when it could not list them. import takes the first unless told otherwise. They stay until the person deletes them, all at once with chat-history-<source>::forget-exports.",
+  }),
   name: Schema.String.annotate({
     description: "The assistant, as people say it.",
   }),
   route: Schema.Literals(["export", "live"]).annotate({
     description:
       "export: the assistant's data export, as fresh as the last one imported. live: the assistant itself.",
-  }),
-  waiting: Schema.Array(Schema.String).annotate({
-    description:
-      "The exports the source holds, newest first: import takes the first unless told otherwise. Compare with the last import's file to see whether a newer one waits.",
   }),
 });
 export type SourceDescription = typeof SourceDescription.Type;
@@ -153,11 +163,11 @@ export const ImportResult = Schema.Struct({
     changed: Count,
     kept: Count.annotate({
       description:
-        "Stored copies that stayed because the export's was worse: not read whole, or with fewer messages and nothing in the export that says why.",
+        "Stored copies that stayed because the export's was worse: older, not read whole, or with fewer messages and nothing in the export that says why.",
     }),
     notRemoved: Count.annotate({
       description:
-        "Conversations the export no longer has that stayed all the same, since they were more than removeAtMostPercent lets one import remove.",
+        "Conversations of the source this export does not hold that stayed all the same: more than removeAtMostPercent lets one import remove, or the index holds newer ones than the export, or it is only a part, or something in it could not be read, or keepMissing asked for it.",
     }),
     removed: Count,
     repeated: Count.annotate({
@@ -174,7 +184,7 @@ export const ImportResult = Schema.Struct({
   messages: Count,
   notKept: NotKept.annotate({
     description:
-      "What the export held that the index does not keep. It is still in the export, which the source keeps until a newer one is in: when a count is not 0, tell the person before they throw their own copy away.",
+      "What the export held that the index does not keep. It is in the export only, which the source keeps.",
   }),
   skipped: Count.annotate({
     description:

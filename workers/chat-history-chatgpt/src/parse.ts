@@ -14,7 +14,7 @@
 // Anything else is something this reader does not know: a content or part of another type, a node
 // that says nothing of its message, a tree in pieces. Such a conversation is `incomplete` and counted
 // as skipped. OpenAI documents none of this, so there will be more that this reader misses: nothing
-// here decides on its own that an export can go (src/importer.ts), and a copy with fewer messages
+// an import does deletes an export (src/importer.ts), and a copy with fewer messages
 // never replaces a stored one unless its other versions say why (chat-history's index).
 
 import type { Incoming } from "chat-history/contracts";
@@ -187,10 +187,15 @@ const conversationOf = (raw: unknown): Told | null => {
   // The leaf the person last saw is named and not there: which branch it was cannot be told.
   const current = text(raw.current_node);
   const isLeafLost = current !== null && current !== leaf;
+  // Or it is not the last: what was said below it would look like another version.
+  const hasLater = Object.values(mapping).some(
+    (node) => isObject(node) && node.parent === leaf && node.message !== null
+  );
   const isIncomplete =
     !isKnownTree(mapping) ||
     !seen.isWhole ||
     isLeafLost ||
+    hasLater ||
     read.some((each) => each.is === "unknown");
   const times = messages
     .map((message) => message.createdAt)
