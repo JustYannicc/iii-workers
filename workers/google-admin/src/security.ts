@@ -4,7 +4,12 @@
 // …/verificationCodes and …/twoStepVerification
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { administers, asks, never, now, showsWhole } from "./asks.ts";
+import { deleteAspLine, deleteTokenLine } from "./lines/people.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   account,
   act,
@@ -16,9 +21,10 @@ import {
   Key,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
 import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asRead, onUser, theUser } from "./there.ts";
 
 export const Token = Schema.Struct({
   anonymous: Schema.optionalKey(Schema.Boolean),
@@ -65,13 +71,19 @@ export const getToken = defineFunction({
 });
 
 export const deleteToken = defineFunction({
-  ...writes,
-  description: "Revokes one app's access to a user's account.",
-  error: Failure,
-  id: "google-admin::tokens::delete",
-  input: Schema.Struct({ account, client_id: ClientId, user: Key }),
+  ...asks(
+    "google-admin::tokens::delete",
+    "Revokes one app's access to a user's account, until they allow it again."
+  ),
+  input: Schema.Struct({
+    account,
+    app_now: now("The app's name: displayText in google-admin::tokens::get,"),
+    client_id: ClientId,
+    ...onUser,
+  }).check(showsWhole(deleteTokenLine)),
   output: Done,
 });
+export const describeDeleteToken = describeContract(deleteToken);
 
 export const listAsps = defineFunction({
   ...reads,
@@ -93,13 +105,21 @@ export const getAsp = defineFunction({
 });
 
 export const deleteAsp = defineFunction({
-  ...writes,
-  description: "Revokes one of a user's app-specific passwords.",
-  error: Failure,
-  id: "google-admin::asps::delete",
-  input: Schema.Struct({ account, code_id: Schema.Int, user: Key }),
+  ...asks(
+    "google-admin::asps::delete",
+    "Revokes one of a user's app-specific passwords: what signs in with it stops working."
+  ),
+  input: Schema.Struct({
+    account,
+    code_id: Schema.Int,
+    ...onUser,
+    password_name_now: now(
+      "What the user called it: name in google-admin::asps::get,"
+    ),
+  }).check(showsWhole(deleteAspLine)),
   output: Done,
 });
+export const describeDeleteAsp = describeContract(deleteAsp);
 
 export const listVerificationCodes = defineFunction({
   ...reads,
@@ -114,33 +134,42 @@ export const listVerificationCodes = defineFunction({
 });
 
 export const generateVerificationCodes = defineFunction({
-  ...writes,
-  description:
-    "Makes a new set of backup verification codes for a user; the old ones stop working.",
-  error: Failure,
-  id: "google-admin::verification-codes::generate",
+  ...administers("google-admin::verification-codes::generate", {
+    capability: "new codes that sign in as somebody else",
+    does: "Makes a new set of backup verification codes for a user; the old ones stop working.",
+    instead: "Directory > Users > the user > Security",
+  }),
   input: Schema.Struct({ account, user: Key }),
   output: Done,
 });
+export const describeGenerateVerificationCodes = describeContract(
+  generateVerificationCodes
+);
 
 export const invalidateVerificationCodes = defineFunction({
-  ...writes,
-  description: "Makes every backup verification code of a user stop working.",
-  error: Failure,
-  id: "google-admin::verification-codes::invalidate",
+  ...administers("google-admin::verification-codes::invalidate", {
+    capability:
+      "taking away the codes somebody gets back into their account with",
+    does: "Makes every backup verification code of a user stop working.",
+    instead: "Directory > Users > the user > Security",
+  }),
   input: Schema.Struct({ account, user: Key }),
   output: Done,
 });
+export const describeInvalidateVerificationCodes = describeContract(
+  invalidateVerificationCodes
+);
 
 export const turnOffTwoStep = defineFunction({
-  ...writes,
-  description:
-    "Turns off two-step verification for a user, such as one who lost their phone.",
-  error: Failure,
-  id: "google-admin::two-step-verification::turn-off",
+  ...administers("google-admin::two-step-verification::turn-off", {
+    capability: "making somebody else's account easier to open",
+    does: "Turns off two-step verification for a user, such as one who lost their phone.",
+    instead: "Directory > Users > the user > Security",
+  }),
   input: Schema.Struct({ account, user: Key }),
   output: Done,
 });
+export const describeTurnOffTwoStep = describeContract(turnOffTwoStep);
 
 /** Under a user: `part` a template, its values in `params`. */
 const of = (
@@ -171,10 +200,22 @@ export const security = serve(
     )
   ),
   implement(deleteToken, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      ...of(input.user, "tokens/{client_id}", { client_id: input.client_id }),
+    Effect.gen(function* revoke() {
+      yield* requirePersonApproval(deleteToken);
+      yield* takesAll(deleteToken, input);
+      const { found } = yield* theUser(input);
+      const where = of(found.id, "tokens/{client_id}", {
+        client_id: input.client_id,
+      });
+      yield* asRead(
+        "app",
+        { account: input.account, ...where },
+        Token,
+        ({ clientId, displayText }) =>
+          clientId === input.client_id &&
+          (displayText ?? null) === input.app_now
+      );
+      return yield* act({ account: input.account, method: "DELETE", ...where });
     })
   ),
   implement(listAsps, (input) =>
@@ -192,10 +233,19 @@ export const security = serve(
     )
   ),
   implement(deleteAsp, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      ...of(input.user, "asps/{code_id}", { code_id: input.code_id }),
+    Effect.gen(function* revoke() {
+      yield* requirePersonApproval(deleteAsp);
+      yield* takesAll(deleteAsp, input);
+      const { found } = yield* theUser(input);
+      const where = of(found.id, "asps/{code_id}", { code_id: input.code_id });
+      yield* asRead(
+        "app password",
+        { account: input.account, ...where },
+        Asp,
+        ({ codeId, name }) =>
+          codeId === input.code_id && (name ?? null) === input.password_name_now
+      );
+      return yield* act({ account: input.account, method: "DELETE", ...where });
     })
   ),
   implement(listVerificationCodes, (input) =>
@@ -211,22 +261,32 @@ export const security = serve(
       )
     )
   ),
-  implement(generateVerificationCodes, (input) =>
-    act({
-      account: input.account,
-      ...of(input.user, "verificationCodes/generate"),
-    })
+  implement(
+    generateVerificationCodes,
+    refusing(generateVerificationCodes, () => never(generateVerificationCodes))
   ),
-  implement(invalidateVerificationCodes, (input) =>
-    act({
-      account: input.account,
-      ...of(input.user, "verificationCodes/invalidate"),
-    })
+  implement(
+    invalidateVerificationCodes,
+    refusing(invalidateVerificationCodes, () =>
+      never(invalidateVerificationCodes)
+    )
   ),
-  implement(turnOffTwoStep, (input) =>
-    act({
-      account: input.account,
-      ...of(input.user, "twoStepVerification/turnOff"),
-    })
+  implement(
+    turnOffTwoStep,
+    refusing(turnOffTwoStep, () => never(turnOffTwoStep))
+  ),
+  describing(describeDeleteToken, deleteTokenLine),
+  describing(describeDeleteAsp, deleteAspLine),
+  describing(
+    describeGenerateVerificationCodes,
+    refusedLine("Make new codes that sign in as somebody")
+  ),
+  describing(
+    describeInvalidateVerificationCodes,
+    refusedLine("Take somebody's backup codes away")
+  ),
+  describing(
+    describeTurnOffTwoStep,
+    refusedLine("Turn off somebody's two-step verification")
   )
 );

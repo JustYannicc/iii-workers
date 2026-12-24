@@ -1,18 +1,17 @@
 // Commands sent to a ChromeOS device, such as reboot or remote powerwash, and their outcome.
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/customer.devices.chromeos
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
-import { BASE, DeviceId } from "./chromeos.ts";
-import {
-  account,
-  ask,
-  Failure,
-  optional,
-  reads,
-  Segment,
-  writes,
-} from "./shared.ts";
+import { administers, asks, never, showsWhole } from "./asks.ts";
+import { BASE, DeviceId, SerialNumber, theDevice } from "./chromeos.ts";
+import { issueCommandLine } from "./lines/devices.ts";
+import { refusedLine } from "./lines/said.ts";
+import { account, ask, Failure, optional, reads, Segment } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
 
 const Command = Schema.Struct({
   commandExpireTime: optional,
@@ -32,41 +31,69 @@ const Command = Schema.Struct({
 });
 
 export const issueCommand = defineFunction({
-  ...writes,
-  description:
-    "Sends a ChromeOS device a command: reboot, screenshot, set volume, wipe users, powerwash, remote desktop, logs. Read its outcome with chromeos::commands::get.",
-  error: Failure,
-  id: "google-admin::chromeos::issue-command",
+  ...asks(
+    "google-admin::chromeos::issue-command",
+    "Restarts a ChromeOS device, sets its volume, or asks whether remote desktop could be started on it. Read its outcome with google-admin::chromeos::commands::get. Wiping it, seeing its screen and taking it over are not among them: google-admin::chromeos::take-over says why."
+  ),
   input: Schema.Struct({
     account,
     command: Schema.Literals([
       "REBOOT",
-      "TAKE_A_SCREENSHOT",
       "SET_VOLUME",
-      "WIPE_USERS",
-      "REMOTE_POWERWASH",
-      "DEVICE_START_CRD_SESSION",
-      "CAPTURE_LOGS",
       "FETCH_CRD_AVAILABILITY_INFO",
-      "FETCH_SUPPORT_PACKET",
     ]),
+    delay_seconds: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 300, minimum: 0 })).annotate(
+        {
+          description:
+            "For REBOOT: how long somebody using it is given; at once unless given.",
+        }
+      )
+    ),
     device: DeviceId,
-    payload: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          'JSON text some commands take, such as {"volume":50} for SET_VOLUME.',
-      })
+    serial_number_now: SerialNumber,
+    volume: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 0 })).annotate(
+        { description: "For SET_VOLUME: from 0 to 100." }
+      )
     ),
   }).check(
-    Schema.makeFilter(
-      (given) =>
-        given.command !== "SET_VOLUME" ||
-        given.payload !== undefined ||
-        'SET_VOLUME needs a payload such as {"volume":50}.'
-    )
+    showsWhole(issueCommandLine),
+    Schema.makeFilter(({ command, delay_seconds, volume }) => {
+      if ((command === "SET_VOLUME") !== (volume !== undefined)) {
+        return "volume goes with SET_VOLUME, and only with it";
+      }
+      return delay_seconds === undefined || command === "REBOOT"
+        ? true
+        : "delay_seconds goes only with REBOOT";
+    })
   ),
   output: Schema.Struct({ command_id: Schema.String }),
 });
+export const describeIssueCommand = describeContract(issueCommand);
+
+export const takeOver = defineFunction({
+  ...administers("google-admin::chromeos::take-over", {
+    capability:
+      "wiping a device, seeing or controlling somebody's screen, or taking logs of what they did",
+    does: "Wipes a ChromeOS device or the people on it, starts a remote desktop on it, or takes a screenshot, logs or a support packet from it.",
+    instead: "Devices > Chrome > Devices > the device",
+  }),
+  input: Schema.Struct({
+    account,
+    command: Schema.Literals([
+      "WIPE_USERS",
+      "REMOTE_POWERWASH",
+      "DEVICE_START_CRD_SESSION",
+      "TAKE_A_SCREENSHOT",
+      "CAPTURE_LOGS",
+      "FETCH_SUPPORT_PACKET",
+    ]),
+    device: DeviceId,
+  }),
+  output: Schema.Struct({ command_id: Schema.String }),
+});
+export const describeTakeOver = describeContract(takeOver);
 
 export const getCommand = defineFunction({
   ...reads,
@@ -78,21 +105,50 @@ export const getCommand = defineFunction({
   output: Command,
 });
 
+/** What a command takes, as the JSON text Google wants it in. */
+const payloadOf = ({
+  delay_seconds,
+  volume,
+}: {
+  readonly delay_seconds?: number | undefined;
+  readonly volume?: number | undefined;
+}) => {
+  if (volume !== undefined) {
+    return JSON.stringify({ volume });
+  }
+  return delay_seconds === undefined
+    ? undefined
+    : JSON.stringify({ user_session_delay_seconds: delay_seconds });
+};
+
 export const chromeosCommands = serve(
   implement(issueCommand, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: {
-          commandType: input.command,
-          ...(input.payload === undefined ? {} : { payload: input.payload }),
+    Effect.gen(function* send() {
+      yield* requirePersonApproval(issueCommand);
+      yield* takesAll(issueCommand, input);
+      yield* theDevice(input.account, {
+        id: input.device,
+        serial_number_now: input.serial_number_now,
+      });
+      const answer = yield* ask(
+        {
+          account: input.account,
+          body: given({
+            commandType: input.command,
+            payload: payloadOf(input),
+          }),
+          method: "POST",
+          params: { device: input.device },
+          path: `${BASE}/{device}:issueCommand`,
         },
-        method: "POST",
-        params: { device: input.device },
-        path: `${BASE}/{device}:issueCommand`,
-      },
-      Schema.Struct({ commandId: Schema.String })
-    ).pipe(Effect.map((answer) => ({ command_id: answer.commandId })))
+        Schema.Struct({ commandId: Schema.String })
+      );
+      return { command_id: answer.commandId };
+    })
+  ),
+  implement(
+    takeOver,
+    refusing(takeOver, () => never(takeOver))
   ),
   implement(getCommand, (input) =>
     ask(
@@ -103,5 +159,10 @@ export const chromeosCommands = serve(
       },
       Command
     )
+  ),
+  describing(describeIssueCommand, issueCommandLine),
+  describing(
+    describeTakeOver,
+    refusedLine("Wipe a ChromeOS device, see its screen or take it over")
   )
 );

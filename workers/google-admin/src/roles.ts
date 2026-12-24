@@ -3,10 +3,13 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/roles and …/privileges
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { administers, never } from "./asks.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   account,
-  act,
   all,
   ask,
   CUSTOMER,
@@ -18,8 +21,8 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing } from "./takes.ts";
 
 const RolePrivilege = Schema.Struct({
   privilegeName: Schema.String,
@@ -106,10 +109,12 @@ export const getRole = defineFunction({
 });
 
 export const createRole = defineFunction({
-  ...writes,
-  description: "Creates a custom admin role from privileges.",
-  error: Failure,
-  id: "google-admin::roles::create",
+  ...administers("google-admin::roles::create", {
+    capability:
+      "a new admin role, which can carry any power over the Workspace",
+    does: "Creates a custom admin role from privileges.",
+    instead: "Account > Admin roles",
+  }),
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Schema.String),
@@ -118,13 +123,14 @@ export const createRole = defineFunction({
   }),
   output: Role,
 });
+export const describeCreateRole = describeContract(createRole);
 
 export const updateRole = defineFunction({
-  ...writes,
-  description:
-    "Changes a custom role's name, description or privileges (privileges given replace the old).",
-  error: Failure,
-  id: "google-admin::roles::update",
+  ...administers("google-admin::roles::update", {
+    capability: "changing an admin role, for everybody who holds it",
+    does: "Changes a custom role's name, description or privileges.",
+    instead: "Account > Admin roles",
+  }),
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Schema.String),
@@ -134,15 +140,18 @@ export const updateRole = defineFunction({
   }),
   output: Role,
 });
+export const describeUpdateRole = describeContract(updateRole);
 
 export const deleteRole = defineFunction({
-  ...writes,
-  description: "Deletes a custom admin role.",
-  error: Failure,
-  id: "google-admin::roles::delete",
+  ...administers("google-admin::roles::delete", {
+    capability: "deleting an admin role, for everybody who holds it",
+    does: "Deletes a custom admin role.",
+    instead: "Account > Admin roles",
+  }),
   input: Schema.Struct({ account, role: RoleId }),
   output: Done,
 });
+export const describeDeleteRole = describeContract(deleteRole);
 
 export const listPrivileges = defineFunction({
   ...reads,
@@ -154,20 +163,6 @@ export const listPrivileges = defineFunction({
 });
 
 const ROLES = `${CUSTOMER}/roles`;
-
-const roleBody = (input: {
-  readonly description?: string;
-  readonly name?: string;
-  readonly privileges?: typeof Privileges.Type;
-}) => ({
-  ...(input.description === undefined
-    ? {}
-    : { roleDescription: input.description }),
-  ...(input.name === undefined ? {} : { roleName: input.name }),
-  ...(input.privileges === undefined
-    ? {}
-    : { rolePrivileges: input.privileges }),
-});
 
 export const roles = serve(
   implement(listRoles, (input) =>
@@ -197,36 +192,17 @@ export const roles = serve(
       Role
     )
   ),
-  implement(createRole, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: roleBody(input),
-        method: "POST",
-        path: ROLES,
-      },
-      Role
-    )
+  implement(
+    createRole,
+    refusing(createRole, () => never(createRole))
   ),
-  implement(updateRole, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: roleBody(input),
-        method: "PATCH",
-        params: { role: input.role },
-        path: `${ROLES}/{role}`,
-      },
-      Role
-    )
+  implement(
+    updateRole,
+    refusing(updateRole, () => never(updateRole))
   ),
-  implement(deleteRole, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { role: input.role },
-      path: `${ROLES}/{role}`,
-    })
+  implement(
+    deleteRole,
+    refusing(deleteRole, () => never(deleteRole))
   ),
   implement(listPrivileges, (input) =>
     ask(
@@ -242,5 +218,11 @@ export const roles = serve(
         )
       )
     )
-  )
+  ),
+  describing(describeCreateRole, refusedLine("Make an admin role")),
+  describing(
+    describeUpdateRole,
+    refusedLine("Change what an admin role may do")
+  ),
+  describing(describeDeleteRole, refusedLine("Delete an admin role"))
 );

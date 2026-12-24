@@ -8,6 +8,7 @@ import * as admin from "../src/contracts.ts";
 import { plannedContracts } from "../src/planned.ts";
 import { check } from "./cases/case.ts";
 import { devices } from "./cases/devices.ts";
+import { neverCases } from "./cases/never.ts";
 import { people } from "./cases/people.ts";
 import { reports } from "./cases/reports.ts";
 import { workspace } from "./cases/workspace.ts";
@@ -20,14 +21,15 @@ for (const each of cases) {
   });
 }
 
-test("every function the worker offers has a case here, or is planned", () => {
+test("every function the worker offers has a case here, or is planned or never done", () => {
   const offered = Object.values(admin)
     .flatMap((value) =>
       typeof value === "object" &&
       value !== null &&
       "id" in value &&
       typeof value.id === "string" &&
-      value.id.startsWith("google-admin::")
+      value.id.startsWith("google-admin::") &&
+      !value.id.endsWith("::describe")
         ? [value.id]
         : []
     )
@@ -35,6 +37,7 @@ test("every function the worker offers has a case here, or is planned", () => {
   assert.deepEqual(
     [
       ...cases.map((each) => each.contract.id),
+      ...neverCases.map((each) => each.contract.id),
       ...plannedContracts.map((contract) => contract.id),
     ].toSorted(),
     offered

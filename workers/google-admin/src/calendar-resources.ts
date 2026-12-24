@@ -2,7 +2,22 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/resources.calendars
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  asks,
+  Before,
+  changesSomething,
+  HANDS_BACK,
+  now,
+  showsWhole,
+} from "./asks.ts";
+import {
+  createRoomLine,
+  deleteRoomLine,
+  updateRoomLine,
+} from "./lines/workspace.ts";
 import {
   account,
   act,
@@ -17,8 +32,9 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asRead, replaced } from "./there.ts";
 
 const fields = {
   buildingId: optional,
@@ -51,6 +67,11 @@ export const CalendarResource = Schema.Struct({
 const ResourceId = Segment.annotate({
   description: "A calendar resource's id.",
 });
+
+const onResource = {
+  resource: ResourceId,
+  resource_name_now: now("The resource's name: resourceName"),
+};
 
 export const listCalendarResources = defineFunction({
   ...reads,
@@ -91,10 +112,10 @@ export const getCalendarResource = defineFunction({
 });
 
 export const createCalendarResource = defineFunction({
-  ...writes,
-  description: "Adds a room or other bookable resource.",
-  error: Failure,
-  id: "google-admin::calendar-resources::create",
+  ...asks(
+    "google-admin::calendar-resources::create",
+    "Adds a room or other bookable resource, for everyone to book."
+  ),
   input: Schema.Struct({
     account,
     resource: Schema.Struct({
@@ -102,34 +123,66 @@ export const createCalendarResource = defineFunction({
       resourceId: Segment.check(Schema.isMaxLength(64)),
       resourceName: Schema.String,
     }),
-  }),
+  }).check(showsWhole(createRoomLine)),
   output: CalendarResource,
 });
+export const describeCreateCalendarResource = describeContract(
+  createCalendarResource
+);
 
 export const updateCalendarResource = defineFunction({
-  ...writes,
-  description:
-    "Changes a bookable resource's name, building, floor, capacity, features or descriptions. Fields left out stay as they are.",
-  error: Failure,
-  id: "google-admin::calendar-resources::update",
+  ...asks(
+    "google-admin::calendar-resources::update",
+    `Changes a bookable resource's name, building, floor, capacity, features or descriptions. Fields left out stay as they are. ${HANDS_BACK}`
+  ),
   input: Schema.Struct({
     account,
     changes: Schema.Struct(fields),
-    resource: ResourceId,
-  }),
-  output: CalendarResource,
+    ...onResource,
+  }).check(
+    showsWhole(updateRoomLine),
+    changesSomething(({ changes }) => changes)
+  ),
+  output: Schema.Struct({ ...CalendarResource.fields, before: Before }),
 });
+export const describeUpdateCalendarResource = describeContract(
+  updateCalendarResource
+);
 
 export const deleteCalendarResource = defineFunction({
-  ...writes,
-  description: "Removes a room or other bookable resource.",
-  error: Failure,
-  id: "google-admin::calendar-resources::delete",
-  input: Schema.Struct({ account, resource: ResourceId }),
+  ...asks(
+    "google-admin::calendar-resources::delete",
+    "Removes a room or other bookable resource for good. Google does not say what becomes of its bookings."
+  ),
+  input: Schema.Struct({ account, ...onResource }).check(
+    showsWhole(deleteRoomLine)
+  ),
   output: Done,
 });
+export const describeDeleteCalendarResource = describeContract(
+  deleteCalendarResource
+);
 
 const BASE = `${CUSTOMER}/resources/calendars`;
+
+const one = (resource: string) => ({
+  params: { resource },
+  path: `${BASE}/{resource}`,
+});
+
+const theResource = (input: {
+  readonly account?: string | undefined;
+  readonly resource: string;
+  readonly resource_name_now: string | null;
+}) =>
+  asRead(
+    "room",
+    { account: input.account, ...one(input.resource) },
+    CalendarResource,
+    ({ resourceId, resourceName }) =>
+      resourceId === input.resource &&
+      (resourceName ?? null) === input.resource_name_now
+  );
 
 export const calendarResources = serve(
   implement(listCalendarResources, (input) =>
@@ -165,34 +218,50 @@ export const calendarResources = serve(
     )
   ),
   implement(createCalendarResource, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: input.resource,
-        method: "POST",
-        path: BASE,
-      },
-      CalendarResource
-    )
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createCalendarResource);
+      yield* takesAll(createCalendarResource, input);
+      return yield* ask(
+        {
+          account: input.account,
+          body: input.resource,
+          method: "POST",
+          path: BASE,
+        },
+        CalendarResource
+      );
+    })
   ),
   implement(updateCalendarResource, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: input.changes,
-        method: "PATCH",
-        params: { resource: input.resource },
-        path: `${BASE}/{resource}`,
-      },
-      CalendarResource
-    )
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updateCalendarResource);
+      yield* takesAll(updateCalendarResource, input);
+      const { raw } = yield* theResource(input);
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: input.changes,
+          method: "PATCH",
+          ...one(input.resource),
+        },
+        CalendarResource
+      );
+      return { ...updated, before: replaced(raw, Object.keys(input.changes)) };
+    })
   ),
   implement(deleteCalendarResource, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { resource: input.resource },
-      path: `${BASE}/{resource}`,
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deleteCalendarResource);
+      yield* takesAll(deleteCalendarResource, input);
+      yield* theResource(input);
+      return yield* act({
+        account: input.account,
+        method: "DELETE",
+        ...one(input.resource),
+      });
     })
-  )
+  ),
+  describing(describeCreateCalendarResource, createRoomLine),
+  describing(describeUpdateCalendarResource, updateRoomLine),
+  describing(describeDeleteCalendarResource, deleteRoomLine)
 );

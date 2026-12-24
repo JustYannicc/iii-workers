@@ -140,35 +140,4 @@ export const reports: readonly Case[] = [
     output: transfer,
     sent: { method: "GET", path: `${T}/transfers/t1` },
   },
-  {
-    answer: transfer,
-    contract: admin.createTransfer,
-    input: {
-      applications: [
-        {
-          id: "55656082996",
-          params: [{ key: "PRIVACY_LEVEL", value: ["SHARED"] }],
-        },
-      ],
-      from: "1001",
-      to: "1002",
-    },
-    output: transfer,
-    sent: {
-      body: {
-        applicationDataTransfers: [
-          {
-            applicationId: "55656082996",
-            applicationTransferParams: [
-              { key: "PRIVACY_LEVEL", value: ["SHARED"] },
-            ],
-          },
-        ],
-        newOwnerUserId: "1002",
-        oldOwnerUserId: "1001",
-      },
-      method: "POST",
-      path: `${T}/transfers`,
-    },
-  },
 ];

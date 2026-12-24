@@ -2,7 +2,15 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/resources.features
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { asks, showsWhole } from "./asks.ts";
+import {
+  createFeatureLine,
+  deleteFeatureLine,
+  renameFeatureLine,
+} from "./lines/workspace.ts";
 import {
   account,
   act,
@@ -16,8 +24,8 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
 
 export const Feature = Schema.Struct({ name: Schema.String });
 
@@ -51,31 +59,39 @@ export const getFeature = defineFunction({
 });
 
 export const createFeature = defineFunction({
-  ...writes,
-  description: "Adds a feature rooms can have.",
-  error: Failure,
-  id: "google-admin::features::create",
-  input: Schema.Struct({ account, name: FeatureName }),
+  ...asks("google-admin::features::create", "Adds a feature rooms can have."),
+  input: Schema.Struct({ account, name: FeatureName }).check(
+    showsWhole(createFeatureLine)
+  ),
   output: Feature,
 });
+export const describeCreateFeature = describeContract(createFeature);
 
 export const renameFeature = defineFunction({
-  ...writes,
-  description: "Renames a room feature; the rooms that have it keep it.",
-  error: Failure,
-  id: "google-admin::features::rename",
-  input: Schema.Struct({ account, feature: FeatureName, name: FeatureName }),
+  ...asks(
+    "google-admin::features::rename",
+    "Renames a room feature; the rooms that have it keep it."
+  ),
+  input: Schema.Struct({
+    account,
+    feature: FeatureName,
+    name: FeatureName,
+  }).check(showsWhole(renameFeatureLine)),
   output: Done,
 });
+export const describeRenameFeature = describeContract(renameFeature);
 
 export const deleteFeature = defineFunction({
-  ...writes,
-  description: "Removes a room feature.",
-  error: Failure,
-  id: "google-admin::features::delete",
-  input: Schema.Struct({ account, feature: FeatureName }),
+  ...asks(
+    "google-admin::features::delete",
+    "Removes a room feature for good. Google does not say what the rooms that have it show then."
+  ),
+  input: Schema.Struct({ account, feature: FeatureName }).check(
+    showsWhole(deleteFeatureLine)
+  ),
   output: Done,
 });
+export const describeDeleteFeature = describeContract(deleteFeature);
 
 const BASE = `${CUSTOMER}/resources/features`;
 
@@ -108,30 +124,45 @@ export const features = serve(
     )
   ),
   implement(createFeature, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: { name: input.name },
-        method: "POST",
-        path: BASE,
-      },
-      Feature
-    )
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createFeature);
+      yield* takesAll(createFeature, input);
+      return yield* ask(
+        {
+          account: input.account,
+          body: { name: input.name },
+          method: "POST",
+          path: BASE,
+        },
+        Feature
+      );
+    })
   ),
   implement(renameFeature, (input) =>
-    act({
-      account: input.account,
-      body: { newName: input.name },
-      params: { feature: input.feature },
-      path: `${BASE}/{feature}/rename`,
+    Effect.gen(function* rename() {
+      yield* requirePersonApproval(renameFeature);
+      yield* takesAll(renameFeature, input);
+      return yield* act({
+        account: input.account,
+        body: { newName: input.name },
+        params: { feature: input.feature },
+        path: `${BASE}/{feature}/rename`,
+      });
     })
   ),
   implement(deleteFeature, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { feature: input.feature },
-      path: `${BASE}/{feature}`,
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deleteFeature);
+      yield* takesAll(deleteFeature, input);
+      return yield* act({
+        account: input.account,
+        method: "DELETE",
+        params: { feature: input.feature },
+        path: `${BASE}/{feature}`,
+      });
     })
-  )
+  ),
+  describing(describeCreateFeature, createFeatureLine),
+  describing(describeRenameFeature, renameFeatureLine),
+  describing(describeDeleteFeature, deleteFeatureLine)
 );

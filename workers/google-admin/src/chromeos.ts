@@ -2,7 +2,25 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/chromeosdevices and …/customer.devices.chromeos
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  administers,
+  asks,
+  Before,
+  changesSomething,
+  HANDS_BACK,
+  never,
+  now,
+  showsWhole,
+} from "./asks.ts";
+import {
+  changeStatusLine,
+  moveChromeOsLine,
+  updateChromeOsLine,
+} from "./lines/devices.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   account,
   act,
@@ -17,8 +35,9 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asRead, replaced } from "./there.ts";
 
 export const ChromeOsDevice = Schema.Struct({
   annotatedAssetId: optional,
@@ -44,7 +63,14 @@ export const ChromeOsDevice = Schema.Struct({
 export const DeviceId = Segment.annotate({
   description: "A device's id, as chromeos::list gives.",
 });
-const DeviceIds = Schema.Array(DeviceId).check(Schema.isBetweenLength(1, 50));
+export const SerialNumber = now(
+  "The device's serial number: serialNumber in google-admin::chromeos::get,"
+);
+const DeviceNow = Schema.Struct({
+  id: DeviceId,
+  serial_number_now: SerialNumber,
+});
+const Devices = Schema.Array(DeviceNow).check(Schema.isBetweenLength(1, 50));
 const Annotations = {
   annotatedAssetId: optional,
   annotatedLocation: optional,
@@ -97,64 +123,47 @@ export const getChromeOs = defineFunction({
 });
 
 export const updateChromeOs = defineFunction({
-  ...writes,
-  description:
-    "Changes a ChromeOS device's annotations (user, location, asset id, notes) or moves it to an org unit.",
-  error: Failure,
-  id: "google-admin::chromeos::update",
+  ...asks(
+    "google-admin::chromeos::update",
+    `Changes a ChromeOS device's annotations (user, location, asset id, notes) or moves it to an org unit, whose policies then apply. ${HANDS_BACK}`
+  ),
   input: Schema.Struct({
     account,
     changes: Schema.Struct({ ...Annotations, orgUnitPath: optional }),
     device: DeviceId,
-  }),
-  output: ChromeOsDevice,
+    serial_number_now: SerialNumber,
+  }).check(
+    showsWhole(updateChromeOsLine),
+    changesSomething(({ changes }) => changes)
+  ),
+  output: Schema.Struct({ ...ChromeOsDevice.fields, before: Before }),
 });
+export const describeUpdateChromeOs = describeContract(updateChromeOs);
 
 export const moveChromeOs = defineFunction({
-  ...writes,
-  description: "Moves up to 50 ChromeOS devices into one org unit.",
-  error: Failure,
-  id: "google-admin::chromeos::move",
+  ...asks(
+    "google-admin::chromeos::move",
+    "Moves ChromeOS devices into one org unit, whose policies then apply. The person reads every serial number, so as many go in one call as fit in their line."
+  ),
   input: Schema.Struct({
     account,
-    devices: DeviceIds,
+    devices: Devices,
     org_unit: Schema.String,
-  }),
+  }).check(showsWhole(moveChromeOsLine)),
   output: Done,
 });
+export const describeMoveChromeOs = describeContract(moveChromeOs);
 
 export const changeChromeOsStatus = defineFunction({
-  ...writes,
-  description:
-    "Disables, re-enables or deprovisions up to 50 ChromeOS devices. A deprovisioned device must be wiped before it enrolls again.",
-  error: Failure,
-  id: "google-admin::chromeos::change-status",
+  ...asks(
+    "google-admin::chromeos::change-status",
+    "Disables ChromeOS devices, such as lost ones, or enables them again, which uses a licence each. The person reads every serial number, so as many go in one call as fit in their line. Deprovisioning is not among them: google-admin::chromeos::deprovision says why."
+  ),
   input: Schema.Struct({
     account,
-    action: Schema.Literals(["DISABLE", "REENABLE", "DEPROVISION"]),
-    deprovision_reason: Schema.optionalKey(
-      Schema.Literals([
-        "SAME_MODEL_REPLACEMENT",
-        "UPGRADE",
-        "DOMAIN_MOVE",
-        "SERVICE_EXPIRATION",
-        "OTHER",
-        "DIFFERENT_MODEL_REPLACEMENT",
-        "RETIRING_DEVICE",
-        "UPGRADE_TRANSFER",
-        "NOT_REQUIRED",
-        "REPAIR_CENTER",
-      ]).annotate({ description: "Needed with DEPROVISION." })
-    ),
-    devices: DeviceIds,
-  }).check(
-    Schema.makeFilter(
-      (given) =>
-        given.action !== "DEPROVISION" ||
-        given.deprovision_reason !== undefined ||
-        "Google needs a deprovision_reason to deprovision."
-    )
-  ),
+    action: Schema.Literals(["DISABLE", "REENABLE"]),
+    devices: Devices,
+  }).check(showsWhole(changeStatusLine)),
   output: Schema.Struct({
     results: Schema.Array(
       Schema.Struct({
@@ -165,6 +174,36 @@ export const changeChromeOsStatus = defineFunction({
     ),
   }),
 });
+export const describeChangeChromeOsStatus =
+  describeContract(changeChromeOsStatus);
+
+export const deprovisionChromeOs = defineFunction({
+  ...administers("google-admin::chromeos::deprovision", {
+    capability:
+      "deprovisioning a device, which has to be wiped before it can be managed again",
+    does: "Deprovisions ChromeOS devices, so that the Workspace no longer manages them.",
+    instead: "Devices > Chrome > Devices > Deprovision",
+  }),
+  input: Schema.Struct({
+    account,
+    deprovision_reason: Schema.Literals([
+      "SAME_MODEL_REPLACEMENT",
+      "UPGRADE",
+      "DOMAIN_MOVE",
+      "SERVICE_EXPIRATION",
+      "OTHER",
+      "DIFFERENT_MODEL_REPLACEMENT",
+      "RETIRING_DEVICE",
+      "UPGRADE_TRANSFER",
+      "NOT_REQUIRED",
+      "REPAIR_CENTER",
+    ]),
+    devices: Devices,
+  }),
+  output: Done,
+});
+export const describeDeprovisionChromeOs =
+  describeContract(deprovisionChromeOs);
 
 export const countChromeOs = defineFunction({
   ...reads,
@@ -194,6 +233,39 @@ const BatchAnswer = Schema.Struct({
       })
     )
   ),
+});
+
+const one = (device: string) => ({
+  params: { device },
+  path: `${BASE}/{device}`,
+  query: { projection: BASIC },
+});
+
+/** The device a call names, by the serial number the person read. */
+export const theDevice = (
+  who: string | undefined,
+  { id, serial_number_now }: typeof DeviceNow.Type
+) =>
+  asRead(
+    "device",
+    { account: who, ...one(id) },
+    ChromeOsDevice,
+    ({ deviceId, serialNumber }) =>
+      deviceId === id && (serialNumber ?? null) === serial_number_now
+  );
+
+/** The ids of the devices a call names, each looked at first. */
+const theDevices = Effect.fnUntraced(function* theDevices({
+  account: who,
+  devices,
+}: {
+  readonly account?: string | undefined;
+  readonly devices: readonly (typeof DeviceNow.Type)[];
+}) {
+  for (const device of devices) {
+    yield* theDevice(who, device);
+  }
+  return devices.map(({ id }) => id);
 });
 
 export const chromeos = serve(
@@ -234,45 +306,56 @@ export const chromeos = serve(
     )
   ),
   implement(updateChromeOs, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: input.changes,
-        method: "PATCH",
-        params: { device: input.device },
-        path: `${BASE}/{device}`,
-        query: { projection: BASIC },
-      },
-      ChromeOsDevice
-    )
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updateChromeOs);
+      yield* takesAll(updateChromeOs, input);
+      const { raw } = yield* theDevice(input.account, {
+        id: input.device,
+        serial_number_now: input.serial_number_now,
+      });
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: input.changes,
+          method: "PATCH",
+          ...one(input.device),
+        },
+        ChromeOsDevice
+      );
+      return { ...updated, before: replaced(raw, Object.keys(input.changes)) };
+    })
   ),
   implement(moveChromeOs, (input) =>
-    act({
-      account: input.account,
-      body: { deviceIds: input.devices },
-      path: `${BASE}/moveDevicesToOu`,
-      query: { orgUnitPath: input.org_unit },
+    Effect.gen(function* move() {
+      yield* requirePersonApproval(moveChromeOs);
+      yield* takesAll(moveChromeOs, input);
+      const deviceIds = yield* theDevices(input);
+      return yield* act({
+        account: input.account,
+        body: { deviceIds },
+        path: `${BASE}/moveDevicesToOu`,
+        query: { orgUnitPath: input.org_unit },
+      });
     })
   ),
   implement(changeChromeOsStatus, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: {
-          changeChromeOsDeviceStatusAction: `CHANGE_CHROME_OS_DEVICE_STATUS_ACTION_${input.action}`,
-          deviceIds: input.devices,
-          ...(input.deprovision_reason === undefined
-            ? {}
-            : {
-                deprovisionReason: `DEPROVISION_REASON_${input.deprovision_reason}`,
-              }),
+    Effect.gen(function* change() {
+      yield* requirePersonApproval(changeChromeOsStatus);
+      yield* takesAll(changeChromeOsStatus, input);
+      const deviceIds = yield* theDevices(input);
+      const answer = yield* ask(
+        {
+          account: input.account,
+          body: {
+            changeChromeOsDeviceStatusAction: `CHANGE_CHROME_OS_DEVICE_STATUS_ACTION_${input.action}`,
+            deviceIds,
+          },
+          method: "POST",
+          path: `${BASE}:batchChangeStatus`,
         },
-        method: "POST",
-        path: `${BASE}:batchChangeStatus`,
-      },
-      BatchAnswer
-    ).pipe(
-      Effect.map((answer) => ({
+        BatchAnswer
+      );
+      return {
         results: (answer.changeChromeOsDeviceStatusResults ?? []).map(
           (each) => ({
             device: each.deviceId,
@@ -283,8 +366,12 @@ export const chromeos = serve(
             succeeded: each.error === undefined,
           })
         ),
-      }))
-    )
+      };
+    })
+  ),
+  implement(
+    deprovisionChromeOs,
+    refusing(deprovisionChromeOs, () => never(deprovisionChromeOs))
   ),
   implement(countChromeOs, (input) =>
     ask(
@@ -304,5 +391,12 @@ export const chromeos = serve(
         ),
       })
     ).pipe(Effect.map((answer) => ({ count: answer.count ?? 0 })))
+  ),
+  describing(describeUpdateChromeOs, updateChromeOsLine),
+  describing(describeMoveChromeOs, moveChromeOsLine),
+  describing(describeChangeChromeOsStatus, changeStatusLine),
+  describing(
+    describeDeprovisionChromeOs,
+    refusedLine("Stop managing ChromeOS devices")
   )
 );

@@ -1,7 +1,8 @@
 // What every function not built yet shares: the failure it refuses with, and its description.
 import { Schema } from "effect";
+import { describeId, NeedsPersonApproval } from "person-approval/contract";
 
-import { Failure, Most, PageToken } from "../shared.ts";
+import { Failure, Most, PageToken, writes } from "../shared.ts";
 
 export { NextPage } from "../shared.ts";
 
@@ -26,6 +27,17 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
 export const refusing = (description: string) => ({
   description: `${description} Not built yet: fails with NotOffered, which names the planned route.`,
   error: Schema.Union([Failure, NotOffered]),
+});
+
+/** The same for one that will ask the person once its route is built. */
+export const refusingSend = (id: string, description: string) => ({
+  ...writes,
+  ...refusing(description),
+  approvalDescribe: describeId({ id }),
+  error: Schema.Union([Failure, NotOffered, NeedsPersonApproval]),
+  id,
+  onBehalf: "sends" as const,
+  refuses: "Google's Admin SDK does not offer it.",
 });
 
 /** A list's paging, as every built list takes it. */

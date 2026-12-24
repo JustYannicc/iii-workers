@@ -7,6 +7,7 @@ const ada = {
   creationTime: "2024-01-02T03:04:05.000Z",
   id: "1001",
   isAdmin: false,
+  isDelegatedAdmin: false,
   lastLoginTime: "2026-12-01T09:00:00.000Z",
   name: { familyName: "Lovelace", fullName: "Ada Lovelace", givenName: "Ada" },
   orgUnitPath: "/",
@@ -18,6 +19,7 @@ const adaOut = {
   email: "ada@example.com",
   id: "1001",
   is_admin: false,
+  is_delegated_admin: false,
   last_login_at: "2026-12-01T09:00:00.000Z",
   name: "Ada Lovelace",
   org_unit: "/",
@@ -51,6 +53,17 @@ const ownerOut = {
   role: "OWNER",
   status: "ACTIVE",
   type: "USER",
+};
+
+/** Where the worker looks at a user, or a group, before it changes them. */
+const ADA = `GET ${D}/users/ada%40example.com`;
+const SALES = `GET ${D}/groups/sales%40example.com`;
+/** A group in no other one, that holds no admin role. */
+const NO_ROLES = {
+  [`GET ${D}/customer/my_customer/roleassignments`]: {
+    kind: "admin#directory#roleAssignments",
+  },
+  [`GET ${D}/groups`]: { kind: "admin#directory#groups" },
 };
 
 export const people: readonly Case[] = [
@@ -100,22 +113,39 @@ export const people: readonly Case[] = [
   {
     answer: { ...ada, suspended: true },
     contract: admin.updateUser,
-    input: { changes: { suspended: true }, user: "ada@example.com" },
-    output: { ...adaOut, suspended: true },
+    input: {
+      admin_now: "no",
+      changes: { suspended: true },
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
+    output: { ...adaOut, before: { suspended: false }, suspended: true },
+    there: { [ADA]: ada },
     sent: {
       body: { suspended: true },
       method: "PATCH",
-      path: `${D}/users/ada%40example.com`,
+      path: `${D}/users/1001`,
     },
   },
   {
     contract: admin.deleteUser,
-    input: { user: "1001" },
+    input: {
+      admin_now: "no",
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
+    there: { [ADA]: ada },
     sent: { method: "DELETE", path: `${D}/users/1001` },
   },
   {
     contract: admin.undeleteUser,
-    input: { org_unit: "/Sales", user: "1001" },
+    input: {
+      org_unit: "/Sales",
+      id: "1001",
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
+    there: { [`GET ${D}/users`]: { users: [ada] } },
     sent: {
       body: { orgUnitPath: "/Sales" },
       method: "POST",
@@ -123,17 +153,9 @@ export const people: readonly Case[] = [
     },
   },
   {
-    contract: admin.makeAdmin,
-    input: { admin: true, user: "1001" },
-    sent: {
-      body: { status: true },
-      method: "POST",
-      path: `${D}/users/1001/makeAdmin`,
-    },
-  },
-  {
     contract: admin.signOut,
-    input: { user: "1001" },
+    input: { name_now: "Ada Lovelace", user: "ada@example.com" },
+    there: { [ADA]: ada },
     sent: { method: "POST", path: `${D}/users/1001/signOut` },
   },
   {
@@ -145,6 +167,7 @@ export const people: readonly Case[] = [
       email: "guest@example.org",
       id: "1009",
       is_admin: false,
+      is_delegated_admin: false,
       last_login_at: null,
       name: null,
       org_unit: null,
@@ -179,8 +202,13 @@ export const people: readonly Case[] = [
       primaryEmail: "ada@example.com",
     },
     contract: admin.addUserAlias,
-    input: { alias: "a@example.com", user: "1001" },
+    input: {
+      alias: "a@example.com",
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
     output: { alias: "a@example.com" },
+    there: { [ADA]: ada },
     sent: {
       body: { alias: "a@example.com" },
       method: "POST",
@@ -189,7 +217,12 @@ export const people: readonly Case[] = [
   },
   {
     contract: admin.removeUserAlias,
-    input: { alias: "a@example.com", user: "1001" },
+    input: {
+      alias: "a@example.com",
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
+    there: { [ADA]: ada },
     sent: { method: "DELETE", path: `${D}/users/1001/aliases/a%40example.com` },
   },
   {
@@ -212,8 +245,14 @@ export const people: readonly Case[] = [
   {
     answer: { photoData: "_9j_4A==" },
     contract: admin.setPhoto,
-    input: { data: "/9j/4A==", mime_type: "JPEG", user: "1001" },
+    input: {
+      data: "/9j/4A==",
+      mime_type: "JPEG",
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
     output: { data: "/9j/4A==", height: null, mime_type: null, width: null },
+    there: { [ADA]: ada },
     sent: {
       body: { mimeType: "JPEG", photoData: "_9j_4A==" },
       method: "PATCH",
@@ -222,7 +261,8 @@ export const people: readonly Case[] = [
   },
   {
     contract: admin.deletePhoto,
-    input: { user: "1001" },
+    input: { name_now: "Ada Lovelace", user: "ada@example.com" },
+    there: { [ADA]: ada },
     sent: { method: "DELETE", path: `${D}/users/1001/photos/thumbnail` },
   },
   {
@@ -260,7 +300,19 @@ export const people: readonly Case[] = [
   },
   {
     contract: admin.deleteToken,
-    input: { client_id: "123.apps.googleusercontent.com", user: "1001" },
+    input: {
+      app_now: "Notes",
+      client_id: "123.apps.googleusercontent.com",
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
+    there: {
+      [ADA]: ada,
+      [`GET ${D}/users/1001/tokens/123.apps.googleusercontent.com`]: {
+        clientId: "123.apps.googleusercontent.com",
+        displayText: "Notes",
+      },
+    },
     sent: {
       method: "DELETE",
       path: `${D}/users/1001/tokens/123.apps.googleusercontent.com`,
@@ -286,7 +338,16 @@ export const people: readonly Case[] = [
   },
   {
     contract: admin.deleteAsp,
-    input: { code_id: 7, user: "1001" },
+    input: {
+      code_id: 7,
+      password_name_now: "Mail app",
+      name_now: "Ada Lovelace",
+      user: "ada@example.com",
+    },
+    there: {
+      [ADA]: ada,
+      [`GET ${D}/users/1001/asps/7`]: { codeId: 7, name: "Mail app" },
+    },
     sent: { method: "DELETE", path: `${D}/users/1001/asps/7` },
   },
   {
@@ -295,30 +356,6 @@ export const people: readonly Case[] = [
     input: { user: "1001" },
     output: { codes: ["12345678"] },
     sent: { method: "GET", path: `${D}/users/1001/verificationCodes` },
-  },
-  {
-    contract: admin.generateVerificationCodes,
-    input: { user: "1001" },
-    sent: {
-      method: "POST",
-      path: `${D}/users/1001/verificationCodes/generate`,
-    },
-  },
-  {
-    contract: admin.invalidateVerificationCodes,
-    input: { user: "1001" },
-    sent: {
-      method: "POST",
-      path: `${D}/users/1001/verificationCodes/invalidate`,
-    },
-  },
-  {
-    contract: admin.turnOffTwoStep,
-    input: { user: "1001" },
-    sent: {
-      method: "POST",
-      path: `${D}/users/1001/twoStepVerification/turnOff`,
-    },
   },
   {
     answer: { groups: [sales] },
@@ -352,8 +389,17 @@ export const people: readonly Case[] = [
   {
     answer: { ...sales, description: "Everyone selling" },
     contract: admin.updateGroup,
-    input: { description: "Everyone selling", group: "g1" },
-    output: { ...salesOut, description: "Everyone selling" },
+    input: {
+      description: "Everyone selling",
+      group: "sales@example.com",
+      group_name_now: "Sales",
+    },
+    output: {
+      ...salesOut,
+      before: { description: null },
+      description: "Everyone selling",
+    },
+    there: { [SALES]: sales },
     sent: {
       body: { description: "Everyone selling" },
       method: "PATCH",
@@ -362,7 +408,12 @@ export const people: readonly Case[] = [
   },
   {
     contract: admin.deleteGroup,
-    input: { group: "g1" },
+    input: {
+      direct_members_now: 2,
+      group: "sales@example.com",
+      group_name_now: "Sales",
+    },
+    there: { [SALES]: sales, ...NO_ROLES },
     sent: { method: "DELETE", path: `${D}/groups/g1` },
   },
   {
@@ -375,8 +426,13 @@ export const people: readonly Case[] = [
   {
     answer: { alias: "sell@example.com" },
     contract: admin.addGroupAlias,
-    input: { alias: "sell@example.com", group: "g1" },
+    input: {
+      alias: "sell@example.com",
+      group: "sales@example.com",
+      group_name_now: "Sales",
+    },
     output: { alias: "sell@example.com" },
+    there: { [SALES]: sales },
     sent: {
       body: { alias: "sell@example.com" },
       method: "POST",
@@ -385,7 +441,12 @@ export const people: readonly Case[] = [
   },
   {
     contract: admin.removeGroupAlias,
-    input: { alias: "sell@example.com", group: "g1" },
+    input: {
+      alias: "sell@example.com",
+      group: "sales@example.com",
+      group_name_now: "Sales",
+    },
+    there: { [SALES]: sales },
     sent: {
       method: "DELETE",
       path: `${D}/groups/g1/aliases/sell%40example.com`,
@@ -415,8 +476,15 @@ export const people: readonly Case[] = [
   {
     answer: owner,
     contract: admin.addMember,
-    input: { group: "g1", member: "ada@example.com", role: "OWNER" },
+    input: {
+      group: "sales@example.com",
+      group_name_now: "Sales",
+      member: "ada@example.com",
+      member_kind: "user",
+      role: "OWNER",
+    },
     output: ownerOut,
+    there: { [ADA]: ada, [SALES]: sales, ...NO_ROLES },
     sent: {
       body: { email: "ada@example.com", role: "OWNER" },
       method: "POST",
@@ -428,11 +496,24 @@ export const people: readonly Case[] = [
     contract: admin.updateMember,
     input: {
       delivery_settings: "DIGEST",
-      group: "g1",
-      member: "1001",
+      group: "sales@example.com",
+      group_name_now: "Sales",
+      member: "ada@example.com",
+      member_kind: "user",
+      role_now: "OWNER",
       role: "MANAGER",
     },
-    output: { ...ownerOut, delivery_settings: "DIGEST", role: "MANAGER" },
+    output: {
+      ...ownerOut,
+      before: { delivery_settings: "ALL_MAIL", role: "OWNER" },
+      delivery_settings: "DIGEST",
+      role: "MANAGER",
+    },
+    there: {
+      [`GET ${D}/groups/g1/members/ada%40example.com`]: owner,
+      [SALES]: sales,
+      ...NO_ROLES,
+    },
     sent: {
       body: { delivery_settings: "DIGEST", role: "MANAGER" },
       method: "PUT",
@@ -441,7 +522,18 @@ export const people: readonly Case[] = [
   },
   {
     contract: admin.removeMember,
-    input: { group: "g1", member: "1001" },
+    input: {
+      group: "sales@example.com",
+      group_name_now: "Sales",
+      member: "ada@example.com",
+      member_kind: "user",
+      role_now: "OWNER",
+    },
+    there: {
+      [`GET ${D}/groups/g1/members/ada%40example.com`]: owner,
+      [SALES]: sales,
+      ...NO_ROLES,
+    },
     sent: { method: "DELETE", path: `${D}/groups/g1/members/1001` },
   },
 ];

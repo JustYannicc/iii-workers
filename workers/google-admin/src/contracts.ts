@@ -4,11 +4,23 @@
 // default account is used.
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
+export {
+  FieldNotTaken,
+  GroupHoldsRole,
+  NotPossible,
+  NotWhatWasApproved,
+  OwnAccount,
+} from "./asks.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
 /** What any Google Admin function can fail with. The first two say what a person has to do. */
 export { Failure } from "./shared.ts";
 export {
   addGroupAlias,
   addUserAlias,
+  describeAddGroupAlias,
+  describeAddUserAlias,
+  describeRemoveGroupAlias,
+  describeRemoveUserAlias,
   listGroupAliases,
   listUserAliases,
   removeGroupAlias,
@@ -18,6 +30,9 @@ export {
   Building,
   createBuilding,
   deleteBuilding,
+  describeCreateBuilding,
+  describeDeleteBuilding,
+  describeUpdateBuilding,
   getBuilding,
   listBuildings,
   updateBuilding,
@@ -26,26 +41,49 @@ export {
   CalendarResource,
   createCalendarResource,
   deleteCalendarResource,
+  describeCreateCalendarResource,
+  describeDeleteCalendarResource,
+  describeUpdateCalendarResource,
   getCalendarResource,
   listCalendarResources,
   updateCalendarResource,
 } from "./calendar-resources.ts";
-export { getCommand, issueCommand } from "./chromeos-commands.ts";
+export {
+  describeIssueCommand,
+  describeTakeOver,
+  getCommand,
+  issueCommand,
+  takeOver,
+} from "./chromeos-commands.ts";
 export {
   changeChromeOsStatus,
   ChromeOsDevice,
   countChromeOs,
+  deprovisionChromeOs,
+  describeChangeChromeOsStatus,
+  describeDeprovisionChromeOs,
+  describeMoveChromeOs,
+  describeUpdateChromeOs,
   getChromeOs,
   listChromeOs,
   moveChromeOs,
   updateChromeOs,
 } from "./chromeos.ts";
-export { Customer, getCustomer, updateCustomer } from "./customer.ts";
+export {
+  Customer,
+  describeUpdateCustomer,
+  getCustomer,
+  updateCustomer,
+} from "./customer.ts";
 export {
   createDomain,
   createDomainAlias,
   deleteDomain,
   deleteDomainAlias,
+  describeCreateDomain,
+  describeCreateDomainAlias,
+  describeDeleteDomain,
+  describeDeleteDomainAlias,
   Domain,
   DomainAlias,
   getDomain,
@@ -56,6 +94,9 @@ export {
 export {
   createFeature,
   deleteFeature,
+  describeCreateFeature,
+  describeDeleteFeature,
+  describeRenameFeature,
   Feature,
   getFeature,
   listFeatures,
@@ -64,6 +105,9 @@ export {
 export {
   createGroup,
   deleteGroup,
+  describeCreateGroup,
+  describeDeleteGroup,
+  describeUpdateGroup,
   getGroup,
   Group,
   listGroups,
@@ -71,6 +115,9 @@ export {
 } from "./groups.ts";
 export {
   addMember,
+  describeAddMember,
+  describeRemoveMember,
+  describeUpdateMember,
   getMember,
   hasMember,
   listMembers,
@@ -81,24 +128,44 @@ export {
 export {
   actOnMobile,
   deleteMobile,
+  describeActOnMobile,
+  describeDeleteMobile,
+  describeWipeMobile,
   getMobile,
   listMobile,
   MobileDevice,
+  wipeMobile,
 } from "./mobile.ts";
 export {
   createOrgUnit,
   deleteOrgUnit,
+  describeCreateOrgUnit,
+  describeDeleteOrgUnit,
+  describeMoveOrgUnit,
+  describeUpdateOrgUnit,
   getOrgUnit,
   listOrgUnits,
+  moveOrgUnit,
   OrgUnit,
   updateOrgUnit,
 } from "./org-units.ts";
-export { deletePhoto, getPhoto, setPhoto } from "./photos.ts";
+export {
+  deletePhoto,
+  describeDeletePhoto,
+  describeSetPhoto,
+  getPhoto,
+  setPhoto,
+} from "./photos.ts";
 export {
   createPrintServer,
   createPrintServers,
   deletePrintServer,
   deletePrintServers,
+  describeCreatePrintServer,
+  describeCreatePrintServers,
+  describeDeletePrintServer,
+  describeDeletePrintServers,
+  describeUpdatePrintServer,
   getPrintServer,
   listPrintServers,
   PrintServer,
@@ -110,6 +177,11 @@ export {
   createPrinters,
   deletePrinter,
   deletePrinters,
+  describeCreatePrinter,
+  describeCreatePrinters,
+  describeDeletePrinter,
+  describeDeletePrinters,
+  describeUpdatePrinter,
   getPrinter,
   listPrinters,
   Printer,
@@ -126,6 +198,8 @@ export {
 export {
   createRoleAssignment,
   deleteRoleAssignment,
+  describeCreateRoleAssignment,
+  describeDeleteRoleAssignment,
   getRoleAssignment,
   listRoleAssignments,
   RoleAssignment,
@@ -133,6 +207,9 @@ export {
 export {
   createRole,
   deleteRole,
+  describeCreateRole,
+  describeDeleteRole,
+  describeUpdateRole,
   getRole,
   listPrivileges,
   listRoles,
@@ -142,6 +219,9 @@ export {
 export {
   createSchema,
   deleteSchema,
+  describeCreateSchema,
+  describeDeleteSchema,
+  describeUpdateSchema,
   getSchema,
   listSchemas,
   updateSchema,
@@ -151,6 +231,11 @@ export {
   Asp,
   deleteAsp,
   deleteToken,
+  describeDeleteAsp,
+  describeDeleteToken,
+  describeGenerateVerificationCodes,
+  describeInvalidateVerificationCodes,
+  describeTurnOffTwoStep,
   generateVerificationCodes,
   getAsp,
   getToken,
@@ -165,6 +250,7 @@ export {
   Application,
   createTransfer,
   DataTransfer,
+  describeCreateTransfer,
   getApplication,
   getTransfer,
   listApplications,
@@ -174,9 +260,18 @@ export {
   createGuest,
   createUser,
   deleteUser,
+  describeCreateGuest,
+  describeCreateUser,
+  describeDeleteUser,
+  describeMakeAdmin,
+  describeSetSignIn,
+  describeSignOut,
+  describeUndeleteUser,
+  describeUpdateUser,
   getUser,
   listUsers,
   makeAdmin,
+  setSignIn,
   signOut,
   undeleteUser,
   updateUser,
@@ -185,6 +280,12 @@ export {
 export { NotOffered } from "./planned/refusal.ts";
 export {
   createSupportCase,
+  describeCreateSupportCase,
+  describeStartDataExport,
+  describeStartDataMigration,
+  describeUpdateGroupSettings,
+  describeUpdateRecovery,
+  describeVerifyDomain,
   listLicenses,
   listSubscriptions,
   startDataExport,
@@ -195,6 +296,7 @@ export {
 } from "./planned/account.ts";
 export {
   ChromeBrowser,
+  describeUpdateChromePolicies,
   EndpointDevice,
   listChromeBrowsers,
   listEndpointDevices,
@@ -203,6 +305,8 @@ export {
 export {
   AccessLevel,
   Alert,
+  describeUpdateAppAccess,
+  describeUpdateSettings,
   listAccessLevels,
   listAlerts,
   listSamlApps,

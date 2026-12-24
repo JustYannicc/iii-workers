@@ -2,7 +2,20 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/customers.chrome.printServers
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import {
+  asks,
+  Before,
+  changesSomething,
+  HANDS_BACK,
+  now,
+  showsWhole,
+} from "./asks.ts";
+import { printServerLines } from "./lines/devices.ts";
+import { lineOf } from "./lines/said.ts";
+import { OrgUnitPath, theOrgUnit } from "./org-units.ts";
 import {
   account,
   act,
@@ -21,8 +34,10 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asRead, replaced } from "./there.ts";
 
 const editable = {
   description: optional,
@@ -41,10 +56,10 @@ export const PrintServer = Schema.Struct({
 const NewServer = Schema.Struct({
   ...editable,
   displayName: Schema.String,
-  orgUnitId: Schema.optionalKey(
-    Schema.String.annotate({
+  org_unit: Schema.optionalKey(
+    OrgUnitPath.annotate({
       description:
-        "The id of the org unit that owns it, without id: (only settable now).",
+        "The org unit that owns it, by its path, such as /Sales (only settable now).",
     })
   ),
   uri: Schema.String,
@@ -59,6 +74,12 @@ const Failed = Schema.Struct({
 const ServerId = Segment.annotate({
   description: "A print server's id, as print-servers::list gives.",
 });
+
+const Changes = Schema.Struct(editable);
+const NameNow = now(
+  "Its name: displayName in google-admin::print-servers::get,"
+);
+const There = Schema.Struct({ id: ServerId, name_now: NameNow });
 
 export const listPrintServers = defineFunction({
   ...reads,
@@ -89,69 +110,164 @@ export const getPrintServer = defineFunction({
   output: PrintServer,
 });
 
+const createLine = lineOf(
+  (
+    {
+      print_server,
+    }: {
+      readonly account?: string | undefined;
+      readonly print_server: typeof NewServer.Type;
+    },
+    most
+  ) => printServerLines.create([print_server], most)
+);
 export const createPrintServer = defineFunction({
-  ...writes,
-  description: "Adds a print server.",
-  error: Failure,
-  id: "google-admin::print-servers::create",
-  input: Schema.Struct({ account, print_server: NewServer }),
+  ...asks(
+    "google-admin::print-servers::create",
+    "Adds a print server for ChromeOS devices and users: their documents go to its address."
+  ),
+  input: Schema.Struct({ account, print_server: NewServer }).check(
+    showsWhole(createLine)
+  ),
   output: PrintServer,
 });
+export const describeCreatePrintServer = describeContract(createPrintServer);
 
+const changeLine = lineOf(
+  (
+    {
+      changes,
+      name_now,
+      print_server: id,
+    }: {
+      readonly account?: string | undefined;
+      readonly changes: typeof Changes.Type;
+      readonly name_now: string | null;
+      readonly print_server: string;
+    },
+    most
+  ) => printServerLines.change(id, name_now, changes, most)
+);
 export const updatePrintServer = defineFunction({
-  ...writes,
-  description:
-    "Changes a print server's name, description or address. Fields left out stay as they are.",
-  error: Failure,
-  id: "google-admin::print-servers::update",
+  ...asks(
+    "google-admin::print-servers::update",
+    `Changes a print server's name, description or address, for everyone who prints to it. Fields left out stay as they are. ${HANDS_BACK}`
+  ),
   input: Schema.Struct({
     account,
-    changes: Schema.Struct(editable),
+    changes: Changes,
+    name_now: NameNow,
     print_server: ServerId,
-  }),
-  output: PrintServer,
+  }).check(
+    showsWhole(changeLine),
+    changesSomething(({ changes }) => changes)
+  ),
+  output: Schema.Struct({ ...PrintServer.fields, before: Before }),
 });
+export const describeUpdatePrintServer = describeContract(updatePrintServer);
 
+const deleteLine = lineOf(
+  ({
+    name_now,
+    print_server: id,
+  }: {
+    readonly account?: string | undefined;
+    readonly name_now: string | null;
+    readonly print_server: string;
+  }) => printServerLines.delete([{ id, name_now }])
+);
 export const deletePrintServer = defineFunction({
-  ...writes,
-  description: "Removes a print server.",
-  error: Failure,
-  id: "google-admin::print-servers::delete",
-  input: Schema.Struct({ account, print_server: ServerId }),
+  ...asks(
+    "google-admin::print-servers::delete",
+    "Removes a print server for good, for everyone who prints to it."
+  ),
+  input: Schema.Struct({
+    account,
+    name_now: NameNow,
+    print_server: ServerId,
+  }).check(showsWhole(deleteLine)),
   output: Done,
 });
+export const describeDeletePrintServer = describeContract(deletePrintServer);
 
+const createManyLine = lineOf(
+  (
+    {
+      print_servers,
+    }: {
+      readonly account?: string | undefined;
+      readonly print_servers: readonly (typeof NewServer.Type)[];
+    },
+    most
+  ) => printServerLines.create(print_servers, most)
+);
 export const createPrintServers = defineFunction({
-  ...writes,
-  description:
-    "Adds up to 50 print servers at once; each that fails is listed with why.",
-  error: Failure,
-  id: "google-admin::print-servers::create-many",
+  ...asks(
+    "google-admin::print-servers::create-many",
+    "Adds several print servers at once; each that fails is listed with why. The person reads all of each, so as many go in one call as fit in their line."
+  ),
   input: Schema.Struct({
     account,
     print_servers: Schema.Array(NewServer).check(Schema.isBetweenLength(1, 50)),
-  }),
+  }).check(showsWhole(createManyLine)),
   output: Schema.Struct({
     failures: Schema.Array(Failed),
     print_servers: Schema.Array(PrintServer),
   }),
 });
+export const describeCreatePrintServers = describeContract(createPrintServers);
 
+const deleteManyLine = lineOf(
+  ({
+    print_servers,
+  }: {
+    readonly account?: string | undefined;
+    readonly print_servers: readonly (typeof There.Type)[];
+  }) => printServerLines.delete(print_servers)
+);
 export const deletePrintServers = defineFunction({
-  ...writes,
-  description:
-    "Removes up to 100 print servers at once; each that fails is listed with why.",
-  error: Failure,
-  id: "google-admin::print-servers::delete-many",
+  ...asks(
+    "google-admin::print-servers::delete-many",
+    "Removes several print servers at once, for good; each that fails is listed with why. The person reads the name of each, so as many go in one call as fit in their line."
+  ),
   input: Schema.Struct({
     account,
-    print_servers: Schema.Array(ServerId).check(Schema.isBetweenLength(1, 100)),
-  }),
+    print_servers: Schema.Array(There).check(Schema.isBetweenLength(1, 100)),
+  }).check(showsWhole(deleteManyLine)),
   output: Schema.Struct({
     deleted: Schema.Array(Schema.String),
     failures: Schema.Array(Failed),
   }),
 });
+export const describeDeletePrintServers = describeContract(deletePrintServers);
+
+/** One as Google takes it: its org unit by id, which a person cannot read, so the call names its path. */
+const asGoogles = Effect.fnUntraced(function* asGoogles(
+  who: string | undefined,
+  { org_unit, ...rest }: typeof NewServer.Type
+) {
+  if (org_unit === undefined) {
+    return rest;
+  }
+  const { found } = yield* theOrgUnit({ account: who, org_unit });
+  return { ...rest, orgUnitId: bareId(found.orgUnitId) };
+});
+
+const one = ({ params, path }: Where, print_server: string) =>
+  below({ params, path }, "/{print_server}", { print_server });
+
+/** The one a call names, by the name the person read. */
+const thePrintServer = (
+  who: string | undefined,
+  at: Where,
+  { id, name_now }: typeof There.Type
+) =>
+  asRead(
+    "print server",
+    { account: who, ...one(at, id) },
+    PrintServer,
+    (found) => found.id === id && (found.displayName ?? null) === name_now
+  );
 
 export const printServers = serve(
   implement(listPrintServers, (input) =>
@@ -197,91 +313,132 @@ export const printServers = serve(
     )
   ),
   implement(createPrintServer, (input) =>
-    chrome(input.account, "printServers", ({ params, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: input.print_server,
-          method: "POST",
-          params,
-          path,
-        },
-        PrintServer
-      )
-    )
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createPrintServer);
+      yield* takesAll(createPrintServer, input);
+      const body = yield* asGoogles(input.account, input.print_server);
+      return yield* chrome(input.account, "printServers", ({ params, path }) =>
+        ask(
+          { account: input.account, body, method: "POST", params, path },
+          PrintServer
+        )
+      );
+    })
   ),
   implement(updatePrintServer, (input) =>
-    chrome(input.account, "printServers", ({ params, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: input.changes,
-          method: "PATCH",
-          ...below({ params, path }, "/{print_server}", {
-            print_server: input.print_server,
-          }),
-          query: { updateMask: maskOf(input.changes) },
-        },
-        PrintServer
-      )
-    )
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updatePrintServer);
+      yield* takesAll(updatePrintServer, input);
+      return yield* chrome(input.account, "printServers", (at) =>
+        Effect.gen(function* change() {
+          const id = input.print_server;
+          const { raw } = yield* thePrintServer(input.account, at, {
+            id,
+            name_now: input.name_now,
+          });
+          const updated = yield* ask(
+            {
+              account: input.account,
+              body: input.changes,
+              method: "PATCH",
+              ...one(at, id),
+              query: { updateMask: maskOf(input.changes) },
+            },
+            PrintServer
+          );
+          return {
+            ...updated,
+            before: replaced(raw, Object.keys(input.changes)),
+          };
+        })
+      );
+    })
   ),
   implement(deletePrintServer, (input) =>
-    chrome(input.account, "printServers", ({ params, path }) =>
-      act({
-        account: input.account,
-        method: "DELETE",
-        ...below({ params, path }, "/{print_server}", {
-          print_server: input.print_server,
-        }),
-      })
-    )
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deletePrintServer);
+      yield* takesAll(deletePrintServer, input);
+      return yield* chrome(input.account, "printServers", (at) =>
+        Effect.gen(function* removing() {
+          const id = input.print_server;
+          yield* thePrintServer(input.account, at, {
+            id,
+            name_now: input.name_now,
+          });
+          return yield* act({
+            account: input.account,
+            method: "DELETE",
+            ...one(at, id),
+          });
+        })
+      );
+    })
   ),
   implement(createPrintServers, (input) =>
-    chrome(input.account, "printServers", ({ params, parent, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: {
-            requests: input.print_servers.map((printServer) => ({
-              parent,
-              printServer,
-            })),
-          },
-          method: "POST",
-          ...below({ params, path }, ":batchCreatePrintServers"),
-        },
-        Schema.Struct({
-          failures: Schema.optionalKey(Schema.Array(Failed)),
-          printServers: Schema.optionalKey(Schema.Array(PrintServer)),
-        })
-      )
-    ).pipe(
-      Effect.map((answer) => ({
+    Effect.gen(function* createAll() {
+      yield* requirePersonApproval(createPrintServers);
+      yield* takesAll(createPrintServers, input);
+      const all: Effect.Success<ReturnType<typeof asGoogles>>[] = [];
+      for (const each of input.print_servers) {
+        all.push(yield* asGoogles(input.account, each));
+      }
+      const answer = yield* chrome(
+        input.account,
+        "printServers",
+        ({ params, parent, path }) =>
+          ask(
+            {
+              account: input.account,
+              body: {
+                requests: all.map((printServer) => ({ parent, printServer })),
+              },
+              method: "POST",
+              ...below({ params, path }, ":batchCreatePrintServers"),
+            },
+            Schema.Struct({
+              failures: Schema.optionalKey(Schema.Array(Failed)),
+              printServers: Schema.optionalKey(Schema.Array(PrintServer)),
+            })
+          )
+      );
+      return {
         failures: answer.failures ?? [],
         print_servers: answer.printServers ?? [],
-      }))
-    )
+      };
+    })
   ),
   implement(deletePrintServers, (input) =>
-    chrome(input.account, "printServers", ({ params, path }) =>
-      ask(
-        {
-          account: input.account,
-          body: { printServerIds: input.print_servers },
-          method: "POST",
-          ...below({ params, path }, ":batchDeletePrintServers"),
-        },
-        Schema.Struct({
-          failedPrintServers: Schema.optionalKey(Schema.Array(Failed)),
-          printServerIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    Effect.gen(function* removeAll() {
+      yield* requirePersonApproval(deletePrintServers);
+      yield* takesAll(deletePrintServers, input);
+      const answer = yield* chrome(input.account, "printServers", (at) =>
+        Effect.gen(function* removing() {
+          for (const each of input.print_servers) {
+            yield* thePrintServer(input.account, at, each);
+          }
+          return yield* ask(
+            {
+              account: input.account,
+              body: { printServerIds: input.print_servers.map(({ id }) => id) },
+              method: "POST",
+              ...below(at, ":batchDeletePrintServers"),
+            },
+            Schema.Struct({
+              failedPrintServers: Schema.optionalKey(Schema.Array(Failed)),
+              printServerIds: Schema.optionalKey(Schema.Array(Schema.String)),
+            })
+          );
         })
-      )
-    ).pipe(
-      Effect.map((answer) => ({
+      );
+      return {
         deleted: answer.printServerIds ?? [],
         failures: answer.failedPrintServers ?? [],
-      }))
-    )
-  )
+      };
+    })
+  ),
+  describing(describeCreatePrintServer, createLine),
+  describing(describeUpdatePrintServer, changeLine),
+  describing(describeDeletePrintServer, deleteLine),
+  describing(describeCreatePrintServers, createManyLine),
+  describing(describeDeletePrintServers, deleteManyLine)
 );

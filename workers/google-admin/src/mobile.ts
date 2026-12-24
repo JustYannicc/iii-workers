@@ -2,7 +2,12 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/mobiledevices
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { refusing, requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
 
+import { administers, asks, never, now, readNow, showsWhole } from "./asks.ts";
+import { actOnMobileLine, deleteMobileLine } from "./lines/devices.ts";
+import { refusedLine } from "./lines/said.ts";
 import {
   account,
   act,
@@ -17,8 +22,9 @@ import {
   PageToken,
   reads,
   Segment,
-  writes,
 } from "./shared.ts";
+import { describing, takesAll } from "./takes.ts";
+import { asRead } from "./there.ts";
 
 export const MobileDevice = Schema.Struct({
   deviceId: optional,
@@ -37,6 +43,16 @@ export const MobileDevice = Schema.Struct({
 const ResourceId = Segment.annotate({
   description: "The device's resourceId, as mobile-devices::list gives.",
 });
+
+const onDevice = {
+  device: ResourceId,
+  model_now: now("The device's model, from google-admin::mobile-devices::get,"),
+  users_now: Schema.Array(Schema.String).annotate({
+    description: readNow(
+      "Whose it is now: email in google-admin::mobile-devices::get, in that order; empty when Google names nobody."
+    ),
+  }),
+};
 
 export const listMobile = defineFunction({
   ...reads,
@@ -83,37 +99,75 @@ export const getMobile = defineFunction({
 });
 
 export const actOnMobile = defineFunction({
-  ...writes,
-  description:
-    "Approves or blocks a mobile device, wipes the work account from it or wipes it whole, or cancels a wipe.",
-  error: Failure,
-  id: "google-admin::mobile-devices::act",
+  ...asks(
+    "google-admin::mobile-devices::act",
+    "Lets a mobile device use the Workspace's data, blocks it, or stops a wipe that has not happened yet. Wiping is not among them: google-admin::mobile-devices::wipe says why."
+  ),
   input: Schema.Struct({
     account,
     action: Schema.Literals([
       "approve",
       "block",
-      "admin_account_wipe",
-      "admin_remote_wipe",
       "cancel_remote_wipe_then_activate",
       "cancel_remote_wipe_then_block",
     ]),
+    ...onDevice,
+  }).check(showsWhole(actOnMobileLine)),
+  output: Done,
+});
+export const describeActOnMobile = describeContract(actOnMobile);
+
+export const wipeMobile = defineFunction({
+  ...administers("google-admin::mobile-devices::wipe", {
+    capability:
+      "wiping a mobile device: on some, wiping the work account alone erases everything personal too",
+    does: "Wipes a mobile device, or the work account from it.",
+    instead: "Devices > Mobile & endpoints > Devices > the device",
+  }),
+  input: Schema.Struct({
+    account,
     device: ResourceId,
+    what: Schema.Literals(["work_account", "device"]),
   }),
   output: Done,
 });
+export const describeWipeMobile = describeContract(wipeMobile);
 
 export const deleteMobile = defineFunction({
-  ...writes,
-  description:
-    "Removes a mobile device from the Workspace's list; it syncs again unless blocked.",
-  error: Failure,
-  id: "google-admin::mobile-devices::delete",
-  input: Schema.Struct({ account, device: ResourceId }),
+  ...asks(
+    "google-admin::mobile-devices::delete",
+    "Removes a mobile device from the Workspace's list; it syncs again unless blocked. On some iPhones this also removes the work apps."
+  ),
+  input: Schema.Struct({ account, ...onDevice }).check(
+    showsWhole(deleteMobileLine)
+  ),
   output: Done,
 });
+export const describeDeleteMobile = describeContract(deleteMobile);
 
 const BASE = `${CUSTOMER}/devices/mobile`;
+
+const theDevice = (input: {
+  readonly account?: string | undefined;
+  readonly device: string;
+  readonly model_now: string | null;
+  readonly users_now: readonly string[];
+}) =>
+  asRead(
+    "device",
+    {
+      account: input.account,
+      params: { device: input.device },
+      path: `${BASE}/{device}`,
+      query: { projection: "BASIC" },
+    },
+    MobileDevice,
+    ({ email = [], model, resourceId }) =>
+      resourceId === input.device &&
+      (model ?? null) === input.model_now &&
+      email.length === input.users_now.length &&
+      email.every((each, at) => each === input.users_now[at])
+  );
 
 export const mobile = serve(
   implement(listMobile, (input) =>
@@ -151,19 +205,36 @@ export const mobile = serve(
     )
   ),
   implement(actOnMobile, (input) =>
-    act({
-      account: input.account,
-      body: { action: input.action },
-      params: { device: input.device },
-      path: `${BASE}/{device}/action`,
+    Effect.gen(function* decide() {
+      yield* requirePersonApproval(actOnMobile);
+      yield* takesAll(actOnMobile, input);
+      yield* theDevice(input);
+      return yield* act({
+        account: input.account,
+        body: { action: input.action },
+        params: { device: input.device },
+        path: `${BASE}/{device}/action`,
+      });
     })
   ),
+  implement(
+    wipeMobile,
+    refusing(wipeMobile, () => never(wipeMobile))
+  ),
   implement(deleteMobile, (input) =>
-    act({
-      account: input.account,
-      method: "DELETE",
-      params: { device: input.device },
-      path: `${BASE}/{device}`,
+    Effect.gen(function* remove() {
+      yield* requirePersonApproval(deleteMobile);
+      yield* takesAll(deleteMobile, input);
+      yield* theDevice(input);
+      return yield* act({
+        account: input.account,
+        method: "DELETE",
+        params: { device: input.device },
+        path: `${BASE}/{device}`,
+      });
     })
-  )
+  ),
+  describing(describeActOnMobile, actOnMobileLine),
+  describing(describeDeleteMobile, deleteMobileLine),
+  describing(describeWipeMobile, refusedLine("Wipe somebody's phone or tablet"))
 );
