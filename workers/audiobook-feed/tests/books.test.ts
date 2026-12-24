@@ -343,6 +343,26 @@ test("files already in storage come into the feeds without Audible; missing ones
   assert.ok(bad._tag === "Failure" && bad.failure instanceof MissingFile);
 });
 
+test("a book brought over keeps the date it had, and a date that is none is refused", async () => {
+  const run = worker(
+    world({ stored: new Set(["media/imported/B0EXAMPLE2/000.mp3"]) })
+  );
+  const book = {
+    asin: "B0EXAMPLE2",
+    files: [{ bucket: "media", key: "imported/B0EXAMPLE2/000.mp3" }] as const,
+    title: "Tidewater",
+  };
+  const added_at = "2025-12-21T00:00:00Z";
+  const first = await run(call(importBook, { ...book, added_at }));
+  assert.ok(first._tag === "Success");
+  assert.equal(first.success.book?.added_at, added_at);
+
+  const undated = await run(
+    call(importBook, { ...book, added_at: "21 December" })
+  );
+  assert.equal(undated._tag, "Failure");
+});
+
 test("a book taken out stays out of the sync, and its files go only when asked", async () => {
   const state = world({ library: ["B000000003"] });
   const run = worker(state, { copy: "all" });

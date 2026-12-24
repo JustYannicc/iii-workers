@@ -112,7 +112,7 @@ export const importBookLive = implement(importBook, (input) =>
     const saved = yield* save({
       asin: input.asin,
       book: {
-        added_at: known?.book?.added_at ?? now(),
+        added_at: input.added_at ?? known?.book?.added_at ?? now(),
         asin: input.asin,
         authors: input.authors ?? [],
         chapters: input.chapters ?? [],
