@@ -44,7 +44,11 @@ export type Outcome =
   | Rejection
   /** The relay positively established that this attempt never reached dispatch. */
   | { readonly kind: "never_dispatched" }
-  | { readonly kind: "interrupted" }
+  | {
+      readonly kind: "interrupted";
+      /** The provider answered with an error instead of any output. */
+      readonly failed?: true;
+    }
   | {
       readonly kind: "completed";
       readonly actual?: Readonly<Record<string, number>> | undefined;

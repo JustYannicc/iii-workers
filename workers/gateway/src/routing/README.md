@@ -24,7 +24,7 @@ When `request.metered` is false or omitted, admission requires a quota route adv
 
 A model may remain listed while every slot is temporarily unavailable. Mark quarantined routes unhealthy or disconnected in each inventory reading. Admission checks eligibility again for direct names, aliases, session pins and retries. Only a healthy eligible account for that same provider and model may serve the turn. On an initial quota refusal the router marks unreadable or held accounts separately from measured shortfalls. The team writer maps that evidence to `inventory_unavailable` only for a turn known never to have reached the provider. Keep verification failures closed.
 
-A session pin stops influencing account selection at its deadline. An active turn keeps its reservation and provisional binding for settlement. A completed turn can renew the preference from the time it settles. A replacement drops expired pins and still accounts for interrupted holds.
+A session pin stops influencing account selection at its deadline. An active turn keeps its reservation and provisional binding for settlement. A completed or cut-off turn renews the preference from the time it settles. A turn the provider answered with an error renews nothing. A replacement drops expired pins and still accounts for interrupted holds.
 
 ### Claude subscriptions
 
