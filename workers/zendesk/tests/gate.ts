@@ -47,6 +47,8 @@ const nameOf = ({ _tag, reason }: typeof Named.Type) =>
 const failureOf = Schema.decodeUnknownSync(Named);
 
 const isRead = ({ method }: Sent) => method === "GET";
+/** Connect hands back a redirect within the service instead of following it. */
+const stays = ({ redirects }: Sent) => redirects === "away";
 
 const ran = async <O, E>(made: Effect.Effect<O, E, IIIWorker>, has: Has) => {
   const { run, sent } = answering(has, gated);
@@ -58,6 +60,9 @@ const ran = async <O, E>(made: Effect.Effect<O, E, IIIWorker>, has: Has) => {
       result._tag === "Failure" ? nameOf(failureOf(result.failure)) : undefined,
     said: result._tag === "Failure" ? JSON.stringify(result.failure) : "",
     paths: sent.map(wentTo),
+    // Whether each read, and each request, takes a redirect within Zendesk as the answer.
+    readsStay: sent.filter(isRead).every(stays),
+    stays: sent.every(stays),
   };
 };
 
