@@ -141,7 +141,7 @@ export const pendingRecord = Schema.Struct({
   arguments_excerpt: Schema.optionalKey(Schema.Unknown),
   /** For a call from outside iii's chats: the name it gave, which nobody checked. */
   asked_by: optionalString,
-  /** The worker that handed the call to the gate, as the engine names it. */
+  /** The worker that handed the call to the gate, as the engine names it: no proof, see the README. */
   held_by: optionalString,
   outside_chat: Schema.optionalKey(Schema.Boolean),
   pending_at: Schema.Int,

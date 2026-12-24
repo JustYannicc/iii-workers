@@ -25,7 +25,7 @@ const itemName = (item: Item) => {
       return "Held call";
     }
     case "external": {
-      return "In chat";
+      return item.outsideChat === true ? "Held call" : "In chat";
     }
     case "question": {
       return "Question";

@@ -57,8 +57,13 @@ const inviteFile = (folder: string) => path.join(folder, "invite.json");
 /** Puts the whole file there at once, so nobody reads half of it. */
 export const replace = (file: string, content: string) => {
   const written = `${file}.${randomBytes(4).toString("hex")}`;
-  writeFileSync(written, content, { flag: "wx", mode: OWNER_ONLY.file });
-  renameSync(written, file);
+  try {
+    writeFileSync(written, content, { flag: "wx", mode: OWNER_ONLY.file });
+    renameSync(written, file);
+  } catch (error) {
+    rmSync(written, { force: true });
+    throw error;
+  }
 };
 
 const KEY_FILE = /^(?<name>[\da-f]{32})\.json$/u;

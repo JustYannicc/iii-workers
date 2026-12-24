@@ -90,8 +90,9 @@ export const CallDetails = ({
       </>
     ) : (
       <p className="mt-3 text-sm text-pretty">
-        Use the request’s own controls in its conversation. This page cannot
-        answer it.
+        {item.outsideChat === true
+          ? "This page cannot answer it. Use your command-line approval helper."
+          : "Use the request’s own controls in its conversation. This page cannot answer it."}
       </p>
     )}
     {item.outsideChat === true ? null : (

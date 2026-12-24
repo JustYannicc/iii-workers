@@ -14,15 +14,28 @@ const itemBase = (source: NeedYouItem) => ({
   sessionId: source.session_id,
 });
 
-export const externalItem = (source: NeedYouItem): Item => ({
-  ...itemBase(source),
-  asker: source.subagent?.name ?? source.harness,
-  kind: "external",
-  title: source.title ?? source.summary,
-  body: source.summary,
-  prompts: [],
-  status: "open",
-});
+export const externalItem = (source: NeedYouItem): Item =>
+  isOutside(source)
+    ? {
+        ...itemBase(source),
+        // The harness's own words for it could hold a name whoever asks chose.
+        asker: "Another program, with a key",
+        body: "A call from outside iii's own agent waits. Its details could not be read just now.",
+        kind: "external",
+        outsideChat: true,
+        prompts: [],
+        status: "open",
+        title: "A held call",
+      }
+    : {
+        ...itemBase(source),
+        asker: source.subagent?.name ?? source.harness,
+        kind: "external",
+        title: source.title ?? source.summary,
+        body: source.summary,
+        prompts: [],
+        status: "open",
+      };
 
 export const approvalItem = (
   source: NeedYouItem,
@@ -41,7 +54,7 @@ export const approvalItem = (
       ...itemBase(source),
       // The harness's own words for it could hold a name whoever asks chose.
       asker: `${name === undefined ? "No name" : `“${nameGiven(name)}”`}, a name nobody checked`,
-      body: `Another program asks with a key, not iii's own agent. It came in through ${through === undefined ? "a worker that is not stated" : said(through)}. The page where you decide shows every value.`,
+      body: `Another program asks with a key, not iii's own agent. It came in through ${through === undefined ? "a worker that is not stated" : said(through)}.`,
       functionCallId: pending.function_call_id,
       functionId: function_id,
       kind: "approval",

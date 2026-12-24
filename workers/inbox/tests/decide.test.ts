@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { OutgoingHttpHeaders } from "node:http";
+import path from "node:path";
 
 import { Effect, Option } from "effect";
 import { withLogger } from "evlog/effect";
@@ -592,6 +594,9 @@ test("the message to the phone carries the link and nothing of the call", async 
     )
   );
   assert.equal(on.link, `${ORIGIN}${link}`);
+  // So that the link still says what became of the call, opened or not.
+  const kept = readFileSync(path.join(folder, "links.json"), "utf-8");
+  assert.ok(kept.includes(link.slice(-32)) && kept.includes('"c_1"'));
   const said = JSON.stringify(on);
   for (const text of ["Plan", "Hello", "chat::send", "#team", "s_1", "c_1"]) {
     assert.ok(!said.includes(text), text);

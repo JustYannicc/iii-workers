@@ -185,7 +185,8 @@ const MOST_NAME = /^.{0,120}/su;
 
 /** A name whoever asks gave itself, on one line, cut where it is long. */
 export const nameGiven = (name: string) => {
-  const line = said(name);
+  // The page puts it in quotes, which it must not seem to close.
+  const line = said(name).replaceAll(/[“”]/gu, '"');
   const [start = ""] = MOST_NAME.exec(line) ?? [];
   return start.length < line.length ? `${start} ${CUT}` : line;
 };
