@@ -13,7 +13,7 @@ jobs:
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 20
     env:
-      COMMIT: "1445da725416fef6c6c0ab1afa2d3553329024a7"
+      COMMIT: "684ed930b04a0ebb8536f255f448712e90ed3960"
     steps:
       - name: Get the commit
         run: |
