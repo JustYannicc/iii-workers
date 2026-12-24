@@ -65,16 +65,18 @@ The code lands on the machine of whoever approves, but whoever started the sign-
 "adminCallbackPort": 28741
 ```
 
-Register this exact address for `clientId`, with your port: `http://127.0.0.1:28741/callback`. Use `127.0.0.1`, not `localhost`, and no trailing slash. Administrators set nothing. Their client reads the port from the sign-in address Access returns. Access ignores a field name it does not know, so check the spelling: after a restart, the address in the browser during an administrator sign-in must name your port.
+Register this exact address for `clientId`, with your port: `http://127.0.0.1:28741/callback`. Use `127.0.0.1`, not `localhost`, and no trailing slash. Administrators set nothing. Their client reads the port from the sign-in address Access returns.
 
 - Choose a port that nothing on the administrators' computers uses, from 1024 to 28999. Systems hand out higher ports to outgoing connections, on Linux usually from 32768 and on macOS from 49152. Access refuses to start with a port outside 1024 to 65535, with 1455 or 54545, which provider sign-ins use, with a port browsers block, such as 6000, or without `authorizationEndpoint`.
 - Adding, changing or removing it changes the policy, which invalidates all sessions and keys once.
-- Update the clients first. An older client stops with `Unexpected gateway response` before it opens the browser. An older Access ignores the field and keeps using any port.
+- **Check the spelling before you restart.** Access ignores a field it does not know, yet that field still changes the policy. A misspelled `adminCallbackPort` signs everybody out without fixing the port, and correcting it signs everybody out again. The same holds for any other unknown field in `policy`. After the restart, the browser's address during an administrator sign-in must name your port.
+- Update Access before you set the field. An older Access ignores it, keeps using any port and still invalidates all sessions and keys.
+- Update the clients too. An older client stops with `Unexpected gateway response` before it opens the browser.
 - Only one administrator command at a time can wait for its browser on one computer. A second one stops and names the port.
 
 A fixed port is easier to guess than a random one. If another program on the computer already listens on it, on `127.0.0.1` or on all addresses, the client stops with an error and opens no browser, so no code is issued. While the client holds the port, every connection to `127.0.0.1` on it reaches the client, even if another program starts to listen on all addresses.
 
-If a command ends before the browser is done, close the sign-in tab, do not finish it, and start again. Another program can take the port once the client has ended and receive the late code. It cannot redeem that code: Access requires the verifier, which stayed in the memory of the ended client. But it could send the browser on to a sign-in it started itself, and the identity provider may approve that without asking because the administrator has just signed in.
+If a command ends before the browser is done, close the sign-in tab, do not finish it, and start again. Another program can take the port once the client has ended and receive the late code. It cannot redeem that code: Access requires the verifier, which stayed in the memory of the ended client. But it could send the browser on to a sign-in it started itself, and the identity provider may approve that without asking because the administrator has just signed in. That program would then hold an administrator session for up to 15 minutes.
 
 A possible later way for Okta is an app registered with a [client ID metadata document](https://developer.okta.com/docs/guides/app-cimd-registration/main/): one user reported in October 2026 that Okta accepts any loopback port there, but Okta's guide does not say so, and the document must be public.
 

@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { Predicate, Schema } from "effect";
 import { expect, it, onTestFinished } from "vitest";
 
+import { requireUnused } from "../src/admin-loopback.ts";
 import { run } from "../src/cli.ts";
 import { holderIn, portHolder } from "../src/port-holder.ts";
 import { adminFixture } from "./admin-fixture.ts";
@@ -15,10 +16,12 @@ const offered = Schema.decodeUnknownSync(
   Schema.Struct({ redirectUri: Schema.String, codeChallenge: Schema.String })
 );
 
-// Another program on this machine. Keeps whatever is sent to it.
+// Another program on this machine. Counts who connects and keeps what they send.
 const squatter = async (host = "127.0.0.1") => {
   const seen: string[] = [];
+  let connections = 0;
   const server = createServer((socket) => {
+    connections += 1;
     socket.on("data", (data) => {
       seen.push(data.toString("utf-8"));
     });
@@ -36,7 +39,7 @@ const squatter = async (host = "127.0.0.1") => {
     }
   };
   onTestFinished(close);
-  return { port: address.port, seen, close };
+  return { port: address.port, seen, connections: () => connections, close };
 };
 const freePort = async () => {
   const { port, close } = await squatter();
@@ -74,6 +77,8 @@ it.each(["127.0.0.1", "0.0.0.0", "::"])(
       )
     );
     expect(other.seen).toEqual([]);
+    // One empty connection. Without it macOS would let both programs listen.
+    await expect.poll(other.connections).toBe(1);
     // Neither the browser nor Access hears anything more, on this or any port.
     expect(f.launchTargets).toEqual([]);
     expect(f.warnings).toEqual([]);
@@ -81,6 +86,15 @@ it.each(["127.0.0.1", "0.0.0.0", "::"])(
     expect(f.requests).toEqual([]);
   }
 );
+
+it("takes only a refused connection for a free port", async () => {
+  const port = await freePort();
+  await expect(requireUnused(port)).resolves.toBeUndefined();
+  // TCP has no broadcast, so the system fails this one in some other way.
+  await expect(requireUnused(port, "255.255.255.255")).rejects.toThrow(
+    `Cannot listen on port ${port} of 127.0.0.1`
+  );
+});
 
 it("refuses a second command while the first waits on the fixed port", async () => {
   const fixedPort = await freePort();

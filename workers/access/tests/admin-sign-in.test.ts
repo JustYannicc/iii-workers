@@ -258,7 +258,11 @@ it("sends every sign-in to the fixed callback port, whatever the client offers",
 });
 
 it("refuses a callback port that cannot work and one without a sign-in to use it", () => {
-  const { policy } = directory();
+  const { policy: none } = directory();
+  const policy = {
+    ...none,
+    authorizationEndpoint: "https://example.org/authorize",
+  };
   const accepts = Schema.is(PolicySchema);
   expect(accepts(policy)).toBe(true);
   for (const port of [1024, 28_741, 65_535]) {
@@ -278,9 +282,8 @@ it("refuses a callback port that cannot work and one without a sign-in to use it
   ]) {
     expect(accepts({ ...policy, adminCallbackPort: port })).toBe(false);
   }
-  expect(() => adminSignIn({ ...policy, adminCallbackPort: 28_741 })).toThrow(
-    expect.objectContaining({ status: 503 })
-  );
+  expect(accepts(none)).toBe(true);
+  expect(accepts({ ...none, adminCallbackPort: 28_741 })).toBe(false);
 });
 
 it("refuses every administrator sign-in when none is configured", () => {
