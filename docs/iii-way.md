@@ -395,7 +395,7 @@ Our tests run on Vitest. Node tests assert with `node:assert/strict` and browser
 iii has no worker linter of its own. iii-hq/workers' CI runs `.github/scripts/validate_worker.py` on each worker a pull request changes, `deployment_compiler.py compile-index` on every manifest, and `collect_worker_interface.py --assert-typed-schemas` on the functions a worker registers; `iii build` checks a bundle's `deploy`, `scripts`, base image and size. Each rule of `pnpm check:worker` (the table in AGENTS.md) is one of three kinds:
 
 - **iii enforces it**: their CI fails a worker of theirs that breaks it.
-- **iii's convention**: written in iii's guidelines (`DOCUMENTATION_GUIDELINES.md`, `worker-readme.md`, the SOPs) but not failed by their CI. [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178) (open) has `validate_worker.py` warn on the skill-doc and README ones.
+- **iii's convention**: written in iii's guidelines (`DOCUMENTATION_GUIDELINES.md`, `worker-readme.md`, the SOPs) but not failed by their CI. Since [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178), `validate_worker.py` warns on the skill-doc and README ones.
 - **ours only**: iii has no such rule.
 
 Their checks run only in their repository, so every rule stays in `pnpm check:worker`, the ones iii enforces included.
