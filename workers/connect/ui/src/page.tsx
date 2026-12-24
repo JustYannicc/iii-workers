@@ -448,7 +448,13 @@ const Body = ({
                 new Set(askingOf(ends).map(({ shown: { service } }) => service))
               }
               renderNeeds={(reach) => (
-                <NeedsYou all={ends} reach={reach} reading={reading} />
+                <NeedsYou
+                  all={ends}
+                  give={give}
+                  problems={problems}
+                  reach={reach}
+                  reading={reading}
+                />
               )}
               settled={settled}
               panelContext={panelContext}

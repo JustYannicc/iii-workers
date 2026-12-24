@@ -1,12 +1,15 @@
 // The list at the top of the page (ends-list.tsx), in its place. Sign in again there does what the
 // account's own row does; an account whose row offers no sign-in now is shown there, which says why.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { Give } from "./actions.ts";
 import { useSettledPress } from "./double-press.ts";
 import { endKey } from "./ends-accounts.ts";
 import type { ListedEnd } from "./ends-accounts.ts";
 import { EndsList } from "./ends-list.tsx";
 import type { EndsAccount } from "./ends-words.ts";
+import { appOf } from "./look.ts";
+import { EditApp } from "./one-flow/edit-app.tsx";
 import { usePressRow } from "./row-presses.tsx";
 
 /** Where the list can take the person on the page. */
@@ -64,19 +67,52 @@ const useSigningIn = (
   return new Set([...open, ...ended]);
 };
 
+/** The form of the app an account signs in through, for its client secret. */
+const SecretForm = ({
+  at,
+  give,
+  onClose,
+  problems,
+}: {
+  readonly at: ListedEnd | undefined;
+  readonly give: Give;
+  readonly onClose: () => void;
+  readonly problems: Readonly<Record<string, string>>;
+}) => {
+  const app = at?.from === "suite" ? appOf(at.suite, at.row) : undefined;
+  return at?.from !== "suite" || app === undefined ? null : (
+    <EditApp
+      editing={app.ref}
+      give={give}
+      onClose={onClose}
+      problem={problems[at.suite.id]}
+      suite={at.suite}
+    />
+  );
+};
+
 export const NeedsYou = ({
   all,
+  give,
+  problems,
   reach,
   reading,
 }: {
   /** Every account of the page (listedEnds). */
   all: readonly ListedEnd[];
+  give: Give;
+  /** What the last try of each service said. */
+  problems: Readonly<Record<string, string>>;
   reach: Reach;
   /** Whether a list the accounts come from is being read again. */
   reading: boolean;
 }) => {
   const pressRow = usePressRow();
   const [pressed, setPressed] = useState<EndsAccount>();
+  const [asked, setAsked] = useState<string>();
+  const closeForm = useCallback(() => {
+    setAsked(undefined);
+  }, []);
   const signingIn = useSigningIn(all, reading);
   const { lineGone, pressed: settlePress } = useSettledPress();
   const started =
@@ -93,31 +129,43 @@ export const NeedsYou = ({
     lineGone();
   }, [lineGone, started]);
   return (
-    <EndsList
-      accounts={all.map(({ shown }) => ({
-        ...shown,
-        signingIn: signingIn.has(endKey(shown)),
-      }))}
-      onMore={() => {
-        settlePress();
-        reach.handleMore();
-      }}
-      onRenew={(account) => {
-        settlePress();
-        setPressed(account);
-        const at = all.find(({ shown }) => endKey(shown) === endKey(account));
-        if (at === undefined) {
-          return;
-        }
-        // The row first, so that closing its dialog leaves the person there.
-        reach.show(account.service, () => {
-          pressRow(account.service, rowId(at));
-        });
-      }}
-      onShow={({ service }) => {
-        settlePress();
-        reach.show(service);
-      }}
-    />
+    <>
+      <EndsList
+        accounts={all.map(({ shown }) => ({
+          ...shown,
+          signingIn: signingIn.has(endKey(shown)),
+        }))}
+        onMore={() => {
+          settlePress();
+          reach.handleMore();
+        }}
+        onRenew={(account) => {
+          settlePress();
+          setPressed(account);
+          const at = all.find(({ shown }) => endKey(shown) === endKey(account));
+          if (at === undefined) {
+            return;
+          }
+          // The row first, so that closing its dialog leaves the person there.
+          reach.show(account.service, () => {
+            if (at.from === "suite" && at.opensForm) {
+              setAsked(endKey(account));
+            } else {
+              pressRow(account.service, rowId(at));
+            }
+          });
+        }}
+        onShow={({ service }) => {
+          settlePress();
+          reach.show(service);
+        }}
+      />
+      <SecretForm
+        at={all.find(({ shown }) => endKey(shown) === asked)}
+        give={give}
+        onClose={closeForm}
+        problems={problems}
+      />
+    </>
   );
 };

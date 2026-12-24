@@ -105,7 +105,10 @@ test("a day that ends every key has no button, since a new one ends then too", (
 });
 
 test("one that works without its app's secret comes after those that stopped, before those that end", () => {
-  const secret = { button: "Give the secret", what: "secret" } as const;
+  const secret = {
+    give: { button: "Give the secret" },
+    what: "secret",
+  } as const;
   assert.deepEqual(
     said([
       account({ ends }),

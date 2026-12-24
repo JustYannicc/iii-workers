@@ -57,10 +57,8 @@ export type Wants =
   | {
       /** The client secret of the OAuth app it signs in through. */
       readonly what: "secret";
-      /** The words on its button, where one leads to the form that takes the secret. */
-      readonly button?: string;
-      /** The service whose app it is, where that is another one's. */
-      readonly on?: string;
+      /** The words on the button that leads to its form, or the service it is given for. */
+      readonly give: { readonly button: string } | { readonly on: string };
       /** It works until its sign-in has to be renewed. */
       readonly works?: true;
     };
@@ -108,16 +106,18 @@ const wantsLine = (
   if (wants.what === "payment") {
     return { account, text: " wants a payment before it works again.", who };
   }
-  const { button, on, works } = wants;
+  const { give, works } = wants;
   const needs =
     works === true
       ? " works for now, but needs its app's client secret again."
       : " needs its app's client secret again.";
-  const text =
-    on === undefined ? needs : `${needs} Give it for ${on}, under OAuth apps.`;
-  return button === undefined
-    ? { account, text, who }
-    : { account, button, text, who };
+  return "button" in give
+    ? { account, button: give.button, text: needs, who }
+    : {
+        account,
+        text: `${needs} Give it for ${give.on}, under OAuth apps.`,
+        who,
+      };
 };
 
 const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
