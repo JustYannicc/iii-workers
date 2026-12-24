@@ -652,6 +652,12 @@ const routed = (
 const limitLabel = (scope: string | undefined) =>
   scope === undefined ? {} : { limit_scope: scope };
 
+/** What an answer says of a redirect that was not followed, filled one field at a time. */
+interface NamedRedirect {
+  redirect?: string | null;
+  redirect_host?: string | null;
+}
+
 /**
  * Where the answer redirects to, for its caller. Not for a service that lists discovered items, whose
  * tokens are blanked from the headers and the body and not from here; nor for a media origin's
@@ -673,7 +679,14 @@ export const namedRedirect = (
       redirect_host: isNamed ? (host ?? null) : null,
     };
   }
-  return isNamed && redirect !== undefined ? { redirect } : {};
+  const named: NamedRedirect = {};
+  if (isNamed && redirect !== undefined) {
+    named.redirect = redirect;
+  }
+  if (isNamed && host !== undefined) {
+    named.redirect_host = host;
+  }
+  return named;
 };
 
 /**
