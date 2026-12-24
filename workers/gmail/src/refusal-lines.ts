@@ -7,12 +7,14 @@ interface Whose {
   readonly account?: string | undefined;
 }
 
+// Of a mail moved to Spam by hand Google "receives a copy of the email and any attachments"; where a
+// reported one goes is not said: https://support.google.com/mail/answer/8253
 export const phishingLine = (
   input: Whose & { readonly message_id: string }
 ): Line => ({
   account: input.account,
   says: () =>
-    `Report the mail ${whole(input.message_id)} to Google as phishing: Google gets a copy, and it goes to Spam`,
+    `Report the mail ${whole(input.message_id)} to Google as phishing: Google gets a copy, files too, and it may go to Spam`,
 });
 
 const EXPIRES = {
@@ -71,17 +73,33 @@ export const confidentialLine = (
           `file ${whole(filename)} (${mime_type}, ${Math.floor((data.length * 3) / 4)} bytes)`
       ),
       input.passcode !== undefined &&
-        (input.passcode === "sms" ? "a passcode by SMS" : "no passcode")
+        // Without one, whoever does not use Gmail still gets a passcode, by mail:
+        // https://support.google.com/mail/answer/7674059
+        (input.passcode === "sms" ? "a passcode by SMS" : "no passcode by SMS")
     )}`,
 });
 
 const KEPT = {
   archive: "archived here",
-  dispositionUnspecified: "what stays here not said",
+  dispositionUnspecified: undefined,
   leaveInInbox: "left in the inbox",
   markRead: "marked read here",
-  trash: "put in the BIN here",
+  trash: "put in the BIN here, gone after 30 days",
 } as const;
+
+// "We forward all new messages to the account, except for spam", and filters forward by themselves
+// (https://support.google.com/mail/answer/10957). It needs an address, and "you can't set this field
+// to dispositionUnspecified" (https://developers.google.com/workspace/gmail/api/guides/forwarding_settings).
+const forwardingRefused = (
+  isOn: boolean,
+  to: string | undefined,
+  kept: keyof typeof KEPT | undefined
+) => {
+  if (kept === "dispositionUnspecified") {
+    return "it leaves open what becomes of the mail here";
+  }
+  return isOn && (to ?? "") === "" ? "it does not say to whom" : undefined;
+};
 
 export const forwardAllLine = (
   input: Whose & {
@@ -91,11 +109,28 @@ export const forwardAllLine = (
   }
 ): Line => ({
   account: input.account,
-  says: () =>
-    listing(
-      `${input.enabled === true ? "FORWARD ALL new mail" : "Forward no more mail"}${input.emailAddress === undefined ? "" : ` to ${whole(input.emailAddress)}`}`,
-      input.disposition !== undefined && KEPT[input.disposition]
-    ),
+  refused: forwardingRefused(
+    input.enabled === true,
+    input.emailAddress,
+    input.disposition
+  ),
+  says: () => {
+    const to =
+      input.emailAddress === undefined
+        ? ""
+        : ` to ${whole(input.emailAddress)}`;
+    const kept =
+      input.disposition === undefined ? undefined : KEPT[input.disposition];
+    return input.enabled === true
+      ? listing(
+          `FORWARD ALL new mail but spam${to}`,
+          kept ?? "what becomes of it here not said"
+        )
+      : listing(
+          `Stop forwarding all new mail${to}. Filters that forward still do`,
+          kept !== undefined && `set for later: ${kept}`
+        );
+  },
 });
 
 /** A line that is about one address. */
@@ -106,19 +141,27 @@ const about =
     says: () => say(whole(input[key])),
   });
 
+// "In some cases" the address is mailed to confirm it; one of the same organization can be used
+// without: https://developers.google.com/workspace/gmail/api/guides/forwarding_settings
 export const addForwardingLine = about(
   "forwardingEmail",
   (to) =>
-    `Let mail be forwarded to ${to}: Google mails that address to confirm it`
+    `Let mail be forwarded to ${to}; nothing is forwarded yet. Google may mail that address to confirm it, or take it at once in the same organization`
 );
+// What still forwards to a deleted one is not said:
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.forwardingAddresses/delete
 export const removeForwardingLine = about(
   "forwardingEmail",
-  (to) => `Take away the forwarding address ${to}: mail no longer goes there`
+  (to) =>
+    `Take away the forwarding address ${to}: what is forwarded there may stop, and it has to be confirmed again to be used`
 );
+// Gmail's page invites them by mail (https://support.google.com/mail/answer/138350); the API lets them
+// in "without sending any verification email", to "view and add contacts" as well
+// (https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.delegates).
 export const addDelegateLine = about(
   "delegateEmail",
   (who) =>
-    `Let ${who} read, send and delete ALL mail of the account: Google invites them`
+    `Let ${who} read, send and delete ALL mail of the account, and maybe see and add contacts. Google may invite them first or let them in at once`
 );
 export const removeDelegateLine = about(
   "delegateEmail",
@@ -130,6 +173,9 @@ export const verifyLine = about(
     `Have Google mail ${address} again, to confirm it as an address to send from`
 );
 
+// "If ownership verification is required" Google mails the address
+// (https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.sendAs/create),
+// and recipients may see the account's own beside it (https://support.google.com/mail/answer/22370).
 export const addSendAsLine = (
   input: Whose & {
     readonly displayName?: string;
@@ -140,19 +186,29 @@ export const addSendAsLine = (
   }
 ): Line => ({
   account: input.account,
-  says: ({ most }) =>
+  says: ({ isAmple, most }) =>
     listing(
-      `Add ${whole(input.sendAsEmail)} to send from; Google mails it to confirm`,
-      input.displayName !== undefined && `name ${whole(input.displayName)}`,
+      `Add ${whole(input.sendAsEmail)} to send from; Google may mail it to confirm`,
+      isAmple && "whoever gets such mail may see the account's own address too",
+      input.displayName !== undefined &&
+        (input.displayName === ""
+          ? "the account's own name"
+          : `name ${whole(input.displayName)}`),
       input.replyToAddress !== undefined &&
-        `ANSWERS GO TO ${whole(input.replyToAddress)}`,
+        (input.replyToAddress === ""
+          ? "no address for answers"
+          : `ANSWERS GO TO ${whole(input.replyToAddress)}`),
       input.signature !== undefined &&
-        `signature ${quoted(input.signature, most)}`,
+        (input.signature === ""
+          ? "NO signature"
+          : `signature ${quoted(input.signature, most)}`),
       input.treatAsAlias !== undefined &&
         (input.treatAsAlias ? "an alias" : "not an alias")
     ),
 });
 
+// "New Gmailify and POP setups are closed", and what is set up ends in January 2027:
+// https://support.google.com/mail/answer/17101213
 export const checkMailLine = (
   input: Whose & {
     readonly address: string;
@@ -173,5 +229,5 @@ export const checkMailLine = (
       input.leave_copy !== undefined &&
         (input.leave_copy ? "a copy stays there" : "NO copy stays there"),
       input.label !== undefined && `label ${whole(input.label)}`
-    )}`,
+    )}. Gmail takes no new ones`,
 });

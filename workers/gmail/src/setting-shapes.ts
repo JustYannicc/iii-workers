@@ -33,7 +33,11 @@ export const Imap = Schema.Struct({
       "deleteForever",
     ])
   ),
-  maxFolderSize: opt(Schema.Int),
+  maxFolderSize: opt(
+    Schema.Int.annotate({
+      description: "0 for any size, or 1000, 2000, 5000 or 10000 mails.",
+    })
+  ),
 });
 
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/PopSettings

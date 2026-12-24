@@ -36,6 +36,9 @@ const refusingSend = (description: string) => ({
 });
 
 export const NO_API = "Google's Gmail API does not offer it.";
+/** https://support.google.com/mail/answer/17101213 */
+export const ENDED =
+  "Gmail has taken no new mailbox to fetch from since 2026, and stops fetching in January 2027.";
 export const ADMIN_ONLY =
   "Google's API allows it only to a Workspace administrator's service account with domain-wide authority, never to a person's own sign-in.";
 
@@ -66,7 +69,7 @@ export const muteThread = defineFunction({
 export const reportPhishing = defineFunction({
   ...writes,
   ...refusingSend(
-    "Reports a message as phishing to Google and moves it to Spam."
+    "Reports a message as phishing to Google, which gets a copy of it, files too."
   ),
   approvalDescribe: describeId({ id: "gmail::messages::report-phishing" }),
   id: "gmail::messages::report-phishing",
@@ -191,7 +194,7 @@ export const updateDisplay = defineFunction({
 export const checkMailFrom = defineFunction({
   ...writes,
   ...refusingSend(
-    "Adds another mailbox whose mail Gmail fetches by POP (Check mail from other accounts)."
+    "Adds another mailbox whose mail Gmail fetches by POP (Check mail from other accounts), which Gmail has ended for new mailboxes: have the other provider forward its mail instead."
   ),
   approvalDescribe: describeId({
     id: "gmail::settings::accounts::check-mail-from",
@@ -221,7 +224,7 @@ export const checkMailFrom = defineFunction({
   }),
   output: Done,
   onBehalf: "sends",
-  refuses: NO_API,
+  refuses: ENDED,
 });
 export const describeCheckMailFrom = describeContract(checkMailFrom);
 
@@ -246,7 +249,7 @@ export const getStorage = defineFunction({
 export const updateAutoForwarding = defineFunction({
   ...writes,
   ...refusingSend(
-    "Turns forwarding of all mail on or off, to a verified forwarding address."
+    "Turns forwarding of all new mail but spam on or off, to a verified forwarding address. Filters that forward are apart from it."
   ),
   approvalDescribe: describeId({
     id: "gmail::settings::auto-forwarding::update",
@@ -263,7 +266,7 @@ export const describeUpdateAutoForwarding =
 export const createForwardingAddress = defineFunction({
   ...writes,
   ...refusingSend(
-    "Adds a forwarding address; Gmail sends it a confirmation email before it can be used."
+    "Adds a forwarding address; Gmail sends it a confirmation email before it can be used, unless it is in the same organization."
   ),
   approvalDescribe: describeId({
     id: "gmail::settings::forwarding-addresses::create",
@@ -325,7 +328,9 @@ export const deleteSendAs = defineFunction({
 
 export const verifySendAs = defineFunction({
   ...writes,
-  ...refusingSend("Sends a send-as address its verification email again."),
+  ...refusingSend(
+    "Sends a send-as address its verification email again, while it is not confirmed."
+  ),
   approvalDescribe: describeId({ id: "gmail::send-as::verify" }),
   id: "gmail::send-as::verify",
   input: Schema.Struct({ account, sendAsEmail: AddressInPath }),
@@ -352,7 +357,9 @@ export const listDelegates = defineFunction({
 
 export const createDelegate = defineFunction({
   ...writes,
-  ...refusingSend("Grants someone access to the account as a delegate."),
+  ...refusingSend(
+    "Grants someone access to the account's mail as a delegate: with a Workspace account only somebody of the same organization. Whoever gets a mail they send may see their address."
+  ),
   approvalDescribe: describeId({ id: "gmail::settings::delegates::create" }),
   id: "gmail::settings::delegates::create",
   input: Schema.Struct({ account, delegateEmail: AddressInPath }),

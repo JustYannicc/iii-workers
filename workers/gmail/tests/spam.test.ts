@@ -190,7 +190,7 @@ test("many are reported by their number, without a look at each", async () => {
   assert.equal(changes.length, 1);
   assert.equal(
     await lineOf(describeReportSpam, { account: "work", message_ids: many }),
-    'Report 6 mails as spam, from senders this does not name. Google gets a copy, and it goes to Spam. As account "work"'
+    'Report 6 mails as spam, from senders this does not name. Google gets a copy, files too, and it goes to Spam; later mail from the same senders may too. As account "work"'
   );
 });
 
@@ -260,7 +260,7 @@ test("the line says how many, from whom, and that Google gets a copy", async () 
       senders: ["ada@example.com", "bo@example.com"],
       thread_ids: ["t1"],
     }),
-    'Report 1 mail and 1 whole conversation as spam, from "ada@example.com", "bo@example.com". Google gets a copy, and it goes to Spam. As default account'
+    'Report 1 mail and 1 whole conversation as spam, from "ada@example.com", "bo@example.com". Google gets a copy, files too, and it goes to Spam; later mail from the same senders may too. As default account'
   );
 });
 

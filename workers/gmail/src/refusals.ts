@@ -28,6 +28,7 @@ import {
   describeVerifySendAs,
   emptySpam,
   emptyTrash,
+  ENDED,
   getDisplay,
   getStorage,
   listDelegates,
@@ -103,7 +104,12 @@ const checkMailFromLive = implement(
   checkMailFrom,
   refusing(
     checkMailFrom,
-    notOffered("Checking mail from another account", NO_API)
+    () =>
+      new NotOffered({
+        capability: "Checking mail from another account",
+        reason: ENDED,
+        route: "none; the other provider can forward its mail to this account.",
+      })
   )
 );
 const updateAutoForwardingLive = implement(

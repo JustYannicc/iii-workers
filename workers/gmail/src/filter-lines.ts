@@ -67,18 +67,43 @@ const matchingSaid = (on: Matching, most: number) => {
   return parts === "" ? "EVERY mail" : `mail ${parts}`;
 };
 
-const labelled = (what: string, labels: readonly string[] | undefined) =>
-  labels === undefined || labels.length === 0
-    ? undefined
-    : `${what} ${labels.map(whole).join(", ")}`;
+/**
+ * What Gmail's own labels do in a filter, as Google says it, Spam as a label to add aside:
+ * https://developers.google.com/workspace/gmail/api/guides/filter_settings. The bin is emptied "after
+ * 30 days": https://support.google.com/mail/answer/7401
+ */
+const ADDED = new Map([
+  ["IMPORTANT", "mark it important"],
+  ["SPAM", "put it in SPAM"],
+  ["TRASH", "put it in the BIN, gone after 30 days"],
+]);
+const TAKEN = new Map([
+  ["IMPORTANT", "never mark it important"],
+  ["INBOX", "skip the inbox"],
+  ["SPAM", "NEVER as spam"],
+  ["UNREAD", "mark it read"],
+]);
+
+const labelled = (
+  what: string,
+  known: ReadonlyMap<string, string>,
+  labels: readonly string[] = []
+) => {
+  const own = labels.filter((each) => !known.has(each.toUpperCase()));
+  const parts = [
+    ...labels.flatMap((each) => known.get(each.toUpperCase()) ?? []),
+    ...(own.length === 0 ? [] : [`${what} ${own.map(whole).join(", ")}`]),
+  ];
+  return parts.length === 0 ? undefined : parts.join(", ");
+};
 
 const doingSaid = (does: Doing) =>
   joined([
     (does.forward ?? null) === null
       ? undefined
       : `FORWARD it to ${addressed(does.forward ?? "")}`,
-    labelled("put it in", does.add_labels),
-    labelled("take it out of", does.remove_labels),
+    labelled("put it in", ADDED, does.add_labels),
+    labelled("take it out of", TAKEN, does.remove_labels),
     either(does.archive, "skip the inbox", "keep it in the inbox"),
     either(does.mark_read, "mark it read", "leave it unread"),
     either(does.star, "star it", "no star"),
