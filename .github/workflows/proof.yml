@@ -1,0 +1,85 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n3-together"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 6a03c1533c1553904c23e205fe11806fcc3488c3
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  pages:
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - pnpm --dir ade/web typecheck
+          - pnpm --dir ade/web lint:design
+          - pnpm --dir ade/web test
+          - pnpm --dir ide/ui build && pnpm --dir ide/ui test
+        commit: ['']
+        include:
+          - run: pnpm --dir ade/web typecheck && pnpm --dir ide/ui build && pnpm --dir ide/ui test && pnpm --dir ade/web test
+            commit: 1a2de7636f2f9aa5417bd0e5c742e7d8a9e345b7
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &commit
+        name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit || env.COMMIT }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22 }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.run }}
+  harness:
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - cargo test --locked --all-features --no-fail-fast
+          - cargo clippy --locked --all-targets --all-features -- -D warnings
+          - make integration-test INTEGRATION_SCENARIO=INT-036 III_BIN="$III_ENGINE_BIN"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - *commit
+      - *node
+      - name: Build the pages the workers embed
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in harness queue iii-directory session-manager context-manager cron state database; do for d in ui native-ui web; do [ ! -f $p/$d/package.json ] || pnpm --dir $p/$d build; done; done
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  pdf:
+    name: Does a browser draw a PDF under the console's headers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the script
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" "${{ github.sha }}" && git show FETCH_HEAD:pdf-headers.mjs > pdf-headers.mjs
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22 }
+      - run: npm init -y >/dev/null && npm install playwright@1.61.0 && npx playwright install --with-deps chromium firefox webkit && sudo apt-get install -y -q xvfb x11-utils imagemagick
+      - run: xvfb-run -a node pdf-headers.mjs shots
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: pdf-shots, path: shots, retention-days: 3 }
