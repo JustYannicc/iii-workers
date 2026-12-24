@@ -1,0 +1,149 @@
+// Whoever a text mentions in a format only the worker reads: here Confluence's storage format, and
+// a document as a JSON string. The worker finds them; the rest is as for everyone else.
+import assert from "node:assert/strict";
+
+import { Effect, Option, Schema } from "effect";
+import { test } from "vitest";
+
+import { textAt, valueAt } from "../src/given.ts";
+import type { Given } from "../src/given.ts";
+import { shownFor } from "../src/lines.ts";
+import { asking } from "../src/marks.ts";
+import type { Marks } from "../src/marks.ts";
+import { heldToNames, NotWhatWasApproved } from "../src/names.ts";
+import { peopleWithin } from "../src/people.ts";
+import { shownText } from "../src/shown-adf.ts";
+import type { Show } from "../src/shows.ts";
+import { unshownFields } from "../src/testing.ts";
+import { cut } from "../src/words.ts";
+
+const USER = /<ac:link><ri:user ri:account-id="(?<id>[^"]+)"\/><\/ac:link>/gu;
+const documentIn = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.JsonObject)
+);
+
+/** The ids in a text of either format. */
+const mentions = (call: Given) => {
+  const text = textAt(call, "body", "value") ?? "";
+  return Option.match(documentIn(text), {
+    onNone: () =>
+      Array.from(text.matchAll(USER), ({ groups }) => groups?.id ?? ""),
+    onSome: peopleWithin,
+  });
+};
+const body: Show = (value, { called, most }) => {
+  const text = textAt({ value }, "value") ?? "";
+  const words = Option.match(documentIn(text), {
+    onNone: () => {
+      const said = text
+        .replaceAll(USER, (_all, id: string) => `@${called(id)}`)
+        .replaceAll(/<\/?p>/gu, "");
+      return said.includes("<") ? undefined : said;
+    },
+    onSome: (document) => shownText(document, called),
+  });
+  return words === undefined ? undefined : `saying ${cut(words, most)}`;
+};
+
+const PEOPLE = new Map([
+  ["u-1", "Ada Lovelace"],
+  ["u-2", "Bentley Cook"],
+]);
+const asks = asking<undefined, never, never>({
+  mentions,
+  people: (ids) =>
+    Effect.succeed(ids.map((id) => PEOPLE.get(id) ?? "nobody known")),
+});
+const mark = {
+  asks: asks({
+    also: { "body.value": body },
+    people: ["body.ownerId"],
+    said: ["body.ownerId", "id"],
+    says: ({ person, text }) =>
+      `Change the page ${text("id")} of ${person(text("body.ownerId"))}`,
+  }),
+  mark: "sends",
+  why: "Others read it.",
+} as const;
+const marks: Marks<undefined, never, never> = { "api::update-page": mark };
+
+const LONG = "Road trip ".repeat(40);
+const mention = (id: string) =>
+  `<ac:link><ri:user ri:account-id="${id}"/></ac:link>`;
+const STORAGE = `<p>${LONG}${mention("u-2")}</p>`;
+const DOCUMENT = JSON.stringify({
+  content: [
+    {
+      content: [
+        { text: LONG, type: "text" },
+        { attrs: { id: "u-2" }, type: "mention" },
+      ],
+      type: "paragraph",
+    },
+  ],
+  type: "doc",
+  version: 1,
+});
+const page = (value: string, people: readonly string[]) => ({
+  body: { ownerId: "u-1", value },
+  id: "7",
+  names: { people },
+});
+const BOTH = ["Ada Lovelace", "Bentley Cook"];
+
+test("whoever such a text mentions past the cut is named, and each call has to name them", () => {
+  for (const text of [STORAGE, DOCUMENT]) {
+    const line = shownFor(mark, page(text, BOTH));
+    assert.match(line, /characters\)\. It names "Bentley Cook"\. As/u);
+    assert.match(
+      shownFor(mark, page(text, ["Ada Lovelace"])),
+      /^This will be refused: names\.people needs 2 names/u
+    );
+  }
+});
+
+const held = async (people: readonly string[]) =>
+  await Effect.runPromise(
+    Effect.result(
+      heldToNames(mark.asks.names, page(STORAGE, people), undefined)
+    )
+  );
+
+test("they are held to what Atlassian calls them now", async () => {
+  const same = await held(BOTH);
+  assert.equal(same._tag, "Success");
+  const other = await held(["Ada Lovelace", "Somebody else"]);
+  assert.ok(
+    other._tag === "Failure" && other.failure instanceof NotWhatWasApproved
+  );
+});
+
+test("somebody both named and mentioned counts once, in the order of the fields", () => {
+  const call = page(`<p>${mention("u-1")}</p>`, ["Ada Lovelace"]);
+  assert.equal(mark.asks.names.people?.needs(call), 1);
+  assert.equal(valueAt(call, "names", "people"), call.names.people);
+});
+
+test("what the worker cannot read refuses the call", () => {
+  assert.match(
+    shownFor(mark, page("<p><ac:image/></p>", ["Ada Lovelace"])),
+    /^This will be refused: body\.value holds something no line can show/u
+  );
+});
+
+test("the check of every field takes such a text, with another one to try", () => {
+  const functions = {
+    contracts: [{ id: "confluence::api::update-page" }],
+    lineOf: (_id: string, given: Given) => shownFor(mark, given),
+    marks,
+  };
+  assert.deepEqual(
+    unshownFields(functions, {
+      "api::update-page": {
+        call: page(`<p>Done ${mention("u-2")}</p>`, BOTH),
+        others: { "body.value": `<p>Gone ${mention("u-2")}</p>` },
+      },
+    }),
+    []
+  );
+});

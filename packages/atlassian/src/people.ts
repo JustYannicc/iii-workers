@@ -16,7 +16,7 @@ const isRecord = (value: Schema.Json): value is Schema.JsonObject =>
   Predicate.isObject(value);
 
 /** Every account id in `value`, at any depth, in the order it stands there. */
-const idsIn = (value: Schema.Json): readonly string[] => {
+export const peopleWithin = (value: Schema.Json): readonly string[] => {
   if (Predicate.isString(value)) {
     return Array.from(
       value.matchAll(MENTION),
@@ -24,7 +24,7 @@ const idsIn = (value: Schema.Json): readonly string[] => {
     );
   }
   if (Array.isArray(value)) {
-    return value.flatMap(idsIn);
+    return value.flatMap(peopleWithin);
   }
   if (!isRecord(value)) {
     return [];
@@ -36,18 +36,22 @@ const idsIn = (value: Schema.Json): readonly string[] => {
       : undefined;
   return [
     ...[accountId, mentioned].filter((id) => Predicate.isString(id)),
-    ...(mentioned === undefined && attrs !== undefined ? idsIn(attrs) : []),
-    ...Object.values(rest).flatMap(idsIn),
+    ...(mentioned === undefined && attrs !== undefined
+      ? peopleWithin(attrs)
+      : []),
+    ...Object.values(rest).flatMap(peopleWithin),
   ];
 };
 
 /**
  * Everyone a call names, each once, by account id: those in the fields of `paths`, whatever they
- * are called, then everyone else in the order they stand in the call.
+ * are called, then everyone else in the order they stand in the call, then those `mentions` finds
+ * in it: in a text whose format only the worker reads, such as Confluence's storage format.
  */
 export const peopleIn = (
   given: Given,
-  paths: readonly string[]
+  paths: readonly string[],
+  mentions: (call: Given) => readonly string[] = () => []
 ): readonly string[] => {
   const { names: _names, account: _account, site: _site, ...call } = given;
   const named = paths.flatMap((path) => {
@@ -55,5 +59,7 @@ export const peopleIn = (
     const one = valueAt(call, ...steps);
     return Predicate.isString(one) ? [one] : textsAt(call, ...steps);
   });
-  return [...new Set([...named, ...idsIn(call)])].filter((id) => id !== "");
+  return [
+    ...new Set([...named, ...peopleWithin(call), ...mentions(call)]),
+  ].filter((id) => id !== "");
 };
