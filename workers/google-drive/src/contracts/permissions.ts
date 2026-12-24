@@ -137,7 +137,7 @@ export const {
     allow_discovery: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "For domain or anyone: can be found by search, not only by link.",
+          "For type domain or anyone, and needed there: true to be found by search, false by its link only.",
       })
     ),
     domain: Schema.optionalKey(
@@ -172,8 +172,11 @@ export const {
       if ((input.type === "domain") !== (input.domain !== undefined)) {
         return "domain goes with type domain, and only with it";
       }
-      if (mailed && input.allow_discovery !== undefined) {
-        return "allow_discovery goes with type domain or anyone";
+      if (mailed !== (input.allow_discovery === undefined)) {
+        return "allow_discovery goes with type domain or anyone, and has to be given with them";
+      }
+      if (!mailed && input.expires_at !== undefined) {
+        return "expires_at goes with type user or group: Drive lets only theirs end";
       }
       if (
         !mailed &&
@@ -348,14 +351,14 @@ export const {
   describe: describeResolveAccessProposal,
 } = asking({
   description:
-    "Accepts or denies a request for access to a file. Accepting gives the roles named; Drive emails the requester unless notify is false.",
+    "Accepts or denies a request for access to a file. Accepting gives the roles named. Say with notify whether Drive emails the requester.",
   error: Failure,
   id: "google-drive::access-proposals::resolve",
   input: Schema.Struct({
     ...onFile,
     action: Schema.Literals(["accept", "deny"]),
     id: Id,
-    notify: Schema.optionalKey(Schema.Boolean),
+    notify: Schema.Boolean,
     recipient: Who,
     requester: Who,
     roles: Schema.optionalKey(
@@ -382,10 +385,9 @@ export const {
           ? who(input.recipient)
           : `${who(input.recipient)}, for whom ${who(input.requester)} asks,`;
       const file = `${input.view === undefined ? "" : "the published view of "}${fileOf(input)}${withAll(input.mime_type)}`;
-      const told =
-        input.notify === false
-          ? "They are not emailed"
-          : `${who(input.requester)} gets an email`;
+      const told = input.notify
+        ? `${who(input.requester)} gets an email`
+        : "They are not emailed";
       return input.action === "accept"
         ? `Let ${asks} ${(input.roles ?? []).map(may).join(" and ")}: ${file}. ${told}`
         : `Refuse ${asks} access to ${file}. ${told}`;

@@ -140,17 +140,17 @@ A new file or copy starts out with nobody added by the organisation's default fo
 | Function | Does |
 | --- | --- |
 | `google-drive::permissions::list`, `::get` | Who may do what with a file or shared drive |
-| `google-drive::permissions::create` | Asks first: share with a person or group (Drive emails them unless `notify` is false), a domain, or anyone with the link; `transfer_ownership` to give it away |
+| `google-drive::permissions::create` | Asks first: share with a person or group (Drive emails them unless `notify` is false), a domain, or anyone with the link, saying with `allow_discovery` whether search finds it for them; `transfer_ownership` to give it away |
 | `google-drive::permissions::update`, `::delete` | Ask first: change a role or expiry; stop sharing |
 | `google-drive::access-proposals::list`, `::get` | Requests for access waiting on a file |
-| `google-drive::access-proposals::resolve` | Asks first: accept with roles, or deny |
+| `google-drive::access-proposals::resolve` | Asks first: accept with roles, or deny, saying with `notify` whether Drive emails who asked |
 
 **Approvals, comments, versions**
 
 | Function | Does |
 | --- | --- |
 | `google-drive::approvals::list`, `::get` | Approvals on a file and each reviewer's answer |
-| `google-drive::approvals::start` | Ask people to approve a file, optionally locking it. Drive emails who asked and every reviewer at each step, so this and the next two rows ask first |
+| `google-drive::approvals::start` | Ask people to approve a file, saying with `lock_file` whether it is locked meanwhile and with `on_change` what an edit does to approvals given. Drive emails who asked and every reviewer at each step, so this and the next two rows ask first |
 | `google-drive::approvals::approve`, `::decline`, `::cancel`, `::comment` | Answer, withdraw or comment on an approval |
 | `google-drive::approvals::reassign` | Add reviewers or hand one's part to someone else |
 | `google-drive::comments::list`, `::get`, `::create`, `::update`, `::delete` | Comments on a file, with their replies. Writing, changing and deleting one ask first; deleting takes everyone's replies along |

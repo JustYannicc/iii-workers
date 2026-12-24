@@ -79,32 +79,23 @@ const TOLD = "Who asked and every reviewer get an email";
 export const { contract: startApproval, describe: describeStartApproval } =
   asking({
     description:
-      "Asks people to approve a file of a Google Drive account. Drive emails them; lock_file stops edits while it runs, and the last approval locks the file unless on_change is keep.",
+      "Asks people to approve a file of a Google Drive account. Drive emails them. Say with lock_file whether the file is locked against edits from the start, and with on_change what an edit does to the answers given; with reset the last approval locks the file.",
     error: Failure,
     id: "google-drive::approvals::start",
     input: Schema.Struct({
       ...onFile,
       due_at: Schema.optionalKey(Moment),
-      lock_file: Schema.optionalKey(Schema.Boolean),
+      lock_file: Schema.Boolean,
       message: Message,
-      on_change: Schema.optionalKey(
-        Schema.Literals(["reset", "keep"]).annotate({
-          description:
-            "When the file changes during the approval: reset the answers given (RESET_APPROVAL) or keep them.",
-        })
-      ),
+      on_change: Schema.Literals(["reset", "keep"]).annotate({
+        description:
+          "When the file changes during the approval: reset takes back the approvals given (RESET_APPROVAL), and locks the file once all approved; keep does neither.",
+      }),
       reviewers: Schema.Array(Email).check(Schema.isMinLength(1)),
     }),
     line: (input) =>
       fitted((most) => {
-        const rules = [
-          input.lock_file === undefined
-            ? ""
-            : `, ${input.lock_file ? "locked against edits from now on" : "not locked meanwhile"}`,
-          input.on_change === undefined
-            ? ""
-            : `, an edit ${input.on_change === "keep" ? "keeps" : "takes back"} answers given`,
-        ].join("");
+        const rules = `, ${input.lock_file ? "locked against edits from now on" : "not locked meanwhile"}, ${input.on_change === "keep" ? "an edit keeps approvals given" : "an edit takes back approvals given, locked once all approved"}`;
         return `Ask ${people(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. They get an email`;
       }, input.account),
     output: Approval,
