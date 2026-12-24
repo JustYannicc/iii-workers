@@ -55,7 +55,7 @@ export type Alerts = typeof alerts.Type;
 
 export const settings = defineSettings({
   description:
-    "How often luma looks for changes to raise as luma::on-change and which public events to alert you about.",
+    "How often to check Luma for changes, whose events to follow, and which public events to alert you about.",
   schema: Schema.Struct({
     alerts: withDefault(alerts, {}),
     checkEveryMinutes: withDefault(

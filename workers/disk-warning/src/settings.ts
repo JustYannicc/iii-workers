@@ -7,8 +7,7 @@ const positive = (value: number, title: string, description: string) =>
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
 
 export const settings = defineSettings({
-  description:
-    "When to warn about the root disk. Urgent warnings take precedence.",
+  description: "Choose when to be warned that the server's disk is filling up.",
   schema: Schema.Struct({
     warnGiB: positive(100, "Low space (GiB)", "Warn below this many free GiB."),
     urgentGiB: positive(

@@ -14,7 +14,7 @@ const between = (
 
 export const settings = defineSettings({
   description:
-    "How much one withings::health::pull asks of Withings: requests, nights of sleep stages, recent days read again, and how far back the first pull goes.",
+    "How far back your Withings history goes and how much of it is read at a time.",
   schema: Schema.Struct({
     backfillFrom: withDefault(
       Schema.String.check(

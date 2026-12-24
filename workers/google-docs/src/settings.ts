@@ -9,8 +9,7 @@ const chars = (title: string, description: string) =>
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(100_000)));
 
 export const settings = defineSettings({
-  description:
-    "How much of a Google Doc one answer of google-docs::documents::get or google-docs::documents::text carries. The rest follows through next_index.",
+  description: "How much of a Google Doc one answer holds.",
   schema: Schema.Struct({
     getMaxChars: chars(
       "Document structure per answer (characters)",

@@ -7,7 +7,7 @@ const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
 
 export const settings = defineSettings({
   description:
-    "How google-calendar::agenda and google-calendar::free-busy read Google Calendar: how far ahead they look, how many events one calendar may give, and how many requests run at once; and which calendar google-calendar::on-event-changed watches, how often.",
+    "How far ahead the agenda looks, how much it reads at once, and which calendars are checked for changes.",
   schema: Schema.Struct({
     agendaDays: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 366, minimum: 1 })).annotate(
