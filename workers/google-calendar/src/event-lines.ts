@@ -2,7 +2,7 @@
 // which calendar, what happens to it and whom that reaches. Guests who stay as they are come by
 // their number; event-change-lines.ts names those a call adds or takes off.
 import { moment, timesSaid } from "./span.ts";
-import { calendarCalled, isMade } from "./whose.ts";
+import { calendarCalled, isMade, isSameName } from "./whose.ts";
 import { quoted, whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
 
@@ -84,12 +84,16 @@ const guestsIn = (guests: number | null, isAmple: boolean) => {
 };
 
 /** Which event a call acts on. */
-export const eventOf = (now: EventNow, { isAmple, most }: Room) => {
+export const eventOf = (
+  now: EventNow,
+  { isAmple, most }: Room,
+  withId = true
+) => {
   const title = `${titled(now.summary_now, most)}${organizedBy(now.organizer_now)}`;
   const which = now.repeats_now
     ? `ALL dates of ${title}, first ${moment(now.start_now)}`
     : `${isAmple ? "the event " : ""}${title}, ${moment(now.start_now)}`;
-  return `${which}, calendar ${calendarCalled(now.calendar_name, now.calendar_id)}${guestsIn(now.guests_now, isAmple)}`;
+  return `${which}, calendar ${calendarCalled(now.calendar_name, now.calendar_id, withId)}${guestsIn(now.guests_now, isAmple)}`;
 };
 
 /** What others no longer see once such an event is gone. */
@@ -151,7 +155,9 @@ export const moveLine = (
       input.public_destination && !room.isAmple
         ? ". It is PUBLIC"
         : seenByAll(input.public_destination);
-    return `Move ${eventOf(input, room)}, to ${room.isAmple ? "the " : ""}calendar ${calendarCalled(input.destination_name, input.destination)}. ${seen}${losesDates(input.repeats_now, room)}${label}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null, room)}${isPublic}`;
+    // Two names tell the two calendars apart; one name for both needs their ids.
+    const withId = isSameName(input.calendar_name, input.destination_name);
+    return `Move ${eventOf(input, room, withId)}, to ${room.isAmple ? "the " : ""}calendar ${calendarCalled(input.destination_name, input.destination, withId)}. ${seen}${losesDates(input.repeats_now, room)}${label}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null, room)}${isPublic}`;
   },
 });
 

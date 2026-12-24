@@ -28,6 +28,7 @@ import {
 import type { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
 import { GoogleCalendar } from "./google-resources.ts";
 import { PRIMARY, under, V3 } from "./google.ts";
+import { calledSo } from "./listed.ts";
 import { service } from "./service.ts";
 import {
   calendarAt,
@@ -282,13 +283,24 @@ export const updateAnyCalendarLive = implement(updateAnyCalendar, (input) =>
   })
 );
 
+/** Fails unless the call says how many calendars of the list are called as this one is. */
+const isOneOf = Effect.fnUntraced(function* isOneOf(
+  account: string | undefined,
+  { id }: Now,
+  said: { readonly calendar_name: string; readonly called_so_now?: number }
+) {
+  const count = yield* calledSo(account, id, said.calendar_name);
+  yield* heldTo("calendar", "same_name", count === (said.called_so_now ?? 1));
+});
+
 export const deleteCalendarLive = implement(deleteCalendar, (input) =>
   Effect.gen(function* deleting() {
     yield* requirePersonApproval(deleteCalendar);
     yield* takesAll(deleteCalendar, input);
     yield* logged("delete");
     const { account, calendar_id } = input;
-    yield* isCalled(account, calendar_id, input.calendar_name);
+    const now = yield* isCalled(account, calendar_id, input.calendar_name);
+    yield* isOneOf(account, now, input);
     yield* service.send({
       account,
       method: "DELETE",
@@ -330,6 +342,7 @@ export const transferCalendarLive = implement(transferCalendar, (input) =>
       "other_owner",
       now.dataOwner?.toLowerCase() === owner_now.toLowerCase()
     );
+    yield* isOneOf(account, now, input);
     yield* service.send({
       account,
       method: "POST",

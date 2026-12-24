@@ -6,7 +6,7 @@ import type { Schema } from "effect";
 import type { Route } from "./approvals.ts";
 
 type Json = typeof Schema.Json.Type;
-type Fields = Readonly<Record<string, Json>>;
+export type Fields = Readonly<Record<string, Json>>;
 
 const ME = { email: "ada@example.com", responseStatus: "accepted", self: true };
 export const BO = { email: "bo@example.com", responseStatus: "needsAction" };
@@ -20,6 +20,7 @@ export const CY = {
 export const OWN = {
   description: "Bring gloves",
   end: { dateTime: "2026-12-09T11:00:00-06:00", timeZone: "America/Chicago" },
+  etag: '"1"',
   iCalUID: "plants@example.com",
   id: "e1",
   organizer: { email: "ada@example.com", self: true },
@@ -82,6 +83,13 @@ export const CALENDAR = {
   timeZone: "America/Chicago",
 } satisfies Fields;
 
+/** The calendar in the account's list. */
+export const LISTED = {
+  accessRole: "owner",
+  id: TEAM_ID,
+  summary: "Team",
+} satisfies Fields;
+
 /** The account's own calendar, which has its address. */
 const PRIMARY = { ...CALENDAR, id: "ada@example.com" } satisfies Fields;
 
@@ -92,6 +100,8 @@ interface World {
   /** The dates of the event changed on their own. */
   readonly dates?: readonly Json[];
   readonly event?: Fields;
+  /** The calendars in the account's list. */
+  readonly list?: readonly Json[];
   /** The calendars' rules, by who asks for them; undefined when Google refuses. */
   readonly rules?: readonly Json[];
 }
@@ -102,6 +112,7 @@ export const there =
     calendar = CALENDAR,
     dates = [],
     event = OWN,
+    list = [LISTED],
     rules = SHARED,
     answers = event,
   }: World = {}): Route =>
@@ -119,6 +130,9 @@ export const there =
       return query?.iCalUID === undefined
         ? { items: [] }
         : { items: [event, ...dates] };
+    }
+    if (path.endsWith("/calendarList")) {
+      return { items: [...list] };
     }
     if (path.includes("/calendarList/")) {
       return {

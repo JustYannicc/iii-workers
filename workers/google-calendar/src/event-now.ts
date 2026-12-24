@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 
 import { AsksFirst, heldTo, leftTo } from "./asks.ts";
-import { EventCancelled } from "./common.ts";
+import { ChangedMeanwhile, EventCancelled } from "./common.ts";
 import { EventList, eventsAt, GoogleEvent, PRIMARY } from "./google.ts";
 import { service } from "./service.ts";
 
@@ -26,6 +26,48 @@ export const readThere = (which: Which) =>
       status === "cancelled"
         ? Effect.fail(new EventCancelled({ event_id: which.id }))
         : Effect.void
+    )
+  );
+
+/**
+ * Looks at the event once more, the last thing before a change of it, and fails with
+ * ChangedMeanwhile when it is no longer the version `seen` that was judged.
+ */
+export const stillAs = Effect.fnUntraced(function* stillAs(
+  which: Which,
+  seen: GoogleEvent
+) {
+  const now = yield* readThere(which);
+  if (now.etag !== seen.etag) {
+    return yield* new ChangedMeanwhile({ event_id: which.id });
+  }
+});
+
+/** What Google answers a change meant for another version of the event than it has. */
+const OTHER_VERSION = 412;
+
+/**
+ * Sends a change of the event as it was `seen`, after a last look. Google holds a deletion to the
+ * version in If-Match; it documents that for a full update too, but not for a patch, so nothing
+ * here relies on it alone.
+ */
+export const sendIfStillAs = (
+  which: Which,
+  seen: GoogleEvent,
+  request: Omit<Parameters<typeof service.send>[0], "headers">
+) =>
+  stillAs(which, seen).pipe(
+    Effect.andThen(
+      service.send({
+        ...request,
+        headers:
+          seen.etag === undefined ? undefined : { "if-match": seen.etag },
+      })
+    ),
+    Effect.mapError((failure) =>
+      failure._tag === "ServiceRefused" && failure.status === OTHER_VERSION
+        ? new ChangedMeanwhile({ event_id: which.id })
+        : failure
     )
   );
 

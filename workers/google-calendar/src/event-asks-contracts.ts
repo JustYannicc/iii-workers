@@ -32,7 +32,14 @@ import {
   quickAddLine,
   respondLine,
 } from "./event-lines.ts";
-import { CalendarId, Email, Event, EventTime, TimeZone } from "./shapes.ts";
+import {
+  CalendarId,
+  Email,
+  Event,
+  EventTime,
+  Response,
+  TimeZone,
+} from "./shapes.ts";
 
 const CREATE = { id: "google-calendar::events::create-any" };
 const CreateInput = Schema.Struct({
@@ -135,7 +142,26 @@ export const updateAnyEvent = defineFunction({
     })
   ),
   onBehalf: "sends",
-  output: Event,
+  output: Schema.Struct({
+    ...Event.fields,
+    lost: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Array(
+          Schema.Struct({
+            email: Schema.String,
+            response_now: Schema.NullOr(Response).annotate({
+              description:
+                "Their answer now; null when they are off the event.",
+            }),
+            response_was: Schema.NullOr(Response),
+          })
+        )
+      ).annotate({
+        description:
+          "Given when the call changes guests: those it was to keep whom Google's answer no longer has, or has without the answer they had given, as new times do to it. Tell the person, who can invite them again. [] for none; null when Google does not say who is on the event. A guest added, or an answer given, in the instant between the last look and the change is not seen here.",
+      })
+    ),
+  }),
 });
 
 const DELETE = { id: "google-calendar::events::delete-any" };

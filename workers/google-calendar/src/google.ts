@@ -109,6 +109,8 @@ export const GoogleEvent = Schema.Struct({
       useDefault: Schema.optionalKey(Schema.Boolean),
     })
   ),
+  // Which version of the event this is; another after every change of it.
+  etag: Schema.optionalKey(Schema.String),
   eventLabelId: Schema.optionalKey(Schema.String),
   eventType: Schema.optionalKey(Schema.String),
   focusTimeProperties: Schema.optionalKey(Declining),
@@ -164,7 +166,7 @@ export const FreeBusyAnswer = Schema.Struct({
 
 // An answer Google adds later reads as no answer rather than failing the whole event.
 const isResponse = Schema.is(Response);
-const responseOf = (value: string | undefined) =>
+export const responseOf = (value: string | undefined) =>
   isResponse(value) ? value : null;
 
 const whenOf = ({ end, start }: GoogleEvent): When | null => {

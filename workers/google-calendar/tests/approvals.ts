@@ -10,6 +10,7 @@ import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 
+import { service } from "../src/service.ts";
 import { functions, google } from "./harness.ts";
 
 /** What Google has at a path; undefined for nothing there (404). */
@@ -54,7 +55,11 @@ export const once = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
   });
 
 const worker = (route: Route) =>
-  withConnect(Layer.mergeAll(functions(), gated), google(route), FROM_HARNESS);
+  withConnect(Layer.mergeAll(functions(), gated), google(route), {
+    ...FROM_HARNESS,
+    // Holds each request, its headers too, to what the service declares.
+    service: service.service,
+  });
 
 /** What was changed at Google, and why it failed, if it did. */
 export const allowed = async <I, O, E extends Failed>(

@@ -104,6 +104,7 @@ const onCalendar = {
   calendar_id: [{ calendar_id: BOS }, { calendar_id: GARDEN_ID }],
   calendar_name: [{ calendar_name: "Garden" }],
 };
+const called_so_now = [{ called_so_now: 2 }, { called_so_now: 3 }];
 const onEvent = {
   ...onCalendar,
   guests_now: [{ guests_now: 3 }, { guests_now: 0 }],
@@ -290,7 +291,15 @@ const cases: readonly Case[] = [
     { summary_now: LONG },
     {
       ...onEvent,
-      destination: [{ destination: BOS }, { destination: GARDEN_ID }],
+      // Two names tell the calendars apart; the ids are there when both have one.
+      calendar_id: [
+        { calendar_id: BOS },
+        { calendar_id: GARDEN_ID, destination_name: "Team" },
+      ],
+      destination: [
+        { destination: BOS },
+        { destination: GARDEN_ID, destination_name: "Team" },
+      ],
       destination_name: [{ destination_name: "Paths" }],
       has_label_now: [{ has_label_now: true }],
       public_destination,
@@ -445,9 +454,9 @@ const cases: readonly Case[] = [
   fields(
     contracts.deleteCalendar,
     contracts.describeDeleteCalendar,
-    calendar,
+    { ...calendar },
     {},
-    onCalendar
+    { ...onCalendar, called_so_now }
   ),
   fields(
     contracts.clearCalendar,
@@ -471,6 +480,7 @@ const cases: readonly Case[] = [
     {},
     {
       ...onCalendar,
+      called_so_now,
       new_owner: [{ new_owner: "di@example.com" }],
       owner_now: [{ owner_now: "cy@example.com" }],
     }
