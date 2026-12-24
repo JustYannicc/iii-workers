@@ -51,6 +51,7 @@ const sentTo = async (status: Schema.Json) => {
       const [first, second] = [Redacted.make("one"), Redacted.make("two")];
       yield* store.write(NAME, first, Option.none(), ["web-sessions"]);
       yield* store.write(NAME, second, Option.some(first));
+      yield* store.write(NAME, first, Option.some(second), ["web-sessions"]);
       yield* store.setReaders(NAME, ["web-sessions"]);
       yield* store.remove(NAME);
     }).pipe(
@@ -76,6 +77,16 @@ const expected = (proof: { readonly manager_token?: string }) => [
   [
     "secrets::compare-and-set",
     { consumers: ["connect"], expected: "one", name: NAME, value: "two" },
+  ],
+  [
+    "secrets::compare-and-set",
+    {
+      consumers: ["connect", "web-sessions"],
+      expected: "two",
+      name: NAME,
+      value: "one",
+      ...proof,
+    },
   ],
   [
     "secrets::access",

@@ -360,11 +360,12 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("set who may read a secret")),
             provide
           ),
-        // Only a new secret takes the token: it may name other readers, and a secret created
-        // without it is recorded as connect's own, whose readers nobody can add to later.
-        // Replacing a value takes no more than being one of its readers.
+        // A new secret takes the token even with no other reader: created without it, it is recorded
+        // as connect's own, and nobody can add a reader later. So does any write that names other
+        // readers, which is refused without it when the secret is gone by then, not just unswapped.
+        // A renewal takes no more than being one of the secret's readers.
         write: (name, value, expected, readers = []) =>
-          (Option.isNone(expected)
+          (Option.isNone(expected) || readers.length > 0
             ? presentManagerToken
             : Effect.succeed({})
           ).pipe(
