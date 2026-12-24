@@ -116,17 +116,16 @@ const suitesNamed = (title: string, known: readonly Service[]) => {
   );
 };
 
-/** The hosts of a service's addresses that differ by account, for this one, its token's included. */
-const ownHosts = (service: Service, site: string) => {
-  const filled = addressesOf(atSite(service, site));
-  return addressesOf(service).flatMap((address, index) =>
-    address.includes("{site}") ? [addressOf(filled[index] ?? "")?.host] : []
-  );
-};
+/** Every host a service at this site sends the key to or gets a token from, the fixed ones included. */
+const hostsAt = (service: Service, site: string) =>
+  [
+    ...addressesOf(atSite(service, site)),
+    ...(service.api.media_origins ?? []),
+  ].map((address) => addressOf(address)?.host);
 
 /**
  * Whether the item says it is for this service. A service at each account's own address takes only
- * an item that names that very host, since the caller gives the address. Any other takes one with a
+ * an item that names every host the key would go to, since the caller gives the address. Any other takes one with a
  * website of its own; an item without websites counts when its title is the service's name.
  */
 export const isFor = (
@@ -138,10 +137,10 @@ export const isFor = (
   const websites = addressesIn(key.websites);
   if (service.site !== undefined) {
     const named = new Set<string | undefined>(websites.map(({ host }) => host));
-    const own = site === undefined ? [] : ownHosts(service, site);
+    const hosts = site === undefined ? [] : hostsAt(service, site);
     return (
-      own.length > 0 &&
-      own.every((host) => host !== undefined && named.has(host))
+      hosts.length > 0 &&
+      hosts.every((host) => host !== undefined && named.has(host))
     );
   }
   // One that cannot be read is still a website: the title does not speak for the item then.

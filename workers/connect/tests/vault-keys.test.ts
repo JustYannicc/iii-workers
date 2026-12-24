@@ -318,7 +318,9 @@ test("where a client's token comes from has to be named too, when the caller cho
   };
   const key = { title: "Machine", websites: ["https://api.example.com"] };
   assert.equal(isFor(key, machine, [machine], "evil.example.org"), false);
-  const both = { ...key, websites: ["https://id.example.com"] };
+  const own = { ...key, websites: ["https://id.example.com"] };
+  assert.equal(isFor(own, machine, [machine], "id.example.com"), false);
+  const both = { ...key, websites: [...key.websites, ...own.websites] };
   assert.equal(isFor(both, machine, [machine], "id.example.com"), true);
 });
 
@@ -521,4 +523,81 @@ test("a service that signs in, and a suite whoever runs the server declared, are
   );
   assert.match(wordsOf(closed), /vault-keys\.on-the-page/u);
   assert.deepEqual(asked, [], "the vault was not asked");
+});
+
+test("an address of the service that is fixed has to be named too, when the caller chooses the other", async () => {
+  // The caller gives the item's own host as the site; the identity check is at another company's.
+  const mixed: Service = {
+    ...notes,
+    api: { base_url: "https://{site}" },
+    id: "mixed",
+    identity: { id: "id", name: "email", url: `${API}/api/me` },
+    name: "Mixed",
+    site: { example: "api.example.com", kind: "host", name: "Your address" },
+  };
+  const before = provider.headers.length;
+  const { run } = world(
+    [{ title: "Work", value: KEY, websites: ["https://api.example.com"] }],
+    { also: [mixed] }
+  );
+  const exit = await run(
+    call(useVaultKey, {
+      name: "Work",
+      service: "mixed",
+      site: "api.example.com",
+    })
+  );
+  assert.match(wordsOf(exit), /vault-keys\.not-for-site/u);
+  assert.equal(provider.headers.length, before, "nothing was sent");
+});
+
+test("a service another worker put into a suite does not get the suite's key", async () => {
+  const suite = { id: "pair", name: "Pair" };
+  const first: Service = { ...plain, id: "pair-one", name: "Pair One", suite };
+  const other: Service = { ...plain, id: "intruder", name: "Intruder", suite };
+  const { asked, run } = world([{ title: "Pair key", value: KEY }], {
+    also: [first, other],
+  });
+  for (const service of ["intruder", "pair-one"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one engine, each call's refusal by itself
+    const words = wordsOf(await run(use("Pair key", service)));
+    assert.match(words, /vault-keys\.shared-suite/u, service);
+  }
+  assert.deepEqual(asked, []);
+});
+
+test("where a service has moved, an account left at its old address is not joined by a second", async () => {
+  const { made, run } = world([
+    { title: "Plain", value: KEY },
+    { title: "Plain key", value: "k-new" },
+  ]);
+  const first = await run(use("Plain", "plain"));
+  assert.ok(Exit.isSuccess(first), String(first));
+  made.changeAccount("plain", first.value.account, (stored) => ({
+    ...stored,
+    on: { plain: "https://old.example.com" },
+  }));
+  for (const name of ["Plain", "Plain key"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one engine, one call after the other
+    const words = wordsOf(await run(use(name, "plain")));
+    assert.match(words, /vault-keys\.another-key/u, name);
+  }
+});
+
+const useAs = (user: string) =>
+  call(useVaultKey, { name: "Basic", service: "basic", user });
+
+test("the same key with another user is another account, never the first one's", async () => {
+  const basic: Service = {
+    ...plain,
+    auth: { in: "basic", type: "api_key" },
+    id: "basic",
+    name: "Basic",
+  };
+  const { run } = world([{ title: "Basic", value: KEY }], { also: [basic] });
+  const exit = await run(Effect.forEach(["ada", "bob", "ada"], useAs));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [ada, bob, again] = exit.value.map(({ account }) => account);
+  assert.notEqual(ada, bob);
+  assert.equal(ada, again);
 });
