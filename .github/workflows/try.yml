@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 86589c4f952d1a61e13d1705fb98e9ee2193c46b
+  COMMIT: 7a9690d8a5350f084f41b8f905e1592021411ea2
   # A run of this workflow that built the workers of COMMIT already; empty builds them.
   BUILT_BY: ""
 jobs:
