@@ -92,6 +92,7 @@ export const leftOutOf = (
   ticked: ReadonlySet<string>,
   row?: AccountRow
 ): readonly string[] => {
+  const { leftOut = [], on = [] } = row?.choice ?? {};
   const listed = new Set((suite.choices ?? []).map(({ id }) => id));
   return [
     ...open(suite, row)
@@ -99,11 +100,12 @@ export const leftOutOf = (
         (service) =>
           !ticked.has(service.id) &&
           (byDefault(service) ||
-            row?.choice?.leftOut.includes(service.id) === true ||
+            leftOut.includes(service.id) ||
             row?.choice?.withheld.includes(service.id) === true)
       )
       .map(({ id }) => id),
-    ...(row?.choice?.leftOut ?? []).filter((id) => !listed.has(id)),
+    // One that is on is not left out, though the account may still say so.
+    ...leftOut.filter((id) => !listed.has(id) && !on.includes(id)),
   ];
 };
 
