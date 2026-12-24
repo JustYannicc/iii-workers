@@ -41,6 +41,7 @@ import type { ApiResponse } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
 import { checkAll, checkNow } from "./check.ts";
+import { keepChoice } from "./choice-on-remove.ts";
 import { listedConsole } from "./consoles.ts";
 import {
   accountChanged,
@@ -440,7 +441,13 @@ export const removeHeld = (
   });
 
 export const removeAccountLive = implement(removeAccount, (input) =>
-  removeHeld(input).pipe(changingAccount(input.service))
+  resolveAccount(input).pipe(
+    Effect.flatMap(({ record, suite }) =>
+      keepChoice(record).pipe(oneInApp(suite))
+    ),
+    Effect.andThen(removeHeld(input)),
+    changingAccount(input.service)
+  )
 );
 
 export const renameAccountLive = implement(renameAccount, (input) =>
