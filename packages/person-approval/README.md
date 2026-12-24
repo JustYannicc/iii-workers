@@ -169,7 +169,7 @@ export const describeOrderLive = implementDescription(
 
 approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
 
-The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (an address, a file's name, a person, a tag). `asked` holds the function to that line: its `input` refuses, before anyone is asked, a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit. The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
+The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (an address, a file's name, a person, a tag). `asked` holds the function to that line: its `input` refuses a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit. The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
 
 ```ts
 import {
@@ -208,17 +208,25 @@ export const describeInviteLive = implementDescription(
 );
 ```
 
-A function that runs without asking takes `input: takesOnly(Schema.Struct({ … }))`, the same check alone: a struct drops a field it does not know in silence, and something else happens than the caller thinks. The failure names the field by its path (`guests[1].role`). A part that is the service's own to name (a JSON body, custom fields) is open: `Schema.Json` or a record; a struct without fields takes none. The call is held to what the function's own codec keeps of it, so a schema that leaves open which fields a call may have (a struct without fields beside another in a union) throws where the contract is written.
+A function that runs without asking takes `input: takesOnly(Schema.Struct({ … }))`, the same check alone: a struct drops a field it does not know in silence, and something else happens than the caller thinks. The failure names the field by its path (`guests[1].role`). A part that is the service's own to name (a JSON body, custom fields) is open: `Schema.Json` or a record; a struct without fields takes none. A call is followed step by step, the way the function's own codec reads it: renamed keys, classes, defaults, transformations and another input of `takesOnly` or `asked` can stand in it. A schema by which a field could be lost without a word throws where the contract is written, and the error names the field, `part.*` for any:
 
-Every field that changes what the call does is in the line. `unshownFields` goes through the contract's input field by field, those inside its lists and objects too, so a test fails on a field the line does not say, until it does or the test names what holds it instead (a fingerprint the handler compares, a name the id has to have). For each field there have to be two calls that differ in it alone; fields are named by their path (`guests[].name`):
+- a part that is sent with more fields than it is read with: `Schema.Json`, a record or a wider struct with `decodeTo` a struct, a union with a member that has fewer fields and can read it, or a record that takes only some names;
+- a record that changes its names (`Schema.Record(Schema.Trim, …)`), since two could become one;
+- a struct without fields in a union, beside another member that takes an object.
+
+A transformation written by hand can still leave out a field by itself: no check sees that, so look at what it does with each. A text that holds JSON (`Schema.fromJsonString`) is one field, and what is in it is not looked at.
+
+Every field that changes what the call does is in the line. `unshownFields` goes through the contract's input field by field, those inside its lists and objects too, so a test fails on a field the line does not say, until it does or the test names what holds it instead (a fingerprint the handler compares, a name the id has to have). For each field there have to be two calls that differ in it alone. Fields are named by their path: `guests[].name` in a list, `labels.*.color` in a record, whatever the entry is called, and `labels.(name)` for what it is called, which takes two calls that differ in an entry's name alone. A schema that contains itself is gone into twice (`text` and `and[].text`), and a field that can say one thing only is left out. It also fails when the contract's input is not the one `asked` made with that line, since nothing then holds a call to what the person read:
 
 ```ts
 import { unshownFields } from "person-approval/testing";
 
 const problems = await unshownFields({
   contract: inviteGuest,
-  // The line as the worker's describe function answers it.
-  lineOf: (input) => described(describeInvite, input),
+  // The line as the worker's describe function answers it: `run` is the test's own, which runs an
+  // Effect on `testLayer` with the worker's functions.
+  lineOf: async (input) =>
+    (await run(call(describeInvite, { arguments: input }))).summary,
   plain: {
     account: "work",
     note: "See you",
@@ -232,6 +240,8 @@ const problems = await unshownFields({
 });
 assert.deepEqual(problems, []);
 ```
+
+Every sample is a call the function takes: one that `wrong` refuses, or whose line does not fit, comes back as a problem that quotes the line. What the contract cannot let through at all belongs into `held`, as `paid` does here.
 
 `workers/sample-service`, the service template, has a complete example (`sample-service::orders::place`).
 
@@ -302,10 +312,10 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal. Marked for `spec`, so `implement` takes no other handler for it |
 | `GateStandIn`, `GATE_CALLER` (`person-approval/testing`) | approval-gate with receipts, signed when given a key, for a worker's tests; and the caller of a call it runs itself |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
-| ``line`…` ``, `cut(words)`, `cutSized(words)`, `exact(words)`, `cutList`, `exactList`, `joined`, `nothing`, `own`, `count`, `moment`, `approvalLine(what, { account, id? }?)`, `shown(line)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen; `cutSized` says how long it is then) or `exact` (never shortened; the account is one always), or the worker's own (`own` and `count` take only what is a literal in the source, no template with a caller's words in it; a plural that is no plain `s` is given: `count(3, "entry", "entries")`). `moment` says a full ISO time with a zone in UTC, and any other text as it was given. Cut texts are shortened alike until all of it fits, the id is left out first (one that is not letters, digits, `-` and `_` stands in quotes), and `shown` answers undefined when the exact ones still do not fit. Characters nobody sees, control characters and those that turn the text round are shown by their number, but for the ones an emoji is made of |
+| ``line`…` ``, `cut(words)`, `cutSized(words)`, `exact(words)`, `cutList`, `exactList`, `joined`, `nothing`, `own`, `count`, `moment`, `approvalLine(what, { account, id? }?)`, `shown(line)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen; `cutSized` says how long it is then) or `exact` (never shortened; the account is one always), or the worker's own (`own` and `count` take only what is a literal in the source, no template with a caller's words in it; the plural is given too where the word ends in s, x, z, y, ch or sh, a plain `s` included: `count(3, "entry", "entries")`, `count(3, "day", "days")`). `moment` says a full ISO time with a zone in UTC, and any other text as it was given. Cut texts are shortened alike until all of it fits, the id is left out first (one that is not letters, digits, `-` and `_` stands in quotes), and `shown` answers undefined when the exact ones still do not fit. Characters nobody sees, control characters and those that turn the text round are shown by their number. The joiners and selectors inside an emoji stay, but for the keycaps (`1️⃣`) and the flags of England, Scotland and Wales, which show some numbers |
 | `asked(struct, lineOf, wrong?)` (`person-approval/line`) | `input`, `described` and `line`: the input of a function that asks, held to its line, the input its describe function takes, and the line itself. |
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
-| `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart; a test asserts there are none |
+| `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
 | `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
 
 ## Deployment
