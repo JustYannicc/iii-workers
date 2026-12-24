@@ -159,7 +159,7 @@ test("an offline poll keeps the note and the next result refreshes history on Ba
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10_000);
   });
-  assert.match(page.textContent, /Showing the last update/u);
+  assert.match(page.textContent, /Couldn’t update/u);
   assert.match(page.textContent, /Remember the keys/u);
   progress.offline = false;
   progress.finished = true;
@@ -177,10 +177,10 @@ test("Back keeps the last rows and restores focus if history cannot refresh", as
   await click(opener(page));
   progress.offline = true;
   await click(page.querySelector("button"));
-  assert.match(page.textContent, /Showing the last update/u);
+  assert.match(page.textContent, /Couldn’t update/u);
   assert.ok(document.activeElement === opener(page));
   progress.offline = false;
-  await click(page.querySelector(".capture-history-error button"));
-  assert.doesNotMatch(page.textContent, /Showing the last update/u);
+  await click(page.querySelector("output button"));
+  assert.doesNotMatch(page.textContent, /Couldn’t update/u);
   assert.equal(opener(page).dataset.captureId, note.id);
 });

@@ -4,9 +4,13 @@
 // `onValueChange` (or `open` and `onOpenChange`) is driven by `useAtom` with no adapter.
 import { RegistryProvider } from "@effect/atom-react";
 import type { ExtensionIii } from "@iii-dev/console-ui";
+import { useEffect } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { consoleClient } from "./page.ts";
+import { memoryOf, pageMemory } from "./remembered.ts";
+
+export { LastUpdate, useStanding } from "./last-update.tsx";
 
 export {
   useAtom,
@@ -16,18 +20,44 @@ export {
   useAtomValue,
 } from "@effect/atom-react";
 
-/** Wrap a page's render in this, with the `host` given to `setup`. */
+/**
+ * Wrap a page's render in this, with the `host` given to `setup`. The page's atoms live as long as
+ * the page is open. What its reads last answered stays in the tab's memory for an hour after, for
+ * the next visit; `remember={false}` keeps nothing of the page. A call of one of `forgetOn` makes all
+ * of it another thing's (a setting that points the worker elsewhere) and clears it, also while the
+ * page is closed; name them in a constant.
+ */
 export const ConsolePage = ({
   host,
   children,
+  forgetOn,
+  remember = true,
 }: {
   readonly host: { readonly iii: ExtensionIii };
   readonly children: ReactNode;
-}) => (
-  <RegistryProvider initialValues={[[consoleClient, host.iii]]}>
-    {children}
-  </RegistryProvider>
-);
+  readonly forgetOn?: readonly string[];
+  readonly remember?: boolean;
+}) => {
+  const memory = remember ? memoryOf(host.iii) : undefined;
+  const { iii } = host;
+  useEffect(
+    () =>
+      memory?.hold(
+        forgetOn === undefined ? undefined : { functions: forgetOn, iii }
+      ),
+    [forgetOn, iii, memory]
+  );
+  return (
+    <RegistryProvider
+      initialValues={[
+        [consoleClient, host.iii],
+        [pageMemory, memory],
+      ]}
+    >
+      {children}
+    </RegistryProvider>
+  );
+};
 
 /**
  * The column a page's content scrolls in, put directly inside iii's `PageMain`. The console's

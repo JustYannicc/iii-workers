@@ -3,9 +3,10 @@
 // and waits up to two minutes: the first listing reads every account's roles, and a check makes
 // several requests to AWS's MCP server.
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { changes, consoleRuntime, failureOf } from "iii-effect-ui";
+import { consoleRuntime, failureOf, noAnswer, query } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -56,43 +57,43 @@ const timedAction = <I, O, E extends Error>(contract: FunctionSpec<I, O, E>) =>
     )
   );
 
-/** What the listing is read again on: anything that changes it, wherever it ran. */
-const listingChanged = consoleRuntime.atom(
-  changes([
+/**
+ * The sign-in's accounts, roles, marks and default. Read again whenever they may have changed,
+ * wherever that ran: a refresh, the scheduled check, a role a call found changed, a change of the
+ * default or a mark.
+ */
+const listing = query(
+  listAccounts,
+  (get) => get(selected),
+  [
     refreshAccounts,
     setDefault,
     setProduction,
     onAccountsChanged,
     "aws::accounts::check",
-  ])
+  ],
+  {
+    timeout: TIMEOUT,
+    unavailable: (failure) =>
+      noAnswer(failure) || failure instanceof ServiceUnavailable,
+  }
 );
 
-/**
- * The sign-in's accounts, roles, marks and default. Read again whenever they may have changed:
- * a refresh, the scheduled check, a role a call found changed, a change of the default or a mark.
- */
-export const accounts = consoleRuntime.atom((get) => {
-  get(listingChanged);
-  return call(listAccounts, get(selected), { timeout: TIMEOUT }).pipe(
-    Effect.tap(() =>
-      Effect.sync(() => {
-        get.set(signInNeeded, undefined);
-      })
-    )
-  );
+/** The listing. A fresh one also settles what a request found out about the sign-in. */
+export const accounts = Atom.transform(listing, (get, read) => {
+  get.subscribe(read, (result) => {
+    if (AsyncResult.isSuccess(result) && !result.waiting) {
+      get.set(signInNeeded, undefined);
+    }
+  });
+  return get(read);
 });
 
-/** Never show the previous sign-in's controls during a switch or after a failed read. */
+/** Never the previous sign-in's accounts during a switch. After a read that got no answer they stay. */
 export const shownAccounts = Atom.make((get) => {
-  const result = get(accounts);
+  const last = Option.getOrUndefined(AsyncResult.value(get(accounts)));
   const { account } = get(selected);
-  if (
-    !AsyncResult.isSuccess(result) ||
-    (account !== undefined && result.value.sign_in !== account)
-  ) {
-    return;
-  }
-  return result.value;
+  return account !== undefined && last?.sign_in !== account ? undefined : last;
 });
 
 // Account checks can return another sign-in. Keep the submitted form through

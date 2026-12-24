@@ -7,7 +7,6 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -22,6 +21,15 @@ import { CallFailed } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { consoleWorker } from "./console.ts";
+import { randomId } from "./random-id.ts";
+import {
+  makeAnswers,
+  noAnswer,
+  pageMemory,
+  remembering,
+  visit,
+  withMemory,
+} from "./remembered.ts";
 
 /** The console tab's engine client; `ConsolePage` sets it from `host.iii`. */
 export const consoleClient = Atom.make<ExtensionIii | undefined>(
@@ -137,12 +145,6 @@ const onReturn = ({ doc, win }: Tab, returned: () => void, focus: boolean) => {
   );
 };
 
-/**
- * 16 random bytes as hex. Not `crypto.randomUUID`: browsers offer it only on secure pages, and
- * iii's console is often reached over plain http on a private network.
- */
-const randomId = () => Hex.encode(crypto.getRandomValues(new Uint8Array(16)));
-
 /** The least time between two re-reads: the first change is told at once, the rest together. */
 const PACE = "1 second";
 /** After a reconnect the engine hears again what this tab observes; a change until then is read here. */
@@ -164,9 +166,15 @@ interface Signal {
 const signals = (
   sources: readonly Source[],
   {
+    heard,
     paced,
     reconnects,
-  }: { readonly paced: boolean; readonly reconnects: boolean }
+  }: {
+    /** Told of each call of a source at once, whatever the pace. */
+    readonly heard?: () => void;
+    readonly paced: boolean;
+    readonly reconnects: boolean;
+  }
 ): Stream.Stream<Signal, never, IIIWorker> =>
   Stream.callback<Signal, never, IIIWorker>((queue) =>
     Effect.gen(function* watchSignals() {
@@ -202,6 +210,7 @@ const signals = (
       const observed =
         functions.length > 0 &&
         (yield* observeCalls(functions, () => {
+          heard?.();
           changed(false);
         }));
       const returns = !observed || functions.length < sources.length;
@@ -334,16 +343,56 @@ interface Outcomes<A, E> {
   readonly complete: (answer: A) => boolean;
 }
 
+/** How a read's last answer is kept for the next visit. */
+interface Remembered<E> {
+  /** What the answer is kept under: it names everything the answer depends on. */
+  readonly key: (get: Atom.AtomContext) => string;
+  readonly unavailable: ((failure: E) => boolean) | undefined;
+}
+
 const kept = <A, E>(
   read: Read<A, E>,
   refreshOn: readonly Source[],
   paced: boolean,
-  { complete, unanswered }: Outcomes<A, E>
+  { complete, unanswered }: Outcomes<A, E>,
+  remembered: Remembered<E> | undefined
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
-  const changed = consoleRuntime.atom(
-    signals(refreshOn, { paced, reconnects: true })
+  const answers = makeAnswers<A>(
+    functionsOf(refreshOn).map((source) => source.function_id)
   );
-  const current = consoleRuntime.atom(read);
+  const changed = consoleRuntime.atom((get) => {
+    const memory = get(pageMemory);
+    return signals(refreshOn, {
+      heard: () => {
+        if (memory !== undefined) {
+          answers.changed(memory);
+        }
+      },
+      paced,
+      reconnects: true,
+    });
+  });
+  /** The memory of a read that is remembered, on a page that has one. */
+  const readingOf = (get: Atom.AtomContext) => {
+    const memory = get(pageMemory);
+    return memory === undefined || remembered === undefined
+      ? undefined
+      : {
+          answers,
+          key: remembered.key(get),
+          memory,
+          owner: shown,
+          unavailable:
+            remembered.unavailable ??
+            ((failure: E) =>
+              failure instanceof CallFailed && noAnswer(failure)),
+          visit: get(visit),
+        };
+  };
+  const current = consoleRuntime.atom((get) => {
+    const reading = readingOf(get);
+    return reading === undefined ? read(get) : remembering(read(get), reading);
+  });
   /** The connection came back and nothing was answered since: the worker may not be up yet. */
   const settling = Atom.make(false);
   /** How many reads in a row are to be made again. */
@@ -405,26 +454,53 @@ const kept = <A, E>(
       }
     });
   });
-  return Atom.transform(current, (get) => {
-    get.mount(keeper);
-    const result = get(current);
-    const quiet = get(settling) && get(missed) < QUIET_READS;
-    return quiet && AsyncResult.isFailure(result) && unanswered(result.cause)
-      ? Option.match(result.previousSuccess, {
-          onNone: () => result,
-          onSome: (last) => AsyncResult.waiting(last),
-        })
-      : result;
-  });
+  const shown: Atom.Atom<AsyncResult.AsyncResult<A, E>> = Atom.transform(
+    current,
+    (get) => {
+      get.mount(keeper);
+      // Asked for before any answer, by a read that is not remembered too: it dates the visit.
+      get(visit);
+      const reading = readingOf(get);
+      const answered = get(current);
+      const result =
+        reading === undefined ? answered : withMemory(answered, reading);
+      const quiet = get(settling) && get(missed) < QUIET_READS;
+      return quiet && AsyncResult.isFailure(result) && unanswered(result.cause)
+        ? Option.match(result.previousSuccess, {
+            onNone: () => result,
+            onSome: (last) => AsyncResult.waiting(last),
+          })
+        : result;
+    }
+  );
+  return shown;
 };
 
+/** Which failures of a read leave its last answer standing. */
+export interface UnavailableOption<E> {
+  /**
+   * Whether a failure only says that it could not be read just now, so the last answer stays shown,
+   * dated. Any other is an answer, a refusal or a missing sign-in among them: it clears what was
+   * there. `noAnswer` unless said; one of a read's own says it with that:
+   * `(failure) => noAnswer(failure) || failure instanceof StoreAway`.
+   */
+  readonly unavailable?: (failure: E | CallFailed) => boolean;
+}
+
 /** How `live` reads again. */
-export interface LiveOptions<A> extends PaceOptions {
+export interface LiveOptions<A, E = never>
+  extends PaceOptions, UnavailableOption<E> {
   /**
    * Whether an answer has everything it was asked for. One that has not is shown, and asked for
    * again as after a failed read.
    */
   readonly complete?: (answer: A) => boolean;
+  /**
+   * The name its last answer is kept under for the person's next visit to the page, with everything
+   * the answer depends on in it. Without one nothing is kept: a read of one's own may carry the
+   * state of a sign-in, which must never come from memory.
+   */
+  readonly remember?: string | ((get: Atom.AtomContext) => string);
 }
 
 /**
@@ -438,9 +514,26 @@ export interface LiveOptions<A> extends PaceOptions {
 export const live = <A, E>(
   read: Read<A, E>,
   refreshOn: readonly Source[],
-  { complete = () => true, paced = true }: LiveOptions<A> = {}
+  {
+    complete = () => true,
+    paced = true,
+    remember,
+    unavailable,
+  }: LiveOptions<A, E> = {}
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> =>
-  kept(read, refreshOn, paced, { complete, unanswered: () => true });
+  kept(
+    read,
+    refreshOn,
+    paced,
+    { complete, unanswered: () => true },
+    remember === undefined
+      ? undefined
+      : {
+          key: (get) =>
+            `live ${typeof remember === "string" ? remember : remember(get)}`,
+          unavailable,
+        }
+  );
 
 /** A query's input read from other atoms. */
 type Reader<I> = (get: Atom.AtomContext) => I;
@@ -449,6 +542,17 @@ type Reader<I> = (get: Atom.AtomContext) => I;
 const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
   typeof input === "function";
 
+/** How `query` reads, and whether its last answer is kept for the person's next visit. */
+export interface QueryOptions<E>
+  extends CallOptions, PaceOptions, UnavailableOption<E> {
+  /**
+   * Whether the last answer is kept in the tab's memory for the next visit: yes unless `false`, or
+   * unless the contract says `observable: false`, which `true` overrides for an answer that holds
+   * no secret. A `returnsCredential` answer is never kept, whatever this says.
+   */
+  readonly remember?: boolean;
+}
+
 /**
  * A function's output as an atom: `AsyncResult` of its output or its typed failures. It reads
  * again as `live` does when one of `refreshOn` runs (without `refreshOn`, when the person comes back
@@ -456,18 +560,28 @@ const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
  * (`(get) => ({ name: get(name) })`): it reads again when they change, with the same watcher.
  * `options` are `call`'s, such as `timeout` (the console's default without it), and `paced`. A
  * failure the contract types is the function's answer, and is read again by itself only after a
- * reconnect, when it may mean "not up yet". Define queries once, at module level or in an `Atom.family`, not while rendering.
+ * reconnect, when it may mean "not up yet". On a page inside `ConsolePage` its last answer is kept in
+ * the tab's memory (`remember`): the next visit shows it at once, `waiting` and dated when it was
+ * read, until the fresh one is there. Define queries once, at module level or in an `Atom.family`,
+ * not while rendering.
  */
 export const query = <I, O, E>(
   contract: FunctionSpec<I, O, E>,
   input: I | Reader<I>,
   refreshOn: readonly Source[] = [],
-  { paced = true, ...options }: CallOptions & PaceOptions = {}
+  {
+    paced = true,
+    remember = contract.observable !== false,
+    unavailable,
+    ...options
+  }: QueryOptions<E> = {}
 ): Atom.Atom<AsyncResult.AsyncResult<O, E | CallFailed>> => {
   // With nothing to observe, the person's return is all there is to read again on.
   const sources = refreshOn.length === 0 ? [tabReturn] : refreshOn;
+  const inputOf = (get: Atom.AtomContext) =>
+    isReader(input) ? input(get) : input;
   return kept(
-    (get) => call(contract, isReader(input) ? input(get) : input, options),
+    (get) => call(contract, inputOf(get), options),
     sources,
     paced,
     {
@@ -477,7 +591,14 @@ export const query = <I, O, E>(
           onNone: () => true,
           onSome: (failure) => failure instanceof CallFailed,
         }),
-    }
+    },
+    remember && contract.returnsCredential === undefined
+      ? {
+          key: (get) =>
+            `query ${contract.id} ${options.namespace ?? ""} ${JSON.stringify(inputOf(get))}`,
+          unavailable,
+        }
+      : undefined
   );
 };
 

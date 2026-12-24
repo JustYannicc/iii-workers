@@ -11,7 +11,7 @@ export default function setup(host: Host) {
     configurationId: "gateway",
     id: "gateway-models",
     render: (props) => (
-      <ConsolePage host={host}>
+      <ConsolePage host={host} remember={false}>
         <GatewayPage {...props} />
       </ConsolePage>
     ),

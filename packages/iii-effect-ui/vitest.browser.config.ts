@@ -8,6 +8,15 @@ import { installedChrome } from "./tests/chrome.ts";
 
 export default defineConfig({
   ...shared,
+  // The pages' own packages, found before the first test: one found while they run reloads it.
+  optimizeDeps: {
+    entries: [
+      "browser/*.test.tsx",
+      "../../workers/*/ui/page.tsx",
+      "../../workers/*/ui/src/**/*.tsx",
+      "../console-blocks/src/**/*.tsx",
+    ],
+  },
   resolve: {
     alias: [
       {

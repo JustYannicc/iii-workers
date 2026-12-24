@@ -24,10 +24,17 @@ import {
   FieldLabel,
 } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { failureOf } from "iii-effect-ui";
-import { PageScroll, useAtom, useAtomValue } from "iii-effect-ui/react";
+import {
+  LastUpdate,
+  PageScroll,
+  useAtom,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { CircleAlert, Hand } from "lucide-react";
 
 import { BlankName } from "../../src/contracts.ts";
@@ -44,9 +51,10 @@ const failureText = (error: Error | undefined) => {
 /** What greeter::greet says for the name so far, or why it says nothing. */
 const Preview = () => {
   const result = useAtomValue(preview);
+  const last = AsyncResult.value(result);
   let text = "…";
-  if (AsyncResult.isSuccess(result)) {
-    text = result.value.message;
+  if (Option.isSome(last)) {
+    text = last.value.message;
   } else if (AsyncResult.isFailure(result)) {
     text = failureText(failureOf(result));
   }
@@ -56,6 +64,14 @@ const Preview = () => {
     </p>
   );
 };
+
+/** Says when the greeting is from an earlier visit. */
+const Age = () => (
+  <LastUpdate
+    onRetry={useAtomRefresh(preview)}
+    result={useAtomValue(preview)}
+  />
+);
 
 /** What greeter::welcome said, once it was asked; a blank name is the field's error instead. */
 const Welcomed = ({
@@ -153,6 +169,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
       />
       <PageMain>
         <PageScroll label="Greeter">
+          <Age />
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
               <Card>

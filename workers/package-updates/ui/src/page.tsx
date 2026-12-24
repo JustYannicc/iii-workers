@@ -10,8 +10,14 @@ import {
   StatusPanel,
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { PageScroll, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import {
+  LastUpdate,
+  PageScroll,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { PackageCheck } from "lucide-react";
 
 import type { UpdateReport } from "../../src/contracts.ts";
@@ -52,14 +58,21 @@ const Releases = ({ data }: { readonly data: UpdateReport }) => (
 
 export const Summary = () => {
   const result = useAtomValue(report);
-  if (AsyncResult.isSuccess(result)) {
-    return result.value === null ? (
-      <EmptyState
-        title="No update report"
-        description="Waiting for a valid report from the updater."
-      />
-    ) : (
-      <Releases data={result.value} />
+  const refresh = useAtomRefresh(report);
+  const last = AsyncResult.value(result);
+  if (Option.isSome(last)) {
+    return (
+      <>
+        <LastUpdate onRetry={refresh} result={result} />
+        {last.value === null ? (
+          <EmptyState
+            title="No update report"
+            description="Waiting for a valid report from the updater."
+          />
+        ) : (
+          <Releases data={last.value} />
+        )}
+      </>
     );
   }
   return AsyncResult.isFailure(result) ? (

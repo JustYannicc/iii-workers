@@ -52,6 +52,7 @@ const [removing, removeOne] = useAtom(removeAccount);
 | --- | --- |
 | `query(contract, input, refreshOn?, options?)` | An atom of the function's `AsyncResult`. It calls the function through the contract (input encoded, output decoded, the contract's failures typed) and calls it again when one of `refreshOn` runs: a contract, an id, a full observer source with filters, or `tabReturn`. It keeps itself current as `live` does. While it reads again, the last output stays shown (`waiting`). Without `refreshOn`, or on a console that refuses to observe, it reads again when the person comes back to the tab, as iii's `useWorkerLive` does. |
 | `live(read, refreshOn, options?)` | `query` for a read of your own: an Effect, or several calls as one. See [Staying current](#staying-current). |
+| `noAnswer(failure)`, `standingOf(result, visit)`, `visit` | For the last data of an earlier visit: whether a failure says that a call got no answer, how what a read shows stands in this visit, and this visit as an atom. See [The last data at once](#the-last-data-at-once). |
 | `tabReturn` | A source for `refreshOn`: the person coming back to the tab. For what changes in another tab and no function tells, such as a sign-in another worker runs. |
 | `action(contract, options?)` | An atom you set with the input to call the function; it holds the last `AsyncResult`. `options` for both are `call`'s, such as `timeout`; without one, the console's default applies. |
 | `callNow(client, contract, input, options?)` | One call, now, as a promise: for code that runs outside an atom's read, such as a flow driven by timers and clicks (the gateway's sign-in). `client` is `get(consoleClient)`; it resolves with the output and rejects with the contract's typed failure or `CallFailed`. Not a registry made for one call: the call settles even after the page closes. |
@@ -63,7 +64,7 @@ const [removing, removeOne] = useAtom(removeAccount);
 | `consoleWorker(iii)` | The console tab's engine client (`host.iii`) as an `IIIWorker`. |
 | `failureOf(result)` | The typed failure an `AsyncResult` holds, or `undefined`: what a page words for the person, by class (`error instanceof SignInRequired`). |
 | `iii-effect-ui/tsconfig.page.json` | The one tsconfig a page extends: `{ "extends": "iii-effect-ui/tsconfig.page.json", "include": ["page.tsx", "src"] }` in `ui/tsconfig.json`. |
-| `iii-effect-ui/react`: `ConsolePage`, `PageScroll`, `useAtom`, `useAtomValue`, `useAtomSet`, `useAtomRefresh`, `useAtomMount` | `ConsolePage` gives the page's atoms the tab's engine client. Put `<PageScroll label={title}>` directly inside iii's `PageMain` so the content can scroll. Use the header title to name the section for screen readers. When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself. The hooks are `@effect/atom-react`'s. |
+| `iii-effect-ui/react`: `ConsolePage`, `PageScroll`, `LastUpdate`, `useStanding`, `useAtom`, `useAtomValue`, `useAtomSet`, `useAtomRefresh`, `useAtomMount` | `ConsolePage` gives the page's atoms the tab's engine client. Put `<PageScroll label={title}>` directly inside iii's `PageMain` so the content can scroll. Use the header title to name the section for screen readers. When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself. `LastUpdate` says that the data is being updated, or how old it is, and `useStanding` whether a button may act on it: see [The last data at once](#the-last-data-at-once). The other hooks are `@effect/atom-react`'s. |
 | `iii-effect-ui/testing`: `fakeConsole(answer, connection?)` | The console's engine client in memory: answers calls, keeps handlers and observers, and `fire(id, payload?)` runs what observes a function, handing it `payload`. Its connection is `"connected"` unless `connection.state` says otherwise (any value, to test decoding), handed to a listener when it subscribes as the browser SDK does (`firesOnSubscribe: false` holds it back); `connection(state)` changes it and tells every listener. |
 
 ## Staying current
@@ -80,6 +81,30 @@ A page shows what changes elsewhere without a reload, and what it asks of the en
 A page with a pace of its own says `{ paced: false }` in the options: each change is read at once, and only a read that failed after a reconnect is made again. The gateway's page does, which clears a figure the moment it may be old and reads every minute by itself.
 
 Refreshing the atom (`useAtomRefresh`, `registry.refresh`) reads at once, whatever the pace. A function that takes a secret says `observable: false`, and the engine refuses its observers: raise an event for what it changed, and name that in `refreshOn`.
+
+## The last data at once
+
+The console takes a page away when the person leaves it, and its atoms end with it: everything typed, every timer, a sign-in under way. What its reads last answered stays in the tab's memory for an hour after the last page of the worker closed, so the next visit shows it at once and takes the fresh answer in when it is there. Nothing is written to the browser's storage, and a reload starts empty.
+
+```tsx
+const result = useAtomValue(words);
+const last = AsyncResult.value(result); // also behind a failure, unlike AsyncResult.isSuccess
+const { kind } = useStanding(result);
+
+<PageScroll label="Words">
+  <LastUpdate onRetry={useAtomRefresh(words)} result={result} />…
+  <Button disabled={kind !== "fresh"}>Remove</Button>
+</PageScroll>;
+```
+
+- **Old data never looks live.** It is `waiting` and dated when it was read. `LastUpdate` says "Updating…" until the fresh answer is there, and how old the data is, with **Try again**, when none could be had. Put it first in `PageScroll`; a page with a line of its own about reading says it there.
+- **A button that changes something acts only on this visit's answer.** `useStanding(result).kind` is `"fresh"` from the first answer of the visit on, later re-reads included. It is `"updating"` or `"not_updated"` (with `at`) for older data, and for data whose last read failed.
+- **A refusal clears it,** for this visit and the next. So does any failure but a call that got no answer (`noAnswer`: it took too long, its worker is away or crashed). A read's typed failures are answers and clear too, unless `unavailable` names them: `{ unavailable: (failure) => noAnswer(failure) || failure instanceof StoreAway }`. Given `unavailable`, it alone decides.
+- **What a call may have changed does not come back.** When one of a read's `refreshOn` is called from the tab, or heard of while the page is open, an answer from before it is not shown on the next visit, whether or not the page stayed to read again.
+- **What a setting points elsewhere is dropped.** `<ConsolePage forgetOn={POINTS_ELSEWHERE} host={host}>`, with `const POINTS_ELSEWHERE = [configChangeId("words")]`, clears everything the page keeps when one of these runs, also while the page is closed.
+- **What is kept.** `query` keeps its answers unless it says `remember: false`, or the contract says `observable: false`, which `remember: true` overrides for an answer that holds no secret; a `returnsCredential` answer is never kept. `live` keeps nothing unless it is given a name, with everything the answer depends on in it: `{ remember: (get) => `words ${get(language)}` }`. A read that can carry a sign-in's link, code or state is never given one. `<ConsolePage remember={false}>` keeps nothing of a page.
+
+A test opens a page twice on one `fakeConsole` with the second visit's answers held back: [`browser/last-data.test.tsx`](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-ui/browser/last-data.test.tsx) does it for the workers' pages.
 
 ## Writes that must not go out late
 

@@ -13,6 +13,9 @@ import { IIIWorker, isRecord } from "iii-effect/client";
 import type { Handler, Request } from "iii-effect/client";
 import { CallFailed, ObserveFailed } from "iii-effect/contract";
 
+import { memoryOf } from "./remembered.ts";
+import type { Memory } from "./remembered.ts";
+
 /** A failure the console's client rejected with, as the CallFailed `call` expects. */
 const callFailed = (functionId: string, error: unknown) =>
   new CallFailed({
@@ -30,6 +33,22 @@ const answerOf = (functionId: string, answer: Promise<unknown>) =>
     catch: (error) => callFailed(functionId, error),
     try: async () => await answer,
   });
+
+/** `answer`, telling `memory` when the call ended, whether or not anything still waits for it. */
+const settles = async (
+  memory: Memory,
+  functionId: string,
+  answer: Promise<unknown>
+) => {
+  try {
+    const value = await answer;
+    memory.ended(functionId, true);
+    return value;
+  } catch (error) {
+    memory.ended(functionId, false);
+    throw error;
+  }
+};
 
 /**
  * Hands a call to the console's client now, synchronously, and keeps nothing of its payload while
@@ -49,15 +68,22 @@ const send = (
       })
     );
   }
+  const memory = memoryOf(iii);
+  // What it may change is outdated from here on, also for a page that closes before it ends.
+  memory.changed(functionId);
   try {
     return answerOf(
       functionId,
-      iii.call(functionId, payload, {
-        ...(namespace === undefined ? {} : { namespace }),
-        ...(timeout === undefined
-          ? {}
-          : { timeoutMs: Duration.toMillis(timeout) }),
-      })
+      settles(
+        memory,
+        functionId,
+        iii.call(functionId, payload, {
+          ...(namespace === undefined ? {} : { namespace }),
+          ...(timeout === undefined
+            ? {}
+            : { timeoutMs: Duration.toMillis(timeout) }),
+        })
+      )
     );
   } catch (error) {
     return Effect.fail(callFailed(functionId, error));

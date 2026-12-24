@@ -18,9 +18,17 @@ import {
 } from "console-blocks/ui/card";
 import { Field, FieldDescription, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { PageScroll, useAtom, useAtomValue } from "iii-effect-ui/react";
+import {
+  LastUpdate,
+  PageScroll,
+  useAtom,
+  useAtomRefresh,
+  useAtomValue,
+  useStanding,
+} from "iii-effect-ui/react";
 import { BookA, CircleAlert } from "lucide-react";
 import { useEffect } from "react";
 
@@ -156,15 +164,18 @@ const languagesText = (entry: Entry, wordIsActive: boolean) => {
 /** One entry: its word, what it replaces, and the buttons for it. */
 const Row = ({
   entry,
+  fresh,
   wordIsActive,
 }: {
   readonly entry: Entry;
+  /** Whether the list was read in this visit: only then may its buttons act on it. */
+  readonly fresh: boolean;
   readonly wordIsActive: boolean;
 }) => {
   const [approving, approveIt] = useAtom(approveWord);
   const [removing, removeIt] = useAtom(removeWord);
   // One answer at a time: a second click before the first answers would find nothing to act on.
-  const busy = approving.waiting || removing.waiting;
+  const locked = !fresh || approving.waiting || removing.waiting;
   const suggested = entry.status === "suggested";
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-b-0">
@@ -191,7 +202,7 @@ const Row = ({
         )}
         {suggested ? (
           <Button
-            disabled={busy}
+            disabled={locked}
             onClick={() => {
               approveIt({ word: entry.word });
             }}
@@ -201,7 +212,7 @@ const Row = ({
           </Button>
         ) : null}
         <Button
-          disabled={busy}
+          disabled={locked}
           onClick={() => {
             removeIt({ status: entry.status, word: entry.word });
           }}
@@ -220,6 +231,7 @@ const Section = ({
   active,
   description,
   empty,
+  fresh,
   rows,
   title,
 }: {
@@ -227,6 +239,7 @@ const Section = ({
   readonly active: ReadonlySet<string>;
   readonly description: string;
   readonly empty: string;
+  readonly fresh: boolean;
   readonly rows: readonly Entry[];
   readonly title: string;
 }) => (
@@ -243,6 +256,7 @@ const Section = ({
           {rows.map((entry) => (
             <Row
               entry={entry}
+              fresh={fresh}
               key={`${entry.status}:${entry.word}`}
               wordIsActive={active.has(keyOf(entry.word))}
             />
@@ -258,15 +272,16 @@ const Lists = () => {
   const result = useAtomValue(entries);
   const [approved] = useAtom(approveWord);
   const [removed] = useAtom(removeWord);
-  if (AsyncResult.isFailure(result)) {
-    return <Failed result={result} title="The dictionary could not be read" />;
-  }
-  if (!AsyncResult.isSuccess(result)) {
-    return (
+  const fresh = useStanding(result).kind === "fresh";
+  const last = AsyncResult.value(result);
+  if (Option.isNone(last)) {
+    return AsyncResult.isFailure(result) ? (
+      <Failed result={result} title="The dictionary could not be read" />
+    ) : (
       <p className="text-muted-foreground text-sm">Reading the dictionary…</p>
     );
   }
-  const all = result.value.entries;
+  const { entries: all, version } = last.value;
   const active = new Set(
     all
       .filter((entry) => entry.status === "active")
@@ -280,18 +295,26 @@ const Lists = () => {
         active={active}
         description="Learned by your devices and agents. Approve them to have them applied."
         empty="Nothing waits for you."
+        fresh={fresh}
         rows={all.filter((entry) => entry.status === "suggested")}
         title="Suggestions"
       />
       <Section
         active={active}
-        description={`Version ${result.value.version}. Dictation, spelling checks and speech use these.`}
+        description={`Version ${version}. Dictation, spelling checks and speech use these.`}
         empty="No words yet."
+        fresh={fresh}
         rows={all.filter((entry) => entry.status === "active")}
         title="Your words"
       />
     </>
   );
+};
+
+/** Says when the words are from an earlier visit. */
+const Age = () => {
+  const result = useAtomValue(entries);
+  return <LastUpdate onRetry={useAtomRefresh(entries)} result={result} />;
 };
 
 export const Page = ({ onRequestClose }: PageRenderProps) => (
@@ -304,6 +327,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
     />
     <PageMain>
       <PageScroll label="Dictionary">
+        <Age />
         <Blocks>
           <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
             <AddWord />

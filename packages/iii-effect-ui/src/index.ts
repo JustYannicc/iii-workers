@@ -20,5 +20,13 @@ export {
   query,
   tabReturn,
 } from "./page.ts";
-export type { LiveOptions, PaceOptions, Source } from "./page.ts";
+export type {
+  LiveOptions,
+  PaceOptions,
+  QueryOptions,
+  Source,
+  UnavailableOption,
+} from "./page.ts";
+export { noAnswer, standingOf, visit } from "./remembered.ts";
+export type { Standing, Visit } from "./remembered.ts";
 export { failureOf } from "./result.ts";

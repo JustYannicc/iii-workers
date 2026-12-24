@@ -4,6 +4,7 @@ import { test } from "vitest";
 
 import {
   foreignIds,
+  lastDataProblems,
   pageBuildProblems,
   pageScrollProblems,
 } from "./worker-ui.ts";
@@ -216,6 +217,38 @@ test("what a page draws in iii's PageMain scrolls: PageScroll directly inside it
       ["<PageMain>{/* <PageScroll> */}<Rows /></PageMain>"],
       []
     ).length,
+    1
+  );
+});
+
+test("a page that keeps a read's last answer says when it is from an earlier visit", () => {
+  const state =
+    'import { query } from "iii-effect-ui";\nexport const rows = query(list, {});';
+  const root = "<ConsolePage host={host}><Page /></ConsolePage>";
+  assert.equal(lastDataProblems([state, root]).length, 1);
+  assert.equal(
+    lastDataProblems([state, root, "{/* <LastUpdate /> */}"]).length,
+    1,
+    "in a comment it says nothing"
+  );
+  for (const said of [
+    "<LastUpdate onRetry={again} result={result} />",
+    "const { kind } = useStanding(result);",
+  ]) {
+    assert.deepEqual(lastDataProblems([state, root, said]), []);
+  }
+  assert.deepEqual(
+    lastDataProblems([
+      state,
+      "<ConsolePage host={host} remember={false}><Page /></ConsolePage>",
+    ]),
+    []
+  );
+  // A read of one's own keeps nothing unless it is given a name.
+  const own = 'import { live } from "iii-effect-ui";\nlive(read, []';
+  assert.deepEqual(lastDataProblems([`${own});`, root]), []);
+  assert.equal(
+    lastDataProblems([`${own}, { remember: "rows" });`, root]).length,
     1
   );
 });
