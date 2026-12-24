@@ -373,7 +373,7 @@ test("a run the harness stopped goes on, once per turn that ended, or is over", 
   );
 });
 
-const FAILED = { code: "llm.permanent", retryable: false };
+const LASTING = { code: "harness.context_overflow", retryable: false };
 /** A failure the harness calls lasting, which passes once the router knows this worker again. */
 const UNKNOWN = { code: "harness.unknown_model", retryable: false };
 
@@ -391,7 +391,7 @@ test("a run whose turn fails for good is over, one that may go on is tried again
       yield* lookAfter(run);
       yield* lookAfter(yield* now);
       assert.equal(world.retried.length, 1);
-      const long = { at: 0, times: 29 };
+      const long = { at: Date.now() - 61 * 60_000, times: 29 };
       assert.ok(yield* store.keepRetried(yield* now, long));
       yield* lookAfter(yield* now);
       assert.equal(world.retried.length, 2);
@@ -403,16 +403,60 @@ test("a run whose turn fails for good is over, one that may go on is tried again
   );
 });
 
-test("a run the harness will not take again is over at once", async () => {
+test("an outage never ends a run, what no try gets past does at once", async () => {
   const world = makeWorld();
   await onWorld(
     world,
     Effect.gen(function* failing() {
-      const { run, seen } = yield* running(world);
-      world.status = { failure: FAILED, status: "failed" };
-      yield* lookAfter(run);
-      assert.deepEqual(world.retried, []);
+      const { id, run, seen } = yield* running(world);
+      const store = yield* Store;
+      const now = store
+        .run({ automation: id, id: run.id })
+        .pipe(Effect.map(Option.getOrThrow));
+      for (const code of [
+        "function_not_found",
+        "harness.turn_internal",
+        "router/unknown_provider",
+      ]) {
+        world.status = {
+          failure: { code, retryable: false },
+          status: "failed",
+        };
+        yield* lookAfter(yield* now);
+        assert.notEqual((yield* seen)[0], "failed", code);
+        // It waits for the person: what fails after that is a new failure.
+        world.status = { open_asks: 1, status: "completed" };
+        yield* lookAfter(yield* now);
+        assert.equal((yield* now).retried, undefined);
+      }
+      assert.equal(world.retried.length, 3);
+      world.status = { failure: LASTING, status: "failed" };
+      yield* lookAfter(yield* now);
       assert.equal((yield* seen)[0], "failed");
+      assert.equal(world.retried.length, 3);
+    })
+  );
+});
+
+test("an old copy changes nothing, and a correction brings back nothing", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* savingLate() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const { automation } = yield* call(getAutomation, { id });
+      yield* call(switchAutomation, { id, to: "remove" });
+      const old = { ...invoices, id, on: true, revision: automation.revision };
+      const refused = yield* Effect.flip(call(saveAutomation, old));
+      assert.equal(refused._tag, "ChangedMeanwhile");
+      yield* call(saveAutomation, { ...invoices, id, name: "Bills" });
+      const { automation: kept } = yield* call(getAutomation, { id });
+      assert.deepEqual(
+        [kept.name, kept.on, kept.removed],
+        ["Bills", false, true]
+      );
+      yield* call(saveAutomation, { ...invoices, id, on: true });
+      assert.equal((yield* call(listAutomations, {})).automations.length, 1);
     })
   );
 });
@@ -810,6 +854,30 @@ test("started by hand, a scheduled one reads today, and one that needs its event
       const { chat } = yield* call(runAutomation, { id: today.id });
       const { written } = yield* nextMessage(chat);
       assert.match(JSON.stringify(written), /"id":"\d{4}-\d{2}-\d{2}"/u);
+    })
+  );
+});
+
+test("another event that names its change alike starts a run of its own", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* changingEvents() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const first = yield* watching(world);
+      assert.deepEqual(yield* deliver(first, arrived), { started: true });
+      assert.deepEqual(yield* deliver(first, arrived), { started: false });
+      yield* call(saveAutomation, {
+        ...invoices,
+        id,
+        steps: invoices.steps.map((step) => ({
+          ...step,
+          with: { id: "{{event.event_id}}" },
+        })),
+        trigger: { event: "mail::on-changed", kind: "event" },
+      });
+      const second = yield* watching(world);
+      assert.deepEqual(yield* deliver(second, arrived), { started: true });
     })
   );
 });

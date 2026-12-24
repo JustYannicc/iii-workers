@@ -62,6 +62,19 @@ const facts: Facts = new Map([
       private: false,
     },
   ],
+  [
+    "data::either",
+    {
+      gives: {
+        oneOf: [
+          { properties: { data: { properties: { x: {} } } } },
+          { properties: { data: { properties: { y: {} } } } },
+        ],
+      },
+      needs: [],
+      private: false,
+    },
+  ],
   ["rows::on-changed", { needs: [], private: true, watchedWith: ["db"] }],
 ]);
 const read: Step = {
@@ -426,6 +439,14 @@ const uses = (called: string, text: string) =>
 test("a field is missing only where the schema rules it out", () => {
   assert.deepEqual(uses("chat::post", "{{first.ts}}"), []);
   assert.deepEqual(uses("either::way", "{{first.id}} {{first.b}}"), []);
+  assert.deepEqual(
+    uses("data::either", "{{first.data.x}} {{first.data.y}}"),
+    []
+  );
+  assert.match(
+    uses("data::either", "{{first.data.z}}").join(","),
+    /no z there/u
+  );
   assert.match(uses("either::way", "{{first.c}}").join(","), /no c there/u);
 });
 
@@ -447,6 +468,8 @@ test("an event with private content, or one that must be told what to watch, sta
     "browser::on-network-event",
     "voice::on-transcript",
     "gateway::turn",
+    "github::on-called",
+    "laptop/session::on-message-added",
     "judge-typesafe::on-anything",
     "mail::on-config-change",
     "mail::on_secret_changed",
@@ -488,4 +511,15 @@ test("what each learned inside an if stays inside each", () => {
     facts
   );
   assert.match(problems.join(","), /nothing before it is called inner/u);
+});
+
+test("a think step's own words are looked at too", () => {
+  const think: Step = {
+    answer: { text: "a reply to {{nobody.name}}" },
+    id: "draft",
+    kind: "think",
+    prompt: "{{event.id}}",
+    title: "Draft",
+  };
+  assert.match(only([think]), /nothing before it is called nobody/u);
 });

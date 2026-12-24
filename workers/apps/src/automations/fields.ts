@@ -10,6 +10,7 @@ const Node = Schema.Struct({
   anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
   items: Schema.optionalKey(Schema.Json),
   oneOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+  patternProperties: Schema.optionalKey(Schema.Json),
   properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   type: Schema.optionalKey(Schema.Json),
 });
@@ -51,6 +52,7 @@ const DEEPEST = 12;
 const saysMore = (node: typeof Node.Type): boolean =>
   node.properties !== undefined ||
   node.items !== undefined ||
+  node.patternProperties !== undefined ||
   node.additionalProperties !== undefined;
 
 /** The places a node may stand for: itself, and each way it can be, `null` aside. */
@@ -72,24 +74,33 @@ const ways = (place: Place, depth = 0): readonly (typeof Node.Type)[] => {
 const step = (place: Place, key: string): Found => {
   const nodes = ways(place).filter((node) => node.type !== "null");
   const has = new Set<string>();
+  /** What it is in each way the place can be that has it. */
+  const found: Schema.Json[] = [];
   let silent = nodes.length === 0;
   for (const node of nodes) {
     const names = Object.keys(node.properties ?? {});
     const inner = names.includes(key) ? node.properties?.[key] : undefined;
     if (inner !== undefined) {
-      return { kind: "there", place: { node: inner, root: place.root } };
+      found.push(inner);
     }
     if (node.items !== undefined && /^\d+$/u.test(key)) {
-      return { kind: "there", place: { node: node.items, root: place.root } };
+      found.push(node.items);
     }
     // Named fields and others beside them: what those are is not said.
     const isOpen =
-      node.additionalProperties !== undefined &&
-      node.additionalProperties !== false;
+      node.patternProperties !== undefined ||
+      (node.additionalProperties !== undefined &&
+        node.additionalProperties !== false);
     silent ||= isOpen || (names.length === 0 && node.items === undefined);
     for (const name of names) {
       has.add(name);
     }
+  }
+  if (found.length > 0) {
+    return {
+      kind: "there",
+      place: { node: { anyOf: found }, root: place.root },
+    };
   }
   return silent
     ? { kind: "unknown" }

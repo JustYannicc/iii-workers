@@ -164,7 +164,6 @@ const NOT_ITS_OWN = new Set([
   "changedAt",
   "createdAt",
   "removed",
-  "revision",
   "savedIn",
   "since",
   "stoppedAt",
@@ -266,7 +265,8 @@ const changedOf = (
     createdAt: was.createdAt,
     id: was.id,
     on,
-    removed: false,
+    // A correction brings back nothing: only switching it on does.
+    removed: was.removed && !on,
     revision,
     since: now,
     watchedAs: revision,
@@ -283,10 +283,13 @@ const changedOf = (
 
 export const saveLive = implement(
   saveAutomation,
-  ({ id, on: wanted, ...definition }) =>
+  ({ id, on: wanted, revision, ...definition }) =>
     Effect.gen(function* save() {
       const log = yield* EvlogLogger;
       const was = id === undefined ? undefined : yield* existing(id);
+      if (was !== undefined && (revision ?? was.revision) !== was.revision) {
+        return yield* new ChangedMeanwhile({ id: was.id });
+      }
       const { asks, older, problems } = yield* inspect(definition);
       if (problems.length > 0) {
         log.set({ automation: { problems: problems.length } });

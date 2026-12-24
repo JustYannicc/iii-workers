@@ -59,8 +59,15 @@ export const runOfChat = (
 /** Who asked for a run: its ids are kept apart, so a run by hand never stands in for an event's. */
 export type By = "event" | "hand";
 
-/** The run's id: the same for the same change delivered twice, where the event names the change. */
-const runIdOf = (by: By, event: Schema.Json): string => {
+/**
+ * The run's id: the same for the same change delivered twice, where the event names the change. Two
+ * events may name one change alike, such as a mail that arrived and was labelled at once.
+ */
+const runIdOf = (
+  by: By,
+  { trigger }: Automation,
+  event: Schema.Json
+): string => {
   const named =
     Predicate.hasProperty(event, "event_id") &&
     Predicate.isString(event.event_id)
@@ -68,7 +75,16 @@ const runIdOf = (by: By, event: Schema.Json): string => {
       : undefined;
   return named === undefined
     ? randomUUID()
-    : createHash("sha256").update(`${by}:${named}`).digest("hex").slice(0, 32);
+    : createHash("sha256")
+        .update(
+          JSON.stringify([
+            by,
+            trigger.kind === "event" ? trigger.event : trigger.kind,
+            named,
+          ])
+        )
+        .digest("hex")
+        .slice(0, 32);
 };
 
 /** All a run may call: what its steps name, nothing else on the engine. */
@@ -147,7 +163,7 @@ export const newRun = (automation: Automation, event: Schema.Json, by: By) =>
     const run: Run = {
       automation: automation.id,
       event,
-      id: runIdOf(by, event),
+      id: runIdOf(by, automation, event),
       name: automation.name,
       startedAt: yield* Clock.currentTimeMillis,
       state: "starting",
@@ -235,31 +251,31 @@ export const isToStop = (run: Run, { stoppedAt }: Automation): boolean =>
 const MINUTE = 60_000;
 /** With an hour between the last ones, about a day. */
 const MOST_RETRIES = 30;
-/** Failures the harness calls lasting and that pass once llm-router knows this worker again. */
-const PASSES = new Set([
-  "harness.unknown_model",
-  "llm.unknown_model",
-  "router/no_provider_for_model",
-  "router/provider_unavailable",
+/**
+ * Failures no later try gets past. Every other one is tried again, also those the harness calls
+ * lasting: a router or a worker that starts anew at the wrong moment looks like that to it.
+ */
+const LASTS = new Set([
+  "harness.budget_exceeded",
+  "harness.context_overflow",
+  "router/context_overflow",
 ]);
 
 /** Goes on with a run the harness gave up on, more and more seldom, and not for ever. */
-const tryAgain = (
-  run: Run,
-  failure: { readonly code: string; readonly retryable: boolean } | undefined
-) =>
+const tryAgain = (run: Run, code = "no reason given") =>
   Effect.gen(function* tryRunAgain() {
-    const code = failure?.code ?? "no reason given";
-    const { at = 0, times = 0 } = run.retried ?? {};
-    const isLasting = failure?.retryable === false && !PASSES.has(failure.code);
-    if (isLasting || times >= MOST_RETRIES) {
+    const now = yield* Clock.currentTimeMillis;
+    const { at = 0, times: before = 0 } = run.retried ?? {};
+    const pauseAfter = (times: number) =>
+      times === 0 ? 0 : Math.min(2 ** (times - 1), 60) * MINUTE;
+    // Long after the last try was due it had got on: this failure is a new one.
+    const times = now > at + pauseAfter(before) + 60 * MINUTE ? 0 : before;
+    if (LASTS.has(code) || times >= MOST_RETRIES) {
       yield* finish(run, `The harness could not go on with it (${code}).`);
       return;
     }
-    const now = yield* Clock.currentTimeMillis;
-    const pause = times === 0 ? 0 : Math.min(2 ** (times - 1), 60) * MINUTE;
     // A little early counts: it is looked at once a minute.
-    if (now < at + pause - MINUTE / 2) {
+    if (now < at + pauseAfter(times) - MINUTE / 2) {
       return;
     }
     const store = yield* Store;
@@ -267,6 +283,14 @@ const tryAgain = (
       yield* call(harnessRetry, { session_id: chatOf(run) });
     }
   });
+
+/** It got to a step that waits for the person: failures from here on are new ones. */
+const gotOn = (run: Run) =>
+  run.retried === undefined
+    ? Effect.void
+    : Effect.gen(function* forgetRetries() {
+        yield* (yield* Store).keepRetried(run, undefined);
+      });
 
 /**
  * Looks after a run the harness has: one it gave up on while this worker or the router was away goes
@@ -282,15 +306,12 @@ export const lookAfter = (run: Run) =>
     } else if (found.status === "cancelled") {
       yield* finish(run, "It was stopped.");
     } else if (found.status === "failed") {
-      yield* tryAgain(run, found.failure ?? undefined);
-    } else if (found.status !== "completed") {
-      if (run.retried !== undefined && found.status !== "running") {
-        // It got on to a step that waits: failures from here on are new ones.
-        yield* (yield* Store).keepRetried(run, undefined);
-      }
-    } else if ((found.open_asks ?? 0) === 0) {
+      yield* tryAgain(run, found.failure?.code);
+    } else if (found.status === "completed" && (found.open_asks ?? 0) === 0) {
       // Once per turn that ended, however often it is looked at.
       yield* send(run, GO_ON, `${chat}/${found.turn_id ?? ""}`);
+    } else if (found.status !== "running") {
+      yield* gotOn(run);
     }
   });
 
