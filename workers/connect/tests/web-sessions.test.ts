@@ -2492,6 +2492,55 @@ for (const [what, before] of [
   });
 }
 
+test("a list that does not say which sign-in is open keeps no account at the mercy of one whose time is up", async () => {
+  const forgotten: unknown[] = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* timeUp() {
+      yield* openedFirst;
+      yield* saysOpen({
+        active_sign_in: "one",
+        active_until: "1970-01-01T00:10:00.000Z",
+      });
+      assert.equal((yield* openFor("browser:tab"))?.first, true);
+      yield* TestClock.adjust("11 minutes");
+      // As an old web-sessions lists the next one, which somebody else started.
+      yield* saysOpen({});
+      const answer = yield* cancel("one");
+      return { answer, left: (yield* accountsOf()).length };
+    }).pipe(
+      Effect.provide(keeperAs("web-sessions", { forgotten })),
+      Effect.provide(TestClock.layer())
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { answer: { cancelled: false }, left: 1 });
+  assert.deepEqual(forgotten, []);
+});
+
+test("a sign-in opened by another press than the one that made the account is not said to have made it", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* another() {
+      yield* openedFirst;
+      const [record] = yield* accountsOf();
+      assert.ok(record !== undefined);
+      yield* keepOpened(record, { id: "two", tab: "tab-two" }, "another");
+      return {
+        answer: yield* cancel("two"),
+        open: yield* openFor("browser:tab"),
+      };
+    }).pipe(Effect.provide(keeperAs("web-sessions", {})))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    answer: { cancelled: false },
+    open: { id: "two", tab: "tab-two" },
+  });
+});
+
 test("Cancel leaves an account that connected before it arrived, with its session", async () => {
   const forgotten: unknown[] = [];
   const world = makeWorld();

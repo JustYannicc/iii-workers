@@ -2,7 +2,7 @@
 // whether the sign-in finished as the person pressed it, so connect decides, on the stored record:
 // the account goes only while the very sign-in that made it is open and no session was ever placed
 // for it. One that was here before stays, whatever became of its sign-ins.
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -30,8 +30,9 @@ export const webCancelLive = implement(webCancelFn, (input) =>
     const log = yield* EvlogLogger;
     const { service, suite } = yield* suiteOfAccounts(input.service);
     log.set({ connect: { account: input.account, service: suite } });
+    const at = yield* Clock.currentTimeMillis;
     const isStillOpen = (stored: AccountRecord) =>
-      madeByOpen(stored) && stored.web_open?.id === input.sign_in;
+      madeByOpen(stored, at) && stored.web_open?.id === input.sign_in;
     const kept = yield* storedAccount({
       account: input.account,
       service: suite,
