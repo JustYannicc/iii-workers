@@ -66,6 +66,7 @@ export {
 } from "./capacity-contract.ts";
 export {
   BalanceFailed,
+  balanceApply,
   balanceExplain,
   balanceRun,
   balanceShares,

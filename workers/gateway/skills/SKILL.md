@@ -10,7 +10,7 @@ The front door listens on its own address and passes model requests to a CLIProx
 
 CLIProxyAPI pools model subscriptions (Claude, Codex, xAI and others) behind one address. This worker reads what such a proxy knows, through its own management API, and gives it typed functions on the engine: the accounts with their state, cooldowns and the vendor's limit figures (percent used, reset time, per window), the models on offer, and request counts per account. Its accounts page in iii's console (Models) also turns accounts on and off, removes them and signs new ones in, through the proxy's own management calls.
 
-The balancer works out each account's proposed share of new conversations from what is left of its longest limit window and how soon that window resets. Used-up, refused, cooling, turned-off and unavailable accounts get no share. Watch mode is the default. Watch works out and displays the proposed shares alongside the proxy weights. It writes nothing to the proxy.
+The balancer works out each account's proposed share of new conversations from what is left of its longest limit window and how soon that window resets. Used-up, refused, cooling, turned-off and unavailable accounts get no share. Watch mode is the default. Watch works out and displays the proposed shares alongside the proxy weights. The shares reach the proxy only once a person applies them on the Models page; `gateway::balance::explain` says for which providers in `applying`.
 
 Callers of the front door may send `X-Signalbox-Priority: high | normal | low` (recorded on the turn without affecting routing). A caller without a session id of its own should send `X-Session-ID` with a stable conversation id, so the proxy keeps the conversation on one account.
 
@@ -38,7 +38,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. Sync runs at startup and when its timer says the history is stale. Reads return the retained rows. Reconciliation checks completed days in the configured time zone.
 - Account writes, sign-in and limit resets are app calls from the Models page. Using a reset cannot be undone, so tell the person where the button is and never look for a way around it.
 - Usage history includes model, lab and account activity, so its read functions are denied to agents by default. The Models page can still read them.
-- A person can set each vendor to `watch` or `off` in `balance.mode`.
+- A person can set each vendor to `watch` or `off` in `balance.mode`. Only a person on the Models page applies the shares or stops it; ask them to.
 - Account emails appear in the account list, usage drilldown and balance explanation when the gateway has them. Use indexes to identify accounts in calls.
 
 ## Functions
@@ -63,6 +63,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::resets::list` — the limit resets Claude and Codex have given each account. For the Models page only; an agent's call is refused.
 - `gateway::resets::use` — uses one reset when a person presses the button on the Models page. An agent, a schedule or another worker is refused.
 - `gateway::balance::shares` — the balancing rule, pure: accounts, readings, a time and the rule's settings in; per vendor a share, a weight out of 100 and a reason per account out.
+- `gateway::balance::apply` — writes the shares of the named providers to the proxy from now on, or puts everything back; the Models page only.
 - `gateway::balance::explain` — the latest balancing result per vendor: mode, each account's left, reset, share, weight, the proxy's weight and why, when it was worked out and what triggered the run.
 - `gateway::capacity::runway` — when each kind of account (claude, codex) runs dry at the pace of the last hours, with `dryAt`, `backAt` and each account's longest window; `status: "unknown"` until the gateway has two readings 20 minutes apart.
 

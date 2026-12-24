@@ -8,7 +8,11 @@ import {
   signInStartLive,
   signInStatusLive,
 } from "./account-actions.ts";
-import { balanceExplainLive, balanceSharesLive } from "./balance-handlers.ts";
+import {
+  balanceApplyLive,
+  balanceExplainLive,
+  balanceSharesLive,
+} from "./balance-handlers.ts";
 import { balanceRunLive } from "./balance-run.ts";
 import { capsListLive } from "./cap-list.ts";
 import { capacityRunwayLive, capacitySampleLive } from "./capacity-handlers.ts";
@@ -70,6 +74,7 @@ export const personalFunctions = () =>
     signInStatusLive,
     signInCancelLive,
     balanceSharesLive,
+    balanceApplyLive,
     balanceExplainLive,
     balanceRunLive,
     historyStatusLive,

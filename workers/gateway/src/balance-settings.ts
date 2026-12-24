@@ -75,6 +75,22 @@ export const BalanceSettings = Schema.Struct({
         "Use watch to calculate suggested shares or off to skip a provider, with watch as the default.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  minChange: Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 }))
+    .annotate({
+      title: "Smallest change of a share to write (points of 100)",
+      description:
+        "A larger number writes to the proxy less often once shares are applied.",
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
+  minWriteGapSeconds: Schema.Int.check(
+    Schema.isBetween({ maximum: 86_400, minimum: 0 })
+  )
+    .annotate({
+      title: "Shortest time between writes (seconds)",
+      description:
+        "Shares that change sooner than this wait, since every write makes the proxy count its requests from zero.",
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
   rule: Schema.NonEmptyString.annotate({
     title: "Balancing function",
     description:
