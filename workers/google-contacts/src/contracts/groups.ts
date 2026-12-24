@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { HANDS_BACK, WriteFailure } from "../asks.ts";
 import {
   account,
   Changed,
@@ -115,32 +116,36 @@ export const getGroups = defineFunction({
 export const createGroup = defineFunction({
   ...writes,
   description: "Creates a contact group (a label) in a Google account.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-contacts::groups::create",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, name: GroupLabel }),
   output: Group,
 });
 
 export const updateGroup = defineFunction({
   ...writes,
-  description:
-    "Renames a contact group the person made. Pass the etag from google-contacts::groups::get or list to refuse a change made since.",
-  error: Schema.Union([Failure, Changed]),
+  description: `Renames a contact group the person made. Pass the etag from google-contacts::groups::get or list to refuse a change made since. ${HANDS_BACK}`,
+  error: Schema.Union([WriteFailure, Changed]),
   id: "google-contacts::groups::update",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     etag: Schema.optionalKey(Schema.String),
     name: GroupLabel,
     resource_name: GroupName,
   }),
-  output: Group,
+  output: Schema.Struct({
+    ...Group.fields,
+    before: Schema.Struct({ name: Schema.NullOr(Schema.String) }),
+  }),
 });
 
 export const deleteGroup = defineFunction({
   ...writes,
   description:
     "Deletes a contact group the person made. Its contacts stay saved unless delete_contacts is true, which deletes them too.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-contacts::groups::delete",
   input: Schema.Struct({
     account,
@@ -159,8 +164,9 @@ export const modifyMembers = defineFunction({
   ...writes,
   description:
     "Adds saved contacts to a contact group and removes others, up to 1000 in all. Of Google's system groups only myContacts and starred take new members.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-contacts::group-members::modify",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     add: Schema.optionalKey(Schema.Array(ContactName)),
@@ -180,5 +186,9 @@ export const modifyMembers = defineFunction({
         "Contacts not removed because this is their last group; a contact must stay in one.",
     }),
     not_found: Schema.Array(Schema.String),
+    were_in: Schema.NullOr(Schema.Array(Schema.String)).annotate({
+      description:
+        "Of the contacts named, those that were in the group before: to undo the change, take out the added ones that are not here and put back the removed ones that are. null when Google does not give every member.",
+    }),
   }),
 });

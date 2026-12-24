@@ -13,6 +13,7 @@ export {
   Total,
   UnexpectedAnswer,
 } from "./contracts/shared.ts";
+export { AsksFirst, FieldNotTaken, NotWhatWasApproved } from "./asks.ts";
 export { ContactFields, Person, PersonDetails } from "./contracts/person.ts";
 export {
   Sort,
@@ -28,6 +29,8 @@ export {
   deletePeople,
   deletePerson,
   deletePhoto,
+  describeReplacePhoto,
+  replacePhoto,
   updatePeople,
   updatePerson,
   updatePhoto,
@@ -54,6 +57,8 @@ export {
   addDelegate,
   contactHistory,
   deleteOtherContacts,
+  describeAddDelegate,
+  describeRemoveDelegate,
   emptyTrash,
   frequentPeople,
   getFileAs,

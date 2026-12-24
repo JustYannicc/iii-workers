@@ -1,0 +1,121 @@
+// What runs and what is left to the function that asks: a photo that would be lost, and fields a
+// write does not take.
+import assert from "node:assert/strict";
+
+import type { Sent } from "connect/testing";
+import { NeedsPersonApproval } from "person-approval/contract";
+import { test } from "vitest";
+
+import {
+  addDelegate,
+  AsksFirst,
+  FieldNotTaken,
+  modifyMembers,
+  NotOffered,
+  NotWhatWasApproved,
+  replacePhoto,
+  updatePerson,
+  updatePhoto,
+} from "../src/contracts.ts";
+import { allowed, denied, runs, untyped } from "./approvals.ts";
+
+type Photo = Readonly<Record<string, string | boolean>>;
+
+const SET = { url: "https://example.com/ada.png" };
+const DEFAULT = { default: true, url: "https://example.com/default.png" };
+
+const ADA = {
+  names: [{ displayName: "Ada Lovelace" }],
+  resourceName: "people/c7",
+};
+const ada = (photos?: readonly Photo[]) =>
+  photos === undefined ? ADA : { ...ADA, photos: [...photos] };
+
+const there =
+  (photos?: readonly Photo[]) =>
+  ({ method }: Sent) =>
+    method === "GET" ? ada(photos) : { person: ada([SET]) };
+
+const input = { photo: "iVBORw0KGgo=", resource_name: "people/c7" };
+
+test("a photo is set where there is none, and left to the one that asks anywhere else", async () => {
+  const none = await runs(updatePhoto, input, there([DEFAULT]));
+  assert.equal(none.failure, undefined);
+  assert.equal(none.changes.length, 1);
+  // Only the contact's own photo counts, so its Google profile's is left out of the look.
+  assert.equal(none.sent[0]?.query?.sources, "READ_SOURCE_TYPE_CONTACT");
+  for (const photos of [
+    [SET],
+    [DEFAULT, SET],
+    [{ ...SET, default: false }],
+    [],
+    undefined,
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const { changes, failure } = await runs(updatePhoto, input, there(photos));
+    assert.ok(failure instanceof AsksFirst, JSON.stringify(photos));
+    assert.equal(failure.function_id, "google-contacts::photos::replace");
+    assert.deepEqual(changes, []);
+  }
+});
+
+test("a photo is replaced once approved, and only of the contact the person read", async () => {
+  const known = { ...input, name: "Ada Lovelace" };
+  const done = await allowed(replacePhoto, known, there([SET]));
+  assert.ok(done.result._tag === "Success", JSON.stringify(done.result));
+  assert.equal(done.changes.length, 1);
+  for (const name of ["Ada", "ada lovelace", null]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const { changes, failure } = await allowed(
+      replacePhoto,
+      { ...known, name },
+      there([SET])
+    );
+    assert.ok(failure instanceof NotWhatWasApproved, String(name));
+    assert.doesNotMatch(failure.message, /Lovelace/u);
+    assert.deepEqual(changes, []);
+  }
+  const no = await denied(replacePhoto, known, there([SET]));
+  assert.ok(no.failure instanceof NeedsPersonApproval);
+  assert.deepEqual(no.sent, []);
+});
+
+test("a field a write does not take is refused by its name, nested ones too", async () => {
+  const id = { resource_name: "people/c7" };
+  const asked = [
+    [runs(untyped(updatePerson), { ...id, email: "a@b.c" }, there()), "email"],
+    [
+      runs(
+        untyped(updatePerson),
+        { ...id, phones: [{ label: "work", value: "+1 555 0100" }] },
+        there()
+      ),
+      "label",
+    ],
+    [
+      runs(
+        untyped(modifyMembers),
+        { add: ["people/c1"], delete: true, group: "contactGroups/a1" },
+        there()
+      ),
+      "delete",
+    ],
+  ] as const;
+  for (const [answer, field] of asked) {
+    // oxlint-disable-next-line no-await-in-loop -- one answer after the other.
+    const { failure, sent } = await answer;
+    assert.ok(failure instanceof FieldNotTaken, field);
+    assert.deepEqual(failure.fields, [field]);
+    assert.deepEqual(sent, []);
+  }
+});
+
+test("a delegate is refused before anybody is asked", async () => {
+  const { failure, sent } = await runs(
+    addDelegate,
+    { email: "bo@example.com" },
+    there()
+  );
+  assert.ok(failure instanceof NotOffered);
+  assert.deepEqual(sent, []);
+});

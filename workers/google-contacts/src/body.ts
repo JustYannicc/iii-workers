@@ -5,6 +5,25 @@ import { given } from "connect/service";
 
 import type { ContactFields } from "./contracts/person.ts";
 
+/** What a change calls each of Google's fields. */
+export const OURS: ReadonlyMap<string, keyof ContactFields> = new Map([
+  ["addresses", "addresses"],
+  ["biographies", "notes"],
+  ["birthdays", "birthday"],
+  ["emailAddresses", "emails"],
+  ["events", "events"],
+  ["imClients", "chat"],
+  ["memberships", "labels"],
+  ["names", "name"],
+  ["nicknames", "nicknames"],
+  ["organizations", "organizations"],
+  ["phoneNumbers", "phones"],
+  ["relations", "relations"],
+  ["sipAddresses", "internet_calls"],
+  ["urls", "websites"],
+  ["userDefined", "custom_fields"],
+]);
+
 type Labelled = readonly { readonly value: string; readonly type?: string }[];
 
 const labelled = (entries: Labelled) =>

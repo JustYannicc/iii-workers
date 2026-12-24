@@ -75,7 +75,8 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::people::update-many` | Changes up to 200 saved contacts in one request |
 | `google-contacts::people::delete` | Deletes a saved contact |
 | `google-contacts::people::delete-many` | Deletes up to 500 saved contacts in one request |
-| `google-contacts::photos::update` | Sets a saved contact's photo from base64 image bytes |
+| `google-contacts::photos::update` | Sets the photo of a saved contact that has none, from base64 image bytes |
+| `google-contacts::photos::replace` | Sets it where there is one already, which is then gone (**asks**) |
 | `google-contacts::photos::delete` | Removes a saved contact's photo |
 | `google-contacts::groups::list` | Contact groups (labels), the person's own and Google's system groups, with member counts |
 | `google-contacts::groups::get` | One group and its members' resource names |
@@ -118,9 +119,19 @@ pnpm call google-contacts::people::create '{"name":{"given":"Ada","family":"Love
 pnpm call google-contacts::people::update '{"resource_name":"people/c…","etag":"<etag from get>","phones":[{"value":"+1 555 0100","type":"mobile"}]}'
 ```
 
+### What asks the person first
+
+`google-contacts::photos::replace` loses the old photo, which nothing brings back, so it asks (`onBehalf: "sends"`): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put it in approval-gate's `always_ask`. The call carries the contact's `name`, which the person reads in one line and the worker checks against Google before the change. An image is longer than the 256 characters approval-gate's card shows, so it needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say.
+
+`google-contacts::delegates::add` and `::remove` are marked the same and refuse every call. Every other marked write runs.
+
+**Not asking by themselves yet**, though they delete, or may, for good: `google-contacts::people::delete`, `::delete-many` and `::merge` (Google Contacts keeps what a person deletes there in its bin for 30 days, but does not say so of a deletion through its API), `google-contacts::groups::delete` and `google-contacts::photos::delete`. Put them in `always_ask` too.
+
 ### How a change works
 
 - **A field given replaces all of it.** `emails` replaces every email address, `name` the whole name; a field left out is not touched. `birthday: null` and `notes: null` remove them.
+- **What it replaced comes back.** `google-contacts::people::update` and `::update-many` answer `before`: each field replaced, with all Google had in it, in Google's own words. `google-contacts::groups::update` answers the old name, and `google-contacts::group-members::modify` who of the contacts named was in the group (`were_in`). An answer that is lost loses it too, so read first when it matters.
+- **A field a write does not take** is refused by its name (`FieldNotTaken`), never ignored, inside lists and objects too.
 - **Guarded by the etag.** `google-contacts::people::get` answers the contact's `etag`. Pass it to `update` or `update-many`, and the change is refused with `Changed` when the contact changed since, with nothing written. Without an etag the change is laid over the contact as it is when the worker reads it, just before writing. Groups work the same way with `google-contacts::groups::update`.
 - **One read before each update.** Google wants a change to carry the contact's sources and etag, so an update reads the contact first and sends it back with the change, as Google's own samples do. `update-many` reads each contact (eight at a time) and sends one request; a contact that does not change a field another one changes gets it back as read.
 - **One at a time.** Google asks that changes for one person be sent one after another, not at once. The worker sends each call's change in one request; callers should not run several changes for the same account in parallel.
@@ -154,13 +165,17 @@ A search asks both of Google's searches for each account: `people:searchContacts
 | `ServiceRefused` | Google answered with an error, such as 404 for an unknown contact or 403 when the People API is not enabled | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read; for a change, it may have been written | Read the contact before trying again |
 | `Changed` | The contact or group changed since its `etag` was read; nothing was written | Read it again and pass the new `etag` |
+| `AsksFirst` | The change belongs to a function that asks; nothing was changed | Call the function in `function_id`, which asks the person |
+| `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was done | Ask again in a way the person can approve |
+| `NotWhatWasApproved` | The contact is called otherwise than the call says; nothing was changed | Read it again and ask with what it says now |
+| `FieldNotTaken` | A write was given a field it does not take, by name in `fields`; nothing was changed | Leave it out |
 | `NotOffered` | Google's API does not offer this yet; the failure names the planned route | Do it in Google Contacts for now |
 
 A search across accounts lists an account that failed, or that waits for a person to sign in again, in `missed` (with its `sign_in_url` when it has one) and still answers from the others. Only when every account fails does the failure reach the caller.
 
 ## Permissions
 
-The reads show other people's names, email addresses, phone numbers, postal addresses, birthdays and notes, and an organization's directory, so none is open to agents without approval until a rule decides what an agent may read unattended. Every write changes a person's address book and always needs approval.
+The reads show other people's names, email addresses, phone numbers, postal addresses, birthdays and notes, and an organization's directory, so none is open to agents without approval until a rule decides what an agent may read unattended. `google-contacts::photos::replace` refuses without the person's approval by itself; the `::describe` functions are the lines the person reads, and change nothing. Whether an agent's call of any other write waits is the deployment's gate to say.
 
 ## Logs
 
@@ -181,6 +196,7 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/people.ts` | Search, get, get-many, list |
 | `src/changes.ts` | Create, update, delete, photos |
 | `src/groups.ts` | Contact groups and members |
+| `src/asks.ts`, `src/takes.ts`, `src/lines.ts`, `src/words.ts` | How a write leaves something to one that asks and holds a call to what the person read; fields not taken; the lines the person reads |
 | `src/others.ts` | Other contacts |
 | `src/directory.ts`, `src/contracts/directory.ts` | The Workspace directory, through the directory service |
 | `src/duplicates.ts`, `src/merge.ts` | Merge & fix: duplicates and merge |
@@ -190,5 +206,5 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/person.ts` | Google's Person as the People API answers it, and how it becomes this worker's person |
 | `src/warm-up.ts` | The memory of which account and source had their warm-up |
 | `src/served.ts` | Every function the worker serves |
-| `tests/` | The handlers against a stand-in for connect |
+| `tests/` | The handlers against stand-ins for connect and approval-gate |
 | `live/` | A fake People API for the local proof (`packages/google-suite`'s README): `fake.ts` for Contacts, `directory-fake.ts` for the directory; pass both to the stand-in |

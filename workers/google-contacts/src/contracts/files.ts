@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { WriteFailure } from "../asks.ts";
 import { account, ContactName, Failure, GroupName } from "./shared.ts";
 
 export const exportPeople = defineFunction({
@@ -56,8 +57,9 @@ export const importPeople = defineFunction({
   ...writes,
   description:
     "Imports contacts from a vCard or CSV file's text (Google CSV, Outlook CSV), as Google Contacts' Import does: each becomes a saved contact, under a label named for the import. When Google refuses part way, it answers what was created and where it stopped; call again with start_at to go on without repeats.",
-  error: Failure,
+  error: WriteFailure,
   id: "google-contacts::people::import",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     format: Schema.Literals(["vcard", "csv"]),
