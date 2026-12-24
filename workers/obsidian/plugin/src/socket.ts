@@ -12,8 +12,12 @@
 
 /** How long an address may take to answer before the SDK tries again. */
 const HANDSHAKE_MS = 10_000;
-/** How often the engine is asked whether it is still there; one unanswered question ends it. */
+/** How often the engine is asked whether it is still there. */
 const PING_MS = 20_000;
+/** As many questions in a row with no sign of life end the connection. */
+const SILENT_AT_MOST = 3;
+/** The same while a push is still leaving: ten minutes, 12 MiB at 0.2 Mbit/s. */
+const SILENT_WHILE_SENDING = 30;
 
 /** What opens a socket: the web view's own, until the desktop app says otherwise. */
 interface Opens {
@@ -33,7 +37,9 @@ export const EngineSocket = new Proxy(globalThis.WebSocket, {
 /**
  * Connects as a program from now on. For Obsidian's desktop app only: a phone has no Node. The web
  * view closes its sockets when the computer sleeps; a program's would stay open towards an engine
- * that has long forgotten it, so it is asked every `pingMs` and closed when it does not answer.
+ * that has long forgotten it, so it is asked every `pingMs` and closed when nothing comes back. A
+ * question waits behind what is being sent, and how much of one push has left cannot be seen, so
+ * while one is leaving it gets far longer. Anything the engine sends is a sign of life too.
  */
 export const connectAsProgram = async (pingMs = PING_MS) => {
   // Loaded here and not above: loading it asks for Node's modules, which a phone does not have.
@@ -43,21 +49,32 @@ export const connectAsProgram = async (pingMs = PING_MS) => {
       handshakeTimeout: HANDSHAKE_MS,
       perMessageDeflate: false,
     });
-    let answered = true;
+    // Questions without a sign of life: since the last push left, and while one is leaving.
+    let silent = 0;
+    let leaving = 0;
+    const alive = () => {
+      silent = 0;
+      leaving = 0;
+    };
     const asking = setInterval(() => {
       if (socket.readyState !== EngineSocket.OPEN) {
         return;
       }
-      if (!answered) {
+      if (silent >= SILENT_AT_MOST || leaving >= SILENT_WHILE_SENDING) {
         socket.terminate();
         return;
       }
-      answered = false;
+      if (socket.bufferedAmount > 0) {
+        silent = 0;
+        leaving += 1;
+      } else {
+        silent += 1;
+        leaving = 0;
+      }
       socket.ping();
     }, pingMs);
-    socket.on("pong", () => {
-      answered = true;
-    });
+    socket.on("pong", alive);
+    socket.addEventListener("message", alive);
     socket.addEventListener("close", () => {
       clearInterval(asking);
     });
