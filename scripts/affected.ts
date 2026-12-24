@@ -11,7 +11,7 @@
 // A shard runs its packages one at a time, each Vitest with the runner's cores to itself, so the
 // packages are dealt by how long their tests take (test-weights.json: seconds on CI's runners, one
 // package at a time, from a run's log groups; a package not listed counts as DEFAULT_SECONDS),
-// the longest first onto the shard with the least so far.
+// the longest first onto the shard with the least so far. A package in PARTS is dealt in parts.
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
@@ -34,6 +34,9 @@ const SECONDS: Readonly<Record<string, number>> = weights;
 // Packages whose tests need Python: their shard gets uv. Anki's environment is made by CI's own
 // step (`pnpm --filter anki python`); provider-sherpa's test script makes its own.
 const PYTHON_PACKAGES = new Set(["anki", "provider-sherpa"]);
+// Packages whose tests alone take longer than a shard's share of all: dealt in this many parts by
+// Vitest's `--shard`, which gives each test file to exactly one of them.
+const PARTS = new Map([["gateway", 2]]);
 const INSIDE_A_PACKAGE = /^(?:workers|packages)\/[^/]+\//u;
 
 // Read by scripts/ alone, whose tests and checks run on every change: the documentation, the lint
@@ -58,6 +61,8 @@ export interface Shard {
   readonly shard: string;
   /** Package names, separated by spaces; empty when no package is selected. */
   readonly packages: string;
+  /** Parts of a package's tests, such as `gateway:1/2`, separated by spaces; mostly empty. */
+  readonly parts: string;
   readonly python: boolean;
   /** Whether this shard also runs the tests of `scripts/`. */
   readonly scripts: boolean;
@@ -87,27 +92,47 @@ export const shardsOf = (
     Math.max(1, Math.ceil(names.length / SHARD_SIZE))
   );
   const secondsOf = (name: string) => seconds[name] ?? DEFAULT_SECONDS;
-  const longestFirst = [...names].toSorted(
-    (a, b) => secondsOf(b) - secondsOf(a) || a.localeCompare(b)
-  );
-  const groups: { names: string[]; seconds: number }[] = Array.from(
-    { length: count },
-    (_, index) => ({ names: [], seconds: index === 0 ? SCRIPTS_SECONDS : 0 })
-  );
-  for (const name of longestFirst) {
+  // One shard would run every part itself, so there a package stays whole.
+  const longestFirst = names
+    .flatMap((name) => {
+      const parts = count === 1 ? 1 : (PARTS.get(name) ?? 1);
+      return Array.from({ length: parts }, (_, index) => ({
+        name,
+        part: parts === 1 ? "" : `${name}:${index + 1}/${parts}`,
+        seconds: secondsOf(name) / parts,
+      }));
+    })
+    .toSorted(
+      (a, b) =>
+        b.seconds - a.seconds ||
+        a.name.localeCompare(b.name) ||
+        a.part.localeCompare(b.part)
+    );
+  const groups: { names: string[]; parts: string[]; seconds: number }[] =
+    Array.from({ length: count }, (_, index) => ({
+      names: [],
+      parts: [],
+      seconds: index === 0 ? SCRIPTS_SECONDS : 0,
+    }));
+  for (const { name, part, seconds: takes } of longestFirst) {
     let [lightest] = groups;
     for (const group of groups) {
       if (lightest === undefined || group.seconds < lightest.seconds) {
         lightest = group;
       }
     }
-    lightest?.names.push(name);
     if (lightest !== undefined) {
-      lightest.seconds += secondsOf(name);
+      if (part === "") {
+        lightest.names.push(name);
+      } else {
+        lightest.parts.push(part);
+      }
+      lightest.seconds += takes;
     }
   }
   return groups.map((group, index) => ({
     packages: group.names.toSorted().join(" "),
+    parts: group.parts.toSorted().join(" "),
     python: group.names.some((name) => PYTHON_PACKAGES.has(name)),
     scripts: index === 0,
     shard: `${index + 1} of ${count}`,
@@ -238,7 +263,10 @@ if (import.meta.main) {
       : "Only what the change can affect:"
   );
   for (const shard of result.shards) {
-    console.log(`  tests ${shard.shard}: ${shard.packages || "(no package)"}`);
+    const tested = [shard.packages, shard.parts].filter((part) => part !== "");
+    console.log(
+      `  tests ${shard.shard}: ${tested.join(" ") || "(no package)"}`
+    );
   }
   console.log(`  pack: ${result.workers || "(no worker)"}`);
   const output = process.env.GITHUB_OUTPUT;

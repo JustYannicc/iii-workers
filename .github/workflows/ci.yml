@@ -202,7 +202,8 @@ jobs:
       - if: matrix.python
         run: pnpm --filter anki python
       - name: Check Gateway usage recovery on PostgreSQL
-        if: contains(format(' {0} ', matrix.packages), ' gateway ')
+        # Once: with the whole of gateway's tests, or with the first part where they are dealt in parts.
+        if: contains(format(' {0} ', matrix.packages), ' gateway ') || contains(matrix.parts, 'gateway:1/')
         timeout-minutes: 5
         working-directory: workers/gateway
         run: |
@@ -249,6 +250,17 @@ jobs:
           # their failure too. One package at a time: each Vitest has the runner's cores to itself,
           # so a test's time is its own, not its neighbours'.
           pnpm -r --no-bail --workspace-concurrency=1 --if-present "${filters[@]}" test
+      # Also when a package above failed, so its failures show in the same run.
+      - if: ${{ !cancelled() && matrix.parts != '' }}
+        env:
+          PARTS: ${{ matrix.parts }}
+          SLOW_TESTS_FILE: ${{ runner.temp }}/slow-tests.txt
+        run: |
+          failed=0
+          for part in $PARTS; do
+            pnpm --filter "${part%%:*}" --fail-if-no-match run test --shard="${part##*:}" || failed=1
+          done
+          exit "$failed"
       - if: matrix.scripts
         env:
           SLOW_TESTS_FILE: ${{ runner.temp }}/slow-tests.txt
