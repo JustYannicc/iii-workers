@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
 
-import { CAN_LEAVE_OUT } from "./line-made.ts";
+import { CAN_LEAVE_OUT, lineBy, madeAs } from "./line-made.ts";
 import { DESCRIBES, REFUSES_UNTAKEN, written } from "./line-schema.ts";
 import type { Path } from "./line-schema.ts";
 import { taking } from "./line-taking.ts";
@@ -92,12 +92,13 @@ const askedFor = <I extends object, const W extends string>(
     }
     return readOf(says);
   };
-  const read = (input: I): string => {
+  const by = {};
+  const read = lineBy(by, (input: I): string => {
     const why = refusedFor.get(input) ?? wrong?.(input);
     return why === undefined
       ? (textOf(input) ?? `${REFUSED}it is too much to show you whole`)
       : clipped(`${REFUSED}${why}`);
-  };
+  });
   const describes = SchemaGetter.transformEffect((call: Json) =>
     Schema.decodeUnknownEffect(codec)(call).pipe(
       Effect.tap((input) =>
@@ -125,7 +126,13 @@ const askedFor = <I extends object, const W extends string>(
             Effect.mapError(({ issue }) => issue)
           )
         ),
-      })
+      }),
+      Schema.check(
+        Schema.makeFilter(() => true, {
+          ...madeAs({ as: "described", by }),
+          [CAN_LEAVE_OUT]: canLeave,
+        })
+      )
     ),
     input: takesOnly(struct).check(
       Schema.makeFilter(
@@ -133,7 +140,11 @@ const askedFor = <I extends object, const W extends string>(
           wrong?.(input) ??
           (textOf(input) !== undefined ||
             `the person could not read all of what it does in the ${SHOWN} characters they are shown: do less in one call, or let them do it themselves`),
-        { [CAN_LEAVE_OUT]: canLeave, [LINE]: read }
+        {
+          ...madeAs({ as: "input", by }),
+          [CAN_LEAVE_OUT]: canLeave,
+          [LINE]: read,
+        }
       )
     ),
     line: read,

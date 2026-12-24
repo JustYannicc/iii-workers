@@ -6,7 +6,7 @@ import type { OnBehalf } from "iii-effect/contract";
 
 import { NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
-import { canLeaveOut } from "./line-made.ts";
+import { canLeaveOut, isStrange } from "./line-made.ts";
 import { approvedArguments, issue } from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
 import { freshNonce, receiptKey, verifies } from "./receipt-key.ts";
@@ -336,11 +336,21 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     });
   });
 
-/** Serves a `describeContract` with `describe`, from the call's decoded arguments. */
+/**
+ * Serves a `describeContract` with `describe`, from the call's decoded arguments. Throws for the line
+ * of an `asked` (`person-approval/line`) that made no input of this contract: the person would read a
+ * line that nothing holds the function to.
+ */
 export const implementDescription = <I>(
   contract: ReturnType<typeof describeContract<I, unknown, unknown>>,
   describe: (input: I) => string
-) =>
-  implement(contract, ({ arguments: input }) =>
+) => {
+  if (isStrange(describe, contract.input.ast)) {
+    throw new Error(
+      `${contract.id} answers with the line of an asked(…) that did not make its input. Fix: describeContract({ ...<contract>, input: <asked>.described }), of the same asked as the line and the contract's input`
+    );
+  }
+  return implement(contract, ({ arguments: input }) =>
     Effect.succeed({ summary: describe(input) })
   );
+};

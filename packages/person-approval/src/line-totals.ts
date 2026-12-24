@@ -3,6 +3,7 @@
 // line does not fit. A function that has such a line runs only when the person was shown the whole call.
 import {
   approvalLine,
+  fitting,
   joined,
   LENGTHS,
   line,
@@ -77,6 +78,8 @@ export interface ElseTotals {
  * names, `always`, that there is more to read, and the names there is room for. Which names those
  * are is not the caller's to say: they stand in the order of the parts, and sorted within each.
  *
+ * The full line says every name whole: `cutList` in it is `exactList`.
+ *
  * Only `askedWithTotals` takes such a line.
  */
 export const elseTotals = (full: Said, totals: Totals): ElseTotals => ({
@@ -140,5 +143,5 @@ export const hasTotals = (says: ElseTotals | Said): says is ElseTotals =>
 /** What the person reads of a call, or undefined when no line can say what has to stand in it. */
 export const readOf = (says: ElseTotals | Said): string | undefined =>
   hasTotals(says)
-    ? (shown(says[TOTALS].full) ?? totalsLine(says[TOTALS].totals))
+    ? (fitting(says[TOTALS].full, true) ?? totalsLine(says[TOTALS].totals))
     : shown(says);
