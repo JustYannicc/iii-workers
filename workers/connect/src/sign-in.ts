@@ -138,6 +138,8 @@ interface Attempt {
   readonly leftOut: readonly string[] | undefined;
   /** What was left out when the press began (leftOutInApp); absent in a record kept before this was. */
   readonly leftOutThen: readonly string[] | undefined;
+  /** What its account had on when it began; absent in a record kept before this was. */
+  readonly onThen: readonly string[] | undefined;
   /** What the same press asks for after this one, each a grant of its own (apart.ts). */
   readonly later: readonly (readonly OAuthService[])[];
   /** The provider's page it asks at, without its query. */
@@ -219,6 +221,26 @@ const takenOut = (
           then.includes(mark ?? key) ? [] : [id]
         )
       );
+
+/**
+ * What a sign-in's account had on when it began and has off now, though the provider withheld none
+ * of it: the person took it out, also where the account that kept their choice is gone since.
+ */
+const goneOff = (
+  { onThen = [] }: Attempt,
+  existing: AccountRecord | undefined
+): readonly string[] => {
+  if (existing === undefined) {
+    return [];
+  }
+  const { not_for_account: cannot = [], withheld = [] } = existing;
+  const explained = new Set([
+    ...Object.keys(onOf(existing)),
+    ...cannot,
+    ...withheld,
+  ]);
+  return onThen.filter((id) => !explained.has(id));
+};
 
 /**
  * Whether a renewal finds its account gone, or any service it would save off, as the account is
@@ -324,6 +346,7 @@ const fromKept = (
         sofar: undefined,
         startedOn: undefined,
         leftOutThen: undefined,
+        onThen: undefined,
         ...rest,
         later: later.map(allOAuth),
         revived: true,
@@ -1043,6 +1066,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           site: chosen,
           startedOn,
           leftOutThen,
+          onThen: existing === undefined ? [] : Object.keys(onOf(existing)),
           verifier,
           later,
           page,
@@ -1093,7 +1117,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           identity.id,
           attempt.site
         );
-        const out = takenOut(attempt.leftOutThen, theirAccounts);
+        const out = [
+          ...takenOut(attempt.leftOutThen, theirAccounts),
+          ...goneOff(attempt, existing),
+        ];
         const lost = lostSince(attempt, existing, registered, out);
         if (lost !== undefined) {
           return yield* signInFailed("expired", lost);
@@ -1449,6 +1476,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             startedOn:
               existing === undefined ? undefined : yield* accountIdOf(existing),
             leftOutThen: yield* leftOutInApp(suiteOf(service)),
+            onThen: existing === undefined ? [] : Object.keys(onOf(existing)),
             verifier: "",
           };
           return {

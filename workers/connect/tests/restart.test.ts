@@ -10,7 +10,13 @@ import { call, implement, serve } from "iii-effect";
 import { memoryState, stateSet, stateSwap, stateTake } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { accountsOf, onOf, services } from "../src/accounts.ts";
+import {
+  accountsOf,
+  findAccount,
+  onOf,
+  services,
+  updateAccount,
+} from "../src/accounts.ts";
 import { accountAttemptLive } from "../src/attempts.ts";
 import { consolesFrom } from "../src/consoles.ts";
 import { attemptEnded } from "../src/contracts.ts";
@@ -244,6 +250,34 @@ test("a service left out before a sign-in and once more after a restart is not t
   await after(leaves(files.id));
   await after(ends(answer(urls.late).send));
   assert.deepEqual(await after(onNow), [["mail"]]);
+});
+
+test("a service that was on when a sign-in began, and is off after a restart, is not turned on by it", async () => {
+  const after = from(makeWorld({ consoles }));
+  const files = part("files", "google");
+  const photos = part("photos", "google");
+  const late = await after(
+    Effect.gen(function* begun() {
+      yield* setUp;
+      yield* services.set(files.id, files);
+      yield* services.set(photos.id, photos);
+      yield* ends(answer((yield* press([files.id])).url).send);
+      return yield* (yield* SignIns).begin(photos, "main", []);
+    })
+  );
+  // Off, and nothing is left that says who took it out.
+  await after(
+    Effect.gen(function* off() {
+      const record = yield* findAccount("google", "main");
+      yield* updateAccount(record, (current) => ({
+        ...current,
+        on: { mail: onOf(current).mail ?? "" },
+      }));
+    })
+  );
+  await after(ends(answer(late).send));
+  const record = await after(findAccount("google", "main"));
+  assert.deepEqual(Object.keys(onOf(record)), ["mail"]);
 });
 
 test("one that ran out says so and is one press from starting again", async () => {

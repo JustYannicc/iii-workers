@@ -1493,6 +1493,24 @@ test("a service that is on is not called withheld though its worker is stopped",
   );
 });
 
+test("a service taken out stays off though the account that said so was removed since", async () => {
+  await world()(
+    Effect.gen(function* choiceGone() {
+      yield* pressAs("u-ada", "ada", ["apis", "projects"]);
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(
+        member("google-cloud", "apis"),
+        "ada",
+        []
+      );
+      yield* adaLeavesOut("projects");
+      yield* removeAccountLive.handler({ account: "ada", service: "google" });
+      yield* refusedAsChanged(late);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
+    })
+  );
+});
+
 test("a press writes nothing as left out that is on for the person", async () => {
   await world()(
     Effect.gen(function* oldList() {
