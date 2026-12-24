@@ -46,7 +46,7 @@ export type Outcome =
   | { readonly kind: "never_dispatched" }
   | {
       readonly kind: "interrupted";
-      /** The provider answered with an error instead of any output. */
+      /** An error status came back instead of an answer. */
       readonly failed?: true;
     }
   | {
