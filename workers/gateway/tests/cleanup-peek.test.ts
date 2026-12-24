@@ -5,8 +5,7 @@ import { createServer, request } from "node:http";
 
 import { test } from "vitest";
 
-import { peekModel } from "../src/cleanup-peek.ts";
-import { bodyLimit } from "../src/request-body.ts";
+import { PEEK_LIMIT, peekModel } from "../src/cleanup-peek.ts";
 import { listen, responseOf } from "./relay-fixtures.ts";
 
 const digest = (body: Buffer) =>
@@ -74,7 +73,10 @@ test.each([
   ['{"messages":"{\\"model\\":\\"voice-cleanup\\"}","model":"gpt-6"}', false],
   ['{"user":"model","note":"voice-cleanup"}', false],
   ['{"model":"voice-cleanup2"}', false],
-  ['{"model":"Voice-Cleanup"}', false],
+  ['{"model":"Voice-Cleanup"}', true],
+  ['{"model":" voice-cleanup "}', true],
+  ['{"model":"voice-cleanup(high)"}', true],
+  ['{"model":"my-voice-cleanup"}', false],
   ['{"model":null}', false],
   ["not json", false],
   ["", false],
@@ -97,7 +99,7 @@ test.each([
 );
 
 test("a large request passes on whole, whether its model is first, last or past the limit", async () => {
-  const half = randomBytes(bodyLimit / 4).toString("hex");
+  const half = randomBytes(PEEK_LIMIT / 4).toString("hex");
   const fits = await peeked([
     Buffer.from(`{"image":"${half}","model":"gpt-6"}`),
   ]);

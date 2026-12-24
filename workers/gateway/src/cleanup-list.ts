@@ -1,5 +1,6 @@
 // The door's own model in the proxy's OpenAI-format `GET /v1/models`, for the apps that only offer
 // what a server lists. The row is written into the proxy's own text, so every other byte stays.
+import { isUtf8 } from "node:buffer";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 
 import { Option, Schema } from "effect";
@@ -48,9 +49,10 @@ export const withCleanupModel = (
   most: number
 ) => {
   const text = Option.getOrUndefined(
-    Option.liftThrowable(() =>
-      (decoders.get(encoding)?.(body, most) ?? body).toString("utf-8")
-    )()
+    Option.liftThrowable(() => {
+      const plain = decoders.get(encoding)?.(body, most) ?? body;
+      return isUtf8(plain) ? plain.toString("utf-8") : undefined;
+    })()
   );
   const list = Option.getOrUndefined(decodeList(text));
   if (text === undefined || list === undefined) {

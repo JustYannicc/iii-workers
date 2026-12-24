@@ -379,21 +379,22 @@ A dictation app that can only call the OpenAI chat API gets its text cleaned up 
 
 **Voice's settings decide everything.** Its `stt.cleanup` settings hold the model, the instructions, the time limit and whether to clean up at all. The app's own prompt is ignored, so a prompt that translates, answers or rewrites only cleans up here. Give such a prompt another model. Voice sends the text to its model through `llm-router`, whose traces keep what they are sent.
 
-**Only the dictation goes to Voice.** The door takes what the app marks as dictated. Prompts, clipboard, screen, memories and selected text are left out. VoiceInk's vocabulary goes along as spelling hints, at most 40.
+**Only the dictation goes to Voice.** The door takes what the app marks as dictated. Prompts, clipboard, screen and memories are left out. VoiceInk's vocabulary goes along as spelling hints, at most 40.
 
 | App | What it sends |
 | --- | --- |
 | VoiceInk 2.27 and later | The prompt as a system message. The user message ends with a `<TRANSCRIPT>` box, after boxes for the vocabulary, clipboard and screen. A lone `test` is its connection test. |
-| TypeWhisper on the Mac | The prompt and screen text as a system message, the dictation between `BEGIN` and `END TYPEWHISPER DICTATED TEXT`. Leave its LLM API on Chat Completions. |
+| TypeWhisper on the Mac | The prompt and screen text as a system message, the dictation between `BEGIN` and `END TYPEWHISPER DICTATED TEXT`. Leave its LLM API on Chat Completions: on another API the text goes to the proxy. |
 | TypeWhisper on Windows | The prompt as a system message and the dictation as the user message, or as `sourceText` beside `memories`. |
-| Dictate 6.5 and later | One user message: the prompt, then the dictation in a `<text>` box or after `Transcript:`. |
+| Dictate 6.5 and later | One user message: the prompt, then the dictation in a `<text>` box or after `Transcript:`. A prompt for selected text sends the selection in the same box, so it is cleaned up like a dictation. |
 
 Any other request gets 400 with `dictation_unclear`, since cleaning it up could paste a prompt or the clipboard. Work on selected text in VoiceInk gets 400 with `selection_unsupported`.
 
-**When it fails, the app keeps its own text.** Without the function, or when the call fails, the door answers 503 with `cleanup_unavailable` and `Retry-After: 10`. When Voice cannot clean the text up, it hands the text back as it was and the door passes that on with 200. VoiceInk gives up after 7 seconds and asks up to three times, while Voice allows a clean-up 12 seconds: set VoiceInk's timeout above `stt.cleanup.timeout_ms`.
+**When it fails, the app keeps its own text.** Without the function, or when the call fails or takes over 60 seconds, the door answers 503 with `cleanup_unavailable` and `Retry-After: 10`. When Voice does not clean the text up, it hands the text back as it was and the door passes that on with 200: when its model fails, over 5,952 characters or 3,000 words, under four words, or with `stt.cleanup` off. VoiceInk gives up after 7 seconds and asks up to three times, while Voice allows a clean-up 12 seconds: set VoiceInk's timeout above `stt.cleanup.timeout_ms`.
 
-- **The proxy never gets the text.** The door asks it for `/v1/models` with the caller's key, as [the limits read](#the-pools-limits-for-a-client-get-v1iiilimits) does, and allows 60 clean-ups a minute per key. Whatever fails, a request for this model is not relayed.
-- **Other requests are unchanged.** While the setting is on, the door reads a `/v1/chat/completions` body until its first `model` and then relays every byte as it came. A body over 8 MiB that has not named a model by then is relayed. A clean-up over 8 MiB gets 413. A caller that hangs up before its model is known leaves no `gateway::turn`.
+- **What the door answers, the proxy never gets**: a `POST /v1/chat/completions` that names `voice-cleanup`, in any case, with spaces around it or an effort such as `(high)` behind it. Whatever fails, it is not relayed. The door only asks the proxy for `/v1/models` with the caller's key, as [the limits read](#the-pools-limits-for-a-client-get-v1iiilimits) does, and allows 60 clean-ups a minute per key.
+- **On any other route the name is a model like any other**, and the proxy gets the request with the text in it: `/v1/responses`, `/v1/messages`, a WebSocket. Coding agents work there, and the door does not hold their requests to look for a name. The same goes for a compressed body.
+- **Other requests are unchanged.** While the setting is on, the door reads a `/v1/chat/completions` body until its first `model` and then relays every byte as it came. A body that has not named a model within 1 MiB is relayed. A clean-up over 1 MiB gets 413. A caller that hangs up before its model is known leaves no `gateway::turn`.
 - **The model list.** `GET /v1/models` in OpenAI's format gets a `voice-cleanup` row while the setting is on. A list the proxy compressed goes out uncompressed then. An empty list stays empty.
 - **Capped keys** need `voice-cleanup` in `models`, `/v1/chat/completions` in `endpoints` and a limit on `requests` alone. Each clean-up counts as one request, a failed one too. A key with a token or cost limit gets 403 with `cap_not_allowed`, because Voice does not say what a clean-up used.
 - **What is recorded.** Its `gateway::turn` has `cleanup`: the text's length before and after, the model Voice used, and `cleaned`, `unchanged` or `skipped`. The text is never logged or recorded.

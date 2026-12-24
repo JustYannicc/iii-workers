@@ -31,7 +31,7 @@ export const Turn = Schema.Struct({
       result: Schema.Literals(["cleaned", "unchanged", "skipped"]),
     }).annotate({
       description:
-        "A dictation the voice worker answered for: the text's length before and after, the model Voice used, and whether the text was cleaned, needed no change or was handed back because the clean-up failed. Never the text.",
+        "A dictation the voice worker answered for: the text's length before and after, the model Voice used, and whether the text was cleaned, came back unchanged (nothing to change, under four words, or clean-up is off in Voice) or was handed back because the clean-up failed. Never the text.",
     })
   ),
   closedBy: Schema.optionalKey(
