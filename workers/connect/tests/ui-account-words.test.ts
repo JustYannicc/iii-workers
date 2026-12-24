@@ -451,6 +451,34 @@ test.each([
   }
 );
 
+test.each([
+  ["at an address this server doesn't allow", { site_blocked: true }, false],
+  ["of a service that takes no new sign-ins", {}, true],
+] as const)(
+  "the tab counts a working account without its app's secret as the list does: one %s",
+  (_what, more, needs) => {
+    const entry = { ...signedIn, declared };
+    const later = { ...entry, connecting: { not_yet: "Exa is not ready." } };
+    const account: Account = {
+      ...ACCEPTED,
+      ...more,
+      proof: "proved",
+      trouble: "app_secret_missing",
+    };
+    const suites = [...suitesOf([needs ? later : entry], [account], [app])];
+    const [suite] = suites;
+    assert.ok(suite);
+    const listed = endsLines(
+      listedEnds(
+        [{ apps: [], mcp: [], name: "Exa", steps: [], suites, unserved: [] }],
+        { accounts: [account], phases: {}, waiting: [] }
+      ).map(({ shown: ends }) => ends)
+    );
+    assert.equal(listed.length === 1, needs);
+    assert.equal(needsAttention(suite), needs);
+  }
+);
+
 /** The apps an account may have been signed in through, as connect lists them. */
 const { client_id: _appId, client_ref: _appRef, ...noApp } = app;
 const other = { ...app, client_ref: "other", default: false, name: "Other" };
@@ -537,6 +565,9 @@ test.each(
           (line.button === undefined &&
             suite.clients !== undefined &&
             line.text.endsWith(" Give it for Exa, under OAuth apps."));
+        if (!needsAttention(suite)) {
+          wrong.add(`${line.text} (not under Needs attention)`);
+        }
         if (!leads) {
           wrong.add(`${line.text} [${line.button ?? "no button"}]`);
         }

@@ -275,20 +275,20 @@ const accountsInUse = (suite: SuiteRow): readonly AccountRow[] => {
 const works = (suite: SuiteRow): boolean =>
   vouched(suite) && accountsInUse(suite).some(proven);
 
-/** Whether an account works only until its sign-in has to be renewed: its app's secret is gone. */
-const losesSignIn = (suite: SuiteRow): boolean =>
-  suite.notYet === undefined &&
-  suite.accounts.some(
-    (row) => row.trouble === "app_secret_missing" && !cantCheck(suite, row)
-  );
+/** Whether an account waits for its app's client secret: those the list at the top names too. */
+const wantsSecret = (suite: SuiteRow): boolean =>
+  suite.accounts.some((row) => secretPlace(suite, row) !== undefined);
 
 /**
  * Whether a suite needs the person: an account to sign in again, or an input asked for now; a declared row by where it stands (declaredStanding).
  */
 export const needsAttention = (suite: SuiteRow): boolean => {
+  if (wantsSecret(suite)) {
+    return true;
+  }
   const standing = declaredStanding(suite);
   if (standing !== undefined) {
-    return standing === "attention" || losesSignIn(suite);
+    return standing === "attention";
   }
   return (
     suite.notYet === undefined &&
@@ -301,8 +301,6 @@ export const needsAttention = (suite: SuiteRow): boolean => {
           waitsOnPage(row) ||
           failsUntilFixed(row) ||
           row.apisOff !== undefined ||
-          // It works, but only until its sign-in has to be renewed.
-          row.trouble === "app_secret_missing" ||
           row.inputs.some(wantedNow)
       ))
   );
