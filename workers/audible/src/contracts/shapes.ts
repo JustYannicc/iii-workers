@@ -4,29 +4,19 @@
 // carry many more, which are dropped.
 import { Schema } from "effect";
 
-import { MARKETPLACES, service } from "../service.ts";
+import { service } from "../service.ts";
+import { Asin, Marketplace } from "./purchased-book.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { Asin, Marketplace } from "./purchased-book.ts";
 
 /** What any Audible function can fail with. The first two say what a person has to do. */
 export const { Failure, account } = service;
-
-export const Asin = Schema.String.check(
-  Schema.isPattern(/^[A-Z0-9]{10}$/u)
-).annotate({
-  description: "A book's ASIN, Audible's ten-character id, such as B0EXAMPLE1.",
-});
 
 export const optional = <S extends Schema.Top>(
   schema: S,
   description: string
 ) => Schema.optionalKey(schema.annotate({ description }));
-
-/** One of Audible's marketplaces, each its own store: us, uk, de, fr, ca, au, in, it, es, jp, br. */
-export const Marketplace = Schema.Literals(MARKETPLACES).annotate({
-  description:
-    "An Audible marketplace: us, uk, de, fr, ca, au, in, it, es, jp or br.",
-});
 
 /** The marketplace a call for one title or list asks: the title's own, us unless given. */
 export const marketplace = optional(

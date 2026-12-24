@@ -32,8 +32,8 @@ const copyByCommand = (text: string, beside: HTMLElement): boolean => {
   }
 };
 
-/** Puts `text` on the clipboard, called in a click; whether it got there. */
-const copyText = async (
+/** Puts `text` on the clipboard, called in a click; whether it got there. For a button of one's own. */
+export const copyText = async (
   text: string,
   beside: HTMLElement
 ): Promise<boolean> => {

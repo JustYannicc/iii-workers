@@ -1,0 +1,10 @@
+{
+  // The page's rows rendered with React in a DOM: the repository's options, with JSX and the DOM's
+  // types, which the worker's own project (its server code) leaves out.
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["."]
+}

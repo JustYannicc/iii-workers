@@ -6,23 +6,10 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { Asin, Marketplace, Money } from "./shapes.ts";
+import { about, Purchase } from "./purchased-book.ts";
+import { Money } from "./shapes.ts";
 
-const about = {
-  account: Schema.String.annotate({
-    description: "The account's name in connect.",
-  }),
-  asin: Asin,
-  authors: Schema.Array(Schema.String),
-  marketplace: Marketplace,
-  title: Schema.String,
-};
-
-export const Purchase = Schema.Struct({
-  ...about,
-  kind: Schema.Literals(["owned", "plus", "free"]),
-  purchased_at: Schema.optionalKey(Schema.String),
-});
+export { Purchase } from "./purchased-book.ts";
 
 export const onPurchase = defineFunction({
   description:

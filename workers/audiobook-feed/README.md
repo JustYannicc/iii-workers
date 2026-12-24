@@ -23,7 +23,7 @@ iii call audiobook-feed::books::add asin=B0EXAMPLE1
 # { "asin": "B0EXAMPLE1", "status": "ready", "feed": "https://<engine>.<tailnet>.ts.net/audiobooks/books/B0EXAMPLE1/feed", … }
 ```
 
-Then mint the feed's token and keep it in your password manager. A feed token opens your books, so minting is for you, not an agent: it belongs on a console page that shows the token once, and today it is an operator call from a terminal. `agent-guard` denies `audiobook-feed::feeds::mint` and `audiobook-feed::feeds::revoke` to agents by default.
+Then open **Audiobooks** in iii's console, press **Copy address** on the book and paste it in your podcast app. The address holds the feed's token, so it opens your book: making one is for you, not an agent, and `agent-guard` denies `audiobook-feed::feeds::mint` and `audiobook-feed::feeds::revoke` to agents by default. The same from a terminal:
 
 ```sh
 iii call audiobook-feed::feeds::mint asin=B0EXAMPLE1
@@ -38,7 +38,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 
 | Setting | Default | For |
 | --- | --- | --- |
-| `privateAddress` | empty | The address podcast apps reach the engine's `http` worker at on a private network: an HTTPS tailnet name, a local name or a private address. A public name is refused, and nothing is served while one is set. Empty: the http worker's own address, which works only on its machine |
+| `privateAddress` | empty | The address podcast apps reach the engine's `http` worker at on a private network: an HTTPS tailnet name, a local name or a private address. A public name is refused, and nothing is served while one is set, except a name of your own domain that the worker's environment names in `AUDIOBOOK_FEED_PRIVATE_NAMES`, which counts as private ([Keeping it private](#keeping-it-private)). Empty: the http worker's own address, which works only on its machine |
 | `copy` | `new` | `new`: copy each book `audible::on-purchase` reports. `all`: every book in the library, a large download the first time. `none`: only books added by hand. Plus titles are never copied by themselves |
 | `account` | empty | The Audible account copied from, by its name in connect. Empty: the default for `all` and for books added by hand, and with `new` or `all` also the purchases `audible` reports for any account it watches |
 | `parallelCopies` | 2 | Books a sync copies at a time; the rest wait for the next sync. A new purchase and a book added by hand start at once, whatever is under way |
@@ -68,16 +68,28 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | Overcast, Pocket Casts, Castro | their own servers | no |
 | Snipd | the feed and cover from its own servers, the audio from the device | no: it cannot read the feed |
 
+## Console page
+
+An **Audiobooks** page in iii's console, on a phone too: every book with its authors, chapters, length and state (ready, copying, failed and why, taken out), found by title or author, newest first or by title.
+
+- **Copy address** on a ready book makes its feed's address, with the token in it, and puts it on the clipboard. The page shows it until you press **Done** or leave, and nobody can show it again: it is not in the page's own address, the browser's storage or a log, and no other worker can observe `audiobook-feed::feeds::mint`.
+- A feed has one address at a time. Where a book has one already, the button is **Replace address** and asks first, since a podcast app that uses the old one can't load the feed until it has the new one. The page asks the worker again right before it makes a first address, so one made in another tab or a terminal meanwhile is not replaced without the question.
+- **Close address** ends an address without a new one, and asks first too.
+- The feed with every book has the same buttons in a tab of its own, **All in one feed**, and always asks.
+- While no private address is set, or the one set is public, the page says so and what to set.
+
+Nothing is made, replaced or closed while the console is disconnected from the engine. `pnpm --filter audiobook-feed build:ui` builds the page into `ui/dist`, which `audiobook-feed::ui-content` hands to the console.
+
 ## Functions
 
 | Function | Input | Returns |
 | --- | --- | --- |
-| `audiobook-feed::books::list` | `{}` | `books`: each with `status` (`copying`, `ready`, `failed`, `skipped`), `feed` when ready, `reason` when failed; `library_feed` |
+| `audiobook-feed::books::list` | `{}` | `books`: each with `status` (`copying`, `ready`, `failed`, `skipped`), `feed` when ready, `reason` when failed; `library_feed`; whether each book's feed and the library's have a token now (`has_token`, `library_has_token`), never the token; and `reach`, from where the feeds open: `private_network`, `this_machine` (no `privateAddress` set) or `nowhere` (a public one) |
 | `audiobook-feed::books::add` | `{ asin, account?, marketplace?, wait_seconds? }`; `marketplace` is the book's own, from its library item, kept with the book (us unless given) | The book's record, with the account it was copied for (`account_id`, Connect's id, which a rename keeps, and `account`, its name) and its marketplace. A ready book is answered as it is only for the same `account_id` and marketplace, asked of Connect (`connect::accounts::get`); for another account or marketplace, or a record without an account (an imported book, or one copied before accounts were kept), the book is copied. A copy still under way for another account or marketplace is left to it, and the call fails with `CopyFailed`. Fails with `CopyFailed` and the feed's own sentence for why |
 | `audiobook-feed::books::remove` | `{ asin, delete_files? }` | The record, now `skipped`: the sync never copies it again; `add` brings it back |
 | `audiobook-feed::books::import` | `{ asin, title, files: [{ bucket, key, title?, duration_ms? }], authors?, narrators?, summary?, cover?, chapters?, added_at? }`; `added_at` is when the book joined the feeds it comes from, so it keeps its dates and its place in the library feed | The record, `ready`; fails with `MissingFile` for a file storage does not have |
 | `audiobook-feed::sync` | `{}` | `started`: books whose copy was started or looked at; `already`, `skipped`. A copy under way or failed is looked at again only for the account it was started for, while its name still stands for the same account in Connect, never as the default; with `copy: all`, the sync account is resolved to its `account_id` once, and a book counts as copied only when its record is for that id and the book's marketplace. The feeds keep one record per book: a copy for another account or marketplace replaces a ready one when it starts, and the book is out of the feeds until that copy is ready. A copy left unfinished when its account was renamed is not looked at again by the sync, which finds accounts by name: add the book under the new name, and audible picks up its own copy, which is kept by `account_id` |
-| `audiobook-feed::feeds::mint` | `{ asin? }` | A new token for the library feed, or one book's, replacing the one before: `feed`, `address`, `token`, `with_token`, shown this once. Denied to agents |
+| `audiobook-feed::feeds::mint` | `{ asin? }` | A new token for the library feed, or one book's, replacing the one before: `feed`, `address`, `token`, `with_token`, shown this once. Denied to agents, and not observable, since an observer is handed the answer |
 | `audiobook-feed::feeds::revoke` | `{ asin? }` | `{ feed, revoked }`: that feed opens for nobody until a new token is minted |
 | `audiobook-feed::on-new-book` | an observation of `audible::on-purchase` | Starts the copy of a new book when `copy` is not `none`; it is how `copy: new` works. The buyer is resolved to Connect's `account_id`: a book already ready or under way for that id and marketplace is left as it is, and so is another account's copy under way. Not private, because the engine delivers no observation to a private function. It acts only on an activation of the feed's own observer, whose id the worker makes at start and the engine gives to no other connection: a direct call (an agent's included) copies nothing. `iii-permissions.yaml` denies it too |
 
@@ -116,6 +128,7 @@ A copy that fails, the audible worker not answering included, is recorded on its
 | `src/contracts.ts` | The functions' contracts (`audiobook-feed/contracts`) |
 | `src/books.ts`, `src/copy.ts`, `src/copy-said.ts`, `src/said.ts` | The functions; a copy through `audible::book::download`; the sentence a failed copy leaves on its book; a repeating call's failure said once per change |
 | `src/routes.ts`, `src/rss.ts` | The http routes; the feed's XML and chapters |
-| `src/access.ts` | Feed and file tokens, how a request presents one, and which addresses are private |
+| `src/access.ts`, `src/reach.ts` | Feed and file tokens, how a request presents one, and which addresses are private; from where the feeds open |
 | `src/store.ts`, `src/storage.ts` | The books' records and the tokens' hashes in `state`; the storage worker's functions |
-| `tests/` | The functions against stand-ins of `audible` and `storage`; the feed's XML; minting and revoking tokens, and the routes refusing without them or at a public address, through Effect's web handler |
+| `ui/` | The console page: its state and calls as atoms (`src/state.ts`), the clipboard, the rows and questions |
+| `tests/` | The functions against stand-ins of `audible` and `storage`; the feed's XML; minting and revoking tokens, and the routes refusing without them or at a public address, through Effect's web handler; the page's state over an in-memory console, and its rows drawn in a DOM |
