@@ -33,6 +33,18 @@ export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
   }
 }
 
+/** Asked for by hand or by another automation, and no run was made. */
+export class NotStarted extends Schema.TaggedError<NotStarted>()("NotStarted", {
+  id: Schema.String,
+  reason: Schema.Literals(["already", "tooMany"]),
+}) {
+  override get message() {
+    return this.reason === "already"
+      ? `${this.id} already ran for that event_id`
+      : `${this.id} started too often within an hour and was switched off: see whether it starts itself`;
+  }
+}
+
 /** `apps::think` had no model to ask, or it did not answer. */
 export class NoAnswer extends Schema.TaggedError<NoAnswer>()("NoAnswer", {
   reason: Schema.String,
@@ -200,7 +212,7 @@ export const switchAutomation = defineFunction({
 export const runAutomation = defineFunction({
   description:
     "Starts an automation now, switched on or not, and answers at once with the run. Its steps still ask the person where they would.",
-  error: Schema.Union([NoSuchAutomation, CallFailed]),
+  error: Schema.Union([NoSuchAutomation, NotStarted, CallFailed]),
   id: "apps::automations::run",
   input: Schema.Struct({
     event: Schema.optionalKey(

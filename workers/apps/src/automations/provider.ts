@@ -8,6 +8,7 @@ import {
   EvlogLogger,
   implement,
   observe,
+  sayingChanges,
   serve,
 } from "iii-effect";
 import { IIIOutputStream } from "iii-effect-adapters/router-wire";
@@ -266,11 +267,7 @@ const link = Layer.effectDiscard(
     yield* Queue.take(asked).pipe(
       Effect.andThen(
         declare.pipe(
-          Effect.tapError((failed) =>
-            Effect.logWarning(
-              `llm-router did not take the declaration (${failed.code})`
-            )
-          ),
+          sayingChanges("declaring the automations to llm-router"),
           Effect.retry(
             Schedule.min([
               Schedule.exponential("500 millis"),
