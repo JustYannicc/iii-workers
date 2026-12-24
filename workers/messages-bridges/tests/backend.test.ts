@@ -345,6 +345,37 @@ test("search asks the homeserver for words, and says where to go without them", 
   assert.ok(none._tag === "Failure" && none.failure._tag === "NotSupported");
 });
 
+test("search keeps only messages with the media asked for", async () => {
+  const w = await signedIn();
+  const said = {
+    file: { body: "trip.pdf", msgtype: "m.file", url: "mxc://stand.in/pdf" },
+    image: { body: "trip.jpg", msgtype: "m.image", url: "mxc://stand.in/jpg" },
+    link: { body: "trip https://example.com/plan", msgtype: "m.text" },
+    text: { body: "the trip plan", msgtype: "m.text" },
+    video: { body: "trip.mp4", msgtype: "m.video", url: "mxc://stand.in/mp4" },
+  };
+  const ids = new Map(
+    Object.entries(said).map(([kind, content]) => [
+      w.hs.arrive(ROOM, ALICE, content).event_id,
+      kind,
+    ])
+  );
+  const find = async (input: typeof c.search.input.Type) => {
+    const { messages } = await ok(w, call(c.search, input));
+    return new Set(messages.map(({ id }) => ids.get(id)));
+  };
+  const query = "trip";
+  assert.deepEqual(await find({ media: "image", query }), new Set(["image"]));
+  assert.deepEqual(await find({ media: "video", query }), new Set(["video"]));
+  assert.deepEqual(await find({ media: "file", query }), new Set(["file"]));
+  assert.deepEqual(await find({ media: "link", query }), new Set(["link"]));
+  assert.deepEqual(
+    await find({ media: "any", query }),
+    new Set(["file", "image", "link", "video"])
+  );
+  assert.deepEqual(await find({ query }), new Set(Object.keys(said)));
+});
+
 test("every function refuses a caller that is not the hub, before reaching the homeserver", async () => {
   const w = await signedIn();
   const calls: readonly Effect.Effect<

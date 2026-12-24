@@ -10,6 +10,7 @@ import { BackendFailure, Chat, Message } from "./model.ts";
 import * as op from "./operations.ts";
 
 export { displayName, titleOf } from "./display.ts";
+export { hasMedia } from "./media.ts";
 export {
   Account,
   AccountStatus,
