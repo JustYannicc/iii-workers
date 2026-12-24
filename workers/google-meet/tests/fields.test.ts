@@ -186,6 +186,15 @@ const cases: readonly Case[] = [
           config: { access_type: "OPEN" },
           config_now: { access_type: "TRUSTED" },
         },
+        // Turning host controls on brings back each of the limits, said or not.
+        {
+          config: { moderation: "ON" },
+          config_now: { ...RESET, moderation: "OFF" },
+        },
+        {
+          config: { moderation: "ON" },
+          config_now: { chat_restriction: "HOSTS_ONLY", moderation: "OFF" },
+        },
         {
           config: { moderation: "OFF" },
           config_now: { ...RESET, moderation: "ON" },

@@ -166,7 +166,7 @@ const cases: readonly Case[] = [
         artifactConfig: { recordingConfig: { autoRecordingGeneration: "ON" } },
       },
     },
-    'Change the meeting abc-mnop-xyz for all: ANYONE joins (now only invited join), RECORDED. Records ALL who join; invited may get the files. As account "work"'
+    'Change the meeting abc-mnop-xyz for all: ANYONE joins (now only invited join), RECORDED. Records ALL; invited may get files. As account "work"'
   ),
   asking(
     endConference,
@@ -182,7 +182,7 @@ const cases: readonly Case[] = [
     { ...meeting, email: "di@example.com", role: "COHOST" },
     "POST /v2/spaces/s1/members",
     { email: "di@example.com", role: "COHOST" },
-    'Make "di@example.com" CO-HOST of the meeting abc-mnop-xyz: they join without knocking, may mute and remove people and end the call, and may get its recordings. As account "work"'
+    'Make "di@example.com" CO-HOST of the meeting abc-mnop-xyz: they join without knocking, may mute and remove people and end the call, and may get its recordings, transcripts and notes. As account "work"'
   ),
   asking(
     updateMember,
@@ -210,7 +210,7 @@ const cases: readonly Case[] = [
       ],
       updateMask: "role",
     },
-    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST, take co-host from "cy@example.com". Google names no role now for whom this makes co-host. A co-host may mute and remove people and end the call, and may get its recordings. As account "work"'
+    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST, take co-host from "cy@example.com". Google names no role now for new co-hosts. A co-host may mute, remove, end the call, get recordings, transcripts and notes. As account "work"'
   ),
   asking(
     deleteMember,
@@ -564,7 +564,7 @@ test("a member Google names no role for can be made co-host and removed, until i
   }
   assert.equal(
     await lineOf(describeUpdateMember, change),
-    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST. Google names no role for them now. A co-host may mute and remove people and end the call, and may get its recordings. As account "work"'
+    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST. Google names no role for them now. A co-host may mute and remove people and end the call, and may get its recordings, transcripts and notes. As account "work"'
   );
   assert.equal(
     await lineOf(describeDeleteMember, gone),
@@ -612,6 +612,89 @@ test("turning host controls off says and checks the limits that resets", async (
       )
     ),
     "other_settings"
+  );
+});
+
+test("a new meeting's line says who joins and which limits hold, also where the call does not", async () => {
+  const lines = await Promise.all(
+    [
+      { auto_transcription: "ON" } as const,
+      { chat_restriction: "HOSTS_ONLY" } as const,
+      { chat_restriction: "HOSTS_ONLY", moderation: "ON" } as const,
+    ].map(async (config) => await lineOf(describeCreateAnySpace, { config }))
+  );
+  const [transcribed = "", limited = "", moderated = ""] = lines;
+  assert.match(transcribed, /meeting: who joins: as the account has it, /u);
+  assert.match(limited, /limits hold only while host controls are on/u);
+  assert.match(moderated, /other limits as the account has them/u);
+  assert.doesNotMatch(moderated, /hold only while/u);
+});
+
+/** The meeting with host controls off, and the limits Google says beside that. */
+const off = (
+  moderationRestrictions: Partial<typeof SPACE.config.moderationRestrictions>
+) =>
+  there({
+    space: () => ({
+      ...SPACE,
+      config: { moderation: "OFF", moderationRestrictions },
+    }),
+  });
+
+test("turning host controls on names the limits that then hold, those Google does not say too", async () => {
+  const google = off({
+    chatRestriction: "HOSTS_ONLY",
+    defaultJoinAsViewerType: "OFF",
+  });
+  const input = {
+    ...meeting,
+    config: { moderation: "ON", present_restriction: "HOSTS_ONLY" },
+    config_now: {
+      chat_restriction: "HOSTS_ONLY",
+      default_join_as_viewer: "OFF",
+      moderation: "OFF",
+      present_restriction: "NO_RESTRICTION",
+    },
+  } as const;
+  assert.equal(
+    await lineOf(describeUpdateSpace, input),
+    'Change the meeting abc-mnop-xyz for everyone who has its link: host controls on, only hosts show their screen. Then also: only hosts chat, people join as contributors, limits on reactions Google does not say. As account "work"'
+  );
+  const said = off({
+    chatRestriction: "HOSTS_ONLY",
+    defaultJoinAsViewerType: "OFF",
+    presentRestriction: "NO_RESTRICTION",
+  });
+  const { changes } = await allowed(updateSpace, input, said);
+  assert.equal(changes.length, 1);
+  // The limit the call sets is not said by Google here, so what it replaces cannot be held.
+  assert.equal(await held(allowed(updateSpace, input, google)), "not_told");
+  // Google says the limit on reactions after all: the person has not read it.
+  assert.equal(
+    await held(
+      allowed(
+        updateSpace,
+        input,
+        off({
+          chatRestriction: "HOSTS_ONLY",
+          defaultJoinAsViewerType: "OFF",
+          presentRestriction: "NO_RESTRICTION",
+          reactionRestriction: "HOSTS_ONLY",
+        })
+      )
+    ),
+    "other_settings"
+  );
+});
+
+test("a limit set while host controls are left as they are says that it needs them", async () => {
+  assert.match(
+    await lineOf(describeUpdateSpace, {
+      ...meeting,
+      config: { chat_restriction: "HOSTS_ONLY" },
+      config_now: { chat_restriction: "NO_RESTRICTION" },
+    }),
+    /only hosts chat\. Such limits hold only while host controls are on/u
   );
 });
 

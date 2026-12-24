@@ -16,7 +16,7 @@ const SAID = {
     ],
     TRUSTED: [
       "the organisation, invited people and phones join without knocking",
-      "organisation, invited and phones join",
+      "organisation, invited, phones join",
     ],
   },
   attendance_report: {
@@ -152,7 +152,7 @@ const recorded = (config: SpaceConfigInput, { isAmple }: Room) => {
   }
   return isAmple
     ? ". Everyone who joins is recorded, and invited people may get the files by themselves"
-    : ". Records ALL who join; invited may get the files";
+    : ". Records ALL; invited may get files";
 };
 
 interface Whose {
@@ -163,22 +163,73 @@ interface OnMeeting extends Whose {
   readonly meeting_code_now: string;
 }
 
-export const createSpaceLine = (
-  input: Whose & { readonly config: SpaceConfigInput }
-): Line => ({
-  account: input.account,
-  says: (room) =>
-    `Make a Google Meet meeting: ${joined(Object.values(inWords(madeWith(input.config), room)))}${recorded(input.config, room)}`,
-  tooLong: "Too many settings to show at once",
-});
-
-/** What turning the host controls off sets back, as each is now. */
-export const RESET_BY_MODERATION = [
+/** What host controls limit: it holds only while they are on, and turning them off resets it. */
+export const LIMITS = [
   "chat_restriction",
   "default_join_as_viewer",
   "present_restriction",
   "reaction_restriction",
 ] as const;
+
+/** That a limit the call sets does nothing by itself, unless it turns the host controls on too. */
+const needsControls = (config: SpaceConfigInput, { isAmple }: Room) => {
+  const isLimited = LIMITS.some((field) =>
+    ["HOSTS_ONLY", "ON"].includes(config[field] ?? "")
+  );
+  if (!isLimited || config.moderation === "ON") {
+    return "";
+  }
+  return isAmple
+    ? ". Such limits hold only while host controls are on"
+    : ". Limits need host controls";
+};
+
+export const createSpaceLine = (
+  input: Whose & { readonly config: SpaceConfigInput }
+): Line => ({
+  account: input.account,
+  says: (room) => {
+    const { config } = input;
+    const { access_type = "who joins: as the account has it", ...others } =
+      inWords(madeWith(config), room);
+    const isLeftOpen =
+      config.moderation === "ON" &&
+      LIMITS.some((field) => config[field] === undefined);
+    const limits = isLeftOpen ? ", other limits as the account has them" : "";
+    return `Make a ${room.isAmple ? "Google Meet" : "Meet"} meeting: ${joined([access_type, ...Object.values(others)])}${limits}${needsControls(config, room)}${recorded(config, room)}`;
+  },
+  tooLong: "Too many settings to show at once",
+});
+
+const NAMED = {
+  chat_restriction: "chat",
+  default_join_as_viewer: "viewers",
+  present_restriction: "screens",
+  reaction_restriction: "reactions",
+} as const satisfies Record<(typeof LIMITS)[number], string>;
+
+/** What turning host controls off loses, or which limits hold beside the call's once they are on. */
+const limitsThen = (
+  config: SpaceConfigInput,
+  config_now: SpaceConfigInput,
+  room: Room
+) => {
+  const now = inWords(config_now, room);
+  if (config.moderation === "OFF") {
+    return `. That resets ${joined(LIMITS.map((field) => now[field]))}`;
+  }
+  const others = LIMITS.filter((field) => config[field] === undefined);
+  if (config.moderation === undefined || others.length === 0) {
+    return "";
+  }
+  const unsaid = others.filter((field) => config_now[field] === undefined);
+  return `. Then also: ${joined([
+    ...others.map((field) => now[field]),
+    unsaid.length === 0
+      ? undefined
+      : `limits on ${unsaid.map((field) => NAMED[field]).join(", ")} Google does not say`,
+  ])}`;
+};
 
 export const updateSpaceLine = (
   input: OnMeeting & {
@@ -194,11 +245,7 @@ export const updateSpaceLine = (
       then.access_type === undefined
         ? undefined
         : `${then.access_type} (now ${now.access_type ?? "unsaid"})`;
-    const lost =
-      config.moderation === "OFF"
-        ? `. That resets ${joined(RESET_BY_MODERATION.map((field) => now[field]))}`
-        : "";
-    return `Change the meeting ${input.meeting_code_now} for ${room.isAmple ? "everyone who has its link" : "all"}: ${joined(Object.values({ ...then, access_type: access }))}${lost}${recorded(config, room)}`;
+    return `Change the meeting ${input.meeting_code_now} for ${room.isAmple ? "everyone who has its link" : "all"}: ${joined(Object.values({ ...then, access_type: access }))}${limitsThen(config, config_now, room)}${needsControls(config, room)}${recorded(config, room)}`;
   },
   tooLong: "Too many settings to show at once",
 });
@@ -214,15 +261,18 @@ export const endConferenceLine = (
 type AnyRole = typeof Role.Type;
 
 const COHOST =
-  "may mute and remove people and end the call, and may get its recordings";
+  "may mute and remove people and end the call, and may get its recordings, transcripts and notes";
+const COHOST_SHORT =
+  "may mute, remove, end the call, get recordings, transcripts and notes";
+const cohost = ({ isAmple }: Room) => (isAmple ? COHOST : COHOST_SHORT);
 
 export const createMemberLine = (
   input: OnMeeting & { readonly email: string; readonly role?: AnyRole }
 ): Line => ({
   account: input.account,
-  says: () =>
+  says: (room) =>
     input.role === "COHOST"
-      ? `Make ${whole(input.email)} CO-HOST of the meeting ${input.meeting_code_now}: they join without knocking, ${COHOST}`
+      ? `Make ${whole(input.email)} CO-HOST of the meeting ${input.meeting_code_now}: they join without knocking, ${cohost(room)}`
       : `Let ${whole(input.email)} join the meeting ${input.meeting_code_now} without knocking${input.role === undefined ? "" : ", as a plain member"}`,
 });
 
@@ -248,14 +298,20 @@ const changeOf = (member: MemberChange) => {
 };
 
 /** That Google names no role for some of the members, or for all of them; empty for none. */
-const unnamed = (members: readonly Pick<MemberChange, "role_now">[]) => {
+const unnamed = (
+  members: readonly Pick<MemberChange, "role_now">[],
+  { isAmple }: Room
+) => {
   const count = members.filter(({ role_now }) => role_now === null).length;
   if (count === 0) {
     return "";
   }
-  return count === members.length
-    ? ". Google names no role for them now"
-    : ". Google names no role now for whom this makes co-host";
+  if (count === members.length) {
+    return ". Google names no role for them now";
+  }
+  return isAmple
+    ? ". Google names no role now for whom this makes co-host"
+    : ". Google names no role now for new co-hosts";
 };
 
 export const updateMembersLine = (
@@ -263,9 +319,9 @@ export const updateMembersLine = (
 ): Line => ({
   account: input.account,
   people: input.members.map(changeOf),
-  says: ({ people }) => {
+  says: (room) => {
     const isGiven = input.members.some(({ role }) => role === "COHOST");
-    return `In the meeting ${input.meeting_code_now}: ${people}${unnamed(input.members)}${isGiven ? `. A co-host ${COHOST}` : ""}`;
+    return `In the meeting ${input.meeting_code_now}: ${room.people}${unnamed(input.members, room)}${isGiven ? `. A co-host ${cohost(room)}` : ""}`;
   },
 });
 
@@ -280,6 +336,6 @@ export const deleteMemberLine = (
   input: OnMeeting & Omit<MemberChange, "role">
 ): Line => ({
   account: input.account,
-  says: () =>
-    `Take ${whole(input.email_now)}${input.role_now === null ? "" : ", CO-HOST,"} off the meeting ${input.meeting_code_now}: they have to knock from then on, unless its settings let them in${unnamed([input])}`,
+  says: (room) =>
+    `Take ${whole(input.email_now)}${input.role_now === null ? "" : ", CO-HOST,"} off the meeting ${input.meeting_code_now}: they have to knock from then on, unless its settings let them in${unnamed([input], room)}`,
 });

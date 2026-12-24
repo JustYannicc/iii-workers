@@ -26,7 +26,7 @@ import {
 import {
   createSpaceLine,
   endConferenceLine,
-  RESET_BY_MODERATION,
+  LIMITS,
   updateSpaceLine,
 } from "./space-lines.ts";
 
@@ -93,7 +93,7 @@ const UpdateInput = Schema.Struct({
   ...onMeeting,
   config: SpaceConfigInput.check(someSetting),
   config_now: SpaceConfigInput.annotate({
-    description: `The same settings as they are now, from google-meet::spaces::get; and with moderation OFF also chat_restriction, default_join_as_viewer, present_restriction and reaction_restriction, which that resets. ${READ}`,
+    description: `The same settings as they are now, from google-meet::spaces::get; and with moderation OFF also chat_restriction, default_join_as_viewer, present_restriction and reaction_restriction, which that resets. With moderation ON those of the four that config does not change, left out where google-meet::spaces::get gives null: they hold from then on. ${READ}`,
   }),
 });
 
@@ -110,7 +110,7 @@ const FIELDS = [
   "present_restriction",
   "reaction_restriction",
 ] as const satisfies readonly (keyof SpaceConfigInput)[];
-const RESETS: ReadonlySet<string> = new Set(RESET_BY_MODERATION);
+const LIMITED: ReadonlySet<string> = new Set(LIMITS);
 
 export const updateSpace = defineFunction({
   ...writes,
@@ -121,14 +121,19 @@ export const updateSpace = defineFunction({
   input: UpdateInput.check(
     showsWhole(updateSpaceLine),
     Schema.makeFilter(({ config, config_now }) =>
-      FIELDS.every(
-        (field) =>
-          (config_now[field] !== undefined) ===
-          (config[field] !== undefined ||
-            (config.moderation === "OFF" && RESETS.has(field)))
-      )
+      FIELDS.every((field) => {
+        const isGiven = config_now[field] !== undefined;
+        if (config[field] === undefined && LIMITED.has(field)) {
+          // Turning host controls on may meet limits Google does not say: the worker holds those.
+          return (
+            config.moderation === "ON" ||
+            isGiven === (config.moderation === "OFF")
+          );
+        }
+        return isGiven === (config[field] !== undefined);
+      })
         ? true
-        : "give config_now for exactly the settings config changes, and with moderation OFF for those it resets"
+        : "give config_now for exactly the settings config changes, and with moderation OFF for those it resets, with ON for the limits Google says"
     ),
     Schema.makeFilter(({ config, config_now }) =>
       FIELDS.every(
@@ -140,7 +145,7 @@ export const updateSpace = defineFunction({
     ),
     Schema.makeFilter(({ config }) =>
       config.moderation === "OFF" &&
-      RESET_BY_MODERATION.some((field) => config[field] !== undefined)
+      LIMITS.some((field) => config[field] !== undefined)
         ? "moderation OFF resets those settings: change them in a call of their own"
         : true
     )

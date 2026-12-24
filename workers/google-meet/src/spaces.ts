@@ -33,6 +33,7 @@ import type { SpaceConfigInput } from "./shared.ts";
 import {
   createSpaceLine,
   endConferenceLine,
+  LIMITS,
   recordsItself,
   updateSpaceLine,
 } from "./space-lines.ts";
@@ -177,6 +178,18 @@ export const updateSpaceLive = implement(updateSpace, (input) =>
     const now = new Map(Object.entries(spaceOf(space).config));
     for (const [field, said] of Object.entries(config_now)) {
       yield* heldTo("other_settings", now.get(field), said);
+    }
+    // Host controls bring the other limits with them, so one the call leaves out is one that Google
+    // does not say either.
+    const isOtherLimit = LIMITS.some(
+      (field) =>
+        config.moderation === "ON" &&
+        config[field] === undefined &&
+        config_now[field] === undefined &&
+        now.get(field) !== null
+    );
+    if (isOtherLimit) {
+      return yield* new NotWhatWasApproved({ reason: "other_settings" });
     }
     const changes = configOf(config);
     return yield* service
