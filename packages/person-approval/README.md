@@ -211,7 +211,7 @@ const commit = askedWithTotals(
 - **`always` is what the person has to read in the line itself:** what happens and where, who gets it, how much money, that it is for good. Write it with `exact`. A call without room for it is refused.
 - **`named` counts what it is given,** so the total is the call's own. The parts stand in the order the worker writes them, the one that matters most first, and the names in each are sorted, each named once and cut at 60 characters. Names added to push another out of sight raise the total, and the line says that there is more to read.
 - **Leave out only what the call holds.** A name the worker looked up and the call does not carry is on no page the person can open.
-- **The contract's `input` is the one of `askedWithTotals`,** or holds it: in a struct, a list, an `Option`, a further step and so on. A schema that reads by it in code of its own (`Schema.declare(Schema.is(commit.input))`) does not show it, and a function whose line quotes this one's needs `askedWithTotals` itself.
+- **The contract's `input` is the one of `askedWithTotals`,** or holds it: in a struct, a list, an `Option`, a further step and so on. A schema that reads by it in code of its own (`Schema.declare(Schema.is(commit.input))`) does not show it, and a function whose line quotes this one's needs `askedWithTotals` itself. `Schema.flip` and `Schema.toEncoded` of the input, its `from` and its `to` have lost it, and so has one with an annotation that sets the mark itself to `false`.
 
 Hold both lines to the contract with `unshownFields`: once with a `plain` call that fits, and once with one that does not, where `held` names the lists.
 
