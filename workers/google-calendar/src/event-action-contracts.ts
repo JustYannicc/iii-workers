@@ -18,6 +18,8 @@ export const deleteEvent = defineFunction({
   error: Schema.Union([RunFailure, EventCancelled]),
   id: "google-calendar::events::delete",
   input: Schema.Struct({ account, calendar_id: calendarId, id: eventId }),
+  keeps:
+    "Google Calendar's bin keeps the event for 30 days, where the person can restore it.",
   onBehalf: "nobody_else",
   output: Schema.Struct({ deleted: Schema.String }),
 });
