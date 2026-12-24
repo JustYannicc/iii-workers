@@ -39,6 +39,8 @@ export interface Page {
   following: boolean;
   /** What the event's button does: registers at once, opens a form of questions, or checkout. */
   flow: "one-click" | "form" | "checkout";
+  /** The event's day and times beside its calendar card, or null for a page without the card. */
+  when: string | null;
   /** The event's title, its hosts, and whether a cancellation is being confirmed. */
   title: string;
   host: string;
@@ -76,7 +78,13 @@ const cancelling = (page: Page) =>
     ? `<form method="post" action="/event/${EVENT}/cancel"><button>Cancel Registration</button></form>`
     : "";
 
+const card = ({ when }: Page) =>
+  when === null
+    ? ""
+    : `<div class="icon-row"><div class="calendar-card"><div class="month">Jan</div><div class="day">20</div></div><div class="title">${when}</div></div>`;
+
 const eventPage = (page: Page) => `<h1>${page.title}</h1>
+  ${card(page)}
   ${hosts(page)}${hosts(page)}
   <fieldset class="ticket-type-btn" aria-label="General"><div class="name">General</div><div class="fs-sm">Free</div></fieldset>
   <fieldset class="ticket-type-btn" aria-label="Regular"><div class="name">Regular</div><div class="fs-sm">${page.price}</div>
@@ -96,6 +104,7 @@ export const lumaSite = () => {
     price: "CHF 39",
     secondTotal: null,
     title: "Winter meetup",
+    when: "Wednesday, January 20 19:00 - 21:00",
     total: "CHF 78.00",
   };
   const writes: string[] = [];

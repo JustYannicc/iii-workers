@@ -31,7 +31,6 @@ import {
   actionSteps,
   AFTER,
   centsOf,
-  fieldsOf,
   isOneClick,
   PlanSchema,
   readBackSteps,
@@ -41,6 +40,7 @@ import type { After, Plan } from "./pages.ts";
 import { readForm } from "./reads.ts";
 import { actOn, parse, runOn, Said, said, who } from "./run.ts";
 import { settings } from "./settings.ts";
+import { fieldsOf } from "./site-lines.ts";
 import { luma } from "./site.ts";
 
 /** Quotes for actions, in a state scope of their own, good for the quoteMinutes setting. */

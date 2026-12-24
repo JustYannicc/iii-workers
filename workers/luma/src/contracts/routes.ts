@@ -22,6 +22,14 @@ import {
 import { approvalLine, asked, own, takesOnly } from "person-approval/line";
 import { Failure as SiteFailure } from "web-sessions/contracts";
 
+import {
+  buyLine,
+  cancelRegistrationLine,
+  checkInLine,
+  followLine,
+  registerLine,
+  unfollowLine,
+} from "../site-lines.ts";
 import { CalendarId, EventId, Failure, optional } from "./shapes.ts";
 
 export { NeedsPersonApproval, QuoteRefused } from "person-approval/contract";
@@ -188,10 +196,21 @@ const Done = Schema.Struct({
   }),
 });
 
+/** What each action takes: the quote, and what the person reads of it. */
+const ActionCall = Schema.Struct({ account: web, ...Approved });
+/** The inputs of the actions, and the lines the person reads. */
+export const registering = asked(ActionCall, registerLine);
+export const buying = asked(ActionCall, buyLine);
+export const cancelling = asked(ActionCall, cancelRegistrationLine);
+export const following = asked(ActionCall, followLine);
+export const unfollowing = asked(ActionCall, unfollowLine);
+export const checkingIn = asked(ActionCall, checkInLine);
+
 const acting = (
   id: string,
   description: string,
-  onBehalf: "spends" | "sends"
+  onBehalf: "spends" | "sends",
+  input: typeof registering.input
 ) => ({
   approvalDescribe: describeId({ id }),
   description: `${description} Takes the quote luma::prepare gave for it, so the person approves exactly what the page showed; acts only on the person's recorded allow of this very call (NeedsPersonApproval otherwise), and refuses with NotAsAgreed, before acting, when the page no longer shows the same. OutcomeUnknown when it acted and what happened could not be read back: look before preparing it again.`,
@@ -202,7 +221,7 @@ const acting = (
     OutcomeUnknown,
   ]),
   id,
-  input: takesOnly(Schema.Struct({ account: web, ...Approved })),
+  input,
   onBehalf,
   output: Done,
 });
@@ -211,7 +230,8 @@ export const register = defineFunction(
   acting(
     "luma::registration::register",
     "Registers the person for an event with a free ticket, or asks to join, answering the host's questions: the host sees it.",
-    "sends"
+    "sends",
+    registering.input
   )
 );
 
@@ -219,7 +239,8 @@ export const buy = defineFunction(
   acting(
     "luma::registration::buy",
     "Buys a ticket in Luma's checkout and registers the person: spends their money with the card or Link saved on Luma. A payment that waits for the person (3-D Secure, an app) stops with NeedsPerson payment_confirmation.",
-    "spends"
+    "spends",
+    buying.input
   )
 );
 
@@ -227,15 +248,17 @@ export const cancelRegistration = defineFunction(
   acting(
     "luma::registration::cancel",
     "Cancels the person's registration for an event (Not going). A paid one is not refunded by that: refunds are the host's to give.",
-    "sends"
+    "sends",
+    cancelling.input
   )
 );
 
 export const follow = defineFunction(
   acting(
     "luma::calendars::follow",
-    "Subscribes the person to a Luma calendar, so Luma emails them its new events. luma::watch::add tells of them through iii without subscribing.",
-    "sends"
+    "Subscribes the person to a Luma calendar, so Luma emails them its new events; it can tell the calendar's admins of the new follower. luma::watch::add tells of them through iii without subscribing.",
+    "sends",
+    following.input
   )
 );
 
@@ -243,7 +266,8 @@ export const unfollow = defineFunction(
   acting(
     "luma::calendars::unfollow",
     "Unsubscribes the person from a Luma calendar.",
-    "sends"
+    "sends",
+    unfollowing.input
   )
 );
 
@@ -251,16 +275,35 @@ export const checkIn = defineFunction(
   acting(
     "luma::guests::check-in",
     "Checks a guest in at the person's own event, on its check-in page.",
-    "sends"
+    "sends",
+    checkingIn.input
   )
 );
 
-export const describeRegister = describeContract(register);
-export const describeBuy = describeContract(buy);
-export const describeCancel = describeContract(cancelRegistration);
-export const describeFollow = describeContract(follow);
-export const describeUnfollow = describeContract(unfollow);
-export const describeCheckIn = describeContract(checkIn);
+export const describeRegister = describeContract({
+  ...register,
+  input: registering.described,
+});
+export const describeBuy = describeContract({
+  ...buy,
+  input: buying.described,
+});
+export const describeCancel = describeContract({
+  ...cancelRegistration,
+  input: cancelling.described,
+});
+export const describeFollow = describeContract({
+  ...follow,
+  input: following.described,
+});
+export const describeUnfollow = describeContract({
+  ...unfollow,
+  input: unfollowing.described,
+});
+export const describeCheckIn = describeContract({
+  ...checkIn,
+  input: checkingIn.described,
+});
 
 const CHANGES = {
   delete: "Delete the Luma account",

@@ -187,6 +187,6 @@ Each invocation is one wide event in the engine's logs, with the event id, count
 | `src/alerts.ts`, `src/alert-event.ts`, `src/alert-state.ts` | The public event observer, local word matching and delivery history |
 | `src/site.ts`, `src/pages.ts` | luma.com as web-sessions knows it; every step taken on its pages, each marked seen or inferred |
 | `src/run.ts`, `src/reads.ts` | One run through web-sessions and reading its results; the registration form, the person's ticket, invitations |
-| `src/routes.ts`, `src/describe.ts` | `luma::prepare` and the actions it prepares, spent on a person's allow; the line approval-gate shows the person; what is not possible |
+| `src/routes.ts`, `src/describe.ts`, `src/site-lines.ts` | `luma::prepare` and the actions it prepares, spent on a person's allow; the line approval-gate shows the person; what is not possible |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against stand-ins for connect, iii's web worker, state, web-sessions and approval-gate |
