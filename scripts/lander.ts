@@ -4,18 +4,21 @@
 // exact head until the lander's verdict on it, `Not landed at <head>: …`, follows, or until it lapses
 // (QUEUE_WINDOW_DAYS). The `land` label only lists where to look; nothing takes it off, so a pick
 // reads only open pull requests active inside that window, at most MOST_READ (toRead).
-//   node scripts/lander.ts pick     up to TRAIN_SIZE of the oldest ready pull requests (one after a
-//                                   train CI gave no complete answer on, or when that is not known),
-//                                   stacked onto main's tip in queue order, each rebased onto the one
-//                                   before and its prefix's top commit pushed to
-//                                   land-queue/train-<run>-<n> as it joins, for CI to prove, all in
-//                                   parallel; the train goes to $GITHUB_OUTPUT
-//   node scripts/lander.ts finish   after CI on every prefix: reads each prefix's all-green from this
-//                                   run, merges the pull requests of the longest prefix that passed
-//                                   with every shorter one, in order, while the time left covers one
-//                                   more, each with GitHub's rebase pinned to its proved head and
-//                                   only while main is the commit the one before left it on; gives
-//                                   the one whose prefix failed after them its verdict
+//   node scripts/lander.ts pick     up to BATCH_SIZE of the oldest ready pull requests (one after a
+//                                   train CI gave no complete answer on, or when that is not known;
+//                                   at most SPLIT_SIZE after a red one), stacked onto main's tip in
+//                                   queue order, each rebased onto the one before and pushed to
+//                                   land-queue/train-<run>-<n> as it joins, for CI to prove: once,
+//                                   all together, or after a red batch each prefix in parallel; the
+//                                   train goes to $GITHUB_OUTPUT
+//   node scripts/lander.ts finish   after CI: reads all-green from this run and merges, in order,
+//                                   while the time left covers one more, each with GitHub's rebase
+//                                   pinned to its proved head and only while main is the commit the
+//                                   one before left it on. A green batch lands whole, once every one
+//                                   of it is read again as still queued; a red one lands nothing,
+//                                   gives no verdict, and has the next run split. Of prefixes, those
+//                                   of the longest that passed with every shorter one land, and the
+//                                   one whose prefix failed after them gets its verdict
 // A pull request in a GitHub stack is taken out of it (lander-stack.ts): by pick before CI, and by
 // finish, before its last look at main, when it was put in one since. Once one landed, finish gives `main` to
 // the pull requests opened on its branch and comments the rebase each needs.
@@ -32,10 +35,17 @@ import path from "node:path";
 import { Schema } from "effect";
 
 import { short } from "./land-decision.ts";
-import type { Job, MergeAnswer, TrainVerdict } from "./lander-decision.ts";
+import type {
+  Job,
+  MergeAnswer,
+  TrainVerdict,
+  PreviousTrain,
+} from "./lander-decision.ts";
 import {
   afterConflict,
   afterProof,
+  batchOutcome,
+  batchVerdict,
   breaker,
   failedProof,
   finishDeadline,
@@ -50,7 +60,10 @@ import {
   QUEUE_BRANCHES,
   refusalPasses,
   SMALL_TRAIN,
+  SPLIT_SIZE,
+  SPLIT_TRAIN,
   takeTrain,
+  toProve,
   trainBranch,
   trainVerdict,
   wantsSmallTrain,
@@ -718,6 +731,8 @@ type TrainPull = typeof TrainPullSchema.Type;
 const Train = Schema.Struct({
   base: Schema.String,
   pulls: Schema.Array(TrainPullSchema),
+  /** Whether CI ran on each prefix, to split a red batch, and not once on all of them. */
+  split: Schema.optional(Schema.Boolean),
 });
 const decodeTrain = Schema.decodeUnknownSync(Schema.fromJsonString(Train));
 
@@ -1089,7 +1104,7 @@ const landingCommentExists = (
   ).length > 0;
 
 const landingComment = (landing: LandingNote): string =>
-  `Landed as ${landing.sha}: CI passed on it rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).${landing.rehearsalSkipped === true ? " The ARM64 release rehearsal was skipped, not passed: the Node, engine or stock worker pins changed." : ""}`;
+  `Landed as ${landing.sha}: CI passed on it${(landing.together ?? []).length === 0 ? "" : ` together with ${(landing.together ?? []).map((number) => `#${number}`).join(", ")},`} rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).${landing.rehearsalSkipped === true ? " The ARM64 release rehearsal was skipped, not passed: the Node, engine or stock worker pins changed." : ""}`;
 
 const PullMergeState = Schema.Struct({
   mergeCommit: Schema.String,
@@ -1212,6 +1227,16 @@ const skipWorkflowRun = (): boolean => {
     return true;
   }
   return false;
+};
+
+/** Why a train is not of the default size, as its run says it. */
+const SIZED_BY: Readonly<Record<Exclude<PreviousTrain, "default">, string>> = {
+  small:
+    "This train takes one pull request: the last train's prefixes could not all be read",
+  split:
+    "The last batch was red: this train proves each prefix, to tell which pull request broke it",
+  unread:
+    "This train takes one pull request: whether the last train's could be read is not known",
 };
 
 const pick = async (): Promise<void> => {
@@ -1367,10 +1392,9 @@ const pick = async (): Promise<void> => {
     return git(["rev-parse", "origin/main"]);
   });
   const size = nextTrainSize(process.env.LAND_TRAIN_SIZE, earlier.previous);
+  const split = earlier.previous === "split";
   if (earlier.previous !== "default") {
-    console.log(
-      `This train takes one pull request: ${earlier.previous === "small" ? "the last train's prefixes could not all be read" : "whether the last train's could be read is not known"}`
-    );
+    console.log(SIZED_BY[earlier.previous]);
   }
   const stacks = new Map(
     pulls.flatMap((pull): [number, number][] =>
@@ -1405,18 +1429,17 @@ const pick = async (): Promise<void> => {
     return;
   }
   console.log(
-    `Train onto main's ${short(base)}: ${train.map((each) => `#${each.number}`).join(", ")}; CI runs on each prefix next`
+    `Train onto main's ${short(base)}: ${train.map((each) => `#${each.number}`).join(", ")}; CI runs on ${split ? "each prefix" : "all of it once"} next`
   );
   output({
     prefixes: JSON.stringify(
-      train.map((each, index) => ({
+      toProve(
         base,
-        onto: train[index - 1]?.rebased ?? base,
-        prefix: index + 1,
-        ref: each.rebased,
-      }))
+        train.map((each) => each.rebased),
+        split
+      )
     ),
-    train: JSON.stringify({ base, pulls: train }),
+    train: JSON.stringify({ base, pulls: train, split }),
   });
 };
 
@@ -1564,6 +1587,8 @@ interface InTrain {
   readonly ahead: readonly number[];
   readonly runUrl: string;
   readonly rehearsalSkipped: boolean;
+  /** The others of its batch, when CI ran on them together only. */
+  readonly together: readonly number[];
 }
 
 /** A pull request of the train as GitHub has it now. */
@@ -1668,6 +1693,7 @@ const confirmedLanding = (
     rehearsalSkipped: one.rehearsalSkipped,
     runUrl: one.runUrl,
     sha,
+    together: one.together,
     tree: one.pull.tree,
   };
   const actualTree = readLandingTree(landing);
@@ -1806,6 +1832,7 @@ const landOne = (
         rehearsalSkipped: one.rehearsalSkipped,
         runUrl: one.runUrl,
         sha: answer.sha,
+        together: one.together,
         tree: one.pull.tree,
       };
       unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
@@ -1883,6 +1910,30 @@ const settleNext = (
   );
 };
 
+/**
+ * Whether every pull request of a batch may still land, asked before the first does: CI passed on
+ * all of them together, so one that was pushed to, taken out or closed keeps the others back too,
+ * and the next train proves what is queued then.
+ */
+const allStillLand = (
+  train: typeof Train.Type,
+  inTrain: (index: number) => InTrain | undefined
+): boolean =>
+  train.pulls.every(({ number }, index) => {
+    const one = inTrain(index);
+    const after =
+      one === undefined
+        ? undefined
+        : verdictOn(one, finishPull(number), train.base, () => train.base);
+    if (after?.kind === "merge") {
+      return true;
+    }
+    console.log(
+      `None of the batch lands: #${number} no longer may (${after?.reason ?? "it is not in the train"})`
+    );
+    return false;
+  });
+
 const landPull = (
   one: InTrain,
   expectedBase: string,
@@ -1900,31 +1951,32 @@ const retargetAll = (deadline: number): void => {
   });
 };
 
-/** Lands what the train proved; whether the lander should start again. */
-const finish = (): boolean => {
-  const deadline = finishDeadline(
-    Number(given("LAND_FINISH_STARTED", /^\d+$/u)) * 1000
-  );
-  const train = givenTrain();
-  const runId = given("GITHUB_RUN_ID", /^\d+$/u);
-  const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
-  const proved = given("LAND_PROVED", /^[a-z_]+$/u);
-  measurePhase("finish", "cleanup-branches", () => {
-    for (const [index] of train.pulls.entries()) {
-      attemptApi([
-        "-X",
-        "DELETE",
-        `repos/${repo()}/git/refs/heads/${trainBranch(runId, index + 1)}`,
-      ]);
-    }
-  });
-  const jobs = measurePhase("finish", "read-prefixes", () => runJobs(runId));
-  const { outcomes, unknown } = prefixOutcomes(
-    jobs,
-    train.pulls.length,
-    proved
-  );
+/** What CI said about a train, and what becomes of it. */
+interface TrainReading {
+  readonly inTrain: (index: number) => InTrain | undefined;
+  /** CI gave no complete answer on some of it. */
+  readonly small: boolean;
+  readonly verdict: TrainVerdict;
+  /** CI ran once on several pull requests together: they land all or, when it was red, none. */
+  readonly whole: boolean;
+}
+
+const readTrain = (
+  train: typeof Train.Type,
+  jobs: readonly Job[],
+  proved: string,
+  runUrl: string
+): TrainReading => {
+  const count = train.pulls.length;
+  const whole = train.split === false && count > 1;
+  const { outcomes, unknown } = whole
+    ? batchOutcome(jobs, count, proved)
+    : prefixOutcomes(jobs, count, proved);
+  const numbers = train.pulls.map((each) => each.number);
   const small = wantsSmallTrain(outcomes);
+  const verdictOfTrain = whole
+    ? batchVerdict(outcomes[0], count)
+    : trainVerdict(outcomes);
   if (small) {
     // Nothing lands or gets a verdict on a prefix CI gave no complete answer on. The next run that
     // has a train reads this annotation, whatever starts it, and takes a train of one.
@@ -1932,26 +1984,53 @@ const finish = (): boolean => {
       message: `CI gave no complete answer on ${unknown.join("; ")}; nothing lands from there on, and the next train takes one pull request`,
       title: SMALL_TRAIN,
     });
+  } else if (whole && verdictOfTrain.merge === 0) {
+    // Red together says nothing about any one of them: no verdict, and the next run splits.
+    runErrors.push({
+      message: `CI was red on ${numbers.map((number) => `#${number}`).join(", ")} together (${runUrl}); none lands or gets a verdict, and the next train proves each prefix of at most ${SPLIT_SIZE}`,
+      title: SPLIT_TRAIN,
+    });
   }
   console.log(
-    `Prefixes: ${outcomes.map((outcome, index) => `${prefixLabel(index + 1)} ${outcome}`).join(", ")}`
+    whole
+      ? `The batch of ${count}: ${outcomes.join("")}`
+      : `Prefixes: ${outcomes.map((outcome, index) => `${prefixLabel(index + 1)} ${outcome}`).join(", ")}`
   );
-  const verdictOfTrain = trainVerdict(outcomes);
-  const inTrain = (index: number): InTrain | undefined => {
-    const pull = train.pulls[index];
-    return pull === undefined
-      ? undefined
-      : {
-          ahead: train.pulls.slice(0, index).map((each) => each.number),
-          prefix: index + 1,
-          pull,
-          rehearsalSkipped: rehearsalSkipped(jobs, index + 1),
-          runUrl,
-        };
+  return {
+    inTrain: (index) => {
+      const pull = train.pulls[index];
+      const prefix = whole ? count : index + 1;
+      return pull === undefined
+        ? undefined
+        : {
+            ahead: whole ? [] : numbers.slice(0, index),
+            prefix,
+            pull,
+            rehearsalSkipped: rehearsalSkipped(jobs, prefix),
+            runUrl,
+            together: whole
+              ? numbers.filter((number) => number !== pull.number)
+              : [],
+          };
+    },
+    small,
+    verdict: verdictOfTrain,
+    whole,
   };
+};
+
+/** Merges what passed, in order, until one does not land or the time runs short; how many landed. */
+const mergeTrain = (
+  train: typeof Train.Type,
+  { inTrain, verdict: { merge: merges }, whole }: TrainReading,
+  deadline: number
+): number => {
+  if (whole && merges > 0 && !allStillLand(train, inTrain)) {
+    return 0;
+  }
   let expected = train.base;
   let landed = 0;
-  while (landed < verdictOfTrain.merge) {
+  while (landed < merges) {
     if (currentRateLimitPause() !== undefined) {
       break;
     }
@@ -1978,20 +2057,57 @@ const finish = (): boolean => {
     expected = next;
     landed += 1;
   }
+  if (whole && landed > 0 && landed < merges) {
+    // CI passed on all of them together, not on main as it is now.
+    const { taken } = startCiOnMain(currentRateLimitPause() !== undefined);
+    console.log(
+      `::warning::Only ${landed} of the ${merges} proved together landed; CI on main's tip ${taken ? "is started" : "could not be started: gh workflow run ci.yml --ref main"}`
+    );
+  }
+  return landed;
+};
+
+/** Lands what the train proved; whether the lander should start again. */
+const finish = (): boolean => {
+  const deadline = finishDeadline(
+    Number(given("LAND_FINISH_STARTED", /^\d+$/u)) * 1000
+  );
+  const train = givenTrain();
+  const runId = given("GITHUB_RUN_ID", /^\d+$/u);
+  const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
+  const proved = given("LAND_PROVED", /^[a-z_]+$/u);
+  measurePhase("finish", "cleanup-branches", () => {
+    // The last ones, which CI ran on; the next pick clears any other.
+    const { length } = train.pulls;
+    for (
+      let prefix = length;
+      prefix > 0 && prefix > length - SPLIT_SIZE;
+      prefix -= 1
+    ) {
+      attemptApi([
+        "-X",
+        "DELETE",
+        `repos/${repo()}/git/refs/heads/${trainBranch(runId, prefix)}`,
+      ]);
+    }
+  });
+  const jobs = measurePhase("finish", "read-prefixes", () => runJobs(runId));
+  const reading = readTrain(train, jobs, proved, runUrl);
+  const landed = mergeTrain(train, reading, deadline);
   if (currentRateLimitPause() !== undefined) {
     return false;
   }
   measurePhase("finish", "settle", () => {
-    settleNext(verdictOfTrain, landed, train.base, inTrain);
+    settleNext(reading.verdict, landed, train.base, reading.inTrain);
   });
   retargetAll(deadline);
-  if ((small && landed === 0) || unsaid) {
+  if ((reading.small && landed === 0) || unsaid) {
     // Said on the run as a failure, so it shows.
     process.exitCode = 1;
   }
   // A train of one that CI gave no answer on would only be proved again the same way: the
   // schedule tries again later instead of a run started at once.
-  return !(small && train.pulls.length === 1);
+  return !(reading.small && train.pulls.length === 1);
 };
 
 const reportRateLimitPause = (

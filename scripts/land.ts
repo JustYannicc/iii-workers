@@ -1,6 +1,6 @@
 // Queue a pull request for the lander (.github/workflows/land.yml, scripts/lander.ts), which lands
-// queued pull requests in trains of up to three: it stacks them onto main's tip, runs all of CI on
-// each prefix of the stack, and merges each whose prefix passed with GitHub's rebase pinned to the
+// queued pull requests in trains: it stacks them onto main's tip, runs all of CI once on the whole
+// stack (on each prefix after a red one), and merges what passed with GitHub's rebase pinned to the
 // head it proved; or it comments its verdict, `Not landed at <head>: …`, which ends that queueing.
 // Nothing runs on this machine but a few calls to GitHub, and nothing here waits: watch the pull
 // request for the lander's comment. After a verdict, a push, or QUEUE_WINDOW_DAYS days, `pnpm land`

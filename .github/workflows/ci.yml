@@ -53,6 +53,17 @@ jobs:
           ref: ${{ inputs.ref }}
           # Whole history, so the change can be measured from where the pull request branched.
           fetch-depth: 0
+      # In the lander's proof only: whether this train changes what the managed release holds. Main's
+      # copy of the list decides, before anything of the train's own runs.
+      - id: release
+        if: inputs.onto != ''
+        env:
+          BASE: ${{ inputs.base }}
+          ONTO: ${{ inputs.onto }}
+          REF: ${{ inputs.ref }}
+        run: |
+          git show "$BASE:scripts/release-paths.ts" > "$RUNNER_TEMP/release-paths.ts"
+          node "$RUNNER_TEMP/release-paths.ts" "$ONTO" "$REF"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
@@ -68,13 +79,6 @@ jobs:
           else
             node scripts/affected.ts
           fi
-      # In the lander's proof only: whether this pull request changes what the managed release holds.
-      - id: release
-        if: inputs.onto != ''
-        env:
-          ONTO: ${{ inputs.onto }}
-          REF: ${{ inputs.ref }}
-        run: node scripts/release-paths.ts "$ONTO" "$REF"
 
   # Every static check and type check, on the whole repository: they hold the rules across
   # packages, whatever the change touches.
@@ -341,8 +345,8 @@ jobs:
       - if: always() && needs.affected.outputs.workers != ''
         run: pnpm engine stop
 
-  # The managed release on ARM64, rehearsed once per pull request that changes what it holds, before
-  # that lands. Rolls back to main's tip before the train.
+  # The managed release on ARM64, rehearsed once per train that changes what it holds, before that
+  # lands. Rolls back to main's tip before the train.
   arm-release:
     needs: affected
     if: needs.affected.outputs.release == 'true'
@@ -384,7 +388,8 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           MAY_SKIP: ${{ github.event_name != 'pull_request' && 'registry' || '' }}
-          RELEASE_MAY_SKIP: ${{ needs.affected.outputs.release != 'true' && 'arm-release' || '' }}
+          # In a proof only on a plain no: a missing answer is not one.
+          RELEASE_MAY_SKIP: ${{ (inputs.onto == '' || needs.affected.outputs.release == 'false') && 'arm-release' || '' }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           not_green=$(echo "$NEEDS" | jq -r --arg may_skip "$MAY_SKIP $RELEASE_MAY_SKIP" '

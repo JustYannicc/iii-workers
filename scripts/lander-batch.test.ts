@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterAll, beforeAll, test } from "vitest";
+
+import { SPLIT_TRAIN } from "./lander-decision.ts";
+
+const sha = (digit: string): string => digit.repeat(40);
+const BASE = sha("0");
+const NUMBERS = [1, 2, 3];
+const RUN_URL = "https://github.com/owner/repo/actions/runs/77";
+
+// GitHub as finish sees it: main moves with each merge, and only a merge pinned to the pull
+// request's head goes through. `PUSHED` has a new head, `REFUSED` cannot be merged.
+const gh = String.raw`#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const call = args.join(" ");
+const before = fs.readFileSync("calls", "utf8").split("\n");
+fs.appendFileSync("calls", call + "\n");
+const sha = (digit) => String(digit).repeat(40);
+const merged = before.filter((line) => line.startsWith("MERGED "));
+const main = merged.length === 0 ? sha(0) : merged.at(-1).slice(7);
+const send = (value) => console.log(typeof value === "string" ? value : JSON.stringify(value));
+const refuse = (status) => {
+  console.error("gh: Refused (HTTP " + status + ")");
+  process.exitCode = 1;
+};
+const n = Number((call.match(/(?:pulls|issues)\/(\d)/) || [])[1]);
+if (call.includes("/jobs?")) {
+  for (const name of ["by-hand", "all-green"]) {
+    send({ name: "prefix-3 / " + name, status: "completed",
+      conclusion: name === "all-green" ? process.env.PROVED : "success" });
+  }
+} else if (call.includes("/merge ")) {
+  if (String(n) === process.env.REFUSED) refuse(405);
+  else if (!call.includes("sha=" + sha(n))) refuse(409);
+  else {
+    fs.appendFileSync("calls", "MERGED " + sha(n + 3) + "\n");
+    send(sha(n + 3));
+  }
+} else if (call.includes("git/ref/heads/main")) {
+  send(main);
+} else if (call.includes("git/commits/")) {
+  send(sha(Number(call.match(/commits\/(\d)/)[1]) + 3));
+} else if (call.includes("/permission")) {
+  send("write");
+} else if (call.includes("/comments?")) {
+  send({ id: n, by: "writer", at: process.env.NOW, updatedAt: process.env.NOW,
+    body: "Queued to land at " + sha(n) + "." });
+} else if (/pulls\/\d --jq/.test(call)) {
+  send({ baseRefName: "main", headRefName: "b" + n, headRepository: "owner/repo", stack: null,
+    headRefOid: String(n) === process.env.PUSHED ? sha(9) : sha(n), state: "open" });
+} else if (args[0] === "pr" && call.includes("mergeCommit")) {
+  send({ state: "OPEN", mergeCommit: "" });
+} else if (args[0] === "pr") {
+  send({ baseRefName: "main", headRefOid: sha(args[2]), isDraft: false, state: "OPEN" });
+}
+`;
+
+interface Finished {
+  readonly calls: readonly string[];
+  readonly merged: readonly number[];
+  readonly output: string;
+}
+
+const directory = mkdtempSync(path.join(tmpdir(), "lander-batch-"));
+afterAll(() => {
+  rmSync(directory, { force: true, recursive: true });
+});
+
+const finish = (options: Readonly<Record<string, string>>): Finished => {
+  writeFileSync(path.join(directory, "gh"), gh, { mode: 0o755 });
+  writeFileSync(path.join(directory, "calls"), "");
+  const run = spawnSync(
+    process.execPath,
+    [path.resolve("scripts/lander.ts"), "finish"],
+    {
+      cwd: directory,
+      encoding: "utf-8",
+      env: {
+        GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_RUN_ID: "77",
+        LAND_FINISH_STARTED: String(Math.floor(Date.now() / 1000)),
+        LAND_PROVED: options.PROVED ?? "success",
+        LAND_RUN_URL: RUN_URL,
+        LAND_TRAIN: JSON.stringify({
+          base: BASE,
+          pulls: NUMBERS.map((number) => ({
+            head: sha(String(number)),
+            number,
+            rebased: sha(String(number + 3)),
+            tree: sha(String(number + 6)),
+          })),
+          split: false,
+        }),
+        NOW: new Date().toISOString(),
+        PATH: [
+          directory,
+          path.dirname(process.execPath),
+          process.env.PATH,
+        ].join(path.delimiter),
+        PROVED: "success",
+        ...options,
+      },
+    }
+  );
+  assert.ifError(run.error);
+  const calls = readFileSync(path.join(directory, "calls"), "utf-8").split(
+    "\n"
+  );
+  return {
+    calls,
+    merged: calls.flatMap((call) =>
+      call.startsWith("MERGED ") ? [Number(call.slice(7, 8)) - 3] : []
+    ),
+    output: `${run.stdout}${run.stderr}`,
+  };
+};
+
+let green: Finished;
+let red: Finished;
+let pushed: Finished;
+let refused: Finished;
+beforeAll(() => {
+  green = finish({});
+  red = finish({ PROVED: "failure" });
+  pushed = finish({ PUSHED: "3" });
+  refused = finish({ REFUSED: "2" });
+});
+
+const verdicts = (run: Finished): readonly string[] =>
+  run.calls.filter((call) => call.includes("body=Not landed at"));
+
+test("a green batch lands whole, in order, each saying what it was proved with", () => {
+  assert.deepEqual(green.merged, NUMBERS, green.output);
+  const landed = green.calls.filter((call) => call.includes("body=Landed as"));
+  assert.equal(landed.length, 3);
+  assert.match(landed[1] ?? "", /CI passed on it together with #1, #3,/u);
+  assert.ok(!green.calls.some((call) => call.includes("ci.yml/dispatches")));
+});
+
+test("a red batch lands nothing, blames nobody, and has the next run split it", () => {
+  assert.deepEqual(red.merged, [], red.output);
+  assert.deepEqual(verdicts(red), []);
+  assert.ok(
+    red.output.includes(
+      `::error title=${SPLIT_TRAIN}::CI was red on #1, #2, #3`
+    )
+  );
+});
+
+test("one pushed to while the batch was proved keeps the others back too", () => {
+  assert.deepEqual(pushed.merged, [], pushed.output);
+  assert.match(pushed.output, /None of the batch lands: #3 no longer may/u);
+  assert.deepEqual(verdicts(pushed), []);
+});
+
+test("a batch that stops halfway has CI run on main as it is then", () => {
+  assert.deepEqual(refused.merged, [1], refused.output);
+  assert.equal(verdicts(refused).length, 1);
+  assert.ok(refused.calls.some((call) => call.includes("ci.yml/dispatches")));
+  assert.match(refused.output, /Only 1 of the 3 proved together landed/u);
+});

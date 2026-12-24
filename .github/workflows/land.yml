@@ -1,15 +1,16 @@
 name: Land
 run-name: Land ${{ github.event.workflow_run.id || github.run_id }} attempt ${{ github.event.workflow_run.run_attempt || github.run_attempt }}
-# The lander: lands queued pull requests in trains, oldest first. Each run takes up to three ready
-# ones (TRAIN_SIZE), stacks them onto main's tip in queue order, each rebased onto the one before,
-# and runs all of CI on every prefix of that stack at once: the first alone, the first two, all
-# three. It then merges, in order, the pull requests of the longest prefix that passed with every
-# shorter one, each with GitHub's rebase pinned to the head it proved, only while main is the
-# commit the one before left it on and while the job's time left covers one more merge; the pull
-# request whose prefix failed after that gets its verdict with the run's link, and those after it
-# stay queued. One that conflicts only with a pull request ahead of it waits for the next train; one
-# that conflicts with main, or whose push GitHub declines, gets its verdict alone, and the train
-# goes on without it. scripts/lander.ts does the work.
+# The lander: lands queued pull requests in trains, oldest first. Each run takes up to five ready ones
+# (BATCH_SIZE), stacks them onto main's tip in queue order, each rebased onto the one before, and runs
+# all of CI once on all of them together. When that passed they land together, in order, each with
+# GitHub's rebase pinned to the head it proved, only while main is the commit the one before left it
+# on and while the job's time left covers one more merge. When it was red nothing lands and nobody
+# gets a verdict: the next run takes at most three (SPLIT_SIZE) and runs CI on every prefix of them at
+# once, the first alone, the first two, all three. It lands the longest prefix that passed with every
+# shorter one; the pull request whose prefix failed after that gets its verdict with the run's link,
+# and those after it stay queued. One that conflicts only with a pull request ahead of it waits for
+# the next train; one that conflicts with main, or whose push GitHub declines, gets its verdict alone,
+# and the train goes on without it. scripts/lander.ts does the work.
 #
 # Who runs what with which token: pick and finish run main's own code (pick refuses to run from any
 # other branch) and are the only jobs that can write; the pull request's code runs only in CI's
@@ -27,7 +28,7 @@ run-name: Land ${{ github.event.workflow_run.id || github.run_id }} attempt ${{ 
 # landed is not the tree CI passed, when it cannot be posted.
 #
 # The proof runs main's ci.yml (`uses: ./` resolves to this workflow's own commit), never the pull
-# request's, once per prefix. A pull request that changes a workflow is not landed here at all: this
+# request's, once per train or, to split a red one, per prefix. A pull request that changes a workflow is not landed here at all: this
 # job's token can neither push nor merge one, so the lander says so and the maintainer merges it.
 #
 # The proof's checks are reported on the Land run, whose commit is main's tip: a red mark there
@@ -41,9 +42,9 @@ on:
   workflow_dispatch:
     inputs:
       train:
-        description: At most how many queued pull requests this run's train takes, 1 to 3. One after a train CI gave no complete answer on, or when that is not known, whatever this says.
+        description: At most how many queued pull requests this run's train takes, 1 to 5; empty for the most. One after a train CI gave no complete answer on, or when that is not known, and at most three after a red one, whatever this says.
         type: string
-        default: "3"
+        default: ""
   # A pull request's checks finishing can make a queued one ready.
   # A fork's workflow_run carries no pull_requests; the schedule or a dispatch picks its PR up.
   workflow_run:

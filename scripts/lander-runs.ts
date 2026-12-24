@@ -70,6 +70,8 @@ const LandingNoteSchema = Schema.Struct({
   runUrl: Schema.String,
   sha: Schema.String,
   tree: Schema.String,
+  /** The other pull requests of its batch, when CI ran on them together only. */
+  together: Schema.optional(Schema.Array(Schema.Int)),
   /** The ARM64 release rehearsal it asked for was skipped, not passed. */
   rehearsalSkipped: Schema.optional(Schema.Boolean),
 });

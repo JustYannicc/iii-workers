@@ -10,7 +10,8 @@ on:
 # A newer push to a pull request cancels the run it replaces; every other run has its own group.
 concurrency:
   group: public-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Not for an edited description: on the same head, the cancelled check would read as a failed one.
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 permissions:
   contents: read
 jobs:
