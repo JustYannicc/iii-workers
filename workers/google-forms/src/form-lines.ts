@@ -101,46 +101,6 @@ export const trashLine = ({
   },
 });
 
-/** Whom a form is shared with. */
-const sharedWith = (input: {
-  readonly domain?: string | undefined;
-  readonly email?: string | undefined;
-  readonly type: "anyone" | "domain" | "group" | "user";
-}) => {
-  if (input.type === "anyone") {
-    return "ANYONE with the link";
-  }
-  return input.type === "domain"
-    ? `everyone at ${whole(input.domain ?? "")}`
-    : `${input.type === "group" ? "the group " : ""}${whole(input.email ?? "")}`;
-};
-
-export const shareLine = (input: {
-  readonly account?: string | undefined;
-  readonly domain?: string | undefined;
-  readonly email?: string | undefined;
-  readonly id: string;
-  readonly message?: string | undefined;
-  readonly name_now: string;
-  readonly notify?: boolean | undefined;
-  readonly role: "editor" | "responder";
-  readonly type: "anyone" | "domain" | "group" | "user";
-}): Line => ({
-  account: input.account,
-  says: ({ most }) => {
-    const form = fileCalled(input, most);
-    if (input.role === "responder") {
-      return `Let ${sharedWith(input)} answer ${form}: not possible here yet, so this will be refused`;
-    }
-    const mails = input.type === "user" || input.type === "group";
-    const mail =
-      input.notify === false
-        ? "Google emails nobody"
-        : `Google emails them${input.message === undefined ? "" : ` with ${quoted(input.message, most)}`}`;
-    return `Let ${sharedWith(input)} edit ${form} and read everyone's answers${mails ? `. ${mail}` : ""}`;
-  },
-});
-
 /** What a call that is not offered yet would do, and that nobody needs to decide on it. */
 export const plannedLine =
   (does: string) =>

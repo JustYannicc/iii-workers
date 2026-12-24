@@ -16,8 +16,8 @@ import {
   SendFailure,
   showsWhole,
 } from "../asks.ts";
-import { shareLine, trashLine } from "../form-lines.ts";
-import { account, formId, NeedsAnotherRoute } from "./shared.ts";
+import { trashLine } from "../form-lines.ts";
+import { account, Failure, formId, NeedsAnotherRoute } from "./shared.ts";
 
 const on = <const F extends Schema.Struct.Fields>(fields: F) =>
   Schema.Struct({ account, id: formId, ...fields });
@@ -100,52 +100,29 @@ export const renameForm = defineFunction({
   }),
 });
 
-const SHARE = { id: "google-forms::forms::share" };
 export const shareForm = defineFunction({
   ...writes,
-  ...SHARE,
-  approvalDescribe: describeId(SHARE),
-  description: `Adds an editor to a Google Form: a person, group, domain or anyone with the link, through the google-drive worker. An editor changes the form and reads its answers. Letting people respond (role responder) is a Drive permission on the form's published view, which google-drive does not set yet: that fails with NeedsAnotherRoute. ${ASKS}`,
-  error: Schema.Union([SendFailure, NeedsAnotherRoute]),
+  description:
+    "Adds an editor to a Google Form: a person, group, domain or anyone with the link, through the google-drive worker. Letting people respond (role responder) is a Drive permission on the form's published view, which google-drive does not set yet: that fails with NeedsAnotherRoute.",
+  error: Schema.Union([Failure, NeedsAnotherRoute]),
+  id: "google-forms::forms::share",
   input: on({
     domain: optional(Schema.String),
     email: optional(Email),
-    message: optional(
-      Schema.String.annotate({
-        description: "Goes in Google's email to a user or group.",
-      })
-    ),
-    name_now: formName,
-    notify: optional(
-      Schema.Boolean.annotate({
-        description:
-          "Whether Google emails the user or group; it does unless given false.",
-      })
-    ),
+    message: optional(Schema.String),
+    notify: optional(Schema.Boolean),
     role: Schema.Literals(["editor", "responder"]),
     type: Schema.Literals(["user", "group", "domain", "anyone"]),
   }).check(
-    showsWhole(shareLine),
     Schema.makeFilter((input) => {
       const person = input.type === "user" || input.type === "group";
       if (person !== (input.email !== undefined)) {
         return "email goes with a user or group, and only with them";
-      }
-      if (
-        !person &&
-        (input.notify !== undefined || input.message !== undefined)
-      ) {
-        return "Google emails only a user or group: leave out notify and message";
-      }
-      if (input.notify === false && input.message !== undefined) {
-        return "message goes in Google's email, which notify: false stops";
       }
       return (input.type === "domain") === (input.domain !== undefined)
         ? true
         : "domain goes with type domain, and only with it";
     })
   ),
-  onBehalf: "sends",
   output: Schema.Struct({ permission_id: Schema.String }),
 });
-export const describeShare = describeContract(shareForm);
