@@ -288,16 +288,22 @@ export const rawOf = Effect.fnUntraced(function* rawOf(write: () => string) {
       invalid(
         error instanceof UnbuildableError ? error.message : String(error)
       ),
-    try: write,
+    try: () => {
+      const written = write();
+      // Every character is a byte: mime.ts writes bytes, and what was there is taken byte by byte.
+      // Another would lose its upper half and become some other letter.
+      if (/[^\p{ASCII}\u0080-\u00FF]/u.test(written)) {
+        throw new UnbuildableError("it is not written in bytes");
+      }
+      return Buffer.from(written, "latin1");
+    },
   });
-  // Every character is a byte: what is written here is ASCII, what was there is taken byte by byte.
-  const bytes = Buffer.from(built, "latin1");
-  const raw = bytes.toString("base64url");
+  const raw = built.toString("base64url");
   log.set({ gmail: { bytes: raw.length } });
   const { maxMessageMegabytes } = yield* settings.get;
   const most = Math.floor(maxMessageMegabytes * 1_000_000);
-  if (bytes.length > most) {
-    return yield* new TooLarge({ bytes: bytes.length, most });
+  if (built.length > most) {
+    return yield* new TooLarge({ bytes: built.length, most });
   }
   return raw;
 });

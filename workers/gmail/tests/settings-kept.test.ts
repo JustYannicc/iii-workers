@@ -140,6 +140,19 @@ test("a full vacation reply fits with all it keeps, and drops nobody it reaches"
   }
 });
 
+test("a time is one, or null: what nobody could say the meaning of is refused", async () => {
+  const lines = await linesOf(describeUpdateVacation, [
+    ...["0", "-1", "", "abc", "1e3", "01", " 1799204400000"].flatMap((time) => [
+      { endTime: time, now: REPLY },
+      { now: REPLY, startTime: time },
+    ]),
+    { now: { ...REPLY, endTime: "0" }, responseSubject: "Gone" },
+  ]);
+  for (const line of lines) {
+    assert.match(line, /REFUSED.*a time is a number of milliseconds/u);
+  }
+});
+
 test("a reply nobody could say the reach of, or that would not go out, is refused", async () => {
   const lines = await linesOf(describeUpdateVacation, [
     { now: { enableAutoReply: true }, responseSubject: "Away" },

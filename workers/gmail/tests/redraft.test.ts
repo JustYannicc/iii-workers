@@ -6,7 +6,12 @@ import type { Sent } from "connect/testing";
 import { Schema } from "effect";
 import { test } from "vitest";
 
-import { FormattingGoes, NotKept, updateDraft } from "../src/contracts.ts";
+import {
+  FormattingGoes,
+  getDraft,
+  NotKept,
+  updateDraft,
+} from "../src/contracts.ts";
 import { fieldOf, treeOf } from "../src/mime-tree.ts";
 import type { Node } from "../src/mime-tree.ts";
 import { runs } from "./approvals.ts";
@@ -167,6 +172,13 @@ const changed = async (content: string, input: Change) => {
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const { message } = Schema.decodeUnknownSync(Put)(changes[0]?.body);
   const tree = treeOf(Buffer.from(message.raw, "base64url").toString("latin1"));
+  // Whoever gets the mail reads all of it: nothing of the old head is anywhere but in the new one.
+  for (const { name, written: line } of OLD.fields) {
+    assert.ok(
+      name.startsWith("content-") || !tree.body.includes(line),
+      `${name} in the content`
+    );
+  }
   return { before: result.success.before, thread: message.threadId, tree };
 };
 const written = (tree: Node, ...names: readonly string[]) =>
@@ -284,6 +296,19 @@ const LOSING = [
   ["<blockquote>Hi</blockquote>", ["an indented text"]],
   ["<div>Hi<!-- a note --></div>", ["other formatting"]],
   ["<div>Hi<hr></div>", ["other formatting"]],
+  ['<div>Hi</div><div id="Signature">Bo</div>', ["a signature"]],
+  [
+    '<div>Hi</div><div class="protonmail_signature_block"><div class="protonmail_signature_block-user">Bo</div></div><div class="protonmail_quote">On Monday</div>',
+    ["a signature", "a quoted mail"],
+  ],
+  [
+    '<div>Hi</div><div id="appendonsend"></div><div id="divRplyFwdMsg">From: Ada</div>',
+    ["2 quoted mails"],
+  ],
+  [
+    '<body background="a.png"><div>Hi</div></body>',
+    ["fonts, colours or sizes"],
+  ],
   ['<div>Hi<img src="https://example.com/a.png"></div>', ["a picture"]],
 ] as const;
 
@@ -376,6 +401,97 @@ test("a picture in the text stays where the new HTML shows it, and is refused wh
   assert.ok(hidden.failure instanceof NotKept);
 });
 
+const CALENDAR = lines(
+  "Content-Type: text/calendar; method=REQUEST",
+  "",
+  "BEGIN:VCALENDAR"
+);
+const NAMED_TEXT = lines(
+  'Content-Type: text/plain; name="a.txt"',
+  "Content-Disposition: attachment",
+  "",
+  "Notes"
+);
+const SEALED = lines(
+  'Content-Type: application/pkcs7-mime; smime-type=signed-data; name="smime.p7m"',
+  "Content-Disposition: attachment",
+  "",
+  "MIIB"
+);
+
+test("a draft that is only a file keeps its head for itself", async () => {
+  for (const file of [PDF, PICTURE, CALENDAR, NAMED_TEXT]) {
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const { tree } = await changed(file, { body: "See this" });
+    const [text, only, ...more] = leaves(tree);
+    assert.equal(readOf(text), "See this");
+    assert.equal(only?.source, file);
+    assert.deepEqual(more, []);
+    assert.deepEqual(written(tree, "bcc"), written(OLD, "bcc"));
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const without = await changed(file, { attachments: [] });
+    assert.deepEqual(typesOf(without.tree), ["text/plain"]);
+  }
+  for (const [input, fields] of [
+    [{ body: "x" }, ["attachments"]],
+    [{ attachments: [] }, ["body or html"]],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one change after the other.
+    const { changes, failure } = await change(SEALED, input);
+    assert.ok(failure instanceof NotKept, String(failure));
+    assert.deepEqual(failure.fields, fields);
+    assert.deepEqual(changes, []);
+  }
+  const { tree } = await changed(SEALED, { subject: "New" });
+  assert.equal(tree.body, treeOf(draftOf(SEALED)).body);
+});
+
+test("files given are all there are, wherever one stood before", async () => {
+  const file = { data: "aGk=", filename: "b.txt", mime_type: "text/plain" };
+  const apple = multi(
+    "alternative",
+    "alt",
+    PLAIN,
+    multi("mixed", "mix", LINES, PDF, LINES)
+  );
+  const related = multi(
+    "alternative",
+    "alt",
+    PLAIN,
+    multi("related", "rel", HTML, PICTURE, PDF)
+  );
+  const invited = multi("alternative", "alt", PLAIN, LINES, CALENDAR);
+  for (const [content, left] of [
+    [apple, ["text/plain", "text/html", "text/html"]],
+    // The picture its HTML shows is part of the text.
+    [related, ["text/plain", "text/html", "image/png"]],
+    [invited, ["text/plain", "text/html"]],
+    [
+      multi("mixed", "out", apple, MAIL),
+      ["text/plain", "text/html", "text/html"],
+    ],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const none = await changed(content, { attachments: [] });
+    assert.deepEqual(typesOf(none.tree), left);
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const other = await changed(content, { attachments: [file] });
+    assert.deepEqual(typesOf(other.tree), [...left, "text/plain"]);
+    assert.match(leaves(other.tree).at(-1)?.source ?? "", /b\.txt/u);
+  }
+  // With a new HTML that shows the picture, it stays beside the files given.
+  const { tree } = await changed(related, {
+    attachments: [file],
+    html: '<p>New</p><img src="cid:pic1">',
+  });
+  assert.deepEqual(typesOf(tree), [
+    "text/plain",
+    "text/html",
+    "image/png",
+    "text/plain",
+  ]);
+});
+
 test("what cannot be taken apart or found again is refused by name", async () => {
   for (const [content, input, fields] of [
     [multi("signed", "sig", PLAIN, PDF), { body: "x" }, ["attachments"]],
@@ -423,4 +539,32 @@ test("a draft made a reply to another mail goes to its sender and conversation, 
       "From: Bo <team@example.com>",
     ]
   );
+});
+
+/** The HTML gmail::drafts::get gives of a draft. */
+const htmlRead = async (content: string) => {
+  const { result } = await runs(
+    getDraft,
+    { id: "r1" },
+    gmailWith(draftOf(content))
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { html: found, html_left_out } = result.success;
+  return { found, html_left_out };
+};
+
+test("a draft read gives its HTML whole, to be changed and given back, or says that it is too long", async () => {
+  const inner = '<div>Hi</div><div class="gmail_signature">Bo</div>';
+  assert.deepEqual(await htmlRead(html(inner)), {
+    found: inner,
+    html_left_out: false,
+  });
+  assert.deepEqual(await htmlRead(PLAIN), {
+    found: null,
+    html_left_out: false,
+  });
+  assert.deepEqual(await htmlRead(html(`<p>${"a".repeat(1_000_000)}</p>`)), {
+    found: null,
+    html_left_out: true,
+  });
 });

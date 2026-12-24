@@ -280,6 +280,13 @@ export const getDraft = defineFunction({
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),
   output: Schema.Struct({
+    html: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Its HTML whole, to be changed and given back to gmail::drafts::update; null where it has none, or where it is longer than the worker's maxBodyChars setting.",
+    }),
+    html_left_out: Schema.Boolean.annotate({
+      description: "Whether it has HTML that is too long to be given here.",
+    }),
     id: Schema.String,
     deletable,
     message: ReadMessage,

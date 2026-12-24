@@ -16,6 +16,10 @@ type Change = VacationChange & {
   readonly now: Now;
 };
 
+/** Whether a time says when, as Google writes one; with 0 or less nobody could say what it means. */
+const isTime = (time: string | undefined) =>
+  time === undefined || /^[1-9]\d*$/u.test(time);
+
 /** Whether an automatic reply would end before it starts, which Google does not take. */
 const endsFirst = (start: string | undefined, end: string | undefined) =>
   start !== undefined && end !== undefined && Number(start) >= Number(end);
@@ -55,6 +59,9 @@ const refusedFor = (input: Change, next: Reply) => {
     html !== "";
   if (isUnused && now.responseBodyPlainText !== input.responseBodyPlainText) {
     return "the HTML set now would go out instead of the text given; give responseBodyHtml too, empty to take it away";
+  }
+  if ([next.startTime, next.endTime].some((time) => !isTime(time))) {
+    return "a time is a number of milliseconds since 1970, as text, or null for none; give startTime and endTime as such";
   }
   if (endsFirst(next.startTime, next.endTime)) {
     return "the vacation reply ends before it starts";

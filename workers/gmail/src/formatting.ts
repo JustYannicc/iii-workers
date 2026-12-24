@@ -72,6 +72,7 @@ const TAGS = new Map<string, Kind | null>([
 
 const LOOKS = new Set([
   "align",
+  "background",
   "bgcolor",
   "color",
   "face",
@@ -84,15 +85,23 @@ const LOOKS = new Set([
 const attributeOf = ({ attrs }: HtmlElement, name: string) =>
   attrs.find((each) => each.name === name)?.value ?? "";
 
-/** A signature or a quoted mail, by how Gmail, Apple Mail and Thunderbird mark theirs. */
+// How Gmail, Outlook (which puts x_ before the ids of a mail it quotes), Proton and Thunderbird mark
+// a signature, and they, Apple Mail and Yahoo a quoted mail.
+const SIGNATURE =
+  /(?:^|\s)(?:gmail_signature|moz-signature|ms-outlook-mobile-signature|protonmail_signature_block(?:-\w+)?|(?:x_)*signature)(?:\s|$)/iu;
+const QUOTED =
+  /(?:^|\s)(?:gmail_quote\S*|gmail_attr|moz-cite-prefix|protonmail_quote|yahoo_quoted\S*|(?:x_)*(?:appendonsend|divrplyfwdmsg))(?:\s|$)/iu;
+
+/** A signature or a quoted mail, by the marks of the program it was written in. */
 const blockOf = (element: HtmlElement): Kind | null => {
-  const marks = `${attributeOf(element, "class")} ${attributeOf(element, "data-smartmail")}`;
-  if (/(?:^|\s)(?:gmail_signature|moz-signature)(?:\s|$)/u.test(marks)) {
+  const marks = ["class", "data-smartmail", "id"]
+    .map((name) => attributeOf(element, name))
+    .join(" ");
+  if (SIGNATURE.test(marks)) {
     return "signature";
   }
-  return /(?:^|\s)(?:gmail_quote\S*|gmail_attr|moz-cite-prefix)(?:\s|$)/u.test(
-    marks
-  ) || attributeOf(element, "type").toLowerCase() === "cite"
+  return QUOTED.test(marks) ||
+    attributeOf(element, "type").toLowerCase() === "cite"
     ? "quoted"
     : null;
 };

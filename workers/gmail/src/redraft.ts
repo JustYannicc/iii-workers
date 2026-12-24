@@ -3,7 +3,14 @@
 // its text, its files and the pictures in its text. What cannot be taken over is refused by name.
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/update
 import type { Compose } from "./compose-contracts.ts";
-import { contentIn, fieldOf, isFile, treeOf } from "./mime-tree.ts";
+import {
+  contentFields,
+  contentIn,
+  fieldOf,
+  holding,
+  isFile,
+  treeOf,
+} from "./mime-tree.ts";
 import type { Node } from "./mime-tree.ts";
 import {
   filePart,
@@ -22,8 +29,6 @@ const GMAILS_OWN =
 interface Files {
   readonly beside: readonly Node[];
   readonly inside: readonly Node[];
-  /** Whether there is something in it that nobody could take apart. */
-  readonly isWhole: boolean;
 }
 
 /** Every part that holds no others, with whether it stands beside the text. */
@@ -42,38 +47,56 @@ const KNOWN = new Set([
   "multipart/mixed",
   "multipart/related",
 ]);
+/** Whether all of a message can be taken apart; a signed or encrypted one cannot. */
 const isKnown = (node: Node): boolean =>
   !node.type.startsWith("multipart/") ||
   (KNOWN.has(node.type) &&
     node.parts !== null &&
     node.parts.every((part) => isKnown(part)));
+const canBeTakenApart = (tree: Node) =>
+  isKnown(tree) && !/^application\/(?:x-)?pkcs7-/u.test(tree.type);
 
 const filesIn = (tree: Node): Files => {
   const files = leavesOf(tree).filter(([node]) => isFile(node));
   return {
     beside: files.flatMap(([node, isBeside]) => (isBeside ? [node] : [])),
     inside: files.flatMap(([node, isBeside]) => (isBeside ? [] : [node])),
-    isWhole: isKnown(tree),
   };
 };
 
-/** The content without the files beside its text; null when nothing is left. */
-const withoutFiles = (node: Node): string | null => {
-  if (node.type !== "multipart/mixed" || node.parts === null) {
-    return isFile(node) && !node.type.startsWith("multipart/")
-      ? null
-      : contentIn(node);
-  }
-  const [first, ...more] = node.parts.flatMap(
-    (part) => withoutFiles(part) ?? []
-  );
-  return first === undefined ? null : withFiles(first, more, newBoundary);
-};
+/**
+ * A part as it is written. A message that is one part itself goes in without its other headers: they
+ * stay in the head of the mail, blind copies above all.
+ */
+const asPart = (node: Node, tree: Node) =>
+  node === tree ? contentIn(node) : node.source;
 
 /** Whether an HTML shows a part of its mail, by the part's Content-ID. */
 const shows = (html: string | null | undefined, node: Node) => {
-  const id = fieldOf(node, "content-id")?.replaceAll(/^<|>$/gu, "");
-  return id !== undefined && id !== "" && html?.includes(`cid:${id}`) === true;
+  const written = fieldOf(node, "content-id")?.replaceAll(/^<|>$/gu, "") ?? "";
+  const id = Buffer.from(written, "latin1").toString("utf-8");
+  return id !== "" && html?.includes(`cid:${id}`) === true;
+};
+
+/** A message's content without its files, wherever they stand, but the pictures `html` shows. */
+const withoutFiles = (
+  node: Node,
+  tree: Node,
+  html: string | null
+): string | null => {
+  if (node.parts === null) {
+    return isFile(node) && !shows(html, node) ? null : asPart(node, tree);
+  }
+  const parts = node.parts.flatMap(
+    (part) => withoutFiles(part, tree, html) ?? []
+  );
+  if (parts.length === 0) {
+    return null;
+  }
+  return parts.every((part, at) => part === node.parts?.[at]?.source) &&
+    parts.length === node.parts.length
+    ? asPart(node, tree)
+    : holding(node, node === tree ? contentFields(node) : node.fields, parts);
 };
 
 /** The headers a call gives, worked out from a mail it answers or forwards included. */
@@ -98,6 +121,7 @@ interface Said {
   readonly bcc: string | null;
   readonly cc: string | null;
   readonly files: readonly string[];
+  readonly html: string | null;
   readonly to: string | null;
 }
 
@@ -112,11 +136,12 @@ export const openIn = (
   dropped: string | null
 ) => {
   const tree = treeOf(raw);
-  const { beside, inside, isWhole } = filesIn(tree);
+  const { beside, inside } = filesIn(tree);
   const isTextGiven = input.body !== undefined || input.html !== undefined;
   const isGiven = input.attachments !== undefined;
   const isAllThere =
-    isWhole && beside.length + inside.length === said.files.length;
+    canBeTakenApart(tree) &&
+    beside.length + inside.length === said.files.length;
   const open = {
     // A forwarded mail goes below the text, so without one the draft's own would go.
     body: input.forward_message_id !== undefined && !isTextGiven,
@@ -130,7 +155,8 @@ export const openIn = (
           [input.html, dropped].some((html) => shows(html, node))
         )
       ),
-    text: isGiven && !isTextGiven && !isWhole,
+    // Files can stand anywhere in it, so they are only taken out where each is found.
+    text: isGiven && !isTextGiven && !isAllThere,
   };
   return [
     ...PEOPLE.filter(
@@ -144,8 +170,16 @@ export const openIn = (
   ];
 };
 
-/** The message a change makes of the draft's, written out; for a call that leaves nothing open. */
-export const redrafted = (raw: string, input: Compose, message: Outgoing) => {
+/**
+ * The message a change makes of the draft's, written out; for a call that leaves nothing open. `html`
+ * is the draft's as it is.
+ */
+export const redrafted = (
+  raw: string,
+  html: string | null,
+  input: Compose,
+  message: Outgoing
+) => {
   const tree = treeOf(raw);
   const { beside, inside } = filesIn(tree);
   const named = namedBy(input, message);
@@ -163,18 +197,16 @@ export const redrafted = (raw: string, input: Compose, message: Outgoing) => {
   const isTextGiven = input.body !== undefined || input.html !== undefined;
   const added = message.attachments.map(filePart);
   const isFilesGiven = input.attachments !== undefined;
-  const stay = isFilesGiven ? [] : beside.map(({ source }) => source);
+  const stay = isFilesGiven ? [] : beside.map((node) => asPart(node, tree));
   const text = isTextGiven
     ? textContent(
         message,
         newBoundary,
-        isFilesGiven
-          ? []
-          : inside
-              .filter((node) => shows(input.html, node))
-              .map(({ source }) => source)
+        // A picture the new HTML shows is part of it.
+        inside.flatMap((node) => (shows(input.html, node) ? [node.source] : []))
       )
-    : (withoutFiles(tree) ?? textContent({ text: "" }, newBoundary));
+    : (withoutFiles(tree, tree, html) ??
+      textContent({ text: "" }, newBoundary));
   const content =
     isTextGiven || isFilesGiven || added.length > 0
       ? withFiles(text, [...stay, ...added], newBoundary)
