@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 
 import { context, trace, TraceFlags } from "@opentelemetry/api";
+import { constVoid } from "effect/Function";
 import { InvocationError } from "iii-sdk";
 
 import { isRecord } from "../src/is-record.ts";
@@ -14,6 +15,17 @@ import { memoryState } from "../src/state.ts";
 const settled = async () => {
   await Promise.resolve();
 };
+
+/** An observer that is active from the start and stays so, unless `given` says otherwise. */
+export const activeObserver = (
+  given: Partial<ReturnType<SdkClient["observe"]>> = {}
+): ReturnType<SdkClient["observe"]> => ({
+  dispose: settled,
+  onStateChange: () => constVoid,
+  ready: settled,
+  state: "active",
+  ...given,
+});
 
 type Handler = (payload: unknown) => Promise<unknown>;
 
@@ -132,7 +144,11 @@ export const fakeSdk = (
           ? { options: observerOptions }
           : {}),
       });
-      return { dispose: settled, ready: options.observerReady ?? settled };
+      return activeObserver(
+        options.observerReady === undefined
+          ? {}
+          : { ready: options.observerReady }
+      );
     },
     registerFunction(id, handler, registration) {
       handlers.set(id, handler);

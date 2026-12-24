@@ -114,6 +114,14 @@ export interface ObserveOptions {
   readonly metadata?: Record<string, unknown>;
 }
 
+/** Where an observer stands: `pending` while no worker hosts what it observes. */
+export type ObserverState =
+  | "pending"
+  | "active"
+  | "suspended"
+  | "error"
+  | "disposed";
+
 export class IIIWorker extends Context.Service<
   IIIWorker,
   {
@@ -133,6 +141,15 @@ export class IIIWorker extends Context.Service<
       target: string,
       options: ObserveOptions
     ) => Effect.Effect<void, ObserveFailed, Scope.Scope>;
+    /**
+     * Observe as `observe` does for as long as the stream runs, emitting each state the observer
+     * goes through. Fails once it is refused, however late: the host is asked again each time it
+     * comes back, and another version of it may answer differently.
+     */
+    readonly observerStates: (
+      source: ObserveSource,
+      target: string
+    ) => Stream.Stream<ObserverState, ObserveFailed>;
     /**
      * Whether any observer, on any worker, is listening to a function this worker hosts, as the
      * engine last told this connection: false while the connection is down, true again as soon

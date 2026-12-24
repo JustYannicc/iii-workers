@@ -22,7 +22,7 @@ import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker } from "../src/service.ts";
 import { classify } from "../src/settings-entry.ts";
 import { at } from "./events.ts";
-import { fakeSdk } from "./fake-sdk.ts";
+import { activeObserver, fakeSdk } from "./fake-sdk.ts";
 import { settle } from "./sessions.ts";
 
 const schema = Schema.Struct({
@@ -263,13 +263,12 @@ test("a refused ensure and a refused observer are said, not retried, and the ent
     },
     observe: (source) => {
       if (source.function_id === "ade::ui::asset") {
-        return { dispose: settled, ready: settled };
+        return activeObserver();
       }
       observers += 1;
-      return {
-        dispose: settled,
+      return activeObserver({
         ready: failing(refused("configuration::on-updated", "FORBIDDEN")),
-      };
+      });
     },
     settings: loose,
   });
@@ -305,11 +304,11 @@ test("an observer that failed leaves no handle behind", async () => {
     builtins: stored({ limit: 3 }),
     observe: (source) => {
       if (source.function_id === "ade::ui::asset") {
-        return { dispose: settled, ready: settled };
+        return activeObserver();
       }
       attempts += 1;
       const attempt = attempts;
-      return {
+      return activeObserver({
         dispose: async () => {
           disposed += 1;
           await settled();
@@ -318,7 +317,7 @@ test("an observer that failed leaves no handle behind", async () => {
           attempt <= 2
             ? failing(refused("configuration::on-updated", "TIMEOUT"))
             : settled,
-      };
+      });
     },
     settings: loose,
   });

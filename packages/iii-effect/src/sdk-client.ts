@@ -3,8 +3,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { context as otelContext, trace } from "@opentelemetry/api";
-import { Clock, Duration, Effect } from "effect";
-import type { Stream } from "effect";
+import { Cause, Clock, Duration, Effect, Queue, Stream } from "effect";
 import { CallAction } from "iii-sdk";
 
 import type { NameGate } from "./connection-name.ts";
@@ -16,6 +15,7 @@ import type {
   IIIWorker,
   Invocation,
   ObserveOptions,
+  ObserverState,
   ObserveSource,
   Registration,
 } from "./service.ts";
@@ -53,7 +53,15 @@ export interface SdkClient {
       metadata?: Record<string, unknown>;
     }
   ) => {
+    readonly state: ObserverState;
+    readonly reason?: { readonly code: string; readonly message: string };
     readonly ready: () => Promise<void>;
+    readonly onStateChange: (
+      listener: (
+        state: ObserverState,
+        reason?: { readonly code: string; readonly message: string }
+      ) => void
+    ) => () => void;
     readonly dispose: () => Promise<void>;
   };
   readonly currentInvocation: () =>
@@ -119,6 +127,57 @@ const ownCall = <T>(f: () => T) => f();
 
 // The SDK's own call timeout when a call names none (`invocationTimeoutMs`, never set here).
 const SDK_CALL_TIMEOUT = Duration.seconds(30);
+
+/** Hands an observer's states to `queue`, and ends it once the observer is refused. */
+const told =
+  (queue: Queue.Enqueue<ObserverState, ObserveFailed>) =>
+  (
+    state: ObserverState,
+    reason?: { readonly code: string; readonly message: string }
+  ) => {
+    if (state !== "error") {
+      Queue.offerUnsafe(queue, state);
+      return;
+    }
+    const failed = new ObserveFailed({
+      code: reason?.code ?? "observe_failed",
+      message: reason?.message ?? "the observer was refused",
+    });
+    Queue.failCauseUnsafe(queue, Cause.fail(failed));
+  };
+
+/** One observer of the SDK's, disposed when the scope closes. */
+const observer = (
+  client: SdkClient,
+  source: ObserveSource,
+  target: string,
+  options: ObserveOptions
+) =>
+  Effect.acquireRelease(
+    Effect.try({
+      catch: (error) =>
+        new ObserveFailed({ code: codeOf(error), message: messageOf(error) }),
+      try: () =>
+        client.observe(
+          {
+            function_id: source.function_id,
+            ...definedOnly({
+              args: source.args,
+              capture:
+                source.capture === undefined ? undefined : [...source.capture],
+              filters: source.filters,
+              namespace: source.namespace,
+            }),
+          },
+          target,
+          definedOnly({ ...options })
+        ),
+    }),
+    (handle) =>
+      Effect.promise(async () => {
+        await handle.dispose();
+      })
+  );
 
 /** The IIIWorker service over an SDK client. */
 export const fromClient = (
@@ -195,36 +254,7 @@ export const fromClient = (
   name: options.name,
   observe: (source: ObserveSource, target, observeOptions: ObserveOptions) =>
     Effect.gen(function* observe() {
-      const handle = yield* Effect.acquireRelease(
-        Effect.try({
-          catch: (error) =>
-            new ObserveFailed({
-              code: codeOf(error),
-              message: messageOf(error),
-            }),
-          try: () =>
-            client.observe(
-              {
-                function_id: source.function_id,
-                ...definedOnly({
-                  args: source.args,
-                  capture:
-                    source.capture === undefined
-                      ? undefined
-                      : [...source.capture],
-                  filters: source.filters,
-                  namespace: source.namespace,
-                }),
-              },
-              target,
-              definedOnly({ ...observeOptions })
-            ),
-        }),
-        (observer) =>
-          Effect.promise(async () => {
-            await observer.dispose();
-          })
-      );
+      const handle = yield* observer(client, source, target, observeOptions);
       yield* Effect.tryPromise({
         catch: (error) =>
           new ObserveFailed({ code: codeOf(error), message: messageOf(error) }),
@@ -233,6 +263,18 @@ export const fromClient = (
         },
       });
     }),
+  observerStates: (source, target) =>
+    Stream.callback<ObserverState, ObserveFailed>((queue) =>
+      Effect.gen(function* follow() {
+        const handle = yield* observer(client, source, target, {});
+        const say = told(queue);
+        yield* Effect.acquireRelease(
+          Effect.sync(() => handle.onStateChange(say)),
+          (stop) => Effect.sync(stop)
+        );
+        say(handle.state, handle.reason);
+      })
+    ),
   reconnects: options.reconnects,
   register: (id, handler, registration) =>
     Effect.acquireRelease(

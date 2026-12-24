@@ -224,6 +224,13 @@ const inMemory = (options: TestLayerOptions) =>
         Effect.sync(() => {
           options.onObserve?.({ options: observeOptions, source, target });
         }),
+      observerStates: (source, target) =>
+        Stream.unwrap(
+          Effect.sync(() => {
+            options.onObserve?.({ options: {}, source, target });
+            return Stream.concat(Stream.succeed("active"), Stream.never);
+          })
+        ),
       reconnects: options.reconnects ?? Stream.never,
       register: (id, handler) =>
         Effect.acquireRelease(

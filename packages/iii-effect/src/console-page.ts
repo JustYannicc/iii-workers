@@ -1,10 +1,11 @@
-// A worker's page in iii's console, served the way iii's stock workers serve theirs: the files
-// `ui/build.mjs` writes to ui/dist are offered with one `ade::ui::asset` observer each, and the
-// console fetches each through `<worker>::ui-content`. A console that is not running, or an older
-// one without injectable pages, leaves the worker as it is: the page is simply not there.
+// A worker's page and its settings form in iii's console. The page is served the way iii's stock
+// workers serve theirs: the files `ui/build.mjs` writes to ui/dist are offered with one
+// `ade::ui::asset` observer each, and the console fetches each through `<worker>::ui-content`. A
+// console that is not running, or an older one without injectable pages, leaves the worker as it
+// is: the page is simply not there.
 import { readFile } from "node:fs/promises";
 
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import { logoOf } from "service-logos";
 
 import { observe } from "./call.ts";
@@ -70,6 +71,38 @@ const formSource = async (worker: string, form?: URL) => {
   return `${script}\nexport default host => registerSettings(host, ${JSON.stringify(worker)}, ${own});`;
 };
 
+/** What a console answers to a kind of asset it does not know. */
+const UNKNOWN_KIND = "INVALID_ARGS";
+
+/**
+ * Offer the settings form as kind `form`, which the console downloads when somebody opens these
+ * settings. A console from before that kind refuses it and gets the same file as a `script`, which
+ * it downloads when it opens. Once that console is gone the form is offered again, so the next one
+ * to come up is asked afresh, whichever version it is.
+ */
+const offerSettings = (path: string, target: string) =>
+  Effect.gen(function* offerForever() {
+    const worker = yield* IIIWorker;
+    const offered = (kind: "form" | "script") =>
+      worker.observerStates(
+        { args: { kind, path }, function_id: "ade::ui::asset" },
+        target
+      );
+    const untilItLeaves = offered("script").pipe(
+      Stream.dropWhile((state) => state !== "active"),
+      Stream.takeWhile((state) => state === "active"),
+      Stream.runDrain
+    );
+    return yield* offered("form").pipe(
+      Stream.runDrain,
+      Effect.catchIf(
+        (failed) => failed.code === UNKNOWN_KIND,
+        () => untilItLeaves
+      ),
+      Effect.forever
+    );
+  });
+
 export const settingsForm = (worker: string, form?: URL) => {
   const path = `${worker}/settings.js`;
   const contract = settingsContent(worker);
@@ -86,13 +119,19 @@ export const settingsForm = (worker: string, form?: URL) => {
   );
   return Effect.gen(function* offerForm() {
     yield* Layer.build(serve(content));
-    yield* observe(
-      { args: { kind: "script", path }, function_id: "ade::ui::asset" },
-      contract
-    ).pipe(
+    const { reconnects } = yield* IIIWorker;
+    // Offering again at once could repeat the same failure without end, so it waits for this.
+    const engineIsBack = Stream.concat(reconnects, Stream.never).pipe(
+      Stream.take(1),
+      Stream.runDrain
+    );
+    yield* offerSettings(path, contract.id).pipe(
       Effect.catchCause(() =>
-        Effect.logWarning(`The console did not load ${path}`)
+        Effect.logWarning(`The console did not load ${path}`).pipe(
+          Effect.andThen(engineIsBack)
+        )
       ),
+      Effect.forever,
       Effect.forkScoped
     );
   });
