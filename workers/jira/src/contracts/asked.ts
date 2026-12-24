@@ -1,0 +1,310 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The functions written by hand that change something on a shared tracker. Each asks the person
+// first: its line and what it takes are in marks/by-hand.ts, its handler beside the reads.
+import { askedByHand, namesField, openInput } from "atlassian";
+import { Schema } from "effect";
+
+import {
+  addWorklogMark,
+  createCommentMark,
+  createIssueMark,
+  deleteCommentMark,
+  deleteIssueMark,
+  transitionIssueMark,
+  updateCommentMark,
+  updateIssueMark,
+} from "../marks/by-hand.ts";
+import {
+  account,
+  Failure,
+  fieldsToSet,
+  IssueKey,
+  NumericId,
+  Person,
+  ProjectKey,
+  site,
+  text,
+} from "./shared.ts";
+import { Worklog } from "./worklogs.ts";
+
+export const Comment = Schema.Struct({
+  author: Schema.NullOr(Person),
+  created: Schema.String,
+  id: Schema.String,
+  text: Schema.String.annotate({
+    description: "The comment as plain text; formatting is not kept.",
+  }),
+  updated: Schema.String,
+});
+export type Comment = typeof Comment.Type;
+
+export const Transition = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  to: Schema.String.annotate({ description: "The status it moves to." }),
+});
+
+export const createIssueAsked = askedByHand(
+  {
+    description:
+      "Creates a Jira issue in a project. jira::issue-types::list and jira::create-fields::list say which types the project has and which fields each needs.",
+    error: Failure,
+    id: "jira::issues::create",
+    input: openInput({
+      account,
+      assignee_id: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Who to assign, by account id (jira::users::search).",
+        })
+      ),
+      description: Schema.optionalKey(
+        text("Plain text; blank lines part paragraphs.")
+      ),
+      due_date: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)).annotate({
+          description: "YYYY-MM-DD.",
+        })
+      ),
+      fields: fieldsToSet,
+      issue_type: Schema.String.check(Schema.isMinLength(1)).annotate({
+        description: "The issue type's name, such as Task or Bug.",
+      }),
+      labels: Schema.optionalKey(Schema.Array(Schema.String)),
+      parent: Schema.optionalKey(IssueKey),
+      priority: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "The priority's name, such as High.",
+        })
+      ),
+      project: ProjectKey,
+      site,
+      summary: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(255)
+      ),
+      names: namesField(createIssueMark),
+    }),
+    output: Schema.Struct({
+      id: Schema.String,
+      key: Schema.String,
+      url: Schema.String,
+    }),
+  },
+  createIssueMark
+);
+export const createIssue = createIssueAsked.contract;
+export const describeCreateIssue = createIssueAsked.line;
+
+export const updateIssueAsked = askedByHand(
+  {
+    description:
+      "Changes fields of a Jira issue: summary, description, assignee, priority, labels, due date or any field by id. Fields left out stay as they are. To change the status, use jira::issues::transition.",
+    error: Failure,
+    id: "jira::issues::update",
+    input: openInput({
+      account,
+      assignee_id: Schema.optionalKey(
+        Schema.NullOr(Schema.String).annotate({
+          description:
+            "Who to assign, by account id; null leaves it unassigned.",
+        })
+      ),
+      description: Schema.optionalKey(
+        text(
+          "Plain text, replacing the description; blank lines part paragraphs."
+        )
+      ),
+      due_date: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u))
+        )
+      ),
+      fields: fieldsToSet,
+      key: IssueKey,
+      labels: Schema.optionalKey(
+        Schema.Array(Schema.String).annotate({
+          description:
+            "The labels it has afterwards, replacing the ones before.",
+        })
+      ),
+      priority: Schema.optionalKey(Schema.String),
+      site,
+      summary: Schema.optionalKey(
+        Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))
+      ),
+      names: namesField(updateIssueMark),
+    }),
+    output: Schema.Struct({
+      before: Schema.Record(Schema.String, Schema.Json).annotate({
+        description:
+          "The fields it changed as they were, in Jira's own shape, to put back.",
+      }),
+      key: Schema.String,
+    }),
+  },
+  updateIssueMark
+);
+export const updateIssue = updateIssueAsked.contract;
+export const describeUpdateIssue = updateIssueAsked.line;
+
+export const deleteIssueAsked = askedByHand(
+  {
+    description:
+      "Deletes a Jira issue for good. An issue with subtasks is deleted only with delete_subtasks.",
+    error: Failure,
+    id: "jira::issues::delete",
+    input: openInput({
+      account,
+      delete_subtasks: Schema.optionalKey(Schema.Boolean),
+      key: IssueKey,
+      site,
+      names: namesField(deleteIssueMark),
+    }),
+    output: Schema.Struct({ key: Schema.String }),
+  },
+  deleteIssueMark
+);
+export const deleteIssue = deleteIssueAsked.contract;
+export const describeDeleteIssue = deleteIssueAsked.line;
+
+export const transitionIssueAsked = askedByHand(
+  {
+    description:
+      "Moves a Jira issue along its workflow, by a transition's id or name or the status it moves to, such as Done; optionally with a comment.",
+    error: Failure,
+    id: "jira::issues::transition",
+    input: openInput({
+      account,
+      comment: Schema.optionalKey(text("A comment to add with the move.")),
+      fields: fieldsToSet,
+      key: IssueKey,
+      site,
+      to: Schema.String.check(Schema.isMinLength(1)).annotate({
+        description:
+          "The transition's id or name, or the name of the status it moves to.",
+      }),
+      names: namesField(transitionIssueMark),
+    }),
+    output: Schema.Struct({ key: Schema.String, transition: Transition }),
+  },
+  transitionIssueMark
+);
+export const transitionIssue = transitionIssueAsked.contract;
+export const describeTransitionIssue = transitionIssueAsked.line;
+
+export const createCommentAsked = askedByHand(
+  {
+    description: "Adds a comment to a Jira issue, in the person's name.",
+    error: Failure,
+    id: "jira::comments::create",
+    input: openInput({
+      account,
+      key: IssueKey,
+      site,
+      text: text("Plain text; blank lines part paragraphs.").check(
+        Schema.isMinLength(1)
+      ),
+      names: namesField(createCommentMark),
+    }),
+    output: Comment,
+  },
+  createCommentMark
+);
+export const createComment = createCommentAsked.contract;
+export const describeCreateComment = createCommentAsked.line;
+
+export const updateCommentAsked = askedByHand(
+  {
+    description: "Replaces the text of a comment on a Jira issue.",
+    error: Failure,
+    id: "jira::comments::update",
+    input: openInput({
+      account,
+      id: NumericId,
+      key: IssueKey,
+      site,
+      text: text("Plain text; blank lines part paragraphs.").check(
+        Schema.isMinLength(1)
+      ),
+      names: namesField(updateCommentMark),
+    }),
+    output: Schema.Struct({
+      ...Comment.fields,
+      before: Schema.Struct({
+        text: Schema.String.annotate({
+          description: "What it said before, as plain text.",
+        }),
+      }),
+    }),
+  },
+  updateCommentMark
+);
+export const updateComment = updateCommentAsked.contract;
+export const describeUpdateComment = updateCommentAsked.line;
+
+export const deleteCommentAsked = askedByHand(
+  {
+    description: "Deletes a comment from a Jira issue.",
+    error: Failure,
+    id: "jira::comments::delete",
+    input: openInput({
+      account,
+      id: NumericId,
+      key: IssueKey,
+      names: namesField(deleteCommentMark),
+      site,
+    }),
+    output: Schema.Struct({ id: Schema.String }),
+  },
+  deleteCommentMark
+);
+export const deleteComment = deleteCommentAsked.contract;
+export const describeDeleteComment = deleteCommentAsked.line;
+
+export const addWorklogAsked = askedByHand(
+  {
+    description:
+      "Logs time on a Jira issue in the person's name, such as 1h 30m, optionally with a comment. The remaining estimate goes down by the time logged unless adjust_estimate says leave.",
+    error: Failure,
+    id: "jira::worklogs::add",
+    input: openInput({
+      account,
+      adjust_estimate: Schema.optionalKey(
+        Schema.Literals(["auto", "leave"]).annotate({
+          description:
+            "auto (the default) lowers the remaining estimate by the time logged; leave keeps it.",
+        })
+      ),
+      comment: Schema.optionalKey(
+        text("What the time went on, as plain text.")
+      ),
+      key: IssueKey,
+      site,
+      started: Schema.optionalKey(
+        Schema.String.check(
+          Schema.isPattern(
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/u
+          ),
+          Schema.makeFilter(
+            (value: string) =>
+              !Number.isNaN(Date.parse(value)) || "not a date and time"
+          )
+        ).annotate({
+          description:
+            "When the work began, with its offset: 2026-12-08T09:00:00+01:00. Now unless given.",
+        })
+      ),
+      time_spent: Schema.String.check(
+        Schema.isPattern(/^\s*(?:\d+(?:\.\d+)?\s*[wdhm]\s*)+$/u)
+      ).annotate({
+        description:
+          "How long, as Jira writes it: 1w 2d 3h 30m (weeks and days as the site counts them).",
+      }),
+      names: namesField(addWorklogMark),
+    }),
+    output: Worklog,
+  },
+  addWorklogMark
+);
+export const addWorklog = addWorklogAsked.contract;
+export const describeAddWorklog = addWorklogAsked.line;

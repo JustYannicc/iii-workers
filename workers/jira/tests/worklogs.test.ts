@@ -9,16 +9,15 @@ import { textToAdf } from "../src/rich-text.ts";
 import { ok, worker } from "./worker.ts";
 
 test("time is logged with its comment as text and listed back", async () => {
-  const { jira, run, sent } = worker();
+  const { approved, jira, run, sent } = worker();
   const added = ok(
-    await run(
-      call(addWorklog, {
-        comment: "Fixed the gutter.",
-        key: "PROJ-1",
-        started: "2026-12-08T09:00:00+01:00",
-        time_spent: "1h 30m",
-      })
-    )
+    await approved(addWorklog, {
+      names: { issue: "Fix the roof" },
+      comment: "Fixed the gutter.",
+      key: "PROJ-1",
+      started: "2026-12-08T09:00:00+01:00",
+      time_spent: "1h 30m",
+    })
   );
   assert.deepEqual(added, {
     author: { account_id: "u-1", name: "Ada Example" },
@@ -36,15 +35,14 @@ test("time is logged with its comment as text and listed back", async () => {
 });
 
 test("a worklog without a start starts now, and leave keeps the estimate", async () => {
-  const { jira, run, sent } = worker();
+  const { approved, jira, sent } = worker();
   ok(
-    await run(
-      call(addWorklog, {
-        adjust_estimate: "leave",
-        key: "PROJ-1",
-        time_spent: "2d",
-      })
-    )
+    await approved(addWorklog, {
+      names: { issue: "Fix the roof" },
+      adjust_estimate: "leave",
+      key: "PROJ-1",
+      time_spent: "2d",
+    })
   );
   assert.deepEqual(sent.at(-1)?.query, { adjustEstimate: "leave" });
   const [started] = jira.more.started;
@@ -84,11 +82,13 @@ test("[~accountid:…] in text becomes a mention, read back as Jira shows it", a
     },
     { content: [{ text: "next", type: "text" }], type: "paragraph" },
   ]);
-  const { jira, run } = worker();
+  const { approved, jira } = worker();
   ok(
-    await run(
-      call(createComment, { key: "PROJ-1", text: "[~accountid:u-2] look" })
-    )
+    await approved(createComment, {
+      names: { issue: "Fix the roof", people: ["Bentley Cook"] },
+      key: "PROJ-1",
+      text: "[~accountid:u-2] look",
+    })
   );
   const stored = jira.issues.get("PROJ-1")?.comments.at(-1)?.body;
   assert.match(

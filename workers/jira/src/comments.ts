@@ -2,6 +2,7 @@
 import { fromAdf } from "atlassian";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   createComment,
@@ -10,6 +11,11 @@ import {
   updateComment,
 } from "./contracts.ts";
 import type { Comment } from "./contracts.ts";
+import {
+  createCommentAsked,
+  deleteCommentAsked,
+  updateCommentAsked,
+} from "./contracts/asked.ts";
 import { personOf, User } from "./jira-shapes.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
@@ -66,8 +72,10 @@ export const listCommentsLive = implement(listComments, (input) =>
 
 export const createCommentLive = implement(createComment, (input) =>
   Effect.gen(function* createCommentHandler() {
+    yield* requirePersonApproval(createComment);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
+    yield* createCommentAsked.heldTo(input, at);
     const created = yield* at
       .send({
         body: { body: textToAdf(input.text) },
@@ -82,7 +90,15 @@ export const createCommentLive = implement(createComment, (input) =>
 
 export const updateCommentLive = implement(updateComment, (input) =>
   Effect.gen(function* updateCommentHandler() {
+    yield* requirePersonApproval(updateComment);
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
+    yield* updateCommentAsked.heldTo(input, at);
+    const { body } = yield* at
+      .send({
+        method: "GET",
+        ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
+      })
+      .pipe(service.as(RawComment));
     const changed = yield* at
       .send({
         body: { body: textToAdf(input.text) },
@@ -90,13 +106,15 @@ export const updateCommentLive = implement(updateComment, (input) =>
         ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
       })
       .pipe(service.as(RawComment));
-    return commentOf(changed);
+    return { ...commentOf(changed), before: { text: fromAdf(body) ?? "" } };
   })
 );
 
 export const deleteCommentLive = implement(deleteComment, (input) =>
   Effect.gen(function* deleteCommentHandler() {
+    yield* requirePersonApproval(deleteComment);
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
+    yield* deleteCommentAsked.heldTo(input, at);
     yield* at.send({
       method: "DELETE",
       ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),

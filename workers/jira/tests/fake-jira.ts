@@ -410,6 +410,25 @@ export const fakeJira = (
     ],
     ["PUT", new RegExp(`${ISSUE}$`, "u"), updateIssue],
     ["DELETE", new RegExp(`${ISSUE}$`, "u"), deleteIssue],
+    [
+      "GET",
+      new RegExp(String.raw`${ISSUE}/comment/(?<comment>\d+)$`, "u"),
+      onComment((_, found) => ok({ ...found, author: ME })),
+    ],
+    [
+      "GET",
+      /^\/user$/u,
+      ({ query }) =>
+        query?.accountId === "u-1"
+          ? ok(ME)
+          : ok({ accountId: query?.accountId, displayName: "Bentley Cook" }),
+    ],
+    ["GET", /^\/project\/PROJ$/u, () => ok(PROJECTS[0])],
+    [
+      "GET",
+      /^\/field$/u,
+      () => ok(CREATE_FIELDS.map(({ key, name }) => ({ id: key, name }))),
+    ],
     ["GET", new RegExp(`${ISSUE}/transitions$`, "u"), transitions],
     ["POST", new RegExp(`${ISSUE}/transitions$`, "u"), transition],
     ["GET", new RegExp(`${ISSUE}/comment$`, "u"), listComments],

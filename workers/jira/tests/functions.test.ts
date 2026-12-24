@@ -121,20 +121,23 @@ test("an issue reads with its description as text", async () => {
 });
 
 test("creating an issue sends its fields in Jira's shape and answers where it is", async () => {
-  const { run, sent } = worker();
+  const { approved, run, sent } = worker();
   const created = ok(
-    await run(
-      call(createIssue, {
-        assignee_id: "u-1",
-        description: "First line\n\nSecond paragraph",
-        fields: { customfield_10020: [{ id: "100" }] },
-        issue_type: "Task",
-        labels: ["roof"],
-        priority: "High",
-        project: "PROJ",
-        summary: "Buy tiles",
-      })
-    )
+    await approved(createIssue, {
+      names: {
+        fields: ["Colour"],
+        people: ["Ada Example"],
+        project: "Project",
+      },
+      assignee_id: "u-1",
+      description: "First line\n\nSecond paragraph",
+      fields: { customfield_10020: [{ value: "Red" }] },
+      issue_type: "Task",
+      labels: ["roof"],
+      priority: "High",
+      project: "PROJ",
+      summary: "Buy tiles",
+    })
   );
   assert.deepEqual(created, {
     id: "10002",
@@ -144,7 +147,7 @@ test("creating an issue sends its fields in Jira's shape and answers where it is
   assert.deepEqual(sent.at(-1)?.body, {
     fields: {
       assignee: { accountId: "u-1" },
-      customfield_10020: [{ id: "100" }],
+      customfield_10020: [{ value: "Red" }],
       description: {
         content: [
           {
@@ -172,10 +175,13 @@ test("creating an issue sends its fields in Jira's shape and answers where it is
 });
 
 test("Jira's refusal of a create reaches the caller", async () => {
-  const { run } = worker();
-  const result = await run(
-    call(createIssue, { issue_type: "Epic", project: "PROJ", summary: "x" })
-  );
+  const { approved } = worker();
+  const result = await approved(createIssue, {
+    names: { project: "Project" },
+    issue_type: "Epic",
+    project: "PROJ",
+    summary: "x",
+  });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
@@ -183,16 +189,15 @@ test("Jira's refusal of a create reaches the caller", async () => {
 });
 
 test("an update sends only the fields given, and null unassigns", async () => {
-  const { run, sent, jira } = worker();
+  const { approved, sent, jira } = worker();
   ok(
-    await run(
-      call(updateIssue, {
-        assignee_id: null,
-        key: "PROJ-1",
-        labels: ["urgent"],
-        summary: "Fix the whole roof",
-      })
-    )
+    await approved(updateIssue, {
+      names: { issue: "Fix the roof" },
+      assignee_id: null,
+      key: "PROJ-1",
+      labels: ["urgent"],
+      summary: "Fix the whole roof",
+    })
   );
   assert.deepEqual(sent.at(-1)?.body, {
     fields: {
@@ -206,15 +211,14 @@ test("an update sends only the fields given, and null unassigns", async () => {
 });
 
 test("a transition is found by the status it moves to, and carries its comment", async () => {
-  const { run, sent, jira } = worker();
+  const { approved, sent, jira } = worker();
   const moved = ok(
-    await run(
-      call(transitionIssue, {
-        comment: "Done, tiles in.",
-        key: "PROJ-1",
-        to: "done",
-      })
-    )
+    await approved(transitionIssue, {
+      names: { issue: "Fix the roof", status: "Done" },
+      comment: "Done, tiles in.",
+      key: "PROJ-1",
+      to: "done",
+    })
   );
   assert.deepEqual(moved, {
     key: "PROJ-1",
@@ -248,10 +252,12 @@ test("a transition is found by the status it moves to, and carries its comment",
 });
 
 test("a transition the issue does not offer fails naming the ones it does", async () => {
-  const { run, sent } = worker();
-  const result = await run(
-    call(transitionIssue, { key: "PROJ-1", to: "Archived" })
-  );
+  const { approved, run, sent } = worker();
+  const result = await approved(transitionIssue, {
+    names: { issue: "Fix the roof", status: "Done" },
+    key: "PROJ-1",
+    to: "Archived",
+  });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ChoiceNotFound
   );
@@ -262,11 +268,21 @@ test("a transition the issue does not offer fails naming the ones it does", asyn
 });
 
 test("comments are added, listed newest first, changed and deleted", async () => {
-  const { run } = worker();
+  const { approved, run } = worker();
   const first = ok(
-    await run(call(createComment, { key: "PROJ-1", text: "First" }))
+    await approved(createComment, {
+      names: { issue: "Fix the roof" },
+      key: "PROJ-1",
+      text: "First",
+    })
   );
-  ok(await run(call(createComment, { key: "PROJ-1", text: "Second" })));
+  ok(
+    await approved(createComment, {
+      names: { issue: "Fix the roof" },
+      key: "PROJ-1",
+      text: "Second",
+    })
+  );
   assert.equal(first.text, "First");
   const listed = ok(await run(call(listComments, { key: "PROJ-1", limit: 1 })));
   assert.deepEqual(
@@ -275,12 +291,26 @@ test("comments are added, listed newest first, changed and deleted", async () =>
   );
   assert.equal(listed.next_start_at, 1);
   const changed = ok(
-    await run(
-      call(updateComment, { id: first.id, key: "PROJ-1", text: "First, fixed" })
-    )
+    await approved(updateComment, {
+      names: { author: "Ada Example", issue: "Fix the roof" },
+      id: first.id,
+      key: "PROJ-1",
+      text: "First, fixed",
+    })
   );
   assert.equal(changed.text, "First, fixed");
-  ok(await run(call(deleteComment, { id: first.id, key: "PROJ-1" })));
+  assert.deepEqual(changed.before, { text: "First" });
+  ok(
+    await approved(deleteComment, {
+      names: {
+        author: "Ada Example",
+        issue: "Fix the roof",
+        text: "First, fixed",
+      },
+      id: first.id,
+      key: "PROJ-1",
+    })
+  );
   const after = ok(await run(call(listComments, { key: "PROJ-1" })));
   assert.deepEqual(
     after.comments.map((each) => each.text),
@@ -290,10 +320,18 @@ test("comments are added, listed newest first, changed and deleted", async () =>
 });
 
 test("deleting an issue sends deleteSubtasks and the issue is gone", async () => {
-  const { run, sent } = worker();
-  assert.deepEqual(ok(await run(call(deleteIssue, { key: "PROJ-1" }))), {
-    key: "PROJ-1",
-  });
+  const { approved, run, sent } = worker();
+  assert.deepEqual(
+    ok(
+      await approved(deleteIssue, {
+        names: { issue: "Fix the roof", subtasks: [] },
+        key: "PROJ-1",
+      })
+    ),
+    {
+      key: "PROJ-1",
+    }
+  );
   assert.deepEqual(sent.at(-1)?.query, { deleteSubtasks: "false" });
   const result = await run(call(getIssue, { key: "PROJ-1" }));
   assert.ok(
@@ -378,18 +416,23 @@ test("a key that is not a key never becomes part of an address", async () => {
 });
 
 test("wide events carry keys and the site, never an issue's or a comment's text", async () => {
-  const { run, events } = worker();
+  const { approved, run, events } = worker();
   ok(
-    await run(
-      call(createIssue, {
-        description: "Secret plans",
-        issue_type: "Task",
-        project: "PROJ",
-        summary: "Private summary",
-      })
-    )
+    await approved(createIssue, {
+      names: { project: "Project" },
+      description: "Secret plans",
+      issue_type: "Task",
+      project: "PROJ",
+      summary: "Private summary",
+    })
   );
-  ok(await run(call(createComment, { key: "PROJ-2", text: "Hidden words" })));
+  ok(
+    await approved(createComment, {
+      names: { issue: "Private summary" },
+      key: "PROJ-2",
+      text: "Hidden words",
+    })
+  );
   ok(await run(call(getIssue, { key: "PROJ-2" })));
   const ours = () =>
     events.filter((event) => String(event.action).startsWith("jira::"));
@@ -415,7 +458,7 @@ test("an API token account serves the same functions: its site by name, never a 
   assert.match(refused.failure.message, /API token/u);
   assert.deepEqual(unnamed.sent, []);
 
-  const { run, sent, looked } = worker({ token: true });
+  const { approved, run, sent, looked } = worker({ token: true });
   const issue = ok(
     await run(call(getIssue, { key: "PROJ-1", site: "example" }))
   );
@@ -426,13 +469,12 @@ test("an API token account serves the same functions: its site by name, never a 
     ["/ex/jira/cloud-1/rest/api/3/issue/PROJ-1"]
   );
   ok(
-    await run(
-      call(createComment, {
-        key: "PROJ-1",
-        site: "example.atlassian.net",
-        text: "Same function",
-      })
-    )
+    await approved(createComment, {
+      names: { issue: "Fix the roof" },
+      key: "PROJ-1",
+      site: "example.atlassian.net",
+      text: "Same function",
+    })
   );
   // The cloud id was kept for the second call.
   assert.equal(looked.length, 1);

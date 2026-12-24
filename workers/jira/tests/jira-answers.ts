@@ -1,0 +1,281 @@
+// Jira answering each look-up in the shape its reference documents, about the things
+// tests/examples.ts names, and the worker on it with approval-gate standing in. What is sent is
+// kept as `<method> <path>`, the site's prefix left out.
+import assert from "node:assert/strict";
+
+import { SiteLookup, TenantLookup } from "atlassian";
+import type { Given } from "atlassian";
+import { withConnect } from "connect/testing";
+import type { Sent } from "connect/testing";
+import type { Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
+import { call, serve } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
+
+import { served } from "../src/functions.ts";
+import { settings } from "../src/settings.ts";
+
+const SITE = {
+  id: "c0ffee00-0000-4000-8000-000000000001",
+  name: "example",
+  url: "https://example.atlassian.net",
+};
+const PREFIX = `/ex/jira/${SITE.id}`;
+const API = "/rest/api/3";
+const AGILE = "/rest/agile/1.0";
+
+const titled = (
+  key: string,
+  summary: string,
+  below: readonly string[] = []
+) => ({
+  fields: { subtasks: below.map((sub) => ({ id: "1", key: sub })), summary },
+  id: "10001",
+  key,
+});
+const ADA = { accountId: "u-1", displayName: "Ada Lovelace" };
+const BENTLEY = { accountId: "u-2", displayName: "Bentley Cook" };
+const VERSION = { id: "10010", name: "2.0", projectId: 10_000 };
+const PROJECT = {
+  id: "10000",
+  insight: { totalIssueCount: 42 },
+  key: "WEB",
+  name: "Website",
+};
+const SHARED = {
+  editPermissions: [{ group: { name: "editors" }, id: 1, type: "group" }],
+  sharePermissions: [{ id: 2, project: PROJECT, type: "project" }],
+};
+const WEB_LINK = {
+  id: 10_040,
+  object: { title: "Roof", url: "https://example.com/roof" },
+};
+
+/** What Jira answers a GET of each path with. */
+export const THERE = {
+  [`${AGILE}/board/7`]: { id: 7, name: "Roof", type: "scrum" },
+  [`${AGILE}/epic/PROJ-5`]: {
+    done: false,
+    id: 5,
+    name: "Roof",
+    summary: "The roof",
+  },
+  [`${AGILE}/sprint/8`]: {
+    goal: "Dry",
+    id: 8,
+    name: "Sprint 8",
+    state: "future",
+  },
+  [`${AGILE}/sprint/9`]: { id: 9, name: "Sprint 9", state: "future" },
+  [`${API}/announcementBanner`]: {
+    isEnabled: false,
+    message: "",
+    visibility: "private",
+  },
+  [`${API}/attachment/10050`]: { filename: "a.txt", id: 10_050 },
+  [`${API}/component/10020`]: { id: "10020", name: "Tiles", projectId: 10_000 },
+  [`${API}/component/10021`]: {
+    id: "10021",
+    name: "Gutters",
+    projectId: 10_000,
+  },
+  [`${API}/dashboard/10000`]: { ...SHARED, id: "10000", name: "Roof" },
+  [`${API}/dashboard/10000/gadget`]: {
+    gadgets: [{ id: 6, title: "Open ones" }],
+  },
+  [`${API}/field`]: [
+    { id: "summary", name: "Summary" },
+    { id: "customfield_10023", name: "Colour" },
+    { id: "customfield_10024", name: "Points" },
+  ],
+  [`${API}/filter/10001`]: {
+    ...SHARED,
+    id: "10001",
+    name: "All of it",
+    owner: BENTLEY,
+  },
+  [`${API}/filter/10001/columns`]: [{ label: "Key", value: "issuekey" }],
+  [`${API}/filter/10001/permission/5`]: {
+    group: { name: "roofers" },
+    id: 5,
+    type: "group",
+  },
+  [`${API}/filter/defaultShareScope`]: { scope: "PRIVATE" },
+  [`${API}/issue/PROJ-1`]: titled("PROJ-1", "Fix the roof"),
+  [`${API}/issue/PROJ-1/comment/100`]: {
+    author: BENTLEY,
+    body: {
+      content: [
+        { content: [{ text: "Looks fine", type: "text" }], type: "paragraph" },
+      ],
+      type: "doc",
+      version: 1,
+    },
+    created: "2026-12-08",
+    id: "100",
+    updated: "2026-12-08",
+  },
+  [`${API}/issue/PROJ-1/remotelink`]: WEB_LINK,
+  [`${API}/issue/PROJ-1/remotelink/10040`]: WEB_LINK,
+  [`${API}/issue/PROJ-1/transitions`]: {
+    transitions: [
+      { id: "11", name: "Start", to: { name: "In Progress" } },
+      { id: "21", name: "Finish", to: { name: "Done" } },
+    ],
+  },
+  [`${API}/issue/PROJ-1/worklog/1`]: { author: ADA, id: "1", timeSpent: "1h" },
+  [`${API}/issue/PROJ-1/worklog/2`]: {
+    author: BENTLEY,
+    id: "2",
+    timeSpent: "2h",
+  },
+  [`${API}/issue/PROJ-1/worklog/100`]: {
+    author: ADA,
+    id: "100",
+    timeSpent: "1h",
+  },
+  [`${API}/issue/PROJ-2`]: titled("PROJ-2", "Paint the door"),
+  [`${API}/issue/PROJ-2/transitions`]: {
+    transitions: [{ id: "11", name: "Start", to: { name: "In Progress" } }],
+  },
+  [`${API}/issue/PROJ-4`]: titled("PROJ-4", "Big one", ["PROJ-3"]),
+  [`${API}/issue/PROJ-5`]: titled("PROJ-5", "The roof"),
+  [`${API}/issueLink/10030`]: {
+    id: "10030",
+    inwardIssue: { key: "PROJ-1" },
+    outwardIssue: { key: "PROJ-2" },
+    type: { inward: "is blocked by", name: "Blocks", outward: "blocks" },
+  },
+  [`${API}/issuetype/10001`]: { id: "10001", name: "Task" },
+  [`${API}/plans/plan/3`]: { id: 3, name: "2027" },
+  [`${API}/plans/plan/3/team/planonly/4`]: { id: 4, name: "Roofers" },
+  [`${API}/project/10000`]: PROJECT,
+  [`${API}/project/10000/email`]: { emailAddress: "jira@example.com" },
+  [`${API}/project/APP`]: { id: "10001", key: "APP", name: "App" },
+  [`${API}/project/WEB`]: PROJECT,
+  [`${API}/project/WEB/role/10002`]: {
+    actors: [
+      { displayName: "Bentley Cook", type: "atlassian-user-role-actor" },
+    ],
+    id: 10_002,
+    name: "Developers",
+  },
+  [`${API}/project/search?status=archived&status=deleted`]: {
+    values: [PROJECT],
+  },
+  [`${API}/projectCategory/10000`]: { id: "10000", name: "Internal" },
+  [`${API}/role/10002`]: { id: 10_002, name: "Developers" },
+  [`${API}/task/10641`]: { description: "Bulk edit", id: "10641" },
+  [`${API}/user`]: ADA,
+  [`${API}/version/10010`]: VERSION,
+  [`${API}/version/10010/relatedwork`]: [
+    { category: "Design", relatedWorkId: "w-1", title: "Sketch" },
+  ],
+  [`${API}/version/10011`]: { ...VERSION, id: "10011", name: "2.1" },
+  [`${API}/version/10012`]: { ...VERSION, id: "10012", name: "2.2" },
+  [`${API}/webhook`]: {
+    values: [
+      { events: ["comment_created"], id: 1, url: "https://example.com/h" },
+    ],
+  },
+} satisfies Readonly<Record<string, Schema.Json>>;
+
+/** What Jira answers a change made by a function written by hand. */
+const MADE = {
+  created: "2026-12-08",
+  id: "10200",
+  key: "PROJ-9",
+  started: "2026-12-08",
+  updated: "2026-12-08",
+};
+
+/** Where an issue, a comment or a logged time is made or changed. */
+const ENTRY = /\/issue(?:\/[^/]+\/(?:comment|worklog)(?:\/\d+)?)?$/u;
+
+/** Where Jira answers only the id of what it made. */
+const PLAN = /\/plans\/plan(?:\/\d+\/(?:duplicate|team\/planonly))?$/u;
+
+/** Where Jira answers a list of what it made. */
+const LIST = /\/(?:attachments|permission)$/u;
+
+const madeBy = (path: string): Schema.Json => {
+  if (LIST.test(path)) {
+    return [];
+  }
+  if (PLAN.test(path)) {
+    return 11;
+  }
+  return ENTRY.test(path) ? MADE : {};
+};
+
+/** One call as an agent makes it: whether the person allowed it, and what Jira holds meanwhile. */
+export interface Asked {
+  readonly contract: FunctionSpec<Given, unknown, unknown>;
+  readonly input: Given;
+  readonly allowed: boolean;
+  readonly there: Readonly<Record<string, Schema.Json>>;
+}
+
+const FROM_AGENT = { metadata: { __harness_session: "s_1" } };
+
+const sites = Layer.mergeAll(
+  settings.of({ default_site: "", page_size: 25 }),
+  Layer.succeed(
+    SiteLookup,
+    SiteLookup.of({
+      list: () => Effect.succeed([SITE]),
+      resolve: () => Effect.succeed({ account: "work", site: SITE }),
+    })
+  ),
+  Layer.succeed(
+    TenantLookup,
+    TenantLookup.of({ cloudId: () => Effect.succeed(Option.some(SITE.id)) })
+  )
+);
+
+/**
+ * Makes each call in turn on one worker, and gives what came of it and what was sent. A path Jira
+ * does not hold is its 404.
+ */
+export const make = async (calls: readonly Asked[]) => {
+  const gate = new GateStandIn();
+  let there: Asked["there"] = {};
+  let sent: string[] = [];
+  const answer = ({ method, path }: Sent) => {
+    const asked = path.replace(PREFIX, "");
+    sent.push(`${method} ${asked}`);
+    if (method !== "GET") {
+      return { body: madeBy(asked), status: 200 };
+    }
+    const held = there[asked];
+    return held === undefined
+      ? { body: { errorMessages: ["Not found"] }, status: 404 }
+      : { body: held, status: 200 };
+  };
+  const { run } = withConnect(
+    Layer.mergeAll(served.pipe(Layer.provide(sites)), serve(gate.consume)),
+    answer,
+    { caller: { worker: "harness" } }
+  );
+  const all = await run(
+    Effect.all(
+      calls.map((each) =>
+        Effect.gen(function* makes() {
+          ({ there } = each);
+          sent = [];
+          gate.clear();
+          if (each.allowed) {
+            gate.allow(each.contract, each.input, "s_1");
+          }
+          const result = yield* Effect.result(
+            call(each.contract, each.input, FROM_AGENT)
+          );
+          return { result, sent };
+        })
+      )
+    )
+  );
+  assert.ok(all._tag === "Success", JSON.stringify(all));
+  return all.success;
+};

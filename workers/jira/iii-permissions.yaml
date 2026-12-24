@@ -2,12 +2,11 @@
 # (pnpm --filter jira permissions); do not edit the list by hand.
 #
 # Reading issues, comments, worklogs, boards, sprints, filters, dashboards, projects and Jira's
-# configuration changes nothing, so an agent may do it without approval. Everything that writes
-# to Jira (create, edit, transition, assign, comment, log work, attach, link, watch, vote, move,
-# archive, delete, and every configuration change) is left out and needs approval: it acts in the
-# person's name where colleagues see it, and some of it, such as deleting a project, cannot be
-# undone. The reads include the jira::agile:: DevOps reads (builds, deployments and the like),
-# which answer only for a provider app's credential.
+# configuration changes nothing, and a few writes touch only the person's own stars, preferences,
+# columns and watching, so an agent may do both without approval. Everything else that writes is
+# left out: it asks the person, or always refuses (src/marks.ts says which, and why). The reads
+# include the jira::agile:: DevOps reads (builds, deployments and the like), which answer only for
+# a provider app's credential.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -16,6 +15,188 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!jira::on-config-change"
+  # What several projects or the whole site share, and who may do what: no approval of one call
+  # says whom it reaches, so no agent ever calls them, and they always refuse.
+  - "!jira::api::add-field-to-default-screen"
+  - "!jira::api::add-issue-types-to-context"
+  - "!jira::api::add-issue-types-to-issue-type-scheme"
+  - "!jira::api::add-notifications"
+  - "!jira::api::add-policy-to-projects"
+  - "!jira::api::add-project-role-actors-to-role"
+  - "!jira::api::add-screen-tab"
+  - "!jira::api::add-screen-tab-field"
+  - "!jira::api::add-security-level"
+  - "!jira::api::add-security-level-members"
+  - "!jira::api::add-user-to-group"
+  - "!jira::api::append-mappings-for-issue-type-screen-scheme"
+  - "!jira::api::assign-field-configuration-scheme-to-project"
+  - "!jira::api::assign-issue-type-scheme-to-project"
+  - "!jira::api::assign-issue-type-screen-scheme-to-project"
+  - "!jira::api::assign-permission-scheme"
+  - "!jira::api::assign-projects-to-custom-field-context"
+  - "!jira::api::assign-scheme-to-project"
+  - "!jira::api::associate-projects-to-field-association-schemes"
+  - "!jira::api::associate-schemes-to-projects"
+  - "!jira::api::bulk-pin-unpin-projects-async"
+  - "!jira::api::clone-field-association-scheme"
+  - "!jira::api::copy-workflow"
+  - "!jira::api::create-associations"
+  - "!jira::api::create-custom-field"
+  - "!jira::api::create-custom-field-context"
+  - "!jira::api::create-custom-field-option"
+  - "!jira::api::create-field-association-scheme"
+  - "!jira::api::create-field-configuration"
+  - "!jira::api::create-field-configuration-scheme"
+  - "!jira::api::create-group"
+  - "!jira::api::create-issue-field-option"
+  - "!jira::api::create-issue-link-type"
+  - "!jira::api::create-issue-security-scheme"
+  - "!jira::api::create-issue-type"
+  - "!jira::api::create-issue-type-scheme"
+  - "!jira::api::create-issue-type-screen-scheme"
+  - "!jira::api::create-notification-scheme"
+  - "!jira::api::create-permission-grant"
+  - "!jira::api::create-permission-scheme"
+  - "!jira::api::create-priority"
+  - "!jira::api::create-priority-scheme"
+  - "!jira::api::create-project-role"
+  - "!jira::api::create-project-with-custom-template"
+  - "!jira::api::create-resolution"
+  - "!jira::api::create-screen"
+  - "!jira::api::create-screen-scheme"
+  - "!jira::api::create-statuses"
+  - "!jira::api::create-user"
+  - "!jira::api::create-workflow-scheme"
+  - "!jira::api::create-workflow-scheme-draft-from-parent"
+  - "!jira::api::create-workflows"
+  - "!jira::api::delete-custom-field"
+  - "!jira::api::delete-custom-field-context"
+  - "!jira::api::delete-custom-field-option"
+  - "!jira::api::delete-default-workflow"
+  - "!jira::api::delete-draft-default-workflow"
+  - "!jira::api::delete-draft-workflow-mapping"
+  - "!jira::api::delete-field-association-scheme"
+  - "!jira::api::delete-field-configuration"
+  - "!jira::api::delete-field-configuration-scheme"
+  - "!jira::api::delete-inactive-workflow"
+  - "!jira::api::delete-issue-field-option"
+  - "!jira::api::delete-issue-link-type"
+  - "!jira::api::delete-issue-type"
+  - "!jira::api::delete-issue-type-property"
+  - "!jira::api::delete-issue-type-scheme"
+  - "!jira::api::delete-issue-type-screen-scheme"
+  - "!jira::api::delete-notification-scheme"
+  - "!jira::api::delete-permission-scheme"
+  - "!jira::api::delete-permission-scheme-entity"
+  - "!jira::api::delete-priority"
+  - "!jira::api::delete-priority-scheme"
+  - "!jira::api::delete-project-role"
+  - "!jira::api::delete-project-role-actors-from-role"
+  - "!jira::api::delete-resolution"
+  - "!jira::api::delete-screen"
+  - "!jira::api::delete-screen-scheme"
+  - "!jira::api::delete-screen-tab"
+  - "!jira::api::delete-security-scheme"
+  - "!jira::api::delete-statuses-by-id"
+  - "!jira::api::delete-workflow-mapping"
+  - "!jira::api::delete-workflow-scheme"
+  - "!jira::api::delete-workflow-scheme-draft"
+  - "!jira::api::delete-workflow-scheme-draft-issue-type"
+  - "!jira::api::delete-workflow-scheme-issue-type"
+  - "!jira::api::edit-template"
+  - "!jira::api::fully-update-project-role"
+  - "!jira::api::move-priorities"
+  - "!jira::api::move-resolutions"
+  - "!jira::api::move-screen-tab"
+  - "!jira::api::move-screen-tab-field"
+  - "!jira::api::partial-update-project-role"
+  - "!jira::api::publish-draft-workflow-scheme"
+  - "!jira::api::remove-associations"
+  - "!jira::api::remove-custom-field-context-from-projects"
+  - "!jira::api::remove-default-project-classification"
+  - "!jira::api::remove-field-association-scheme-item-parameters"
+  - "!jira::api::remove-fields-associated-with-schemes"
+  - "!jira::api::remove-group"
+  - "!jira::api::remove-issue-type-from-issue-type-scheme"
+  - "!jira::api::remove-issue-types-from-context"
+  - "!jira::api::remove-issue-types-from-global-field-configuration-scheme"
+  - "!jira::api::remove-level"
+  - "!jira::api::remove-mappings-from-issue-type-screen-scheme"
+  - "!jira::api::remove-member-from-security-level"
+  - "!jira::api::remove-notification-from-notification-scheme"
+  - "!jira::api::remove-policy-from-projects"
+  - "!jira::api::remove-screen-tab-field"
+  - "!jira::api::remove-template"
+  - "!jira::api::remove-user"
+  - "!jira::api::remove-user-from-group"
+  - "!jira::api::rename-screen-tab"
+  - "!jira::api::reorder-custom-field-options"
+  - "!jira::api::reorder-issue-types-in-issue-type-scheme"
+  - "!jira::api::replace-custom-field-option"
+  - "!jira::api::replace-issue-field-option"
+  - "!jira::api::restore-custom-field"
+  - "!jira::api::save-template"
+  - "!jira::api::select-time-tracking-implementation"
+  - "!jira::api::set-application-property"
+  - "!jira::api::set-context-default-values"
+  - "!jira::api::set-default-levels"
+  - "!jira::api::set-default-priority"
+  - "!jira::api::set-default-resolution"
+  - "!jira::api::set-default-values"
+  - "!jira::api::set-field-configuration-scheme-mapping"
+  - "!jira::api::set-issue-navigator-default-columns"
+  - "!jira::api::set-issue-type-property"
+  - "!jira::api::set-project-policies"
+  - "!jira::api::set-shared-time-tracking-configuration"
+  - "!jira::api::set-workflow-scheme-draft-issue-type"
+  - "!jira::api::set-workflow-scheme-issue-type"
+  - "!jira::api::switch-workflow-scheme-for-project"
+  - "!jira::api::trash-custom-field"
+  - "!jira::api::update-custom-field"
+  - "!jira::api::update-custom-field-configuration"
+  - "!jira::api::update-custom-field-context"
+  - "!jira::api::update-custom-field-option"
+  - "!jira::api::update-default-project-classification"
+  - "!jira::api::update-default-screen-scheme"
+  - "!jira::api::update-default-workflow"
+  - "!jira::api::update-draft-default-workflow"
+  - "!jira::api::update-draft-workflow-mapping"
+  - "!jira::api::update-field-association-scheme"
+  - "!jira::api::update-field-association-scheme-item-parameters"
+  - "!jira::api::update-field-configuration"
+  - "!jira::api::update-field-configuration-items"
+  - "!jira::api::update-field-configuration-scheme"
+  - "!jira::api::update-fields-associated-with-schemes"
+  - "!jira::api::update-issue-field-option"
+  - "!jira::api::update-issue-link-type"
+  - "!jira::api::update-issue-security-scheme"
+  - "!jira::api::update-issue-type"
+  - "!jira::api::update-issue-type-scheme"
+  - "!jira::api::update-issue-type-screen-scheme"
+  - "!jira::api::update-notification-scheme"
+  - "!jira::api::update-permission-scheme"
+  - "!jira::api::update-priority"
+  - "!jira::api::update-priority-scheme"
+  - "!jira::api::update-resolution"
+  - "!jira::api::update-schemes"
+  - "!jira::api::update-screen"
+  - "!jira::api::update-screen-scheme"
+  - "!jira::api::update-security-level"
+  - "!jira::api::update-statuses"
+  - "!jira::api::update-workflow-mapping"
+  - "!jira::api::update-workflow-scheme"
+  - "!jira::api::update-workflow-scheme-draft"
+  - "!jira::api::update-workflows"
+  # The person's own stars, preferences, columns and watching.
+  - jira::api::delete-favourite-for-filter
+  - jira::api::export-archived-issues
+  - jira::api::remove-preference
+  - jira::api::reset-user-columns
+  - jira::api::set-favourite-for-filter
+  - jira::api::set-preference
+  - jira::api::set-user-columns
+  - jira::api::submit-bulk-unwatch
+  - jira::api::submit-bulk-watch
   # Hand-written reads, and the reads among the functions that name a route.
   - jira::sites::list
   - jira::issues::search
@@ -32,7 +213,7 @@ rules:
   - jira::reports::get
   - jira::notifications::list
   - jira::automation::rules::list
-  # The generated reads: 350 of Atlassian's documented operations.
+  # The generated reads: 352 of Atlassian's documented operations.
   - jira::api::get-banner
   - jira::api::get-custom-fields-configurations
   - jira::api::get-custom-field-configuration
@@ -174,6 +355,7 @@ rules:
   - jira::api::get-field-auto-complete-for-query-string
   - jira::api::match-issues
   - jira::api::parse-jql-queries
+  - jira::api::migrate-queries
   - jira::api::sanitise-jql-queries
   - jira::api::get-all-labels
   - jira::api::get-approximate-license-count
@@ -205,6 +387,7 @@ rules:
   - jira::api::search-priorities
   - jira::api::get-priority
   - jira::api::get-priority-schemes
+  - jira::api::suggested-priorities-for-mappings
   - jira::api::get-available-priorities-by-priority-scheme
   - jira::api::get-priorities-by-priority-scheme
   - jira::api::get-projects-by-priority-scheme

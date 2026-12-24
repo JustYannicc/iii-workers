@@ -12,17 +12,21 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts",
     "permissions": "node scripts/permissions.ts",
-    "contracts": "node scripts/contracts.ts"
+    "contracts": "node scripts/contracts.ts",
+    "handlers": "node scripts/handlers.ts",
+    "deny": "node scripts/deny.ts"
   },
   "dependencies": {
     "atlassian": "workspace:*",
     "connect": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "person-approval": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
+    "oxfmt": "^0.80.0",
     "typescript": "7.0.2"
   },
   "connections": {

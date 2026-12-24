@@ -5,6 +5,7 @@ import { fromAdf } from "atlassian";
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   ChoiceNotFound,
@@ -17,10 +18,18 @@ import {
   updateIssue,
 } from "./contracts.ts";
 import type { Issue, IssueSummary } from "./contracts.ts";
+import {
+  createIssueAsked,
+  deleteIssueAsked,
+  transitionIssueAsked,
+  updateIssueAsked,
+} from "./contracts/asked.ts";
 import { isId, personOf, User } from "./jira-shapes.ts";
+import { transitionsOf } from "./names/issues.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
-import { below, pageOf, siteOf } from "./site.ts";
+import { API, below, pageOf, siteOf } from "./site.ts";
+import { findTransition } from "./transition.ts";
 
 const LIST_FIELDS = [
   "summary",
@@ -134,7 +143,7 @@ export const searchIssuesLive = implement(searchIssues, (input) =>
           nextPageToken: input.page_token,
         }),
         method: "POST",
-        path: `${at.api}/search/jql`,
+        path: `${API}/search/jql`,
       })
       .pipe(
         service.as(
@@ -217,14 +226,14 @@ const editable = (input: {
 
 export const createIssueLive = implement(createIssue, (input) =>
   Effect.gen(function* createIssueHandler() {
+    yield* requirePersonApproval(createIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { project: input.project });
+    yield* createIssueAsked.heldTo(input, at);
     const fields = {
       ...editable(input),
       ...given({
-        issuetype: isId(input.issue_type)
-          ? { id: input.issue_type }
-          : { name: input.issue_type },
+        issuetype: { name: input.issue_type },
         parent: input.parent === undefined ? undefined : { key: input.parent },
         project: isId(input.project)
           ? { id: input.project }
@@ -232,7 +241,7 @@ export const createIssueLive = implement(createIssue, (input) =>
       }),
     };
     const created = yield* at
-      .send({ body: { fields }, method: "POST", path: `${at.api}/issue` })
+      .send({ body: { fields }, method: "POST", path: `${API}/issue` })
       .pipe(
         service.as(Schema.Struct({ id: Schema.String, key: Schema.String }))
       );
@@ -241,24 +250,46 @@ export const createIssueLive = implement(createIssue, (input) =>
   })
 );
 
+/** The fields a change replaces as they are now, in Jira's own shape, to put back. */
+const fieldsBefore = (
+  at: Effect.Success<ReturnType<typeof siteOf>>,
+  key: string,
+  names: readonly string[]
+) =>
+  at
+    .send({
+      method: "GET",
+      ...at.issue(key),
+      query: { fields: names.join(",") },
+    })
+    .pipe(
+      service.as(Schema.Struct({ fields: Extra })),
+      Effect.map(({ fields }) => fields)
+    );
+
 export const updateIssueLive = implement(updateIssue, (input) =>
   Effect.gen(function* updateIssueHandler() {
+    yield* requirePersonApproval(updateIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
+    yield* updateIssueAsked.heldTo(input, at);
     const fields = editable(input);
     log.set({ jira: { changed: Object.keys(fields) } });
+    const before = yield* fieldsBefore(at, input.key, Object.keys(fields));
     yield* at.send({
       body: { fields },
       method: "PUT",
       ...at.issue(input.key),
     });
-    return { key: input.key };
+    return { before, key: input.key };
   })
 );
 
 export const deleteIssueLive = implement(deleteIssue, (input) =>
   Effect.gen(function* deleteIssueHandler() {
+    yield* requirePersonApproval(deleteIssue);
     const at = yield* siteOf(input, { issue: input.key });
+    yield* deleteIssueAsked.heldTo(input, at);
     yield* at.send({
       method: "DELETE",
       ...at.issue(input.key),
@@ -267,31 +298,6 @@ export const deleteIssueLive = implement(deleteIssue, (input) =>
     return { key: input.key };
   })
 );
-
-const Transitions = Schema.Struct({
-  transitions: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      name: Schema.String,
-      to: Schema.optionalKey(Schema.Struct({ name: Schema.String })),
-    })
-  ),
-});
-
-const transitionsOf = (
-  at: Effect.Success<ReturnType<typeof siteOf>>,
-  key: string
-) =>
-  at.send({ method: "GET", ...below(at.issue(key), "/transitions") }).pipe(
-    service.as(Transitions),
-    Effect.map(({ transitions }) =>
-      transitions.map((each) => ({
-        id: each.id,
-        name: each.name,
-        to: each.to?.name ?? each.name,
-      }))
-    )
-  );
 
 export const listTransitionsLive = implement(listTransitions, (input) =>
   Effect.gen(function* listTransitionsHandler() {
@@ -302,14 +308,11 @@ export const listTransitionsLive = implement(listTransitions, (input) =>
 
 export const transitionIssueLive = implement(transitionIssue, (input) =>
   Effect.gen(function* transitionIssueHandler() {
+    yield* requirePersonApproval(transitionIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
     const offered = yield* transitionsOf(at, input.key);
-    const wanted = input.to.toLowerCase();
-    const transition =
-      offered.find((each) => each.id === input.to) ??
-      offered.find((each) => each.name.toLowerCase() === wanted) ??
-      offered.find((each) => each.to.toLowerCase() === wanted);
+    const transition = findTransition(offered, input.to);
     if (transition === undefined) {
       return yield* new ChoiceNotFound({
         available: offered.map((each) => `${each.name} (to ${each.to})`),
@@ -317,6 +320,7 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
         what: `transition of ${input.key} now`,
       });
     }
+    yield* transitionIssueAsked.heldTo(input, at);
     log.set({ jira: { transition: transition.id } });
     yield* at.send({
       body: given({
