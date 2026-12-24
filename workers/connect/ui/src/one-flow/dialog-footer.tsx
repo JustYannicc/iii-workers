@@ -4,6 +4,7 @@ import { Button } from "console-blocks/ui/button";
 import type { Flow, Happened } from "./flow.ts";
 import { useLate } from "./late.ts";
 import type { Service } from "./service.ts";
+import { FIX_WORDS } from "./status.ts";
 
 /** The way on from a sign-in that stopped, where it is not the form it started from. */
 export interface Retry {
@@ -132,7 +133,27 @@ export const Footer = ({
       );
     }
     case "done": {
-      return <Button onClick={onClose}>Done</Button>;
+      const { allow } = flow.step;
+      return (
+        <>
+          <Button
+            onClick={onClose}
+            variant={allow === undefined ? "default" : "ghost"}
+          >
+            Done
+          </Button>
+          {allow !== undefined && (
+            <Button
+              nativeButton={false}
+              render={
+                <a href={allow} rel="noopener noreferrer" target="_blank">
+                  {FIX_WORDS.allow}
+                </a>
+              }
+            />
+          )}
+        </>
+      );
     }
     case "failed": {
       return (

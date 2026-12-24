@@ -7,7 +7,7 @@ import { act } from "react";
 import { test } from "vitest";
 
 import { accountTitle } from "../../ui/src/look.ts";
-import type { SuiteRow } from "../../ui/src/suites.ts";
+import type { AccountRow, SuiteRow } from "../../ui/src/suites.ts";
 import {
   buttonIn,
   choose,
@@ -137,6 +137,61 @@ const paste = (value: string) => {
   assert.ok(field);
   field.value = value;
 };
+
+/** A new key's account, which connect took, and what still keeps it from being used. */
+const taken = (more: Partial<AccountRow>) => {
+  const row: SuiteRow = {
+    ...suite("notes"),
+    accounts: [],
+    declared: {
+      keptElsewhere: false,
+      kind: "key",
+      owner: "running",
+      readers: "owner",
+    },
+  };
+  const { container, render } = draw(row);
+  press(container, "Add account for Notes");
+  paste("pasted-key");
+  submit();
+  const [ada] = suite("todoist").accounts;
+  assert.ok(ada);
+  render({
+    suite: {
+      ...row,
+      accounts: [{ ...ada, account: "new", needsPerson: false, ...more }],
+    },
+  });
+  return dialog();
+};
+
+test("a key that was taken is said to be saved though its account still waits for the Allow", () => {
+  const url = "https://engine.example.com/connect/allow";
+  const shown = taken({ review: { url } });
+  assert.match(shown.textContent, /Key saved/u);
+  assert.match(shown.textContent, /until you allow it/u);
+  assert.doesNotMatch(shown.textContent, /didn't work|Try again|Connected/u);
+  assert.deepEqual(
+    [...shown.querySelectorAll("a")].map(({ href, textContent }) => [
+      textContent,
+      href,
+    ]),
+    [["Allow", url]]
+  );
+});
+
+test("a key that was taken is said to be saved where only the server's setup keeps it back", () => {
+  const shown = taken({ copyBlocked: "Notes" });
+  assert.match(shown.textContent, /Key saved/u);
+  assert.match(shown.textContent, /needs to remove it first/u);
+  assert.doesNotMatch(shown.textContent, /didn't work|Try again/u);
+});
+
+test("a key its service refuses still did not work", () => {
+  const shown = taken({ proof: "refused" });
+  assert.match(shown.textContent, /That didn't work/u);
+  assert.match(shown.textContent, /Try again/u);
+});
 
 test("a key kept here by somebody else is replaced only by the button that says so", async () => {
   const { consents, container, keys } = draw(kept());

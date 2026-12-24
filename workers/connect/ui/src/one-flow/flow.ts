@@ -1,6 +1,7 @@
 // The one way an account is connected, as a state machine: which step the dialog is on, and which
 // step what just happened leads to. It is pure, so every service goes through the same test. A step
 // with nothing to ask is skipped.
+import type { Mutable } from "../suites.ts";
 import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
 import type { App, Code, Service } from "./service.ts";
 
@@ -20,6 +21,8 @@ export type Step =
       readonly account?: string;
       /** For one that is only saved: what is known of it, in one sentence. */
       readonly said?: string;
+      /** For one nothing may use yet: the page where the person allows it. */
+      readonly allow?: string;
       /** What it is not used for though it was asked for, in one sentence. */
       readonly off?: string;
     };
@@ -46,7 +49,11 @@ export type Happened =
   | { readonly type: "edit-app"; readonly app: string }
   | { readonly type: "gave-site"; readonly site: string }
   | { readonly type: "left-out"; readonly ids: readonly string[] }
-  | { readonly type: "kept"; readonly said?: string | undefined }
+  | {
+      readonly type: "kept";
+      readonly allow?: string | undefined;
+      readonly said?: string | undefined;
+    }
   | { readonly type: "pick-app"; readonly app: string }
   | { readonly type: "refused"; readonly said: string }
   | {
@@ -216,11 +223,15 @@ export const nextFlow = (flow: Flow, happened: Happened): Flow => {
       return { ...flow, step: { at: "checking" } };
     }
     case "kept": {
-      const { said } = happened;
-      return {
-        ...flow,
-        step: said === undefined ? { at: "done" } : { at: "done", said },
-      };
+      const { allow, said } = happened;
+      const step: Mutable<Extract<Step, { at: "done" }>> = { at: "done" };
+      if (said !== undefined) {
+        step.said = said;
+      }
+      if (allow !== undefined) {
+        step.allow = allow;
+      }
+      return { ...flow, step };
     }
     case "connected": {
       const { account, off } = happened;

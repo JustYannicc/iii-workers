@@ -46,6 +46,8 @@ export interface Status {
   readonly unanswered?: true;
   /** Something keeps it from being checked: only when it last was can be said. */
   readonly stopped?: true;
+  /** Its key or sign-in was taken: what is wrong is something else, which `said` says. */
+  readonly saved?: true;
   /** What is wrong, or why nothing is known, in one sentence. */
   readonly said?: string;
   /** When a request with the account last succeeded, in milliseconds. */
