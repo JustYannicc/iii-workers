@@ -481,8 +481,11 @@ test("a show's name and other words in its address are not taken for its key", (
     ["https://a.example.com/WIRED", "hardwired"],
     [
       "https://a.example.com/f",
-      "3Blue1Brown on iPhone15 #TheBestShowInTheWorldEver, 2026-12-24, S01E02",
+      "3Blue1Brown on iPhone15 #TheBestShowInTheWorldEver, 2026-12-24, S01E01-E08",
     ],
+    ["https://a.example.com/f", "2026年12月24日に配信した第3回では東京の話"],
+    ["https://a.example.com/f", "Node.js/React with Mr.Smith/Jones"],
+    [`https://a.example.com/f?token=live_${KEY}`, "live from the station"],
   ] as const;
   for (const [address, text] of cases) {
     assert.equal(cleaned(address, text), text, address);
@@ -492,10 +495,17 @@ test("a show's name and other words in its address are not taken for its key", (
     cleaned("https://a.example.com/f?auth=trains", "trains, constrains"),
     "…, constrains"
   );
-  assert.equal(
-    cleaned("https://a.example.com/rss/hgfdsaqwertz", "Yours: hgfdsaqwertz"),
-    "Yours: …"
-  );
+  for (const part of [
+    "hgfdsaqwertz",
+    "hgfdsaqwertz.xml",
+    "show-hgfdsaqwertz",
+  ]) {
+    assert.equal(
+      cleaned(`https://a.example.com/rss/${part}`, "Yours: hgfdsaqwertz."),
+      "Yours: ….",
+      part
+    );
+  }
 });
 
 test("a key is found beside the words it is joined to, and in what no address here has", () => {
@@ -517,9 +527,9 @@ test("a key is found beside the words it is joined to, and in what no address he
   assert.equal(
     cleaned(
       "https://a.example.com/f",
-      "(https://cdn.example.com/Episode(1).mp3?token=trains), [www.example.com/a]b?token=trains]."
+      "(https://cdn.example.com/Episode(1).mp3?token=trains),then [Book](https://a.example.com/b)[Shop](www.example.com/a) https://a.example.com/c]b?token=trains."
     ),
-    "(cdn.example.com), [www.example.com]."
+    "(cdn.example.com),then [Book](a.example.com)[Shop](www.example.com) a.example.com]b"
   );
 });
 
@@ -628,14 +638,20 @@ const sentOn = async () => {
   const worker = podcasts();
   host.pages.set("/free.xml", { body: rss([{ guid: "one" }]) });
   host.pages.set(`/rss?auth=${KEY}`, { body: paid(["one"]) });
-  const sendOn = (before = () => {}) => {
+  const sendOn = () => {
     host.pages.set("/free.xml", {
-      before,
       headers: { location: `/rss?auth=${KEY}` },
       status: 302,
     });
   };
-  return { address: host.at("/free.xml"), sendOn, ...worker };
+  host.pages.set("/other.xml", { body: rss([{ guid: "one" }]) });
+  return {
+    address: host.at("/free.xml"),
+    at: host.at,
+    pages: host.pages,
+    sendOn,
+    ...worker,
+  };
 };
 
 test("a feed its host sends on to an address with a key is private, whatever is said of it", async () => {
@@ -650,49 +666,94 @@ test("a feed its host sends on to an address with a key is private, whatever is 
   assert.deepEqual([first.private, refused._tag], [true, "PrivateAddress"]);
   assertNoKey(written(added.database), "the database");
 
-  // One that was free until its host changed its mind.
-  const later = await sentOn();
-  const free = Result.getOrThrow(
-    await later.run(call(add, { address: later.address, public: true }))
-  );
-  assert.equal(free.private, false);
-  later.sendOn();
-  later.database.exec("UPDATE podcasts_feeds SET next_ms = 0");
-  const { episodes, feeds } = Result.getOrThrow(
-    await later.run(
+  // Moved to it, or called free, it is judged the same.
+  const moved = await sentOn();
+  moved.sendOn();
+  const feed = Result.getOrThrow(
+    await moved.run(
       Effect.gen(function* asked() {
+        const { id } = yield* call(add, {
+          address: moved.at("/other.xml"),
+          public: true,
+        });
+        return yield* call(move, {
+          address: moved.address,
+          id,
+          public: true,
+        });
+      })
+    )
+  );
+  assert.equal(feed.private, true);
+  assertNoKey(written(moved.database), "the database");
+});
+
+test("a free feed stays free, links and all, whatever its host redirects to for a while", async () => {
+  const { address, at, database, pages, run } = await sentOn();
+  const signed = "/feed?X-Amz-Expires=60&X-Amz-Signature=0a1b2c3d4e5f6a7b8c9d";
+  pages.set(signed, { body: rss([{ guid: "one" }]) });
+  pages.set("/signed.xml", { headers: { location: signed }, status: 302 });
+  // A page to say that the site is closed, behind a redirect that looks like a key.
+  pages.set("/login?session=abc", { body: "<html>Back soon</html>" });
+  const { episode, feeds } = Result.getOrThrow(
+    await run(
+      Effect.gen(function* asked() {
+        yield* call(add, { address: at("/signed.xml"), public: true });
+        const { id } = yield* call(add, { address, public: true });
+        pages.set("/free.xml", {
+          headers: { location: "/login?session=abc" },
+          status: 302,
+        });
+        database.exec("UPDATE podcasts_feeds SET next_ms = 0");
         yield* fire(readDue);
+        const { episodes } = yield* call(listEpisodes, { feed_id: id });
         return {
-          ...(yield* call(listEpisodes, {})),
+          episode: yield* call(getEpisode, { id: episodes[0]?.id ?? "" }),
           ...(yield* call(listFeeds, {})),
         };
       })
     )
   );
   assert.deepEqual(
-    [feeds[0]?.private, feeds[0]?.problem, episodes.length],
-    [true, undefined, 1]
+    feeds.map(({ private: isPrivate }) => isPrivate),
+    [false, false]
   );
-  assertNoKey(written(later.database), "the database");
-  assertNoKey(eventText(later.events), "a wide event");
+  assert.equal(episode.media[0]?.url, "https://cdn.example.com/one.mp3");
 });
 
-test("a feed moved while its old host sends the worker on to a key stays where it was moved", async () => {
-  const { address, database, run, sendOn } = await sentOn();
-  const free = Result.getOrThrow(
-    await run(call(add, { address, public: true }))
+test("an episode is the same one however often its feed turns private and public again", async () => {
+  const host = await podcastHost();
+  const { database, run, store } = podcasts();
+  const address = host.at("/feed.xml");
+  const both = rss([{ guid: "kept" }, { guid: "gone" }]).replaceAll(
+    /<pubDate>.*?<\/pubDate>/gu,
+    ""
   );
-  sendOn(() => {
-    // As a move at that moment writes it.
-    database.exec("UPDATE podcasts_feeds SET alike = 'elsewhere', next_ms = 0");
-  });
-  database.exec("UPDATE podcasts_feeds SET next_ms = 0");
-  await run(fire(readDue));
-  const { feeds } = Result.getOrThrow(await run(call(listFeeds, {})));
-  assert.deepEqual(
-    [feeds[0]?.private, feeds[0]?.address],
-    [false, free.address]
+  host.pages.set("/feed.xml", { body: both });
+  const { cursor } = await store(newSince(undefined));
+  const ids = Result.getOrThrow(
+    await run(
+      Effect.gen(function* asked() {
+        const { id } = yield* call(add, { address });
+        const before = yield* call(listEpisodes, {});
+        host.pages.set("/feed.xml", { body: rss([{ guid: "kept" }]) });
+        yield* call(openFeed, { id });
+        yield* call(move, { address, id });
+        host.pages.set("/feed.xml", {
+          body: both.replace("<title>gone</title>", "<title>Again</title>"),
+        });
+        database.exec("UPDATE podcasts_feeds SET next_ms = 0");
+        yield* fire(readDue);
+        const after = yield* call(listEpisodes, {});
+        return [before, after].map(({ episodes }) =>
+          episodes.map((each) => each.id).toSorted()
+        );
+      })
+    )
   );
+  assert.deepEqual(ids[1], ids[0]);
+  const { changes } = await store(newSince(cursor));
+  assert.deepEqual(changes, []);
 });
 
 test("a followed feed's own secret cannot be named, so following it loses no address", async () => {

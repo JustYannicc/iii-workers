@@ -1,15 +1,26 @@
 // Text as it is kept and shown: without its markup, no longer than it should be, and, for a private
 // feed, without anything that could be the listener's key.
+import { parse } from "tldts";
+
 import { siteOf } from "./addresses.ts";
 import { withoutKeys } from "./keys.ts";
 
+/** What an address goes on with; a bracket only when it is closed again, as in Episode(1).mp3. */
+const REST = String.raw`(?:[^\s<>"()[\]]|\([^\s<>"()[\]]*\)|\[[^\s<>"()[\]]*\])`;
 /** An address of any scheme, as notes and podcast apps write them. */
-const ADDRESS = /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s<>"]+/giu;
+const ADDRESS = new RegExp(
+  String.raw`\b[a-z][a-z0-9+.-]{1,20}:\/\/${REST}+`,
+  "giu"
+);
 /** One written without its scheme, as people do: www.example.com/feed?token=1. */
-const BARE =
-  /(?<![a-z0-9-])(?:[a-z0-9-]{1,63}\.){1,6}[a-z]{2,24}(?::\d{1,5})?[/?][^\s<>"]*/giu;
-/** What ends a sentence or a bracket around an address, rather than the address. */
-const ENDS = ")].,;:!?'";
+const BARE = new RegExp(
+  String.raw`(?<![a-z0-9-])((?:[a-z0-9-]{1,63}\.){1,6}[a-z]{2,24})(?::\d{1,5})?[/?]${REST}*`,
+  "giu"
+);
+/** What is left of an address cut short by a stray bracket: ?token=1. */
+const FIELD = /[?&][\w.-]{1,40}=[^\s<>"&]+/gu;
+/** What ends a sentence around an address, rather than the address. */
+const ENDS = ".,;:!?'";
 
 const siteIn = (address: string) => {
   let end = address.length;
@@ -38,7 +49,11 @@ const cut = (text: string, most: number) => {
 const sitesOnly = (text: string) =>
   text
     .replaceAll(ADDRESS, siteIn)
-    .replaceAll(BARE, (address) => siteIn(`https://${address}`));
+    .replaceAll(BARE, (address, host: string) =>
+      // Node.js/React and Mr.Smith/Jones are no addresses: no site is under .js.
+      parse(host).isIcann === true ? siteIn(`https://${address}`) : address
+    )
+    .replaceAll(FIELD, "");
 
 /** A text kept from when its feed was public, as a private feed's is kept. */
 export const hidden = (text: string, keys: RegExp) =>

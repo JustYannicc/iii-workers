@@ -236,7 +236,7 @@ test("an address called open that holds a key is said to be kept private", async
   );
   assert.equal(
     registry.get(said),
-    "You now follow Show a. Its address holds a key, so it is kept private."
+    "You now follow Show a. Its address holds a key or leads to one, so it is kept private."
   );
 });
 

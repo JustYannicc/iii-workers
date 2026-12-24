@@ -6,7 +6,7 @@ import { implementDescription } from "person-approval";
 
 import { dropAddress, keptAddress, ownName, siteOf } from "./addresses.ts";
 import { feedOf } from "./answers.ts";
-import { addressOf, askFirst, askHost } from "./ask-host.ts";
+import { addressOf, askFirst } from "./ask-host.ts";
 import {
   add,
   describeRemove,
@@ -98,13 +98,11 @@ export const openFeedLive = implement(openFeed, ({ id }) =>
     if (isPrivateFeed(address, true)) {
       return yield* new PrivateAddress({ host: row.host });
     }
-    // Asked before anything changes; a host that is away now is judged at the next read.
-    yield* askHost(Redacted.make(address), false).pipe(
-      Effect.catchTag("HoldsKey", () =>
-        Effect.fail(new PrivateAddress({ host: row.host }))
-      ),
-      Effect.catchTag("FeedRefused", () => Effect.void)
-    );
+    // Read before anything changes: where its host leads has a say too.
+    const { isPrivate } = yield* askFirst(Redacted.make(address), false);
+    if (isPrivate) {
+      return yield* new PrivateAddress({ host: row.host });
+    }
     const opened = yield* openUp(row, address);
     // Read at once, so its links are there. What goes wrong is on the feed, and it is tried again.
     yield* Effect.result(refreshed(opened));

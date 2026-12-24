@@ -20,7 +20,6 @@ import { feedAt, feedById, feedClaimed, updateFeed } from "./feed-store.ts";
 import type { Claim, FeedRow } from "./feed-store.ts";
 import { alikesOf, knownMarks, markFor } from "./marks.ts";
 import type { Mark } from "./marks.ts";
-import { readFrom } from "./move.ts";
 import { announcedMove, keepWhileThere, mayMove, placeOf } from "./place.ts";
 import type { Announced } from "./place.ts";
 import type { ReadFeed } from "./read-feed.ts";
@@ -204,20 +203,6 @@ const nextTry = (
 /** Reads one feed; why it could not be is kept with it, and it is tried again later. */
 export const refreshed = (row: FeedRow) =>
   readKept(row).pipe(
-    // Its host sends a public feed on to an address with a key, so it is private from now on.
-    Effect.catchTag("HoldsKey", ({ asked }) =>
-      Effect.gen(function* turning() {
-        // Moved while its host was asked: what that host does is no longer this feed's.
-        const { alike } = yield* feedById(row.id);
-        if (alike !== row.alike) {
-          return NOTHING;
-        }
-        const address = Redacted.value(yield* addressOf(row));
-        return yield* readKept(
-          yield* readFrom(row, address, true, { through: asked })
-        );
-      }).pipe(Effect.catchTag("HoldsKey", Effect.die))
-    ),
     Effect.tapError((failure) =>
       failure instanceof NoSuchFeed
         ? Effect.void
