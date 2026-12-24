@@ -167,16 +167,21 @@ test("the row says one thing, and only while there is something to say", () => {
   } as const;
   assert.match(
     row({ ...base, readings: [credits] }) ?? "",
-    /^90 of 3.000 credits left · Period ends /u
+    /^90 of 3.000 credits left · Period ends .*\.$/u
   );
   const held = { ...base, readings: [few], refused_at: now };
   assert.match(
-    row({ ...held, retry_at: now + MINUTE }) ?? "",
+    row({ ...held, retry_at: now + 10 * MINUTE }) ?? "",
     /^Too many requests/u
   );
+  // Over before anybody reads it: what is left is the news.
+  assert.match(row({ ...held, retry_at: now + MINUTE }) ?? "", /^90 of 5.000/u);
+  // Without a retry time it is news for an hour.
+  assert.match(row(held, now + 59 * MINUTE) ?? "", /^Too many requests at/u);
+  assert.equal(row({ ...held, readings: [] }, now + 60 * MINUTE), undefined);
   // Refused no more, then renewed: nothing is left to say, with nothing asked.
   assert.match(
-    row({ ...held, retry_at: now + MINUTE }, now + MINUTE) ?? "",
+    row({ ...held, retry_at: now + 10 * MINUTE }, now + 10 * MINUTE) ?? "",
     /^90 of 5.000/u
   );
   assert.equal(

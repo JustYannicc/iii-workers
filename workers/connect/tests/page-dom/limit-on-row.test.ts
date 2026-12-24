@@ -138,6 +138,23 @@ test("one sign-in for several services names the one that stops it first", async
   assert.doesNotMatch(line(), /Mail · /u);
 });
 
+test("a refused service comes before one with little left", async () => {
+  const { line } = await mount(
+    [
+      { ...at("mail", { readings: [searches(0)] }), suite: "office" },
+      {
+        ...at("files", { refused_at: START, retry_at: START + HOUR }),
+        suite: "office",
+      },
+    ],
+    office
+  );
+  await vi.waitFor(() => {
+    assert.match(line(), /Files · Too many requests\. Try again after /u);
+  });
+  assert.doesNotMatch(line(), /Mail · /u);
+});
+
 test("an account that needs its person says that, not its limits", async () => {
   const { limits, line } = await mount(
     [at("exa", { readings: [searches(5)] })],

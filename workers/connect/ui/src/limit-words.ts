@@ -169,8 +169,16 @@ export const limitLines = (
   ];
 };
 
-/** A limit that renews sooner is whole again before anybody acts on it. */
+/** A limit that renews sooner, or a refusal that ends sooner, is over before anybody acts on it. */
 const SOON = 600_000;
+/** How long a refusal that names no end is news on the row. The menu has it for a day. */
+const FRESH = 3_600_000;
+
+/** Whether a refusal is worth the row: it lasts, or it only just happened and names no end. */
+const isWorthTheRow = (
+  { refused_at: at = 0, retry_at: end }: Entry,
+  now: number
+) => (end === undefined ? now - at < FRESH : end - at >= SOON);
 
 /** What stops an account first: the share it has left, none while it is refused, and in words. */
 export interface Stop {
@@ -189,7 +197,7 @@ export const firstStop = (
   now: number
 ): Stop | undefined => {
   const refusal = refused(entry, now);
-  if (refusal !== undefined) {
+  if (refusal !== undefined && isWorthTheRow(entry, now)) {
     return { left: -1, text: refusal };
   }
   const [least] = entry.readings
@@ -211,9 +219,7 @@ export const firstStop = (
   const { reading, remaining, share } = least;
   return {
     left: share,
-    text: [amountLeft(reading, remaining), ...aboutLimit(reading, now)].join(
-      " · "
-    ),
+    text: `${[amountLeft(reading, remaining), ...aboutLimit(reading, now)].join(" · ")}.`,
   };
 };
 
