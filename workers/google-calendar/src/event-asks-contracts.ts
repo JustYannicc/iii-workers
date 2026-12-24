@@ -11,6 +11,7 @@ import {
   changesSomething,
   Count,
   EventSendFailure,
+  guestRightsNow,
   onCalendar,
   onEvent,
   onWholeEvent,
@@ -18,6 +19,7 @@ import {
   namesItsZone,
   publicCalendar,
   publicDestination,
+  saysGuestRights,
   SendFailure,
   showsWhole,
 } from "./asks.ts";
@@ -65,10 +67,15 @@ const guests = (description: string) =>
     Schema.Array(Email).check(Schema.isMinLength(1)).annotate({ description })
   );
 
+const INVITES_OR_RIGHTS =
+  "the call invites guests or gives any of guests_can_invite_others, guests_can_modify and guests_can_see_other_guests";
+const HAS_GUESTS = "guests_now is not 0";
+
 const UPDATE = { id: "google-calendar::events::update-any" };
 const UpdateInput = Schema.Struct({
   ...onWholeEvent,
   ...changeable,
+  ...guestRightsNow(INVITES_OR_RIGHTS),
   add_guests: guests("Guests to invite, by address; none who is on it."),
   add_optional_guests: guests(
     "Guests to invite whose coming is optional; none who is on it."
@@ -139,7 +146,16 @@ export const updateAnyEvent = defineFunction({
       return new Set(named).size === named.length
         ? true
         : "name each guest once: added, taken off, made optional or made required";
-    })
+    }),
+    saysGuestRights(INVITES_OR_RIGHTS, (input) =>
+      [
+        input.add_guests,
+        input.add_optional_guests,
+        input.guests_can_invite_others,
+        input.guests_can_modify,
+        input.guests_can_see_other_guests,
+      ].some((each) => each !== undefined)
+    )
   ),
   onBehalf: "sends",
   output: Schema.Struct({
@@ -214,6 +230,7 @@ export const moveAnyEvent = defineFunction({
 const DUPLICATE = { id: "google-calendar::events::duplicate-any" };
 const DuplicateInput = Schema.Struct({
   ...onEvent,
+  ...guestRightsNow(HAS_GUESTS),
   destination: Schema.optionalKey(
     CalendarId.annotate({
       description: "The calendar the copy goes in; the same unless given.",
@@ -257,7 +274,8 @@ export const duplicateAnyEvent = defineFunction({
       (destination === undefined) === (destination_name === undefined)
         ? true
         : "give destination and destination_name together, or neither"
-    )
+    ),
+    saysGuestRights(HAS_GUESTS, ({ guests_now }) => guests_now !== 0)
   ),
   onBehalf: "sends",
   output: Event,

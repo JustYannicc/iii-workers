@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { linesOf } from "./approvals.ts";
-import { BOS, GARDEN_ID, TEAM_ID } from "./there.ts";
+import { BOS, GARDEN_ID, RIGHTS_NOW, TEAM_ID } from "./there.ts";
 
 interface Case {
   readonly id: string;
@@ -180,6 +180,28 @@ const extras = {
     { visibility: "default" as const },
   ],
 };
+/** The rights as they are now go with a call that gives one, or invites somebody. */
+const withNow = <A extends object>(samples: readonly A[]) =>
+  samples.map((sample) => ({ ...RIGHTS_NOW, ...sample }));
+const changedRights = {
+  guests_can_invite_others: withNow(extras.guests_can_invite_others),
+  guests_can_invite_others_now: [
+    {
+      ...RIGHTS_NOW,
+      add_guests: ["cy@example.com"],
+      guests_can_invite_others_now: false,
+    },
+  ],
+  guests_can_modify: withNow(extras.guests_can_modify),
+  guests_can_modify_now: [
+    {
+      ...RIGHTS_NOW,
+      guests_can_modify_now: true,
+      guests_can_see_other_guests: false,
+    },
+  ],
+  guests_can_see_other_guests: withNow(extras.guests_can_see_other_guests),
+};
 const roles = (["none", "freeBusyReader", "writer", "owner"] as const).map(
   (role) => ({ role })
 );
@@ -219,8 +241,11 @@ const cases: readonly Case[] = [
       ...onEvent,
       ...times,
       ...extras,
-      add_guests: [{ add_guests: ["di@example.com"] }],
-      add_optional_guests: [{ add_optional_guests: ["di@example.com"] }],
+      ...changedRights,
+      add_guests: withNow([{ add_guests: ["di@example.com"] }]),
+      add_optional_guests: withNow([
+        { add_optional_guests: ["di@example.com"] },
+      ]),
       end_time_zone: [
         { end_time_zone: "Europe/Paris" },
         { end_time_zone: null },
@@ -247,6 +272,7 @@ const cases: readonly Case[] = [
     {
       ...onEvent,
       ...extras,
+      ...changedRights,
       add_guests: [],
       add_optional_guests: [],
       busy: [],
@@ -314,7 +340,12 @@ const cases: readonly Case[] = [
   fields(
     contracts.duplicateAnyEvent,
     contracts.describeDuplicateAny,
-    { ...event, public_destination: false, public_details: false },
+    {
+      ...event,
+      ...RIGHTS_NOW,
+      public_destination: false,
+      public_details: false,
+    },
     { summary_now: LONG },
     {
       ...onEvent,
@@ -324,7 +355,9 @@ const cases: readonly Case[] = [
         { destination: GARDEN_ID, destination_name: "Paths" },
       ],
       destination_name: [{ destination_name: "Paths" }],
-      guests_now: [{ guests_now: 3 }, { guests_now: 0 }],
+      guests_can_invite_others_now: [{ guests_can_invite_others_now: false }],
+      guests_can_modify_now: [{ guests_can_modify_now: true }],
+      guests_now: [{ guests_now: 3 }],
       public_destination,
       public_details: [{ public_details: true }],
       send_updates,

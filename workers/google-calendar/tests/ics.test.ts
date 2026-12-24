@@ -189,6 +189,8 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     calendar_name: "Ada",
     destination: "team@example.org",
     destination_name: "Ada",
+    guests_can_invite_others_now: true,
+    guests_can_modify_now: false,
     guests_now: 1,
     id: "e1",
     organizer_now: null,

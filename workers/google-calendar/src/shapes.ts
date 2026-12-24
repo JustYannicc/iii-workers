@@ -155,6 +155,18 @@ export const Event = Schema.Struct({
     description:
       "default, outOfOffice, focusTime, workingLocation, birthday or fromGmail.",
   }),
+  guests_can_invite_others: Schema.Boolean.annotate({
+    description:
+      "Guests may invite others, as it is set. Those who may change the event may do so whatever this says.",
+  }),
+  guests_can_modify: Schema.Boolean.annotate({
+    description:
+      "Guests may change the event, and so invite others and see each other too.",
+  }),
+  guests_can_see_other_guests: Schema.Boolean.annotate({
+    description:
+      "Guests see who else is on it, as it is set. Those who may change the event do whatever this says.",
+  }),
   html_link: Schema.NullOr(Schema.String).annotate({
     description: "Where a person opens it in Google Calendar.",
   }),

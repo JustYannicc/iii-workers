@@ -57,6 +57,7 @@ import {
   OWN,
   PUBLIC,
   SERIES,
+  RIGHTS_NOW,
   SHARED,
   TEAM_ID,
   there,
@@ -148,6 +149,7 @@ const cases: readonly Case[] = [
     describeUpdateAny,
     {
       ...met,
+      ...RIGHTS_NOW,
       add_guests: ["di@example.com"],
       location: "Garden",
       public_calendar: false,
@@ -156,7 +158,7 @@ const cases: readonly Case[] = [
     },
     there({ event: MET }),
     `PATCH ${TEAM}/events/e1`,
-    'Change the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 2 guests: invite "di@example.com", TAKE OFF "Bo@example.com", place "Garden". Google mails the guests. As account "work"'
+    'Change the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 2 guests: invite "di@example.com", TAKE OFF "Bo@example.com", guests may invite others, place "Garden". Google mails the guests. As account "work"'
   ),
   asking(
     deleteAnyEvent,
@@ -184,10 +186,16 @@ const cases: readonly Case[] = [
   asking(
     duplicateAnyEvent,
     describeDuplicateAny,
-    { ...met, ...when, public_destination: false, public_details: false },
+    {
+      ...met,
+      ...when,
+      ...RIGHTS_NOW,
+      public_destination: false,
+      public_details: false,
+    },
     there({ event: MET }),
     `POST ${TEAM}/events`,
-    'Copy the event "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), with its 2 guests, into the same calendar, 2026-12-10 11:00 to 12:00 (America/Chicago), INVITING them. Google mails guests not on Google Calendar. As account "work"'
+    'Copy "Plants", 2026-12-09 10:00 UTC-6, calendar "Team" (id c_team1), 2 guests, into the same calendar, 2026-12-10 11:00 to 12:00 (America/Chicago), INVITING them, who may invite. Mails non-Google guests. As account "work"'
   ),
   asking(
     respond,
@@ -203,7 +211,7 @@ const cases: readonly Case[] = [
     { ...team, public_calendar: false, text: "Lunch with Bo tomorrow 12:30" },
     there(),
     `POST ${TEAM}/events/quickAdd`,
-    'Make an event from "Lunch with Bo tomorrow 12:30", calendar "Team" (id c_team1). Google INVITES whoever it reads as a guest. Google mails only guests not on Google Calendar. As account "work"'
+    'Make an event from "Lunch with Bo tomorrow 12:30", calendar "Team" (id c_team1). Google INVITES whoever it reads as a guest, who may invite others. Google mails only guests not on Google Calendar. As account "work"'
   ),
   asking(
     createOutOfOffice,
@@ -217,7 +225,7 @@ const cases: readonly Case[] = [
     },
     there(),
     `POST ${PRIMARY}/events`,
-    'Say "Out of office", 2026-12-10 11:00 to 12:00 (America/Chicago), on their calendar, to all who see it, maybe Gmail too. DECLINES all, accepted ones too, noting "Away"; organizers told. As account "work"'
+    'Say "Out of office", 2026-12-10 11:00 to 12:00 (America/Chicago), on their calendar, to all who see it, maybe Gmail too. DECLINES all then, accepted ones too, noting "Away"; organizers told. As account "work"'
   ),
   asking(
     createDecliningFocusTime,
@@ -386,7 +394,11 @@ const facts: readonly (readonly [
   ["public_or_not", { public_calendar: true }, there({ event: MET })],
   ["public_or_not", {}, there({ event: MET, rules: PUBLIC })],
   ["declines", { may_decline: true }, there({ event: MET })],
-  ["other_guests", { add_guests: ["BO@example.com"] }, there({ event: MET })],
+  [
+    "other_guests",
+    { ...RIGHTS_NOW, add_guests: ["BO@example.com"] },
+    there({ event: MET }),
+  ],
   [
     "other_guests",
     { remove_guests: ["zz@example.com"] },
@@ -421,6 +433,7 @@ test("guests who stay keep their answers, and only those named change", async ()
     updateAnyEvent,
     {
       ...met,
+      ...RIGHTS_NOW,
       add_optional_guests: ["di@example.com"],
       make_optional: ["bo@example.com"],
       make_required: ["CY@example.com"],

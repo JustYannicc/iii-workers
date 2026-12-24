@@ -28,6 +28,11 @@ export const OWN = {
   status: "confirmed",
   summary: "Plants",
 } satisfies Fields;
+/** What its guests may do, as a call that invites some says it: Google leaves out what is usual. */
+export const RIGHTS_NOW = {
+  guests_can_invite_others_now: true,
+  guests_can_modify_now: false,
+} as const;
 /** The same with two guests. */
 export const MET = { ...OWN, attendees: [ME, BO, CY] } satisfies Fields;
 /** An invitation from Bo. */

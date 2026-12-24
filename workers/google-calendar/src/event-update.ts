@@ -19,6 +19,7 @@ import type { guestsElsewhere } from "./event-extras.ts";
 import { guestsThen, lostBy } from "./event-guests.ts";
 import type { GuestChanges } from "./event-guests.ts";
 import {
+  areRightsAsRead,
   isTheirOwnWhole,
   isWholeAsRead,
   readToChange,
@@ -283,6 +284,7 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
     yield* isCalled(input.account, calendarId, input.calendar_name);
     const current = yield* readToChange(input);
     yield* isWholeAsRead(input, current, input);
+    yield* areRightsAsRead(current, input);
     yield* isPublicAs(input.account, calendarId, input.public_calendar);
     yield* heldTo(
       "event",
