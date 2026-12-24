@@ -19,6 +19,7 @@ import {
   QueryRange,
   QueryResult,
 } from "./shapes.ts";
+import { wrongRange } from "./times.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
@@ -133,7 +134,7 @@ export const queryDatasource = defineFunction({
       Schema.Boolean,
       "One value per series at `to` instead of a range."
     ),
-  }),
+  }).check(Schema.makeFilter(wrongRange)),
   output: QueryResult,
   readOnly: true,
 });

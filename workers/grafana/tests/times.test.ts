@@ -3,9 +3,14 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { describeRunQuery, runQuery } from "../src/contracts.ts";
+import {
+  describeRunQuery,
+  queryDatasource,
+  runQuery,
+} from "../src/contracts.ts";
 import { timeRead } from "../src/times.ts";
 import { linesOf, unasked, untyped } from "./gate.ts";
+import { ok } from "./harness.ts";
 import { world } from "./there.ts";
 import { NOT_READ, READ } from "./times.ts";
 
@@ -53,6 +58,33 @@ test("a time Grafana reads as 1970, or as another than it says, is refused at ei
   assert.deepEqual(ran.paths, []);
 });
 
+test("a read over a time Grafana reads otherwise is refused too, and says which to send", async () => {
+  const query = { datasource: "prom", expr: "up" };
+  const refused = await Promise.all(
+    NOT_READ.flatMap(([time]) => [
+      { ...query, from: time },
+      { ...query, to: time },
+    ]).map(
+      async (input) => await unasked(untyped(queryDatasource), input, world())
+    )
+  );
+  for (const { paths, said } of refused) {
+    assert.match(said, /from and to are times as Grafana reads them: 2026/u);
+    assert.deepEqual(paths, []);
+  }
+  const taken = await Promise.all(
+    [{}, ...READ.map(([from]) => ({ from }))].map(
+      async (range) =>
+        await unasked(queryDatasource, { ...query, ...range }, () =>
+          ok({ results: { A: { frames: [] } } })
+        )
+    )
+  );
+  for (const [at, { changes, said }] of taken.entries()) {
+    assert.equal(changes.length, 1, `${READ[at - 1]?.[0]}: ${said}`);
+  }
+});
+
 test("the line says a range whole, epoch milliseconds as a date", async () => {
   const ranges = [
     ["2026-12-24T08:00:00.000Z", "2026-12-24T14:30:12.345Z"],
@@ -62,7 +94,9 @@ test("the line says a range whole, epoch milliseconds as a date", async () => {
   ].map(([from = "", to = ""]) => ({ ...CALL, from, to }));
   const lines = await linesOf(describeRunQuery, ranges);
   assert.deepEqual(
-    lines.map((line) => /\(pg\), (?<range>.*?): \{/u.exec(line)?.groups?.range),
+    lines.map(
+      (line) => /\(pg\), (?<range>.*?) if used: \{/u.exec(line)?.groups?.range
+    ),
     [
       "2026-12-24T08:00Z to 14:30:12.345Z",
       "2026-12-08T09:00Z to 10:00Z",

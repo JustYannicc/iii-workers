@@ -248,7 +248,7 @@ export const changes: readonly Change[] = [
         ],
         to: "now-5m",
       },
-      line: 'Query Grafana\'s "Platform" (pg), now-1h to now-5m: {"format":"table","rawSql":"delete from jobs"}. Runs with the data source\'s own rights: may change data. Holds DELETE. As account "ops"',
+      line: 'Query Grafana\'s "Platform" (pg), now-1h to now-5m if used: {"format":"table","rawSql":"delete from jobs"}. Runs with the data source\'s own rights: may change data. Holds DELETE. As account "ops"',
       paths: [PG, QUERY],
     },
     fields: {

@@ -79,7 +79,7 @@ export const timeRead = (given: string): string | undefined => {
 
 const DAY = /^\d{4}-\d{2}-\d{2}T/u;
 /** From when to when, a day they share once; undefined when either is no time. */
-export const rangeRead = (from: string, to: string) => {
+const rangeRead = (from: string, to: string) => {
   const start = timeRead(from);
   const end = timeRead(to);
   if (start === undefined || end === undefined) {
@@ -88,3 +88,17 @@ export const rangeRead = (from: string, to: string) => {
   const [day] = DAY.exec(start) ?? [];
   return `${start} to ${day !== undefined && end.startsWith(day) ? end.slice(day.length) : end}`;
 };
+
+/** The range of a query: the last hour where the call says nothing else. */
+interface Range {
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+}
+/** A query's range as the person reads it; undefined when Grafana would not read one of its ends. */
+export const rangeOf = ({ from = "now-1h", to = "now" }: Range) =>
+  rangeRead(from, to);
+/** What is wrong with a query's range: which forms to send. */
+export const wrongRange = (range: Range) =>
+  rangeOf(range) === undefined
+    ? "from and to are times as Grafana reads them: 2026-12-24T08:00:00Z (Z or +01:00, at most three decimals), 2026-12-24, epoch milliseconds in 13 digits, or now-1h, now/d"
+    : undefined;

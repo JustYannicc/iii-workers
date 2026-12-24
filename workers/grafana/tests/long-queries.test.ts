@@ -252,10 +252,15 @@ test("the longer ordinary calls fit too, and the id gives way before the query",
       ...ORDINARY,
       from: "2026-12-22T08:00:00.000Z",
       model: { format: "table", rawSql: long(5000) },
-      rows: 100,
     },
   ]);
   assert.match(short ?? "", /^Query .*max 1000 points\/100 rows\/5 frames: /u);
+  assert.match(short ?? "", /14:30:12\.345Z if used, max /u);
+  // The fullest says the same in fewer characters.
+  assert.match(
+    all ?? "",
+    /14:30:12\.345Z if used, ≤1000 points\/100 rows\/5 frames: .* Runs with the data source's rights: may change data\. As /u
+  );
   assert.match(all ?? "", /^Query .* READ ALL 50\d\d CHARACTERS BELOW/u);
   assert.match(days ?? "", /\(3f1c9a52…\).*\{"format":"table","rawSql":"/u);
 });
