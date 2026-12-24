@@ -108,16 +108,14 @@ const isText = Schema.is(Schema.String);
 const SheetId = Schema.optionalKey(Schema.Int);
 const isDeletion = Schema.is(Schema.Struct({ sheetId: SheetId }));
 const isDuplicate = Schema.is(Schema.Struct({ sourceSheetId: SheetId }));
-/** The tab a request deletes or copies. Google leaves out the id of the tab whose id is 0. */
-export const tabTaken = (request: Readonly<Record<string, Json>>) => {
-  const { deleteSheet, duplicateSheet } = request;
-  if (isDeletion(deleteSheet)) {
-    return deleteSheet.sheetId ?? 0;
-  }
-  return isDuplicate(duplicateSheet)
-    ? (duplicateSheet.sourceSheetId ?? 0)
-    : undefined;
-};
+/** The tab a request deletes. Google leaves out the id of the tab whose id is 0. */
+export const tabDeleted = ({ deleteSheet }: Readonly<Record<string, Json>>) =>
+  isDeletion(deleteSheet) ? (deleteSheet.sheetId ?? 0) : undefined;
+/** The tab a request deletes or copies. */
+export const tabTaken = (request: Readonly<Record<string, Json>>) =>
+  isDuplicate(request.duplicateSheet)
+    ? (request.duplicateSheet.sourceSheetId ?? 0)
+    : tabDeleted(request);
 
 const REACHES =
   "a formula in it uses a function that may reach outside the spreadsheet, or one that is not Google's by its English name: google-sheets::values::update-any-formula types one into a cell once the person approved it";

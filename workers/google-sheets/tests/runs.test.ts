@@ -283,6 +283,44 @@ test("what the version history may not keep comes back as it was", async () => {
   assert.deepEqual(plain.result.success.before, {});
 });
 
+test("the named ranges and filter views of a deleted tab come back with the answer", async () => {
+  const on = (namedRangeId: string, sheetId?: number) => ({
+    ...range(namedRangeId),
+    // Google leaves out the id of the tab whose id is 0.
+    range: sheetId === undefined ? { endRowIndex: 2 } : { sheetId },
+  });
+  const there = {
+    filterViews: [view(1), view(2)],
+    namedRanges: [on("a"), on("b", 7), range("c")],
+  };
+  const gone = { filter_views: [view(1), view(2)], named_ranges: [on("a")] };
+  const tab = await asked(
+    deleteTab,
+    { sheet_id: 0, spreadsheet_id: ID },
+    { there }
+  );
+  assert.equal(tab.changes.length, 1);
+  // One read before the change.
+  assert.equal(tab.sent.length, 2);
+  assert.ok(tab.result._tag === "Success", String(tab.failure));
+  assert.deepEqual(tab.result.success.before, gone);
+  const inBatch = await taken(
+    [{ deleteSheet: {} }, { deleteNamedRange: { namedRangeId: "c" } }],
+    there
+  );
+  assert.ok(inBatch.result._tag === "Success", String(inBatch.failure));
+  assert.deepEqual(inBatch.result.success.before, {
+    ...gone,
+    named_ranges: [on("a"), range("c")],
+  });
+  const chart = await taken([{ deleteSheet: { sheetId: 7 } }], there);
+  assert.ok(chart.result._tag === "Success");
+  assert.deepEqual(chart.result.success.before, {
+    filter_views: [],
+    named_ranges: [on("b", 7)],
+  });
+});
+
 test("a formula or an address that is no text is refused, since nobody could read it", async () => {
   for (const held of [[FETCH], { a: FETCH }, 1, null]) {
     for (const [at, request] of [
