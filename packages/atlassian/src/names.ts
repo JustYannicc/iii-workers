@@ -52,6 +52,8 @@ export interface Name<S, F, R> {
    * Atlassian knows, and then the list may be in any order.
    */
   readonly needs: (given: Given) => number | undefined;
+  /** What it has to say, where the call itself tells: a refusal then has the very words. */
+  readonly wants?: (given: Given) => readonly string[];
   /**
    * What it is called now, in the order of the call; undefined when that cannot be read, which is
    * not the same as an empty list: nobody is in that role.
@@ -127,6 +129,10 @@ export const namesGiven = (given: Given, key: string): readonly string[] => {
   return single === undefined ? textsAt(given, "names", key) : [single];
 };
 
+const same = (these: readonly string[], other: readonly string[]) =>
+  these.length === other.length &&
+  these.every((each, index) => each === other[index]);
+
 /** Which name a call lacks, or has too many of; undefined when it has what it needs. */
 export const namesProblem = <S, F, R>(
   names: Names<S, F, R>,
@@ -141,7 +147,12 @@ export const namesProblem = <S, F, R>(
   }
   for (const [key, name] of Object.entries(names)) {
     const needs = name.needs(given);
-    const has = namesGiven(given, key).length;
+    const says = namesGiven(given, key);
+    const has = says.length;
+    const wanted = name.wants?.(given) ?? says;
+    if (wanted.length > 0 && !same(says, wanted)) {
+      return `names.${key} has to be ${JSON.stringify(wanted)}: ${name.description}`;
+    }
     if (needs !== undefined && has !== needs) {
       const wants = needs === 1 ? "one name" : `${needs} names`;
       return needs === 0
@@ -151,10 +162,6 @@ export const namesProblem = <S, F, R>(
   }
   return undefined;
 };
-
-const same = (these: readonly string[], other: readonly string[]) =>
-  these.length === other.length &&
-  these.every((each, index) => each === other[index]);
 
 /** Fails with NotWhatWasApproved unless every name the call carries is what Atlassian says now. */
 export const heldToNames = <S, F, R>(

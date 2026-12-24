@@ -28,6 +28,7 @@ import {
   updateComment,
   updateIssue,
 } from "../src/contracts.ts";
+import { textToAdf } from "../src/rich-text.ts";
 import { ok, worker } from "./worker.ts";
 
 const EVERYONE = "everyone who sees the issue";
@@ -313,7 +314,11 @@ test("comments are added, listed newest first, changed and deleted", async () =>
     })
   );
   assert.equal(changed.text, "First, fixed");
-  assert.deepEqual(changed.before, { text: "First" });
+  // As it read, and as Jira had it, to put back.
+  assert.deepEqual(changed.before, {
+    text: "First",
+    text_adf: textToAdf("First"),
+  });
   ok(
     await approved(deleteComment, {
       names: {

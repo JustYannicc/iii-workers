@@ -16,15 +16,22 @@ import {
 } from "../marks/by-hand.ts";
 import {
   account,
+  adf,
+  ChangedSince,
   CommentNotChanged,
   Failure,
   fieldsToSet,
   IssueKey,
+  IssueNotChanged,
+  lost,
   NumericId,
+  PartsNotKept,
   Person,
   ProjectKey,
+  READ_AS_WORDS,
   site,
   text,
+  WouldLoseFormatting,
 } from "./shared.ts";
 import { Worklog } from "./worklogs.ts";
 
@@ -33,7 +40,7 @@ export const Comment = Schema.Struct({
   created: Schema.String,
   id: Schema.String,
   text: Schema.String.annotate({
-    description: "The comment as plain text; formatting is not kept.",
+    description: `The comment as plain text; formatting is not kept. ${READ_AS_WORDS}`,
   }),
   updated: Schema.String,
   visible_to: Schema.optionalKey(
@@ -105,8 +112,14 @@ export const describeCreateIssue = createIssueAsked.line;
 export const updateIssueAsked = askedByHand(
   {
     description:
-      "Changes fields of a Jira issue: summary, description, assignee, priority, labels, due date or any field by id. Fields left out stay as they are. To change the status, use jira::issues::transition.",
-    error: Failure,
+      "Changes fields of a Jira issue: summary, description, assignee, priority, labels, due date or any field by id. Fields left out stay as they are. Formatting that a new description loses (a table, a link) goes only when names.dropped says so; pictures and other parts no line can show always stay. To change the status, use jira::issues::transition.",
+    error: Schema.Union([
+      Failure,
+      WouldLoseFormatting,
+      PartsNotKept,
+      ChangedSince,
+      IssueNotChanged,
+    ]),
     id: "jira::issues::update",
     input: openInput({
       account,
@@ -120,6 +133,9 @@ export const updateIssueAsked = askedByHand(
         text(
           "Plain text, replacing the description; blank lines part paragraphs."
         )
+      ),
+      description_adf: adf(
+        'The description as an Atlassian Document Format document, instead of description, to keep its formatting. Read the one there with jira::issues::get and fields ["description"], under extra. Change only the text in it: what no line can show the person, such as a picture, has to stay in it exactly as it is, and names.kept says it. Leave out the text of every mention beside those, and take the name for names.people from jira::users::search, not from the document: the person may have another one now.'
       ),
       due_date: Schema.optionalKey(
         Schema.NullOr(
@@ -139,6 +155,12 @@ export const updateIssueAsked = askedByHand(
       summary: Schema.optionalKey(
         Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))
       ),
+      unchanged_since: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The updated of the issue as it was read. Fails with ChangedSince, changing nothing, when somebody changed it since.",
+        })
+      ),
       names: namesField(updateIssueMark),
     }),
     output: Schema.Struct({
@@ -147,6 +169,7 @@ export const updateIssueAsked = askedByHand(
           "The fields it changed as they were, in Jira's own shape, to put back.",
       }),
       key: Schema.String,
+      lost,
     }),
   },
   updateIssueMark
@@ -230,16 +253,26 @@ export const describeCreateComment = createCommentAsked.line;
 export const updateCommentAsked = askedByHand(
   {
     description:
-      "Replaces the text of a comment on a Jira issue. Who may read it stays as it is.",
-    error: Schema.Union([Failure, CommentNotChanged]),
+      "Replaces the text of a comment on a Jira issue. Who may read it stays as it is. Formatting that a new text loses (a table, a link) goes only when names.dropped says so; pictures and other parts no line can show always stay.",
+    error: Schema.Union([
+      Failure,
+      WouldLoseFormatting,
+      PartsNotKept,
+      CommentNotChanged,
+    ]),
     id: "jira::comments::update",
     input: openInput({
       account,
       id: NumericId,
       key: IssueKey,
       site,
-      text: text("Plain text; blank lines part paragraphs.").check(
-        Schema.isMinLength(1)
+      text: Schema.optionalKey(
+        text("Plain text; blank lines part paragraphs.").check(
+          Schema.isMinLength(1)
+        )
+      ),
+      text_adf: adf(
+        "The comment as an Atlassian Document Format document, instead of text, to keep its formatting. Read the one there with jira::api::get-comment. Change only the text in it: what no line can show the person, such as a picture, has to stay in it exactly as it is, and names.kept says it. Leave out the text of every mention beside those, and take the name for names.people from jira::users::search, not from the document: the person may have another one now."
       ),
       names: namesField(updateCommentMark),
     }),
@@ -249,7 +282,13 @@ export const updateCommentAsked = askedByHand(
         text: Schema.String.annotate({
           description: "What it said before, as plain text.",
         }),
+        text_adf: Schema.optionalKey(
+          Schema.Json.annotate({
+            description: "The same as Jira had it, to put back.",
+          })
+        ),
       }),
+      lost,
     }),
   },
   updateCommentMark

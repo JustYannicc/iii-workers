@@ -14,6 +14,7 @@ import {
   readBy,
   Visibility,
 } from "../visibility.ts";
+import { readComment } from "./comments.ts";
 import {
   Named,
   Whose,
@@ -155,27 +156,6 @@ export const fieldNames = (ids: (given: Given) => readonly string[]): Reads =>
         )
       ),
   });
-
-const readComment = (given: Given, at: Site) =>
-  at
-    .send({
-      method: "GET",
-      params: {
-        comment: idAt(given, "id"),
-        issue: issueOf(given),
-      },
-      path: `${API}/issue/{issue}/comment/{comment}`,
-    })
-    .pipe(
-      service.as(
-        Schema.Struct({
-          author: Whose,
-          body: Schema.optionalKey(Schema.Unknown),
-          jsdPublic: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-          visibility: Visibility,
-        })
-      )
-    );
 
 /**
  * Whether the customer reads what is said on an issue, by the type of its project. Atlassian names

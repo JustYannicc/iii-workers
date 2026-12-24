@@ -1,17 +1,20 @@
 // What each generated write does in a person's name: a worker's marks.ts names every one, a line
 // each, for a reader to check against Atlassian's documentation. Nothing is derived from a name or
 // a method, and a write without an entry stops the worker, its tests and `pnpm check:worker`.
-import type { Effect, Schema } from "effect";
+import { Effect } from "effect";
+import type { Schema } from "effect";
 
 import type { Operation, OperationTable, Refusal } from "./api.ts";
 import { textAt, valueAt } from "./given.ts";
 import type { Given } from "./given.ts";
+import { keptSaid, partedIn } from "./kept-adf.ts";
 import { namesGiven, several } from "./names.ts";
 import type { Name, Names } from "./names.ts";
 import { isField, takingProblems } from "./narrow.ts";
 import { PEOPLE, peopleIn } from "./people.ts";
+import { calledOtherwise } from "./shown-adf.ts";
 import type { Show } from "./shows.ts";
-import { listing, shownId, whole, wholeList } from "./words.ts";
+import { listing, quoted, shownId, whole, wholeList } from "./words.ts";
 
 /** What a line is made of: the call, and the names it carries. */
 export interface LineOf<K extends string> {
@@ -44,7 +47,15 @@ export interface Asking<S, F, R> {
 }
 
 /** A line, or the field of the call that no words can show. */
-export type Line = { readonly says: string } | { readonly cannotShow: string };
+export type Line =
+  | { readonly says: string }
+  | {
+      readonly cannotShow: string;
+      /** What to do about it, where that is known. */
+      readonly why?: string;
+    };
+/** How much of a name a refusal repeats: it is the caller's word. */
+const MOST_OF_A_NAME = 60;
 
 /**
  * How a function asks, for a worker's own site, failures and services:
@@ -72,11 +83,31 @@ export const asking =
     readonly said: readonly string[];
     /** Every other field it takes, and how it shows after that. */
     readonly also?: Readonly<Record<string, Show>>;
+    /**
+     * Fields of `also` that hold a formatted text in place of the one there is. What no line can
+     * show of it, such as a picture, does not refuse the call: `names.kept` says it, the line has
+     * that whole, and the handler has to hold it to what stands there (`partedIn`).
+     */
+    readonly stays?: readonly string[];
   }): Asking<S, F, R> => {
     const also = Object.entries(how.also ?? {});
     const named: Names<S, F, R> = how.names ?? {};
+    const stays = how.stays ?? [];
+    /** What stays of a call's texts, by kind and number. */
+    const keptOf = (given: Given) =>
+      keptSaid(
+        stays.flatMap((field) => partedIn(valueAt(given, field) ?? null).kept)
+      );
+    /** The call with a sign for all that stays: nobody is shown it, so nobody in it is looked up. */
+    const shownOf = (given: Given): Given =>
+      Object.fromEntries(
+        Object.entries(given).map(([field, value]) => [
+          field,
+          stays.includes(field) ? partedIn(value).shown : value,
+        ])
+      );
     const everyone = (given: Given) =>
-      peopleIn(given, how.people ?? [], reads.mentions);
+      peopleIn(shownOf(given), how.people ?? [], reads.mentions);
     return {
       line: (given, most) => {
         const ids = everyone(given);
@@ -97,12 +128,23 @@ export const asking =
           person,
           text: (path) => textAt(given, ...path.split(".")) ?? "",
         };
-        const parts: string[] = [];
+        const kept = keptOf(given);
+        const parts = kept.length === 0 ? [] : [`keeping ${kept.join(" + ")}`];
+        const seen = shownOf(given);
         for (const [path, show] of also) {
-          const value = valueAt(given, ...path.split("."));
+          const value = valueAt(seen, ...path.split("."));
           const part = value === undefined ? "" : show(value, call);
           if (part === undefined) {
-            return { cannotShow: path };
+            const other =
+              value !== undefined && stays.includes(path)
+                ? calledOtherwise(value, called)
+                : undefined;
+            return other === undefined
+              ? { cannotShow: path }
+              : {
+                  cannotShow: path,
+                  why: `${path} calls somebody ${quoted(other, MOST_OF_A_NAME)}, who has another name now: leave out the text of that mention`,
+                };
           }
           parts.push(part);
         }
@@ -121,6 +163,18 @@ export const asking =
       },
       names: {
         ...named,
+        ...(stays.length > 0 && {
+          kept: {
+            ...several<S, F, R>({
+              description: `What of ${stays.join(" or ")} no line can show and stays exactly as it is there, by kind and number, as in: 2 pictures or files; left out when there is nothing.`,
+              of: [],
+              // The handler holds the parts themselves to what stands there, which is more.
+              read: (given) => Effect.succeed(keptOf(given)),
+            }),
+            needs: (given: Given) => keptOf(given).length,
+            wants: keptOf,
+          },
+        }),
         people: several({
           count: (given) => everyone(given).length,
           description:

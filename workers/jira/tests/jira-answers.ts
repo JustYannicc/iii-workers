@@ -37,6 +37,7 @@ const titled = (
     project: { id: "10000", key: "WEB" },
     subtasks: below.map((sub) => ({ id: "1", key: sub })),
     summary,
+    updated: "2026-12-08",
   },
   id: "10001",
   key,

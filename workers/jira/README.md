@@ -176,7 +176,22 @@ Once the person approved, the worker reads each name from Jira again. If one is 
 
 ### Hand-written
 
-Descriptions, comments and worklog comments are written as plain text (blank lines part paragraphs; `[~accountid:<account id>]` mentions a person, as in Jira's own markup) and read back as text; Jira's rich formatting is not kept. Custom fields go through `fields`, by id, in Jira's own shape; `jira::create-fields::list` says which exist.
+Descriptions, comments and worklog comments are written as plain text (blank lines part paragraphs; `[~accountid:<account id>]` mentions a person, as in Jira's own markup) and read back as text; Jira's rich formatting is not shown, `[…]` stands where something has no words, such as a picture, and struck-out words read `~~so~~`. Don't write a text back with these in it: they would stand there as words. Custom fields go through `fields`, by id, in Jira's own shape; `jira::create-fields::list` says which exist.
+
+`jira::issues::update` and `jira::comments::update` look at the text that stands there before they put another in its place, plain words (`description`, `text`) or a whole document in Atlassian Document Format (`description_adf`, `text_adf`). For a comment that is one small request more: it is read once more right before it is written, and when it is another one by then, nothing is changed. The words themselves are what the caller changes: a paragraph the new text leaves out is gone, and `before` has it. What stands there beside its words is one of three things:
+
+- **What no line can show the person** always stays exactly as it is: pictures and files, task and decision lists, expandable sections, macros, mentions of a special kind such as `@here`. Only a document can hold it: the same nodes with the same attributes, none left out, added or repeated, in the same order. `names.kept` says it by kind and number (`["2 pictures or files"]`; a refusal has the words), the line has `keeping 2 pictures or files`, and once the person approved, both texts are compared. `PartsNotKept` means they differ, and nothing is changed. In the text the line quotes, `[…]` stands where such a part does. Adding, removing or changing one, moving one past another and changing the text inside one is done in Jira; the words around them can change, so one can come to stand elsewhere among them. That Jira takes a picture back as it handed it out is not proven on a real site; if it does not, nothing is changed.
+- **Formatting that says something**: tables, panels, code blocks, quotes, status labels, a site's own emoji, struck-out, raised or lowered text (a slip mended in such words is no loss, the same done to other words is), the numbers of a numbered list, lists inside lists. So do links, dates and mentions whose address or text the new text doesn't say again, and headings and lists it doesn't keep. It goes only when `names.dropped` says so.
+- **Formatting that goes along** without the call saying so: bold, italics, underline, colours, inline code and dividers; links, smart links, dates and mentions whose address or text the new text says again; headings and lists when the new text has, for at least half of their lines, a line of its own with most of its words. Numbers stay when the new text writes them (`1. Stop`). The answer names what went in `lost`.
+
+When formatting would go that the call doesn't name, nothing is changed, and `WouldLoseFormatting` names it in `lost`. There are two ways on:
+
+- Keep it: read the document (`jira::issues::get` with `fields: ["description"]`, under `extra`; `jira::api::get-comment` for a comment), change only the words, leave out the `text` of every mention outside such parts, since the person may have another name now, and send it whole as `description_adf` or `text_adf`.
+- Let it go: `names.dropped` says what goes, in the words of the refusal, such as `["description: tables", "description: links"]` or `["text: tables"]`. The person reads it in the line (`TAKING AWAY FROM THE DESCRIPTION tables, links`; short of room `LOSING links AND 3 MORE`), Jira is asked again after the approval, and anything it does not say is still refused.
+
+A mention stays one when the new text has it as `[~accountid:<account id>]`; written as `@Ada` it becomes plain text, which `lost` says. A description does not go through `fields`, neither here nor in `jira::issues::transition`. Other fields that hold a document (`environment`, a paragraph field of the site's own) are replaced through `fields` without a look, and the generated functions (`jira::api::edit-issue`, `jira::api::update-comment`) write what they are given: a document without the picture that is there takes it away, and neither the line nor the answer says so, though `before` has it. What was there comes back in `before`, as Jira had it.
+
+`unchanged_since` of `jira::issues::update` takes the `updated` that was read with the issue, and the call fails with `ChangedSince` when somebody changed it since. An issue's `updated` moves with any change to it, so this can refuse although the description is the same. For a comment `names.text` does that. Jira has no write that depends on a version ([JRACLOUD-26005](https://jira.atlassian.com/browse/JRACLOUD-26005)): an edit in the moment between the look and the write is still written over.
 
 `jira::comments::update` changes the text and leaves who sees the comment as it is. A service desk's comment that is public and kept to a role, and one kept to a group Jira names only by its id, are changed in Jira.
 
@@ -441,9 +456,12 @@ Where an operator does want one, the route is an app credential through connect 
 | `UnexpectedAnswer` | Jira answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
 | `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer, or a status several transitions lead to | Its message lists the ones there are, transitions with their ids |
-| `CommentNotChanged` | The comment could not be read before its text was to change. Nothing was written | Try again |
 | `AnswerTooLarge` | An attachment is larger than connect passes on | Open it in Jira |
 | `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
+| `CommentNotChanged`, `IssueNotChanged` | It could not be read before it was to change, or Jira answered 400 to a change of a comment only a role or group can see; `reason` says which. Nothing was written | Try again; after a 400 the person can change the comment in Jira |
+| `WouldLoseFormatting` | The new text would have lost formatting of a description or comment that says something; `lost` names it. Nothing was changed | Send the document that is there with only its words changed; or say in `names.dropped` what the person agrees to lose |
+| `PartsNotKept` | The new text has other pictures or other parts no line can show than what stands there now, in another order, or none because it is plain. Nothing was changed | Read the document again, change only the words around them and send it whole |
+| `ChangedSince` | Somebody changed the issue after the `unchanged_since` given. Nothing was changed | Read it again |
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew |
 | `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
 | `AsksFirst` | A filter or dashboard is not the person's alone, or Jira does not say so; `reason` says which, `what` and `id` about which filter or dashboard. Nothing was changed | Call the function `function_id` names, which asks the person |
@@ -494,6 +512,8 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/changed-issues.ts`, `src/jira-time.ts` | What changed at a site since the last look: the search, its paging, Jira's clock |
 | `src/issue-kinds.ts` | What happened to an issue: created, moved, commented on |
 | `src/own.ts`, `src/private.ts` | The person's own filters, dashboards and watching; how it is known that they are shared with nobody |
+| `src/keep.ts`, `src/formatting.ts` | Whether a text may replace what stands there; what plain text loses of it |
+| `src/unread.ts` | A read before a write that failed, saying that nothing was written |
 | `src/rich-text.ts` | Plain text to Atlassian Document Format, with mentions |
 | `src/marks.ts`, `src/marks/` | What each generated write does in the person's name, its line and why; `by-hand.ts` for those written by hand |
 | `src/names/`, `src/before.ts` | What the things a call names are called now; what a change replaces |

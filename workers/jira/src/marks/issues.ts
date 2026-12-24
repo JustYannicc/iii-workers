@@ -86,6 +86,42 @@ export const takingAway = ({
     : `, TAKING AWAY ${dropped.map(whole).join(", ")}`;
 };
 
+/** How many kinds stand in a line whose texts are this short already; the others are counted. */
+const STANDING = new Map([
+  [12, 3],
+  [10, 1],
+]);
+/** Whether a line has its texts at the shortest there is, and leaves out what it can do without. */
+export const isShortest = (most: number) => STANDING.get(most) === 1;
+/**
+ * The same where formatting of a text can go: the text is named once, then each kind. A line that has
+ * no room for all of them says it shorter, with the shortest names and how many more there are.
+ */
+export const takingFormatting = (
+  field: "description" | "text",
+  { most, names }: Pick<LineOf<"dropped">, "most" | "names">
+) => {
+  const begins = `${field}: `;
+  const dropped = names("dropped");
+  const values = dropped.filter((said) => !said.startsWith(begins));
+  const kinds = dropped
+    .filter((said) => said.startsWith(begins))
+    .map((said) => said.slice(begins.length));
+  const beside = takingAway({ names: () => values });
+  const room = STANDING.get(most);
+  if (kinds.length === 0) {
+    return beside;
+  }
+  if (room === undefined) {
+    return `${beside}, TAKING AWAY FROM THE ${field.toUpperCase()} ${kinds.join(", ")}`;
+  }
+  const standing = kinds
+    .toSorted((kind, other) => kind.length - other.length)
+    .slice(0, room);
+  const more = kinds.length - standing.length;
+  return `${beside}, LOSING ${standing.join(", ")}${more === 0 ? "" : ` AND ${more} MORE`}`;
+};
+
 /** What Jira does with an issue's time left where a call does not say: it moves by what was logged. */
 export const timeLeft = (
   { given }: Pick<LineOf<string>, "given">,

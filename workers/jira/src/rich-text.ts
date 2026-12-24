@@ -32,6 +32,10 @@ const withMentions = (node: Inline): Inline[] => {
   return parts;
 };
 
+/** The account ids `text` mentions, as they are written, as often as they are. */
+export const mentionedIn = (text: string): readonly string[] =>
+  Array.from(text.matchAll(MENTION), ({ groups }) => groups?.id ?? "");
+
 /** An ADF document holding `text`, its [~accountid:…] written as mentions. */
 export const textToAdf = (text: string) => {
   const document = toAdf(text);

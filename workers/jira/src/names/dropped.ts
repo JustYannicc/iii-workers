@@ -1,14 +1,18 @@
 // What a call takes away by a new list, or by emptying a field. Jira puts the list a call gives for
 // a field in the place of the one there is, so a label, a component or a person left out of it is
 // gone from the issue, and the person has to read that. `update` with `add` and `remove` names the single values instead.
-import { several, shownId, textAt, textsAt, valueAt } from "atlassian";
+import { several, shownId, textAt, textsAt, valueAt, whole } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Predicate, Schema } from "effect";
 
 import { orNone } from "../before.ts";
+import { Formatting } from "../contracts/shared.ts";
+import { goneWith } from "../keep.ts";
+import type { Which } from "../keep.ts";
 import { service } from "../service.ts";
 import { isList, isRecord } from "../shows/parts.ts";
 import { API } from "../site.ts";
+import { readComment } from "./comments.ts";
 import { all, idAt, issueOf, known, text } from "./reads.ts";
 import type { Fails, Needs, Reads, Site } from "./reads.ts";
 
@@ -238,14 +242,41 @@ const dropped = (
   needs: (given) => (replaces(given) ? undefined : 0),
 });
 
+/** The new text a call gives for `field`, plain or as a document. */
+const textGiven = (given: Given, field: Which) =>
+  valueAt(given, `${field}_adf`) ?? valueAt(given, field);
+/** What `names.dropped` says goes of a formatted text, when the call puts another in its place. */
+const formattingSaid = (given: Given, field: Which) =>
+  textGiven(given, field) === undefined
+    ? []
+    : textsAt(given, "names", "dropped").filter((said) =>
+        said.startsWith(`${field}: `)
+      );
+/** Those of `said` that do go. What goes unsaid fails later, by its name (WouldLoseFormatting). */
+const stillGoes = (given: Given, field: Which, document: Value) => {
+  const said = new Set(formattingSaid(given, field));
+  return goneWith(field, document, textGiven(given, field) ?? "").filter(
+    (each) => said.has(each)
+  );
+};
+/** What names.dropped takes for a formatted text, for the functions that replace one. */
+const FORMATTING = (field: string) =>
+  `Of a formatted ${field} each kind of formatting that the new one loses and WouldLoseFormatting names, as in: ${field}: tables`;
+
 /** The values an issue has now in a field whose list the call replaces, and no longer has then. */
 export const valuesDropped = dropped(
   `Each value the issue has now, in a field the call gives a new list or empties (null, or for a custom field an empty text), that is gone then: the field, then the value, as in: labels: roof, or for a custom field: Colour (id 10023): Red, or for a person: Reviewers (id 10040): Ada Lovelace (id …7d4ef5), with the last six characters of the account id (jira::api::get-issue). A second step stands behind the first, as in: Region (id 10060): Germany > Bavaria; a sprint has its id, as in: Sprint (id 10020): Sprint 5 (id 5), and a closed one is not named, since Jira edits only the active or future one; a project has its name, not its key. A text that is all the field holds is said by its length when it has more than ${SHORT} characters, as in: Note (id 10050): a text of 840 characters, or: a formatted text of 840 characters, whatever its length. Characters are counted as JavaScript does (UTF-16 units: an emoji is mostly two), and of a formatted text only what its text nodes hold, no line breaks, mentions or emoji nodes. A label, or any one of several values, stands whole. A custom field given a number or one { value } needs it too: name the sprint an issue leaves, or the choice whose second step goes; one value in place of another is no loss. ${NONE}; left out when the call replaces nothing. jira::api::edit-issue and jira::api::do-transition need none for body.update with add and remove, which change single values.`,
-  (given) => replacedIn(given).length > 0,
+  (given) =>
+    replacedIn(given).length > 0 ||
+    formattingSaid(given, "description").length > 0,
   (given, at) =>
     Effect.gen(function* readsDropped() {
       const replaced = replacedIn(given);
-      const fields = replaced.map(({ field }) => field);
+      const isText = formattingSaid(given, "description").length > 0;
+      const fields = [
+        ...replaced.map(({ field }) => field),
+        ...(isText ? ["description"] : []),
+      ];
       const names = yield* customNames(at, fields);
       const { fields: now } = yield* at
         .send({
@@ -259,8 +290,9 @@ export const valuesDropped = dropped(
             Schema.Struct({ fields: Schema.Record(Schema.String, Schema.Json) })
           )
         );
-      return all(
-        replaced.flatMap((each) => {
+      return all([
+        ...(isText ? stillGoes(given, "description", now.description) : []),
+        ...replaced.flatMap((each) => {
           const { field } = each;
           const { [field]: held } = now;
           if (held === undefined) {
@@ -280,9 +312,23 @@ export const valuesDropped = dropped(
               ? undefined
               : `${label}: ${said}`;
           });
-        })
-      );
+        }),
+      ]);
     })
+);
+/** The same for a change that can put another text in the place of a formatted description. */
+export const valuesOrFormattingDropped: Reads = {
+  ...valuesDropped,
+  description: `${valuesDropped.description} ${FORMATTING("description")}.`,
+};
+/** The same for a comment's text, where nothing else can go. */
+export const commentFormattingDropped = dropped(
+  `${FORMATTING("text")}; left out when nothing goes.`,
+  (given) => formattingSaid(given, "text").length > 0,
+  (given, at) =>
+    readComment(given, at).pipe(
+      Effect.map(({ body }) => stillGoes(given, "text", body))
+    )
 );
 /** How an entry of names.dropped begins for `field`: `labels: `, `Colour (id 10023): `. */
 const beginsWith = (said: string, field: string) => {
@@ -308,28 +354,60 @@ const notSaid = ({ field, isEmptied, isOne }: Replaced) => {
     : `${NOT_SAID(`which values of ${field} go, since the new list replaces what the issue has, as in: ${example(field)}, or`)}. ${SINGLE_ONES}`;
 };
 
+const KINDS = new Set<string>(Formatting.literals);
+/** Refuses a names.dropped that names no kind of formatting, or has anything else beside them. */
+export const unsaidFormatting = (given: Given, field: Which) => {
+  const said = formattingSaid(given, field);
+  const strange = said.find((each) => !KINDS.has(each.slice(field.length + 2)));
+  if (strange !== undefined) {
+    return `${whole(strange)} in names.dropped is no kind of formatting. There is: ${Formatting.literals.join(", ")}`;
+  }
+  return said.length === 0 ||
+    said.length === textsAt(given, "names", "dropped").length
+    ? undefined
+    : `each of names.dropped has to begin with a field the call replaces, as in: ${field}: tables`;
+};
+
 /** Refuses a call that replaces a value and does not say what goes, or not in a way Jira could be asked. */
 export const unsaidValues = (given: Given) => {
   const beside = setBeside(given);
   const replaced = replacedIn(given);
   const [first] = replaced;
   if (beside !== undefined || first === undefined) {
-    return beside;
+    return beside ?? unsaidFormatting(given, "description");
   }
   if (valueAt(given, "names", "dropped") === undefined) {
     return notSaid(first);
   }
   const { field } = first;
-  return textsAt(given, "names", "dropped").every((said) =>
-    replaced.some((each) => beginsWith(said, each.field))
+  const formatting = new Set(
+    formattingSaid(given, "description").filter((each) =>
+      KINDS.has(each.slice("description: ".length))
+    )
+  );
+  return textsAt(given, "names", "dropped").every(
+    (said) =>
+      formatting.has(said) ||
+      replaced.some((each) => beginsWith(said, each.field))
   )
     ? undefined
     : `each of names.dropped has to begin with a field the call replaces, as in: ${example(field)}`;
 };
-/** What does it where all that goes is too much for one line. */
+/** What does it where a new text is too much for one line: a document that keeps more, or the person. */
+export const byDocument = (field: Which) => (given: Given) => {
+  if (textGiven(given, field) === undefined) {
+    return;
+  }
+  return valueAt(given, `${field}_adf`) === undefined &&
+    formattingSaid(given, field).length > 0
+    ? `keep the formatting: send the document that is there, only its words changed, as ${field}_adf`
+    : `the person changes the ${field} in Jira`;
+};
+/** The same for an issue, where the values of a list can go too. */
 export const oneByOne = (given: Given) =>
-  textsAt(given, "names", "dropped").length === 0
-    ? undefined
+  textsAt(given, "names", "dropped").length ===
+  formattingSaid(given, "description").length
+    ? byDocument("description")(given)
     : "take single values away by remove in body.update of jira::api::edit-issue";
 
 const Column = Schema.Struct({ label: text, value: text });

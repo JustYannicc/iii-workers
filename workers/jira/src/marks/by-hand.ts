@@ -14,7 +14,15 @@ import {
 import type { Asks, Given, LineOf } from "atlassian";
 
 import { changesNothing } from "../lacks.ts";
-import { oneByOne, unsaidValues, valuesDropped } from "../names/dropped.ts";
+import {
+  byDocument,
+  commentFormattingDropped,
+  oneByOne,
+  unsaidFormatting,
+  unsaidValues,
+  valuesDropped,
+  valuesOrFormattingDropped,
+} from "../names/dropped.ts";
 import {
   commentAuthor,
   commentReadBy,
@@ -31,7 +39,14 @@ import type { Fails, Needs, Site } from "../names/reads.ts";
 import { customFieldsAt, issueFields } from "../shows/fields.ts";
 import { isId, isSaid } from "../transition.ts";
 import { theComment, toCustomer, wrongReaders } from "../visibility.ts";
-import { commentWithin, taking, takingAway, timeLeft } from "./issues.ts";
+import {
+  commentWithin,
+  isShortest,
+  taking,
+  takingAway,
+  takingFormatting,
+  timeLeft,
+} from "./issues.ts";
 
 type JiraAsks = Asks<Site, Fails, Needs>;
 
@@ -54,6 +69,9 @@ const VALUES = {
   priority: exact("priority"),
 };
 
+/** What an issue's change gives new, beside whom it is given to and its title. */
+const CHANGES = { ...VALUES, description_adf: richText("saying") };
+
 /** Jira's fields that have an input of their own here, by that input. */
 const OWN = {
   assignee: "assignee_id",
@@ -74,6 +92,13 @@ const ownInput =
       ? undefined
       : `fields.${twice[0]} is not taken: ${twice[1]} is the input for it`;
   };
+
+/** Why a text is refused that a call gives twice: plain, and as a document. */
+const oneText = (given: Given, field: "description" | "text") =>
+  valueAt(given, field) !== undefined &&
+  valueAt(given, `${field}_adf`) !== undefined
+    ? `give ${field} or ${field}_adf, not both`
+    : undefined;
 
 const newAssignee = (
   call: Pick<LineOf<string>, "given" | "holder" | "text">
@@ -121,29 +146,35 @@ export const createIssueMark: JiraAsks = {
 
 export const updateIssueMark: JiraAsks = {
   asks: asks({
-    also: { ...VALUES, summary: words("titled") },
+    also: {
+      ...CHANGES,
+      summary: words("titled"),
+      unchanged_since: exact("if unchanged since"),
+    },
+    stays: ["description_adf"],
     names: {
       fields,
       issue: issueTitle("key"),
       parent: issueTitle("fields.parent.key"),
-      dropped: valuesDropped,
+      dropped: valuesOrFormattingDropped,
     },
     people: ["assignee_id"],
     said: ["assignee_id", "key"],
     says: (call) => {
       const parent = call.name("parent");
-      return `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}${takingAway(call)}`;
+      return `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}${takingFormatting("description", call)}`;
     },
   }),
   inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
-    changesNothing(VALUES)(given) !== undefined &&
+    changesNothing(CHANGES)(given) !== undefined &&
     ["assignee_id", "labels", "summary"].every(
       (field) => valueAt(given, field) === undefined
     )
       ? "it names nothing to change"
-      : (ownInput(OWN)(given) ??
+      : (oneText(given, "description") ??
+        ownInput(OWN)(given) ??
         commentWithin(given, "fields") ??
         unsaidValues(given)),
   why: "Its watchers are mailed.",
@@ -188,6 +219,9 @@ export const transitionIssueMark: JiraAsks = {
   inSteps: oneByOne,
   mark: "sends",
   refusedFor: (given) =>
+    (valueAt(given, "fields", "description") === undefined
+      ? undefined
+      : "fields.description is not taken: jira::issues::update changes it, by description or description_adf") ??
     ownInput({ comment: "comment", status: "to" })(given) ??
     commentWithin(given, "fields") ??
     wrongReaders(given) ??
@@ -216,18 +250,27 @@ export const createCommentMark: JiraAsks = {
 
 export const updateCommentMark: JiraAsks = {
   asks: asks({
-    also: { text: richText("to say") },
+    also: { text: richText("to say"), text_adf: richText("to say") },
+    stays: ["text_adf"],
     names: {
       author: commentAuthor,
+      dropped: commentFormattingDropped,
       issue: issueTitle("key"),
       seenBy: commentSeenBy,
       text: commentText,
     },
     said: ["id", "key"],
     says: (call) =>
-      `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, mailing its watchers, from ${quoted(call.name("text"), call.most)}`,
+      `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, mailing its watchers${takingFormatting("text", call)}${isShortest(call.most) ? "" : `, from ${quoted(call.name("text"), call.most)}`}`,
   }),
+  inSteps: byDocument("text"),
   mark: "sends",
+  refusedFor: (given) =>
+    oneText(given, "text") ??
+    (valueAt(given, "text") === undefined &&
+    valueAt(given, "text_adf") === undefined
+      ? "it needs text or text_adf"
+      : unsaidFormatting(given, "text")),
   why: "Everyone who sees the issue reads it, and they are mailed.",
   without: {
     visible_to:
