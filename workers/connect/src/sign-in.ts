@@ -1758,6 +1758,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           outcome._tag === "Success"
             ? outcome.success.withheld
             : attempt.services.map(({ name }) => name);
+        // While the store cannot say, all it did not give is named: better once too often than a press
+        // that ends without a word of it.
         const lacks =
           sofar === undefined
             ? refused
@@ -1765,7 +1767,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                 sofar.record,
                 attempt.services.filter(({ name }) => refused.includes(name)),
                 attempt.leftOutThen
-              )) ?? []);
+              )) ?? refused);
         const first = sofar ?? Result.getOrThrow(outcome);
         const result = yield* goOn(attempt, {
           ...first,
