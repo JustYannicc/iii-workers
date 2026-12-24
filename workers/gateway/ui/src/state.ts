@@ -161,16 +161,24 @@ class UsageWindow extends Data.Class<{
 export const rangeInput = ({ from, to }: { from: string; to: string }) =>
   new UsageWindow({ from, to });
 
+/** Whether models read on their own were refused since the last reading of the whole began. */
+const modelsRefused = Atom.make(() => ({ now: false })).pipe(Atom.keepAlive);
+
 /** The history of the chosen range, read and remembered as one: never part by part. */
 const usageReading = live(
-  (get) =>
-    readUsage(
-      get(range),
+  (get) => {
+    const models = get.once(modelsRefused);
+    const refused = models.now;
+    models.now = false;
+    return readUsage({
       // Models asked for later are read on their own, and the rest is not read again.
-      get.once(breakdown) === "model",
-      get(clock).read,
-      callOptions
-    ),
+      byModel: get.once(breakdown) === "model",
+      choice: get(range),
+      now: get(clock).read,
+      options: callOptions,
+      refused,
+    });
+  },
   historyChanges,
   {
     paced: false,
@@ -188,6 +196,7 @@ const modelsFor = Atom.family((input: { from: string; to: string }) =>
         Effect.sync(() => {
           // A refusal of one part is one of the whole, which only a reading of the whole forgets.
           if (!noAnswer(failure)) {
+            get.once(modelsRefused).now = true;
             get.refresh(usageReading);
           }
         })
@@ -202,8 +211,19 @@ const incomplete = Atom.make((get) => {
   return failure === undefined ? Effect.never : Fiber.join(failure.reading);
 });
 
-export const usage = Atom.make((get): UsageView =>
-  usageView({
+interface UsageShown {
+  /** How often the page was cleared when it was read. */
+  readonly cleared: number;
+  readonly view: UsageView;
+}
+
+/** What the page shows of the history. */
+const usageShown = Atom.make((get): UsageShown => {
+  // The reading first: asked of the clearings first, it would still be the one from before.
+  const result = get(usageReading);
+  const cleared = get(clearings);
+  const before = Option.getOrUndefined(get.self<UsageShown>());
+  const view = usageView({
     by: get(breakdown),
     incomplete: () => {
       const parts = get(incomplete);
@@ -213,11 +233,14 @@ export const usage = Atom.make((get): UsageView =>
         : undefined;
     },
     modelsOf: ({ bounds }) => resultOf(get(modelsFor(rangeInput(bounds)))),
-    result: get(usageReading),
-    shown: Option.getOrUndefined(get.self<UsageView>()),
+    result,
+    // Changed settings point at another place, whose figures these are not.
+    shown: before?.cleared === cleared ? before.view : undefined,
     visit: get(visit),
-  })
-);
+  });
+  return { cleared, view };
+});
+export const usage = Atom.make((get) => get(usageShown).view);
 
 export const retryUsage = Atom.fnSync<undefined>()((_input, get) => {
   get.refresh(usageReading);
@@ -306,12 +329,17 @@ export const checkResets = Atom.family((index: string) => {
   );
 });
 
+/** How often the page was cleared when an account's last use ended: how it went is of that place. */
+export const resetEnded = Atom.family((_index: string) =>
+  Atom.make(0).pipe(Atom.keepAlive)
+);
+
 /**
  * Uses one reset. The row stays busy until what is left has been read again, however it went. How it
- * went is kept while the page is open, also while a refused account list takes the row away. `_row`
- * names the account and the settings it was read under.
+ * went is kept while the page is open, also while a refused account list or changed settings take
+ * the row away: a use under way is not sent a second time.
  */
-export const useReset = Atom.family((_row: string) => {
+export const useReset = Atom.family((index: string) => {
   const send = action(resetUse, writeOptions);
   return Atom.fn<typeof resetUse.input.Type>()((input, get) =>
     Effect.gen(function* sendReset() {
@@ -321,6 +349,7 @@ export const useReset = Atom.family((_row: string) => {
       get.refresh(resets);
       get.refresh(accounts);
       yield* Effect.ignore(get.result(resets, { suspendOnWaiting: true }));
+      get.set(resetEnded(index), get.registry.get(clearings));
       return yield* answered;
     })
   ).pipe(Atom.keepAlive);

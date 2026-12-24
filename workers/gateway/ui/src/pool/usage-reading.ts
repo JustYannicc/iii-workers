@@ -58,14 +58,25 @@ const isWhole = ({ forecast, models, overview, status }: UsageReading) =>
  * Reads every part, each failing on its own. It succeeds with the whole, and fails as soon as one
  * part is refused, without waiting for the others: what was shown before goes at once.
  */
-export const readUsage = (
-  choice: RangeChoice,
-  byModel: boolean,
-  now: () => number,
-  options: CallOptions
-) =>
+export const readUsage = ({
+  byModel,
+  choice,
+  now,
+  options,
+  refused: wasRefused,
+}: {
+  readonly byModel: boolean;
+  readonly choice: RangeChoice;
+  readonly now: () => number;
+  readonly options: CallOptions;
+  /** A part read on its own was refused already, so this reading fails at once. */
+  readonly refused: boolean;
+}) =>
   Effect.gen(function* readWhole() {
     const refused = yield* Deferred.make<undefined>();
+    if (wasRefused) {
+      yield* Deferred.succeed(refused, undefined);
+    }
     const ask = <I, O, E extends Error>(
       contract: FunctionSpec<I, O, E>,
       input: I

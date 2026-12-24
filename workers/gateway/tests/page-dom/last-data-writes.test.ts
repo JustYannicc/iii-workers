@@ -4,6 +4,8 @@
 // what is never remembered: a sign-in under way, how a reset went, and anything of a team.
 import assert from "node:assert/strict";
 
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
 import { callNow } from "iii-effect-ui";
 import { typedFailure } from "iii-effect-ui/testing";
 import { act } from "react";
@@ -29,6 +31,12 @@ const index = "fixture-1";
 const COUNT = /2 · refills week/u;
 
 type Tab = ReturnType<typeof engine>;
+/** Presses Use one on the first account that has a reset, and says yes. */
+const useOne = async (page: Awaited<ReturnType<Tab["visit"]>>) => {
+  await page.press("Use one");
+  await page.press("Use the reset");
+  await settle();
+};
 const sent = async (work: Promise<unknown>) => {
   await work.catch(() => null);
 };
@@ -288,4 +296,55 @@ test("changed settings empty the open page, so nothing acts on another proxy's a
   await settle();
   assert.equal(page.row(AMBER), "");
   assert.deepEqual(page.locked("Remove"), []);
+});
+
+test("changed settings take the usage history of the place before off the open page", async () => {
+  const { hold, host, visit } = engine();
+  const page = await visit();
+  assert.match(page.usage(), /By lab/u);
+  hold();
+  await act(async () => {
+    await host.fire("gateway::on-config-change");
+  });
+  await settle();
+  assert.equal(page.usage(), "");
+});
+
+test("a use under way stays busy through changed settings, and is not sent again", async () => {
+  const { answers, host, visit } = engine();
+  const page = await visit();
+  const ends = Deferred.makeUnsafe<{ readonly outcome: "reset" }>();
+  answers(resetUse, async () => await Effect.runPromise(Deferred.await(ends)));
+  await useOne(page);
+  assert.match(page.row(AMBER), /Using one…/u);
+  await act(async () => {
+    await host.fire("gateway::on-config-change");
+  });
+  await settle();
+  assert.match(page.row(AMBER), COUNT);
+  assert.match(page.row(AMBER), /Using one…/u);
+  const own = page.container.querySelector(`li[aria-label="${AMBER}"]`);
+  assert.ok(
+    [...(own?.querySelectorAll("button") ?? [])]
+      .filter(({ textContent }) => textContent === "Use one")
+      .every(({ disabled }) => disabled)
+  );
+  await act(async () => {
+    Deferred.doneUnsafe(ends, Effect.succeed({ outcome: "reset" }));
+    await Promise.resolve();
+  });
+  await settle();
+  assert.doesNotMatch(page.row(AMBER), /Using one…/u);
+});
+
+test("while the resets are read again the row says when its count is from", async () => {
+  const { hold, host, visit } = engine();
+  const page = await visit();
+  assert.doesNotMatch(page.row(AMBER), /As of/u);
+  hold([resetsList]);
+  await act(async () => {
+    await host.fire(resetUse.id);
+  });
+  await settle();
+  assert.match(page.row(AMBER), /As of \d\d:\d\d/u);
 });

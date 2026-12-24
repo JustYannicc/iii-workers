@@ -14,6 +14,7 @@ import {
   usageAccounts,
   usageForecast,
   usageOverview,
+  usageSeries,
 } from "../../src/history-contract.ts";
 import { statusFixture } from "../../ui/fixtures/usage.ts";
 import { engine, settle, waits } from "./returning.ts";
@@ -126,5 +127,26 @@ test("a refused history takes the figures of every range away, not only the one 
   const back = await visit();
   await back.press("7 days");
   await settle();
+  assert.equal(back.usage(), "");
+});
+
+test("models that are refused take the history away at once, for the next visit too", async () => {
+  const { answers, hold, visit } = engine();
+  const page = await visit();
+  assert.match(page.usage(), /By lab/u);
+  // The rest is read again after the refusal, and never answers.
+  hold([historyStatus, usageOverview, usageForecast]);
+  answers(usageSeries, () => {
+    throw typedFailure(usageSeries.id, {
+      _tag: "HistoryReadFailure",
+      message: "no longer allowed",
+    });
+  });
+  await page.press("Model");
+  await settle();
+  assert.equal(page.usage(), "");
+  page.leave();
+  hold();
+  const back = await visit();
   assert.equal(back.usage(), "");
 });

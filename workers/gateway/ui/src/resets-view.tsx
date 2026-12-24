@@ -133,8 +133,8 @@ const useResetList = () => {
   return {
     current: AsyncResult.isSuccess(list) && !list.waiting && !old,
     failed: AsyncResult.isFailure(list) && !list.waiting,
-    /** The count is from an earlier visit, or could not be read again. */
-    old: old || AsyncResult.isFailure(list),
+    /** The count is from an earlier visit, being read again, or could not be read again. */
+    old: old || list.waiting || AsyncResult.isFailure(list),
     shown: Option.getOrUndefined(AsyncResult.value(list)),
     waiting: list.waiting,
   };
@@ -189,6 +189,24 @@ const LastUse = ({
   );
 };
 
+/** An account's last use: sent, under way, and how it went under the settings there are now. */
+const useLastUse = (index: string) => {
+  const [result, send] = useAtom(State.useReset(index), { mode: "promise" });
+  const ended = useAtomValue(State.resetEnded(index));
+  const cleared = useAtomValue(clearings);
+  const busy = result.waiting;
+  // How it went under settings from before says nothing of the account that has the row now.
+  if (busy || ended !== cleared) {
+    return { busy, failure: undefined, send, used: undefined };
+  }
+  return {
+    busy,
+    failure: failureOf(result),
+    send,
+    used: Option.getOrUndefined(AsyncResult.value(result)),
+  };
+};
+
 /** One account's resets: the row's line, and the limits a use just read back. */
 export const useResets = ({
   account,
@@ -204,15 +222,8 @@ export const useResets = ({
 }) => {
   const list = useResetList();
   const now = useAtomValue(State.now);
-  const [result, send] = useAtom(
-    State.useReset(`${useAtomValue(clearings)} ${account.index}`),
-    { mode: "promise" }
-  );
+  const { busy, failure, send, used } = useLastUse(account.index);
   const asking = useQuestion(account, confirm);
-  const busy = result.waiting;
-  const used = busy
-    ? undefined
-    : Option.getOrUndefined(AsyncResult.value(result));
   const entry = list.shown?.accounts.find(
     ({ index }) => index === account.index
   );
@@ -275,7 +286,7 @@ export const useResets = ({
             current={list.current}
             entry={entry}
             index={account.index}
-            failure={busy ? undefined : failureOf(result)}
+            failure={failure}
             used={used}
           />
         </div>
