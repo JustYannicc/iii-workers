@@ -24,6 +24,7 @@ const TOTALS: unique symbol = Symbol(
 /** All of one kind that a call names, which only `named` makes. */
 export interface Part {
   readonly [PART]: {
+    readonly isFirst: (name: string) => boolean;
     readonly kind: string;
     readonly names: readonly string[];
     readonly total: string;
@@ -38,21 +39,26 @@ interface Named {
   <const S extends string, const P extends string>(
     names: readonly string[],
     one: Literal<S> & S,
-    others: Literal<P> & P
+    others: Literal<P> & P,
+    isFirst?: (name: string) => boolean
   ): Part;
 }
 
 /**
  * What a call names of one kind, all of it: `named(paths, "file deleted", "files deleted")`. How
  * many there are is counted here, so the line cannot say another number than the call holds.
+ *
+ * `isFirst` picks the names a person should read before any other, of whichever kind: who is from
+ * elsewhere among many colleagues. The line then says the rest in fewer words until one of them fits.
  */
 export const named: Named = (
   names: readonly string[],
   one: string,
-  others = `${one}s`
+  others = `${one}s`,
+  isFirst: (name: string) => boolean = () => false
 ): Part => {
   const kind = names.length === 1 ? one : others;
-  return { [PART]: { kind, names, total: `${names.length} ${kind}` } };
+  return { [PART]: { isFirst, kind, names, total: `${names.length} ${kind}` } };
 };
 
 /** What stands in the line of a call that names more than fits. */
@@ -77,7 +83,8 @@ export interface ElseTotals {
 /**
  * The full line of a call, or, only where that does not fit, its totals: how many of each the call
  * names, `always`, that there is more to read, and the names there is room for. Which names those
- * are is not the caller's to say: they stand in the order of the parts, and sorted within each.
+ * are is not the caller's to say: those a part puts first, then the others, in the order of the parts
+ * and sorted within each.
  *
  * The full line says every name whole: `cutList` in it is `exactList`. Where a part marked with `mayGo`
  * had to go from it, it ends by saying that there is more to read.
@@ -95,22 +102,42 @@ const NAME = 60;
 /** What a text that may be cut leaves free for names, where it can. */
 const FOR_NAMES = 70;
 
-/** As many of the names as fit in `room`, by kind. */
+/** Every name once with its kind: the ones to read first, then the others, by kind and sorted in each. */
+const inOrder = (parts: readonly Part[]) => {
+  const all = parts.map(({ [PART]: { isFirst, kind, names } }) => ({
+    kind,
+    // The same one many times over keeps no other out.
+    sorted: Map.groupBy([...new Set(names)].toSorted(), isFirst),
+  }));
+  return [true, false].flatMap((isFirst) =>
+    all.flatMap(({ kind, sorted }) =>
+      (sorted.get(isFirst) ?? []).map((name) => ({ isFirst, kind, name }))
+    )
+  );
+};
+
+/** As many of the names as fit in `room`, each kind said before its first. */
 const someOf = (parts: readonly Part[], room: number) => {
   let some = "";
-  for (const { [PART]: part } of parts) {
-    // Each name once: the same one many times over keeps no other out.
-    const names = [...new Set(part.names)].toSorted();
-    for (const [at, name] of names.entries()) {
-      const before = some === "" ? ". Some of it: " : "; ";
-      const next = `${at === 0 ? `${before}${part.kind} ` : ", "}${startedName(name, NAME)}`;
-      if (some.length + next.length > room) {
-        return some;
-      }
-      some += next;
+  let said: string | undefined;
+  for (const { kind, name } of inOrder(parts)) {
+    const before = some === "" ? ". Some of it: " : "; ";
+    const next = `${kind === said ? ", " : `${before}${kind} `}${startedName(name, NAME)}`;
+    if (some.length + next.length > room) {
+      return some;
     }
+    some += next;
+    said = kind;
   }
   return some;
+};
+
+/** How much room the first name takes that a person should read before any other; 0 without one. */
+const firstOf = (parts: readonly Part[]) => {
+  const [first] = inOrder(parts);
+  return first?.isFirst === true
+    ? `. Some of it: ${first.kind} ${startedName(first.name, NAME)}`.length
+    : 0;
 };
 
 const totalsLine = ({ actsFor, always, parts }: Totals): string | undefined => {
@@ -128,13 +155,27 @@ const totalsLine = ({ actsFor, always, parts }: Totals): string | undefined => {
   const bare = withNames("");
   const lengthIn = (room: Omit<Room, "id">) =>
     saysIn(bare, { ...room, id: false }).length;
+  const inRoomOf = (room: Omit<Room, "id">) =>
+    saysIn(withNames(someOf(given, SHOWN - lengthIn(room))), {
+      ...room,
+      id: false,
+    });
+  // The words get fewer for a name to be read before any other, but nothing goes in the second round.
+  const first = firstOf(given);
+  if (first > 0) {
+    const room = STEPS.flat().find(
+      (each) => each.gone < 2 && lengthIn(each) <= SHOWN - first
+    );
+    if (room !== undefined) {
+      return inRoomOf(room);
+    }
+  }
   for (const rooms of STEPS) {
     const room =
       rooms.find((each) => lengthIn(each) <= SHOWN - FOR_NAMES) ??
       rooms.find((each) => lengthIn(each) <= SHOWN);
     if (room !== undefined) {
-      const some = someOf(given, SHOWN - lengthIn(room));
-      return saysIn(withNames(some), { ...room, id: false });
+      return inRoomOf(room);
     }
   }
   return undefined;
