@@ -115,7 +115,7 @@ export const FunctionRow = Schema.Struct({
 
 export const functions = defineFunction({
   description:
-    "The engine's functions as agents meet them: which may be called, which wait for the person's approval, which are refused, and which nobody classified yet, grouped for the guard's page.",
+    "The engine's functions as agents meet them: which may be called, which wait for the person's approval, which are refused, and which nobody classified yet.",
   id: "agent-guard::functions",
   input: Schema.Struct({
     only: Schema.optionalKey(
