@@ -11,7 +11,7 @@ import type { Line } from "./words.ts";
 
 const WHY = {
   has_photo:
-    "the contact has a photo, or Google does not say, and nothing brings a replaced one back",
+    "the contact has a photo, or Google does not say, and this worker cannot bring a replaced one back",
 } as const;
 
 /** What a write that runs leaves to one that asks: refused before anything is changed. */
