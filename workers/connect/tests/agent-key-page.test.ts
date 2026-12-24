@@ -114,8 +114,8 @@ const kept = mcpClientsShownLive
   .handler({})
   .pipe(Effect.map(({ clients }) => clients.map(({ label }) => label)));
 
-const NAMED = /MCP_SERVER_CLIENT_LAPTOP_[0-9A-F]{8}_TOKEN/u;
-const NAME = "MCP_SERVER_CLIENT_LAPTOP_0123ABCD_TOKEN";
+const NAMED = /MCP_SERVER_CLIENT_LAPTOP_[0-9A-F]{12}_TOKEN/u;
+const NAME = "MCP_SERVER_CLIENT_LAPTOP_0123456789AB_TOKEN";
 const listed = mcpClientsListLive.handler({}).pipe(
   Effect.provideService(CurrentInvocation, {
     caller: {

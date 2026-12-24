@@ -53,7 +53,9 @@ export const bearerName = (id: string) =>
 
 /**
  * A new client's id: its label in lowercase and dashes, and a random part, so no two attempts ever
- * share an id or the name a key is saved under, whatever is made or taken back at the same time.
+ * share an id or the name a key is saved under, whatever is made or taken back at the same time. Ids
+ * taken back are not remembered, and what a door keeps under one can outlive its client: the random
+ * part is long enough that none comes twice. Both together are the 32 characters an id may have.
  */
 const newId = (label: string) => {
   const base =
@@ -61,9 +63,9 @@ const newId = (label: string) => {
       .toLowerCase()
       .replaceAll(/[^a-z0-9]+/gu, "-")
       .replaceAll(/^-+|-+$/gu, "")
-      .slice(0, 23)
+      .slice(0, 19)
       .replaceAll(/-+$/gu, "") || "client";
-  return `${base}-${randomBytes(4).toString("hex")}`;
+  return `${base}-${randomBytes(6).toString("hex")}`;
 };
 
 export const mcpClientsListLive = implement(mcpClientsList, (input) =>
