@@ -65,6 +65,7 @@ import type { Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
   canSignInHere,
+  cancelSignIn,
   webReadiness,
   hereFallback,
   installed,
@@ -736,6 +737,7 @@ export const AccountsPage = ({
   const rename = useAtomSet(renameHere);
   const leaveOut = useAtomSet(leaveOutHere);
   const remove = useAtomSet(removeHere);
+  const endSignIn = useAtomSet(cancelSignIn);
   const askAgain = useAtomSet(checkAgain, { mode: "promise" });
   const drop = useAtomSet(discardSignIn, { mode: "promise" });
   const manage = useMemo<Manage>(
@@ -757,6 +759,17 @@ export const AccountsPage = ({
       },
       remove: (suite, row) => {
         remove({ account: row.account, suite, who: accountTitle(row).title });
+      },
+      cancelSignIn: (suite, row) => {
+        const { openSignIn } = row;
+        if (openSignIn?.first !== undefined) {
+          endSignIn({
+            account: row.account,
+            service: openSignIn.service,
+            open: openSignIn.first,
+            suite,
+          });
+        }
       },
       finishSignIn: async (suite, row) => {
         if (row.openSignIn !== undefined) {
@@ -792,7 +805,17 @@ export const AccountsPage = ({
         rename(renameInput(suite, row, to));
       },
     }),
-    [askAgain, drop, finish, leaveOut, panels, remove, rename, setDefault]
+    [
+      askAgain,
+      drop,
+      endSignIn,
+      finish,
+      leaveOut,
+      panels,
+      remove,
+      rename,
+      setDefault,
+    ]
   );
 
   const onStart = useCallback<Start>(

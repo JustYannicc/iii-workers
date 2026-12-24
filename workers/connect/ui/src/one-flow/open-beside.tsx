@@ -130,7 +130,7 @@ const Strip = ({
   const tab = openTab === undefined ? undefined : open?.tab;
   const checking = busy || wait?.checking === true;
   // Nothing at connect ends the open sign-in of an account that has a session, but its time.
-  const ends = open === undefined || open.first === true;
+  const ends = open === undefined || open.first !== undefined;
   const finishOpen =
     open === undefined || row === undefined
       ? undefined

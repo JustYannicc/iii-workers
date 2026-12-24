@@ -2502,7 +2502,12 @@ export const OpenSignIn = Schema.Struct({
   first: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "The account never had a session: removing it ends this sign-in and loses nothing.",
+        "The account never had a session: connect::accounts::web-cancel ends this sign-in with it, and nothing is lost.",
+    })
+  ),
+  id: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "Which sign-in it is, for connect::accounts::web-cancel.",
     })
   ),
   tab: Schema.optionalKey(
@@ -4632,6 +4637,30 @@ export const webDiscardFn = defineFunction({
   output: Schema.Struct({
     discarded: Schema.Boolean.annotate({
       description: "False when no such sign-in was kept.",
+    }),
+  }),
+  visibility: ["app"],
+});
+
+/** `connect::accounts::web-cancel`: Cancel on an account's first sign-in. */
+export const webCancelFn = defineFunction({
+  callers: "app",
+  description:
+    "Ends the open first sign-in of a web account, and the account with it. Only while the account never had a session and sign_in is still the one that is open: an account that connected meanwhile, or whose sign-in is being saved, stays as it is. For connect's own page.",
+  error: UnknownService,
+  id: "connect::accounts::web-cancel",
+  input: Schema.Struct({
+    ...AccountAt.fields,
+    sign_in: Schema.String.annotate({
+      description: "The sign-in the page showed: signing_in.id in the list.",
+    }),
+  }),
+  internal: true,
+  // Ends the person's own unfinished sign-in; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    cancelled: Schema.Boolean.annotate({
+      description: "False when nothing was changed.",
     }),
   }),
   visibility: ["app"],

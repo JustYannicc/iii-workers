@@ -14,6 +14,8 @@ export interface Manage {
     services: readonly string[]
   ) => void;
   readonly remove: (suite: SuiteRow, row: AccountRow) => void;
+  /** Ends an account's open first sign-in, and the account with it; nothing for any other. */
+  readonly cancelSignIn: (suite: SuiteRow, row: AccountRow) => void;
   /** The person says the open website sign-in is done; settles when connect has answered. */
   readonly finishSignIn: (suite: SuiteRow, row: AccountRow) => Promise<void>;
   /** Shows a tab of iii's browser beside the page; none on a console without panels. */

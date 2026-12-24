@@ -75,6 +75,7 @@ import {
   SignInFailed,
   signInHereFn,
   signInReadiness,
+  webCancelFn,
   webCheckFn,
   webContinueFn,
   webDiscardFn,
@@ -2852,6 +2853,42 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
       ),
       ({ key }) =>
         `${suite.name} (${personOf(suite, who)}) is removed.${key === undefined ? "" : KEY_LEFT[key]}`
+    ),
+  { concurrent: true }
+);
+
+/** A web account's first sign-in, as the row showed it when its person pressed Cancel. */
+export interface CancelAt {
+  readonly suite: SuiteRow;
+  readonly account: string;
+  readonly service: string;
+  /** connect's id of the open sign-in. */
+  readonly open: string;
+}
+
+/**
+ * Cancel on a first sign-in (connect::accounts::web-cancel). It may have finished as the person
+ * pressed: connect then changes nothing, and the lists read again show the account as it is.
+ */
+export const cancelSignIn = consoleRuntime.fn<CancelAt>()(
+  ({ account, open, service, suite }) =>
+    thenRead(
+      forSuiteSaying(
+        suite,
+        call(
+          webCancelFn,
+          { account, service, sign_in: open },
+          { timeout: REMOVE_TIMEOUT }
+        ).pipe(
+          Effect.tap(({ cancelled }) =>
+            cancelled ? forgetAsked(suite, account) : Effect.void
+          )
+        ),
+        ({ cancelled }) =>
+          cancelled
+            ? `The ${suite.name} sign-in is cancelled.`
+            : `Nothing was cancelled. The ${suite.name} row shows how its account is now.`
+      )
     ),
   { concurrent: true }
 );

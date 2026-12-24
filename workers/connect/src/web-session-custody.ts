@@ -379,6 +379,17 @@ export const deleteWebSessions = Effect.fn("connect.deleteWebSessions")(
 );
 
 /**
+ * Deletes what a sign-in saving just then left of the sessions of an account whose record is gone.
+ * One that stays is deleted when the name is connected again.
+ */
+export const deleteLeftSessions = (sites: readonly string[], account: string) =>
+  deleteWebSessions(sites, account).pipe(
+    Effect.catchTag("ServiceUnavailable", ({ reason }) =>
+      Effect.logWarning(`its session was not deleted again: ${reason}`)
+    )
+  );
+
+/**
  * Has web-sessions forget an account's sessions, once connect has deleted them: only through a
  * keeper, so an account's name goes to no other worker. One that does not answer is logged.
  */

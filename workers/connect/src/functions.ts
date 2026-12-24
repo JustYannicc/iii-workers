@@ -104,6 +104,7 @@ import { changingAccount, requireUnlinked } from "./web-links.ts";
 import { openSignIns } from "./web-open.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
+  deleteLeftSessions,
   deleteWebSessions,
   forgetAtWebSessions,
   sitesOf,
@@ -335,7 +336,8 @@ export const takeBackHandedOn = Effect.gen(function* takeBackHandedOn() {
   );
 });
 
-const removed = Effect.fnUntraced(function* removed(
+/** Tells the page and whoever observes that an account is gone. */
+export const announceRemoved = Effect.fnUntraced(function* announceRemoved(
   name: string,
   suite: string,
   account: string
@@ -404,11 +406,7 @@ export const removeHeld = (
     // A keeper that asked for the session between the two (a sign-in saving just then) made it
     // again. One asking from now on finds no record, and deletes what it wrote itself. A delete
     // that fails leaves the session to be deleted when the name is connected again.
-    yield* deleteWebSessions(sites, record.account).pipe(
-      Effect.catchTag("ServiceUnavailable", ({ reason }) =>
-        Effect.logWarning(`its session was not deleted again: ${reason}`)
-      )
-    );
+    yield* deleteLeftSessions(sites, record.account);
     yield* (
       (yield* Credentials)
         // Its own grant only: a sign-in under the name since keeps the one it wrote.
@@ -434,7 +432,7 @@ export const removeHeld = (
     yield* tokens.soon;
     // web-sessions forgets the session connect deleted.
     yield* forgetAtWebSessions(sites, record.account);
-    yield* removed(name, suite, record.account);
+    yield* announceRemoved(name, suite, record.account);
     const gone = { account: record.account, service: suite };
     return ended === undefined ? gone : { ...gone, key: ended };
   });
@@ -523,7 +521,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     yield* reconcileReviews(suite, wasDefault);
     // Another account may have the old name by now: that one was not removed.
     if (Option.isNone(yield* storedAccount(record))) {
-      yield* removed(name, suite, record.account);
+      yield* announceRemoved(name, suite, record.account);
     }
     yield* (yield* Announce).send({
       account: input.to,
