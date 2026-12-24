@@ -29,7 +29,7 @@ import {
   updateAnyEvent,
 } from "../src/contracts.ts";
 import { lineOf, runs } from "./approvals.ts";
-import { BOS, GARDEN_ID, MET, TEAM_ID, there } from "./there.ts";
+import { BOS, GARDEN_ID, MET, RIGHTS_NOW, TEAM_ID, there } from "./there.ts";
 
 const SHOWN = 256;
 
@@ -102,6 +102,7 @@ for (const [kind, long] of TEXTS) {
     await full(describeUpdateAny, {
       ...event,
       ...when,
+      ...RIGHTS_NOW,
       add_guests: [ADDRESS],
       public_calendar: false,
       repeats_now: false,
@@ -146,6 +147,7 @@ for (const [kind, long] of TEXTS) {
     }
     await full(describeDuplicateAny, {
       ...event,
+      ...RIGHTS_NOW,
       ...when,
       destination: GARDEN_ID,
       destination_name: "Garden",
@@ -249,7 +251,12 @@ test("guests who do not fit are counted in the line, which says the call is refu
 });
 
 test("guests added to an event are named whole or the call is refused too", async () => {
-  const input = { ...event, add_guests: many, public_calendar: false };
+  const input = {
+    ...event,
+    ...RIGHTS_NOW,
+    add_guests: many,
+    public_calendar: false,
+  };
   assert.match(await lineOf(describeUpdateAny, input), /this will be REFUSED/u);
   const { changes, failure } = await runs(
     updateAnyEvent,
@@ -294,6 +301,7 @@ test("more changes than a line can say are refused, and the line says so", async
     ...when,
     account: "a".repeat(32),
     description: "x",
+    ...RIGHTS_NOW,
     guests_can_modify: true,
     location: "x",
     may_decline: true,

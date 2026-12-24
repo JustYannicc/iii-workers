@@ -8,7 +8,14 @@ import {
   ChangedMeanwhile,
   EventCancelled,
 } from "./common.ts";
-import { EventList, eventsAt, GoogleEvent, PRIMARY } from "./google.ts";
+import type { RightsNow } from "./event-parts.ts";
+import {
+  EventList,
+  eventsAt,
+  GoogleEvent,
+  PRIMARY,
+  rightsOf,
+} from "./google.ts";
 import { service } from "./service.ts";
 
 /** Which event a call is about. */
@@ -241,6 +248,21 @@ export const isAsRead = Effect.fnUntraced(function* isAsRead(
   );
   yield* heldTo("event", "other_guests", guestsOn(events) === said.guests_now);
 });
+
+/** Fails with NotWhatWasApproved unless its guests may do what the call says of them, when it does. */
+export const areRightsAsRead = (event: GoogleEvent, said: RightsNow) => {
+  const now = rightsOf(event);
+  const {
+    guests_can_invite_others_now = now.guests_can_invite_others,
+    guests_can_modify_now = now.guests_can_modify,
+  } = said;
+  return heldTo(
+    "event",
+    "guest_rights",
+    guests_can_invite_others_now === now.guests_can_invite_others &&
+      guests_can_modify_now === now.guests_can_modify
+  );
+};
 
 /** The same, the guests of its single dates counted too. */
 export const isWholeAsRead = Effect.fnUntraced(function* isWholeAsRead(

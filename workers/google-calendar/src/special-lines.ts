@@ -28,7 +28,7 @@ const declined = (input: Declining, { isAmple, most }: Room) => {
   }
   const which =
     auto_decline === "all"
-      ? `all${isAmple ? " invitations then" : ""}, accepted ones too`
+      ? `all${isAmple ? " invitations" : ""} then, accepted ones too`
       : "new invitations then";
   const note =
     decline_message === undefined

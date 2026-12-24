@@ -45,6 +45,7 @@ import {
   MET,
   MINE_ALONE,
   OWN,
+  RIGHTS_NOW,
   TEAM_ID,
   there,
 } from "./there.ts";
@@ -191,6 +192,7 @@ for (const { name, run } of changes(changing)) {
 
 const copied = {
   ...met,
+  ...RIGHTS_NOW,
   ...versionOf(MET),
   destination: GARDEN_ID,
   destination_name: "Team",
@@ -306,6 +308,7 @@ test("an answer given after the first look goes back to Google as it is by then"
     {
       ...met,
       ...versionOf(MET),
+      ...RIGHTS_NOW,
       add_guests: ["di@example.com"],
       public_calendar: false,
     },
@@ -482,7 +485,7 @@ test("Google's refusal of another version says that nothing was done, and any ot
 
 test("guests a change lost, or whose answer it reset, are named", async () => {
   const plants = { ...met, ...versionOf(MET), public_calendar: false };
-  const inviting = { ...plants, add_guests: ["di@example.com"] };
+  const inviting = { ...plants, ...RIGHTS_NOW, add_guests: ["di@example.com"] };
   const di = { email: "di@example.com", responseStatus: "needsAction" };
   const lostBy = async (
     answers: typeof Schema.Json.Type,

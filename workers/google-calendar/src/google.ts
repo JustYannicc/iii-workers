@@ -266,6 +266,16 @@ export const declinesOf = (event: GoogleEvent) => {
 };
 
 /** Google's event as the functions answer it. */
+/**
+ * What its guests may do, as it is set. Google documents what holds for one it leaves out: they may
+ * invite others and see each other, and may not change it.
+ */
+export const rightsOf = (event: GoogleEvent) => ({
+  guests_can_invite_others: event.guestsCanInviteOthers ?? true,
+  guests_can_modify: event.guestsCanModify ?? false,
+  guests_can_see_other_guests: event.guestsCanSeeOtherGuests ?? true,
+});
+
 export const toEvent = (calendarId: string, event: GoogleEvent): Event => ({
   attachments: attachmentsOf(event),
   attendees: attendeesOf(event),
@@ -276,6 +286,7 @@ export const toEvent = (calendarId: string, event: GoogleEvent): Event => ({
   color_id: event.colorId ?? null,
   description: event.description ?? null,
   event_type: event.eventType ?? "default",
+  ...rightsOf(event),
   html_link: event.htmlLink ?? null,
   ical_uid: event.iCalUID ?? null,
   id: event.id,

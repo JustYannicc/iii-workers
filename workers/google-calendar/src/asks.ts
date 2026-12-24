@@ -14,6 +14,7 @@ import {
   Version,
   WriteFailure,
 } from "./common.ts";
+import type { RightsNow } from "./event-parts.ts";
 import { isReal } from "./shapes.ts";
 import { isLocal, isNamed } from "./span.ts";
 import type { Span } from "./span.ts";
@@ -94,6 +95,8 @@ const NOT_SO = {
     "shares its name with another number of calendars in the account's list than this call says, names given to them there counted, or Google does not say (called_so_now)",
   status_or_not:
     "tells others that the person is away or where they work, or does not, otherwise than this call says",
+  guest_rights:
+    "lets its guests change it or invite others, or does not, otherwise than this call says",
   label_or_not: "has a label, or has none, otherwise than this call says",
   one_date:
     "is one date of a repeating event, or not, otherwise than this call says",
@@ -117,6 +120,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
   {
     reason: Schema.Literals([
       "declines",
+      "guest_rights",
       "label_or_not",
       "one_date",
       "other_guests",
@@ -238,6 +242,33 @@ export const onWholeEvent = {
     " For a whole repeating event, guests of single dates count too, each once: google-calendar::events::list with its ical_uid gives those dates, and AsksFirst the number."
   ),
 };
+
+/** What the guests of an event may do now, where a call's line depends on it. */
+export const guestRightsNow = (when: string) => ({
+  guests_can_invite_others_now: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: `The event's guests_can_invite_others now, as google-calendar::events::get gives it: given exactly when ${when}. ${READ}`,
+    })
+  ),
+  guests_can_modify_now: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: `The event's guests_can_modify now: given exactly when ${when}. Guests who may change it may invite others and see each other, whatever is set. ${READ}`,
+    })
+  ),
+});
+
+/** Refuses a call without them where its line needs them, or with them where the line has no use for them. */
+export const saysGuestRights = <A extends RightsNow>(
+  when: string,
+  needs: (input: A) => boolean
+) =>
+  Schema.makeFilter((input: A) =>
+    [input.guests_can_invite_others_now, input.guests_can_modify_now].every(
+      (each) => (each !== undefined) === needs(input)
+    )
+      ? true
+      : `give guests_can_invite_others_now and guests_can_modify_now exactly when ${when}`
+  );
 
 /** At least one of the fields a change names: an approved call that does nothing misleads. */
 export const changesSomething = <A extends object>(
