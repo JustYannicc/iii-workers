@@ -6,7 +6,7 @@ import type { Sent } from "connect/testing";
 import { Schema } from "effect";
 import { test } from "vitest";
 
-import { NotKept, updateDraft } from "../src/contracts.ts";
+import { FormattingGoes, NotKept, updateDraft } from "../src/contracts.ts";
 import { fieldOf, treeOf } from "../src/mime-tree.ts";
 import type { Node } from "../src/mime-tree.ts";
 import { runs } from "./approvals.ts";
@@ -68,7 +68,12 @@ const multi = (kind: string, name: string, ...parts: readonly string[]) =>
     `--${name}--`,
     ""
   );
-const ALTERNATIVE = multi("alternative", "alt", PLAIN, HTML);
+const LINES = lines(
+  "Content-Type: text/html; charset=UTF-8",
+  "",
+  '<div dir="ltr"><div>Half a tho</div><div><br></div><div>&nbsp;<a href="https://example.com/a">https://example.com/a</a></div></div>'
+);
+const ALTERNATIVE = multi("alternative", "alt", PLAIN, LINES);
 const WITH_PICTURE = multi(
   "alternative",
   "alt",
@@ -170,6 +175,8 @@ const written = (tree: Node, ...names: readonly string[]) =>
   );
 const leaves = (node: Node): readonly Node[] =>
   node.parts?.flatMap(leaves) ?? [node];
+const readOf = (part: Node | undefined) =>
+  Buffer.from(part?.body ?? "", "base64").toString();
 const typesOf = (tree: Node) => leaves(tree).map(({ type }) => type);
 
 const KEPT = [
@@ -216,12 +223,13 @@ test("another text keeps the files, the copies and the conversation", async () =
   );
   assert.deepEqual(typesOf(tree), [
     "text/plain",
+    "text/html",
     "application/pdf",
     "message/rfc822",
   ]);
   assert.deepEqual(
     leaves(tree)
-      .slice(1)
+      .slice(2)
       .map(({ source }) => source),
     [PDF, MAIL]
   );
@@ -232,10 +240,77 @@ test("another text keeps the files, the copies and the conversation", async () =
   assert.equal(thread, "t9");
   assert.equal(before.thread_id, "t9");
   assert.equal(before.files.length, 2);
-  assert.equal(
-    Buffer.from(leaves(tree)[0]?.body ?? "", "base64").toString(),
-    "A whole thought"
+  assert.equal(readOf(leaves(tree)[0]), "A whole thought");
+  assert.equal(readOf(leaves(tree)[1]), '<div dir="ltr">A whole thought</div>');
+});
+
+const html = (inner: string) =>
+  multi(
+    "alternative",
+    "alt",
+    PLAIN,
+    lines("Content-Type: text/html; charset=UTF-8", "", inner)
   );
+
+test("a new text takes the place of plain lines, however Gmail wrote them, and none is made where there was none", async () => {
+  for (const inner of [
+    "<div>One</div><div><br></div><div>&nbsp;Two</div>",
+    '<html><head><meta charset="utf-8"></head><body><p class="x">One<br>Two</p></body></html>',
+    '<div dir="auto">Go to <a href="http://example.com/" target="_blank">example.com</a> or <a href="mailto:ada@example.com">ada@example.com</a></div>',
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const { tree } = await changed(html(inner), { body: "1 < 2\n\nSee  you" });
+    assert.deepEqual(typesOf(tree), ["text/plain", "text/html"], inner);
+    assert.equal(
+      readOf(leaves(tree)[1]),
+      '<div dir="ltr">1 &lt; 2<br><br>See&nbsp; you</div>'
+    );
+  }
+  const { tree } = await changed(PLAIN, { body: "New" });
+  assert.deepEqual(typesOf(tree), ["text/plain"]);
+});
+
+const LOSING = [
+  [
+    '<div>Hi</div><div class="gmail_signature"><b>Bo</b> <a href="https://example.com">site</a></div><div class="gmail_quote"><div class="gmail_attr">On Monday</div><blockquote class="gmail_quote"><ul><li>a</li></ul></blockquote></div><a href="https://example.com/a">here</a> <a href="https://example.org">example.com</a>',
+    ["a signature", "a quoted mail", "2 links"],
+  ],
+  ["<p>Hi <b>all</b></p>", ["bold or other marked words"]],
+  ["<ul><li>a</li></ul><ol><li>b</li></ol>", ["2 lists"]],
+  ["<table><tr><td>a</td></tr></table>", ["a table"]],
+  ['<div style="color:red">Hi</div>', ["fonts, colours or sizes"]],
+  ['<div dir="rtl">Hi</div>', ["text from right to left"]],
+  ['<blockquote type="cite">Hi</blockquote>', ["a quoted mail"]],
+  ["<blockquote>Hi</blockquote>", ["an indented text"]],
+  ["<div>Hi<!-- a note --></div>", ["other formatting"]],
+  ["<div>Hi<hr></div>", ["other formatting"]],
+  ['<div>Hi<img src="https://example.com/a.png"></div>', ["a picture"]],
+] as const;
+
+test("a new text alone is refused where it would take more than lines out, and names what", async () => {
+  for (const [inner, goes] of LOSING) {
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const { changes, failure } = await change(html(inner), { body: "New" });
+    assert.ok(failure instanceof FormattingGoes, `${inner} ${String(failure)}`);
+    assert.deepEqual(failure.goes, goes, inner);
+    assert.match(
+      failure.message,
+      /Nothing was changed.*html.*drop_formatting/u
+    );
+    assert.deepEqual(changes, []);
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    const dropped = await changed(html(inner), {
+      body: "New",
+      drop_formatting: true,
+    });
+    assert.equal(readOf(leaves(dropped.tree)[1]), '<div dir="ltr">New</div>');
+    assert.match(dropped.before.html ?? "", /Hi|<li>|<td>/u);
+    // With its own HTML, or another subject alone, a call says all there is to say.
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    await changed(html(inner), { body: "New", html: "<p>New</p>" });
+    // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
+    await changed(html(inner), { subject: "New" });
+  }
 });
 
 test("a list given is all of that field, and an empty one takes it away", async () => {
@@ -275,16 +350,30 @@ test("a picture in the text stays where the new HTML shows it, and is refused wh
     "image/png",
     "application/pdf",
   ]);
-  for (const input of [{ html: "<p>Done</p>" }, { body: "Done" }]) {
-    // oxlint-disable-next-line no-await-in-loop -- one change after the other.
-    const { changes, failure } = await change(content, input);
-    assert.ok(failure instanceof NotKept, String(failure));
-    assert.deepEqual(failure.fields, ["attachments"]);
-    assert.match(failure.message, /Nothing was changed/u);
-    assert.deepEqual(changes, []);
-  }
-  const without = await changed(content, { attachments: [], body: "Done" });
-  assert.deepEqual(typesOf(without.tree), ["text/plain"]);
+  const { changes, failure } = await change(content, { html: "<p>Done</p>" });
+  assert.ok(failure instanceof NotKept, String(failure));
+  assert.deepEqual(failure.fields, ["attachments"]);
+  assert.match(failure.message, /Nothing was changed/u);
+  assert.deepEqual(changes, []);
+  const alone = await change(content, { body: "Done" });
+  assert.ok(alone.failure instanceof FormattingGoes);
+  assert.deepEqual(alone.failure.goes, ["a picture"]);
+  // The picture may go with the formatting; the file beside the text stays.
+  const without = await changed(content, {
+    body: "Done",
+    drop_formatting: true,
+  });
+  assert.deepEqual(typesOf(without.tree), [
+    "text/plain",
+    "text/html",
+    "application/pdf",
+  ]);
+  // A picture the old HTML did not show either was in nobody's word.
+  const hidden = await change(content.replace("cid:pic1", "cid:pic2"), {
+    body: "Done",
+    drop_formatting: true,
+  });
+  assert.ok(hidden.failure instanceof NotKept);
 });
 
 test("what cannot be taken apart or found again is refused by name", async () => {
