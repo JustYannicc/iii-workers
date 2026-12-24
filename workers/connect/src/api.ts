@@ -10,6 +10,7 @@ import {
   UrlParams,
 } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
+import * as Schema from "effect/Schema";
 
 import {
   keyWorked,
@@ -25,7 +26,12 @@ import {
   wasRefusedLately,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
-import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
+import {
+  isLoopbackHttp,
+  publicAddress,
+  publicHost,
+  safeAddress,
+} from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import { nextNo, offline } from "./check-retry.ts";
 import { AnswerTooLarge } from "./contracts.ts";
@@ -57,6 +63,7 @@ import { passedNames, sentHeaders } from "./request-headers.ts";
 import { kindSaid, nameOf, say, sayingOf, statusSaid } from "./said.ts";
 import type { Said } from "./said.ts";
 import { isSecretPath } from "./secret-answers.ts";
+import { RedirectHost } from "./service-contract.ts";
 import { settings } from "./settings.ts";
 import { identityAddress } from "./sites.ts";
 import type { TokenStore } from "./token-store.ts";
@@ -83,8 +90,11 @@ export interface ApiRequest {
   readonly headers?: Readonly<Record<string, string>> | undefined;
   /** One of the service's api.media_origins, where the request goes in place of base_url. */
   readonly media?: { readonly origin: string } | undefined;
-  /** away: follow a redirect only once it leaves the service; one within it is the answer. */
-  readonly redirects?: "away" | undefined;
+  /**
+   * away: follow a redirect only once it leaves the service; one within it is the answer. none:
+   * follow none, so that any redirect is the answer.
+   */
+  readonly redirects?: "away" | "none" | undefined;
 }
 
 export interface ApiResponse {
@@ -97,10 +107,15 @@ export interface ApiResponse {
   /** Whether the credentialed request was answered directly, without a redirect. */
   readonly credentialed?: boolean;
   /**
-   * For a request with `redirects: "away"`: the path and query within the service that the answer
+   * For a request with `redirects`: the path and query within the service that the answer
    * redirects to, not followed; null when it redirects nowhere within it.
    */
   readonly redirect?: string | null;
+  /**
+   * For a request with `redirects: "none"`: the host the answer redirects to when that is not the
+   * service's own; null when it redirects to no other host, or to none that can be named.
+   */
+  readonly redirect_host?: string | null;
 }
 
 /** What send answers: the answer, and whether its body named a refusal. */
@@ -858,24 +873,50 @@ export const manual = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   });
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
-/** The path and query an answer from `at` redirects to when that is within the service, else null. */
-export const redirectWithin = (
-  service: Service,
+/** Where an answer from `at` redirects to; undefined for one that is no redirect or says no address. */
+const leadsTo = (
   at: URL,
   status: number,
   location: string | undefined
-): string | null => {
-  if (
-    !REDIRECTS.has(status) ||
-    location === undefined ||
-    !URL.canParse(location, at.href)
-  ) {
-    return null;
+): URL | undefined =>
+  REDIRECTS.has(status) &&
+  location !== undefined &&
+  URL.canParse(location, at.href)
+    ? new URL(location, at)
+    : undefined;
+
+const isHost = Schema.is(RedirectHost);
+
+/**
+ * What a caller that asked for `redirects` is told of one that was not followed: its path and query
+ * within the service, and for `none` the host of one that leads to another host, when that is a name
+ * on the internet. The rest of such an address is in the answer's `location` alone.
+ */
+export const redirectTold = (
+  service: Service,
+  at: URL,
+  redirects: ApiRequest["redirects"],
+  status: number,
+  location: string | undefined
+): Pick<ApiResponse, "redirect" | "redirect_host"> => {
+  if (redirects === undefined) {
+    return {};
   }
-  const next = new URL(location, at);
-  return next.origin === new URL(service.api.base_url).origin
-    ? `${next.pathname}${next.search}`
-    : null;
+  const next = leadsTo(at, status, location);
+  const own = new URL(service.api.base_url);
+  const isWithin = next?.origin === own.origin;
+  const redirect =
+    next !== undefined && isWithin ? `${next.pathname}${next.search}` : null;
+  if (redirects === "away") {
+    return { redirect };
+  }
+  // The service's own host, over plain HTTP or at another port, is no other host to name.
+  const isNamed =
+    next !== undefined &&
+    next.hostname !== own.hostname &&
+    publicHost(next.hostname) &&
+    isHost(next.hostname);
+  return { redirect, redirect_host: isNamed ? next.hostname : null };
 };
 
 /**
@@ -1415,16 +1456,16 @@ const requestWorked = (
 };
 
 /**
- * Where an answer redirects to within the service, for a caller that asked to be told. It is read
+ * Where an answer redirects to, for a caller that asked to be told. It is read
  * from the header as it is passed on, so nothing blanked there comes back here. Once a redirect
  * has left the service, one back into it is no longer the service's own word.
  */
 const toldWithin = (
   request: ApiRequest,
   carried: boolean,
-  redirect: () => string | null
-): Pick<ApiResponse, "redirect"> =>
-  request.redirects === "away" ? { redirect: carried ? redirect() : null } : {};
+  told: () => Pick<ApiResponse, "redirect" | "redirect_host">
+): Pick<ApiResponse, "redirect" | "redirect_host"> =>
+  carried || request.redirects === undefined ? told() : { redirect: null };
 
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
@@ -1477,9 +1518,10 @@ export const send = Effect.fn("connect.send")(function* send(
         });
   };
   const exchanged = Effect.gen(function* exchange() {
-    // Identity checks and requests carrying a person's input stop at the first response.
+    // Identity checks, requests carrying a person's input and those of a caller that wants no
+    // redirect followed stop at the first response.
     const { at, carried, redirected, response } =
-      redirects && from === "request"
+      redirects && from === "request" && request.redirects !== "none"
         ? yield* follow(client, service, token, request, outgoing)
         : {
             at: url,
@@ -1498,7 +1540,13 @@ export const send = Effect.fn("connect.send")(function* send(
     }
     const headers = passedOn(service, response.headers, secrets, filled);
     const within = toldWithin(request, carried, () =>
-      redirectWithin(service, at, response.status, headers.location)
+      redirectTold(
+        service,
+        at,
+        request.redirects,
+        response.status,
+        headers.location
+      )
     );
     if (response.status === 429 && onRateLimit !== undefined) {
       yield* onRateLimit(headers["retry-after"]);
