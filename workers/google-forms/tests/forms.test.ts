@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { refusedWith, withConnect } from "connect/testing";
+import { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -17,6 +18,7 @@ import {
   setPublishSettings,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
+import { allowed, ANYONE, ANYONE_NOW } from "./approvals.ts";
 import { google } from "./harness.ts";
 
 // A forms.get answer as Google documents it.
@@ -107,89 +109,99 @@ test("a legacy form has no publish state, and a never-published one is unpublish
   });
 });
 
+const published = {
+  may_answer_now: ANYONE_NOW,
+  published: true,
+} as const;
+const there = { permissions: ANYONE };
+
 test("publishing sends both fields under the publishState mask, and the state comes back", async () => {
-  const { run, sent } = withConnect(functions, google);
-  const result = await run(
-    call(setPublishSettings, { account: "b", id: "b-draft", published: true })
+  const draft = { account: "b", id: "b-draft", title_now: "Draft survey" };
+  const { changes, success } = await allowed(
+    setPublishSettings,
+    { ...draft, ...published },
+    there
   );
-  assert.deepEqual(sent[0], {
-    account: "b",
-    body: {
-      publishSettings: {
-        publishState: { isAcceptingResponses: true, isPublished: true },
+  assert.deepEqual(changes, [
+    {
+      account: "b",
+      body: {
+        publishSettings: {
+          publishState: { isAcceptingResponses: true, isPublished: true },
+        },
+        updateMask: "publishState",
       },
-      updateMask: "publishState",
+      method: "POST",
+      path: "/v1/forms/b-draft:setPublishSettings",
+      service: "google-forms",
     },
-    method: "POST",
-    path: "/v1/forms/b-draft:setPublishSettings",
-    service: "google-forms",
-  });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
+  ]);
+  assert.deepEqual(success, {
     accepting_responses: true,
     id: "b-draft",
     published: true,
   });
-  const closed = await run(
-    call(setPublishSettings, {
-      accepting_responses: false,
-      account: "b",
-      id: "b-draft",
-      published: true,
-    })
+  const closed = await allowed(
+    setPublishSettings,
+    { ...draft, ...published, accepting_responses: false },
+    there
   );
-  assert.ok(closed._tag === "Success");
-  assert.equal(closed.success.accepting_responses, false);
+  assert.equal(closed.success?.accepting_responses, false);
 });
 
 test("unpublishing never asks Google to accept answers, which it would refuse", async () => {
-  const { run, sent } = withConnect(functions, google);
-  const result = await run(
-    call(setPublishSettings, {
-      accepting_responses: true,
-      account: "c",
-      id: "c-party",
-      published: false,
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
+  const party = {
+    ...published,
+    account: "c",
+    id: "c-party",
+    published: false,
+    title_now: "Summer party",
+  };
+  const { changes, success } = await allowed(setPublishSettings, party, there);
+  assert.deepEqual(success, {
     accepting_responses: false,
     id: "c-party",
     published: false,
   });
-  assert.deepEqual(sent[0]?.body, {
+  assert.deepEqual(changes[0]?.body, {
     publishSettings: {
       publishState: { isAcceptingResponses: false, isPublished: false },
     },
     updateMask: "publishState",
   });
+  // To unpublish and take answers contradicts itself, and is refused by the contract.
+  const both = { ...party, accepting_responses: true };
+  assert.throws(() => Schema.decodeUnknownSync(setPublishSettings.input)(both));
 });
 
 test("a legacy form is Google's refusal, by its status, never Google's words", async () => {
-  const { run } = withConnect(functions, google);
-  const result = await run(
-    call(setPublishSettings, { account: "d", id: "d-legacy", published: true })
+  const { failure } = await allowed(
+    setPublishSettings,
+    { ...published, account: "d", id: "d-legacy", title_now: "Old sign-up" },
+    there
   );
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof ServiceRefused
-  );
-  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 400 });
-  assert.ok(!result.failure.message.includes("Legacy forms"));
+  assert.ok(failure instanceof ServiceRefused);
+  assert.deepEqual(refusedWith(failure), { code: "other", status: 400 });
+  assert.ok(!failure.message.includes("Legacy forms"));
 });
 
 test("an id that would change the address is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, google);
   const read = await run(call(getForm, { id: "../x" }));
   const publish = await run(
-    call(setPublishSettings, { id: "f1:delete", published: false })
+    call(setPublishSettings, {
+      id: "f1:delete",
+      may_answer_now: null,
+      published: false,
+      title_now: "",
+    })
   );
   assert.equal(read._tag, "Failure");
   assert.equal(publish._tag, "Failure");
   assert.equal(sent.length, 0);
 });
 
-test("a form is made with its title and Drive name only, and a draft asks Google not to publish it", async () => {
+test("a form is made with its title and Drive name only, and Google is always asked for a draft", async () => {
   const { run, sent } = withConnect(functions, google);
   const made = await run(
     call(createForm, {
@@ -207,8 +219,7 @@ test("a form is made with its title and Drive name only, and a draft asks Google
       [
         "POST",
         "/v1/forms",
-        // A value left undefined is not sent.
-        {},
+        { unpublished: "true" },
         { info: { documentTitle: "Party (2026)", title: "Summer party" } },
       ],
       [
@@ -223,10 +234,6 @@ test("a form is made with its title and Drive name only, and a draft asks Google
   assert.equal(made.success.title, "Summer party");
   assert.equal(made.success.document_title, "Party (2026)");
   assert.deepEqual(made.success.publish_state, {
-    accepting_responses: true,
-    published: true,
-  });
-  assert.deepEqual(draft.success.publish_state, {
     accepting_responses: false,
     published: false,
   });
@@ -236,54 +243,71 @@ test("a form is made with its title and Drive name only, and a draft asks Google
   );
 });
 
-test("a batch of Google's requests is passed on with its revision, and the new form comes back when asked", async () => {
+test("a batch of Google's requests is passed on at the revision read, and says what each replaced", async () => {
   const { run, sent } = withConnect(functions, google);
+  const item = {
+    questionItem: { question: { textQuestion: {} } },
+    title: "Any allergies?",
+  };
   const requests = [
+    { createItem: { item, location: { index: 0 } } },
     {
-      createItem: {
+      moveItem: { newLocation: { index: 1 }, originalLocation: { index: 3 } },
+    },
+    {
+      updateItem: {
         item: {
-          questionItem: { question: { textQuestion: {} } },
-          title: "Any allergies?",
+          questionItem: { question: { textQuestion: { paragraph: true } } },
+          title: "How many?",
         },
-        location: { index: 0 },
+        location: { index: 1 },
+        updateMask: "title,questionItem.question.textQuestion",
       },
     },
-    { deleteItem: { location: { index: 3 } } },
+    { updateFormInfo: { info: { title: "Party" }, updateMask: "title" } },
   ];
+  const draft = { account: "f", id: "f-draft" };
   const result = await run(
-    call(batchUpdate, {
-      account: "f",
-      id: "f-party",
-      include_form: true,
-      required_revision_id: "00000001",
-      requests,
-    })
+    call(batchUpdate, { ...draft, include_form: true, requests })
   );
-  assert.deepEqual(sent[0]?.body, {
+  assert.deepEqual(sent[1]?.body, {
     includeFormInResponse: true,
     requests,
     writeControl: { requiredRevisionId: "00000001" },
   });
-  assert.equal(sent[0]?.path, "/v1/forms/f-party:batchUpdate");
+  assert.equal(sent[1]?.path, "/v1/forms/f-draft:batchUpdate");
   assert.ok(result._tag === "Success");
   assert.equal(result.success.revision_id, "00000002");
-  assert.equal(result.success.replies.length, 2);
-  assert.ok("createItem" in (result.success.replies[0] ?? {}));
+  assert.deepEqual(result.success.before, [
+    null,
+    { index: 3, item_id: "3c4d5e6f" },
+    {
+      // It asked for a choice before, which goes with a text in its place: both come back.
+      fields: {
+        "questionItem.question.choiceQuestion": {},
+        "questionItem.question.textQuestion": null,
+        title: "How many people?",
+      },
+      item_id: "3c4d5e6f",
+    },
+    { fields: { title: "Draft survey" } },
+  ]);
   assert.deepEqual(
-    result.success.form?.items.map((item) => item.title),
-    ["Any allergies?", "Which day suits you?", "About you"]
+    result.success.form?.items.map((each) => each.title),
+    ["Any allergies?", "How many?", "Which day suits you?", "About you"]
   );
+  // The item keeps its question's id, by which its answers go.
+  assert.deepEqual(result.success.form?.items[1]?.question_ids, ["0a1b2c02"]);
   // The new question's id comes back in the reply, and on the item, as answers will name it.
   const [created] = result.success.replies;
   assert.deepEqual(created?.createItem, {
     itemId: result.success.form?.items[0]?.id,
     questionId: result.success.form?.items[0]?.question_ids,
   });
-  // The same revision again is stale now: Google's refusal, passed on.
+  // The first revision again is stale now: Google's refusal, passed on.
   const stale = await run(
     call(batchUpdate, {
-      account: "f",
-      id: "f-party",
+      ...draft,
       required_revision_id: "00000001",
       requests,
     })

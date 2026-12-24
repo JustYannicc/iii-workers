@@ -53,19 +53,27 @@ const noted = (fileId: string, found: typeof GooglePermission.Type) =>
     },
   });
 
+/** A permission in a list says which view it is for, when it is for one. */
+const Listed = Schema.Struct({
+  ...GooglePermission.fields,
+  view: Schema.optionalKey(Schema.String),
+});
+
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/list
 export const listPermissionsLive = implement(listPermissions, (input) =>
   ask(
     Schema.Struct({
       nextPageToken: Schema.optionalKey(Schema.String),
-      permissions: Schema.optionalKey(Schema.Array(GooglePermission)),
+      permissions: Schema.optionalKey(Schema.Array(Listed)),
     }),
     {
       account: input.account,
       method: "GET",
       ...at("files/{file_id}/permissions", { file_id: input.file_id }),
       query: {
-        fields: `nextPageToken,permissions(${FIELDS})`,
+        fields: `nextPageToken,permissions(${FIELDS},view)`,
+        includePermissionsForView:
+          input.published_view === true ? "published" : undefined,
         pageSize: input.limit,
         pageToken: input.page_token,
         supportsAllDrives: true,
@@ -82,7 +90,10 @@ export const listPermissionsLive = implement(listPermissions, (input) =>
     ),
     Effect.map((page) => ({
       next_page_token: page.nextPageToken ?? null,
-      permissions: (page.permissions ?? []).map(permission),
+      permissions: (page.permissions ?? []).map((each) => ({
+        ...permission(each),
+        view: each.view ?? null,
+      })),
     }))
   )
 );

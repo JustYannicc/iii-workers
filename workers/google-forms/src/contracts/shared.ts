@@ -74,6 +74,23 @@ export const Form = Schema.Struct({
 });
 export type Form = typeof Form.Type;
 
+/** What one request replaced. */
+export const Before = Schema.NullOr(
+  Schema.Struct({
+    fields: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Json).annotate({
+        description:
+          "Each field updateMask named, with its value before, as Google has it; null when it had none, or is false, which Google does not tell apart.",
+      })
+    ),
+    index: Schema.optionalKey(
+      Schema.Int.annotate({ description: "Where a moved item was." })
+    ),
+    item_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  })
+);
+export type Before = typeof Before.Type;
+
 /** What a change answers: the form, and its revision after the change. */
 export const Changed = Schema.Struct({
   id: Schema.String,

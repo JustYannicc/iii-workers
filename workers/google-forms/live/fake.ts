@@ -13,6 +13,7 @@ import {
   Request,
   SetPublishSettings,
 } from "./google-requests.ts";
+import { updated } from "./masks.ts";
 import { blankForm, formJson, formsOf, newId, nextRevision } from "./store.ts";
 import type { Form } from "./store.ts";
 
@@ -139,8 +140,9 @@ const applyOne = (form: Form, request: Request): Record<string, unknown> => {
     return {};
   }
   if ("updateItem" in request) {
-    const index = at(form, request.updateItem.location.index);
-    form.items[index] = { ...form.items[index], ...request.updateItem.item };
+    const { item, location, updateMask } = request.updateItem;
+    const index = at(form, location.index);
+    form.items[index] = updated(form.items[index], item, updateMask);
     return {};
   }
   return {};

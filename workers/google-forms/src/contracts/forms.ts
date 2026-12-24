@@ -1,17 +1,55 @@
-/* oxlint-disable max-classes-per-file -- the one failure of a pre-filled link, beside it. */
+/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the one failure of a pre-filled link, beside it. */
 // The functions on a form itself: read it, make one, change it, publish it, link to it.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
 import {
+  ASKING,
+  ASKS,
+  CannotChange,
+  ChangeFailure,
+  formTitle,
+  HANDS_BACK,
+  ON_A_DRAFT,
+  publishedNow,
+  RunFailure,
+  SendFailure,
+  showsWhole,
+} from "../asks.ts";
+import { publishLine } from "../form-lines.ts";
+import { changeLine } from "../request-lines.ts";
+import { NamedRequest, Request } from "./requests.ts";
+import {
   account,
+  Before,
+  Changed,
   Failure,
   Form,
   formId,
   NeedsAnotherRoute,
   Published,
 } from "./shared.ts";
+
+/** Who can open a published form and answer it, which Google keeps in Drive. */
+export const MayAnswer = Schema.NullOr(
+  Schema.Struct({
+    anyone: Schema.Boolean.annotate({
+      description: "Whether anyone with its link can: one is of type anyone.",
+    }),
+    domains: Schema.Array(Schema.String).annotate({
+      description: "The domain of each that is of type domain.",
+    }),
+    named: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description: "How many are of type user or group.",
+    }),
+  })
+).annotate({
+  description:
+    "Who can answer the form once it is published: those whose view is published in google-drive::permissions::list with published_view true. null only when that cannot be read, such as when Drive is not turned on for the account. The person reads it when approving, and nothing changes when it is otherwise.",
+});
+export type MayAnswer = typeof MayAnswer.Type;
 
 export const getForm = defineFunction({
   ...reads,
@@ -23,33 +61,45 @@ export const getForm = defineFunction({
   output: Form,
 });
 
+const PUBLISH = { id: ASKING.publish };
 export const setPublishSettings = defineFunction({
   ...writes,
-  description:
-    "Publishes or unpublishes a Google Form, and opens or closes it for answers. An unpublished form takes no answers. Legacy forms are refused.",
-  error: Failure,
-  id: "google-forms::forms::set-publish-settings",
+  ...PUBLISH,
+  approvalDescribe: describeId(PUBLISH),
+  description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever has responder access can then open and answer it, or no longer. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
+  error: SendFailure,
   input: Schema.Struct({
     accepting_responses: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Whether the form takes answers; the same as published unless given. Ignored when published is false.",
+          "Whether a published form takes answers; it does unless given false.",
       })
     ),
     account,
     id: formId,
+    may_answer_now: MayAnswer,
     published: Schema.Boolean.annotate({
-      description: "Whether the form is published and visible to others.",
+      description:
+        "Whether whoever has responder access can open the form afterwards.",
     }),
-  }),
+    title_now: formTitle,
+  }).check(
+    showsWhole(publishLine),
+    Schema.makeFilter(({ accepting_responses, published }) =>
+      accepting_responses === true && !published
+        ? "a form that is not published takes no answers"
+        : true
+    )
+  ),
+  onBehalf: "sends",
   output: Schema.Struct({ id: Schema.String, ...Published.fields }),
 });
+export const describePublish = describeContract(setPublishSettings);
 
 export const createForm = defineFunction({
   ...writes,
-  description:
-    "Creates a Google Form with a title and nothing else, in the account's Drive; add questions with google-forms::forms::batch-update. Published and taking answers unless published is false.",
-  error: Failure,
+  description: `Creates a Google Form with a title and nothing else, in the account's Drive; add questions with google-forms::questions::create or google-forms::forms::batch-update. It is a draft nobody else can open: ${ASKING.publish} publishes it once the person approved that.`,
+  error: RunFailure,
   id: "google-forms::forms::create",
   input: Schema.Struct({
     account,
@@ -60,22 +110,33 @@ export const createForm = defineFunction({
     ),
     published: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description:
-          "false makes a draft that takes no answers; true unless given.",
+        description: `Only false, which it is unless given. true fails with AsksFirst, making nothing: ${ASKING.publish} publishes a form.`,
       })
     ),
     title: Schema.String.annotate({
       description: "The title people answering the form see.",
     }),
   }),
+  onBehalf: "nobody_else",
   output: Form,
+});
+
+const Replies = {
+  replies: Schema.Array(Schema.Record(Schema.String, Schema.Json)).annotate({
+    description:
+      "One per request, in order; a createItem reply holds the new itemId and questionId.",
+  }),
+  revision_id: Changed.fields.revision_id,
+};
+const BeforeEach = Schema.Array(Before).annotate({
+  description:
+    "What each request replaced, in order; null for one that added something.",
 });
 
 export const batchUpdate = defineFunction({
   ...writes,
-  description:
-    'Changes a Google Form with Google\'s own batchUpdate requests: each one object named after its kind, such as {"createItem": {"item": {…}, "location": {"index": 0}}}, {"updateFormInfo": …}, {"updateSettings": …}, {"updateItem": …}, {"moveItem": …} or {"deleteItem": …}. All are applied, or none.',
-  error: Failure,
+  description: `Changes a Google Form with Google's own batchUpdate requests: each one object named after its kind, such as {"createItem": {"item": {…}, "location": {"index": 0}}}, {"updateFormInfo": …}, {"updateSettings": …}, {"updateItem": …} or {"moveItem": …}. All are applied, or none. ${ON_A_DRAFT} So do an image, whose address Google fetches, and turning a quiz off; deleteItem fails too, and ${ASKING.delete} deletes an item. ${HANDS_BACK}`,
+  error: ChangeFailure,
   id: "google-forms::forms::batch-update",
   input: Schema.Struct({
     account,
@@ -92,24 +153,37 @@ export const batchUpdate = defineFunction({
           "Change only if the form is still at this revision (revision_id from google-forms::forms::get); Google refuses it otherwise.",
       })
     ),
-    requests: Schema.Array(Schema.Record(Schema.String, Schema.Json)).check(
-      Schema.isMinLength(1)
-    ),
+    requests: Schema.Array(Request).check(Schema.isMinLength(1)),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
+    before: BeforeEach,
     form: Schema.NullOr(Form).annotate({
       description: "The form after the change, when include_form was true.",
     }),
     id: Schema.String,
-    replies: Schema.Array(Schema.Record(Schema.String, Schema.Json)).annotate({
-      description:
-        "One per request, in order; a createItem reply holds the new itemId and questionId.",
-    }),
-    revision_id: Schema.NullOr(Schema.String).annotate({
-      description: "The form's revision after the change.",
-    }),
+    ...Replies,
   }),
 });
+
+const CHANGE = { id: ASKING.change };
+export const batchUpdateAny = defineFunction({
+  ...writes,
+  ...CHANGE,
+  approvalDescribe: describeId(CHANGE),
+  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its title too. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call.`,
+  error: Schema.Union([SendFailure, CannotChange]),
+  input: Schema.Struct({
+    account,
+    id: formId,
+    published_now: publishedNow,
+    requests: Schema.Array(NamedRequest).check(Schema.isMinLength(1)),
+    title_now: formTitle,
+  }).check(showsWhole(changeLine)),
+  onBehalf: "sends",
+  output: Schema.Struct({ before: BeforeEach, id: Schema.String, ...Replies }),
+});
+export const describeBatchUpdateAny = describeContract(batchUpdateAny);
 
 /** A pre-filled link named a question the form does not have. */
 export class QuestionNotFound extends Schema.TaggedError<QuestionNotFound>()(

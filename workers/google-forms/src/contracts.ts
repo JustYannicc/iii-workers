@@ -3,22 +3,37 @@
 // Another worker imports them as `google-forms/contracts`.
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export {
+  AsksFirst,
+  CannotChange,
+  CopyMayBePublished,
+  FieldNotTaken,
+  NotWhatWasApproved,
+} from "./asks.ts";
+export {
   batchUpdate,
+  batchUpdateAny,
   createForm,
+  describeBatchUpdateAny,
+  describePublish,
   getForm,
+  MayAnswer,
   prefilledLink,
   QuestionNotFound,
   setPublishSettings,
 } from "./contracts/forms.ts";
 export {
   copyForm,
+  describeShare,
+  describeTrashAny,
   renameForm,
   shareForm,
+  trashAny,
   trashForm,
 } from "./contracts/files.ts";
 export {
   createQuestion,
   deleteItem,
+  describeDeleteItem,
   moveItem,
   QuestionType,
   setSettings,
@@ -34,6 +49,14 @@ export {
   BROWSER,
   createFileUpload,
   deleteResponses,
+  describeCreateFileUpload,
+  describeDeleteResponses,
+  describeLinkSheet,
+  describeSendForm,
+  describeSetClosedMessage,
+  describeSetResponseOptions,
+  describeSetTheme,
+  describeSetValidation,
   linkSheet,
   PLANNED,
   sendForm,
@@ -45,7 +68,9 @@ export {
   setValidation,
   shortLink,
 } from "./contracts/routes.ts";
+export { NamedRequest, Request } from "./contracts/requests.ts";
 export {
+  Before,
   Changed,
   Failure,
   Form,
@@ -62,3 +87,4 @@ export {
   renewWatch,
   Watch,
 } from "./contracts/watches.ts";
+export { NeedsPersonApproval } from "person-approval/contract";

@@ -3,8 +3,11 @@ import { serve } from "iii-effect";
 
 import { fileHandlers } from "./files.ts";
 import {
+  batchUpdateAnyLive,
   batchUpdateLive,
   createFormLive,
+  describeBatchUpdateAnyLive,
+  describePublishLive,
   getFormLive,
   prefilledLinkLive,
   setPublishSettingsLive,
@@ -12,12 +15,13 @@ import {
 import {
   createQuestionLive,
   deleteItemLive,
+  describeDeleteItemLive,
   moveItemLive,
   setSettingsLive,
   updateFormLive,
 } from "./items.ts";
 import { getResponseLive, listResponsesLive } from "./responses.ts";
-import { routesLive } from "./routes.ts";
+import { plannedLines, routesLive } from "./routes.ts";
 import {
   createWatchLive,
   deleteWatchLive,
@@ -29,13 +33,17 @@ export const functions = serve(
   getFormLive,
   createFormLive,
   batchUpdateLive,
+  batchUpdateAnyLive,
+  describeBatchUpdateAnyLive,
   setPublishSettingsLive,
+  describePublishLive,
   prefilledLinkLive,
   updateFormLive,
   setSettingsLive,
   createQuestionLive,
   moveItemLive,
   deleteItemLive,
+  describeDeleteItemLive,
   listResponsesLive,
   getResponseLive,
   createWatchLive,
@@ -43,5 +51,6 @@ export const functions = serve(
   renewWatchLive,
   deleteWatchLive,
   ...fileHandlers,
-  ...routesLive
+  ...routesLive,
+  ...plannedLines
 );

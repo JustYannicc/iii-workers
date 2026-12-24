@@ -13,6 +13,7 @@ import {
 } from "./contracts.ts";
 import { GoogleWatch, WatchList } from "./google.ts";
 import { service } from "./service.ts";
+import { takesAll } from "./takes.ts";
 
 const EVENTS = { RESPONSES: "responses", SCHEMA: "schema" } as const;
 
@@ -45,6 +46,7 @@ const watchPath = (form: string, watch: string) => ({
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.watches/create
 export const createWatchLive = implement(createWatch, (input) =>
   Effect.gen(function* createWatchHandler() {
+    yield* takesAll(createWatch, input);
     const log = yield* EvlogLogger;
     const watch = yield* service
       .send({
@@ -78,36 +80,36 @@ export const listWatchesLive = implement(listWatches, ({ account, form_id }) =>
 );
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.watches/renew
-export const renewWatchLive = implement(
-  renewWatch,
-  ({ account, form_id, watch_id }) =>
-    Effect.gen(function* renewWatchHandler() {
-      const log = yield* EvlogLogger;
-      log.set({ "google-forms": { form: form_id, watch: watch_id } });
-      const watch = yield* service
-        .send({
-          account,
-          method: "POST",
-          params: watchPath(form_id, watch_id).params,
-          path: `${watchPath(form_id, watch_id).path}:renew`,
-        })
-        .pipe(service.as(GoogleWatch));
-      return watchOf(watch);
-    })
+export const renewWatchLive = implement(renewWatch, (input) =>
+  Effect.gen(function* renewWatchHandler() {
+    yield* takesAll(renewWatch, input);
+    const { account, form_id, watch_id } = input;
+    const log = yield* EvlogLogger;
+    log.set({ "google-forms": { form: form_id, watch: watch_id } });
+    const watch = yield* service
+      .send({
+        account,
+        method: "POST",
+        params: watchPath(form_id, watch_id).params,
+        path: `${watchPath(form_id, watch_id).path}:renew`,
+      })
+      .pipe(service.as(GoogleWatch));
+    return watchOf(watch);
+  })
 );
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.watches/delete
-export const deleteWatchLive = implement(
-  deleteWatch,
-  ({ account, form_id, watch_id }) =>
-    Effect.gen(function* deleteWatchHandler() {
-      const log = yield* EvlogLogger;
-      log.set({ "google-forms": { form: form_id, watch: watch_id } });
-      yield* service.send({
-        account,
-        method: "DELETE",
-        ...watchPath(form_id, watch_id),
-      });
-      return { deleted: true };
-    })
+export const deleteWatchLive = implement(deleteWatch, (input) =>
+  Effect.gen(function* deleteWatchHandler() {
+    yield* takesAll(deleteWatch, input);
+    const { account, form_id, watch_id } = input;
+    const log = yield* EvlogLogger;
+    log.set({ "google-forms": { form: form_id, watch: watch_id } });
+    yield* service.send({
+      account,
+      method: "DELETE",
+      ...watchPath(form_id, watch_id),
+    });
+    return { deleted: true };
+  })
 );

@@ -465,7 +465,14 @@ const cases: readonly Case[] = [
     "listing permissions",
     call(listPermissions, { file_id: FILE }),
     [
-      `GET /drive/v3/files/1Fi_le-A/permissions?fields=nextPageToken%2Cpermissions%28${PERMISSION}%29&supportsAllDrives=true`,
+      `GET /drive/v3/files/1Fi_le-A/permissions?fields=nextPageToken%2Cpermissions%28${PERMISSION}%2Cview%29&supportsAllDrives=true`,
+    ],
+  ],
+  [
+    "listing permissions with those of the published view",
+    call(listPermissions, { file_id: FILE, published_view: true }),
+    [
+      `GET /drive/v3/files/1Fi_le-A/permissions?fields=nextPageToken%2Cpermissions%28${PERMISSION}%2Cview%29&includePermissionsForView=published&supportsAllDrives=true`,
     ],
   ],
   [

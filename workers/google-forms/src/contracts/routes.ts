@@ -6,6 +6,11 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import {
   account,
@@ -38,8 +43,21 @@ const refusal = (spec: Refusal) => {
   };
 };
 
-/** The parts of a refusing function that changes something, if it worked. */
-const refusingWrite = (spec: Refusal) => ({ ...writes, ...refusal(spec) });
+const refuses = ({ capability }: Refusal) =>
+  `Google's Forms API does not offer ${capability}.`;
+
+/** The parts of a refusing function that would change only the person's own things. */
+const refusingWrite = (spec: Refusal) => ({
+  ...writes,
+  ...refusal(spec),
+  refuses: refuses(spec),
+});
+/** The parts of one that would show others something, or take something from them. */
+const refusingSend = (spec: Refusal) => ({
+  ...refusingWrite(spec),
+  approvalDescribe: describeId(spec),
+  error: Schema.Union([Failure, NeedsAnotherRoute, NeedsPersonApproval]),
+});
 /** The parts of a refusing function that only reads. */
 const refusingRead = (spec: Refusal) => ({ ...reads, ...refusal(spec) });
 
@@ -63,7 +81,7 @@ const TextStyle = Schema.Struct({
 });
 
 export const createFileUpload = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability: "adding a file upload question",
     does: "Adds a question that takes files, saved to the form owner's Drive; responders must sign in to Google.",
     id: "google-forms::questions::create-file-upload",
@@ -97,12 +115,14 @@ export const createFileUpload = defineFunction({
     required: optional(Schema.Boolean),
     title: Schema.String,
   }),
+  onBehalf: "sends",
   output: Schema.Struct({
     ...Changed.fields,
     item_id: Schema.String,
     question_id: Schema.String,
   }),
 });
+export const describeCreateFileUpload = describeContract(createFileUpload);
 
 // The kinds of validation the editor offers and their conditions.
 const rule = <
@@ -154,7 +174,7 @@ const Rule = Schema.Union([
 );
 
 export const setValidation = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability: "response validation on a question",
     does: "Sets the rule an answer must meet, and the error shown when it does not; or removes it. The kinds and conditions are the editor's: number, text, length, regex (short answer and paragraph) and checkboxes.",
     id: "google-forms::questions::set-validation",
@@ -167,11 +187,13 @@ export const setValidation = defineFunction({
       description: "null removes the validation.",
     }),
   }),
+  onBehalf: "sends",
   output: Changed,
 });
+export const describeSetValidation = describeContract(setValidation);
 
 export const setTheme = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability: "the theme: colours, header image and fonts",
     does: "Sets a form's theme colour, the background shade made from it, its header image and the font of each text style.",
     id: "google-forms::forms::set-theme",
@@ -195,11 +217,13 @@ export const setTheme = defineFunction({
       Schema.NullOr(Schema.String).annotate({ description: "null removes it." })
     ),
   }),
+  onBehalf: "sends",
   output: Changed,
 });
+export const describeSetTheme = describeContract(setTheme);
 
 export const setResponseOptions = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability:
       "response options: one response per person, editing after submitting, seeing the summary, the confirmation message, the progress bar and shuffled questions",
     does: "Sets how people answer: one response each, editing after submitting, seeing results, a link to answer again, a copy of their answers, autosave, the confirmation message, a progress bar, shuffled question order.",
@@ -219,22 +243,26 @@ export const setResponseOptions = defineFunction({
     ),
     shuffle_questions: optional(Schema.Boolean),
   }),
+  onBehalf: "sends",
   output: Changed,
 });
+export const describeSetResponseOptions = describeContract(setResponseOptions);
 
 export const setClosedMessage = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability: "the message shown when a form no longer accepts responses",
     does: "Sets what people see when the form takes no more answers.",
     id: "google-forms::forms::set-closed-message",
     route: BROWSER,
   }),
   input: on({ message: Schema.String }),
+  onBehalf: "sends",
   output: Changed,
 });
+export const describeSetClosedMessage = describeContract(setClosedMessage);
 
 export const deleteResponses = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability: "deleting responses",
     does: "Deletes the responses named, or every response with all: true. It cannot be undone.",
     id: "google-forms::responses::delete",
@@ -250,11 +278,13 @@ export const deleteResponses = defineFunction({
         : true
     )
   ),
+  onBehalf: "sends",
   output: Schema.Struct({ deleted: Schema.Int }),
 });
+export const describeDeleteResponses = describeContract(deleteResponses);
 
 export const linkSheet = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability: "choosing or creating the spreadsheet responses go to",
     does: "Sends a form's responses to an existing Google Sheet, a new one, or none.",
     id: "google-forms::responses::link-sheet",
@@ -273,11 +303,13 @@ export const linkSheet = defineFunction({
         : "give one of spreadsheet_id, new_title or unlink"
     )
   ),
+  onBehalf: "sends",
   output: Schema.Struct({
     id: Schema.String,
     linked_sheet_id: Schema.NullOr(Schema.String),
   }),
 });
+export const describeLinkSheet = describeContract(linkSheet);
 
 export const setEmailNotifications = defineFunction({
   ...refusingWrite({
@@ -287,6 +319,7 @@ export const setEmailNotifications = defineFunction({
     route: BROWSER,
   }),
   input: on({ enabled: Schema.Boolean }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ enabled: Schema.Boolean, id: Schema.String }),
 });
 
@@ -302,7 +335,7 @@ export const shortLink = defineFunction({
 });
 
 export const sendForm = defineFunction({
-  ...refusingWrite({
+  ...refusingSend({
     capability: "sending a form by email",
     does: "Emails the form to people from the account itself, with its link or the form in the message, as the editor's Send does. A plain link can also go out with google-forms::forms::get's responder_link and a mail worker.",
     id: "google-forms::forms::send",
@@ -319,8 +352,10 @@ export const sendForm = defineFunction({
     subject: optional(Schema.String),
     to: Schema.Array(Email).check(Schema.isMinLength(1)),
   }),
+  onBehalf: "sends",
   output: Schema.Struct({ sent_to: Schema.Array(Schema.String) }),
 });
+export const describeSendForm = describeContract(sendForm);
 
 /** Every function that waits for another route, for the worker to serve. */
 export const ROUTES = [

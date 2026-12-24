@@ -45,13 +45,31 @@ const On = FileId.annotate({ description: "The file or shared drive's id." });
 export const listPermissions = defineFunction({
   ...reads,
   description:
-    "Lists who may see, comment on or change a file or shared drive of a Google Drive account, and how.",
+    "Lists who may see, comment on or change a file or shared drive of a Google Drive account, and how; with published_view also who may answer a Google Form once it is published.",
   error: Failure,
   id: "google-drive::permissions::list",
-  input: Schema.Struct({ account, file_id: On, ...PageInput(100, "100") }),
+  input: Schema.Struct({
+    account,
+    file_id: On,
+    ...PageInput(100, "100"),
+    published_view: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "true also lists the permissions of a published view, such as those who may answer a Google Form; each has view published.",
+      })
+    ),
+  }),
   output: Schema.Struct({
     next_page_token: NextPage,
-    permissions: Schema.Array(Permission),
+    permissions: Schema.Array(
+      Schema.Struct({
+        ...Permission.fields,
+        view: Schema.NullOr(Schema.String).annotate({
+          description:
+            "published: it is for the published view alone, as a form's responders are. null for the file itself.",
+        }),
+      })
+    ),
   }),
 });
 

@@ -3,19 +3,30 @@ import { given } from "connect/service";
 // Google's answer this worker reads, and shaped into the function's output.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
-import { apply, changed, formOf, formPath, readForm, stateOf } from "./api.ts";
+import { changed, formOf, formPath, readForm, stateOf } from "./api.ts";
+import { ASKING, heldTo, leftTo } from "./asks.ts";
 import {
   batchUpdate,
+  batchUpdateAny,
   createForm,
+  describeBatchUpdateAny,
+  describePublish,
   getForm,
   NeedsAnotherRoute,
   prefilledLink,
   QuestionNotFound,
   setPublishSettings,
 } from "./contracts.ts";
+import type { MayAnswer } from "./contracts.ts";
+import { mayAnswer } from "./drive.ts";
+import { publishLine } from "./form-lines.ts";
 import { GoogleForm, SetPublishSettingsAnswer } from "./google.ts";
+import { changeAsRead, changeDraft, draftNow, formAsRead } from "./on-form.ts";
+import { changeLine } from "./request-lines.ts";
 import { service } from "./service.ts";
+import { describing, takesAll } from "./takes.ts";
 
 export const getFormLive = implement(getForm, ({ account, id }) =>
   Effect.gen(function* getFormHandler() {
@@ -28,10 +39,14 @@ export const getFormLive = implement(getForm, ({ account, id }) =>
   })
 );
 
-// Only the title and the Drive name are taken; everything else comes with batchUpdate.
+// Only the title and the Drive name are taken; everything else comes with batchUpdate. Google's
+// pages do not agree on whether a new form is published, so it is always asked not to be.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/create
+// https://developers.google.com/workspace/forms/api/guides/api-changes-to-google-forms
 export const createFormLive = implement(createForm, (input) =>
   Effect.gen(function* createFormHandler() {
+    yield* takesAll(createForm, input);
+    yield* leftTo(ASKING.publish, "publishes", input.published === true);
     const log = yield* EvlogLogger;
     const form = yield* service
       .send({
@@ -44,7 +59,7 @@ export const createFormLive = implement(createForm, (input) =>
         },
         method: "POST",
         path: "/v1/forms",
-        query: { unpublished: input.published === false ? true : undefined },
+        query: { unpublished: true },
       })
       .pipe(service.as(GoogleForm));
     log.set({ "google-forms": { created: form.formId } });
@@ -52,56 +67,110 @@ export const createFormLive = implement(createForm, (input) =>
   })
 );
 
+const answered = (
+  id: string,
+  { answer, before }: Effect.Success<ReturnType<typeof changeAsRead>>
+) => ({
+  before,
+  ...changed(id, answer),
+  replies: answer.replies ?? [],
+});
+
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate
 export const batchUpdateLive = implement(batchUpdate, (input) =>
-  apply({
-    account: input.account,
-    id: input.id,
-    includeForm: input.include_form,
-    requests: input.requests,
-    revision: input.required_revision_id,
-  }).pipe(
-    Effect.map((answer) => ({
-      ...changed(input.id, answer),
-      form: answer.form === undefined ? null : formOf(answer.form),
-      replies: answer.replies ?? [],
-    }))
-  )
+  Effect.gen(function* batchUpdateHandler() {
+    yield* takesAll(batchUpdate, input);
+    const form = yield* draftNow(input);
+    const done = yield* changeDraft(input, form, input.requests, {
+      includeForm: input.include_form,
+      revision: input.required_revision_id,
+    });
+    const after = done.answer.form;
+    return {
+      ...answered(input.id, done),
+      form: after === undefined ? null : formOf(after),
+    };
+  })
 );
 
-// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/setPublishSettings
-export const setPublishSettingsLive = implement(
-  setPublishSettings,
-  ({ account, accepting_responses, id, published }) =>
-    Effect.gen(function* setPublishSettingsHandler() {
-      const log = yield* EvlogLogger;
-      // Google wants both, and refuses accepting answers while unpublished.
-      const accepting = published && (accepting_responses ?? true);
-      log.set({ "google-forms": { accepting, form: id, published } });
-      const answer = yield* service
-        .send({
-          account,
-          body: {
-            publishSettings: {
-              publishState: {
-                isAcceptingResponses: accepting,
-                isPublished: published,
-              },
-            },
-            updateMask: "publishState",
-          },
-          method: "POST",
-          params: formPath(id).params,
-          path: `${formPath(id).path}:setPublishSettings`,
-        })
-        .pipe(service.as(SetPublishSettingsAnswer));
-      const state = stateOf(answer.publishSettings) ?? {
-        accepting_responses: false,
-        published: false,
-      };
-      return { id: answer.formId, ...state };
-    })
+export const batchUpdateAnyLive = implement(batchUpdateAny, (input) =>
+  Effect.gen(function* batchUpdateAnyHandler() {
+    yield* requirePersonApproval(batchUpdateAny);
+    yield* takesAll(batchUpdateAny, input);
+    const form = yield* formAsRead(input);
+    return answered(input.id, yield* changeAsRead(input, form, input.requests));
+  })
 );
+
+export const describeBatchUpdateAnyLive = describing(
+  describeBatchUpdateAny,
+  changeLine
+);
+
+/** The publish settings Google answers a change with. */
+export const publish = Effect.fnUntraced(function* publish(
+  account: string | undefined,
+  id: string,
+  isPublished: boolean,
+  isAccepting: boolean
+) {
+  const answer = yield* service
+    .send({
+      account,
+      body: {
+        publishSettings: {
+          publishState: {
+            isAcceptingResponses: isAccepting,
+            isPublished,
+          },
+        },
+        updateMask: "publishState",
+      },
+      method: "POST",
+      params: formPath(id).params,
+      path: `${formPath(id).path}:setPublishSettings`,
+    })
+    .pipe(service.as(SetPublishSettingsAnswer));
+  const state = stateOf(answer.publishSettings) ?? {
+    accepting_responses: false,
+    published: false,
+  };
+  return { id: answer.formId, ...state };
+});
+
+/** Whether those who can answer are the ones the person read. */
+const isSame = (one: MayAnswer, other: MayAnswer) => {
+  if (one === null || other === null) {
+    return one === other;
+  }
+  return (
+    one.anyone === other.anyone &&
+    one.named === other.named &&
+    [...one.domains].toSorted().join(" ") ===
+      [...other.domains].toSorted().join(" ")
+  );
+};
+
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/setPublishSettings
+export const setPublishSettingsLive = implement(setPublishSettings, (input) =>
+  Effect.gen(function* setPublishSettingsHandler() {
+    yield* requirePersonApproval(setPublishSettings);
+    yield* takesAll(setPublishSettings, input);
+    const { account, accepting_responses, id, published } = input;
+    // Google wants both, and refuses accepting answers while unpublished.
+    const accepting = published && (accepting_responses ?? true);
+    (yield* EvlogLogger).set({
+      "google-forms": { accepting, form: id, published },
+    });
+    const form = yield* readForm(account, id);
+    yield* heldTo("other_title", (form.info.title ?? "") === input.title_now);
+    const now = yield* mayAnswer(input);
+    yield* heldTo("other_responders", isSame(now, input.may_answer_now));
+    return yield* publish(account, id, published, accepting);
+  })
+);
+
+export const describePublishLive = describing(describePublish, publishLine);
 
 // The form editor's "Get pre-filled link": the responder link with usp=pp_url and one
 // entry.<n>=<value> per value, where <n> is the question id read as a hexadecimal number. Google

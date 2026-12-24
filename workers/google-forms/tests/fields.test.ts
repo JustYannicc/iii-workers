@@ -1,0 +1,509 @@
+// Every field a call that asks can give is in the line the person reads: each contract's input is
+// gone through field by field, those inside its lists and objects too, so a new field fails here
+// until the line says it.
+import assert from "node:assert/strict";
+
+import { Schema } from "effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { test } from "vitest";
+
+import * as contracts from "../src/contracts.ts";
+import type { NamedRequest } from "../src/contracts.ts";
+import { ANYONE_NOW, lineOf, linesOf } from "./approvals.ts";
+
+type Json = typeof Schema.Json.Type;
+const isList = Schema.is(Schema.Array(Schema.Json));
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const isText = Schema.is(Schema.String);
+const jsonOf = Schema.decodeUnknownSync(Schema.Json);
+
+/** Every property a JSON schema names, at any depth, by its path. */
+const propertiesOf = (
+  schema: Json,
+  definitions: Json,
+  under = ""
+): readonly string[] => {
+  if (isList(schema)) {
+    return schema.flatMap((each) => propertiesOf(each, definitions, under));
+  }
+  if (!isObject(schema)) {
+    return [];
+  }
+  const { $ref } = schema;
+  if (isText($ref) && isObject(definitions)) {
+    return propertiesOf(
+      definitions[$ref.split("/").at(-1) ?? ""] ?? null,
+      definitions,
+      under
+    );
+  }
+  return Object.entries(schema).flatMap(([key, value]) => {
+    if (key !== "properties") {
+      return propertiesOf(value, definitions, under);
+    }
+    return isObject(value)
+      ? Object.entries(value).flatMap(([name, each]) => [
+          `${under}${name}`,
+          ...propertiesOf(each, definitions, `${under}${name}.`),
+        ])
+      : [];
+  });
+};
+
+const pathsOf = (value: Json, under = ""): readonly string[] => {
+  if (isList(value)) {
+    return value.flatMap((each) => pathsOf(each, under));
+  }
+  return isObject(value)
+    ? Object.entries(value).flatMap(([key, each]) => [
+        `${under}${key}`,
+        ...pathsOf(each, `${under}${key}.`),
+      ])
+    : [];
+};
+
+type Describe<I> = FunctionSpec<
+  { readonly arguments: I },
+  { readonly summary: string },
+  never
+>;
+
+/**
+ * Tests that each sample, a change of `plain`, has a line of its own, on a call with short texts
+ * and on one with long ones, and that together the samples give every field but those in `silent`.
+ */
+const fields = <I extends object, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  describe: Describe<I>,
+  plain: I,
+  crowd: Partial<I>,
+  samples: readonly Partial<I>[],
+  silent: readonly string[] = []
+) => {
+  const sampled = (start: I) => samples.map((each) => ({ ...start, ...each }));
+  test(`${contract.id}: every field it takes is in a sample`, () => {
+    const { definitions, schema } = Schema.toJsonSchemaDocument(contract.input);
+    const given = new Set([...silent, ...pathsOf(jsonOf(sampled(plain)))]);
+    const all = propertiesOf(jsonOf(schema), jsonOf(definitions));
+    assert.ok(all.length > 0);
+    assert.deepEqual(
+      [...new Set(all)].filter((path) => !given.has(path)),
+      []
+    );
+  });
+  for (const [kind, start] of [
+    ["short", plain],
+    ["long", { ...plain, ...crowd }],
+  ] as const) {
+    test(`${contract.id}: every field changes the line of a call with ${kind} texts`, async () => {
+      const inputs = [start, ...sampled(start)];
+      const lines = await linesOf(describe, inputs);
+      const seen = new Map<string, string>();
+      for (const [at, line] of lines.entries()) {
+        const input = JSON.stringify(inputs[at]);
+        assert.ok(line.length <= 256, `${line.length}: ${line}`);
+        assert.doesNotMatch(line, /undefined|refused/u, input);
+        assert.equal(seen.get(line), undefined, `${line}\n${input}`);
+        seen.set(line, input);
+      }
+    });
+  }
+};
+
+// The id of a form says nothing to a person: they read its title or name, which is held against
+// Google before anything changes.
+const ID = ["id"];
+const LONG = "Road trip ".repeat(25);
+const account = { account: "work" };
+
+fields(
+  contracts.setPublishSettings,
+  contracts.describePublish,
+  {
+    id: "f1",
+    may_answer_now: ANYONE_NOW,
+    published: true,
+    title_now: "Party",
+  },
+  { title_now: LONG },
+  [
+    account,
+    { accepting_responses: false },
+    { may_answer_now: null },
+    { may_answer_now: { anyone: false, domains: [], named: 0 } },
+    { may_answer_now: { anyone: false, domains: ["b.example"], named: 0 } },
+    { may_answer_now: { anyone: false, domains: ["b.example"], named: 1 } },
+    { may_answer_now: { anyone: false, domains: [], named: 2 } },
+    { published: false },
+    { title_now: "Trip" },
+    { title_now: "" },
+  ],
+  ID
+);
+
+fields(
+  contracts.trashAny,
+  contracts.describeTrashAny,
+  { id: "f1", name_now: "Party", published_now: true },
+  { name_now: LONG },
+  [
+    account,
+    { name_now: "Trip" },
+    { published_now: null },
+    { published_now: false },
+    { restore: true },
+  ],
+  ID
+);
+
+fields(
+  contracts.shareForm,
+  contracts.describeShare,
+  {
+    email: "ada@example.com",
+    id: "f1",
+    name_now: "Party",
+    role: "editor",
+    type: "user",
+  },
+  { name_now: LONG },
+  [
+    account,
+    { email: "bo@example.com" },
+    { message: "For the plans" },
+    { name_now: "Trip" },
+    { notify: false },
+    { type: "group" },
+  ],
+  // A domain takes no email, so it has a test of its own, below; to let someone answer is refused.
+  [...ID, "domain", "role"]
+);
+
+test("sharing with a domain and with anyone says so", async () => {
+  const on = { id: "f1", name_now: "Party", role: "editor" } as const;
+  const lines = await linesOf(contracts.describeShare, [
+    { ...on, domain: "b.example", type: "domain" },
+    { ...on, type: "anyone" },
+  ]);
+  assert.deepEqual(lines, [
+    'Let everyone at "b.example" edit the Google Form "Party" and read everyone\'s answers. As default account',
+    'Let ANYONE with the link edit the Google Form "Party" and read everyone\'s answers. As default account',
+  ]);
+});
+
+test("a responder's line says that it will be refused", async () => {
+  const line = await lineOf(contracts.describeShare, {
+    id: "f1",
+    name_now: "Party",
+    role: "responder",
+    type: "anyone",
+  });
+  assert.match(line, /ANYONE with the link answer .*will be refused/u);
+});
+
+const item = {
+  id: "f1",
+  index_now: 1,
+  item_id: "a1",
+  item_kind: "question",
+  item_title_now: "Food?",
+  published_now: true,
+  title_now: "Party",
+} as const;
+fields(
+  contracts.deleteItem,
+  contracts.describeDeleteItem,
+  item,
+  { item_title_now: LONG, title_now: LONG },
+  [
+    account,
+    { index_now: 2 },
+    { item_kind: "image" },
+    { item_kind: "video" },
+    { item_kind: "page_break" },
+    { item_title_now: "Drinks?" },
+    { item_title_now: null },
+    { published_now: false },
+    { title_now: "Trip" },
+  ],
+  [...ID, "item_id"]
+);
+
+type KeyOf<One> = One extends NamedRequest ? keyof One : never;
+type Of<Kind extends KeyOf<NamedRequest>> = NamedRequest extends infer One
+  ? One extends NamedRequest
+    ? Kind extends keyof One
+      ? One
+      : never
+    : never
+  : never;
+interface Requests {
+  readonly requests: readonly NamedRequest[];
+}
+const adding = (
+  given: Of<"createItem">["createItem"]["item"],
+  index = 0
+): Requests => ({
+  requests: [{ createItem: { item: given, location: { index } } }],
+});
+type Question = NonNullable<
+  Of<"createItem">["createItem"]["item"]["questionItem"]
+>["question"];
+const text = { textQuestion: {} };
+const asks = (question: Question) => adding({ questionItem: { question } });
+type Choice = NonNullable<Question["choiceQuestion"]>;
+const choice = (given: Partial<Choice>) =>
+  asks({ choiceQuestion: { options: [], type: "RADIO", ...given } });
+const option = (given: Choice["options"][number]) =>
+  choice({ options: [given] });
+const graded = (given: Partial<NonNullable<Question["grading"]>>) =>
+  asks({ ...text, grading: { pointValue: 1, ...given } });
+
+const sourceUri = "https://example.com/a.png";
+const youtubeUri = "https://youtu.be/a1";
+const IMAGES = [
+  { sourceUri },
+  { sourceUri: `${sourceUri}?b` },
+  { altText: "A cat", sourceUri },
+  { properties: { alignment: "LEFT" }, sourceUri },
+  { properties: { width: 90 }, sourceUri },
+] as const;
+const VIDEOS = [
+  { youtubeUri },
+  { youtubeUri: "https://youtu.be/b2" },
+  { properties: { alignment: "RIGHT" }, youtubeUri },
+  { properties: { width: 90 }, youtubeUri },
+] as const;
+const FEEDBACK = [
+  { text: "Well" },
+  { material: [{ link: { uri: "https://example.com" } }], text: "Well" },
+  {
+    material: [{ link: { displayText: "More", uri: "https://example.com" } }],
+    text: "Well",
+  },
+  { material: [{ video: { youtubeUri } }], text: "Well" },
+  { material: [{ video: { displayText: "More", youtubeUri } }], text: "Well" },
+] as const;
+const GRADINGS = [
+  { pointValue: 2 },
+  { correctAnswers: { answers: [] } },
+  { correctAnswers: { answers: [{ value: "Yes" }] } },
+  ...FEEDBACK.flatMap((feedback) => [
+    { generalFeedback: feedback },
+    { whenRight: feedback },
+    { whenWrong: feedback },
+  ]),
+];
+const OPTIONS = [
+  { value: "Yes" },
+  { isOther: true },
+  { goToAction: "NEXT_SECTION" },
+  { goToAction: "RESTART_FORM" },
+  { goToAction: "SUBMIT_FORM" },
+  { goToSectionId: "a1" },
+  ...IMAGES.map((image) => ({ image })),
+] as const;
+const CHOICES = [
+  {},
+  { type: "CHECKBOX" },
+  { type: "DROP_DOWN" },
+  { shuffle: true },
+  { shuffle: false },
+  ...OPTIONS.map((each) => ({ options: [each] })),
+] as const;
+const ASKED: readonly Question[] = [
+  text,
+  { textQuestion: { paragraph: true } },
+  { dateQuestion: {} },
+  { dateQuestion: { includeTime: true } },
+  { dateQuestion: { includeYear: true } },
+  { ratingQuestion: { iconType: "STAR", ratingScaleLevel: 5 } },
+  { ratingQuestion: { iconType: "HEART", ratingScaleLevel: 5 } },
+  { ratingQuestion: { iconType: "STAR", ratingScaleLevel: 6 } },
+  { scaleQuestion: { high: 5, low: 1 } },
+  { scaleQuestion: { high: 6, low: 1 } },
+  { scaleQuestion: { high: 5, low: 0 } },
+  { scaleQuestion: { high: 5, highLabel: "Good", low: 1 } },
+  { scaleQuestion: { high: 5, low: 1, lowLabel: "Bad" } },
+  { timeQuestion: {} },
+  { timeQuestion: { duration: true } },
+  { ...text, required: true },
+  { ...text, required: false },
+  ...CHOICES.map((given) => ({
+    choiceQuestion: { options: [], type: "RADIO" as const, ...given },
+  })),
+];
+
+const grid = (
+  given: Partial<
+    NonNullable<Of<"createItem">["createItem"]["item"]["questionGroupItem"]>
+  >
+) =>
+  adding({
+    questionGroupItem: {
+      grid: { columns: { options: [], type: "RADIO" } },
+      questions: [{ rowQuestion: { title: "Food" } }],
+      ...given,
+    },
+  });
+const updating = (
+  given: Of<"updateItem">["updateItem"]["item"],
+  updateMask: string,
+  item_title_now: string | null = "Food?",
+  index = 0
+): Requests => ({
+  requests: [
+    {
+      item_title_now,
+      updateItem: { item: given, location: { index }, updateMask },
+    },
+  ],
+});
+const QUESTION = "questionItem.question.";
+const updatingQuestion = (question: Question) =>
+  updating(
+    { questionItem: { question } },
+    Object.keys(question)
+      .map((field) => `${QUESTION}${field}`)
+      .join(",")
+  );
+const moving = (from: number, to: number, title: string | null) => ({
+  requests: [
+    {
+      item_title_now: title,
+      moveItem: {
+        newLocation: { index: to },
+        originalLocation: { index: from },
+      },
+    },
+  ],
+});
+const info = (
+  given: Of<"updateFormInfo">["updateFormInfo"]["info"],
+  updateMask: string
+) => ({ requests: [{ updateFormInfo: { info: given, updateMask } }] });
+const settings = (
+  given: Of<"updateSettings">["updateSettings"]["settings"],
+  updateMask: string
+) => ({ requests: [{ updateSettings: { settings: given, updateMask } }] });
+const COLLECTION = "emailCollectionType";
+const row = { rowQuestion: { title: "Food" } };
+
+fields(
+  contracts.batchUpdateAny,
+  contracts.describeBatchUpdateAny,
+  {
+    id: "f1",
+    published_now: true,
+    title_now: "Party",
+    ...adding({ textItem: {}, title: "Hello" }),
+  },
+  { title_now: LONG },
+  [
+    account,
+    { published_now: false },
+    { title_now: "Trip" },
+    adding({ textItem: {} }),
+    adding({ textItem: {} }, 1),
+    adding({ textItem: {}, title: "Hi" }),
+    adding({ pageBreakItem: {} }),
+    adding({ description: "All of it", textItem: {} }),
+    adding({ itemId: "a9", textItem: {} }),
+    ...IMAGES.map((image) => adding({ imageItem: { image } })),
+    ...IMAGES.map((image) =>
+      adding({ questionItem: { image, question: text } })
+    ),
+    ...VIDEOS.map((video) => adding({ videoItem: { video } })),
+    adding({ videoItem: { caption: "Us", video: { youtubeUri } } }),
+    ...ASKED.map(asks),
+    ...GRADINGS.map(graded),
+    grid({}),
+    ...IMAGES.map((image) => grid({ image })),
+    ...CHOICES.slice(1).map((given) =>
+      grid({ grid: { columns: { options: [], type: "RADIO", ...given } } })
+    ),
+    grid({
+      grid: {
+        columns: { options: [], type: "RADIO" },
+        shuffleQuestions: true,
+      },
+    }),
+    grid({ questions: [{ rowQuestion: { title: "Drinks" } }] }),
+    grid({ questions: [{ ...row, required: true }] }),
+    ...GRADINGS.map((each) =>
+      grid({ questions: [{ ...row, grading: { pointValue: 1, ...each } }] })
+    ),
+    moving(0, 1, "Food?"),
+    moving(0, 2, "Food?"),
+    moving(1, 2, "Food?"),
+    moving(0, 1, null),
+    updating({ title: "Drinks?" }, "title"),
+    updating({ title: "Drinks?" }, "title", null),
+    updating({ title: "Drinks?" }, "title", "Food?", 1),
+    updating({ description: "Drinks?" }, "description"),
+    updating({}, "title"),
+    updating({}, "description"),
+    updating({}, `${QUESTION}grading`),
+    updating({}, "videoItem.caption"),
+    updating({ videoItem: { caption: "Us" } }, "videoItem.caption"),
+    ...VIDEOS.map((video) =>
+      updating({ videoItem: { video } }, "videoItem.video")
+    ),
+    ...ASKED.map(updatingQuestion),
+    ...GRADINGS.map((each) =>
+      updatingQuestion({ grading: { pointValue: 1, ...each } })
+    ),
+    info({ title: "Trip" }, "title"),
+    info({ description: "Trip" }, "description"),
+    info({}, "title"),
+    info({}, "description"),
+    settings({ quizSettings: { isQuiz: true } }, "quizSettings.isQuiz"),
+    settings({ quizSettings: { isQuiz: false } }, "quizSettings.isQuiz"),
+    settings({ emailCollectionType: "VERIFIED" }, COLLECTION),
+    settings({ emailCollectionType: "RESPONDER_INPUT" }, COLLECTION),
+    settings({ emailCollectionType: "DO_NOT_COLLECT" }, COLLECTION),
+    { requests: [...moving(0, 1, "Food?").requests, ...option({}).requests] },
+  ],
+  ID
+);
+
+test("a call too long for its line is refused", () => {
+  const input = {
+    id: "f1",
+    published_now: true,
+    requests: Array.from(
+      { length: 12 },
+      (_, at) => adding({ textItem: {}, title: `Section ${at}` }).requests
+    ).flat(),
+    title_now: "Party",
+  };
+  assert.throws(() =>
+    Schema.decodeUnknownSync(contracts.batchUpdateAny.input)(input)
+  );
+});
+
+test("the lines say what a person would ask", async () => {
+  assert.equal(
+    await lineOf(contracts.describePublish, {
+      account: "work",
+      id: "f1",
+      may_answer_now: ANYONE_NOW,
+      published: true,
+      title_now: "Summer party",
+    }),
+    'Publish the Google Form "Summer party" and take answers: ANYONE with its link can open and answer it. As account "work"'
+  );
+  assert.equal(
+    await lineOf(contracts.describeDeleteItem, item),
+    'Delete the question no. 2 "Food?" from the Google Form "Party" (published: whoever answers it sees this) for good, with all that is set on it; answers to it may no longer show. As default account'
+  );
+  assert.equal(
+    await lineOf(contracts.describeBatchUpdateAny, {
+      id: "f1",
+      published_now: true,
+      title_now: "Party",
+      ...choice({ options: [{ value: "Yes" }, { value: "No" }] }),
+    }),
+    'Change the Google Form "Party" (published: whoever answers it sees this): add as no. 1: untitled, one of "Yes" / "No". As default account'
+  );
+});
