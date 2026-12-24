@@ -172,6 +172,7 @@ export const prepareCapacity = (
         roster,
         enrolledAt: enrolledAt(roster),
         template,
+        readOn: to < cutoff,
       });
       return replay ? { plan: verified(plan), replay } : { plan };
     }
@@ -194,6 +195,21 @@ export const prepareCapacity = (
     ...options,
     readings: inventoryNow ? [inventoryNow] : [],
   });
+  // The planner sizes nothing after a bad first reading in this week. A run
+  // still has its minimum then, but sends no warning.
+  const opensWell = (row: Evidence["history"][number], name: string) => {
+    const end = closed.at(-1);
+    return (
+      end !== undefined &&
+      compatibleInventory(
+        name,
+        end,
+        history.find((item) => item.at >= cutoff),
+        row,
+        referenceFor(row, name, equivalent(name))
+      )
+    );
+  };
   const boundsFor = (name: string): readonly BoundRun[] => {
     const current = today.providers.find((p) => p.provider === name);
     if (
@@ -218,7 +234,13 @@ export const prepareCapacity = (
           true
         );
         return replay
-          ? [{ latest, provider: plan, replay: totalsOnly(replay) }]
+          ? [
+              {
+                mayWarn: latest && opensWell(inventoryNow, name),
+                provider: plan,
+                replay: totalsOnly(replay),
+              },
+            ]
           : [];
       }
     );

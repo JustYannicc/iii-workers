@@ -82,6 +82,8 @@ export type ProjectInput = typeof ProjectInput.Type;
 const Plan = Schema.Struct({
   ...MinimumFields,
   limitingWeek: Schema.optionalKey(Schema.Literal("fable")),
+  /** What a warning beside an incomplete week is about. Never published. */
+  shortLimit: Schema.optionalKey(Schema.Literals(["week", "period", "past"])),
   ...inventory,
   additional: amount,
   baseline: amount,

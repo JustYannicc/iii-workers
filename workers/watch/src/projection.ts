@@ -23,7 +23,8 @@ export interface ProjectionInput {
 export interface BoundRun {
   readonly provider: ProjectionProvider;
   readonly replay: ProjectionReplay;
-  readonly latest: boolean;
+  /** It ends with the last calendar week, and this week opened well. */
+  readonly mayWarn: boolean;
 }
 
 export interface ProjectionProvider {
@@ -168,6 +169,7 @@ interface Forecast {
 }
 
 interface ProviderPlan {
+  readonly monitor?: { readonly shortLimit?: "week" | "period" | "past" };
   readonly minimum?: {
     readonly exactNotComputed: true;
     readonly minimumAccounts?: number;
@@ -571,7 +573,7 @@ const projectionStage = (
       : null;
   let increment: Rational.Rational | null = plans.length ? zero : null;
   const providers = plans.map(
-    ({ provider, forecast, quality, reason, required, minimum }) => {
+    ({ provider, forecast, quality, reason, required, minimum, monitor }) => {
       const previous =
         prior?.providers.find((item) => item.provider === provider.provider)
           ?.required ?? provider.paid;
@@ -618,6 +620,7 @@ const projectionStage = (
       }
       return {
         ...minimum,
+        ...monitor,
         ...(forecast.limitingWeek && { limitingWeek: forecast.limitingWeek }),
         additional,
         baseline: forecast.baseline,
@@ -1284,6 +1287,32 @@ const provenAccounts = (
   return weeklyMinimum(provider, rate, headcount, reserve);
 };
 
+// Name the limit a warning is about. A refused request leaves only the
+// weekly minimum to warn about, and that has its own words.
+const shortLimit = (
+  runs: readonly BoundRun[],
+  headcount: number,
+  reserve: number
+) => {
+  const run = runs.find((item) => item.mayWarn);
+  if (!run || run.provider.blockedWorkUnquantified) {
+    return {};
+  }
+  const { weeklyGap, peakGap } = runProjectionReplay(
+    run.replay,
+    run.provider.provider,
+    headcount,
+    run.provider.healthy,
+    reserve,
+    run.provider.sharedCapacity,
+    forecastFor(run.provider, headcount, reserve)
+  );
+  if (weeklyGap > 0) {
+    return { shortLimit: "week" as const };
+  }
+  return { shortLimit: peakGap > 0 ? ("period" as const) : ("past" as const) };
+};
+
 const boundPlan = (
   provider: ProjectionProvider,
   runs: readonly BoundRun[],
@@ -1304,6 +1333,8 @@ const boundPlan = (
     reason: refusedWork,
     required: null,
     replay: null,
+    // Only the monitor asks without a mode.
+    ...(!mode && { monitor: shortLimit(runs, headcount, reserve) }),
     ...((mode === "only" || minimumAccounts !== undefined) && {
       minimum: {
         exactNotComputed: true as const,
@@ -1431,7 +1462,7 @@ export const growthBreach = (
   }
   if (provider.runs) {
     // Two busy weeks before a stop say nothing about the weeks after it.
-    const run = provider.runs.find((item) => item.latest);
+    const run = provider.runs.find((item) => item.mayWarn);
     return run
       ? growthBreach(
           { ...input, providers: [run.provider] },

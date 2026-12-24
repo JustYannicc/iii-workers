@@ -47,8 +47,9 @@ export const unbrokenRuns = (options: AggregateHistoryOptions) => {
         const latest = last === weeks.length - 1;
         runs.push({ from, latest, prior, to, training });
       }
-      // The week before a run is the one that ended it.
-      last -= count + 1;
+      // The week before a run can be complete too, if only the step from
+      // one to the other is missing.
+      last -= Math.max(1, count);
     }
     return runs;
   };

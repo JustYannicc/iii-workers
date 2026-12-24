@@ -25,6 +25,8 @@ interface Inputs {
   readonly roster: EnrollmentTimeline;
   readonly enrolledAt: (at: number) => number;
   readonly template: string | undefined;
+  /** Training ends before the last closed week. */
+  readonly readOn: boolean;
 }
 
 // A mixed or common shortfall cannot establish that Fable alone ran out.
@@ -98,7 +100,7 @@ const replayFor = (
 
 export const claudePlan = (
   current: ProjectionProvider,
-  { latest, samples, training, roster, enrolledAt, template }: Inputs
+  { latest, samples, training, roster, enrolledAt, template, readOn }: Inputs
 ): Plan => {
   const decline = ({ reason: unavailableReason }: Refusal): Plan => ({
     provider: { ...current, unavailableReason, unknownLimit: true },
@@ -124,7 +126,7 @@ export const claudePlan = (
     frames.push(frame);
   }
   const ranges = training.periods.slice(-current.periods.length);
-  const usage = measureUsage(frames, ranges, enrolledAt);
+  const usage = measureUsage(frames, ranges, enrolledAt, readOn);
   if ("reason" in usage) {
     return decline(usage);
   }
