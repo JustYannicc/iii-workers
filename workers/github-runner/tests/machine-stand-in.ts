@@ -21,19 +21,23 @@ const folderOf = async (name: string) => {
 export const startConnect = async () => {
   const socket = path.join(await folderOf("ghr-"), "c.sock");
   const asked: string[] = [];
-  const refusals: { readonly error: string; readonly status: number }[] = [];
+  const refusals: {
+    readonly error: string;
+    readonly retry_after_s?: number;
+    readonly status: number;
+  }[] = [];
   const token = "REGISTRATION-SECRET";
   await listen((request, response, text) => {
     asked.push(`${request.method} ${request.url} ${text}`);
-    const refusal = refusals.shift();
-    response.writeHead(refusal?.status ?? 200, {
+    const { status = 200, ...refusal } = refusals.shift() ?? {};
+    response.writeHead(status, {
       "content-type": "application/json",
     });
     response.end(
       JSON.stringify(
-        refusal === undefined
+        status === 200
           ? { expires_at: new Date(Date.now() + HOUR).toISOString(), token }
-          : { error: refusal.error }
+          : refusal
       )
     );
   }, socket);

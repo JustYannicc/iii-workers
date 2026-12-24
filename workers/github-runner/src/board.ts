@@ -10,6 +10,11 @@ export type Status = typeof RepositoryStatus.Type;
 
 /** After a machine that could not start, and the first pause after one that failed. */
 export const AGAIN_MS = 30_000;
+/**
+ * The longest pause after machines that could not start. GitHub answers a question without a login
+ * sixty times an hour, and each try for a machine asks one (machine.ts, stillPrivate).
+ */
+const MOST_LATER_MS = 300_000;
 /** How long another repository has to be given a job before the same one goes again. */
 const TURN_MS = 5000;
 
@@ -45,6 +50,10 @@ export interface State {
   readonly holder: string | null;
   /** No machine for anybody before then. */
   readonly machineFrom: number;
+  /** How long the next machine that can't start yet keeps everybody waiting. */
+  readonly machinePause: number;
+  /** Why the last machine could not start yet; whoever waits meanwhile waits for that. */
+  readonly machineWhy: string | null;
   readonly repositories: ReadonlyMap<string, Repository>;
 }
 
@@ -61,6 +70,13 @@ const NEW: Repository = {
   servedAt: 0,
   waiting: 0,
 };
+
+/** The machine when nothing keeps it from starting. */
+export const RESTED = {
+  machineFrom: 0,
+  machinePause: AGAIN_MS,
+  machineWhy: null,
+} as const satisfies Partial<State>;
 
 export class Board extends Context.Service<
   Board,
@@ -82,7 +98,7 @@ export const boardOf = (options: {
     SubscriptionRef.make<State>({
       freeAt: 0,
       holder: null,
-      machineFrom: 0,
+      ...RESTED,
       repositories: new Map(options.repositories.map((name) => [name, NEW])),
     }).pipe(
       Effect.map((state) => ({
@@ -126,7 +142,10 @@ const busyWith = ({ holder, repositories }: State, now: number) =>
   )?.[0] ??
   null;
 
-/** Changes one repository, and with `rest` the machine too, in one step. */
+/**
+ * Changes one repository, and with `rest` the machine too, in one step. Once no job waits anywhere,
+ * nothing is left of what kept the last machine from starting.
+ */
 export const change = Effect.fnUntraced(function* change(
   name: string,
   of: (now: Repository) => Partial<Repository>,
@@ -135,15 +154,28 @@ export const change = Effect.fnUntraced(function* change(
   const { state } = yield* Board;
   yield* SubscriptionRef.update(state, (now) => {
     const known = now.repositories.get(name) ?? NEW;
-    return {
-      ...now,
-      ...rest,
-      repositories: new Map(now.repositories).set(name, {
-        ...known,
-        ...of(known),
-      }),
-    };
+    const repositories = new Map(now.repositories).set(name, {
+      ...known,
+      ...of(known),
+    });
+    // What a listener that failed last heard counts for nothing.
+    const idle = [...repositories.values()].every(
+      ({ queue, waiting }) => queue === null || waiting === 0
+    );
+    const next = { ...now, ...rest, repositories };
+    return idle ? { ...next, ...RESTED } : next;
   });
+});
+
+/** After a machine that could not start yet: a pause for everybody, twice as long each time in a row. */
+export const restOf = (
+  { machinePause }: State,
+  now: number,
+  machineWhy: string
+): Pick<State, "machineFrom" | "machinePause" | "machineWhy"> => ({
+  machineFrom: now + machinePause,
+  machinePause: Math.min(machinePause * 2, MOST_LATER_MS),
+  machineWhy,
 });
 
 const isReady = (state: State, now: number) => (repository: Repository) =>
@@ -188,7 +220,8 @@ export const roomFor = (
 const stateOf = (
   { failing, held, queue, waiting }: Repository,
   running: boolean,
-  takeJobs: boolean
+  takeJobs: boolean,
+  machineWhy: string | null
 ): Pick<Status, "state" | "why"> => {
   if (running) {
     return { state: "running", why: null };
@@ -202,8 +235,9 @@ const stateOf = (
   if (!takeJobs) {
     return { state: "paused", why: null };
   }
-  return held !== null && waiting > 0
-    ? { state: "held", why: held }
+  const why = held ?? machineWhy;
+  return why !== null && waiting > 0
+    ? { state: "held", why }
     : { state: "waiting", why: null };
 };
 
@@ -212,12 +246,16 @@ export const shown = (
   state: State,
   takeJobs: boolean,
   now: number
-): readonly Status[] =>
-  [...state.repositories].map(([name, repository]) => ({
+): readonly Status[] => {
+  const busy = busyWith(state, now);
+  // While a job runs, the others wait for its end.
+  const machineWhy = busy === null ? state.machineWhy : null;
+  return [...state.repositories].map(([name, repository]) => ({
     last_job: repository.lastJob,
     repository: name,
-    ...stateOf(repository, busyWith(state, now) === name, takeJobs),
+    ...stateOf(repository, busy === name, takeJobs, machineWhy),
   }));
+};
 
 /** The repository's name without its owner, which is somebody's account. */
 export const shortOf = (name: string) => name.slice(name.indexOf("/") + 1);
