@@ -1,10 +1,12 @@
 # Agent permissions for the zendesk worker. First match wins.
 #
 # Reading changes nothing, so an agent may read tickets, conversations, views, people, fields,
-# macros, files and anything under /api/v2 with GET without approval. Everything that writes acts
-# in the person's name in Zendesk, and a public reply emails a customer: opening or changing a
-# ticket, a reply or note, an upload, applying a macro and zendesk::api::write are left out of
-# this list, so they need approval.
+# macros, files and anything under /api/v2 with GET without approval, and see what a macro would do.
+# Any change to a ticket can mail a customer or an agent, an internal note's too, so every write is
+# left out, and the worker itself holds it to the person's approval of exactly that call (package
+# person-approval), refusing without it.
+#
+# The ::describe functions are what the person reads there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -13,6 +15,10 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!zendesk::on-config-change"
+  # How the person's own account is signed in to is theirs to change, on Zendesk's pages: no approval
+  # of one call bounds it (onBehalf "administers"), so no agent reaches these. They refuse every call.
+  - "!zendesk::me::password::change"
+  - "!zendesk::me::two-factor::set-up"
   - zendesk::me::get
   - zendesk::tickets::list
   - zendesk::tickets::get
@@ -24,6 +30,7 @@ rules:
   - zendesk::users::get
   - zendesk::ticket-fields::list
   - zendesk::macros::list
+  - zendesk::macros::preview
   - zendesk::api::read
   - zendesk::api-tokens::list
   - zendesk::oauth-clients::list
@@ -34,3 +41,21 @@ rules:
   - zendesk::conversations::list
   - zendesk::tickets::viewers
   - zendesk::apps::read
+  - zendesk::api::write::describe
+  - zendesk::api-tokens::create::describe
+  - zendesk::api-tokens::delete::describe
+  - zendesk::api-tokens::update::describe
+  - zendesk::calls::place::describe
+  - zendesk::comments::create::describe
+  - zendesk::conversations::reply::describe
+  - zendesk::macros::apply::describe
+  - zendesk::me::password::change::describe
+  - zendesk::me::two-factor::set-up::describe
+  - zendesk::oauth-clients::create::describe
+  - zendesk::oauth-clients::delete::describe
+  - zendesk::oauth-clients::new-secret::describe
+  - zendesk::oauth-clients::update::describe
+  - zendesk::oauth-tokens::revoke::describe
+  - zendesk::tickets::create::describe
+  - zendesk::tickets::update::describe
+  - zendesk::uploads::create::describe

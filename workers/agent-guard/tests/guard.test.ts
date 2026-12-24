@@ -343,6 +343,8 @@ test("the default list covers every known way around step A", () => {
     "gitlab::user::two-factor",
     "home::backups::restore",
     "home::users::manage",
+    "zendesk::me::password::change",
+    "zendesk::me::two-factor::set-up",
     "gateway::caps::list",
     "gateway::usage::overview",
     "gateway::usage::series",

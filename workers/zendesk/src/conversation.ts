@@ -1,23 +1,12 @@
-import { given, UnexpectedAnswer } from "connect/service";
+import { UnexpectedAnswer } from "connect/service";
 // A ticket's conversation: reading it, replying or adding a note, and the files on it.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import {
-  createComment,
-  createUpload,
-  downloadAttachment,
-  listComments,
-} from "./contracts.ts";
+import { downloadAttachment, listComments } from "./contracts.ts";
+import { exactly, notFound } from "./held.ts";
 import { Meta, nextOf, pageQuery, sizeOf } from "./paging.ts";
-import {
-  attachmentOf,
-  maybe,
-  OneTicket,
-  RawAttachment,
-  ticketOf,
-  ticketAt,
-} from "./raw.ts";
+import { attachmentOf, maybe, RawAttachment } from "./raw.ts";
 import { service } from "./service.ts";
 
 const RawComment = Schema.Struct({
@@ -68,30 +57,46 @@ export const listCommentsLive = implement(listComments, (input) =>
   })
 );
 
-export const createCommentLive = implement(createComment, (input) =>
-  Effect.gen(function* createCommentHandler() {
-    const log = yield* EvlogLogger;
-    log.set({ zendesk: { public: input.public, ticket: input.ticket_id } });
-    const { ticket } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          ticket: given({
-            comment: given({
-              body: input.body,
-              public: input.public,
-              uploads: input.uploads,
-            }),
-            status: input.status,
-          }),
-        },
-        method: "PUT",
-        ...ticketAt(input.ticket_id),
-      })
-      .pipe(service.as(OneTicket));
-    return ticketOf(ticket);
-  })
-);
+/** As many pages of 100 as are read for a ticket's files: more than Zendesk keeps comments on one. */
+const MOST_PAGES = 60;
+
+/**
+ * Every file on a ticket, images inside a text among them, as `now` names them: the oldest first, one
+ * on an internal note saying so; none for none. Fails when one cannot be named.
+ */
+export const filesOn = Effect.fnUntraced(function* filesOn(
+  account: string | undefined,
+  ticket: number
+) {
+  const files: string[] = [];
+  let cursor: string | null | undefined;
+  for (let page = 0; page < MOST_PAGES && cursor !== null; page += 1) {
+    const found = yield* exactly({
+      account,
+      method: "GET",
+      params: { ticket_id: ticket },
+      path: `/api/v2/tickets/{ticket_id}/comments.json`,
+      query: {
+        ...pageQuery(100, cursor),
+        include_inline_images: "true",
+        sort: "created_at",
+      },
+    }).pipe(service.as(CommentsPage));
+    for (const { attachments, public: isPublic } of found.comments) {
+      for (const { file_name: name } of attachments ?? []) {
+        if (name === undefined || name === null || name === "") {
+          return yield* notFound("thing its path names");
+        }
+        files.push(isPublic ? name : `${name} (internal)`);
+      }
+    }
+    cursor = nextOf(found.meta);
+  }
+  if (cursor !== null) {
+    return yield* notFound("thing its path names");
+  }
+  return files.length === 0 ? "none" : files.join(", ");
+});
 
 // Zendesk keeps a comment's file under /attachments/token/<token>/?name=<file>, on the account's
 // own subdomain or a brand's mapped host. Only the path is taken: connect sends it to the
@@ -147,25 +152,4 @@ export const downloadAttachmentLive = implement(
       // The type Zendesk recorded at upload: the file store may answer with a generic one.
       return { ...attachmentOf(attachment), base64: file.base64 };
     })
-);
-
-const Upload = Schema.Struct({
-  upload: Schema.Struct({ attachment: RawAttachment, token: Schema.String }),
-});
-
-export const createUploadLive = implement(createUpload, (input) =>
-  Effect.gen(function* createUploadHandler() {
-    const log = yield* EvlogLogger;
-    const { upload } = yield* service
-      .send({
-        account: input.account,
-        bytes: { base64: input.base64, content_type: input.content_type },
-        method: "POST",
-        path: "/api/v2/uploads.json",
-        query: { filename: input.file_name },
-      })
-      .pipe(service.as(Upload));
-    log.set({ zendesk: { attachment: upload.attachment.id } });
-    return { attachment: attachmentOf(upload.attachment), token: upload.token };
-  })
 );

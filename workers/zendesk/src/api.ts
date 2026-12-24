@@ -1,12 +1,25 @@
-// The rest of Zendesk's Support API v2, for what no typed function covers. Reading and writing are
-// two functions so that rules can let an agent read freely and hold every write for approval.
-// Neither carries a credential: paths of Zendesk's own credentials refuse, so does a write whose
-// body holds one, and connect blanks credentials in every answer (see service.ts).
+// The rest of Zendesk's Support API v2, for what no typed function covers: any read, and the writes
+// whose effect stands in api-table.ts, once the person approved exactly that one. Neither carries a
+// credential: paths of Zendesk's own credentials refuse to be read, no entry of the table takes one,
+// and connect blanks credentials in every answer (see service.ts).
 import type { RedirectedTo } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import type { Named } from "./api-table.ts";
+import { plain } from "./api-table.ts";
+import { filesOf, matched, peopleIn } from "./api-writes.ts";
 import { apiRead, apiWrite } from "./contracts.ts";
+import { filesOn } from "./conversation.ts";
+import {
+  exactly,
+  heldTo,
+  notFound,
+  sameAddress,
+  samePeople,
+  ticketNow,
+} from "./held.ts";
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
 
@@ -15,24 +28,6 @@ const CREDENTIAL_PATHS = new Set(["api_tokens", "oauth", "signing_secret"]);
 // Help Center's signed token, which says who the person is.
 const IDENTITY_TOKEN =
   /\/help_center[./](?:.*\/)?integration(?:\.[^/]*)?\/token(?:[./]|$)/iu;
-/** Where a file is uploaded, and added to an upload by its own token. */
-const UPLOADS = /^\/api\/v2\/uploads(?:[./]|$)/iu;
-// Writing to a password path sets a password: it would have to carry one.
-const PASSWORD_PATHS = new Set(["password"]);
-// Fields that are a credential wherever a request body holds them.
-const CREDENTIAL_FIELDS = new Set([
-  "access_token",
-  "api_token",
-  "client_secret",
-  "password",
-  "private_key",
-  "refresh_token",
-  "secret",
-  "shared_secret",
-  "signing_secret",
-  "token",
-]);
-
 const segmentsOf = (path: string) =>
   new Set(
     path
@@ -48,45 +43,8 @@ const touches = (path: string, names: ReadonlySet<string>) =>
 const isOwnCredential = (path: string) =>
   touches(path, CREDENTIAL_PATHS) || IDENTITY_TOKEN.test(path);
 
-/**
- * Whether a query's name fills a credential field of a body, such as user[password] or
- * webhook[authentication][data][value]. An upload's own token, which adds a file to it, is none.
- */
-const namesCredential = (path: string, name: string) => {
-  const parts = name.toLowerCase().split(/[[\]]+/u);
-  return (
-    (parts.some((part) => CREDENTIAL_FIELDS.has(part)) ||
-      parts.some(
-        (part, at) => part === "authentication" && parts[at + 1] === "data"
-      )) &&
-    !(name === "token" && UPLOADS.test(path))
-  );
-};
-
-/** Whether a request body holds a credential: a credential field, or a webhook's authentication. */
-const carriesCredential = (body: unknown): boolean => {
-  if (Array.isArray(body)) {
-    return body.some(carriesCredential);
-  }
-  if (typeof body !== "object" || body === null) {
-    return false;
-  }
-  return Object.entries(body).some(
-    ([key, value]) =>
-      CREDENTIAL_FIELDS.has(key.toLowerCase()) ||
-      (key === "authentication" &&
-        typeof value === "object" &&
-        value !== null &&
-        "data" in value) ||
-      carriesCredential(value)
-  );
-};
-
 const OWN_CREDENTIALS =
   "zendesk::api-tokens::*, zendesk::oauth-clients::*, zendesk::oauth-tokens::* and zendesk::webhooks::signing-secret, which never return one";
-const BY_REFERENCE =
-  "a credential reaches Zendesk only by secret:// reference, read into the request by connect itself, which connect does not do yet; a password goes through zendesk::me::password::change";
-
 const refuse = (capability: string, route: string) =>
   Effect.gen(function* refuseIt() {
     const log = yield* EvlogLogger;
@@ -94,7 +52,8 @@ const refuse = (capability: string, route: string) =>
     return yield* new NotOffered({ capability, route, why: "needs_connect" });
   });
 
-const API = "/api/v2/";
+const ROOT = "/api/v2";
+const API = `${ROOT}/`;
 
 /**
  * A path the caller gave whole as `{+raw}` after the API's prefix: connect puts it in byte for byte
@@ -108,7 +67,7 @@ const asRaw = (path: string) => ({
 const isApiPath = Schema.is(apiRead.input);
 
 /** A redirect within Zendesk is followed only where the caller could have gone. */
-const held = ({ path }: RedirectedTo) =>
+const readableAt = ({ path }: RedirectedTo) =>
   isApiPath({ path }) && !isOwnCredential(path) ? asRaw(path) : undefined;
 
 export const apiReadLive = implement(apiRead, ({ account, path, query }) =>
@@ -123,42 +82,145 @@ export const apiReadLive = implement(apiRead, ({ account, path, query }) =>
     }
     const body = yield* service.sendHeld(
       { account, method: "GET", ...asRaw(path), query },
-      held
+      readableAt
     );
     return { body: body ?? null };
   })
 );
 
+const Answer = Schema.Record(Schema.String, Schema.Json);
+const isRow = Schema.is(Answer);
+const Rows = Schema.is(Schema.Array(Answer));
+
+/** A template of the table with its ids filled in: digits, or a side conversation's own code. */
+const at = (template: string, ids: Readonly<Record<string, string>>) =>
+  `${ROOT}${template.replaceAll(/\{(?<name>\w+)\}/gu, (_, name: string) => ids[name] ?? "")}`;
+
+/** A field of an answer, dotted for one inside another. */
+const fieldAt = (row: typeof Answer.Type, dotted: string) => {
+  let inner: typeof Schema.Json.Type | undefined = row;
+  for (const key of dotted.split(".")) {
+    inner = isRow(inner) ? inner[key] : undefined;
+  }
+  return inner === "" || inner === null ? undefined : inner;
+};
+
+// Zendesk lists 100 deleted tickets at a time. Past ten lists a minute it refuses (429), and the call
+// fails with that; past a hundred pages it slows further.
+const MOST_PAGES = 100;
+
+/** The one thing of an id: the answer's own, or its row in the list, the newest deletion first. */
+const rowOf = Effect.fnUntraced(function* rowOf(
+  account: string | undefined,
+  { id, in: key, path }: Named,
+  params: Readonly<Record<string, string>>
+) {
+  const isListed = key === "deleted_tickets";
+  for (let page = 1; page <= (isListed ? MOST_PAGES : 1); page += 1) {
+    const answer = yield* exactly({
+      account,
+      method: "GET",
+      ...asRaw(at(path, params)),
+      query: isListed
+        ? { page, sort_by: "deleted_at", sort_order: "desc" }
+        : undefined,
+    }).pipe(service.as(Answer));
+    const held = answer[key];
+    const row = Rows(held)
+      ? held.find((each) => plain(each.id ?? null) === params[id])
+      : held;
+    if (isRow(row)) {
+      return row;
+    }
+    if ((answer.next_page ?? null) === null) {
+      break;
+    }
+  }
+  return null;
+});
+
+/** The thing of an id is what the person read: a ticket with its people, anything else by name. */
+const isNamed = Effect.fnUntraced(function* isNamed(
+  account: string | undefined,
+  one: Named,
+  params: Readonly<Record<string, string>>,
+  { fields = {}, now = {} }: typeof apiWrite.input.Type
+) {
+  const what = "thing its path names";
+  const { by, or, people, thing } = one;
+  const files = filesOf(one, fields);
+  if (files !== undefined) {
+    const there = yield* filesOn(account, Number(params[one.id]));
+    yield* heldTo(what, there === now[files]);
+  }
+  if (people !== undefined) {
+    const there = yield* ticketNow(account, Number(params[one.id]));
+    return yield* heldTo(
+      what,
+      there.subject_now === now[thing] &&
+        sameAddress(there.requester_now, now[people.requester] ?? "") &&
+        (people.others === undefined ||
+          samePeople(
+            // Followers are let in only where Zendesk has no CCs apart from them.
+            Array.isArray(there.ticket.email_cc_ids)
+              ? there.cc_now
+              : [...there.cc_now, ...there.followers_now],
+            peopleIn(now[people.others])
+          ))
+    );
+  }
+  const row = yield* rowOf(account, one, params);
+  const name =
+    row === null
+      ? undefined
+      : (fieldAt(row, by) ?? (or === undefined ? undefined : fieldAt(row, or)));
+  return yield* name === undefined
+    ? notFound(what)
+    : heldTo(what, name === now[thing]);
+});
+
 export const apiWriteLive = implement(apiWrite, (input) =>
   Effect.gen(function* apiWriteHandler() {
+    yield* requirePersonApproval(apiWrite);
     const log = yield* EvlogLogger;
-    log.set({ zendesk: { method: input.method, path: input.path } });
-    if (isOwnCredential(input.path)) {
-      return yield* refuse(
-        "changing Zendesk's own credentials",
-        OWN_CREDENTIALS
-      );
+    const found = matched(input);
+    if (found === undefined) {
+      return yield* notFound("thing its path names");
     }
-    const named = Object.keys(input.query ?? {}).some((name) =>
-      namesCredential(input.path, name)
+    const { entry, params } = found;
+    const { account, fields = {} } = input;
+    log.set({ zendesk: { entry: entry.path, method: entry.method } });
+    const ids = {
+      ...params,
+      ...Object.fromEntries(
+        entry.named
+          .filter(({ id }) => Object.hasOwn(fields, id))
+          .map(({ id }) => [id, plain(fields[id] ?? null)])
+      ),
+    };
+    yield* Effect.forEach(
+      entry.named,
+      (one) => isNamed(account, one, ids, input),
+      { discard: true }
     );
-    if (
-      named ||
-      touches(input.path, PASSWORD_PATHS) ||
-      carriesCredential(input.body)
-    ) {
-      return yield* refuse("sending a credential to Zendesk", BY_REFERENCE);
-    }
-    const body = yield* service.sendHeld(
-      {
-        account: input.account,
-        body: input.body,
-        method: input.method,
-        ...asRaw(input.path),
-        query: input.query,
-      },
-      held
-    );
-    return { body: body ?? null };
+    // A change or a deletion of what a GET of the same path answers hands that back.
+    const before =
+      entry.method !== "POST" &&
+      entry.named.some(({ path }) => path === entry.path)
+        ? yield* exactly({
+            account,
+            method: "GET",
+            ...asRaw(at(entry.path, params)),
+          })
+        : undefined;
+    const body = yield* exactly({
+      account,
+      body: entry.body?.(fields),
+      method: entry.method,
+      ...asRaw(at(entry.path, params)),
+    });
+    return before === undefined
+      ? { body: body ?? null }
+      : { before, body: body ?? null };
   })
 );

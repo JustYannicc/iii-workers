@@ -2,8 +2,10 @@ import { given } from "connect/service";
 // API tokens, OAuth clients and the tokens they gave out: listed and removed, never shown.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
+  dayOf,
   deleteApiToken,
   deleteOAuthClient,
   listApiTokens,
@@ -13,6 +15,14 @@ import {
   updateApiToken,
   updateOAuthClient,
 } from "./credential-contracts.ts";
+import {
+  exactly,
+  heldTo,
+  notFound,
+  peopleOf,
+  sameAddress,
+  sameSet,
+} from "./held.ts";
 import { listAll } from "./paging.ts";
 import { maybe } from "./raw.ts";
 import { service } from "./service.ts";
@@ -20,8 +30,9 @@ import { service } from "./service.ts";
 const read = <A>(
   account: string | undefined,
   path: string,
-  schema: Schema.Codec<A, unknown>
-) => service.send({ account, method: "GET", path }).pipe(service.as(schema));
+  schema: Schema.Codec<A, unknown>,
+  query?: Readonly<Record<string, string>>
+) => exactly({ account, method: "GET", path, query }).pipe(service.as(schema));
 
 /** Delete one credential by its id, at `path` (a template of `{id}`). */
 const remove = (account: string | undefined, path: string, id: number) =>
@@ -36,37 +47,91 @@ const ApiTokens = Schema.Struct({
   api_tokens: Schema.Array(
     Schema.Struct({
       active: maybe(Schema.Boolean),
+      assigned_user_id: maybe(Schema.Int),
       created_at: Schema.String,
       description: maybe(Schema.String),
       id: Schema.Int,
+      last_used: maybe(Schema.String),
+      user_email: maybe(Schema.String),
+      user_name: maybe(Schema.String),
     })
   ),
 });
+type ApiToken = (typeof ApiTokens.Type)["api_tokens"][number];
+
+/** Every API token of the account, with who made each. */
+const apiTokens = (account: string | undefined) =>
+  read(account, "/api/v2/api_tokens.json", ApiTokens, {
+    include_users: "true",
+  }).pipe(Effect.map(({ api_tokens: tokens }) => tokens));
+
+/** Who made a token, or null when Zendesk names nobody. */
+const makerOf = ({ user_email: email, user_name: name }: ApiToken) =>
+  [email, name].find((one) => (one ?? "") !== "") ?? null;
 
 export const listApiTokensLive = implement(listApiTokens, ({ account }) =>
-  read(account, "/api/v2/api_tokens.json", ApiTokens).pipe(
-    Effect.map(({ api_tokens: tokens }) => ({
+  apiTokens(account).pipe(
+    Effect.map((tokens) => ({
       tokens: tokens.map((raw) => ({
         active: raw.active ?? true,
+        assigned_user_id: raw.assigned_user_id ?? null,
         created_at: raw.created_at,
         description: raw.description ?? "",
         id: raw.id,
+        last_used_at: raw.last_used ?? null,
+        made_by: makerOf(raw),
       })),
     }))
   )
 );
 
+/** The API token of an id, called what the person read. */
+const apiTokenNow = Effect.fnUntraced(function* apiTokenNow(input: {
+  readonly account?: string | undefined;
+  readonly description_now: string;
+  readonly id: number;
+}) {
+  const all = yield* apiTokens(input.account);
+  const now = all.find(({ id }) => id === input.id);
+  if (now === undefined) {
+    return yield* notFound("API token");
+  }
+  yield* heldTo("API token", (now.description ?? "") === input.description_now);
+  return now;
+});
+
 // Zendesk removes only a token that is off: an active one is turned off first.
-export const deleteApiTokenLive = implement(deleteApiToken, ({ account, id }) =>
-  service
-    .send({
+export const deleteApiTokenLive = implement(deleteApiToken, (input) =>
+  Effect.gen(function* deleteApiTokenHandler() {
+    yield* requirePersonApproval(deleteApiToken);
+    const { account, id } = input;
+    const now = yield* apiTokenNow(input);
+    if (now.last_used === undefined) {
+      // Not said is not never.
+      return yield* notFound("API token");
+    }
+    const { assigned_user_id: assignee = null } = now;
+    const [assigned = ""] = yield* peopleOf(
+      account,
+      "API token",
+      assignee === null ? [] : [assignee]
+    );
+    yield* heldTo(
+      "API token",
+      now.created_at === input.created_now &&
+        dayOf(now.last_used ?? "") === dayOf(input.last_used_now ?? "") &&
+        sameAddress(makerOf(now) ?? "", input.made_by_now ?? "") &&
+        sameAddress(assigned, input.assigned_to_now ?? "")
+    );
+    yield* service.send({
       account,
       body: { api_token: { active: false } },
       method: "PUT",
       params: { id },
       path: `/api/v2/api_tokens/{id}.json`,
-    })
-    .pipe(Effect.andThen(remove(account, "/api/v2/api_tokens/{id}.json", id)))
+    });
+    return yield* remove(account, "/api/v2/api_tokens/{id}.json", id);
+  })
 );
 
 const Clients = Schema.Struct({
@@ -75,9 +140,11 @@ const Clients = Schema.Struct({
     Schema.Struct({
       created_at: Schema.String,
       id: Schema.Int,
+      company: maybe(Schema.String),
       identifier: Schema.String,
       name: Schema.String,
       redirect_uri: maybe(Schema.Array(Schema.String)),
+      user_id: maybe(Schema.Int),
     })
   ),
 });
@@ -90,20 +157,17 @@ export const listOAuthClientsLive = implement(listOAuthClients, ({ account }) =>
   ).pipe(
     Effect.map(({ complete, items }) => ({
       clients: items.map((raw) => ({
+        company: raw.company === "" ? null : (raw.company ?? null),
         created_at: raw.created_at,
         id: raw.id,
         identifier: raw.identifier,
         name: raw.name,
         redirect_uris: raw.redirect_uri ?? [],
+        user_id: raw.user_id ?? null,
       })),
       complete,
     }))
   )
-);
-
-export const deleteOAuthClientLive = implement(
-  deleteOAuthClient,
-  ({ account, id }) => remove(account, "/api/v2/oauth/clients/{id}.json", id)
 );
 
 const Tokens = Schema.Struct({
@@ -146,9 +210,94 @@ export const listOAuthTokensLive = implement(
     )
 );
 
-export const revokeOAuthTokenLive = implement(
-  revokeOAuthToken,
-  ({ account, id }) => remove(account, "/api/v2/oauth/tokens/{id}.json", id)
+const OneClient = Schema.Struct({
+  client: Schema.Struct({
+    company: maybe(Schema.String),
+    id: Schema.Int,
+    identifier: Schema.String,
+    name: Schema.String,
+    redirect_uri: maybe(Schema.Array(Schema.String)),
+    user_id: maybe(Schema.Int),
+  }),
+});
+
+const clientNow = (account: string | undefined, id: number) =>
+  exactly({
+    account,
+    method: "GET",
+    params: { id },
+    path: `/api/v2/oauth/clients/{id}.json`,
+  }).pipe(
+    service.as(OneClient),
+    Effect.map((found) => found.client)
+  );
+
+export const deleteOAuthClientLive = implement(deleteOAuthClient, (input) =>
+  Effect.gen(function* deleteOAuthClientHandler() {
+    yield* requirePersonApproval(deleteOAuthClient);
+    const { account, id } = input;
+    const now = yield* clientNow(account, id);
+    const { user_id: maker = null } = now;
+    const [madeBy = ""] = yield* peopleOf(
+      account,
+      "OAuth client",
+      maker === null ? [] : [maker]
+    );
+    yield* heldTo(
+      "OAuth client",
+      now.name === input.name_now &&
+        now.identifier === input.identifier_now &&
+        (now.company ?? "") === (input.company_now ?? "") &&
+        sameAddress(madeBy, input.made_by_now ?? "")
+    );
+    return yield* remove(account, "/api/v2/oauth/clients/{id}.json", id);
+  })
+);
+
+/**
+ * The sign-in of an id, from the list it is in: the person's own, or every user's for an admin. Not
+ * from its own address, whose answer keeps all of it under `token`, which connect blanks there.
+ */
+const tokenNow = Effect.fnUntraced(function* tokenNow(
+  account: string | undefined,
+  id: number
+) {
+  for (const query of [{}, { all: "true" }]) {
+    const { items } = yield* listAll(
+      { account, path: "/api/v2/oauth/tokens.json", query, send: exactly },
+      Tokens,
+      (page) => page.tokens
+    );
+    const found = items.find((one) => one.id === id);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return yield* notFound("sign-in");
+});
+
+export const revokeOAuthTokenLive = implement(revokeOAuthToken, (input) =>
+  Effect.gen(function* revokeOAuthTokenHandler() {
+    yield* requirePersonApproval(revokeOAuthToken);
+    const { account, id } = input;
+    const { client_id: client, user_id: user } = yield* tokenNow(account, id);
+    if (
+      client === undefined ||
+      client === null ||
+      user === undefined ||
+      user === null
+    ) {
+      return yield* notFound("sign-in");
+    }
+    const [email = ""] = yield* peopleOf(account, "sign-in", [user]);
+    const { name } = yield* clientNow(account, client);
+    yield* heldTo(
+      "sign-in",
+      email.toLowerCase() === input.user_email.toLowerCase() &&
+        name === input.client_name
+    );
+    return yield* remove(account, "/api/v2/oauth/tokens/{id}.json", id);
+  })
 );
 
 const OneToken = Schema.Struct({
@@ -161,8 +310,10 @@ const OneToken = Schema.Struct({
 
 export const updateApiTokenLive = implement(updateApiToken, (input) =>
   Effect.gen(function* updateApiTokenHandler() {
+    yield* requirePersonApproval(updateApiToken);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { api_token: input.id } });
+    yield* apiTokenNow(input);
     const { api_token: token } = yield* service
       .send({
         account: input.account,
@@ -185,19 +336,19 @@ export const updateApiTokenLive = implement(updateApiToken, (input) =>
   })
 );
 
-const OneClient = Schema.Struct({
-  client: Schema.Struct({
-    id: Schema.Int,
-    identifier: Schema.String,
-    name: Schema.String,
-    redirect_uri: maybe(Schema.Array(Schema.String)),
-  }),
-});
-
 export const updateOAuthClientLive = implement(updateOAuthClient, (input) =>
   Effect.gen(function* updateOAuthClientHandler() {
+    yield* requirePersonApproval(updateOAuthClient);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { oauth_client: input.id } });
+    const now = yield* clientNow(input.account, input.id);
+    const uris = now.redirect_uri ?? [];
+    yield* heldTo(
+      "OAuth client",
+      now.name === input.name_now &&
+        (input.redirect_uris_now === undefined ||
+          sameSet(input.redirect_uris_now, uris))
+    );
     const { client } = yield* service
       .send({
         account: input.account,

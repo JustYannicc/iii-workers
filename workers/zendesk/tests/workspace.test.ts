@@ -7,17 +7,16 @@ import { test } from "vitest";
 import {
   apiRead,
   apiWrite,
-  applyMacro,
   getMe,
   getUser,
   listMacros,
   listTicketFields,
   listViews,
-  NotOffered,
   search,
   viewTickets,
+  previewMacro,
 } from "../src/contracts.ts";
-import { ok, rawTicket, success, ticketSent, zendesk } from "./harness.ts";
+import { ok, rawTicket, success, zendesk } from "./harness.ts";
 
 const rawUser = {
   created_at: "2025-01-01T00:00:00Z",
@@ -165,62 +164,9 @@ test("ticket fields say which are Zendesk's own and what a drop-down takes", asy
   });
 });
 
-test("applying a macro saves what it changes and its comment, against the time the ticket was read", async () => {
-  const { run, sent } = zendesk({
-    "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
-    "GET /api/v2/macros/active.json": ok({
-      macros: [{ description: "", id: 3, title: "Close and thank" }],
-      next_page: null,
-    }),
-    "GET /api/v2/tickets/7/macros/3/apply.json": ok({
-      result: {
-        comment: {
-          body: "Thanks!",
-          html_body: "<p>Thanks!</p>",
-          public: true,
-          uploads: ["macro-file"],
-        },
-        ticket: {
-          ...rawTicket(7),
-          email_cc_ids: [77],
-          requester_id: 901,
-          status: "solved",
-          tags: ["hardware", "thanked"],
-        },
-      },
-    }),
-    "PUT /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
-  });
-  const { macros } = success(await run(call(listMacros, {})));
-  assert.deepEqual(macros, [
-    { description: null, id: 3, title: "Close and thank" },
-  ]);
-  success(await run(call(applyMacro, { id: 3, ticket_id: 7 })));
-  assert.deepEqual(sent[3]?.body, {
-    ticket: {
-      assignee_id: null,
-      comment: {
-        html_body: "<p>Thanks!</p>",
-        public: true,
-        uploads: ["macro-file"],
-      },
-      email_cc_ids: [77],
-      group_id: 360,
-      priority: "high",
-      safe_update: true,
-      status: "solved",
-      subject: "Printer jam",
-      tags: ["hardware", "thanked"],
-      type: null,
-      updated_stamp: "2026-12-02T10:00:00Z",
-    },
-  });
-});
-
-test("the rest of the API is reached under /api/v2 only, reads apart from writes", async () => {
+test("any other read is reached under /api/v2 only", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/organizations/12.json": ok({ organization: { id: 12 } }),
-    "POST /api/v2/tickets/7/merge.json": ok({ job_status: { id: "j1" } }),
   });
   const read = success(
     await run(
@@ -232,18 +178,6 @@ test("the rest of the API is reached under /api/v2 only, reads apart from writes
   );
   assert.deepEqual(read.body, { organization: { id: 12 } });
   assert.deepEqual(sent[0]?.query, { include: "x" });
-
-  const written = success(
-    await run(
-      call(apiWrite, {
-        body: { ids: [8] },
-        method: "POST",
-        path: "/api/v2/tickets/7/merge.json",
-      })
-    )
-  );
-  assert.deepEqual(written.body, { job_status: { id: "j1" } });
-  assert.deepEqual(sent[1]?.body, { ids: [8] });
 
   const refused = await Promise.all(
     [
@@ -259,38 +193,7 @@ test("the rest of the API is reached under /api/v2 only, reads apart from writes
     })
   );
   assert.deepEqual(new Set(refused), new Set(["Failure"]));
-  assert.equal(sent.length, 2);
-});
-
-test("a macro's comment inside the ticket is sent too, and the ticket's time is read before the macro", async () => {
-  const { updated_at: _stamp, ...after } = rawTicket(7);
-  const { run, sent } = zendesk({
-    "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
-    "GET /api/v2/tickets/7/macros/3/apply.json": ok({
-      result: {
-        ticket: {
-          ...after,
-          comment: { body: "Assigned to you.", public: false },
-          status: "pending",
-        },
-      },
-    }),
-    "PUT /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
-  });
-  success(await run(call(applyMacro, { id: 3, ticket_id: 7 })));
-  assert.deepEqual(
-    sent.map(({ method, path }) => `${method} ${path}`),
-    [
-      "GET /api/v2/tickets/7.json",
-      "GET /api/v2/tickets/7/macros/3/apply.json",
-      "PUT /api/v2/tickets/7.json",
-    ]
-  );
-  assert.deepEqual(ticketSent(sent[2]).comment, {
-    body: "Assigned to you.",
-    public: false,
-  });
-  assert.equal(ticketSent(sent[2]).updated_stamp, "2026-12-02T10:00:00Z");
+  assert.equal(sent.length, 1);
 });
 
 test("search offers no page past Zendesk's thousandth result", async () => {
@@ -369,53 +272,6 @@ test("Zendesk's own drop-downs list their choices too", async () => {
   assert.deepEqual(fields[0]?.options, [{ name: "Urgent", value: "urgent" }]);
 });
 
-test("no credential goes out through zendesk::api::write: password paths and credential fields refuse", async () => {
-  const { run, sent } = zendesk({});
-  const writes = [
-    {
-      body: { password: "x" },
-      method: "PUT",
-      path: "/api/v2/users/9/password.json",
-    },
-    {
-      body: { user: { email: "a@example.com", password: "x" } },
-      method: "POST",
-      path: "/api/v2/users.json",
-    },
-    {
-      body: { users: [{ id: 9, password: "x" }] },
-      method: "PUT",
-      path: "/api/v2/users/update_many.json",
-    },
-    {
-      body: {
-        webhook: {
-          authentication: { data: { token: "x" }, type: "bearer_token" },
-          endpoint: "https://example.com/hook",
-        },
-      },
-      method: "POST",
-      path: "/api/v2/webhooks",
-    },
-    {
-      body: { target: { password: "x", type: "http_target" } },
-      method: "POST",
-      path: "/api/v2/targets.json",
-    },
-    { body: {}, method: "POST", path: "/api/v2/API_TOKENS.json" },
-  ] as const;
-  const results = await Promise.all(
-    writes.map(async (write) => await run(call(apiWrite, write)))
-  );
-  for (const result of results) {
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NotOffered,
-      JSON.stringify(result)
-    );
-  }
-  assert.equal(sent.length, 0);
-});
-
 test("credentials in Zendesk's answers are blanked, where Zendesk uses each field for one", async () => {
   const { run } = zendesk({
     "GET /api/v2/targets.json": ok({
@@ -467,4 +323,139 @@ test("credentials in Zendesk's answers are blanked, where Zendesk uses each fiel
       id: "01H",
     },
   });
+});
+
+test("a macro's comment inside the ticket is read too, and a list of macros says whether it is whole", async () => {
+  const { run } = zendesk({
+    "GET /api/v2/macros/3.json": ok({
+      macro: { actions: [], id: 3, title: "Assign" },
+    }),
+    "GET /api/v2/macros/3/attachments.json": ok({ macro_attachments: [] }),
+    "GET /api/v2/macros/active.json": ok({
+      macros: [{ description: "", id: 3, title: "Assign" }],
+      next_page: null,
+    }),
+    "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
+    "GET /api/v2/tickets/7/macros/3/apply.json": ok({
+      result: {
+        ticket: {
+          ...rawTicket(7),
+          comment: { body: "Assigned to you.", public: false },
+          status: "pending",
+        },
+      },
+    }),
+    "GET /api/v2/users/show_many.json": ok({
+      users: [{ email: "ada@example.com", id: 901, name: "Ada" }],
+    }),
+  });
+  const { macros } = success(await run(call(listMacros, {})));
+  assert.deepEqual(macros, [{ description: null, id: 3, title: "Assign" }]);
+  const preview = success(
+    await run(call(previewMacro, { id: 3, ticket_id: 7 }))
+  );
+  assert.deepEqual(preview.comment, {
+    files: [],
+    formatted: false,
+    public: false,
+    text: "Assigned to you.",
+    uploads: [],
+  });
+  assert.deepEqual(preview.changes, ['status "pending"']);
+});
+
+test("zendesk::api::write takes only the writes whose effect is known, each in its one form", async () => {
+  const { run, sent } = zendesk({});
+  const writes = [
+    {
+      fields: { password: "x" },
+      method: "PUT",
+      path: "/api/v2/users/9/password",
+    },
+    { method: "POST", path: "/api/v2/users" },
+    { method: "POST", path: "/api/v2/webhooks" },
+    { method: "PUT", path: "/api/v2/triggers/5" },
+    { method: "POST", path: "/api/v2/API_TOKENS" },
+    { method: "DELETE", path: "/api/v2/deleted_tickets/7" },
+    { method: "PUT", path: "/api/v2/tickets/7/mark_as_spam" },
+    { method: "DELETE", now: { ticket: "x" }, path: "/api/v2/tickets/7.json" },
+    { method: "DELETE", now: { ticket: "x" }, path: "/api/v2/tickets/07" },
+    { method: "DELETE", path: "/api/v2/tickets/7" },
+    {
+      fields: { name: "x", ticket_restriction: "organization" },
+      method: "PUT",
+      now: { organization: "Support" },
+      path: "/api/v2/organizations/12",
+    },
+  ] as const;
+  const results = await Promise.all(
+    writes.map(async (write) => await run(call(apiWrite, write)))
+  );
+  for (const [at, result] of results.entries()) {
+    assert.ok(result._tag === "Failure", JSON.stringify(writes[at]));
+    assert.match(
+      JSON.stringify(result.failure),
+      /knows the effect of|use zendesk::|give now|takes no field|without \.json/u
+    );
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("what a macro sets by number is named in the preview: brand, form, status, group, agent and field", async () => {
+  const named = {
+    "GET /api/v2/brands/61.json": ok({ brand: { id: 61, name: "Acme" } }),
+    "GET /api/v2/custom_statuses/62.json": ok({
+      custom_status: { agent_label: "Waiting for parts", id: 62 },
+    }),
+    "GET /api/v2/groups/64.json": ok({ group: { id: 64, name: "Repairs" } }),
+    "GET /api/v2/ticket_fields/65.json": ok({
+      ticket_field: { id: 65, title: "Plan" },
+    }),
+    "GET /api/v2/ticket_forms/63.json": ok({
+      ticket_form: { id: 63, name: "Fault" },
+    }),
+  };
+  const { run } = zendesk({
+    ...named,
+    "GET /api/v2/macros/3.json": ok({
+      macro: { actions: [], id: 3, title: "Repair" },
+    }),
+    "GET /api/v2/macros/3/attachments.json": ok({ macro_attachments: [] }),
+    "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
+    "GET /api/v2/tickets/7/macros/3/apply.json": ok({
+      result: {
+        ticket: {
+          ...rawTicket(7),
+          assignee_id: 42,
+          brand_id: 61,
+          custom_fields: [{ id: 65, value: "gold" }],
+          custom_status_id: 62,
+          group_id: 64,
+          tags: [],
+          ticket_form_id: 63,
+        },
+      },
+    }),
+    "GET /api/v2/users/show_many.json": (sent) =>
+      ok({
+        users: [
+          sent.query?.ids === "42"
+            ? { email: "cy@example.com", id: 42, name: "Cy" }
+            : { email: "ada@example.com", id: 901, name: "Ada" },
+        ],
+      }),
+  });
+  const preview = success(
+    await run(call(previewMacro, { id: 3, ticket_id: 7 }))
+  );
+  assert.equal(preview.comment, null);
+  assert.deepEqual(preview.changes.toSorted(), [
+    '"Plan" (65) "gold"',
+    'assignee "cy@example.com"',
+    'brand "Acme" (61)',
+    'custom status "Waiting for parts" (62)',
+    'form "Fault" (63)',
+    'group "Repairs" (64)',
+    'take off tags "hardware"',
+  ]);
 });

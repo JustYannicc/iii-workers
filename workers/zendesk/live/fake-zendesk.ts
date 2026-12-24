@@ -438,6 +438,7 @@ const API: readonly (readonly [string, RegExp, Route])[] = [
           created_at: "2026-01-01T00:00:00Z",
           description: "Reporting",
           id: 4,
+          last_used: null,
           visible_token: "…never-shown",
         },
       ],

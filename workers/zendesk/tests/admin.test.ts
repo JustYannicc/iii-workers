@@ -9,8 +9,6 @@ import {
   changePassword,
   createApiToken,
   createOAuthClient,
-  deleteApiToken,
-  deleteOAuthClient,
   getBilling,
   getReport,
   listApiTokens,
@@ -21,10 +19,7 @@ import {
   placeCall,
   readApp,
   renewOAuthClientSecret,
-  updateApiToken,
-  updateOAuthClient,
   replyToConversation,
-  revokeOAuthToken,
   setUpTwoFactor,
   storeWebhookSecret,
   ticketViewers,
@@ -40,6 +35,8 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
           created_at: "2026-01-01T00:00:00Z",
           description: "Reporting",
           id: 4,
+          last_used: null,
+          user_name: "Ada",
           visible_token: "…a1b2",
         },
       ],
@@ -75,18 +72,23 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
   assert.deepEqual(tokens.tokens, [
     {
       active: true,
+      assigned_user_id: null,
       created_at: "2026-01-01T00:00:00Z",
       description: "Reporting",
       id: 4,
+      last_used_at: null,
+      made_by: "Ada",
     },
   ]);
   const clients = success(await run(call(listOAuthClients, {})));
   assert.deepEqual(Object.keys(clients.clients[0] ?? {}).toSorted(), [
+    "company",
     "created_at",
     "id",
     "identifier",
     "name",
     "redirect_uris",
+    "user_id",
   ]);
   const signIns = success(await run(call(listOAuthTokens, { all: true })));
   assert.deepEqual(signIns.tokens[0]?.scopes, ["read", "write"]);
@@ -97,36 +99,6 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
     page: "1",
     per_page: "100",
   });
-});
-
-test("an API token is turned off before it is removed; a client and a sign-in are removed at once", async () => {
-  const { run, sent } = zendesk({
-    "DELETE /api/v2/api_tokens/4.json": { body: null, status: 204 },
-    "DELETE /api/v2/oauth/clients/9.json": { body: null, status: 204 },
-    "PUT /api/v2/api_tokens/4.json": ok({
-      api_token: { active: false, description: "Reporting", id: 4 },
-    }),
-    "DELETE /api/v2/oauth/tokens/12.json": { body: null, status: 204 },
-  });
-  assert.deepEqual(success(await run(call(deleteApiToken, { id: 4 }))), {
-    removed: true,
-  });
-  assert.deepEqual(success(await run(call(revokeOAuthToken, { id: 12 }))), {
-    removed: true,
-  });
-  assert.deepEqual(success(await run(call(deleteOAuthClient, { id: 9 }))), {
-    removed: true,
-  });
-  assert.deepEqual(
-    sent.map(({ method, path }) => `${method} ${path}`),
-    [
-      "PUT /api/v2/api_tokens/4.json",
-      "DELETE /api/v2/api_tokens/4.json",
-      "DELETE /api/v2/oauth/tokens/12.json",
-      "DELETE /api/v2/oauth/clients/9.json",
-    ]
-  );
-  assert.deepEqual(sent[0]?.body, { api_token: { active: false } });
 });
 
 test("every capability without a built route refuses with its route and sends nothing", async () => {
@@ -175,38 +147,4 @@ test("a password is only ever named by reference", async () => {
   assert.ok(
     result._tag === "Failure" && !(result.failure instanceof NotOffered)
   );
-});
-
-test("editing an API token or an OAuth client sends only what changes, and no secret comes back", async () => {
-  const { run, sent } = zendesk({
-    "PUT /api/v2/api_tokens/4.json": ok({
-      api_token: { active: false, description: "Reporting", id: 4 },
-    }),
-    "PUT /api/v2/oauth/clients/9.json": ok({
-      client: {
-        id: 9,
-        identifier: "agents",
-        name: "Agents",
-        redirect_uri: ["https://engine.example.com/connect/callback"],
-        secret: "shh",
-      },
-    }),
-  });
-  const token = success(
-    await run(call(updateApiToken, { active: false, id: 4 }))
-  );
-  assert.deepEqual(token, { active: false, description: "Reporting", id: 4 });
-  assert.deepEqual(sent[0]?.body, { api_token: { active: false } });
-  const client = success(
-    await run(
-      call(updateOAuthClient, {
-        id: 9,
-        redirect_uris: ["https://engine.example.com/connect/callback"],
-      })
-    )
-  );
-  assert.ok(!JSON.stringify(client).includes("shh"));
-  assert.deepEqual(sent[1]?.body, {
-    client: { redirect_uri: ["https://engine.example.com/connect/callback"] },
-  });
 });
