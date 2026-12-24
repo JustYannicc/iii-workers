@@ -46,7 +46,7 @@ export const settings = defineSettings({
       Schema.isBetween({ minimum: 5, maximum: 10_080 })
     )
       .annotate({
-        title: "Check for a new build every (minutes)",
+        title: "Check interval (minutes)",
         description:
           "How often to check CloakHQ for a newer build for the browser to use.",
       })

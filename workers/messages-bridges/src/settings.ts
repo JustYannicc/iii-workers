@@ -56,7 +56,7 @@ export const settings = defineSettings({
       1,
       168,
       24,
-      "Keep an unused sign-in from your browser (hours)",
+      "Unused browser sign-ins kept for (hours)",
       "How long a sign-in sent from your own browser waits for you to press Connect before it is deleted."
     ),
     healthMinutes: between(

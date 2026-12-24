@@ -8,7 +8,7 @@ export const settings = defineSettings({
     default_site: Schema.String.annotate({
       title: "Default site",
       description:
-        "The site to use when a call does not name one, or empty to refuse such calls when the account reaches several.",
+        "The site to use when a call does not name one, or empty to refuse such calls when the account reaches several or uses an API token.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     page_size: Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 }))
       .annotate({

@@ -6,6 +6,7 @@ A setting's `title` and `description` are the only thing a person sees beside it
 
 - **Title:** what the setting is, as a short noun phrase in sentence case, with the unit in brackets at the end: `Check interval (minutes)`, `Largest download (MB)`. At most about 45 characters, no full stop, never the field's name with spaces in it. Two settings of one worker never share a title at the same level.
 - **Help:** one sentence that says what is different for the person when they change it. Under about 180 characters, ending with a full stop. No second sentence, and no semicolon that hides one.
+- Write no abbreviation with a full stop in it (`e.g.`, `a.m.`): say `such as`, or `9:00`. The check takes the stop for the end of a sentence.
 - Start a quantity with `How many`, `How long`, `How often` or `The largest`. Start a switch or a choice with a verb: `Keep`, `Check`, `Choose`.
 - Talk to the person as `you`. They have not read the code: no function id, error code, event name or name of another field, unless the value they type is one. Say what the function does instead.
 - The form already shows the current value and the allowed range, so leave out the default and the limits. Say what an empty value or `0` does whenever it means something special.
@@ -43,7 +44,7 @@ Use these as they stand, changing only the words in angle brackets.
 | Changes sent per check | `Changes sent per check` | How many waiting changes one check sends, leaving the rest for the next one. |
 | Account that is watched | `Account to watch` | The account whose <what> are checked for changes, or empty for the default account. |
 | Several of them | `Accounts to watch` | The accounts whose <what> are checked for changes, or empty for the default account. |
-| Site when several are reachable | `Default site` | The site to use when a call does not name one, or empty to refuse such calls when the account reaches several. |
+| Site when several are reachable | `Default site` | The site to use when a call does not name one, or empty to refuse such calls when the account reaches several or uses an API token. |
 | Length of a list | `Results per page` | How many <things> a list returns when a call does not say. |
 | Length of a search | `Search results` | How many <things> a search returns when a call does not say. |
 | Text in one answer | `Text per answer (characters)` | How much text of <what> one answer holds before the rest is cut off. |

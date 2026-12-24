@@ -30,7 +30,18 @@ export const settingsProblems = (
         visit(field, `${path}.`);
       }
     }
-    for (const nested of [schema.items, schema.additionalProperties]) {
+    const tuple: readonly unknown[] = Array.isArray(schema.prefixItems)
+      ? schema.prefixItems
+      : [];
+    const patterns = isRecord(schema.patternProperties)
+      ? Object.values(schema.patternProperties)
+      : [];
+    for (const nested of [
+      schema.items,
+      schema.additionalProperties,
+      ...tuple,
+      ...patterns,
+    ]) {
       if (isRecord(nested)) {
         visit(nested, `${prefix}*.`);
       }
