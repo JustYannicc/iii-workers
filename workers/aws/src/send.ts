@@ -201,8 +201,9 @@ export const send = Effect.fn("aws.send")(function* send(
 });
 
 /**
- * The sign-in a call would use (the one named, or connect's default for AWS): its name, and who
- * it is at AWS, which tells a sign-in apart from a later one connected under the same name.
+ * The sign-in a call would use (the one named, or connect's default for AWS), with the id the
+ * person's choices are kept under. A connect from before ids gives none, and the choices cannot be
+ * found by a name: that is refused, never read as nothing chosen.
  */
 export const signInOf = (account: string | undefined) =>
   call(
@@ -219,7 +220,18 @@ export const signInOf = (account: string | undefined) =>
             ...found,
             reason: found.reason ?? "Sign in to AWS again.",
           })
+        : Effect.succeed(found)
+    ),
+    Effect.flatMap((found) =>
+      found.account_id === undefined
+        ? Effect.fail(
+            new ConnectNotReady({
+              reason:
+                "connect does not say which account a sign-in is (account_id), so its production marks cannot be read",
+            })
+          )
         : Effect.succeed({
+            id: found.account_id,
             identity: `${found.identity.id} ${found.connected_at}`,
             name: found.account,
           })

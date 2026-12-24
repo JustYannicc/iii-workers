@@ -48,13 +48,21 @@ Entry `default-aws` in the default Compose namespace (`aws` when started directl
 }
 ```
 
-What a person chooses about their accounts is kept per sign-in in iii's `state` worker (scope `aws`): the production marks, by account id, the default account and role, and the last list of accounts and roles. None of it is a credential. A sign-in is told apart by its access portal and when connect connected it: one removed and connected again under the same name, or one at another portal, starts over: its accounts are read anew, and the earlier marks and default are dropped. Someone else signing in again at the same portal under the same name is not told apart: connect does not name the person ([what connect does not do](#what-connect-does-and-what-it-does-not)).
+What a person chooses about their accounts is kept per sign-in in iii's `state` worker (scope `aws`, key `account/<id>`): the production marks, by AWS account id, the default account and role, and the last list of accounts and roles. None of it is a credential. The id is the one connect gave the sign-in (`account_id` in `connect::accounts::get`). Renaming the sign-in on **Connections** or signing in again keeps it, so the choices stay, and another sign-in that takes the old name gets none of them. A sign-in removed and connected again gets a new id and starts over; the removed one's entry stays in `state`, read by nobody. When `state` does not answer, a call fails with `ServiceUnavailable`: it never goes on as if nothing were marked. Someone else signing in again at the same portal under the same name is not told apart: connect does not name the person ([what connect does not do](#what-connect-does-and-what-it-does-not)).
+
+### Choices saved by an earlier version
+
+Earlier versions kept the choices under the sign-in's name (`choices/<name>`), so a rename lost them. The first call for a sign-in, or the scheduled check, takes them over to its id when they were saved for that very account: the same access portal, connected at the same time.
+
+- **A sign-in renamed before the update** starts with nothing marked. Its old entry is left as it is and goes to nobody, and no message says so: check your production marks after the update. Renaming the sign-in back to its old name, using it once and renaming it again brings the marks over.
+- **Going back to an earlier version:** the entry under the name is kept, marked `taken_over`, so that version finds the choices as they were at the update, as long as the sign-in still has that name. Marks made since are not in it: check them before you rely on them there. After updating again, the marks that version saved join the newer ones; where the two differ, the account is production. The newer default stays.
+- **A connect from before account ids** gives no id. Every function that needs the choices then refuses with `ConnectNotReady`, and nothing saved is touched. If such a connect ran for a while and rewrote a sign-in, the next connect gives it a new id, and its choices start over.
 
 ### Connect a sign-in
 
 Open **AWS** in iii's console. If you already have several sign-ins and no default, choose one by name. An empty list of AWS accounts means the portal has no assignments for that sign-in. You can refresh the list after your administrator assigns a role.
 
-To connect for the first time, open your AWS access portal, choose **Access keys** for a permission set and find **IAM Identity Center credentials**. Paste the **SSO Start URL** into the AWS page in iii. The sign-in gets the next free name, starting with `main`; you can rename it on **Connections**. Do that before marking accounts: production marks and the default role are kept under the name, so they start over after a rename.
+To connect for the first time, open your AWS access portal, choose **Access keys** for a permission set and find **IAM Identity Center credentials**. Paste the **SSO Start URL** into the AWS page in iii. The sign-in gets the next free name, starting with `main`; you can rename it on **Connections** at any time, and its production marks and default role stay.
 
 Enter the **SSO Region** unless the URL already names it. Connect takes the start URL in each of AWS's forms: `https://d-0123456789.awsapps.com/start` or a chosen `https://<name>.awsapps.com/start`, which need the region; and the dual-stack `https://<instance>.portal.<region>.app.aws` or IPv4 `https://<instance>.<region>.portal.amazonaws.com`, whose address names the region, so the field stays empty. That region can differ from the region your resources are in.
 

@@ -40,14 +40,14 @@ import { signInStateLive, startSignInLive } from "./sign-in.ts";
 
 export const listAccountsLive = implement(listAccounts, ({ account }) =>
   current(account).pipe(
-    Effect.flatMap(({ saved, signIn }) => view(signIn, saved)),
+    Effect.flatMap(({ saved, signIn }) => view(signIn.name, saved)),
     Effect.tap((seen) => note({ accounts: seen.accounts.length }))
   )
 );
 
 export const refreshAccountsLive = implement(refreshAccounts, ({ account }) =>
   refresh(account).pipe(
-    Effect.flatMap(({ saved, signIn }) => view(signIn, saved)),
+    Effect.flatMap(({ saved, signIn }) => view(signIn.name, saved)),
     Effect.tap((seen) => note({ accounts: seen.accounts.length }))
   )
 );
@@ -81,7 +81,7 @@ export const setDefaultLive = implement(
             };
       });
       yield* note({ default: chosen === undefined ? "cleared" : "set" });
-      return yield* view(signIn, after);
+      return yield* view(signIn.name, after);
     })
 );
 
@@ -100,7 +100,7 @@ export const setProductionLive = implement(
         marks: { ...before.marks, [aws_account_id]: production },
       }));
       yield* note({ production });
-      return yield* view(signIn, after);
+      return yield* view(signIn.name, after);
     })
 );
 

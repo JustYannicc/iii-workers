@@ -15,7 +15,7 @@ import {
   runScript,
 } from "../src/contracts.ts";
 import type { Approval } from "../src/contracts.ts";
-import { agentCall, standIn } from "./stand-in.ts";
+import { agentCall, standIn, WORK_ID } from "./stand-in.ts";
 
 type StandIn = ReturnType<typeof standIn>;
 
@@ -105,5 +105,5 @@ test("the scheduled check drops the approvals an earlier version prepared, and k
   const result = await world.run(call(checkAccounts, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(stored(key), gone);
-  assert.notDeepEqual(stored("choices/work"), gone);
+  assert.notDeepEqual(stored(`account/${WORK_ID}`), gone);
 });
