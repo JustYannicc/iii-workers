@@ -202,7 +202,10 @@ export const setAliasEnabled = defineFunction({
 const DELETE_ALIAS = "simplelogin::aliases::delete";
 
 // Whether SimpleLogin keeps a deleted alias for 30 days or deletes it at once is the person's own
-// setting there, which its API does not say: so it asks as a deletion for good.
+// setting there, which its API does not say: so it asks as a deletion for good. One on a domain or
+// subdomain of the person's own always goes at once. SimpleLogin puts its address on a list of that
+// domain and makes no alias of it again, until the person takes it off the list on its website; an
+// address on one of SimpleLogin's own domains is never made again.
 const DeleteAliasInput = Schema.Struct({
   ...ById.fields,
   email_now: Schema.NonEmptyString.annotate({
@@ -217,7 +220,7 @@ const deleteAliasLine = ({
   id,
 }: typeof DeleteAliasInput.Type) =>
   approvalLine(
-    line`Delete the SimpleLogin alias ${exact(email_now)}: mail to it bounces, and nobody gets the address again. It may be gone at once`,
+    line`Delete the SimpleLogin alias ${exact(email_now)}, maybe at once, on your own domain always. Mail to it bounces, nobody else ever gets it`,
     { account: named, id }
   );
 
@@ -227,7 +230,7 @@ export const aliasDeletion = asked(DeleteAliasInput, deleteAliasLine);
 export const deleteAlias = defineFunction({
   approvalDescribe: describeId({ id: DELETE_ALIAS }),
   description:
-    "Deletes an alias, on the person's approval of exactly this call, which names its address: mail to it bounces, and SimpleLogin never gives the address out again. Unless the person set SimpleLogin to delete at once, they can restore it there for 30 days.",
+    "Deletes an alias, on the person's approval of exactly this call, which names its address: mail to it bounces, and nobody else ever gets the address. One on a domain of SimpleLogin's can be restored there for 30 days, unless the person set it to delete at once, and is never made again after that. One on a domain or subdomain of their own is gone at once, whatever they set: its address can only be made anew, as another alias, once they took it off that domain's list of deleted aliases (simplelogin::domains::trash) on SimpleLogin's website.",
   error: DeletionFailure,
   id: DELETE_ALIAS,
   onBehalf: "deletes_for_good",

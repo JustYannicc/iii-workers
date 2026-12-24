@@ -123,7 +123,8 @@ const DeleteMailboxInput = Schema.Struct({
 /**
  * What becomes of the aliases that forward to a mailbox once it is gone. SimpleLogin keeps one that
  * has another mailbox too, and moves the rest to its trash, or deletes them at once when the person
- * set it so there (its API does not say which).
+ * set it so there (its API does not say which). Those on a domain of the person's own always go at
+ * once.
  */
 const aliasesThen = (many: number, to: string | undefined) => {
   if (many === 0) {
@@ -135,8 +136,8 @@ const aliasesThen = (many: number, to: string | undefined) => {
       : line`Its ${many} aliases forward to ${exact(to)} instead`;
   }
   return many === 1
-    ? line`Its one alias goes too unless it has another mailbox, to the trash or, if you set it so, at once`
-    : line`Of its ${many} aliases, those without another mailbox go too, to the trash or, if you set it so, at once`;
+    ? line`Its one alias goes too unless it has another mailbox, maybe at once, on your own domain always`
+    : line`Of its ${many} aliases, those without another mailbox go too, maybe at once, on your own domain always`;
 };
 
 const deleteMailboxLine = ({
@@ -157,7 +158,7 @@ export const mailboxDeletion = asked(DeleteMailboxInput, deleteMailboxLine);
 export const deleteMailbox = defineFunction({
   approvalDescribe: describeId({ id: DELETE_MAILBOX }),
   description:
-    "Removes a mailbox that is not the default, for good, on the person's approval of exactly this call, which names it. Its aliases move to transfer_aliases_to. When that is left out, those that forward to another mailbox too stay, and the rest go to SimpleLogin's trash, or are deleted at once when the person set it so there.",
+    "Removes a mailbox that is not the default, for good, on the person's approval of exactly this call, which names it. Its aliases move to transfer_aliases_to. When that is left out, those that forward to another mailbox too stay, and the rest go to SimpleLogin's trash for 30 days, or are deleted at once: when the person set it so there, and always when they are on a domain or subdomain of their own.",
   error: DeletionFailure,
   id: DELETE_MAILBOX,
   onBehalf: "deletes_for_good",
@@ -212,7 +213,7 @@ export const updateDomain = defineFunction({
 
 export const domainTrash = defineFunction({
   description:
-    "Lists the aliases deleted from one of the account's own domains; SimpleLogin refuses to make them again.",
+    "Lists the aliases deleted from one of the account's own domains; SimpleLogin refuses to make them again until the person takes them off this list on its website.",
   error: Failure,
   id: "simplelogin::domains::trash",
   input: Schema.Struct({ account, id: NumericId }),
