@@ -1,0 +1,200 @@
+// What a run does next, from its definition, what started it and the results it has so far. Pure and
+// repeatable: the same results always give the same next call under the same id, so a run goes on
+// after any restart from what the harness kept, and no step is made twice.
+import type * as Schema from "effect/Schema";
+
+import type {
+  AskStep,
+  CallStep,
+  EachStep,
+  IfStep,
+  Step,
+  ThinkStep,
+} from "./definition.ts";
+import { fill, isList, judge } from "./values.ts";
+import type { Known } from "./values.ts";
+
+/** One finished call of a run, by the id `next` gave it. */
+export interface Result {
+  readonly failed: boolean;
+  /** What it answered; of a failed one, `{ failed: true, message }`. */
+  readonly value: Schema.Json;
+  /** Why it failed, in words. */
+  readonly message?: string;
+}
+
+export interface NextCall {
+  readonly kind: "call";
+  /** The step's id, and for a step inside `each` the item's number after it: `save.2`. */
+  readonly callId: string;
+  readonly step: string;
+  readonly title: string;
+  readonly function: string;
+  readonly payload: Schema.Json;
+}
+
+export type Next =
+  | NextCall
+  | { readonly kind: "done" }
+  | {
+      readonly kind: "failed";
+      readonly step: string;
+      readonly title: string;
+      readonly why: string;
+    };
+
+/** The function a `think` step calls: this worker's own. */
+export const THINK = "apps::think";
+/** The function an `ask` step calls: the harness's own question card. */
+export const ASK = "harness::ask";
+
+/** The longest list `each` goes through. */
+export const MOST_ITEMS = 100;
+
+/** What an `ask` step's card is headed with: the harness hands the answer back as `<header>: …`. */
+export const headerOf = (step: AskStep): string =>
+  step.title.replaceAll(/\s+/gu, " ").trim().slice(0, 60);
+
+type Walked =
+  | { readonly kind: "through"; readonly known: Known }
+  | { readonly kind: "ended"; readonly next: Next };
+
+type Walk = (steps: readonly Step[], known: Known, suffix: string) => Walked;
+
+const ended = (next: Next): Walked => ({ kind: "ended", next });
+
+const failed = (step: Step, why: string): Walked =>
+  ended({ kind: "failed", step: step.id, title: step.title, why });
+
+const lacks = (step: Step, path: string) =>
+  failed(step, `There is no ${path} to use here.`);
+
+const withKnown = (known: Known, name: string, value: Schema.Json): Known =>
+  new Map(known).set(name, value);
+
+/** The steps that make a call. */
+export type CallingStep = AskStep | CallStep | ThinkStep;
+
+/** The function a step calls. */
+export const functionOf = (step: CallingStep): string => {
+  if (step.kind === "call") {
+    return step.function;
+  }
+  return step.kind === "think" ? THINK : ASK;
+};
+
+/** Its arguments, not filled yet. */
+const argumentsOf = (step: CallingStep): Schema.Json => {
+  if (step.kind === "call") {
+    return step.with ?? {};
+  }
+  if (step.kind === "think") {
+    return { answer: step.answer, prompt: step.prompt };
+  }
+  const options = step.options.map((label) => ({ label }));
+  return {
+    questions: [{ header: headerOf(step), options, question: step.question }],
+  };
+};
+
+const request = (
+  step: CallingStep,
+  known: Known,
+  suffix: string,
+  results: ReadonlyMap<string, Result>
+): Walked => {
+  const callId = `${step.id}${suffix}`;
+  const result = results.get(callId);
+  if (result !== undefined) {
+    const goesOn = step.kind === "call" && step.ifItFails === "goOn";
+    return result.failed && !goesOn
+      ? failed(step, result.message ?? "It failed without saying why.")
+      : { kind: "through", known: withKnown(known, step.id, result.value) };
+  }
+  const filled = fill(argumentsOf(step), known);
+  return filled.ok
+    ? ended({
+        callId,
+        function: functionOf(step),
+        kind: "call",
+        payload: filled.value,
+        step: step.id,
+        title: step.title,
+      })
+    : lacks(step, filled.missing);
+};
+
+const each = (
+  step: EachStep,
+  known: Known,
+  suffix: string,
+  walk: Walk
+): Walked => {
+  const list = fill(step.list, known);
+  if (!list.ok) {
+    return lacks(step, list.missing);
+  }
+  if (!isList(list.value)) {
+    return failed(step, "What it should go through is not a list.");
+  }
+  if (list.value.length > MOST_ITEMS) {
+    return failed(
+      step,
+      `The list has ${list.value.length} items; it goes through at most ${MOST_ITEMS}.`
+    );
+  }
+  for (const [index, item] of list.value.entries()) {
+    const walked = walk(
+      step.steps,
+      withKnown(known, step.as, item),
+      `${suffix}.${index}`
+    );
+    if (walked.kind === "ended") {
+      return walked;
+    }
+  }
+  // What was learned inside stays inside: outside, one item's results would pass for all.
+  return { kind: "through", known };
+};
+
+const choose = (
+  step: IfStep,
+  known: Known,
+  suffix: string,
+  walk: Walk
+): Walked => {
+  const judged = judge(step.when, known);
+  return judged.ok
+    ? walk(judged.holds ? step.yes : (step.no ?? []), known, suffix)
+    : lacks(step, judged.missing);
+};
+
+export const nextOf = (
+  steps: readonly Step[],
+  event: Schema.Json,
+  results: ReadonlyMap<string, Result>
+): Next => {
+  const walk: Walk = (list, known, suffix) => {
+    let current = known;
+    for (const step of list) {
+      if (step.kind === "stop") {
+        return ended({ kind: "done" });
+      }
+      let walked: Walked;
+      if (step.kind === "each") {
+        walked = each(step, current, suffix, walk);
+      } else if (step.kind === "if") {
+        walked = choose(step, current, suffix, walk);
+      } else {
+        walked = request(step, current, suffix, results);
+      }
+      if (walked.kind === "ended") {
+        return walked;
+      }
+      current = walked.known;
+    }
+    return { kind: "through", known: current };
+  };
+  const walked = walk(steps, new Map([["event", event]]), "");
+  return walked.kind === "ended" ? walked.next : { kind: "done" };
+};

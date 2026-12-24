@@ -25,6 +25,7 @@
     "./private-sql": "./src/private-sql.ts",
     "./queue": "./src/queue.ts",
     "./rate-limiter-store": "./src/rate-limiter-store.ts",
+    "./router-wire": "./src/router-wire.ts",
     "./schedule": "./src/schedule.ts",
     "./secrets": "./src/secrets.ts",
     "./secrets-manager": "./src/secrets-manager.ts",
