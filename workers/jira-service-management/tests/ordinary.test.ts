@@ -112,7 +112,7 @@ test("a routing rule for a working week names its hours and their time zone", ()
       names: { team: "Roofers", whom: ["Nights"] },
       teamId: ID.team,
     }),
-    'Add a routing rule for the alarms of the team "Roofers" (id …8e1b07): for EVERY alert, called "Working hours", CALLS escalation "Nights" (id …1b9c21), only Mon–Fri 08:00–18:00, in the time zone "Europe/Paris". As default account'
+    'Add a routing rule for the alarms of the team "Roofers" (id …8e1b07): for EVERY alert, called "Working hours", CALLS escalation "Nights" (id …1b9c21), only Mon–Fri 08:00–18:00, time zone "Europe/Paris". As default account'
   );
 });
 
@@ -192,7 +192,7 @@ test("a role says once what it allows and once what it does not, and that it may
 });
 
 const hoursOf = (restrictions: readonly Schema.JsonObject[]) =>
-  /only (?<hours>.*), in the time zone/u.exec(
+  /only (?<hours>.*), time zone/u.exec(
     lineOf("ops::create-routing-rule", {
       body: {
         notify: { type: "none" },

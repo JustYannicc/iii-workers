@@ -1,6 +1,6 @@
 // Why a call that says too little is refused before the person is asked: it would do nothing, or
 // Jira would choose for it.
-import { valueAt } from "atlassian";
+import { textAt, valueAt } from "atlassian";
 import type { Given, Show } from "atlassian";
 import { Predicate } from "effect";
 
@@ -27,3 +27,19 @@ export const changesNothing =
     Object.keys(shows).some((path) => says(given, path))
       ? undefined
       : "it names nothing to change";
+
+const NUMBER = /^\d{1,9}$/u;
+/**
+ * Refuses a call whose names under `keys` are no numbers: the line has them without quotes, and
+ * words there would read as the line's own.
+ */
+export const notNumbers =
+  (...keys: readonly string[]) =>
+  (given: Given): string | undefined => {
+    const wrong = keys.find(
+      (key) => !NUMBER.test(textAt(given, "names", key) ?? "")
+    );
+    return wrong === undefined
+      ? undefined
+      : `names.${wrong} has to be a number`;
+  };

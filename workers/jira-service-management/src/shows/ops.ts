@@ -98,9 +98,15 @@ export const partiesSaid = (parties: readonly Party[], most: number) =>
       : said;
   });
 
-/** Said after a list in which people stand by name alone: two of one name read the same there. */
-const leftOut = (parties: readonly Party[], most: number) =>
-  most < ROOM && parties.some(isPerson) ? " (no ids)" : "";
+/** Said after a list in which somebody stands by name alone. */
+const leftOut = (parties: readonly Party[], most: number) => {
+  const said = partiesSaid(parties, most);
+  return parties.some(
+    (party, place) => isPerson(party) && said[place] === shownName(party, most)
+  )
+    ? " (no ids)"
+    : "";
+};
 
 /** The names a call carries for its refs, those `ahead` of these left out. */
 const namesFrom = (

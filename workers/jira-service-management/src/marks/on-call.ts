@@ -17,7 +17,13 @@ import {
 import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept, keptOf } from "../before.ts";
-import { changesNothing, lacks } from "../lacks.ts";
+import { changesNothing, lacks, notNumbers } from "../lacks.ts";
+import {
+  notifyDropped,
+  rotationsDropped,
+  stepsDropped,
+  tagsDropped,
+} from "../names/dropped.ts";
 import {
   escalationName,
   forwardingNow,
@@ -38,6 +44,8 @@ import {
 } from "../names/ops.ts";
 import { asks, idsAt } from "../names/reads.ts";
 import {
+  becomes,
+  dropsAll,
   nowUnclear,
   onceOver,
   policiesDo,
@@ -45,7 +53,14 @@ import {
   switched,
   switches,
 } from "../shows/maintenance.ts";
-import { calledWithId, eachNamed, named, withId } from "../shows/named.ts";
+import {
+  calledWithId,
+  eachNamed,
+  insteadOf,
+  named,
+  noLonger,
+  withId,
+} from "../shows/named.ts";
 import { criteria, startingOver, steps, whom } from "../shows/ops.ts";
 import { moment, onDate, onlyIn } from "../shows/when.ts";
 import { OPS } from "../site.ts";
@@ -101,19 +116,20 @@ const wrongResponder = (given: Given) =>
 const inNoRotation = (given: Given) => {
   const rotations = valueAt(given, "body", "rotationIds");
   return Array.isArray(rotations) && rotations.length === 0
-    ? "body.rotationIds has to name a rotation: null is every one, and Atlassian does not say what an empty list is"
+    ? "body.rotationIds has to name a rotation, or be left out for every one: Atlassian does not say what an empty list is"
     : undefined;
 };
 const wrongOverride = (given: Given) =>
   wrongResponder(given) ?? inNoRotation(given);
-const onRotations: Show = (value, { given, most, names }) => {
-  if (value === null) {
-    return "in every rotation";
-  }
-  return Array.isArray(value) && value.length === names("rotations").length
-    ? `only in the rotations ${eachNamed(textsAt(given, "body", "rotationIds"), names("rotations"), most)}`
+/** Atlassian takes an override that names no rotation for every one. */
+const inEvery = (given: Given) =>
+  valueAt(given, "body", "rotationIds") === undefined
+    ? ", in every rotation"
+    : "";
+const onRotations: Show = (value, { given, most, names }) =>
+  Array.isArray(value) && value.length === names("rotations").length
+    ? `only in rotations ${eachNamed(textsAt(given, "body", "rotationIds"), names("rotations"), most)}`
     : undefined;
-};
 const override = {
   "body.responder": whom("on call"),
   "body.rotationIds": onRotations,
@@ -124,7 +140,7 @@ const schedule = {
   "body.enabled": ON,
   "body.name": exact("called"),
   "body.teamId": calledWithId("for the team", "team"),
-  "body.timezone": exact("in the time zone"),
+  "body.timezone": exact("time zone"),
 } satisfies Readonly<Record<string, Show>>;
 const { "body.name": _named, ...others } = schedule;
 const newSchedule = { ...others, "body.enabled": NEW_ON };
@@ -191,7 +207,7 @@ const routing = {
   "body.notify": whom("CALLS"),
   "body.order": exact("at the place"),
   "body.timeRestriction": onlyIn,
-  "body.timezone": exact("in the time zone"),
+  "body.timezone": exact("time zone"),
 } satisfies Readonly<Record<string, Show>>;
 /** Its hours are of a time zone, which Atlassian chooses for whoever leaves it out. */
 const ZONE = lacks(
@@ -295,6 +311,7 @@ export const onCall: DeskMarks = {
       ["order"]
     ),
     mark: "sends",
+    refusedFor: notNumbers("place"),
     why: ONE_TEAM,
   },
   "ops::create-escalation": {
@@ -352,7 +369,7 @@ export const onCall: DeskMarks = {
       },
       said: [...DATES, "scheduleId"],
       says: (call) =>
-        `Change for a while who is on call in ${theSchedule(call)}, ${until(call)}`,
+        `Change for a while who is on call in ${theSchedule(call)}, ${until(call)}${inEvery(call.given)}`,
     }),
     mark: "sends",
     refusedFor: wrongOverride,
@@ -449,7 +466,9 @@ export const onCall: DeskMarks = {
     }),
     before: policyNow,
     mark: "sends",
-    refusedFor: lacks("body.order", "has to be the new place"),
+    refusedFor: (given) =>
+      notNumbers("place")(given) ??
+      lacks("body.order", "has to be the new place")(given),
     why: ONE_TEAM,
   },
   "ops::team-policies-disable-global-policy": {
@@ -479,10 +498,12 @@ export const onCall: DeskMarks = {
         escalation: escalationName,
         team: teamName(),
         whom: theirNames("body.rules.recipient"),
+        // Last, so that what the call is about is held first.
+        dropped: stepsDropped,
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `Change the escalation ${withId(call, "escalation", "id")} of ${theTeam(call)}${valueAt(call.given, "body", "rules") === undefined ? "" : ", ALL its steps"}`,
+        `Change the escalation ${withId(call, "escalation", "id")} of ${theTeam(call)}${valueAt(call.given, "body", "rules") === undefined ? "" : ", ALL its steps"}${noLonger(call, "CALLING")}`,
     }),
     before: now(
       "/teams/{team}/escalations/{escalation}",
@@ -521,10 +542,15 @@ export const onCall: DeskMarks = {
   "ops::update-heartbeat": {
     asks: asks({
       also: heartbeat,
-      names: { heartbeat: heartbeatThere, team: teamName() },
+      names: {
+        heartbeat: heartbeatThere,
+        team: teamName(),
+        // Last, so that what the call is about is held first.
+        dropped: tagsDropped,
+      },
       said: ["name", "teamId"],
       says: (call) =>
-        `Change the alarm for a quiet system, the heartbeat ${whole(call.name("heartbeat"))} of ${theTeam(call)}`,
+        `Change the alarm for a quiet system, the heartbeat ${whole(call.name("heartbeat"))} of ${theTeam(call)}${noLonger(call, "tagged")}`,
     }),
     before: keptOf(
       (at, given) =>
@@ -566,10 +592,12 @@ export const onCall: DeskMarks = {
         rotations: rotationNames,
         schedule: scheduleName(),
         whom: theirNames("body.responder"),
+        // Last, so that what the call is about is held first.
+        dropped: rotationsDropped,
       },
       said: [...DATES, "alias", "scheduleId"],
       says: (call) =>
-        `Change who is on call for a while in ${theSchedule(call)}, now ${nobodyOr(call.name("now"))}, ${until(call)}`,
+        `Change who stands in on ${theSchedule(call)}, now ${nobodyOr(call.name("now"))}, ${until(call)}${inEvery(call.given)}${noLonger(call, "in")}`,
     }),
     before: now(
       "/schedules/{schedule}/overrides/{alias}",
@@ -591,7 +619,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "scheduleId"],
       says: (call) =>
-        `Change the rotation ${withId(call, "rotation", "id")} of ${theSchedule(call)}, now ${call.names("now").map(nobodyOr).join(", ") || "NOBODY"}`,
+        `Change the rotation ${withId(call, "rotation", "id")} of ${theSchedule(call)}, now ${call.names("now").map(nobodyOr).join(", ") || "NOBODY"}${insteadOf(call, { "body.timeRestriction": "hours" })}`,
     }),
     before: now(
       "/schedules/{schedule}/rotations/{rotation}",
@@ -623,10 +651,12 @@ export const onCall: DeskMarks = {
         rule: routingRuleName,
         team: teamName(),
         whom: theirNames("body.notify"),
+        // Last, so that what the call is about is held first.
+        dropped: notifyDropped,
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `Change the routing rule ${theRule(call)} of ${theTeam(call)}`,
+        `Change routing rule ${theRule(call)} of team ${withId(call, "team", "teamId")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" })}${noLonger(call, "CALLING")}`,
     }),
     before: now(
       "/teams/{team}/routing-rules/{rule}",
@@ -672,7 +702,7 @@ export const onCall: DeskMarks = {
       },
       said: ["id", "teamId"],
       says: (call) =>
-        `${silencing(call)}Change ${theMaintenance(call)} of ${theTeam(call)}, now ${switches(call)}${policiesDo(call)}`,
+        `${silencing(call)}Change ${theMaintenance(call)} of ${theTeam(call)}, ${becomes(call)}`,
     }),
     before: now(
       "/teams/{team}/maintenances/{maintenance}",
@@ -682,6 +712,7 @@ export const onCall: DeskMarks = {
     mark: "sends",
     refusedFor: (given) =>
       nowUnclear(given) ??
+      dropsAll(given) ??
       changesNothing({
         ...maintenance,
         "body.endDate": exact(""),

@@ -14,9 +14,10 @@ import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
+import { rulePartsDropped } from "../names/dropped.ts";
 import { contactNow, ownRuleName, scheduleNames } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
-import { eachNamed, withId } from "../shows/named.ts";
+import { eachNamed, insteadOf, noLonger, withId } from "../shows/named.ts";
 import { again, criteria, ownSteps, reachedAt } from "../shows/ops.ts";
 import { onlyIn } from "../shows/when.ts";
 import { OPS } from "../site.ts";
@@ -60,10 +61,14 @@ const STEP = {
   "body.sendAfter": exact("after minutes"),
 } satisfies Readonly<Record<string, Show>>;
 
+/** Atlassian wants the name with every change; one that stays says nothing. */
+const renamed: Show = (value, call) =>
+  value === call.name("rule") ? "" : exact("called")(value, call);
+
 const theRule = (
   call: Pick<LineOf<"rule">, "most" | "name" | "text">,
   field: string
-) => `this account's own notification rule ${withId(call, "rule", field)}`;
+) => `this account's own alarm rule ${withId(call, "rule", field)}`;
 
 const RELIED_ON = "A team relies on reaching whoever is on call.";
 /** Of whom is on call, not of alerts: such a rule has schedules, and no criteria. */
@@ -72,7 +77,7 @@ const OF_SCHEDULES = new Set(["schedule-end", "schedule-start"]);
 const everyAlert = (given: Given) =>
   valueAt(given, "body", "criteria") === undefined &&
   !OF_SCHEDULES.has(textAt(given, "body", "actionType") ?? "");
-const ONLY_FIRST = "Only the first that fits counts";
+const ONLY_FIRST = "The first that fits counts";
 
 export const reaching: DeskMarks = {
   "ops::activate": {
@@ -141,10 +146,16 @@ export const reaching: DeskMarks = {
   },
   "ops::update-notification-rule": {
     asks: asks({
-      also: { ...RULE, "body.name": exact("called") },
-      names: { rule: ownRuleName(), schedules: scheduleNames },
+      also: { ...RULE, "body.name": renamed },
+      names: {
+        rule: ownRuleName(),
+        schedules: scheduleNames,
+        // Last, so that what the call is about is held first.
+        dropped: rulePartsDropped,
+      },
       said: ["id"],
-      says: (call) => `Change ${theRule(call, "id")}. ${ONLY_FIRST}`,
+      says: (call) =>
+        `Change ${theRule(call, "id")}${insteadOf(call, { "body.criteria": "conditions", "body.timeRestriction": "hours" })}${noLonger(call, "with")}. ${ONLY_FIRST}`,
     }),
     before: kept(
       (at, given) =>

@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
 import { ASSETS } from "../site.ts";
+import { droppedOf } from "./dropped.ts";
 import { all, has, idAt, known, people, text } from "./reads.ts";
 import type { Fails, Needs, Reads, Site } from "./reads.ts";
 
@@ -121,12 +122,16 @@ export const typePlace: Reads = one({
     ),
 });
 
-const DONE = "DONE";
-/** Whether a run of an import is over, by the one status Atlassian documents for that. */
+/**
+ * The two of Atlassian's statuses that end a run.
+ * https://developer.atlassian.com/cloud/assets/imports-rest-api-guide/workflow/
+ */
+const OVER = new Set(["CANCELLED", "DONE"]);
+/** Whether a run of an import is over. */
 export const RUN = { ended: "ended", going: "not ended" } as const;
 export const runNow: Reads = one({
   description:
-    "Whether the run is over: ended when jira-service-management::assets::status-of-import-execution answers the status DONE, else: not ended.",
+    "Whether the run is over: ended when jira-service-management::assets::status-of-import-execution answers the status DONE or CANCELLED, else: not ended.",
   of: [],
   read: (given, site) =>
     site
@@ -142,7 +147,7 @@ export const runNow: Reads = one({
       .pipe(
         service.as(Schema.Struct({ status: text })),
         Effect.map(({ status }) => {
-          const said = status === DONE ? RUN.ended : RUN.going;
+          const said = OVER.has(status ?? "") ? RUN.ended : RUN.going;
           return known(status) === undefined ? undefined : said;
         })
       ),
@@ -357,3 +362,77 @@ export const valueNames: Reads = several({
       );
     }),
 });
+
+const left = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(Schema.NullOr(schema));
+/** A value as Assets answers it: a text, or what it stands for, each in a place of its own. */
+const Value = Schema.Struct({
+  displayValue: text,
+  group: left(Schema.Struct({ name: text })),
+  referencedObject: left(Schema.Struct({ objectKey: text })),
+  status: left(Schema.Struct({ id: text })),
+  user: left(Schema.Struct({ key: text })),
+  value: text,
+});
+export const HeldObject = Schema.Struct({
+  attributes: Schema.Array(
+    Schema.Struct({
+      objectAttributeValues: left(Schema.Array(Value)),
+      objectTypeAttributeId: text,
+    })
+  ),
+});
+
+/** A value in the shape that sets it back. */
+export const settableAs = ({
+  group,
+  referencedObject,
+  status,
+  user,
+  value,
+}: typeof Value.Type) => ({
+  value:
+    referencedObject?.objectKey ??
+    user?.key ??
+    group?.name ??
+    status?.id ??
+    value,
+});
+
+/**
+ * The values an attribute that holds several, or is emptied, has now and loses. One value in place
+ * of one other is an ordinary change, and comes back as `before`.
+ */
+export const valuesDropped: Reads = droppedOf(
+  ["body.attributes"],
+  "Each value that an attribute of the call which holds several now, or is emptied, no longer has after this, by the attribute's name and the value as Assets shows it (displayValue), as in: Owner: Ada Lovelace.",
+  (given, site) =>
+    Effect.gen(function* readsDropped() {
+      const kinds = yield* attributesOf(site, given);
+      const held = yield* at(
+        site,
+        given,
+        "/object/{id}",
+        idAt(given, "id")
+      ).pipe(service.as(HeldObject));
+      return all(
+        attributesIn(given).flatMap(({ id, values }) => {
+          const now =
+            held.attributes.find((each) => each.objectTypeAttributeId === id)
+              ?.objectAttributeValues ?? [];
+          const called = known(kinds.find((each) => each.id === id)?.name);
+          return now.length > 1 || values.length === 0
+            ? now
+                .filter(
+                  (each) => !values.includes(settableAs(each).value ?? "")
+                )
+                .map((each) =>
+                  all([called, known(each.displayValue ?? each.value)])?.join(
+                    ": "
+                  )
+                )
+            : [];
+        })
+      );
+    })
+);

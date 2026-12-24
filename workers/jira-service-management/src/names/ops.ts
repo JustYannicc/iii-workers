@@ -367,10 +367,10 @@ export const scheduleNames: Reads = several({
     ).pipe(Effect.map(all)),
 });
 
-const Party = Schema.Struct({ id: text, type: text });
+export const Party = Schema.Struct({ id: text, type: text });
 const nobody = (type: string | null | undefined) =>
   type === "noone" || type === "none";
-const partyName = (
+export const partyName = (
   at: Site,
   { id, type }: typeof Party.Type,
   team = ""
@@ -509,7 +509,7 @@ export const maintenanceName: Reads = one({
 /** What a maintenance switches off or on now, each by its state, its kind and its name. */
 export const switchedNow: Reads = several({
   description:
-    "Each integration, sync or policy it switches now: ON or OFF, its kind, its name, as in: OFF policy Quiet hours (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules: a state of disabled is OFF).",
+    "Each integration, sync or policy it switches now: ON or OFF, its kind, its name and the last six characters of its id, or all of a short one, as in: OFF policy Quiet hours (id …1e9b42) (jira-service-management::ops::get-team-maintenance or ::get-global-maintenance, rules: a state of disabled is OFF).",
   of: [],
   read: (given, at) =>
     maintenanceAt(at, given).pipe(
@@ -525,7 +525,11 @@ export const switchedNow: Reads = several({
               Effect.map((name) =>
                 name === undefined
                   ? undefined
-                  : switchName(state ?? "", entity.type ?? "", name)
+                  : switchName(state ?? "", {
+                      id: entity.id ?? "",
+                      kind: entity.type ?? "",
+                      name,
+                    })
               )
             )
           )

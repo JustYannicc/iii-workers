@@ -1,8 +1,11 @@
 // Things two can share the name of: a schedule, a policy, an integration, a team. The line has the
 // id beside the name, or a Yes to one could be a Yes to the other. A long name may be cut there,
 // where it can be seen; the id never goes.
-import { quoted, shownId, textAt, whole } from "atlassian";
+import { quoted, shownId, textAt, valueAt, whole } from "atlassian";
 import type { LineOf, Show } from "atlassian";
+
+/** Below this much room for each text a line says the same in fewer words. */
+export const ROOM = 24;
 
 export const named = (name: string, id: string, most: number) =>
   `${quoted(name, most)} (id ${shownId(id)})`;
@@ -30,6 +33,36 @@ export const calledWithId =
     value === null
       ? `${label} none`
       : `${label} ${named(name(key), textAt({ value }, "value") ?? "", most)}`;
+
+/** What a call's new list leaves out of the one there is now, by the names it carries for that. */
+export const noLonger = (
+  { names }: { readonly names: (key: "dropped") => readonly string[] },
+  what: string
+) => {
+  const dropped = names("dropped");
+  return dropped.length === 0
+    ? ""
+    : `, no longer ${what} ${dropped.map(whole).join(", ")}`;
+};
+
+/**
+ * That conditions or hours a call gives take the place of those there are. What those were is not
+ * in the line; the answer has it as `before`.
+ */
+export const insteadOf = (
+  { given, most }: Pick<LineOf<string>, "given" | "most">,
+  fields: Readonly<Record<string, string>>
+) => {
+  const replaced = Object.entries(fields).flatMap(([field, what]) =>
+    valueAt(given, ...field.split(".")) === undefined ? [] : [what]
+  );
+  if (replaced.length === 0) {
+    return "";
+  }
+  return most < ROOM
+    ? `, new ${replaced.join(" and ")}`
+    : `, in place of its ${replaced.join(" and ")} of now`;
+};
 
 /** Several of them, `names` in the order of `ids`. */
 export const eachNamed = (

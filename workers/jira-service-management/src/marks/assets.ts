@@ -5,21 +5,24 @@ import type { Given, LineOf, Show } from "atlassian";
 import { Effect, Schema } from "effect";
 
 import { idOf } from "../before.ts";
-import { lacks } from "../lacks.ts";
+import { lacks, notNumbers } from "../lacks.ts";
 import {
+  HeldObject,
   attributeNames,
   attributesIn,
   connectedTo,
   objectName,
   objectTypeName,
   referringTo,
+  settableAs,
   typeOfObject,
   valueNames,
+  valuesDropped,
 } from "../names/assets.ts";
-import { asks, text } from "../names/reads.ts";
+import { asks } from "../names/reads.ts";
 import type { Site } from "../names/reads.ts";
 import { service } from "../service.ts";
-import { numbered, withId } from "../shows/named.ts";
+import { noLonger, numbered, withId } from "../shows/named.ts";
 import { every, hasOnly, isRecord } from "../shows/parts.ts";
 import { ASSETS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
@@ -69,41 +72,8 @@ const attributes: Show = (value, { given, most, names }) => {
 const theObject = ({ most, name }: Pick<LineOf<"object">, "most" | "name">) =>
   `the object ${numbered(name("object"), most)}`;
 
-const left = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(Schema.NullOr(schema));
-/** A value as Assets answers it: a text, or what it stands for, each in a place of its own. */
-const Value = Schema.Struct({
-  group: left(Schema.Struct({ name: text })),
-  referencedObject: left(Schema.Struct({ objectKey: text })),
-  status: left(Schema.Struct({ id: text })),
-  user: left(Schema.Struct({ key: text })),
-  value: text,
-});
-const Held = Schema.Struct({
-  attributes: Schema.Array(
-    Schema.Struct({
-      objectAttributeValues: left(Schema.Array(Value)),
-      objectTypeAttributeId: text,
-    })
-  ),
-});
 /** Values as a call sets them; one that Assets does not say in that way stops the change. */
 const Settable = Schema.Array(Schema.Struct({ value: Schema.String }));
-
-const asSet = ({
-  group,
-  referencedObject,
-  status,
-  user,
-  value,
-}: typeof Value.Type) => ({
-  value:
-    referencedObject?.objectKey ??
-    user?.key ??
-    group?.name ??
-    status?.id ??
-    value,
-});
 
 /** The attributes a change sets, as they are, in the shape that sets them back. */
 const attributesNow = (given: Given, at: Site) =>
@@ -114,7 +84,7 @@ const attributesNow = (given: Given, at: Site) =>
       path: `${ASSETS}/object/{id}`,
     })
     .pipe(
-      service.as(Held),
+      service.as(HeldObject),
       Effect.flatMap((held) =>
         Effect.all(
           attributesIn(given).map(({ id }) =>
@@ -123,7 +93,7 @@ const attributesNow = (given: Given, at: Site) =>
                 held.attributes.find(
                   (each) => each.objectTypeAttributeId === id
                 )?.objectAttributeValues ?? []
-              ).map(asSet)
+              ).map(settableAs)
             ).pipe(
               service.as(Settable),
               Effect.map((objectAttributeValues) => ({
@@ -168,6 +138,7 @@ export const assets: DeskMarks = {
         `Delete for good, for everyone, ${theObject(call)} of the type ${whole(call.name("type"))}. ${call.name("requests")} requests and issues and ${call.name("objects")} other objects point to it, and lose that`,
     }),
     mark: "sends",
+    refusedFor: notNumbers("objects", "requests"),
     why: "Atlassian: deleting an object cannot be undone.",
   },
   "assets::object-update": {
@@ -178,10 +149,12 @@ export const assets: DeskMarks = {
         object: objectName,
         type: objectTypeName,
         values: valueNames,
+        // Last, so that what the call is about is held first.
+        dropped: valuesDropped,
       },
       said: ["body.objectTypeId", "id", "workspaceId"],
       says: (call) =>
-        `Change, for everyone, ${theObject(call)} of the type ${withId(call, "type", "body.objectTypeId")}`,
+        `Change, for everyone, ${theObject(call)} of the type ${withId(call, "type", "body.objectTypeId")}${noLonger(call, "with")}`,
     }),
     before: attributesNow,
     mark: "sends",

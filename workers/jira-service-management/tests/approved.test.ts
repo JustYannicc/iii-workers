@@ -131,24 +131,39 @@ test("not approved, nothing is changed and nothing is even read", async () => {
   }
 });
 
+/** Another word of the same shape: a number for a number, and an id at its end stays there. */
+const otherWord = (name: string) =>
+  /^\d+$/u.test(name)
+    ? `${name}1`
+    : name.replace(/(?<id> \(id \S+\))?$/u, "q$<id>");
 /** A name that is another one now; of a list, its first. */
 const another = (name: Schema.Json): Schema.Json => {
   const [first = "", ...rest] = textsAt({ names: [name].flat() }, "names");
-  return Array.isArray(name) ? [`${first}q`, ...rest] : `${first}q`;
+  return Array.isArray(name) ? [otherWord(first), ...rest] : otherWord(first);
 };
+/** One that takes a single word: any other is refused before it is read. */
+const isFixed = (name: Schema.Json) => name === "not ended";
 
 /** Every call once for each name it carries, with that name another one. */
 const renamed = cases.flatMap((one) => {
   const { names = {} } = one.input;
-  return Object.entries(isRecord(names) ? names : {}).map(([key, name]) => ({
-    ...one,
-    input: joined(one.input, {
-      names: joined(isRecord(names) ? names : {}, { [key]: another(name) }),
-      // The heartbeat is given by its name, and the two are held to each other.
-      ...(key === "heartbeat" && { name: "backupq" }),
-    }),
-    key,
-  }));
+  return Object.entries(isRecord(names) ? names : {}).flatMap(([key, name]) =>
+    isFixed(name)
+      ? []
+      : [
+          {
+            ...one,
+            input: joined(one.input, {
+              names: joined(isRecord(names) ? names : {}, {
+                [key]: another(name),
+              }),
+              // The heartbeat is given by its name, and the two are held to each other.
+              ...(key === "heartbeat" && { name: "backupq" }),
+            }),
+            key,
+          },
+        ]
+  );
 });
 
 test("any name that is another one now stops the change, and the failure says neither", async () => {

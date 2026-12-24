@@ -52,7 +52,7 @@ const ROUTE = {
   body: {
     criteria: SOME,
     notify: { id: "sch-1", type: "schedule" },
-    timezone: "Europe/Paris",
+    timezone: "UTC",
   },
   names: { ...team, whom: ["Nights"] },
   teamId: "team-1",
@@ -167,7 +167,7 @@ const maintenance = {
 };
 const thisMaintenance = {
   maintenance: "New disks",
-  now: ["OFF integration Pager"],
+  now: ["OFF integration Pager (id int-1)"],
 };
 const maintenanceOthers = {
   ...LATER,
@@ -179,6 +179,11 @@ const maintenanceOthers = {
 const sitePolicy: Example = {
   call: { names: { policy: "Quiet hours" }, policyId: "pol-1" },
 };
+const firstRuleOthers = {
+  "body.rules.0.entity.type": "sync",
+  "body.rules.0.state": "enabled",
+};
+const lastRuleOthers = { ...firstRuleOthers, "body.rules.0.state": "disabled" };
 const OWN_RULE = {
   actionType: "create-alert",
   enabled: true,
@@ -995,11 +1000,19 @@ export const examples = {
   "ops::update-global-maintenance": [
     {
       call: {
-        body: { rules: maintenance.body.rules },
+        body: { rules: maintenance.body.rules.slice(0, 1) },
         id: "m-1",
-        names: { ...thisMaintenance, whom: maintenance.names.whom },
+        names: { ...thisMaintenance, whom: ["Pager"] },
       },
-      others: maintenanceOthers,
+      others: firstRuleOthers,
+    },
+    {
+      call: {
+        body: { rules: maintenance.body.rules.slice(1) },
+        id: "m-1",
+        names: { ...thisMaintenance, whom: ["Quiet hours"] },
+      },
+      others: lastRuleOthers,
     },
     {
       call: {
@@ -1078,6 +1091,7 @@ export const examples = {
       body: { ...DATES, responder: USER, rotationIds: ["rot-1"] },
       names: {
         ...schedule,
+        dropped: ["every other rotation"],
         now: "nobody",
         rotations: ["Weekends"],
         whom: BENTLEY,
@@ -1186,12 +1200,21 @@ export const examples = {
   "ops::update-team-maintenance": [
     {
       call: {
-        body: { rules: maintenance.body.rules },
+        body: { rules: maintenance.body.rules.slice(0, 1) },
         id: "m-1",
-        names: { ...maintenance.names, ...thisMaintenance },
+        names: { ...team, ...thisMaintenance, whom: ["Pager"] },
         teamId: "team-1",
       },
-      others: maintenanceOthers,
+      others: firstRuleOthers,
+    },
+    {
+      call: {
+        body: { rules: maintenance.body.rules.slice(1) },
+        id: "m-1",
+        names: { ...team, ...thisMaintenance, whom: ["Quiet hours"] },
+        teamId: "team-1",
+      },
+      others: lastRuleOthers,
     },
     {
       call: {

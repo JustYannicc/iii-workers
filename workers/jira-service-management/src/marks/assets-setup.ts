@@ -111,9 +111,9 @@ export const assetsSetup: DeskMarks = {
     }),
     mark: "sends",
     refusedFor: (given) =>
-      valueAt(given, "names", "now") === RUN.ended
-        ? "the run has ended, so there is nothing to stop"
-        : undefined,
+      valueAt(given, "names", "now") === RUN.going
+        ? undefined
+        : `names.now has to be: ${RUN.going}. A run that has ended has nothing to stop`,
     why: "Objects everybody uses can be left half imported.",
   },
   "assets::delete-import-schedule": {

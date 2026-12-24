@@ -6,7 +6,7 @@
 import { listAt, whole } from "atlassian";
 import type { LineOf } from "atlassian";
 
-import { changesNothing, lacks } from "../lacks.ts";
+import { changesNothing, lacks, notNumbers } from "../lacks.ts";
 import { organizationName } from "../names/desk.ts";
 import {
   maintenanceName,
@@ -19,8 +19,11 @@ import {
 } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
 import {
+  becomes,
+  dropsAll,
   nowUnclear,
   onceOver,
+  onlyEnded,
   policiesDo,
   policiesStay,
   silencing,
@@ -45,11 +48,12 @@ const DECIDES = "Decides for every team whom an alarm reaches.";
 const policy = { policy: sitePolicyName };
 const POLICY = { policy: "policyId" };
 const POLICY_DOES =
-  "It can change, delay or SILENCE every team's alarms, ahead of their own policies";
-/** Atlassian applies the first of the site's policies that fits an alarm, from the top. */
-const FIRST_FITS = "The first that fits an alarm is the one that applies";
+  "It can change every team's alarms and whom they CALL, or SILENCE them, ahead of their own policies";
+/** Atlassian applies the site's policies from the top; one with `continue` lets the next apply too. */
+const FIRST_FITS =
+  "The first that fits an alarm applies, and later ones only if it lets them";
 const NO_MORE =
-  "What it changed, delayed or silenced then meets the next policy that fits, or none";
+  "What it changed or silenced then meets the next policy that fits, or none";
 const thePolicy = (call: Pick<LineOf<"policy">, "most" | "name" | "text">) =>
   `the policy ${withId(call, "policy", "policyId")}`;
 const policyNow = now("/alerts/policies/{policy}", POLICY, [
@@ -145,7 +149,7 @@ export const everyTeam: DeskMarks = {
       names: thisOne,
       said: ["id"],
       says: (call) =>
-        `${EVERY_TEAM}: delete for good ${theMaintenance(call)}, which switches ${switches(call)}: none of that happens then${policiesStay(call)}. One that runs now can only be ended`,
+        `${EVERY_TEAM}: delete for good ${theMaintenance(call)}, which switches ${switches(call)}: none of that happens then${policiesStay(call)}${onlyEnded(call)}`,
     }),
     mark: "sends",
     refusedFor: nowUnclear,
@@ -191,11 +195,13 @@ export const everyTeam: DeskMarks = {
       },
       said: ["body.order", "policyId"],
       says: (call) =>
-        `${EVERY_TEAM}: move ${thePolicy(call)} from place ${call.name("place")} to ${call.text("body.order")}. ${FIRST_FITS}, and can SILENCE it`,
+        `${EVERY_TEAM}: move ${thePolicy(call)} from place ${call.name("place")} to ${call.text("body.order")}. ${FIRST_FITS}. Any can SILENCE it`,
     }),
     before: policyNow,
     mark: "sends",
-    refusedFor: lacks("body.order", "has to be the new place"),
+    refusedFor: (given) =>
+      notNumbers("place")(given) ??
+      lacks("body.order", "has to be the new place")(given),
     why: DECIDES,
   },
   "ops::update-global-maintenance": {
@@ -204,7 +210,7 @@ export const everyTeam: DeskMarks = {
       names: { ...thisOne, ...rules },
       said: ["id"],
       says: (call) =>
-        `${silencing(call)}${EVERY_TEAM}: change ${theMaintenance(call)}, now ${switches(call)}${policiesDo(call)}`,
+        `${silencing(call)}${EVERY_TEAM}: change ${theMaintenance(call)}, ${becomes(call)}`,
     }),
     before: now("/maintenances/{maintenance}", { maintenance: "id" }, [
       "description",
@@ -213,7 +219,8 @@ export const everyTeam: DeskMarks = {
       "startDate",
     ]),
     mark: "sends",
-    refusedFor: (given) => nowUnclear(given) ?? changesNothing(CHANGES)(given),
+    refusedFor: (given) =>
+      nowUnclear(given) ?? dropsAll(given) ?? changesNothing(CHANGES)(given),
     why: DECIDES,
   },
 };
