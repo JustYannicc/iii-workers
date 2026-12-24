@@ -45,7 +45,7 @@ import {
 } from "../src/services.ts";
 import { applyWebState, reasonOf } from "../src/web-accounts.ts";
 import { webCancelLive } from "../src/web-cancel.ts";
-import { openBeforeRead } from "../src/web-open.ts";
+import { keepOpened, openBeforeRead } from "../src/web-open.ts";
 import type { OpenBeforeRead } from "../src/web-open.ts";
 import {
   reconcileWebAccounts,
@@ -2193,6 +2193,21 @@ const openFor = (worker: string) =>
 const saysOpen = (change: Partial<WebState>, known?: OpenBeforeRead) =>
   applyWebState(state("me", "signing_in", change), undefined, known);
 
+/** An account a click just made, with the sign-in that click opened, `one`. */
+const openedFirst = Effect.gen(function* first() {
+  yield* services.set(network.id, network);
+  const { kept } = yield* keepWaitingWebAccount(
+    network,
+    "network",
+    "me",
+    false,
+    undefined,
+    "start"
+  );
+  assert.ok(Option.isSome(kept));
+  yield* keepOpened(kept.value, { id: "one", tab: "tab-one" }, "start");
+});
+
 test("an open sign-in stays on the account for the page alone, until the list says it ended or its time is up", async () => {
   const { close, run } = open(makeWorld());
   // Nothing is lost with an account that never had a session: Cancel ends it with this sign-in.
@@ -2209,8 +2224,7 @@ test("an open sign-in stays on the account for the page alone, until the list sa
   };
   const exit = await run(
     Effect.gen(function* waits() {
-      yield* services.set(network.id, network);
-      yield* keepWaiting("me");
+      yield* openedFirst;
       yield* saysOpen(opened);
       assert.deepEqual(yield* openFor("browser:tab"), shown);
       assert.equal(yield* openFor("todoist"), undefined);
@@ -2282,11 +2296,39 @@ test("an open sign-in web-sessions no longer knows goes, a late list does not br
 const cancel = (signIn: string) =>
   webCancelLive.handler({ account: "me", service: "network", sign_in: signIn });
 
-/** An account on its first sign-in, open in web-sessions as `one`. */
-const firstSignIn = Effect.gen(function* first() {
-  yield* services.set(network.id, network);
-  yield* keepWaiting("me");
-  yield* saysOpen({ active_sign_in: "one", active_tab: "tab-one" });
+/** The same, listed by web-sessions since. */
+const firstSignIn = Effect.andThen(
+  openedFirst,
+  saysOpen({ active_sign_in: "one", active_tab: "tab-one" })
+);
+
+test("Cancel ends the account a press on the page just made, which no list has told of yet", async () => {
+  const forgotten: unknown[] = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* pressed() {
+      yield* services.set(network.id, network);
+      yield* webSignInLive.handler({ account: "me", service: "network" });
+      const shown = yield* openFor("browser:tab");
+      const answer = yield* cancel("one");
+      return { answer, left: (yield* accountsOf()).length, shown };
+    }).pipe(
+      Effect.provide(
+        keeperAs("web-sessions", {
+          forgotten,
+          opened: () => ({ sign_in_id: "one", tab: "tab-one" }),
+        })
+      )
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    answer: { cancelled: true },
+    left: 0,
+    shown: { first: true, id: "one", tab: "tab-one" },
+  });
+  assert.deepEqual(forgotten, [{ account: "me", site: "network" }]);
 });
 
 test("Cancel on a first sign-in ends it with its account, closes it at web-sessions, and is no error once it is gone", async () => {
@@ -2544,22 +2586,22 @@ for (const nth of [1, 2]) {
   });
 }
 
-test("Cancel for an older sign-in leaves the newer one open", async () => {
+test("a sign-in only web-sessions' list tells of is never ended with the account, nor is it by a Cancel for the older one", async () => {
   const forgotten: unknown[] = [];
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* older() {
       yield* firstSignIn;
       yield* saysOpen({ active_sign_in: "two", active_tab: "tab-two" });
-      const answer = yield* cancel("one");
-      return { answer, open: yield* openFor("browser:tab") };
+      const answers = [yield* cancel("one"), yield* cancel("two")];
+      return { answers, open: yield* openFor("browser:tab") };
     }).pipe(Effect.provide(keeperAs("web-sessions", { forgotten })))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, {
-    answer: { cancelled: false },
-    open: { first: true, id: "two", tab: "tab-two" },
+    answers: [{ cancelled: false }, { cancelled: false }],
+    open: { id: "two", tab: "tab-two" },
   });
   assert.deepEqual(forgotten, []);
 });

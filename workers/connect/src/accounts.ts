@@ -211,6 +211,8 @@ const RecordFields = {
   web_open: Schema.optionalKey(
     Schema.Struct({
       id: Schema.String,
+      // It is the one that made the account (web-open.ts).
+      made: Schema.optionalKey(Schema.Literal(true)),
       tab: Schema.optionalKey(Schema.String),
       until: Schema.optionalKey(Schema.String),
     })

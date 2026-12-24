@@ -109,7 +109,9 @@ const waitForWebsite = Effect.fnUntraced(function* waitForWebsite(
     tab: id,
     web_checked_at: kept.web_checked_at,
   });
-  yield* keepOpened(kept, openOf(started, attempt)).pipe(opening.withResult);
+  yield* keepOpened(kept, openOf(started, attempt), attempt).pipe(
+    opening.withResult
+  );
   if (kept.status === "connected") {
     yield* modifyAccount(kept, (current) =>
       current.account_id === opening.accountId &&

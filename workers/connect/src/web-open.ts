@@ -78,11 +78,18 @@ const keep = (
     }
   });
 
-/** Keeps the sign-in a click just opened. */
-export const keepOpened = (record: AccountRecord, open: WebOpen) =>
-  keep(record, (stored) =>
-    stored.account_id === record.account_id ? open : stored.web_open
-  );
+/** Keeps the sign-in a click just opened, and whether that click made the account. */
+export const keepOpened = (
+  record: AccountRecord,
+  open: WebOpen,
+  attempt: string
+) =>
+  keep(record, (stored) => {
+    if (stored.account_id !== record.account_id) {
+      return stored.web_open;
+    }
+    return stored.web_start === attempt ? { ...open, made: true } : open;
+  });
 
 /** Keeps what web-sessions' list says of the account's open sign-in. */
 export const keepOpen = (
@@ -115,16 +122,22 @@ export const keepOpen = (
   });
 
 /**
- * Whether the sign-in open now is the one that made this account: no other was started for it since
+ * Whether the sign-in open now is the one that made this account, no other was started for it since
  * (startedAgain), and no session was ever placed. Only then does Cancel end the account too. One
- * that never had a session, but was here before, is the person's: they remove it themselves.
+ * that never had a session, but was here before, is the person's: they remove it themselves. Both
+ * are asked, since a web-sessions that does not claim an account opens sign-ins connect hears of
+ * only from its list.
  */
 export const madeByOpen = ({
   status,
+  web_open: open,
   web_session_at: placed,
   web_start: maker,
 }: AccountRecord): boolean =>
-  maker !== undefined && placed === undefined && status !== "connected";
+  open?.made === true &&
+  maker !== undefined &&
+  placed === undefined &&
+  status !== "connected";
 
 /** An account once another sign-in is started for it: the one that made it is not the open one. */
 export const startedAgain = (record: AccountRecord) =>
@@ -147,11 +160,12 @@ export const openSignIns = Effect.fnUntraced(function* openSignIns(
   const at = yield* Clock.currentTimeMillis;
   return new Map(
     (yield* accountsOf(service)).flatMap((record) => {
-      const { account, service: suite, web_open: open } = record;
-      if (
-        open === undefined ||
-        (open.until !== undefined && Date.parse(open.until) <= at)
-      ) {
+      const { account, service: suite, web_open: kept } = record;
+      if (kept === undefined) {
+        return [];
+      }
+      const { made: _made, ...open } = kept;
+      if (open.until !== undefined && Date.parse(open.until) <= at) {
         return [];
       }
       const shown: typeof OpenSignIn.Type = madeByOpen(record)
