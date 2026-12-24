@@ -42,6 +42,8 @@ export interface AwsStandIn {
     | undefined;
   /** The code StartDeviceAuthorization hands out for the person to confirm. */
   userCode: string;
+  /** How long that code can be approved, as StartDeviceAuthorization says it. */
+  expiresInSeconds: number;
   intervalSeconds: number;
   polls: number;
   /** Role-credential requests so far, by role. */
@@ -279,7 +281,7 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
       stand.startUrls.push(given.startUrl ?? "");
       json(response, 200, {
         deviceCode: DEVICE_CODE,
-        expiresIn: 600,
+        expiresIn: stand.expiresInSeconds,
         interval: stand.intervalSeconds,
         userCode: stand.userCode,
         verificationUri: stand.page,
@@ -319,6 +321,7 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
       await once(server, "close");
     },
     deadTokens: new Set(),
+    expiresInSeconds: 600,
     last: { body: "", headers: {}, verified: false },
     link: "https://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234",
     logouts: [],

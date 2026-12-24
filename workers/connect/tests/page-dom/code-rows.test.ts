@@ -177,6 +177,59 @@ for (const [row, press, opens, use, link, does, says] of [
   });
 }
 
+for (const [row, use, key, says] of [
+  [
+    PLEX,
+    "if_asked",
+    "pin-sign-in.expired",
+    /The code ran out before it was confirmed at Plex\./u,
+  ],
+  [
+    AUDIBLE,
+    "enter",
+    "amazon-sign-in.expired",
+    /The code ran out before it was entered at Amazon\./u,
+  ],
+  [
+    GITHUB,
+    "enter",
+    "pin-sign-in.expired",
+    /The code ran out before it was confirmed at GitHub\./u,
+  ],
+] as const) {
+  test(`${row.name}'s code that ran out is said in the dialog, and Sign in starts anew`, async () => {
+    const page = await mounted(
+      row,
+      started(use, "https://www.example.com/code")
+    );
+    await vi.waitFor(() => {
+      page.button(`Add account for ${row.name}`);
+    });
+    await page.press(`Add account for ${row.name}`);
+    if (row === GITHUB) {
+      await pressInDialog("Sign in");
+    }
+    await vi.waitFor(() => {
+      assert.match(dialogText(), /CB7XK/u);
+    });
+    await page.end({
+      reason: { key, text: "planted-words" },
+      service: row.id,
+      state: "failed",
+    });
+    await vi.waitFor(() => {
+      assert.match(dialogText(), says);
+    });
+    assert.doesNotMatch(document.body.textContent, /CB7XK|planted-words/u);
+    assert.equal(dialog().querySelector("a[href]") === null, true);
+    await pressInDialog("Sign in");
+    assert.equal(
+      page.calls.filter(({ functionId }) => functionId === START).length,
+      2
+    );
+  });
+}
+
 test("a start Amazon refuses says why in the dialog, without a word of how connect works", async () => {
   const page = await mounted(
     AUDIBLE,
