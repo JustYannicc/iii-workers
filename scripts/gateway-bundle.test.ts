@@ -69,6 +69,21 @@ for (const [how, contents, says] of [
     /import\(\) of a computed/u,
   ],
   [
+    "a computed import.defer",
+    "import.defer(process.argv[2])",
+    /import\(\) of a computed/u,
+  ],
+  [
+    "a computed import.source",
+    "import.source(process.argv[2])",
+    /import\(\) of a computed/u,
+  ],
+  [
+    "a computed require between two strings",
+    `console.log("require('"); require(process.argv[2]); console.log("')")`,
+    /require\(\) of a computed/u,
+  ],
+  [
     "a computed require",
     'const id = "watch/report"; require(id)',
     /require\(\) of a computed/u,

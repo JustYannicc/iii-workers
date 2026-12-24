@@ -77,9 +77,25 @@ test("require, import(), a side-effect import and export * are all imports", () 
         'import type { D } from "z";',
         'type Q = typeof import("q");',
         'import r = require("r");',
+        'import defer * as s from "s";',
+        'import source t from "t";',
+        'import.defer("u"); import.source("v");',
       ].join("\n")
     ),
-    ["x/testing", "x/testing", "x/testing", "x/testing", "y", "z", "q", "r"]
+    [
+      "x/testing",
+      "x/testing",
+      "x/testing",
+      "x/testing",
+      "y",
+      "z",
+      "q",
+      "r",
+      "s",
+      "t",
+      "u",
+      "v",
+    ]
   );
   const [typed] = importsOf('import type { D } from "z";', "a.ts");
   assert.equal(typed?.dynamic === false && typed.typeOnly, true);

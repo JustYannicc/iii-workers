@@ -14,6 +14,7 @@
 // What iii-effect's own shapes mean (handlers, `defineFunction` ids) is in source-tree-defs.ts.
 
 import { parse } from "@babel/parser";
+import type { ParserPlugin } from "@babel/parser";
 import { traverseFast } from "@babel/types";
 import type { File, Node } from "@babel/types";
 
@@ -93,6 +94,14 @@ export type Parsed = File | UnparsedError;
 
 const parsed = new Map<string, { text: string; result: Parsed }>();
 
+// TypeScript, with the two import phases Babel still asks to be told about: `import defer * as x`
+// and `import.defer(…)`, `import source x` and `import.source(…)`.
+const SYNTAX: ParserPlugin[] = [
+  "typescript",
+  "deferredImportEvaluation",
+  "sourcePhaseImports",
+];
+
 /** Parses the file, once per path and text. */
 export const parseFile = (path: string, text: string): Parsed => {
   const cached = parsed.get(path);
@@ -105,7 +114,7 @@ export const parseFile = (path: string, text: string): Parsed => {
       // Comments stay out of the tree, so no walk can find code in one.
       attachComment: false,
       errorRecovery: true,
-      plugins: /\.[jt]sx$/u.test(path) ? ["typescript", "jsx"] : ["typescript"],
+      plugins: /\.[jt]sx$/u.test(path) ? [...SYNTAX, "jsx"] : SYNTAX,
       sourceFilename: path,
       sourceType: "module",
     });
