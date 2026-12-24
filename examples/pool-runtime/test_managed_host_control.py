@@ -145,7 +145,13 @@ with host.running(sys.argv[3]):
             self.fail("launched")
         self.command.assert_not_called()
         self.assertFalse(self.record.exists())
-        self.assertEqual(list(self.control.iterdir()), [self.lock])
+        self.assertEqual(list(self.control.iterdir()), [])
+        # Nothing could start without a record, so the next start is still the first.
+        with host.running(NEXT) as run:
+            self.assertEqual(run.run_sequence, 1)
+            host.engine_starting()
+            run.stopped()
+        self.record.unlink()
         with self.assertRaises(ValueError), host.running(NEXT):
             self.fail("missing durable record")
 

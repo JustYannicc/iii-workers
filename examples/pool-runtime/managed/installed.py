@@ -214,7 +214,9 @@ def main():
     start.add_argument("--slack", action="store_true",
                        help="let Watch post its alarms and digests through the packaged Slack worker")
     launch.sampling_options(start)
-    commands.add_parser("start", parents=[start])
+    explicit = commands.add_parser("start", parents=[start])
+    explicit.add_argument("--new-engine", action="store_true",
+                          help="confirm that no engine has ever used this engine directory, on a host that has run another")
     upgrade = commands.add_parser("upgrade", parents=[start])
     upgrade.add_argument("--previous-archive", type=Path, required=True)
     upgrade.add_argument("--previous-sha256", required=True)
@@ -270,7 +272,7 @@ def main():
                        "--pool", args.pool, "--drain-ms", str(args.drain_ms),
                        *(["--snapshot-only"] if args.snapshot_only else []),
                        *(["--sampling-inputs"] if args.sampling_inputs else [])]
-        policy = InstalledPolicy(args.engine, previous)
+        policy = InstalledPolicy(args.engine, previous, getattr(args, "new_engine", False))
         if supervised_front:
             return launch.main(launch_args, backend=backend, trace_policy=policy, supervised_front=True,
                                **({"console": True} if args.console else {}))

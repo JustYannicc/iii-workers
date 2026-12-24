@@ -34,6 +34,10 @@ class TracePolicy(unittest.TestCase):
         uid = patch.dict(policy.UID, engine=os.geteuid())
         uid.start()
         self.addCleanup(uid.stop)
+        # Only the first run finds the host's proof that no engine has started.
+        proof = patch.object(policy.host_control, "engine_unused", side_effect=lambda sequence: sequence == 1)
+        proof.start()
+        self.addCleanup(proof.stop)
 
     def document(self, **updates):
         value = {**deepcopy(policy.DEFAULTS), **updates}
@@ -89,6 +93,11 @@ class TracePolicy(unittest.TestCase):
         for attempt in (COLD, REPLACEMENT):
             with self.assertRaises(ValueError):
                 self.launch.prepare(attempt, self.observer)
+        used = self.root / policy.USED
+        used.touch()
+        with self.assertRaises(policy.SettingsMissing):
+            self.launch.prepare(FIRST, self.observer)
+        used.unlink()
         (self.root / "state/worker-state").mkdir()
         with self.assertRaises(ValueError):
             self.launch.prepare(FIRST, self.observer)
