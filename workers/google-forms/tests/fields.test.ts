@@ -332,6 +332,11 @@ const updating = (
   ],
 });
 const QUESTION = "questionItem.question.";
+const OF_CHOICES: ReadonlySet<string> = new Set([
+  "checkboxes",
+  "dropdown",
+  "multiple_choice",
+]);
 const OTHER_KINDS = [...KINDS.filter((kind) => kind !== "short_answer"), null];
 const isWhole = (question: Question) =>
   ["choiceQuestion", "dateQuestion", "grading", "scaleQuestion"].some(
@@ -453,9 +458,25 @@ fields(
         `${QUESTION}textQuestion`,
         "Drinks?",
         0,
-        kind
+        kind,
+        "question",
+        kind !== null && OF_CHOICES.has(kind) ? {} : undefined
       )
     ),
+    ...[
+      { new: [], reordered: false },
+      { new: [], reordered: true },
+      { new: [1], reordered: false },
+      { new: [2], reordered: false },
+      { new: [1, 2], reordered: false },
+    ].map((long_list) => ({
+      requests: updatingQuestion({
+        choiceQuestion: {
+          options: Array.from({ length: 60 }, (_, at) => ({ value: `${at}` })),
+          type: "RADIO",
+        },
+      }).requests.map((request) => ({ ...request, long_list })),
+    })),
     updating({ title: "Drinks?" }, "title", "Food?", 0, null, "page_break"),
     updating({ description: "Drinks?" }, "description"),
     updating({}, "title"),

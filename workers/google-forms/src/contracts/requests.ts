@@ -6,7 +6,7 @@
 import { Option, Schema } from "effect";
 
 import { itemTitle, readNow } from "../asks.ts";
-import { Gone } from "./gone.ts";
+import { Gone, LongList } from "./gone.ts";
 
 /** The kinds of form item as this worker calls them. */
 export const ITEM_KINDS = [
@@ -330,6 +330,15 @@ export const otherKind = ({ questionItem }: ChangedItem, now: Asked | null) => {
   return next === null || next === now ? undefined : next;
 };
 
+const isOfChoices = (asks: Asked | null) =>
+  asks !== null && [...CHOICE_KINDS.values()].includes(asks);
+
+/** Whether an update makes another kind of question of one with choices, which it then has not. */
+export const leavesChoices = (changes: ChangedItem, now: Asked | null) => {
+  const next = otherKind(changes, now);
+  return next !== undefined && isOfChoices(now) && !isOfChoices(next);
+};
+
 /** The parts of an item that Google replaces whole, and that can lose some of themselves. */
 const WHOLE = new Set([
   `${QUESTION}choiceQuestion`,
@@ -424,14 +433,24 @@ export const NamedRequest = Schema.Union([
       ),
     }),
     gone: optional(Gone),
+    long_list: optional(LongList),
     updateItem,
   }).check(
-    Schema.makeFilter(({ gone, updateItem: { updateMask } }) =>
-      namedIn(updateMask).some((field) => WHOLE.has(field)) ===
+    Schema.makeFilter(({ asks_now, gone, updateItem: { item, updateMask } }) =>
+      (namedIn(updateMask).some((field) => WHOLE.has(field)) ||
+        leavesChoices(item, asks_now)) ===
       (gone !== undefined)
         ? true
-        : "an update says in gone what it leaves out exactly when its mask names choiceQuestion, dateQuestion, grading, scaleQuestion or videoItem.video, which Google replaces whole: {} when nothing goes"
-    )
+        : "an update says in gone what it leaves out exactly when its mask names choiceQuestion, dateQuestion, grading, scaleQuestion or videoItem.video, which Google replaces whole, or makes another kind of question of one with choices: {} when nothing goes"
+    ),
+    Schema.makeFilter(({ asks_now, long_list, updateItem: { item } }) => {
+      const options = item.questionItem?.question.choiceQuestion?.options ?? [];
+      return long_list === undefined ||
+        (isOfChoices(asks_now) &&
+          long_list.new.every((place) => place < options.length))
+        ? true
+        : "long_list goes with choiceQuestion for a question that has choices now, and names places in its options";
+    })
   ),
   Schema.Struct({ updateSettings }),
 ]);

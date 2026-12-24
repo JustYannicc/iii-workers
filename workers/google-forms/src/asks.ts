@@ -80,7 +80,7 @@ const NOT_SO = {
   other_item:
     "the form has another item there than this call says, or another section by that id",
   other_loss:
-    "a change would take away something this call does not name as gone, or not what it names, as content in google-forms::forms::get shows it",
+    "a change would take away, or bring, something else than this call says, going by content in google-forms::forms::get",
   other_name: "the form has another name in Drive than this call says",
   other_responders:
     "others can answer the form than may_answer_now says, or Google does not say who can",
@@ -101,10 +101,34 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "other_title",
       "published_or_not",
     ]),
+    request: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "With other_loss, which of the requests, from 0.",
+      })
+    ),
+    said_otherwise: Schema.optionalKey(
+      Schema.Array(
+        Schema.Literals([
+          "choices",
+          "leads",
+          "links",
+          "long_list",
+          "parts",
+          "right_answers",
+        ])
+      ).annotate({
+        description:
+          "With other_loss, what the request says otherwise: long_list, or the lists of gone.",
+      })
+    ),
   }
 ) {
   override get message() {
-    return `Nothing was changed: ${NOT_SO[this.reason]}. Read it again and ask with what it says now.`;
+    const where =
+      this.request === undefined
+        ? ""
+        : ` (request ${this.request}: ${this.said_otherwise?.join(", ") ?? ""})`;
+    return `Nothing was changed: ${NOT_SO[this.reason]}${where}. Read it again and ask with what it says now.`;
   }
 }
 

@@ -371,6 +371,7 @@ test("a question becomes another once the person read what it may lose", async (
       {
         ...toText,
         asks_now: "multiple_choice",
+        gone: { parts: ["choice_leads"] },
         item_id: "a1",
         item_kind_now: "question",
         item_title_now: "Capital?",
@@ -380,7 +381,7 @@ test("a question becomes another once the person read what it may lose", async (
   } as const;
   assert.equal(
     await lineOf(describeBatchUpdateAny, { ...input, account: "work" }),
-    'Change the Google Form "Capitals" (…quiz) (not published): change no. 1 "Capital?" FROM multiple choice TO short answer: a short text (may lose its points, right answers, feedback and answer rule; given answers may not fit). As account "work"'
+    'Change the Google Form "Capitals" (…quiz) (not published): change no. 1 "Capital?" FROM multiple choice TO short answer: LOSES where its choices lead; now a short text (may lose its grading and answer rule; given answers may not fit). As account "work"'
   );
   const { failure, success } = await allowed(batchUpdateAny, input);
   assert.equal(failure, undefined);
@@ -418,9 +419,16 @@ const PAIRS = Struct.keys(KINDS).flatMap((from) =>
     .filter((to) => to !== from)
     .map((to) => ({ from, to }))
 );
-/** What an update says of in `gone`. */
 const REPLACED_WHOLE =
   /"(?:choiceQuestion|dateQuestion|grading|scaleQuestion)":/u;
+const OF_CHOICES: ReadonlySet<Asked> = new Set([
+  "checkboxes",
+  "dropdown",
+  "multiple_choice",
+]);
+/** Whether an update of such a question says what goes. */
+const saysGone = (asks_now: Asked, change: Json) =>
+  REPLACED_WHOLE.test(JSON.stringify(change)) || OF_CHOICES.has(asks_now);
 const LOST = { generalFeedback: { text: "Well" }, pointValue: 0 };
 
 for (const { from, to } of PAIRS) {
@@ -447,9 +455,7 @@ for (const { from, to } of PAIRS) {
         requests: [
           {
             ...asObject(change),
-            ...(REPLACED_WHOLE.test(JSON.stringify(change))
-              ? { gone: {} }
-              : undefined),
+            ...(saysGone(asks_now, change) ? { gone: {} } : undefined),
             asks_now,
             item_id: "a1",
             item_kind_now: "question",
@@ -555,9 +561,7 @@ test("every change of kind says from what to what, and what may go", async () =>
       requests: [
         {
           asks_now: from,
-          ...(REPLACED_WHOLE.test(JSON.stringify(KINDS[to]))
-            ? { gone: {} }
-            : undefined),
+          ...(saysGone(from, asJson(KINDS[to])) ? { gone: {} } : undefined),
           item_id: "a1",
           item_kind_now: "question" as const,
           item_title_now: "Capital?",
