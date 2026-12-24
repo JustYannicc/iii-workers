@@ -12,7 +12,7 @@ import { stateGet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { changes, PollFailed, refusedPoll } from "../src/changes.ts";
-import { testWorker } from "./support/test-worker.ts";
+import { advanceUntil, testWorker } from "./support/test-worker.ts";
 
 const Video = Schema.Struct({
   event_id: Schema.String,
@@ -44,8 +44,8 @@ const accounts = () => {
     ["work", []],
   ]);
   const refusing = new Set<string>();
-  // How long a refusal asks to wait, in seconds, as connect's ServiceRefused carries it.
-  const asks = new Map<"retry_after", number>();
+  // How long a refusal asks to wait, in seconds, per account, as connect's ServiceRefused carries it.
+  const asks = new Map<string, number>();
   const asked: string[] = [];
   return {
     add: (account: string, kind: Video["kind"]) => {
@@ -62,7 +62,7 @@ const accounts = () => {
           return Effect.fail(
             refusedPoll({
               message: `${account} is signed out`,
-              retry_after: asks.get("retry_after"),
+              retry_after: asks.get(account),
             })
           );
         }
@@ -93,7 +93,7 @@ const setup = (observed: Set<string>) => {
   const service = accounts();
   const state = memoryState();
   const raised: { readonly event: string; readonly id: string }[] = [];
-  const { layer, spec } = changes({
+  const { layer, reset, spec } = changes({
     also: [onLive],
     event: onUpload,
     every: Effect.succeed("30 seconds"),
@@ -127,7 +127,7 @@ const setup = (observed: Set<string>) => {
         )
       )
     );
-  return { raised, run, service, spec };
+  return { raised, reset, run, service, spec };
 };
 
 test("each key keeps its own record, and one key failing holds no other", async () => {
@@ -196,7 +196,7 @@ test("a refused key waits by itself, as long as the service asked and longer eac
     Effect.gen(function* waiting() {
       yield* call(spec, { due_only: true });
       service.refusing.add("home");
-      service.asks.set("retry_after", 300);
+      service.asks.set("home", 300);
       yield* call(spec, { due_only: true });
       const refused = homeAsked();
       yield* passUnobserved(observed, "4 minutes");
@@ -254,13 +254,69 @@ test("a poll made by hand asks a refused key now", async () => {
       yield* call(spec, {});
       service.add("home", "upload");
       service.refusing.add("home");
-      service.asks.set("retry_after", 300);
+      service.asks.set("home", 300);
       yield* call(spec, {});
       service.refusing.delete("home");
       return yield* call(spec, {});
     })
   );
   assert.equal(byHand.emitted, 1);
+});
+
+test("the worker's own clock leaves a refused key alone and goes on with the others", async () => {
+  const { run, service } = setup(new Set([onUpload.id]));
+  const asked = (key: string) =>
+    service.asked.filter((each) => each === key).length;
+  const until = (looks: number) =>
+    advanceUntil(`${looks} looks`, () => asked("work") >= looks, "1 second");
+  const home = await run(
+    Effect.gen(function* ticking() {
+      yield* until(1);
+      service.refusing.add("home");
+      service.asks.set("home", 300);
+      // One look every 30 seconds: the refusal at 40 seconds holds until 340.
+      yield* until(9);
+      const held = asked("home");
+      yield* until(14);
+      return { held, later: asked("home") };
+    })
+  );
+  assert.deepEqual(home, { held: 2, later: 3 });
+});
+
+test("a failed poll by hand does not shorten the wait, and a reset ends it", async () => {
+  const observed = new Set([onUpload.id]);
+  const { reset, run, service, spec } = setup(observed);
+  const home = () => service.asked.filter((key) => key === "home").length;
+  const counts = await run(
+    Effect.gen(function* waiting() {
+      yield* call(spec, {});
+      service.refusing.add("home");
+      service.asks.set("home", 600);
+      yield* call(spec, {});
+      service.asks.clear();
+      // By hand, refused without a wait of the service's.
+      yield* call(spec, {});
+      yield* passUnobserved(observed, "5 minutes");
+      yield* call(spec, { due_only: true });
+      const held = home();
+      yield* call(reset, { key: "home" });
+      yield* call(spec, { due_only: true });
+      return { after: home(), held };
+    })
+  );
+  assert.deepEqual(counts, { after: 4, held: 3 });
+});
+
+test("when every key is refused, the clock comes back for the one that may be asked first", async () => {
+  const { run, service, spec } = setup(new Set([onUpload.id]));
+  service.refusing.add("work");
+  service.refusing.add("home");
+  service.asks.set("work", 900);
+  service.asks.set("home", 60);
+  const failure = await run(Effect.flip(call(spec, {})));
+  assert.ok(failure instanceof PollFailed);
+  assert.equal(failure.retry_after_ms, 60_000);
 });
 
 test("a poll fails only when every key failed, so the clock backs off", async () => {

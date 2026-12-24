@@ -208,7 +208,7 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 
 | Event | Reports |
 | --- | --- |
-| `gmail::on-message-received` | A message that arrived: `account`, `message_id`, `thread_id`, `at` (when Gmail took it in), `place` (`inbox`, `spam`, or `elsewhere`, as when a filter archived it), `label_ids` and `event_id` |
+| `gmail::on-message-received` | A message that arrived: `account`, `message_id`, `thread_id`, `at` (when Gmail took it in; for mail moved in from elsewhere it can be the message's own date), `place` (`inbox`, `spam`, or `elsewhere`, as when a filter archived it), `label_ids` and `event_id` |
 | `gmail::on-message-changed` | A message changed: `kind` `relabelled` (read, archived, starred, moved to the trash or spam, a label of the person's own) with `labels_added` and `labels_removed`, or `deleted` for good; `account`, `message_id`, `thread_id` and `event_id`. Gmail does not say when a change was made, so there is no `at` |
 
 Neither carries an address, a subject or text. Read the message with `gmail::messages::read`, or its sender and subject alone with `gmail::messages::get`. Labels are Gmail's ids (`UNREAD`, `CATEGORY_PROMOTIONS`, `Label_12`); `gmail::labels::list` names them.
@@ -228,15 +228,15 @@ worker.observe(
 );
 ```
 
-Gmail pushes changes only to a Google Cloud Pub/Sub topic, so the worker reads each mailbox's [history](https://developers.google.com/workspace/gmail/api/guides/sync) from the last id it saw: one request per account every `pollSeconds`, only while something observes that event. One request costs 2 of the 6,000 quota units Google gives an account a minute, so two events at the default 30 seconds use 8. The history has no times, so each message that arrived is one more request for its time and labels alone (20 units), half a second apart and 25 to a look: a long backlog uses about a third of the account's units a minute while it is read. `gmail::on-message-received::poll` and `gmail::on-message-changed::poll` are those looks; call one to look now. When Google refuses (429, 5xx), that account waits as long as Google asked, and longer after each refusal in a row, up to 30 minutes; the others go on.
+Gmail pushes changes only to a Google Cloud Pub/Sub topic, so the worker reads each mailbox's [history](https://developers.google.com/workspace/gmail/api/guides/sync) from the last id it saw: one request per account every `pollSeconds`, only while something observes that event. One request costs 2 of the 6,000 quota units Google gives an account a minute, so two events at the default 30 seconds use 8. The history has no times, so each message that arrived is one more request for its time and labels alone (20 units), half a second apart and 25 changes to a look, at most 80 messages; the rest of a larger batch goes out without `at`, as does a message whose time cannot be read: a long backlog uses about a third of the account's units a minute while it is read. `gmail::on-message-received::poll` and `gmail::on-message-changed::poll` are those looks; call one to look now. When Google refuses (429, 5xx), that account waits as long as Google asked, and longer after each refusal in a row, up to 30 minutes; the others go on.
 
 What a subscriber may rely on:
 
 - **At least once.** The history id in `state` moves only after every change behind it was sent: act once per `event_id`. It is the account, the message and Gmail's id of the change, the same in every copy of the worker.
-- **What is not reported.** A message deleted for good before the look, drafts, and messages the person sent, unless they sent them to themselves. A first look starts from now.
+- **What is not reported as received.** A message deleted for good before its event went out, drafts, and messages the person sent, unless they sent them to themselves. `gmail::on-message-changed` does report changes to sent mail, and a draft's old version may come as `deleted` when Gmail does not say it was one. A first look starts from now.
 - **While nothing observes, nothing is lost** as long as Gmail keeps the history, which is a week or longer: the first subscriber back gets what changed meanwhile; one that wants only what is new compares `at`. After that Gmail answers 404, and the event starts again from now (`token_dropped` on the look's wide event); search the mailbox to catch up. While others observe, one that is away misses what they got.
-- **An account is a mailbox.** When its name is given to another Google account, the event starts from now there (`account_changed`). One that needs a person to sign in is left out until they did, then goes on from where it stood.
-- **Bounded.** An event the engine refused stays due until it goes out; one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. While `dueLimit` events wait, the look is held and says `due_full`.
+- **An account is a mailbox.** When its name is given to another Google account, the event starts from now there (`account_changed`). Renamed, it starts from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood.
+- **Bounded.** An event the engine refused stays due until it goes out (a message deleted for good meanwhile is dropped); one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. While `dueLimit` events wait, the look is held and says `due_full`.
 
 `live/events.ts` proves it on a scratch engine: new mail in two accounts, a message read, and mail that arrived around a restart of the worker, each once, with no word of a message in an event or in the engine's logs.
 
