@@ -14,6 +14,21 @@ export class PollFailed extends Schema.TaggedError<PollFailed>()("PollFailed", {
   ),
 }) {}
 
+/**
+ * A service's refusal as a poll says it, the wait it asked for kept: connect's `ServiceRefused`
+ * carries its Retry-After as `retry_after`, in seconds.
+ */
+export const refusedPoll = (error: {
+  readonly message: string;
+  readonly retry_after?: number | undefined;
+}) =>
+  error.retry_after === undefined
+    ? new PollFailed({ reason: error.message })
+    : new PollFailed({
+        reason: error.message,
+        retry_after_ms: error.retry_after * 1000,
+      });
+
 /** Why a poll started again from now, though it had a cursor. */
 export const RestartReason = Schema.Literals([
   // The service no longer accepts the cursor (a sync token expired, an answer that is a full sync).
@@ -64,8 +79,8 @@ export interface ChangesOptions<C extends Change, R, RE> {
   /**
    * The keys that each keep a record of their own (one per account), read every look: point it
    * at a setting. Each key has its own cursor, counts of attempts, due list and lock, and `poll`
-   * is asked once per key; one key failing does not hold the others. One record, keyed "", unless
-   * given.
+   * is asked once per key; one key failing does not hold the others, and waits by itself, longer
+   * each time, before it is asked again. One record, keyed "", unless given.
    */
   readonly keys?: Effect.Effect<readonly string[], never, RE>;
   /**
@@ -115,6 +130,8 @@ export const SkipReason = Schema.Literals([
   "already polling",
   "another copy is looking",
   "first poll: starting from now",
+  // One of several keys whose last look failed: not asked again before its wait is over.
+  "waiting after a refusal",
 ]);
 
 /** What a look says on its wide event when something did not go as planned. */

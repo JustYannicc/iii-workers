@@ -4,13 +4,14 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
+import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 import { call, defineFunction, memoryState } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet } from "iii-effect/state";
 import { test } from "vitest";
 
-import { changes, PollFailed } from "../src/changes.ts";
+import { changes, PollFailed, refusedPoll } from "../src/changes.ts";
 import { testWorker } from "./support/test-worker.ts";
 
 const Video = Schema.Struct({
@@ -43,6 +44,8 @@ const accounts = () => {
     ["work", []],
   ]);
   const refusing = new Set<string>();
+  // How long a refusal asks to wait, in seconds, as connect's ServiceRefused carries it.
+  const asks = new Map<"retry_after", number>();
   const asked: string[] = [];
   return {
     add: (account: string, kind: Video["kind"]) => {
@@ -51,12 +54,16 @@ const accounts = () => {
       videos.set(account, list);
     },
     asked,
+    asks,
     poll: (cursor: string | undefined, account: string) =>
       Effect.suspend(() => {
         asked.push(account);
         if (refusing.has(account)) {
           return Effect.fail(
-            new PollFailed({ reason: `${account} is signed out` })
+            refusedPoll({
+              message: `${account} is signed out`,
+              retry_after: asks.get("retry_after"),
+            })
           );
         }
         const list = videos.get(account) ?? [];
@@ -71,7 +78,18 @@ const accounts = () => {
   };
 };
 
-const setup = (observed: ReadonlySet<string>) => {
+/** Lets `duration` pass while nobody observes, so the clock's own polls stay out of the count. */
+const passUnobserved = (observed: Set<string>, duration: Duration.Input) =>
+  Effect.gen(function* pass() {
+    const were = [...observed];
+    observed.clear();
+    yield* TestClock.adjust(duration);
+    for (const id of were) {
+      observed.add(id);
+    }
+  });
+
+const setup = (observed: Set<string>) => {
   const service = accounts();
   const state = memoryState();
   const raised: { readonly event: string; readonly id: string }[] = [];
@@ -113,7 +131,8 @@ const setup = (observed: ReadonlySet<string>) => {
 };
 
 test("each key keeps its own record, and one key failing holds no other", async () => {
-  const { raised, run, service, spec } = setup(new Set([onUpload.id]));
+  const observed = new Set([onUpload.id]);
+  const { raised, run, service, spec } = setup(observed);
   const result = await run(
     Effect.gen(function* keyed() {
       yield* call(spec, {});
@@ -132,6 +151,7 @@ test("each key keeps its own record, and one key failing holds no other", async 
         }),
       };
       service.refusing.delete("home");
+      yield* passUnobserved(observed, "1 minute");
       const third = yield* call(spec, {});
       return { records, second, third };
     })
@@ -168,6 +188,65 @@ test("each key keeps its own record, and one key failing holds no other", async 
     "work",
     "home",
   ]);
+});
+
+test("a refused key waits by itself, as long as the service asked and longer each time", async () => {
+  const observed = new Set([onUpload.id]);
+  const { run, service, spec } = setup(observed);
+  const homeAsked = () => service.asked.filter((key) => key === "home").length;
+  const counts = await run(
+    Effect.gen(function* waiting() {
+      yield* call(spec, {});
+      service.refusing.add("home");
+      service.asks.set("retry_after", 300);
+      yield* call(spec, {});
+      const refused = homeAsked();
+      yield* passUnobserved(observed, "4 minutes");
+      const waited = yield* call(spec, {});
+      const during = homeAsked();
+      yield* passUnobserved(observed, "1 minute");
+      // Asked again after its five minutes, and refused without a wait of the service's: the
+      // second refusal in a row waits four ticks of 30 seconds.
+      service.asks.clear();
+      yield* call(spec, {});
+      const again = homeAsked();
+      yield* passUnobserved(observed, "1 minute");
+      yield* call(spec, {});
+      const doubled = homeAsked();
+      yield* passUnobserved(observed, "1 minute");
+      service.refusing.delete("home");
+      yield* call(spec, {});
+      const back = homeAsked();
+      // Answered: no wait is left.
+      yield* call(spec, {});
+      return {
+        after: homeAsked(),
+        again,
+        back,
+        doubled,
+        during,
+        refused,
+        waited,
+      };
+    })
+  );
+  const { waited, ...asked } = counts;
+  assert.deepEqual(asked, {
+    after: 5,
+    again: 3,
+    back: 4,
+    doubled: 3,
+    during: 2,
+    refused: 2,
+  });
+  assert.deepEqual(
+    waited.looks?.map(({ key, skipped }) => ({ key, skipped })),
+    [
+      { key: "work", skipped: undefined },
+      { key: "home", skipped: "waiting after a refusal" },
+    ]
+  );
+  assert.equal(service.asked.filter((key) => key === "work").length, 7);
 });
 
 test("a poll fails only when every key failed, so the clock backs off", async () => {

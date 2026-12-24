@@ -7,7 +7,7 @@
 import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
-import { changes, PollFailed } from "iii-effect-adapters/changes";
+import { changes, PollFailed, refusedPoll } from "iii-effect-adapters/changes";
 import type { RestartReason } from "iii-effect-adapters/changes";
 
 import { eventsAt } from "./google.ts";
@@ -151,9 +151,6 @@ const restartReason = (
   return decoded.account === account ? "settings_changed" : "account_changed";
 };
 
-const refused = (error: { readonly message: string }) =>
-  new PollFailed({ reason: error.message });
-
 /** One poll: one page of Calendar's sync for the account and the calendar labelled `label`. */
 export const pollEvents = (stored: string | undefined, label: string) =>
   Effect.gen(function* syncCalendar() {
@@ -168,7 +165,7 @@ export const pollEvents = (stored: string | undefined, label: string) =>
     const watchCalendar = watched.calendar;
     const { account } = yield* service
       .find(watchAccount === "" ? undefined : watchAccount)
-      .pipe(Effect.mapError(refused));
+      .pipe(Effect.mapError(refusedPoll));
     const decoded =
       stored === undefined
         ? undefined
@@ -208,9 +205,9 @@ export const pollEvents = (stored: string | undefined, label: string) =>
         Effect.catchTag("ServiceRefused", (error) =>
           error.status === GONE
             ? Effect.succeed({ gone: true as const, page: undefined })
-            : Effect.fail(refused(error))
+            : Effect.fail(error)
         ),
-        Effect.mapError(refused)
+        Effect.mapError(refusedPoll)
       );
     if (asked.gone) {
       log.set({ calendar_watch: { account, token_dropped: true } });
