@@ -3,7 +3,7 @@
 // function after checking the file is a Google Slides presentation.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { change, refused } from "google-suite/asking";
+import { change, refused, IN_TRASH } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
@@ -69,6 +69,7 @@ export const trashPresentation = change({
       Schema.Boolean.annotate({ description: "true takes it out of the bin." })
     ),
   }),
+  keeps: IN_TRASH,
   output: Schema.Struct({
     presentation_id: Schema.String,
     restorable_until: Schema.NullOr(Schema.String).annotate({
