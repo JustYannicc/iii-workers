@@ -8,6 +8,7 @@ import {
   verify,
 } from "node:crypto";
 import type { KeyObject } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
@@ -34,6 +35,7 @@ import type { HeldCall } from "../src/decide/gate.ts";
 import { makeListener } from "../src/decide/listener.ts";
 import { invite } from "../src/decide/passkeys.ts";
 import { heldId } from "../src/decide/place.ts";
+import type { Place } from "../src/decide/place.ts";
 import { listen } from "../src/decide/socket.ts";
 import { askedBy, phone } from "./phone.ts";
 import type { Lies } from "./phone.ts";
@@ -63,10 +65,10 @@ export const fromPage = {
   origin: ORIGIN,
   "sec-fetch-site": "same-origin",
 };
-const fromBoth = { ...fromPhone, ...fromPage };
+export const fromBoth = { ...fromPhone, ...fromPage };
 
 export const tokenOf = (html: string) =>
-  /name="token" value="(?<token>[\w-]+)"/u.exec(html)?.groups?.token ?? "";
+  /name="token" value="(?<token>[\w.-]+)"/u.exec(html)?.groups?.token ?? "";
 
 /** SSH's framing: each field is its length and its bytes. */
 const fieldsOf = (bytes: Buffer): readonly Buffer[] => {
@@ -97,6 +99,8 @@ interface GateState {
   readonly silent: Set<string>;
   /** How many it lists at a time; all of them when undefined. */
   pageSize?: number;
+  /** Told each time it was asked to end one. */
+  onTakenBack?: () => void;
   /** A session whose approvals it fails to end. */
   stuck?: string;
   /** Nothing answers, as while it restarts. */
@@ -285,6 +289,7 @@ export const decideWorld = async (
         );
         const revoked = left.length < gate.always.length;
         gate.always = left;
+        gate.onTakenBack?.();
         return { revoked };
       })
     ),
@@ -357,14 +362,15 @@ export const decideWorld = async (
   );
   const folder = mkdtempSync(path.join(tmpdir(), "inbox-"));
   const socket = path.join(folder, "page.sock");
+  const place: Place = {
+    folder,
+    key: privateKey,
+    origin: ORIGIN,
+    rpId: "page.example.org",
+    socket,
+  };
   const server = await Effect.runPromise(
-    makeListener({
-      folder,
-      key: privateKey,
-      origin: ORIGIN,
-      rpId: "page.example.org",
-      socket,
-    }).pipe(Effect.provide(context))
+    makeListener(place).pipe(Effect.provide(context))
   );
   await Effect.runPromise(listen(server, socket).pipe(Scope.provide(scope)));
 
@@ -401,6 +407,35 @@ export const decideWorld = async (
       }
     }
     return { headers: response.headers, html, status: response.statusCode };
+  };
+  /** Sends an answer's headers, does something, and only then sends its form. */
+  const answerSlowly = async (
+    token: string,
+    decision: string,
+    meanwhile: () => void
+  ) => {
+    const body = new URLSearchParams({ decision, token }).toString();
+    const answered = Promise.withResolvers<IncomingMessage>();
+    const arrived = once(server, "request");
+    const sent = request(
+      {
+        headers: {
+          cookie,
+          ...fromBoth,
+          "content-length": Buffer.byteLength(body),
+        },
+        method: "POST",
+        path: "/decide",
+        socketPath: socket,
+      },
+      answered.resolve
+    );
+    sent.flushHeaders();
+    await arrived;
+    meanwhile();
+    sent.end(body);
+    const response = await answered.promise;
+    return { html: await text(response), status: response.statusCode };
   };
   const post = async (
     to: string,
@@ -469,6 +504,7 @@ export const decideWorld = async (
       await Effect.runPromise(Scope.close(scope, Exit.void));
       rmSync(folder, { force: true, recursive: true });
     },
+    answerSlowly,
     /** The challenge a showing asks the device to sign for one answer. */
     challengeFor: (token: string, decision: string) =>
       asked.get(`${token} ${decision}`) ?? "",
@@ -483,6 +519,7 @@ export const decideWorld = async (
       await Effect.runPromise(
         work(privateKey).pipe(withLogger("test"), Effect.provide(context))
       ),
+    place,
     register,
     signIn,
     /** Posts a "Take back", as the list's button does. */

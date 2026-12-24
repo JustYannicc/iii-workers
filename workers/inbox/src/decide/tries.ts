@@ -3,16 +3,29 @@
 const WINDOW_MS = 60_000;
 export const MOST_FAILED = 10;
 
-export class Tries {
-  private failed: readonly number[] = [];
+interface Try {
+  readonly at: number;
+}
 
-  /** Whether too many failed within the last minute. A right one then waits too. */
-  isFull(now: number) {
-    this.failed = this.failed.filter((at) => at > now - WINDOW_MS);
-    return this.failed.length >= MOST_FAILED;
+export class Tries {
+  private open: readonly Try[] = [];
+
+  /**
+   * Counts a try before it is looked at, so many at once are no way around the limit. Undefined when too
+   * many failed within the last minute: a right one then waits too.
+   */
+  begin(now: number): Try | undefined {
+    this.open = this.open.filter(({ at }) => at > now - WINDOW_MS);
+    if (this.open.length >= MOST_FAILED) {
+      return;
+    }
+    const begun = { at: now };
+    this.open = [...this.open, begun];
+    return begun;
   }
 
-  fail(now: number) {
-    this.failed = [...this.failed.slice(1 - MOST_FAILED), now];
+  /** Takes one back that turned out right. */
+  succeeded(begun: Try) {
+    this.open = this.open.filter((each) => each !== begun);
   }
 }

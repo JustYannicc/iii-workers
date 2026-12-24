@@ -261,21 +261,25 @@ const route = (request: IncomingMessage, desk: Desk) =>
   Effect.gen(function* routeRequest() {
     const { place, sessions } = desk;
     const path = request.url ?? "";
-    const isIn = sessions.isOpen(
-      request,
-      place.folder,
-      yield* Clock.currentTimeMillis
-    );
+    const isIn = Effect.gen(function* askSession() {
+      return sessions.isOpen(
+        request,
+        place.folder,
+        yield* Clock.currentTimeMillis
+      );
+    });
     if (request.method === "GET") {
-      return yield* get(path, desk, isIn);
+      return yield* get(path, desk, yield* isIn);
     }
     if (!postedHere(request, place.origin)) {
       return request.method === "POST" ? pages.notFromHere : pages.missing;
     }
     const form = yield* Effect.promise(async () => await formOf(request));
-    return form === undefined
-      ? pages.notFromHere
-      : yield* post(path, form, desk, isIn);
+    if (form === undefined) {
+      return pages.notFromHere;
+    }
+    // Asked only now: a form can take its time, and its passkey can be forgotten meanwhile.
+    return yield* post(path, form, desk, yield* isIn);
   });
 
 export const makeListener = (place: Place) =>

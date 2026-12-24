@@ -63,17 +63,24 @@ const replace = (file: string, content: string) => {
 
 const KEY_FILE = /^(?<name>[\da-f]{32})\.json$/u;
 
+/** The names of all that are kept, readable or not. */
+export const namesIn = (folder: string): readonly string[] =>
+  existsSync(keysIn(folder))
+    ? readdirSync(keysIn(folder)).flatMap((file) => {
+        const name = KEY_FILE.exec(file)?.groups?.name;
+        return name === undefined ? [] : [name];
+      })
+    : [];
+
+/** One passkey by its name. Throws when it can't be read. */
+export const passkeyNamed = (folder: string, name: string): Passkey =>
+  Schema.decodeUnknownSync(PasskeySchema)(
+    readFileSync(keyFile(folder, name), "utf-8")
+  );
+
 /** Every passkey that may decide now. Throws when one cannot be read: then nobody gets in. */
 export const passkeysIn = (folder: string): readonly Passkey[] =>
-  existsSync(keysIn(folder))
-    ? readdirSync(keysIn(folder))
-        .filter((file) => KEY_FILE.test(file))
-        .map((file) =>
-          Schema.decodeUnknownSync(PasskeySchema)(
-            readFileSync(path.join(keysIn(folder), file), "utf-8")
-          )
-        )
-    : [];
+  namesIn(folder).map((name) => passkeyNamed(folder, name));
 
 export const isKept = (folder: string, name: string) =>
   existsSync(keyFile(folder, name));

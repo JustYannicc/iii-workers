@@ -61,6 +61,8 @@ export interface Lies {
   readonly type?: string;
   /** The person was not asked for a fingerprint or PIN. */
   readonly unverified?: boolean;
+  /** How often it says it was used. */
+  readonly used?: number;
 }
 
 export const phone = (
@@ -90,7 +92,7 @@ export const phone = (
         more
     );
     used += counts ? 1 : 0;
-    head.writeUInt32BE(used, 1);
+    head.writeUInt32BE(lies.used ?? used, 1);
     return Buffer.concat([
       sha256(lies.rpId ?? new URL(origin).hostname),
       head,
@@ -122,22 +124,39 @@ export const phone = (
         id,
         cose,
       ]);
+      const data = authData(HAS_KEY, lies, attested);
+      const client = clientData("webauthn.create", challenge, lies);
+      // {} for "none"; {alg: -7, sig} for one the key itself vouches for, which is valid.
+      const statement =
+        lies.format === undefined
+          ? Buffer.from([0xa0])
+          : Buffer.concat([
+              Buffer.from([0xa2]),
+              cborText("alg"),
+              Buffer.from([0x26]),
+              cborText("sig"),
+              byteString(
+                signBytes(
+                  "sha256",
+                  Buffer.concat([data, sha256(client)]),
+                  privateKey
+                )
+              ),
+            ]);
       const attestation = Buffer.concat([
         Buffer.from([0xa3]),
         cborText("fmt"),
         cborText(lies.format ?? "none"),
         cborText("attStmt"),
-        Buffer.from([0xa0]),
+        statement,
         cborText("authData"),
-        byteString(authData(HAS_KEY, lies, attested)),
+        byteString(data),
       ]);
       return JSON.stringify({
         ...named,
         response: {
           attestationObject: base64url(attestation),
-          clientDataJSON: base64url(
-            clientData("webauthn.create", challenge, lies)
-          ),
+          clientDataJSON: base64url(client),
         },
       });
     },
