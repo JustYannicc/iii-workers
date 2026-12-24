@@ -1,23 +1,11 @@
-import { given, UnexpectedAnswer } from "connect/service";
+import { UnexpectedAnswer } from "connect/service";
 // A ticket's conversation: reading it, replying or adding a note, and the files on it.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import {
-  createComment,
-  createUpload,
-  downloadAttachment,
-  listComments,
-} from "./contracts.ts";
+import { downloadAttachment, listComments } from "./contracts.ts";
 import { Meta, nextOf, pageQuery, sizeOf } from "./paging.ts";
-import {
-  attachmentOf,
-  maybe,
-  OneTicket,
-  RawAttachment,
-  ticketOf,
-  ticketAt,
-} from "./raw.ts";
+import { attachmentOf, maybe, RawAttachment } from "./raw.ts";
 import { service } from "./service.ts";
 
 const RawComment = Schema.Struct({
@@ -65,31 +53,6 @@ export const listCommentsLive = implement(listComments, (input) =>
       })),
       next: nextOf(found.meta),
     };
-  })
-);
-
-export const createCommentLive = implement(createComment, (input) =>
-  Effect.gen(function* createCommentHandler() {
-    const log = yield* EvlogLogger;
-    log.set({ zendesk: { public: input.public, ticket: input.ticket_id } });
-    const { ticket } = yield* service
-      .send({
-        account: input.account,
-        body: {
-          ticket: given({
-            comment: given({
-              body: input.body,
-              public: input.public,
-              uploads: input.uploads,
-            }),
-            status: input.status,
-          }),
-        },
-        method: "PUT",
-        ...ticketAt(input.ticket_id),
-      })
-      .pipe(service.as(OneTicket));
-    return ticketOf(ticket);
   })
 );
 
@@ -147,25 +110,4 @@ export const downloadAttachmentLive = implement(
       // The type Zendesk recorded at upload: the file store may answer with a generic one.
       return { ...attachmentOf(attachment), base64: file.base64 };
     })
-);
-
-const Upload = Schema.Struct({
-  upload: Schema.Struct({ attachment: RawAttachment, token: Schema.String }),
-});
-
-export const createUploadLive = implement(createUpload, (input) =>
-  Effect.gen(function* createUploadHandler() {
-    const log = yield* EvlogLogger;
-    const { upload } = yield* service
-      .send({
-        account: input.account,
-        bytes: { base64: input.base64, content_type: input.content_type },
-        method: "POST",
-        path: "/api/v2/uploads.json",
-        query: { filename: input.file_name },
-      })
-      .pipe(service.as(Upload));
-    log.set({ zendesk: { attachment: upload.attachment.id } });
-    return { attachment: attachmentOf(upload.attachment), token: upload.token };
-  })
 );

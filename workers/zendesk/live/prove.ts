@@ -208,87 +208,59 @@ const everyFunction = async () => {
     has(fields, "fields.1.options.0.value", "gold"),
     fields
   );
-  const upload = await call("zendesk::uploads::create", {
-    ...deskA,
-    base64: "aGVsbG8=",
-    content_type: "text/plain",
-    file_name: "log.txt",
-  });
-  check("uploads::create", has(upload, "attachment.size", 5), upload);
-  const replied = await call("zendesk::comments::create", {
-    ...deskA,
-    body: "Looking into it.",
-    public: false,
-    status: "pending",
-    ticket_id: 7,
-    uploads: [pick(upload, "token")],
-  });
-  check(
-    "comments::create: a note that sets pending",
-    has(replied, "status", "pending"),
-    replied
+  // Every write asks the person first, so a worker's own call of one sends nothing.
+  const onSeven = {
+    requester_now: "ada@example.com",
+    subject_now: "Printer jam",
+  };
+  const writes: readonly (readonly [string, object])[] = [
+    [
+      "zendesk::uploads::create",
+      {
+        base64: "aGVsbG8=",
+        content_type: "text/plain",
+        file_name: "log.txt",
+      },
+    ],
+    [
+      "zendesk::comments::create",
+      { ...onSeven, body: "Looking into it.", public: false, ticket_id: 7 },
+    ],
+    ["zendesk::tickets::update", { ...onSeven, add_tags: ["vip"], id: 7 }],
+    ["zendesk::tickets::create", { body: "New one.", subject: "Scanner" }],
+    [
+      "zendesk::api::write",
+      {
+        method: "DELETE",
+        now: { ticket: "Printer jam" },
+        path: "/api/v2/tickets/7",
+      },
+    ],
+  ];
+  const unasked = await Promise.all(
+    writes.map(
+      async ([id, payload]) =>
+        [id, await attempt(id, { ...deskA, ...payload })] as const
+    )
   );
-  const stale = await attempt("zendesk::tickets::update", {
-    ...deskA,
-    id: 7,
-    status: "open",
-    updated_at: "2026-12-02T10:00:00Z",
-  });
-  check(
-    "tickets::update refuses a stale change (409)",
-    "error" in stale && stale.error.includes("409"),
-    stale
-  );
-  const updated = await call("zendesk::tickets::update", {
-    ...deskA,
-    add_tags: ["vip"],
-    id: 7,
-  });
-  check(
-    "tickets::update adds a tag",
-    includes(updated, "tags", "vip"),
-    updated
-  );
+  for (const [id, answer] of unasked) {
+    check(
+      `${id} refuses without the person's approval`,
+      "error" in answer && answer.error.includes("NeedsPersonApproval"),
+      answer
+    );
+  }
   const macros = await call("zendesk::macros::list", deskA);
-  const applied = await call("zendesk::macros::apply", {
-    ...deskA,
-    id: pick(macros, "macros.0.id"),
-    ticket_id: 7,
-  });
   check(
-    "macros::apply",
-    has(applied, "status", "solved") && includes(applied, "tags", "thanked"),
-    applied
+    "macros::list",
+    has(macros, "macros.0.title", "Close and thank"),
+    macros
   );
-  const created = await call("zendesk::tickets::create", {
-    ...deskA,
-    body: "New one.",
-    subject: "Scanner",
-  });
-  check("tickets::create", has(created, "subject", "Scanner"), created);
   const org = await call("zendesk::api::read", {
     ...deskA,
     path: "/api/v2/organizations/12.json",
   });
   check("api::read", has(org, "body.organization.id", 12), org);
-  const written = await call("zendesk::api::write", {
-    ...deskA,
-    body: { ticket: { priority: "low" } },
-    method: "PUT",
-    path: "/api/v2/tickets/8.json",
-  });
-  check("api::write", has(written, "body.ticket.priority", "low"), written);
-  const password = await attempt("zendesk::api::write", {
-    ...deskA,
-    body: { password: "never-sent" },
-    method: "PUT",
-    path: "/api/v2/users/42/password.json",
-  });
-  check(
-    "api::write refuses to send a password",
-    "error" in password && password.error.includes("NotOffered"),
-    password
-  );
   const tokens = await call("zendesk::api-tokens::list", deskA);
   check(
     "api-tokens::list shows no token value",
