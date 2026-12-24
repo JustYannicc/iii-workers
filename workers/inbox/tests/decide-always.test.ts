@@ -231,3 +231,16 @@ test("how long ago is told in its largest whole unit", () => {
     assert.equal(ago(0, passed), words);
   }
 });
+
+test("for clicks in the browser the wider answer says what it covers", async () => {
+  const { gate, open } = await world();
+  gate.mayAlways = true;
+  const other = await open();
+  assert.ok(!other.html.includes("payment pages too"));
+  gate.calls = [{ ...held, function_id: "browser::act" }];
+  const click = await open();
+  assert.match(
+    click.html,
+    /every click and key press on every website, payment pages too\. .*value="always"/u
+  );
+});

@@ -30,6 +30,12 @@ export const passkeyCommand = (
     }
     const [verb, name, ...rest] = args;
     if (verb === "add" && name === undefined) {
+      const [kept] = passkeysIn(folder);
+      if (kept !== undefined) {
+        return yield* new CommandRefused({
+          why: `one device decides already: passkey forget ${nameOf(kept.id)} removes it, then add works`,
+        });
+      }
       const token = invite(folder, yield* Clock.currentTimeMillis);
       return [`${origin}${REGISTER_PATH}#${token}`];
     }
