@@ -6,8 +6,16 @@ import { everyStep } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
+import { isHalfLink } from "./half-links.ts";
 import { THINK } from "./next.ts";
-import { isList, isObject, isOnePath, pathsIn, unreadIn } from "./values.ts";
+import {
+  isList,
+  isObject,
+  isOnePath,
+  pathsIn,
+  textsIn,
+  unreadIn,
+} from "./values.ts";
 import type { Named } from "./values.ts";
 import { saysPlace, saysWhere } from "./where.ts";
 
@@ -490,6 +498,13 @@ const unreadProblems = (step: Step): readonly string[] =>
         `Step ${step.id}: {{${inside.trim().slice(0, 40)}}} is no path. Write {{path}}, {{path?}}, {{path|date}} or {{path|time}}.`
     );
 
+const linkProblems = (step: Step): readonly string[] =>
+  step.kind === "call" && textsIn(step.with ?? {}).some(isHalfLink)
+    ? [
+        `Step ${step.id} has a link whose host a run could change unseen: before its path, a link has no {{path?}} that may be empty, and none at all in its scheme.`,
+      ]
+    : [];
+
 const listProblems = (step: Step): readonly string[] =>
   (step.kind === "each" || step.kind === "collect") && !isOnePath(step.list)
     ? [
@@ -606,6 +621,7 @@ export const problemsOf = (
     ...wordingProblems(step),
     ...listProblems(step),
     ...unreadProblems(step),
+    ...linkProblems(step),
     ...conditionsOf(step).flatMap((each) => conditionProblems(step, each)),
     ...(step.kind === "call" ? callProblems(step, facts) : []),
   ]),
