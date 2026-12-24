@@ -171,7 +171,10 @@ const cases: readonly (readonly [
   [
     "reading a merge request's diff",
     call(diffMr, { iid: 12, project: PROJECT }),
-    [`GET ${P}/merge_requests/12/diffs?per_page=20`],
+    [
+      `GET ${P}/merge_requests/12/versions?per_page=1`,
+      `GET ${P}/merge_requests/12/diffs?per_page=20`,
+    ],
     empty,
   ],
   [

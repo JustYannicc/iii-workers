@@ -18,6 +18,7 @@ import {
   User,
   viewMr,
 } from "./contracts.ts";
+import { versionDuring } from "./heads.ts";
 import {
   below,
   get,
@@ -128,13 +129,16 @@ export const diffMrLive = implement(
     Effect.gen(function* diff() {
       yield* note({ iid, project });
       const page = yield* pageOf(paging);
-      const found = yield* getPage(
-        account,
-        below(mrAt(project, iid), "/diffs"),
-        Diff,
-        page
+      // The changes come without their head, and a push can come between two pages.
+      const { met, result } = yield* versionDuring(
+        { account, iid, project },
+        getPage(account, below(mrAt(project, iid), "/diffs"), Diff, page)
       );
-      return { diffs: found.items, next_page: found.next_page };
+      return {
+        diffs: result.items,
+        next_page: result.next_page,
+        ...met,
+      };
     })
 );
 

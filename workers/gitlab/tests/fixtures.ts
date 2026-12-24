@@ -96,6 +96,20 @@ export const mergeRequest = {
   web_url: "https://gitlab.example.com/team/engine/-/merge_requests/12",
 };
 
+/** The head commit of the version of that number: a whole hash, as a call has to give it. */
+export const headOf = (id: number) => String(id).repeat(40);
+/** A version of a merge request's diff, its other commits named after its number. */
+export const versionOf = (id: number) => ({
+  base_commit_sha: `base${id}`,
+  created_at: "2026-12-02T10:00:00.000Z",
+  head_commit_sha: headOf(id),
+  id,
+  merge_request_id: 1001,
+  real_size: "3",
+  start_commit_sha: `start${id}`,
+  state: "collected",
+});
+
 export const pipeline = {
   created_at: "2026-12-02T10:00:00.000Z",
   id: 900,

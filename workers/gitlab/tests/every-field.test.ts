@@ -197,6 +197,8 @@ const HELD: readonly Held[] = [
       old_line: [{ old_line: 1 }],
       old_path: [{ old_path: "b.ts" }],
       path: [{ path: "c.ts" }],
+      sha: [{ sha }],
+      version: [{ version: 3 }, { sha }],
     }
   ),
   held(
