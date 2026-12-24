@@ -138,29 +138,30 @@ export const describeOrderLive = implementDescription(
 
 approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
 
-The gate cuts a line at 256 characters. `person-approval/line` writes one that fits: `fitted(says, account, id)` tries shorter and shorter texts, where `says` is given how long each may be. Shorten a long text with `quoted` or `sized`, which says how long it is. Never shorten whom a call reaches, an address, an amount or an account: write those with `whole`, check the contract's input with `showsAll(lineOf)`, which refuses a call whose line would not show all of them, and serve the line as `orRefused(lineOf)`.
+The gate cuts a line at 256 characters. `person-approval/line` writes one that fits: `fitted(says, account, id)` tries shorter and shorter texts, where `says` is given how long each may be. Shorten a long text with `quoted` or `sized`, which says how long it is. Never shorten whom a call reaches, an address, an amount or an account: write those with `whole`. `asked(struct, line, wrong?)` holds the function to its line: its `input` refuses, before anyone is asked, a field the function does not take, by its name, what `wrong` says no approval helps, and a call whose line does not fit. The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why.
 
 ```ts
-import {
-  fitted,
-  orRefused,
-  showsAll,
-  sized,
-  whole,
-} from "person-approval/line";
+import { asked, fitted, sized, whole } from "person-approval/line";
 
-const inviteLine = ({
-  account,
-  note,
-  to,
-}: {
-  account?: string;
-  note: string;
-  to: string;
-}) =>
-  fitted((most) => `Invite ${whole(to)}, saying ${sized(note, most)}`, account);
-// contracts.ts: input: Schema.Struct({ … }).check(showsAll(inviteLine))
-// functions.ts: implementDescription(describeInvite, orRefused(inviteLine))
+const invite = asked(
+  Schema.Struct({ account, note: Schema.String, to: Email }),
+  ({ account, note, to }) =>
+    fitted(
+      (most) => `Invite ${whole(to)}, saying ${sized(note, most)}`,
+      account
+    )
+);
+// contracts.ts
+export const inviteGuest = defineFunction({ /* … */ input: invite.input });
+export const describeInvite = describeContract({
+  ...inviteGuest,
+  input: invite.described,
+});
+// functions.ts
+export const describeInviteLive = implementDescription(
+  describeInvite,
+  invite.line
+);
 ```
 
 `workers/sample-service`, the service template, has a complete example (`sample-service::orders::place`).
@@ -230,7 +231,8 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal. Marked for `spec`, so `implement` takes no other handler for it |
 | `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, signed when given a key, for a worker's tests |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
-| `fitted`, `whole`, `quoted`, `sized`, `isShown`, `showsAll`, `orRefused` (`person-approval/line`) | A describe line that fits what the gate shows |
+| `fitted`, `whole`, `quoted`, `sized`, `isShown` (`person-approval/line`) | A describe line that fits what the gate shows |
+| `asked(struct, line, wrong?)` (`person-approval/line`) | The input of a function that asks, held to its line, and the line itself |
 | `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
 
 ## Deployment

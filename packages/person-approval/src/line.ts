@@ -2,8 +2,11 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does.
 // Whom it reaches, an address, an amount and an account are never shortened: two may differ only in
 // what would be left out. A call whose line still does not fit is refused by its contract
-// (`showsAll`). It needs no Node, so a contract can import it.
+// (`asked`). It needs no Node, so a contract can import it.
 import * as Schema from "effect/Schema";
+
+/** What the gate shows of a line. */
+const SHOWN = 256;
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -34,6 +37,10 @@ export const quoted = (words: string, most: number) => {
   return whole(`${start}…`);
 };
 
+/** A sentence of this module's own, cut to what the gate shows. */
+const quotedLess = (words: string) =>
+  words.length <= SHOWN ? words : `${words.slice(0, SHOWN - 1)}…`;
+
 /** A long text as `quoted` has it, with how long it is when not all of it is shown. */
 export const sized = (words: string, most: number) => {
   const shown = quoted(words, most);
@@ -44,9 +51,6 @@ export const sized = (words: string, most: number) => {
 
 const asAccount = (account: string | undefined) =>
   account === undefined ? "default account" : `account ${whole(account)}`;
-
-/** What the gate shows of a line. */
-const SHOWN = 256;
 
 /** How long each text of a line may be, the longest that fits first. */
 const LENGTHS = [120, 90, 60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
@@ -71,23 +75,76 @@ export const fitted = (
   return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
-/** For a contract's input: refuses a call whose line would not show all that must be shown whole. */
-export const showsAll = <I>(lineOf: (input: I) => string) =>
-  Schema.makeFilter((input: I) =>
-    isShown(lineOf(input))
-      ? true
-      : "the person could not read all of this in the 256 characters they are shown: do less in one call, or let them do it themselves"
-  );
+type Fields = Readonly<Record<string, Schema.Codec<unknown, unknown>>>;
+const Rest = Schema.Record(Schema.String, Schema.Unknown);
+type Given = typeof Rest.Type;
+
+/** A struct, whose fields are read to name one it does not take. */
+type Fielded<I> = Schema.Codec<I, unknown> & { readonly fields: Fields };
+
+/** What the engine itself puts beside what a caller sent. */
+const ENGINES = "_caller_worker_id";
 
 /**
- * The describe line of a contract that `showsAll` holds: the gate can ask for it before the call is
- * decoded, so a line that does not fit says that the call will be refused.
+ * Names a field the function does not take. A struct alone drops it in silence, and the call would
+ * then do something else than its caller, and the person, were told.
  */
-export const orRefused =
-  <I>(lineOf: (input: I) => string) =>
-  (input: I) => {
-    const line = lineOf(input);
-    return isShown(line)
-      ? line
-      : "Too much to show in one line: this will be refused";
+const otherField = (fields: Fields, given: Given): string | undefined => {
+  const other = Object.keys(given).find(
+    (name) => !Object.hasOwn(fields, name) && name !== ENGINES
+  );
+  return other === undefined
+    ? undefined
+    : `it takes no field ${quoted(other, 40)}, only ${Object.keys(fields).join(", ")}`;
+};
+
+/** The same fields, keeping any others beside them. */
+const open = (fields: Fields) =>
+  Schema.StructWithRest(Schema.Struct(fields), [Rest]);
+
+const TOO_LONG =
+  "the person could not read all of what it does in the 256 characters they are shown: do less in one call, or let them do it themselves";
+
+/**
+ * The input of a function that asks the person, and the line they read. The input refuses, before
+ * anyone is asked, a field the function does not take, what `wrong` says no approval helps, and a
+ * call whose line does not fit. The gate can ask for the line of such a call too, so `described`,
+ * the input of the describe function, takes it, and `line` then says that it will be refused:
+ *
+ * ```ts
+ * const invite = asked(Schema.Struct({ … }), inviteLine);
+ * export const inviteGuest = defineFunction({ …, input: invite.input });
+ * export const describeInvite = describeContract({ ...inviteGuest, input: invite.described });
+ * implementDescription(describeInvite, invite.line);
+ * ```
+ */
+export const asked = <I extends object>(
+  struct: Fielded<I>,
+  lineOf: (input: I) => string,
+  wrong?: (input: I) => string | undefined
+) => {
+  const { fields } = struct;
+  const whyNot = (input: I) =>
+    wrong?.(input) ?? (isShown(lineOf(input)) ? undefined : TOO_LONG);
+  return {
+    described: open(fields).pipe(
+      Schema.refine(Schema.is(Schema.toType(struct)))
+    ),
+    input: open(fields)
+      .check(
+        Schema.makeFilter((given: Given) => otherField(fields, given) ?? true)
+      )
+      .pipe(
+        Schema.decodeTo(struct),
+        Schema.check(Schema.makeFilter((input: I) => whyNot(input) ?? true))
+      ),
+    line: (input: I) => {
+      const why =
+        otherField(fields, Object.fromEntries(Object.entries(input))) ??
+        whyNot(input);
+      return why === undefined
+        ? lineOf(input)
+        : quotedLess(`This will be refused: ${why}`);
+    },
   };
+};
