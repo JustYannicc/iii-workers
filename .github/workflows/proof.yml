@@ -1,0 +1,39 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { os: ubuntu-24.04, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { os: macos-latest, run: "cargo test --locked --lib cli::link -- --test-threads=4" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      COMMIT: 2c6e98430b3f5e328a315c08cdb84243d2eef836
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages the crates carry
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for pages in llm-router/ui provider-claude-code/ui; do
+            if [ -f "$pages/package.json" ]; then pnpm --dir "$pages" build; fi
+          done
+      - name: Run it
+        working-directory: provider-claude-code
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
