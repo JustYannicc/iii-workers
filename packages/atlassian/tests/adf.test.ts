@@ -77,6 +77,19 @@ test("reading keeps lists, headings, mentions, cards and status by what they sho
   );
 });
 
+const day = (timestamp: string) =>
+  fromAdf({ attrs: { timestamp }, type: "date" });
+
+test("a day that is none reads as nothing, not as a crash", () => {
+  assert.equal(day("1767225600000"), "2026-01-01");
+  assert.deepEqual(["9e99", "9".repeat(20), "8640000000000000", ""].map(day), [
+    "",
+    "",
+    "",
+    "",
+  ]);
+});
+
 test("a field without a document is null, and a string is its own text", () => {
   assert.equal(fromAdf(null), null);
   assert.equal(fromAdf("plain"), "plain");

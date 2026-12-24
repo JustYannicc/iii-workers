@@ -6,7 +6,8 @@
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 
-import { fromAdf } from "./adf.ts";
+import { dayOf, fromAdf } from "./adf.ts";
+import { textAt } from "./given.ts";
 
 /** The nodes a text may have, each with the attributes it may have. */
 const NODES: ReadonlyMap<string, readonly string[]> = new Map([
@@ -54,8 +55,6 @@ const NODE_KEYS = ["attrs", "content", "marks", "text", "type", "version"];
 const MARK_KEYS = ["attrs", "type"];
 /** An editor's own number for a node, which says nothing. */
 const LOCAL_ID = "localId";
-const CARDS = new Set(["blockCard", "embedCard", "inlineCard"]);
-
 /** The most nesting shown; a document deeper than this is not shown. */
 const DEEPEST = 60;
 
@@ -78,11 +77,36 @@ const isKnown = (
   );
 };
 
-const isCard = (type: Schema.Json | undefined) =>
-  Predicate.isString(type) && CARDS.has(type);
+/** The characters of `text` as an emoji's id writes them: `1f44d`. */
+const idOf = (text: string) =>
+  Array.from(text, (each) => each.codePointAt(0)?.toString(16)).join("-");
 
-const hasUrl = (attrs: Schema.Json | undefined) =>
-  isRecord(attrs) && Predicate.isString(attrs.url);
+type Leaf = (
+  node: Schema.JsonObject,
+  person: (id: string) => string
+) => Schema.JsonObject | undefined;
+
+/**
+ * An emoji by its name, then what else the call says of it: `text` stands in for one Atlassian
+ * does not know and can be any words, and an `id` can be another emoji's.
+ */
+const emoji: Leaf = ({ attrs }) => {
+  const name = textAt(attrs, "shortName");
+  const text = textAt(attrs, "text");
+  const id = textAt(attrs, "id");
+  return name === undefined || name === ""
+    ? undefined
+    : {
+        text: [
+          name,
+          text === name ? undefined : text,
+          id === idOf(text ?? "") ? undefined : id,
+        ]
+          .filter((part) => part !== undefined)
+          .join(" "),
+        type: "text",
+      };
+};
 
 /** Where a text's links lead; undefined when it carries a mark that is not known. */
 const linksOf = (
@@ -101,15 +125,37 @@ const linksOf = (
 };
 
 /** A mention by the person's name; undefined when the text calls them otherwise. */
-const mentioned = (
-  { id, text }: Schema.JsonObject,
-  person: (id: string) => string
-) => {
-  const called = Predicate.isString(id) ? `@${person(id)}` : undefined;
+const mention: Leaf = ({ attrs }, person) => {
+  const id = textAt(attrs, "id");
+  const text = textAt(attrs, "text");
+  const called = id === undefined ? undefined : `@${person(id)}`;
   return called !== undefined && (text === undefined || text === called)
     ? { text: called, type: "text" }
     : undefined;
 };
+
+const card: Leaf = (node) =>
+  textAt(node, "attrs", "url") === undefined ? undefined : node;
+
+/** The nodes that stand for themselves, by what shows them; one with anything inside is not shown. */
+const LEAVES: ReadonlyMap<string, Leaf> = new Map([
+  ["blockCard", card],
+  [
+    "date",
+    (node) =>
+      dayOf(textAt(node, "attrs", "timestamp")) === "" ? undefined : node,
+  ],
+  ["embedCard", card],
+  ["emoji", emoji],
+  ["hardBreak", (node) => node],
+  ["inlineCard", card],
+  ["mention", mention],
+  ["rule", (node) => node],
+  [
+    "status",
+    (node) => (textAt(node, "attrs", "text") === undefined ? undefined : node),
+  ],
+]);
 
 /** The document with every link and name written out; undefined for one words cannot show. */
 const spelled = (
@@ -120,23 +166,21 @@ const spelled = (
   if (depth > DEEPEST || !isRecord(node) || !isKnown(node, NODES, NODE_KEYS)) {
     return undefined;
   }
-  const { attrs, content, text, type, version } = node;
+  const { content, text, type, version } = node;
   const links = linksOf(node.marks);
   if (links === undefined || version !== (type === "doc" ? 1 : undefined)) {
     return undefined;
   }
-  if (type === "text" && Predicate.isString(text)) {
+  if (type === "text" && Predicate.isString(text) && content === undefined) {
     const words = [text, ...links.map((link) => `(${link})`)].join(" ");
     return { text: words, type };
   }
   if (type === "text" || text !== undefined || links.length > 0) {
     return undefined;
   }
-  if (type === "mention") {
-    return isRecord(attrs) ? mentioned(attrs, person) : undefined;
-  }
-  if (isCard(type)) {
-    return hasUrl(attrs) ? node : undefined;
+  const leaf = LEAVES.get(textAt(node, "type") ?? "");
+  if (leaf !== undefined) {
+    return content === undefined ? leaf(node, person) : undefined;
   }
   if (content === undefined) {
     return node;
