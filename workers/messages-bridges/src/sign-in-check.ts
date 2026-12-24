@@ -8,7 +8,7 @@ import { Duration, Effect } from "effect";
 import { implement } from "iii-effect";
 
 import { check } from "./contracts.ts";
-import { tellOf } from "./health.ts";
+import { answeredConnect, tellOf } from "./health.ts";
 import { Machine } from "./machine.ts";
 import { healthOf, seenAt } from "./portals.ts";
 import { settings } from "./settings.ts";
@@ -50,6 +50,9 @@ export const checkLive = implement(check, ({ account, service }) =>
     );
     yield* note({ health, network: bridge.network });
     if (health === "works" || health === "sign_in_again") {
+      if (own !== undefined) {
+        yield* answeredConnect(seen, service, account);
+      }
       return { works: health === "works" };
     }
     if (health === "held" && own !== undefined) {
