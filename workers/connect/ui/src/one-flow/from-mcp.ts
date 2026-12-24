@@ -407,7 +407,8 @@ export const manualStanding = ({
   if (account.state === "connected" && account.revision !== revision) {
     return endedAs(account.server, manualAccountFrom(account));
   }
-  if (over) {
+  // One that connects late after all is no failure.
+  if (over && account.state !== "connecting") {
     return { said: NOT_FINISHED, type: "stopped" };
   }
   // Its client closes the sign-in before it has the token and has connected again with it.

@@ -225,16 +225,64 @@ test("a sign-in its client closed is checked while it connects with it, and neve
     assert.match(dialog().textContent, /Connected.*notes-work/u);
   });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(30_000);
   });
+  assert.match(dialog().textContent, /Connected.*notes-work/u);
+});
+
+const passes = async (time: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(time);
+  });
+};
+
+/** The person comes back a while after the last time, which would count as one, and it is read. */
+const arrives = async (
+  page: Awaited<ReturnType<typeof draw>>,
+  next: ManualAccount
+) => {
+  await passes(1500);
+  page.update([next]);
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await passes(3000);
+};
+
+const connecting: ManualAccount = {
+  ...work,
+  actions: ["sign_out"],
+  state: "connecting",
+};
+
+test("a server that takes long to connect is waited for, and only then can the sign-in have failed", async () => {
+  const page = await signInClosed();
+  await arrives(page, connecting);
+  await passes(55_000);
+  assert.match(dialog().textContent, /Checking that it works/u);
+  // It gave up: from here on the sign-in has as long as any other.
+  await arrives(page, work);
+  await passes(15_000);
+  assert.match(dialog().textContent, /Checking that it works/u);
+  await passes(5000);
+  assert.match(dialog().textContent, /The sign-in was not finished\./u);
+});
+
+test("a sign-in called unfinished is checked again once its client connects after all", async () => {
+  const page = await signInClosed();
+  await passes(20_000);
+  assert.match(dialog().textContent, /The sign-in was not finished\./u);
+  await arrives(page, connecting);
+  assert.match(dialog().textContent, /Checking that it works/u);
+  await arrives(page, connected);
   assert.match(dialog().textContent, /Connected.*notes-work/u);
 });
 
 test("a sign-in that closed and connected nothing was not finished", async () => {
   await signInClosed();
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10_000);
-  });
+  await passes(15_000);
+  assert.match(dialog().textContent, /Checking that it works/u);
+  await passes(5000);
   assert.match(dialog().textContent, /The sign-in was not finished\./u);
 });
 

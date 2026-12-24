@@ -32,12 +32,15 @@ interface Open {
   readonly revision: string;
   /** Whether the server said since that a sign-in is open. */
   readonly seen: boolean;
-  /** Whether it was open no more for as long as its client may take to connect with it. */
+  /** Whether it was open no more for as long as its client may take to start connecting. */
   readonly over?: true;
 }
 
-/** How long a client may take from the end of a sign-in until it is connected. */
-const CONNECTS_WITHIN_MS = 10_000;
+/**
+ * How long a client may take from the end of a sign-in until it connects with it: it fetches the
+ * token first. While it is connecting nothing is counted, since it gives that up by itself.
+ */
+const CONNECTS_WITHIN_MS = 20_000;
 
 export const ManualFlow = ({
   account,
@@ -71,7 +74,8 @@ export const ManualFlow = ({
   if (open !== undefined && !open.seen && account.pending) {
     setOpen({ ...open, seen: true });
   }
-  const hasEnded = open?.seen === true && !account.pending;
+  const hasEnded =
+    open?.seen === true && !account.pending && account.state !== "connecting";
   useEffect(() => {
     if (!hasEnded) {
       return;
