@@ -1,41 +1,40 @@
 ---
 name: apps
 description: >-
-  Tells what apps and automations are on this engine, what each can do, what starts it and what reacts to it. Use it when somebody asks what they have, what an app does, when something runs, or what would be affected by a change.
+  Builds automations from what a person describes ("every time a mail arrives, do x, y and z", "every weekday at 9") and shows every app on the engine with what it can do and what starts it. Reach for it when the person wants something to happen by itself, or asks what they have installed or running.
 ---
 
 # apps
 
-One place that says what is on the engine in plain words: each worker as an app, with its tools, schedules, web addresses, events and the apps that react to them, and each automation with its steps. It reads what is registered and changes nothing.
+An app is a worker on the engine; an automation is an app described as data: what starts it, and the steps it takes. `apps::automations::save` stores one and it works at once, with no code, no deployment and no restart. Each run makes its calls under the same rules as yours: a step that sends, spends, deletes for good or changes something at home waits for the person's yes, every time, and a run can wait for days. Steps cost no tokens, except `think` steps.
+
+To build one: find the event and the functions (`directory::search_functions`, or `engine::functions::list`; events are the functions marked private), read their fields with `engine::functions::info`, save, then tell the person in a sentence what it will do and which steps will ask them (`asksFirst` in the answer). An event says that something changed, not what is in it: the first step is usually the function its description names for reading the item. Never guess an id or a field; `NotSaved` lists every problem at once, so correct them all and save again. The input's schema carries a whole example.
+
+`{{mail.subject}}` is a field of what the step `mail` answered, `{{event.…}}` a field of what started the run. A text that is only `{{path}}` keeps the value's type; `{{path?}}` may be missing. Titles are what the person reads in the diagram: plain words.
 
 ## When to Use
 
-- Somebody asks which apps or automations they have, or what one of them does.
-- Finding out what starts an app: a schedule and its next time, a web address, another app's event.
-- Finding out who reacts to an app's event before changing or removing the app.
-- Explaining an automation step by step, with what each step calls.
+- The person wants something done each time something happens, or at set times.
+- The person wants to change, pause, start or understand an automation they have.
+- A chain of calls you just made by hand should be repeatable: save it with the trigger `byHand` and start it with `apps::automations::run`.
+- The person asks what apps they have, what one can do, or what reacts to what.
 
 ## Boundaries
 
-- It shows and does not act: it cannot install, start, stop or change an app.
-- For a function's exact arguments, read its schema on the engine; a tool here has only its description.
-- It says what is set up, never what ran or failed.
-- A part an app does not have is an empty list. A step names only the calls it declares.
+- Do not add an `ask` step before a call that already asks: the person would be asked twice. Use `ask` for a choice only they can make.
+- Prefer `if` and plain calls over `think`: a `think` step costs tokens on every run and needs the model set in the settings of Apps.
+- A run sees an answer whole or not at all: ask functions for few items and few fields, since more than about 250 KB fails the step.
+- Work that needs an agent to decide what to do next is not an automation: use a scheduled chat or iii's `workflow`.
+- A run keeps the steps it started with; a change reaches the next run.
+- `apps::think` and `apps::on-trigger` are for running automations, never for you.
 
 ## Functions
 
-- `apps::list` — every app with one sentence, its kind (`app` or `automation`), whether it is part of iii, and counts of its tools, events, schedules, web addresses and reactions. Start here for the name `apps::get` takes.
-- `apps::get` — everything about one app. A name that is not on the engine fails with `AppNotFound`.
-- `apps::on-changed` — the event that an app came, went or changed: observe it, never call it.
-
-## Observing events
-
-`apps::on-changed` is called when an app came, went, or changed what it offers or reacts to, with `apps`, how many there are now. Observe it, then call `apps::list` again.
-
-```ts
-worker.registerFunction("inventory::on-changed", async () => {
-  await refresh();
-  return null;
-});
-worker.observe({ function_id: "apps::on-changed" }, "inventory::on-changed");
-```
+- `apps::list` — every app and automation, with what starts it and how much it offers.
+- `apps::get` — one app whole: what it can do, what starts it, what reacts to it, and its diagram.
+- `apps::automations::save` — store a new automation, or change one by its `id`. Fails with `NotSaved` and every problem found.
+- `apps::automations::list` — the automations, whether each is on, and why one was stopped.
+- `apps::automations::get` — one automation's definition, diagram and latest runs, with why a run failed.
+- `apps::automations::switch` — switch one on or off, or take it out of the list; nothing is deleted for good.
+- `apps::automations::run` — start one now, with an `event` of your own to try it. Fails with `NotStarted` when it ran for that `event_id` before, or too often within an hour.
+- `apps::think` — a running automation's question to a model; refuses every other caller.
