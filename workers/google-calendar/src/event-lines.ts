@@ -1,11 +1,21 @@
 // The lines about an event as a whole, as the person approving reads them: which one, when, in
 // which calendar, what happens to it and whom that reaches. Guests who stay as they are come by
 // their number; event-change-lines.ts names those a call adds or takes off.
-import { hasSpare, spreads } from "./event-parts.ts";
+import {
+  count,
+  exact,
+  line,
+  mayGo,
+  nothing,
+  own,
+  shorter,
+} from "person-approval/line";
+
+import { hasSpare, sized, spreads } from "./event-parts.ts";
 import type { RightsNow } from "./event-parts.ts";
 import { moment, timesSaid } from "./span.ts";
 import { calendarCalled, isMade, isSameName } from "./whose.ts";
-import { quoted, whole } from "./words.ts";
+import { quoted, textOf, whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
 
 export type SendUpdates = "all" | "externalOnly" | "none" | undefined;
@@ -34,28 +44,27 @@ const MAILED = {
   none: ["Google mails nobody", "Mails nobody"],
 } as const;
 
-/** Whom Google mails where nobody can say who the guests are, or they see the change anyway. */
-const mailed = (send_updates: SendUpdates, { isAmple }: Room) => {
-  const [full, short] = MAILED[send_updates ?? "externalOnly"];
-  return `. ${isAmple ? full : short}`;
+const mailsIn = (
+  words: typeof MAILED | typeof MAILS,
+  send_updates: SendUpdates = "externalOnly"
+) => {
+  const [full, short] = words[send_updates];
+  return line`. ${shorter(own(full), own(short))}`;
 };
 
+/** Whom Google mails where nobody can say who the guests are, or they see the change anyway. */
+const mailed = (send_updates: SendUpdates) => mailsIn(MAILED, send_updates);
+
 /** Whom Google mails: always said when anybody else is on the event, or when the call says it. */
-export const mails = (
-  send_updates: SendUpdates,
-  hasGuests: boolean,
-  room: Room
-) => {
-  const { isAmple } = room;
-  if (!hasGuests) {
-    return send_updates === undefined ? "" : mailed(send_updates, room);
+export const mails = (send_updates: SendUpdates, hasGuests: boolean) => {
+  if (hasGuests) {
+    return mailsIn(MAILS, send_updates);
   }
-  const [full, short] = MAILS[send_updates ?? "externalOnly"];
-  return `. ${isAmple ? full : short}`;
+  return send_updates === undefined ? nothing : mailed(send_updates);
 };
 
 export const seenByAll = (isPublic: boolean) =>
-  isPublic ? ". Calendar is PUBLIC" : "";
+  isPublic ? own(". Calendar is PUBLIC") : nothing;
 
 export interface EventNow {
   readonly account?: string | undefined;
@@ -68,39 +77,38 @@ export interface EventNow {
   readonly summary_now: string | null;
 }
 
-export const titled = (title: string | null, most: number) =>
-  title === null || title === "" ? "without a title" : quoted(title, most);
+export const titled = (title: string | null) =>
+  title === null || title === "" ? own("without a title") : sized(title);
 
 /** Whose event it is, when it is someone else's. A calendar's own address says nothing to a person. */
 const organizedBy = (organizer: string | null) => {
   if (organizer === null) {
-    return "";
+    return nothing;
   }
-  return isMade(organizer) ? " of another calendar" : ` by ${whole(organizer)}`;
+  return isMade(organizer)
+    ? own(" of another calendar")
+    : line` by ${exact(organizer)}`;
 };
 
-const guestsIn = (guests: number | null, isAmple: boolean) => {
+const guestsIn = (guests: number | null) => {
   if (guests === 0) {
-    return "";
+    return nothing;
   }
   if (guests === null) {
-    return ", with guests Google does not count";
+    return own(", with guests Google does not count");
   }
-  const count = guests === 1 ? "1 guest" : `${guests} guests`;
-  return isAmple ? `, with its ${count}` : `, ${count}`;
+  const many = count(guests, "guest");
+  return shorter(line`, with its ${many}`, line`, ${many}`);
 };
 
 /** Which event a call acts on. */
-export const eventOf = (
-  now: EventNow,
-  { isAmple, most }: Room,
-  withId = true
-) => {
-  const title = `${titled(now.summary_now, most)}${organizedBy(now.organizer_now)}`;
+export const eventOf = (now: EventNow, withId = true) => {
+  const title = line`${mayGo(2, titled(now.summary_now), own("an event"))}${organizedBy(now.organizer_now)}`;
+  const start = moment(now.start_now);
   const which = now.repeats_now
-    ? `ALL dates of ${title}, first ${moment(now.start_now)}`
-    : `${isAmple ? "the event " : ""}${title}, ${moment(now.start_now)}`;
-  return `${which}, calendar ${calendarCalled(now.calendar_name, now.calendar_id, withId)}${guestsIn(now.guests_now, isAmple)}`;
+    ? line`ALL dates of ${title}, first ${start}`
+    : line`${shorter(own("the event "), nothing)}${title}, ${start}`;
+  return line`${which}, calendar ${calendarCalled(now.calendar_name, now.calendar_id, withId)}${guestsIn(now.guests_now)}`;
 };
 
 /** What others no longer see once such an event is gone. */
@@ -150,7 +158,7 @@ export const deleteLine = (
     const bin = isTheirs
       ? keptInBin(input.guests_now !== 0, room)
       : notInBin(room);
-    return `Delete ${eventOf(input, room)}${status}${reach}. ${bin}${mails(input.send_updates, !isTheirs || input.guests_now !== 0, room)}`;
+    return `Delete ${textOf(eventOf(input), room)}${status}${reach}. ${bin}${textOf(mails(input.send_updates, !isTheirs || input.guests_now !== 0), room)}`;
   },
 });
 
@@ -162,10 +170,10 @@ interface Destination {
 }
 
 /** What becomes of dates changed one by one when a whole series changes is not known. */
-export const losesDates = (repeats: boolean, { isAmple }: Room) =>
+export const losesDates = (repeats: boolean) =>
   repeats
-    ? `. ${isAmple ? "What was changed on single dates" : "Changed dates"} may be LOST`
-    : "";
+    ? line`. ${shorter(own("What was changed on single dates"), own("Changed dates"))} may be LOST`
+    : nothing;
 
 /**
  * A move also changes who organizes the event
@@ -186,7 +194,7 @@ export const moveLine = (
     const label = room.isAmple
       ? ". Its label may be LOST"
       : ". Label may be LOST";
-    const lost = `${losesDates(input.repeats_now, room)}${input.has_label_now ? label : ""}`;
+    const lost = `${textOf(losesDates(input.repeats_now), room)}${input.has_label_now ? label : ""}`;
     // Both in one where room is short.
     const both =
       input.repeats_now && input.has_label_now && !room.isAmple
@@ -195,18 +203,20 @@ export const moveLine = (
     const isPublic =
       input.public_destination && !room.isAmple
         ? ". It is PUBLIC"
-        : seenByAll(input.public_destination);
+        : textOf(seenByAll(input.public_destination), room);
     // Two names tell the two calendars apart where room is short; one name for both does not.
     const withId =
       room.isAmple || isSameName(input.calendar_name, input.destination_name);
-    return `Move ${eventOf(input, room, withId)}, to ${room.isAmple ? "the " : ""}calendar ${calendarCalled(input.destination_name, input.destination, withId)}, ${room.isAmple ? "which then organizes it" : "new organizer"}. ${seen}${both}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null, room)}${isPublic}`;
+    return `Move ${textOf(eventOf(input, withId), room)}, to ${room.isAmple ? "the " : ""}calendar ${textOf(calendarCalled(input.destination_name, input.destination, withId), room)}, ${room.isAmple ? "which then organizes it" : "new organizer"}. ${seen}${both}${textOf(mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null), room)}${isPublic}`;
   },
 });
 
 /** What those a line has just named may do then. */
 const whoMay = (now: RightsNow, room: Room) => {
-  const may = spreads(now, room);
-  return may === undefined ? "" : `, who may ${may}`;
+  const may = spreads(now);
+  return may === undefined || !hasSpare(room)
+    ? ""
+    : `, who may ${textOf(may, room)}`;
 };
 
 export const duplicateLine = (
@@ -226,14 +236,14 @@ export const duplicateLine = (
     const where =
       destination_name === undefined
         ? "into the same calendar"
-        : `into ${isAmple ? "the calendar " : ""}${calendarCalled(destination_name, destination)}, ${isAmple ? "whose people see it" : "seen there"}`;
+        : `into ${isAmple ? "the calendar " : ""}${textOf(calendarCalled(destination_name, destination), room)}, ${isAmple ? "whose people see it" : "seen there"}`;
     const times = timesSaid(input);
-    const when = times === undefined ? "" : `, ${times}`;
+    const when = times === undefined ? "" : `, ${textOf(times, room)}`;
     const details = input.public_details
       ? `, details ${isAmple ? "for all who see the calendar" : "PUBLIC"}`
       : "";
     const hasGuests = input.guests_now !== 0;
-    return `Copy ${eventOf(input, room)}, ${where}${when}${details}${hasGuests ? `, INVITING them${whoMay(input, room)}` : ""}${mails(input.send_updates, hasGuests, room)}${seenByAll(input.public_destination)}`;
+    return `Copy ${textOf(eventOf(input), room)}, ${where}${when}${details}${hasGuests ? `, INVITING them${whoMay(input, room)}` : ""}${textOf(mails(input.send_updates, hasGuests), room)}${textOf(seenByAll(input.public_destination), room)}`;
   },
 });
 
@@ -260,7 +270,7 @@ export const respondLine = (
       input.comment === undefined
         ? ""
         : `, ${seen} ${quoted(input.comment, room.most)}`;
-    return `Answer ${ANSWERS[input.response]} to ${eventOf(input, room)}${note}. ${room.isAmple ? "The organizer is told" : "Organizer is told"}${mailed(input.send_updates, room)}`;
+    return `Answer ${ANSWERS[input.response]} to ${textOf(eventOf(input), room)}${note}. ${room.isAmple ? "The organizer is told" : "Organizer is told"}${textOf(mailed(input.send_updates), room)}`;
   },
 });
 
@@ -274,6 +284,6 @@ export const quickAddLine = (input: {
 }): Line => ({
   account: input.account,
   says: (room) =>
-    `Make an event from ${whole(input.text)}, calendar ${calendarCalled(input.calendar_name, input.calendar_id)}. Google INVITES whoever it reads as a guest${whoMay({}, room)}${mailed(input.send_updates, room)}${seenByAll(input.public_calendar)}`,
+    `Make an event from ${whole(input.text)}, calendar ${textOf(calendarCalled(input.calendar_name, input.calendar_id), room)}. Google INVITES whoever it reads as a guest${whoMay({}, room)}${textOf(mailed(input.send_updates), room)}${textOf(seenByAll(input.public_calendar), room)}`,
   tooLong: "Too long a sentence to show",
 });

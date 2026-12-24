@@ -5,12 +5,11 @@ import { randomUUID } from "node:crypto";
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { leftTo } from "./asks.ts";
 import { AlreadyThere, SENT_TO } from "./common.ts";
 import { createAnyEvent, describeCreateAny } from "./event-asks-contracts.ts";
-import { createLine } from "./event-change-lines.ts";
 import { createEvent, importEvent } from "./event-contracts.ts";
 import {
   extrasBody,
@@ -36,7 +35,7 @@ import {
   notAnothersPrimary,
   notPublic,
 } from "./sharing.ts";
-import { describing, takesAll } from "./takes.ts";
+import { takesAll } from "./takes.ts";
 import { withSeconds } from "./time-math.ts";
 import { kindOf, meetRequest, timesOf } from "./times.ts";
 import type { Times } from "./times.ts";
@@ -125,7 +124,6 @@ export const createEventLive = implement(createEvent, (asked) =>
 export const createAnyEventLive = implement(createAnyEvent, (input) =>
   Effect.gen(function* create() {
     yield* requirePersonApproval(createAnyEvent);
-    yield* takesAll(createAnyEvent, input);
     const calendarId = input.calendar_id ?? PRIMARY;
     yield* isCalled(input.account, calendarId, input.calendar_name);
     yield* isPublicAs(input.account, calendarId, input.public_calendar);
@@ -136,7 +134,10 @@ export const createAnyEventLive = implement(createAnyEvent, (input) =>
   })
 );
 
-export const describeCreateAnyLive = describing(describeCreateAny, createLine);
+export const describeCreateAnyLive = implementDescription(
+  describeCreateAny,
+  describeCreateAny.line
+);
 
 /** Reminders in place of the calendar's own, when given. */
 export const remindersOf = (

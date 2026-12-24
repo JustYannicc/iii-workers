@@ -4,7 +4,7 @@ import { seenByAll } from "./event-lines.ts";
 import { hasSpare } from "./event-parts.ts";
 import { spanOf } from "./span.ts";
 import type { Span } from "./span.ts";
-import { quoted, whole } from "./words.ts";
+import { plainly, quoted, whole } from "./words.ts";
 import type { Line, Room } from "./words.ts";
 
 interface Marked extends Span {
@@ -51,7 +51,7 @@ const inGmail = (room: Room) => {
 export const outOfOfficeLine = (input: Declining): Line => ({
   account: input.account,
   says: (room) =>
-    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${spanOf(input)}, on ${room.isAmple ? "the person's primary" : "their"} calendar, to all who see it${inGmail(room)}${seenByAll(input.public_calendar)}${declined(input, room)}`,
+    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${plainly(spanOf(input))}, on ${room.isAmple ? "the person's primary" : "their"} calendar, to all who see it${inGmail(room)}${plainly(seenByAll(input.public_calendar))}${declined(input, room)}`,
 });
 
 const CHAT = {
@@ -64,7 +64,7 @@ export const decliningFocusLine = (
 ): Line => ({
   account: input.account,
   says: (room) =>
-    `Block ${quoted(input.summary ?? "Focus time", room.most)}, ${spanOf(input)}, on the person's primary calendar${input.chat_status === undefined ? "" : CHAT[input.chat_status]}${seenByAll(input.public_calendar)}${declined(input, room)}`,
+    `Block ${quoted(input.summary ?? "Focus time", room.most)}, ${plainly(spanOf(input))}, on the person's primary calendar${input.chat_status === undefined ? "" : CHAT[input.chat_status]}${plainly(seenByAll(input.public_calendar))}${declined(input, room)}`,
 });
 
 const WHERE = {
@@ -89,6 +89,6 @@ export const workingLocationLine = (
         : `, building ${whole(input.building_id)}`;
     const label =
       input.label === undefined ? "" : `, ${quoted(input.label, most)}`;
-    return `Show that the person works from ${WHERE[input.where]}${label}${building}, ${spanOf(input)}, to all who see their calendar, even only its busy times${seenByAll(input.public_calendar)}`;
+    return `Show that the person works from ${WHERE[input.where]}${label}${building}, ${plainly(spanOf(input))}, to all who see their calendar, even only its busy times${plainly(seenByAll(input.public_calendar))}`;
   },
 });

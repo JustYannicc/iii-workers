@@ -1,5 +1,5 @@
 // Whose a calendar is, as far as its address says, and how a line names it.
-import { whole } from "./words.ts";
+import { exact, line, plainId } from "person-approval/line";
 
 /** Google's word for the account's own calendar. */
 export const PRIMARY = "primary";
@@ -34,14 +34,16 @@ export const calendarCalled = (
   withId = true
 ) => {
   if (id === PRIMARY || id === name) {
-    return whole(name);
+    return exact(name);
   }
   if (!isMade(id)) {
-    return `${whole(name)} of ${whole(id)}`;
+    return line`${exact(name)} of ${exact(id)}`;
   }
   if (!withId) {
-    return whole(name);
+    return exact(name);
   }
-  const own = id.slice(0, -MADE.length);
-  return `${whole(name)} (id ${own.length > TELLING ? `…${own.slice(-TELLING)}` : own})`;
+  const its = id.slice(0, -MADE.length);
+  return its.length > TELLING
+    ? line`${exact(name)} (id …${plainId(its.slice(-TELLING))})`
+    : line`${exact(name)} (id ${plainId(its)})`;
 };

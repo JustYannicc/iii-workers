@@ -1,14 +1,20 @@
 // Times as a person reads them: a day, a clock with its offset, and from when to when.
+import { bare, line, nothing, own } from "person-approval/line";
+import type { Said } from "person-approval/line";
+
 const TIME =
   /^(?<day>\d{4}-\d{2}-\d{2})(?:T(?<clock>\d{2}:\d{2})(?<seconds>:\d{2}(?:\.\d+)?)?(?<offset>Z|[+-]\d{2}:\d{2})?)?$/u;
 
-/** An offset as people say it: `UTC-6`, `UTC+5:30`. */
-const zoneOf = (offset: string) => {
+/** An offset as people say it: ` UTC-6`, ` UTC+5:30`. */
+const zoneOf = (offset: string): Said => {
   const { hours = "", minutes = "00" } =
     /^(?<hours>[+-]\d{2}):(?<minutes>\d{2})$/u.exec(offset)?.groups ?? {};
   const said = `${hours.replace(/0(?=\d)/u, "")}${minutes === "00" ? "" : `:${minutes}`}`;
-  return ` UTC${/[1-9]/u.test(said) ? said : ""}`;
+  return /[1-9]/u.test(said) ? line` ${bare(`UTC${said}`)}` : own(" UTC");
 };
+
+const offsetSaid = (offset: string | undefined) =>
+  offset === undefined ? nothing : zoneOf(offset);
 
 /** A time's day, its clock, with the seconds when they say anything, and its offset. */
 const partsOf = (time: string) => {
@@ -21,14 +27,16 @@ const partsOf = (time: string) => {
         ? undefined
         : `${clock}${isWholeMinute ? "" : seconds}`,
     day,
-    offset: offset === undefined ? undefined : zoneOf(offset),
+    offset,
   };
 };
 
 /** One moment: `2026-12-09 10:00 UTC+1`, or a day alone. */
 export const moment = (time: string) => {
-  const { clock, day, offset = "" } = partsOf(time);
-  return clock === undefined ? day : `${day} ${clock}${offset}`;
+  const { clock, day, offset } = partsOf(time);
+  return clock === undefined
+    ? bare(day)
+    : line`${bare(day)} ${bare(clock)}${offsetSaid(offset)}`;
 };
 
 const dayBefore = (day: string) =>
@@ -50,19 +58,24 @@ export type Zone = string | null | undefined;
 export const isNamed = (zone: Zone): zone is string =>
   zone !== undefined && zone !== null;
 
-const called = (zone: string | null) => zone ?? "no time zone";
+const called = (zone: string | null) => {
+  if (zone === null) {
+    return own("no time zone");
+  }
+  return zone === "UTC" ? own("UTC") : bare(zone);
+};
 
 /** The zones a call gives, which the event then has, whatever its times say. */
 export const inZone = (time_zone: Zone, end_time_zone?: Zone) => {
   if (time_zone === undefined && end_time_zone === undefined) {
-    return "";
+    return nothing;
   }
   if (end_time_zone === undefined || end_time_zone === time_zone) {
-    return ` (${called(time_zone ?? null)})`;
+    return line` (${called(time_zone ?? null)})`;
   }
   return time_zone === undefined
-    ? ` (its end in ${called(end_time_zone)})`
-    : ` (${called(time_zone)}, its end in ${called(end_time_zone)})`;
+    ? line` (its end in ${called(end_time_zone)})`
+    : line` (${called(time_zone)}, its end in ${called(end_time_zone)})`;
 };
 
 const LOCAL = /T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/u;
@@ -74,23 +87,31 @@ export const isLocal = (time: string | undefined) =>
 /** What a line says of a local time whose zone the call does not name: the contract refuses it. */
 const unnamed = (times: readonly (string | undefined)[], zone: Zone) =>
   times.some(isLocal) && !isNamed(zone)
-    ? " in a time zone it does not name: this will be REFUSED"
-    : "";
+    ? own(" in a time zone it does not name: this will be REFUSED")
+    : nothing;
 
 /** From when to when: whole days by their last day, which Google's end is the day after. */
 export const spanOf = ({ end, end_time_zone, start, time_zone }: Span) => {
-  const zones = `${inZone(time_zone, end_time_zone)}${unnamed([start, end], time_zone)}`;
+  const zones = line`${inZone(time_zone, end_time_zone)}${unnamed([start, end], time_zone)}`;
   const [from, to] = [partsOf(start), partsOf(end)];
   if (from.clock === undefined) {
     const last = to.day > from.day ? dayBefore(to.day) : to.day;
-    return `${last === from.day ? `all day ${from.day}` : `${from.day} through ${last}`}${zones}`;
+    const days =
+      last === from.day
+        ? line`all day ${bare(from.day)}`
+        : line`${bare(from.day)} through ${bare(last)}`;
+    return line`${days}${zones}`;
   }
   // An offset both share is said once.
   const first =
-    from.offset === to.offset ? `${from.day} ${from.clock}` : moment(start);
+    from.offset === to.offset
+      ? line`${bare(from.day)} ${bare(from.clock)}`
+      : moment(start);
   const until =
-    from.day === to.day ? `${to.clock}${to.offset ?? ""}` : moment(end);
-  return `${first} to ${until}${zones}`;
+    from.day === to.day && to.clock !== undefined
+      ? line`${bare(to.clock)}${offsetSaid(to.offset)}`
+      : moment(end);
+  return line`${first} to ${until}${zones}`;
 };
 
 /** When an event is from then on, or only its start, its end or its zones. */
@@ -104,20 +125,21 @@ export const timesSaid = ({
     return spanOf({ end, end_time_zone, start, time_zone });
   }
   if (start !== undefined) {
-    return `start ${moment(start)}${inZone(time_zone, end_time_zone)}${unnamed([start], time_zone)}`;
+    return line`start ${moment(start)}${inZone(time_zone, end_time_zone)}${unnamed([start], time_zone)}`;
   }
   if (end !== undefined) {
     if (partsOf(end).clock === undefined) {
       // Google's end of whole days is the day after the last.
-      return `last day ${dayBefore(end)}${inZone(time_zone, end_time_zone)}`;
+      return line`last day ${bare(dayBefore(end))}${inZone(time_zone, end_time_zone)}`;
     }
     const zone = end_time_zone === undefined ? time_zone : end_time_zone;
     const other =
       end_time_zone === undefined || time_zone === undefined
-        ? ""
-        : `, its start in ${called(time_zone)}`;
-    return `end ${moment(end)}${inZone(zone)}${unnamed([end], zone)}${other}`;
+        ? nothing
+        : line`, its start in ${called(time_zone)}`;
+    return line`end ${moment(end)}${inZone(zone)}${unnamed([end], zone)}${other}`;
   }
-  const zones = inZone(time_zone, end_time_zone);
-  return zones === "" ? undefined : `time zone${zones}`;
+  return time_zone === undefined && end_time_zone === undefined
+    ? undefined
+    : line`time zone${inZone(time_zone, end_time_zone)}`;
 };
