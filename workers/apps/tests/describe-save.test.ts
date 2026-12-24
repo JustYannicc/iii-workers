@@ -134,3 +134,18 @@ test("a long text is read at once", () => {
   }
   assert.ok(performance.now() - started < 1500);
 });
+
+const change = (more: { readonly on?: boolean }) =>
+  describeSaving({
+    id: "a-1",
+    name: "A",
+    steps: [],
+    trigger: { kind: "byHand" },
+    ...more,
+  });
+
+test("a change that switches it on or off says so", () => {
+  assert.match(change({}), /to "A", runs/u);
+  assert.match(change({ on: true }), /to "A" and switch it on, runs/u);
+  assert.match(change({ on: false }), /to "A" and switch it off, runs/u);
+});

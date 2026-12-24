@@ -57,7 +57,7 @@ const textsOf = (step: Step): readonly Schema.Json[] => {
       return [step.question, ...step.options];
     }
     case "think": {
-      return [step.prompt];
+      return [step.prompt, step.answer];
     }
     case "if": {
       return conditionTexts(step.when);
@@ -354,10 +354,22 @@ const CLOSED_FAMILY = /^(?:judge|memory|provider)-/u;
 const CLOSED_NAME =
   /::on[-_](?:config|configuration|options|secret|secrets|settings)(?:[-_]|$)/u;
 
+/** One that carries what an agent's calls answered, and one that is only news of an account. */
+const CLOSED_EVENTS = new Set(["github::on-called"]);
+const OPEN_EVENTS = new Set(["connect::accounts::on-changed"]);
+
 export const isClosed = (event: string): boolean => {
-  const worker = event.split("::")[0] ?? "";
+  // A worker of another namespace is written with it: `laptop/shell::…`.
+  const id = event.slice(event.lastIndexOf("/") + 1);
+  const worker = id.split("::")[0] ?? "";
+  if (OPEN_EVENTS.has(id)) {
+    return false;
+  }
   return (
-    CLOSED.has(worker) || CLOSED_FAMILY.test(worker) || CLOSED_NAME.test(event)
+    CLOSED_EVENTS.has(id) ||
+    CLOSED.has(worker) ||
+    CLOSED_FAMILY.test(worker) ||
+    CLOSED_NAME.test(event)
   );
 };
 

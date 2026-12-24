@@ -143,10 +143,12 @@ const counted = (count: number, one: string, more: string) =>
 export const describeSaving = ({
   id,
   name,
+  on,
   steps,
   trigger,
 }: Pick<Definition, "name" | "steps" | "trigger"> & {
   readonly id?: string;
+  readonly on?: boolean;
 }): string => {
   const all = everyStep(steps);
   const addresses = [
@@ -166,7 +168,8 @@ export const describeSaving = ({
     id === undefined
       ? `Save automation ${named}`
       : `Change automation ${idAs(id, 38)} to ${named}`;
-  const start = `${what}, runs ${startsOn({ trigger })}.`;
+  const turned = on === true ? " and switch it on" : " and switch it off";
+  const start = `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.`;
   // Where it reaches comes first: that is what a person cannot guess from its name.
   const room = SHOWN - LEFT_OUT - start.length;
   const to = listed("Goes to", addresses, room, addressAs);

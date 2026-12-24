@@ -91,7 +91,13 @@ export const saveAutomation = defineFunction({
     on: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Whether it starts by itself from now on. Left out, a new one is on and one that exists stays as it is.",
+          "Whether it starts by itself from now on. Left out, a new one is on and one that exists stays as it is, off or removed ones too.",
+      })
+    ),
+    revision: Schema.optionalKey(
+      Schema.Int.annotate({
+        description:
+          "The revision apps::automations::get answered: the save is refused when somebody changed or switched it since.",
       })
     ),
   }).annotate({ examples: [EXAMPLE] }),
