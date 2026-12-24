@@ -1,5 +1,6 @@
 // The pieces the lines of the functions that ask share: whose it is, over which days, and what the
 // call says to the approver.
+import { inMinutes } from "../dates.ts";
 import { quoted, whole } from "../words.ts";
 
 /** Another employee by address or name, whole, or the person themselves. */
@@ -37,4 +38,4 @@ export const howLongIs = (input: {
 }) =>
   input.hours === undefined
     ? `${input.from} to ${input.to}`
-    : `${input.hours} hours`;
+    : `${inMinutes(input.hours)} hours`;

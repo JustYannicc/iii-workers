@@ -146,6 +146,7 @@ const MY_RECORD =
   "GET /people/api/forms/employee/getRecords?searchColumn=EMPLOYEEMAILALIAS&searchValue=ada%40example.com";
 
 const ownLog = {
+  approval_now: "notsubmitted" as const,
   date: "2026-03-05",
   hours: 1.5,
   id: OWN_LOG,
@@ -288,7 +289,7 @@ export const changes: readonly Change[] = [
         })),
         deleted: 2,
       },
-      line: `Delete FOR GOOD from your time in Zoho People, with all it says: 2026-03-05 1.5 hours "Vacation" (${OWN_LOG}), 2026-03-05 1.5 hours "Vacation" (${OTHER_LOG}). As account "work"`,
+      line: `Delete FOR GOOD from your time in Zoho People, with all it says: 2026-03-05 1:30 hours "Vacation" (${OWN_LOG}), 2026-03-05 1:30 hours "Vacation" (${OTHER_LOG}). As account "work"`,
       paths: [
         `GET /people/api/timetracker/gettimelogdetails?timelogId=${OWN_LOG}`,
         `GET /people/api/timetracker/gettimelogdetails?timelogId=${OTHER_LOG}`,
@@ -300,6 +301,8 @@ export const changes: readonly Change[] = [
       account,
       time_logs: [
         { time_logs: [ownLog] },
+        { time_logs: [{ ...ownLog, approval_now: "approved" }] },
+        { time_logs: [{ ...ownLog, approval_now: "pending" }] },
         { time_logs: [{ ...ownLog, date: "2026-03-04" }] },
         { time_logs: [{ ...ownLog, hours: 2 }] },
         { time_logs: [{ ...ownLog, id: "55" }] },
@@ -700,16 +703,16 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateFor,
     expected: {
       answer: { id: LOG },
-      line: `Log 2.5 hours on 2026-03-05 for "grace@example.com" in Zoho People, job "Vacation" (${JOB}), not billable, item "Review", described "Release". As account "work"`,
+      line: `Log 2:30 hours on 2026-03-05 for "grace@example.com" in Zoho People, job "Vacation" (${JOB}), not billable, item "Review", described "Release". As account "work"`,
       paths: [
         `GET /api/v3/time-tracker/jobs/${JOB}`,
-        `POST /people/api/timetracker/addtimelog?billingStatus=non-billable&dateFormat=yyyy-MM-dd&description=Release&hours=2.5&jobId=${JOB}&user=grace%40example.com&workDate=2026-03-05&workItem=Review`,
+        `POST /people/api/timetracker/addtimelog?billingStatus=non-billable&dateFormat=yyyy-MM-dd&description=Release&hours=2%3A30&jobId=${JOB}&user=grace%40example.com&workDate=2026-03-05&workItem=Review`,
       ],
       sent: {
         billingStatus: "non-billable",
         dateFormat: "yyyy-MM-dd",
         description: "Release",
-        hours: "2.5",
+        hours: "2:30",
         jobId: JOB,
         user: "grace@example.com",
         workDate: "2026-03-05",
@@ -767,22 +770,23 @@ export const changes: readonly Change[] = [
         },
         id: LOG,
       },
-      line: `Change "grace@example.com"'s time log of 2026-03-05 on "Vacation" in Zoho People (${LOG}): 2 hours, not billable, described "Audit". As account "work"`,
+      line: `Change "grace@example.com"'s time log of 2026-03-05 on "Vacation" in Zoho People (${LOG}): 2:00 hours, not billable, described "Audit". As account "work"`,
       paths: [
         `GET /people/api/timetracker/gettimelogdetails?timelogId=${LOG}`,
-        `POST /people/api/timetracker/edittimelog?billingStatus=non-billable&dateFormat=yyyy-MM-dd&description=Audit&hours=2&timeLogId=${LOG}&user=grace%40example.com`,
+        `POST /people/api/timetracker/edittimelog?billingStatus=non-billable&dateFormat=yyyy-MM-dd&description=Audit&hours=2%3A00&timeLogId=${LOG}&user=grace%40example.com`,
       ],
       sent: {
         billingStatus: "non-billable",
         dateFormat: "yyyy-MM-dd",
         description: "Audit",
-        hours: "2",
+        hours: "2:00",
         timeLogId: LOG,
         user: "grace@example.com",
       },
     },
     fields: {
       account,
+      approval_now: [{ approval_now: "approved" }, { approval_now: "pending" }],
       billable: [{ billable: true }],
       date: [{ date: "2026-03-04" }],
       date_now: [{ date_now: "2026-03-04" }],
@@ -799,6 +803,7 @@ export const changes: readonly Change[] = [
     },
     input: {
       account: "work",
+      approval_now: "notsubmitted",
       billable: false,
       date_now: "2026-03-05",
       description: "Audit",
@@ -809,6 +814,7 @@ export const changes: readonly Change[] = [
     },
     otherwise: [OTHER_DAY, OTHER_NAME],
     plain: {
+      approval_now: "notsubmitted",
       billable: false,
       date_now: "2026-03-05",
       employee: "grace@example.com",

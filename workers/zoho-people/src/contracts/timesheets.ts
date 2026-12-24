@@ -38,6 +38,25 @@ const jobName = Schema.NonEmptyString.annotate({
     "What the job is called, from zoho-people::jobs::list. The person reads it when approving, and nothing is sent when Zoho calls it otherwise.",
 });
 
+/** Zoho's word for how far its approval is, and what the person reads of it: only that it was sent. */
+const SENT = {
+  approved: "APPROVED ",
+  draft: "",
+  notsubmitted: "",
+  pending: "SUBMITTED ",
+  rejected: "",
+} as const;
+const approvalNow = Schema.Literals([
+  "notsubmitted",
+  "draft",
+  "pending",
+  "approved",
+  "rejected",
+]).annotate({
+  description:
+    "Its approval now, as zoho-people::time-logs::list gives it. The person reads when it was submitted or approved, and nothing changes when Zoho has it otherwise.",
+});
+
 const namesOneTwice = (logs: readonly { readonly id: string }[]) =>
   new Set(logs.map(({ id }) => id)).size === logs.length
     ? undefined
@@ -74,11 +93,12 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
 export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
   asking({
     description:
-      "Changes another employee's time log in Zoho People, where the account may. Nothing changes when the log is of another day or job, or somebody else's, than the call says.",
+      "Changes another employee's time log in Zoho People, where the account may. Nothing changes when the log is of another day, job or approval, or somebody else's, than the call says. The day and length of one a timer made stay as they are.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: UPDATE_FOR,
     input: Schema.Struct({
       ...relogged,
+      approval_now: approvalNow,
       date_now: Day.annotate({
         description:
           "The day it is on now, as zoho-people::time-logs::list gives it. The person reads it when approving.",
@@ -93,7 +113,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
     line: (input) =>
       fitted(
         (most) =>
-          `Change ${whose(input.employee)} time log of ${input.date_now} on ${whole(input.job_name_now)} in Zoho People (${input.id}): ${listing(
+          `Change ${whose(input.employee)} ${SENT[input.approval_now]}time log of ${input.date_now} on ${whole(input.job_name_now)} in Zoho People (${input.id}): ${listing(
             input.date !== undefined && `day ${input.date}`,
             (input.hours !== undefined || input.from !== undefined) &&
               howLongIs(input),
@@ -114,6 +134,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
     wrong: (input) =>
       changesNothing(Object.keys(input), [
         "account",
+        "approval_now",
         "date_now",
         "employee",
         "id",
@@ -127,13 +148,14 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
 export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
   asking({
     description:
-      "Deletes time logs of the person's own, for good, and hands back what each was in before. The worker first reads every one, and deletes none when one is of another day, job or length than the call says, or anybody else's (NotTheirTime). As many at once as the person can read in one line: two or three.",
+      "Deletes time logs of the person's own, for good, and hands back what each was in before. The worker first reads every one, and deletes none when one is of another day, job, length or approval than the call says, or anybody else's (NotTheirTime). As many at once as the person can read in one line: two or three.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: "zoho-people::time-logs::delete",
     input: Schema.Struct({
       account,
       time_logs: Schema.NonEmptyArray(
         Schema.Struct({
+          approval_now: approvalNow,
           date: Day,
           hours: Hours,
           id: Id.annotate({ description: "The time log." }),
@@ -149,8 +171,8 @@ export const { contract: deleteTimeLogs, describe: describeDeleteTimeLogs } =
         () =>
           `Delete FOR GOOD from your time in Zoho People, with all it says: ${input.time_logs
             .map(
-              ({ date, hours, id, job_name }) =>
-                `${date} ${hours} hours ${called(job_name, id)}`
+              ({ approval_now, date, hours, id, job_name }) =>
+                `${SENT[approval_now]}${date} ${howLongIs({ hours })} ${called(job_name, id)}`
             )
             .join(", ")}`,
         input.account

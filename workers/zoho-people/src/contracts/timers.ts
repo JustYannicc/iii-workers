@@ -102,7 +102,7 @@ export const pauseTimer = defineFunction({
 
 export const resumeTimer = defineFunction({
   description:
-    "Runs a paused timer of the person's own again on the same time log. The worker first reads the time log, and refuses anybody else's with NotTheirTime, and one that is waiting for approval or approved with AlreadySubmitted.",
+    "Runs a paused timer of the person's own again on the same time log. The worker first reads the time log, and refuses anybody else's with NotTheirTime, one that is waiting for approval or approved with AlreadySubmitted, and one that is running already.",
   error: OwnOpenFailure,
   id: "zoho-people::timers::resume",
   input: TimerRef,
