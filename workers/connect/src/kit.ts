@@ -135,6 +135,13 @@ export interface ServiceCall {
    * the answer.
    */
   readonly media?: { readonly origin: string } | undefined;
+  /**
+   * `none`: no redirect is followed, neither within the service nor out of it. The answer is then a
+   * `ServiceRefused` with the redirect's status, naming another host it leads to when that has a name
+   * on the internet; for a write it says that nobody can tell whether the change was made. Left out,
+   * connect follows both, as a file at another host needs.
+   */
+  readonly redirects?: "none" | undefined;
 }
 
 /**
@@ -152,6 +159,8 @@ export interface RedirectedTo {
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
 }
+
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
 /** Most redirects within a service one call follows. */
 const MOST_REDIRECTS = 5;
@@ -200,16 +209,21 @@ const secondsIn = (retryAfter: string | undefined) =>
 /**
  * A request with where it goes beside the service's API, when it names somewhere: a discovered
  * target, one of an Amazon device sign-in's stores, or one of the description's media origins,
- * which connect holds to the description. Any other goes as it always has.
+ * which connect holds to the description; and that it goes no further than there, when it says so.
+ * Any other goes as it always has.
  */
 const aimedAt = <A extends object>(input: AccountCall, sent: A) => {
   const targeted =
     input.target === undefined ? sent : { ...sent, target: input.target };
   const stored =
     input.site === undefined ? targeted : { ...targeted, site: input.site };
+  const stopping =
+    input.redirects === undefined
+      ? stored
+      : { ...stored, redirects: input.redirects };
   return input.media === undefined
-    ? stored
-    : { ...stored, media: { origin: input.media.origin } };
+    ? stopping
+    : { ...stopping, media: { origin: input.media.origin } };
 };
 
 /** A writable copy of a read-only shape, filled one field at a time. */
@@ -376,6 +390,40 @@ export const defineService = (service: Service) => {
     return response;
   });
 
+  /**
+   * Fails with a redirect that was not followed: every one, for a call with `redirects: "none"`. A
+   * write answered with any other 3xx was neither done nor refused, and fails so too.
+   */
+  const stopped = Effect.fnUntraced(function* stopped(
+    { method, account }: AccountCall,
+    response: Pick<
+      typeof request.output.Type,
+      "body" | "redirect" | "redirect_host" | "status"
+    >
+  ) {
+    // An exact account's request follows none, and says nothing of one.
+    if (response.redirect === undefined && !Predicate.isObject(account)) {
+      return yield* unavailable(service.id, say("kit.redirect-unknown"));
+    }
+    const isRedirect = REDIRECTS.has(response.status);
+    const isRead = method === "GET";
+    const isUndecided = response.status >= 300 && response.status < 400;
+    if (isRead ? !isRedirect : !isUndecided) {
+      return;
+    }
+    const first = say(isRedirect ? "kit.redirected" : "kit.undecided");
+    return yield* serviceRefused(
+      service.name,
+      response.status,
+      isRead
+        ? first
+        : say("said.joined", { first, rest: say("kit.redirected-write") }),
+      undefined,
+      undefined,
+      response.redirect_host ?? undefined
+    );
+  });
+
   // One request through connect; a non-2xx answer is `ServiceRefused`.
   const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
     input: AccountCall,
@@ -386,6 +434,9 @@ export const defineService = (service: Service) => {
     const response = yield* Predicate.isObject(account)
       ? exactly(input, account, answer)
       : asNamed(input, account, answer, reportLimits);
+    if (input.redirects === "none") {
+      yield* stopped(input, response);
+    }
     return yield* accepted(response, answer);
   });
 
@@ -393,12 +444,13 @@ export const defineService = (service: Service) => {
    * Send a request for a path the caller chose, and return the answer's body. `held` is the
    * worker's own rule for reading a path: a redirect within the service goes through it too, and
    * is followed only where it answers how to send that one; otherwise the redirect is the answer.
-   * What follows is always a read: no write goes to an address the caller did not name.
+   * What follows is always a read: no write goes to an address the caller did not name. With
+   * `redirects: "none"` one that leaves the service is not followed either.
    */
   const sendHeld = Effect.fn(`${service.id}.sendHeld`)(function* sendHeld(
     input: Pick<
       ServiceCall,
-      "account" | "body" | "method" | "params" | "path" | "query"
+      "account" | "body" | "method" | "params" | "path" | "query" | "redirects"
     >,
     held: (to: RedirectedTo) => Pick<ServiceCall, "params" | "path"> | undefined
   ) {
@@ -421,6 +473,9 @@ export const defineService = (service: Service) => {
           : redirectedTo(redirect, response.status, asked.method);
       const where = to === undefined ? undefined : held(to);
       if (to === undefined || where === undefined) {
+        if (input.redirects === "none") {
+          yield* stopped(input, response);
+        }
         const { body } = yield* accepted(response, "json");
         return body;
       }
@@ -431,6 +486,7 @@ export const defineService = (service: Service) => {
         account: response.account,
         method: "GET",
         query: to.query,
+        redirects: input.redirects,
         ...where,
       };
     }

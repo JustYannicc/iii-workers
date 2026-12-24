@@ -8,6 +8,10 @@ export const kitPhrases = {
   "kit.exact-refused": "the exact account could not be used",
   "kit.not-a-file": "the answer to a download was not a file",
   "kit.not-expected": "the answer did not match what the function expects",
+  "kit.redirected": "redirected the request, which was not followed.",
+  "kit.redirected-write":
+    "Nobody can tell whether the change was made: look before sending it again.",
+  "kit.undecided": "answered without saying whether it did what was asked.",
   "kit.redirect-unknown":
     "connect is older than this worker and may have followed a redirect, so its answer is not passed on. The request may have been carried out. Update connect",
 } as const satisfies Phrases<"kit">;

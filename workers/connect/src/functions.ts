@@ -653,20 +653,28 @@ const limitLabel = (scope: string | undefined) =>
   scope === undefined ? {} : { limit_scope: scope };
 
 /**
- * The answer's `redirect` for its caller. Not for a service that lists discovered items, whose
+ * Where the answer redirects to, for its caller. Not for a service that lists discovered items, whose
  * tokens are blanked from the headers and the body and not from here; nor for a media origin's
- * answer, whose address is not the service's.
+ * answer, whose address is not the service's. A caller that wants no redirect followed is told
+ * even then that none was: no request to an item, a media origin or a signed origin follows one.
  */
 export const namedRedirect = (
   service: Service,
-  { media }: Pick<typeof request.input.Type, "media">,
-  { redirect }: Pick<ApiResponse, "redirect" | "status">
-): Pick<ApiResponse, "redirect"> =>
-  service.api.discovered === undefined &&
-  media === undefined &&
-  redirect !== undefined
-    ? { redirect }
-    : {};
+  { media, redirects }: Pick<typeof request.input.Type, "media" | "redirects">,
+  {
+    redirect,
+    redirect_host: host,
+  }: Pick<ApiResponse, "redirect" | "redirect_host" | "status">
+): Pick<ApiResponse, "redirect" | "redirect_host"> => {
+  const isNamed = service.api.discovered === undefined && media === undefined;
+  if (redirects === "none") {
+    return {
+      redirect: isNamed ? (redirect ?? null) : null,
+      redirect_host: isNamed ? (host ?? null) : null,
+    };
+  }
+  return isNamed && redirect !== undefined ? { redirect } : {};
+};
 
 /**
  * connect::request and connect::request-secret, one body: `secret` is the door it serves, and a
