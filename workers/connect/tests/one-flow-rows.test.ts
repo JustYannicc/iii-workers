@@ -163,14 +163,14 @@ test("an account is in one of four states, what only the person can do first", (
   );
 });
 
-test("an account whose services' APIs are all switched off is no working one, one with some stays connected, and both have the one button", () => {
+test("an account with a service whose API is switched off is no working one, and has the one button", () => {
   const google = suite("google");
   const row = { ...accountOf("google"), needsPerson: false };
   const url = "https://console.cloud.google.com/flows/enableapi?apiid=a,b";
   const statusOf = (names: readonly string[], more: Partial<AccountRow> = {}) =>
     statusFrom(google, {
       ...row,
-      apisOff: { all: true, names, url },
+      apisOff: { names, url },
       proof: "proved",
       ...more,
     });
@@ -185,33 +185,17 @@ test("an account whose services' APIs are all switched off is no working one, on
   assert.match(said(["A", "B", "C", "D", "E"]), /^A, B and 3 more can't/u);
   // Without the project's page there is nothing to press.
   assert.equal(
-    statusOf(["Gmail"], { apisOff: { all: true, names: ["Gmail"] } }).fix,
+    statusOf(["Gmail"], { apisOff: { names: ["Gmail"] } }).fix,
     undefined
   );
-  const at = "2026-02-20T12:00:00Z";
-  const some = { apisOff: { all: false, names: ["Gmail"], url }, seenAt: at };
-  assert.deepEqual(statusOf(["Gmail"], some), {
-    ...statusOf(["Gmail"]),
-    state: "connected",
-    workedAt: Date.parse(at),
-  });
-  // Only one of which nothing works counts as no working one; both need the person.
-  const counted = (all: boolean) => {
-    const one = {
-      ...google,
-      accounts: [
-        {
-          ...row,
-          apisOff: { all, names: ["Gmail"], url },
-          proof: "proved" as const,
-          provedAt: at,
-        },
-      ],
-    };
-    return [needsAttention(one), done(one)];
+  // It counts as one that needs the person, never as a connected one.
+  const one = {
+    ...google,
+    accounts: [
+      { ...row, apisOff: { names: ["Gmail"], url }, proof: "proved" as const },
+    ],
   };
-  assert.deepEqual(counted(true), [true, false]);
-  assert.deepEqual(counted(false), [true, true]);
+  assert.deepEqual([needsAttention(one), done(one)], [true, false]);
   // What only the person can do for the account itself comes first.
   assert.equal(
     statusOf(["Gmail"], { needsPerson: true }).state,
