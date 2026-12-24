@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
-  description: "How todoist::on-task-changed watches Todoist.",
+  description: "How Todoist is checked for changed tasks.",
   schema: Schema.Struct({
     events_account: Schema.String.annotate({
       title: "Account to watch",

@@ -7,7 +7,7 @@ const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
 
 export const settings = defineSettings({
   description:
-    "How many items a gitlab list returns, and how much of a job's log gitlab::job::log returns, when the caller does not say.",
+    "How many items a list returns and how much of a job's log is shown when a call does not say.",
   schema: Schema.Struct({
     logLines: withDefault(
       Schema.Int.check(

@@ -15,7 +15,7 @@ export const settings = defineSettings({
   // defaults a person has overridden, such as a page that may not open in the browser.
   wait: "10 seconds",
   description:
-    "How reader::read reads: how long it waits, how much it returns, when it uses a browser, which sites are video and audio, and how long a read is kept. How video and audio are fetched and put into words is the media worker's.",
+    "How links are read: how long a call waits, how much it returns, when the browser is used, and how long texts are kept.",
   schema: Schema.Struct({
     browserSettleSeconds: withDefault(
       Schema.Finite.check(

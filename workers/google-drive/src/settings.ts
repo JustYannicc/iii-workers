@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
-  description: "How much google-drive::files::read returns.",
+  description: "How much text of a file one answer holds.",
   schema: Schema.Struct({
     maxChars: Schema.Int.check(
       Schema.isBetween({ maximum: 2_000_000, minimum: 1000 })
