@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: shared crate, commit: 6d97dcf7bf485cf3937a98fae4a5c0bc4b93fbc1, folder: crates/chat-tools }
-          - { name: acp-client, commit: 6d97dcf7bf485cf3937a98fae4a5c0bc4b93fbc1, folder: acp-client }
-          - { name: claude-code, commit: 6d97dcf7bf485cf3937a98fae4a5c0bc4b93fbc1, folder: provider-claude-code }
+          - { name: shared crate, commit: 64e78ac9cfc00e7bc35938fc26105041605be198, folder: crates/chat-tools }
+          - { name: acp-client, commit: 64e78ac9cfc00e7bc35938fc26105041605be198, folder: acp-client }
+          - { name: claude-code, commit: 64e78ac9cfc00e7bc35938fc26105041605be198, folder: provider-claude-code }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
