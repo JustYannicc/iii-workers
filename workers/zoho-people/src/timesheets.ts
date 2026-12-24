@@ -10,6 +10,7 @@ import {
   codeOf,
   given,
   idOf,
+  numberOf,
   refusedInside,
   string,
   unexpected,
@@ -147,13 +148,20 @@ const Deleted = Result(
 export const deleteTimesheetLive = implement(deleteTimesheet, (input) =>
   Effect.gen(function* deleteSheet() {
     yield* requirePersonApproval(deleteTimesheet);
-    const { account, from, id, name, status_now, to } = input;
+    const { account, from, hours_now, id, name, status_now, to } = input;
     const { details, logs } = yield* isTimesheet(input);
     const status = string(at(details, "status"))?.toLowerCase();
     yield* heldTo(
       "timesheet",
       status === status_now,
       status === undefined ? "not_found" : "reads_otherwise"
+    );
+    // The list gives hours and minutes, this answer minutes alone.
+    const minutes = numberOf(at(details, "totalHours"));
+    yield* heldTo(
+      "timesheet",
+      minutes === Math.round(hours_now * 60),
+      minutes === undefined ? "not_found" : "reads_otherwise"
     );
     const rows = yield* logs;
     const time_logs = yield* Effect.all(
@@ -180,6 +188,7 @@ export const deleteTimesheetLive = implement(deleteTimesheet, (input) =>
         time_logs,
         timesheet: {
           from,
+          hours: hours_now,
           id,
           name,
           status: status_now,

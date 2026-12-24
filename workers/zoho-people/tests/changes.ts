@@ -891,6 +891,7 @@ export const changes: readonly Change[] = [
           timesheet: {
             description: "All of it",
             ...range,
+            hours: 3,
             id: ID,
             name: "Week 10",
             status: "pending",
@@ -898,7 +899,7 @@ export const changes: readonly Change[] = [
         },
         id: ID,
       },
-      line: `Delete FOR GOOD the SUBMITTED timesheet "Week 10" (${ID}) of "grace@example.com" in Zoho People, 2026-03-05 to 2026-03-06. Zoho doesn't say if the time in it stays. As account "work"`,
+      line: `Delete FOR GOOD the SUBMITTED Zoho People timesheet "Week 10" (${ID}) of "grace@example.com", 2026-03-05 to 2026-03-06, with 3:00 hours that may go too. As account "work"`,
       paths: [
         `GET /people/api/timetracker/gettimesheetdetails?dateFormat=yyyy-MM-dd&timesheetId=${ID}`,
         `POST /people/api/timetracker/deletetimesheet?timesheetId=${ID}`,
@@ -909,6 +910,7 @@ export const changes: readonly Change[] = [
       account,
       employee: [{ employee: "linus@example.com" }],
       ...ranges,
+      hours_now: [{ hours_now: 3.5 }],
       id: byIds.id,
       name: [{ name: "Week 11" }],
       status_now: [
@@ -921,6 +923,7 @@ export const changes: readonly Change[] = [
       ...byId,
       employee: "grace@example.com",
       ...range,
+      hours_now: 3,
       name: "Week 10",
       status_now: "pending",
     },

@@ -189,7 +189,8 @@ const SHEET = "900000000000000017";
 /** An approved deletion of a timesheet Zoho has in this state, and what Zoho answers to it. */
 const deletedSheet = async (
   status: string | undefined,
-  result?: { readonly timesheetId: readonly string[] }
+  result?: { readonly timesheetId: readonly string[] },
+  totalHours?: number
 ) => {
   const there = world();
   const { run, sent } = standIn((request) => {
@@ -207,6 +208,7 @@ const deletedSheet = async (
                 recordId: SHEET,
                 status,
                 toDate: "2026-03-06",
+                totalHours,
               },
               tsArr: [],
             },
@@ -219,6 +221,8 @@ const deletedSheet = async (
     once(deleteTimesheet, {
       employee: ME,
       from: "2026-03-02",
+      // 4 hours and 20 minutes, as the list rounds it.
+      hours_now: 4.33,
       id: SHEET,
       name: "Week 10",
       status_now: "approved",
@@ -228,17 +232,21 @@ const deletedSheet = async (
   return { posts: sent.filter(({ method }) => method === "POST").length, ran };
 };
 
-test("a timesheet is deleted only in the state the person read", async () => {
+test("a timesheet is deleted only in the state and with the hours the person read", async () => {
   const gone = { timesheetId: [SHEET] };
-  const [right, pending, unsaid] = await Promise.all([
-    deletedSheet("Approved", gone),
-    deletedSheet("pending", gone),
-    deletedSheet(undefined, gone),
+  const [right, pending, unsaid, more, unheard] = await Promise.all([
+    deletedSheet("Approved", gone, 260),
+    deletedSheet("pending", gone, 260),
+    deletedSheet(undefined, gone, 260),
+    deletedSheet("approved", gone, 261),
+    deletedSheet("approved", gone),
   ]);
   assert.ok(right.ran._tag === "Success", JSON.stringify(right.ran));
   for (const [{ posts, ran }, reason] of [
     [pending, "reads_otherwise"],
     [unsaid, "not_found"],
+    [more, "reads_otherwise"],
+    [unheard, "not_found"],
   ] as const) {
     assert.ok(
       ran._tag === "Failure" && ran.failure instanceof NotWhatWasApproved
@@ -247,16 +255,27 @@ test("a timesheet is deleted only in the state the person read", async () => {
   }
 });
 
-test("a timesheet with the name Zoho gives one by itself has a line that fits", async () => {
-  const line = await lineOf(describeDeleteTimesheet, {
-    employee: "ronn.dawson@example.com",
-    from: "2026-03-02",
-    id: SHEET,
-    name: "Timesheet (02-Mar-2026 - 08-Mar-2026)",
-    status_now: "approved",
-    to: "2026-03-08",
-  });
-  assert.match(line, /^Delete FOR GOOD the APPROVED timesheet /u);
+test("a timesheet with a name of Zoho's own and a long address has a line that fits", async () => {
+  const employee = "alexandra.isabella.montgomery-fitzgera@example.com";
+  assert.equal(employee.length, 50);
+  const lines = await Promise.all(
+    [{}, { account: "work" }].map(
+      async (more) =>
+        await lineOf(describeDeleteTimesheet, {
+          ...more,
+          employee,
+          from: "2026-03-02",
+          hours_now: 42.5,
+          id: SHEET,
+          name: "Weekly Timesheet (02-Mar-2026 - 08-Mar-2026)",
+          status_now: "pending",
+          to: "2026-03-08",
+        })
+    )
+  );
+  for (const line of lines) {
+    assert.match(line, /^Delete FOR GOOD the SUBMITTED .* 42:30 hours that/u);
+  }
 });
 
 /** Zoho's answer that it left the timesheet where it is, and why. */
@@ -267,9 +286,9 @@ const skipped = (code: number) => ({
 
 test("a timesheet Zoho leaves where it is comes back as refused, though Zoho answers success", async () => {
   const ran = await Promise.all([
-    deletedSheet("approved", skipped(9000)),
-    deletedSheet("approved", skipped(9009)),
-    deletedSheet("approved"),
+    deletedSheet("approved", skipped(9000), 260),
+    deletedSheet("approved", skipped(9009), 260),
+    deletedSheet("approved", undefined, 260),
   ]);
   assert.deepEqual(
     ran.map(({ ran: one }) => {
