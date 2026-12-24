@@ -1,0 +1,15 @@
+{
+  "form": 26,
+  "pages": {
+    "aws": 520,
+    "capture": 310,
+    "connect": 1260,
+    "dictionary": 400,
+    "gateway": 510,
+    "github-runner": 300,
+    "greeter": 450,
+    "inbox": 430,
+    "package-updates": 470,
+    "sample-service": 430
+  }
+}
