@@ -9,7 +9,13 @@ import { requirePersonApproval } from "person-approval";
 import { theSpreadsheetNow, theTabNow } from "./as-read.ts";
 import { changeProtection } from "./contracts.ts";
 import { gridOf } from "./google-filters.ts";
-import { protectedRanges } from "./protected-ranges.ts";
+import type { BatchUpdateSpreadsheetResponse } from "./google-spreadsheet.ts";
+import {
+  Protected,
+  PROTECTED_FIELDS,
+  protectedRanges,
+  rangesOf,
+} from "./protected-ranges.ts";
 import type { ProtectedRange } from "./protected-ranges.ts";
 import { service } from "./service.ts";
 import { batchUpdate } from "./structure.ts";
@@ -108,6 +114,32 @@ const Made = Schema.Struct({
   ]),
 });
 
+/** The id Google gave the protected range it made. */
+const madeIn = (answer: typeof BatchUpdateSpreadsheetResponse.Type) =>
+  Effect.succeed(answer).pipe(
+    service.as(Made),
+    Effect.map(
+      ({ replies: [made] }) =>
+        made.addProtectedRange.protectedRange.protectedRangeId
+    )
+  );
+
+/** The protected ranges after the change. It is made by then, so an answer without them fails nothing. */
+const rangesAfter = (updated: typeof Schema.Json.Type | undefined) =>
+  Schema.is(Protected)(updated) ? rangesOf(updated) : [];
+
+/** Google shows who may edit only to whoever may edit there. */
+const isSaid = ({ editors, warningOnly }: ProtectedRange) =>
+  editors !== undefined || warningOnly === true;
+
+const protectionOf = (found: ProtectedRange) => ({
+  description: found.description ?? null,
+  domain_can_edit: found.editors?.domainUsersCanEdit ?? false,
+  groups: found.editors?.groups ?? [],
+  users: found.editors?.users ?? [],
+  warning_only: found.warningOnly ?? false,
+});
+
 export const changeProtectionLive = implement(changeProtection, (input) =>
   Effect.gen(function* changeProtectionHandler() {
     yield* requirePersonApproval(changeProtection);
@@ -121,16 +153,20 @@ export const changeProtectionLive = implement(changeProtection, (input) =>
     if (now !== undefined) {
       yield* theProtectionNow(input, now);
     }
-    const answer = yield* batchUpdate(account, id, [requestOf(input)]);
-    if (input.protected_range_id !== undefined) {
-      return { protected_range_id: input.protected_range_id };
-    }
-    const {
-      replies: [made],
-    } = yield* service.as(Made)(Effect.succeed(answer));
+    const answer = yield* batchUpdate(
+      account,
+      id,
+      [requestOf(input)],
+      PROTECTED_FIELDS
+    );
+    const protected_range_id =
+      input.protected_range_id ?? (yield* madeIn(answer));
+    const found = rangesAfter(answer.updatedSpreadsheet).find(
+      (each) => each.protectedRangeId === protected_range_id
+    );
     return {
-      protected_range_id:
-        made.addProtectedRange.protectedRange.protectedRangeId,
+      now: found === undefined || !isSaid(found) ? null : protectionOf(found),
+      protected_range_id,
     };
   })
 );

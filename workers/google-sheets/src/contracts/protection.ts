@@ -74,6 +74,10 @@ const changes = (now: Protection, after: Protection) => {
   ].join("; ");
 };
 
+/** Whoever is named, the owner keeps the right. https://support.google.com/docs/answer/1218656 */
+const owners = (after: Protection) =>
+  after.warning_only ? "" : "; the file's owner always may";
+
 const described = (description: string | null, most: number) =>
   description === null ? "no description" : quoted(description, most);
 
@@ -106,7 +110,8 @@ export const {
     }),
     after: Schema.optionalKey(
       closed(Protection).annotate({
-        description: "Who may edit it once this is done, all of them.",
+        description:
+          "Who may edit it once this is done, all of them. Google lets nobody take the right from the file's owner, named or not.",
       })
     ),
   }).check(
@@ -139,15 +144,25 @@ export const {
           : `Let everyone who can edit the file edit ${cells}, protected${labelled(now.description, most)}: ${whoMay(now)} may now`;
       }
       if (now === undefined) {
-        return `Protect ${cells}${labelled(after.description, most)}: ${whoMay(after)} may edit it then`;
+        return `Protect ${cells}${labelled(after.description, most)}: ${whoMay(after)} may edit it then${owners(after)}`;
       }
       const renamed =
         now.description === after.description
           ? ""
           : `; its description ${described(now.description, most)} becomes ${described(after.description, most)}`;
-      return `Change who may edit ${cells}: ${changes(now, after)}${renamed}`;
+      return `Change who may edit ${cells}: ${changes(now, after)}${owners(after)}${renamed}`;
     }, input.account),
   output: Schema.Struct({
+    now: Schema.NullOr(
+      Schema.Struct({
+        ...Protection.fields,
+        groups: Schema.Array(Schema.String),
+        users: Schema.Array(Schema.String),
+      })
+    ).annotate({
+      description:
+        "Who may edit it as Google has it after the change; null once the protection is off, or where Google does not say.",
+    }),
     protected_range_id: Schema.Int,
   }),
 });

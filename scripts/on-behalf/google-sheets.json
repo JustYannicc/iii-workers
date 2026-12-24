@@ -7,7 +7,7 @@
     {"id":"google-sheets::named-functions::create","to":"nobody_else","why":"refuses every call for now; would change only the spreadsheet itself"},
     {"id":"google-sheets::notifications::set","to":"nobody_else","why":"refuses every call for now; would change only which mails the account itself gets"},
     {"id":"google-sheets::scripts::create","to":"nobody_else","why":"refuses every call for now; would add an empty script project to the spreadsheet"},
-    {"id":"google-sheets::spreadsheets::batch-update","to":"nobody_else","why":"takes only requests that change formats and structure inside a spreadsheet, which gives nobody access to it; refuses protected ranges, comments, connected databases and any formula that may reach outside"},
+    {"id":"google-sheets::spreadsheets::batch-update","to":"nobody_else","why":"takes only requests that change what is inside a spreadsheet, its title and settings included, which gives nobody access to it; refuses the requests for protected ranges, comments and connected databases, and any formula that may reach outside"},
     {"id":"google-sheets::spreadsheets::create","to":"nobody_else","why":"makes a spreadsheet of the account's own, which only the account can open"},
     {"id":"google-sheets::spreadsheets::import","to":"nobody_else","why":"makes a spreadsheet of the account's own from a table without a function in it or an Excel workbook whose formulas reach no address, both read through by google-drive, and refuses a shared folder; google-drive::files::copy-any asks for any other file"},
     {"id":"google-sheets::spreadsheets::move","to":"nobody_else","why":"refuses every call for now; would change only where the account's own file is"},

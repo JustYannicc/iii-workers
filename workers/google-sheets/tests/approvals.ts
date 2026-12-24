@@ -1,8 +1,9 @@
 // The worker behind stand-ins for connect and approval-gate, for the functions that ask, and two
 // spreadsheets as they find them.
+import { given } from "connect/service";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 import { askingOf } from "google-suite/testing";
 import { serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
@@ -37,20 +38,62 @@ export const PROTECTED = {
   range: { endColumnIndex: 2, endRowIndex: 5, sheetId: 0 },
 };
 
-/** What the first spreadsheet protects. */
+/** What the first spreadsheet protects, names and filters, and the metadata a search finds in it. */
 export interface There {
+  readonly filterViews?: readonly object[];
+  readonly metadata?: readonly object[];
+  readonly namedRanges?: readonly object[];
   readonly protectedRanges?: readonly object[];
 }
 
-const reply = (sent: Sent) => {
+const isWithAnswer = Schema.is(
+  Schema.Struct({ includeSpreadsheetInResponse: Schema.Literal(true) })
+);
+/** The protected range as it is after any change: Google adds the file's owner. */
+const AFTER = {
+  sheets: [
+    {
+      protectedRanges: [
+        {
+          ...PROTECTED,
+          editors: { users: ["owner@example.com", "ada@example.com"] },
+        },
+        // One whose editors Google keeps from the account.
+        {
+          protectedRangeId: 6,
+          range: PROTECTED.range,
+        },
+      ],
+    },
+  ],
+};
+
+const afterwards = ({ body }: Sent) => {
+  if (!isWithAnswer(body)) {
+    return;
+  }
+  return JSON.stringify(body).includes("deleteProtectedRange")
+    ? { sheets: [{}] }
+    : AFTER;
+};
+
+const reply = (sent: Sent, { metadata = [] }: There) => {
+  if (sent.path.endsWith("developerMetadata:search")) {
+    return {
+      matchedDeveloperMetadata: metadata.map((developerMetadata) => ({
+        developerMetadata,
+      })),
+    };
+  }
   if (sent.path.endsWith(":copyTo")) {
     return { sheetId: 555, title: "Copy of Costs" };
   }
   return sent.path.endsWith(":batchUpdate")
-    ? {
+    ? given({
         replies: [{ addProtectedRange: { protectedRange: PROTECTED } }],
         spreadsheetId: ID,
-      }
+        updatedSpreadsheet: afterwards(sent),
+      })
     : {
         spreadsheetId: ID,
         updatedCells: 1,
@@ -61,10 +104,21 @@ const reply = (sent: Sent) => {
 };
 
 const google =
-  ({ protectedRanges = [PROTECTED] }: There) =>
+  (there: There) =>
   (sent: Sent): Answer => {
     if (sent.method !== "GET") {
-      return { body: reply(sent), status: 200 };
+      return { body: reply(sent, there), status: 200 };
+    }
+    const { filterViews, namedRanges, protectedRanges = [PROTECTED] } = there;
+    if (String(sent.query?.fields).startsWith("namedRanges,properties(")) {
+      return {
+        body: given({
+          namedRanges,
+          properties: { locale: "en_US", title: "Budget" },
+          sheets: [{}, given({ filterViews })],
+        }),
+        status: 200,
+      };
     }
     if (sent.query?.fields === "sheets(protectedRanges)") {
       return { body: { sheets: [{}, { protectedRanges }] }, status: 200 };

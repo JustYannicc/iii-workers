@@ -76,6 +76,8 @@ export const BatchUpdateSpreadsheetResponse = Schema.Struct({
     Schema.Array(Schema.Record(Schema.String, Schema.Json))
   ),
   spreadsheetId: Schema.String,
+  /** Only where it was asked for. */
+  updatedSpreadsheet: Schema.optionalKey(Schema.Json),
 });
 
 const PROPERTIES =
