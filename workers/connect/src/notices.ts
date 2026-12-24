@@ -15,6 +15,7 @@ import {
 import { call, sayOnChange } from "iii-effect";
 
 import { accountsOf, keyOf } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
@@ -200,6 +201,14 @@ export const lineFor = (
   return `${who} ends ${ends.latest ? "by" : "on"} ${day}. ${by_key === true ? "Paste a new key" : "Sign in again"} before then.`;
 };
 
+/**
+ * Whether a website sign-in lasts a day at most. Its end is for the page alone: a message about the
+ * next sign-in would follow each one, every day.
+ */
+const isDaily = (record: AccountRecord | undefined, { at }: typeof Ends.Type) =>
+  record?.web_session_at !== undefined &&
+  Date.parse(at) - Date.parse(record.began_at ?? record.connected_at) <= DAY;
+
 /** Every account, with why connect's page says it needs its person. */
 const watched = Effect.gen(function* watching() {
   const records = new Map(
@@ -218,8 +227,12 @@ const watched = Effect.gen(function* watching() {
             text: reason ?? "Sign in again.",
           }
         : reason;
-    const by_key = records.get(key)?.secret !== undefined;
-    return { key, row: { ...row, because, by_key } satisfies Watched };
+    const record = records.get(key);
+    const { ends, ...rest } = row;
+    const said = { ...rest, because, by_key: record?.secret !== undefined };
+    const shown: Watched =
+      ends === undefined || isDaily(record, ends) ? said : { ...said, ends };
+    return { key, row: shown };
   });
 });
 

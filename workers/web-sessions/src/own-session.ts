@@ -4,10 +4,10 @@
 import { Effect, Option } from "effect";
 import { sayingChanges } from "iii-effect";
 
-import { markConnected, turnOf } from "./account-of.ts";
+import { markConnected, ownRecord, turnOf } from "./account-of.ts";
 import { checkSession } from "./accounts.ts";
 import type { Site, Why } from "./contracts.ts";
-import { expiryOf } from "./expiry.ts";
+import { endStill } from "./expiry.ts";
 import { atSignedIn } from "./origin.ts";
 import type { Account } from "./records.ts";
 import { withSessionLock } from "./session-lock.ts";
@@ -45,9 +45,16 @@ export const checkOwn = (registered: Site, rec: Account) =>
       return over(site, "signed_out");
     }
     // A check that brought no newer token leaves the sign-in ending when it said it would.
-    const endsAt =
-      rec.ends_at === expiryOf(site, saved) ? rec.ends_at : undefined;
-    yield* markConnected(rec, { check: true, endsAt }).pipe(
+    const endsAt = endStill(site, saved, rec.ends_at);
+    yield* ownRecord(rec, "save").pipe(
+      Effect.flatMap((current) =>
+        markConnected(rec, {
+          check: true,
+          endsAt,
+          // A call that took the end back meanwhile changed nothing this check asks about.
+          expected: Option.getOrElse(current, () => rec),
+        })
+      ),
       withSessionLock(rec.site, rec.account)
     );
     return { saved, site, works: true as const };

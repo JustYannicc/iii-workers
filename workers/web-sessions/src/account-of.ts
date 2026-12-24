@@ -8,7 +8,7 @@ import { NotAllowed, SiteUnavailable, UnknownSite } from "./contracts.ts";
 import type { NeedsPerson, Site, Why } from "./contracts.ts";
 import { leaveFor } from "./egress.ts";
 import type { RouteUse } from "./egress.ts";
-import { expiryOf } from "./expiry.ts";
+import { endStill } from "./expiry.ts";
 import { authorise } from "./owners.ts";
 import {
   accountKey,
@@ -23,6 +23,7 @@ import {
 import type { Account, SignInFinished } from "./records.ts";
 import { hostsKey, hostsOf } from "./rules.ts";
 import { empty } from "./saved.ts";
+import { withSessionLock } from "./session-lock.ts";
 import { checkStatus, FIX, needsPerson } from "./session.ts";
 import type { Settings } from "./settings.ts";
 import type { Turn } from "./steps.ts";
@@ -272,9 +273,25 @@ export const endPassed = (
   const renewed =
     rec.state === "connected" &&
     rec.ends_at !== undefined &&
-    Option.exists(stored, (held) => expiryOf(site, held) !== rec.ends_at);
-  // A failure is swallowed on purpose: the call has its answer, and the next check says the same.
-  return renewed ? Effect.ignore(markConnected(rec)) : Effect.void;
+    Option.exists(
+      stored,
+      (held) => endStill(site, held, rec.ends_at) === undefined
+    );
+  if (!renewed) {
+    return Effect.void;
+  }
+  return ownRecord(rec).pipe(
+    Effect.flatMap(
+      Option.match({
+        // A newer sign-in or check has the account now, and says its own end.
+        onNone: () => Effect.void,
+        onSome: (expected) => markConnected(rec, { check: true, expected }),
+      })
+    ),
+    withSessionLock(rec.site, rec.account),
+    // Swallowed on purpose: the call has its answer, and the next check says the same.
+    Effect.ignore
+  );
 };
 
 /** The saved session, or NeedsPerson when there is none. */
