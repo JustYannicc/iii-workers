@@ -33,6 +33,12 @@ export const atlassian = (product: {
   /** What it is for, in a few words, for connect's list of the suite's services. */
   readonly about: string;
   readonly scopes: readonly string[];
+  /**
+   * Asked for beside `scopes`, and done without: an account signed in before they were asked for
+   * goes on working, and what needs one asks its person to sign in again (`grantedLater`).
+   * By Atlassian's guide a sign-in may only ask for scopes its app has.
+   */
+  readonly more_scopes?: readonly string[];
 }): Service => ({
   about: product.about,
   api: {
@@ -66,6 +72,9 @@ export const atlassian = (product: {
     issuer: auth,
     // Atlassian replaces the refresh token at every renewal.
     rotating_refresh_tokens: true,
+    ...(product.more_scopes !== undefined && {
+      more_scopes: product.more_scopes,
+    }),
     scopes: [...SUITE_SCOPES, ...product.scopes],
     token_endpoint: `${auth}/oauth/token`,
     type: "oauth2",
@@ -73,7 +82,7 @@ export const atlassian = (product: {
   // Where whoever runs the engine registers the one Atlassian app, for the Connections page.
   connecting: {
     app_from: {
-      how: "Create, then OAuth 2.0 integration. Under Permissions add the Jira and Confluence APIs with the scopes each product's README lists; under Authorization set the callback address shown here; then Settings for its client ID and secret.",
+      how: "Create, then OAuth 2.0 integration. Under Permissions add the User identity, Jira, Jira Service Management and Confluence APIs, with every scope their READMEs list: a sign-in can ask for no other. Under Authorization set the callback address shown here. Client ID and secret are under Settings.",
       url: "https://developer.atlassian.com/console/myapps/",
     },
   },

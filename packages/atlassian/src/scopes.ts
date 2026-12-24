@@ -1,5 +1,16 @@
 // Which of Atlassian's operations a sign-in may call at all, by the scopes it was granted.
+import type { defineService } from "connect/service";
+import { SignInRequired } from "connect/service";
+import { Effect } from "effect";
+
 import type { Operation, Refusal } from "./api.ts";
+
+/** What `scopes` lack of the smallest set that lets a token call `operation`. */
+const missingOf = (operation: Operation, scopes: readonly string[]) => {
+  const cheapest =
+    operation.scopes.toSorted((a, b) => a.length - b.length)[0] ?? [];
+  return cheapest.filter((scope) => !scopes.includes(scope));
+};
 
 /**
  * Why `operation` cannot be called with a token granted `scopes`: none of the scope sets
@@ -24,11 +35,36 @@ export const scopeRefusal = (
   ) {
     return undefined;
   }
-  const cheapest =
-    operation.scopes.toSorted((a, b) => a.length - b.length)[0] ?? [];
-  const missing = cheapest.filter((scope) => !scopes.includes(scope));
+  const missing = missingOf(operation, scopes);
   return {
     reason: `It needs ${missing.join(" and ")}, which the ${worker} service does not ask for.`,
     route: `${missing.join(" and ")} added to the ${worker} service's scopes; every account then signs in again.`,
   };
 };
+
+type Kit = Pick<ReturnType<typeof defineService>, "find" | "id">;
+
+/**
+ * Holds a call that needs one of the service's `more_scopes` to what its account was granted, by
+ * connect's record of the sign-in, before anything is sent: an account signed in before they were
+ * asked for is told to sign in again, and stays as it is. Sending it would answer 401, and two of
+ * those make connect mark the sign-in broken.
+ */
+export const grantedLater =
+  (kit: Kit) => (named: string | undefined, operation: Operation) =>
+    kit.find(named).pipe(
+      // An API token has no scopes on connect's record: Atlassian itself says what it may do.
+      Effect.flatMap(({ account, scopes, secret, sign_in_url }) =>
+        secret !== undefined ||
+        scopeRefusal(operation, scopes, kit.id) === undefined
+          ? Effect.void
+          : Effect.fail(
+              new SignInRequired({
+                account,
+                reason: `the sign-in did not grant ${missingOf(operation, scopes).join(" and ")}, which this needs; signing in again asks for it.`,
+                service: kit.id,
+                sign_in_url,
+              })
+            )
+      )
+    );

@@ -6,11 +6,23 @@ import { productTestWorker } from "atlassian/testing";
 import { Layer } from "effect";
 
 import { served } from "../src/functions.ts";
-import { IDENTIFYING, service } from "../src/service.ts";
+import { IDENTIFYING, MORE_SCOPES, service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { fakeServiceManagement } from "./fake-service-management.ts";
 
-export const worker = (options: { readonly token?: boolean } = {}) => {
+/** What an account was granted that signed in before more_scopes were asked for, and since. */
+const { auth } = service.service;
+export const GRANTED = {
+  before: auth.type === "oauth2" ? auth.scopes : [],
+  since: auth.type === "oauth2" ? [...auth.scopes, ...MORE_SCOPES] : [],
+};
+
+export const worker = (
+  options: {
+    readonly token?: boolean;
+    readonly granted?: keyof typeof GRANTED;
+  } = {}
+) => {
   const fake = fakeServiceManagement();
   return {
     fake,
@@ -21,6 +33,7 @@ export const worker = (options: { readonly token?: boolean } = {}) => {
         Layer.provide(settings.of({ default_site: "", page_size: 25 }))
       ),
       product: "jira",
+      scopes: GRANTED[options.granted ?? "before"],
       service,
       sites: { "example.atlassian.net": "cloud-1" },
       ...(options.token === undefined ? {} : { token: options.token }),

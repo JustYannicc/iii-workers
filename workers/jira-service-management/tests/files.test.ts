@@ -11,6 +11,7 @@ import { test } from "vitest";
 import {
   apiGetAttachmentContent,
   apiGetAttachmentThumbnail,
+  assetsIconLoadImage,
   downloadAttachment,
   opsExportOnCalls,
   opsExportTimeline,
@@ -18,6 +19,7 @@ import {
 import { served } from "../src/functions.ts";
 import { service, TABLES } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
+import { GRANTED } from "./worker.ts";
 
 const SITE = {
   id: "c0ffee00-0000-4000-8000-000000000001",
@@ -71,6 +73,7 @@ const DOWNLOADS = [
     attachmentId: 55,
     issueIdOrKey: "HELP-12",
   }),
+  call(assetsIconLoadImage, { id: "7", workspaceId: "ws-1" }),
   call(opsExportTimeline, { scheduleId: "s-1" }),
   call(opsExportOnCalls, { userIdentifier: "ada@example.com" }),
 ];
@@ -85,7 +88,7 @@ for (const [what, text, content_type] of FILES) {
           content_type,
           status: 200,
         },
-        { service: service.service }
+        { account: { scopes: GRANTED.since }, service: service.service }
       );
       // oxlint-disable-next-line no-await-in-loop -- one worker at a time
       const result = await run(download);
@@ -98,8 +101,6 @@ for (const [what, text, content_type] of FILES) {
 }
 
 test("no operation that answers with a file is left out", () => {
-  const { auth } = service.service;
-  const scopes = auth.type === "oauth2" ? auth.scopes : [];
   const files = TABLES.flatMap(({ operations }) =>
     operations.filter(({ file }) => file)
   );
@@ -108,8 +109,6 @@ test("no operation that answers with a file is left out", () => {
     "export-timeline",
     "get-attachment-content",
     "get-attachment-thumbnail",
-    // Never sent: it needs a scope the service does not ask for.
     "icon-load-image",
   ]);
-  assert.ok(!scopes.includes("read:cmdb-icon:jira"));
 });

@@ -26,7 +26,7 @@ const SCOPES = [
   "read:user:jira",
   // Assets: reading, creating, changing and deleting objects, and reading the schemas, object
   // types, attributes and statuses that describe them. Changing schemas, types, attributes and
-  // imports is an Assets administrator's, not asked for.
+  // imports is an Assets administrator's, in MORE_SCOPES.
   "read:cmdb-object:jira",
   "write:cmdb-object:jira",
   "delete:cmdb-object:jira",
@@ -36,11 +36,50 @@ const SCOPES = [
   "read:cmdb-config:jira",
   // Operations: on-call schedules, rotations, overrides and teams (config), and alerts: reading,
   // and creating, acknowledging, closing and noting. Deleting either, and stakeholder
-  // communications (status pages), are not asked for.
+  // communications (status pages), are in MORE_SCOPES.
   "read:ops-config:jira-service-management",
   "write:ops-config:jira-service-management",
   "read:ops-alert:jira-service-management",
   "write:ops-alert:jira-service-management",
+];
+
+/**
+ * Asked for beside those, for accounts that sign in from now on: one signed in before goes on
+ * working, and what needs one of these asks its person to sign in again. Atlassian's app has to
+ * have every one of them: by Atlassian's guide a sign-in may only ask for scopes its app has.
+ */
+export const MORE_SCOPES = [
+  // What people are called: Jira's own scope, the one that answers a name for an account id.
+  "read:jira-user",
+  // Assets for its administrators: schemas, object types, attributes, statuses, icons, imports.
+  "write:cmdb-schema:jira",
+  "delete:cmdb-schema:jira",
+  "write:cmdb-type:jira",
+  "delete:cmdb-type:jira",
+  "write:cmdb-attribute:jira",
+  "delete:cmdb-attribute:jira",
+  "write:cmdb-config:jira",
+  "delete:cmdb-config:jira",
+  "read:cmdb-icon:jira",
+  "import:import-configuration:cmdb",
+  // Operations: deleting configuration and alerts.
+  "delete:ops-config:jira-service-management",
+  "delete:ops-alert:jira-service-management",
+  // Stakeholder communications: status pages, their incidents, and who is told.
+  "read:stakeholder-comms.page:jira-service-management",
+  "write:stakeholder-comms.page:jira-service-management",
+  "delete:stakeholder-comms.page:jira-service-management",
+  "read:stakeholder-comms.component:jira-service-management",
+  "write:stakeholder-comms.component:jira-service-management",
+  "read:stakeholder-comms.incident:jira-service-management",
+  "write:stakeholder-comms.incident:jira-service-management",
+  "read:stakeholder-comms.stakeholder:jira-service-management",
+  "write:stakeholder-comms.stakeholder:jira-service-management",
+  "delete:stakeholder-comms.stakeholder:jira-service-management",
+  "read:stakeholder-comms.subscriber:jira-service-management",
+  "write:stakeholder-comms.subscriber:jira-service-management",
+  "delete:stakeholder-comms.subscriber:jira-service-management",
+  "read:stakeholder-comms.assignment:jira-service-management",
 ];
 
 /** The operation tables this worker serves: the REST API, Assets, and the Operations API. */
@@ -63,6 +102,7 @@ export const IDENTIFYING = SCOPES.filter(
 const suite = atlassian({
   about: "Handle requests, queues, assets and alerts",
   id: "jira-service-management",
+  more_scopes: MORE_SCOPES,
   name: "Jira Service Management",
   scopes: SCOPES,
 });
@@ -89,7 +129,8 @@ export const WITHHELD = [
 
 /**
  * The downloads, by the templates their requests use: a request's attachment and its thumbnail, each as
- * attachments.ts and as the generated functions name them, and the calendars of who is on call.
+ * attachments.ts and as the generated functions name them, an Assets icon, and the calendars of who is on
+ * call.
  */
 const FILES = [
   ...[
@@ -98,6 +139,7 @@ const FILES = [
   ]
     .flatMap((file) => [file, `${file}/thumbnail`])
     .map((file) => `/ex/jira/{cloudId}/rest/servicedeskapi/request/${file}`),
+  "/ex/jira/{cloudId}/jsm/assets/workspace/{workspaceId}/v1/icon/{id}/icon.png",
   "/jsm/ops/api/{cloudId}/v1/schedules/{scheduleId}.ics",
   "/jsm/ops/api/{cloudId}/v1/schedules/on-calls/{userIdentifier}.ics",
 ].map((path) => ({ method: "GET" as const, path }));
