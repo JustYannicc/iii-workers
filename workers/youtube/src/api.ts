@@ -124,7 +124,7 @@ const send = (
         }
         return yield* new ServiceRefused({
           code: reasons.find((reason) => KEPT_REASONS.has(reason)) ?? "other",
-          reason: refusalMeant(through.service, response).reason,
+          reason: refusalMeant(through.service, response, input.method).reason,
           service: through.service.name,
           status: response.status,
         });

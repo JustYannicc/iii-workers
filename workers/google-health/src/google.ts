@@ -124,10 +124,14 @@ export const ask = Effect.fn("google-health.send")(function* ask(
   }
   // Google's message may echo what the request carried: only its status and Google's code
   // reach the caller.
-  const { code, reason } = refusalMeant(via.service, {
-    body: bodyOf(response.body),
-    status: response.status,
-  });
+  const { code, reason } = refusalMeant(
+    via.service,
+    {
+      body: bodyOf(response.body),
+      status: response.status,
+    },
+    input.method
+  );
   return yield* new ServiceRefused({
     code,
     reason,

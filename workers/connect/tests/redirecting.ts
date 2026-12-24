@@ -21,13 +21,24 @@ export const UNSURE = /Nobody can tell whether the change was made/u;
 /** A server here: `/to/<status>` redirects to `leads`, anything else answers 200 as a page. */
 const serverHere = async (leads: (path: string) => string) => {
   const seen: string[] = [];
-  /** Those of them that carried a credential. */
+  /** Those of them that carried a credential, and those that carried a body, with it. */
   const signed: string[] = [];
-  const server = createServer(
-    ({ headers, method = "", url = "" }, response) => {
-      seen.push(`${method} ${url}`);
+  const bodies: string[] = [];
+  const server = createServer((request, response) => {
+    const { headers, method = "", url = "" } = request;
+    const asked = `${method} ${url}`;
+    let body = "";
+    request.setEncoding("utf-8");
+    request.on("data", (chunk) => {
+      body += String(chunk);
+    });
+    request.on("end", () => {
+      seen.push(asked);
       if (headers.authorization !== undefined) {
-        signed.push(`${method} ${url}`);
+        signed.push(asked);
+      }
+      if (body !== "") {
+        bodies.push(`${asked} ${body}`);
       }
       response.setHeader("content-type", "application/json");
       const status = /^\/to\/(?<status>\d+)/u.exec(url)?.groups?.status;
@@ -36,8 +47,8 @@ const serverHere = async (leads: (path: string) => string) => {
       } else {
         response.writeHead(Number(status), { location: leads(url) }).end();
       }
-    }
-  ).listen(0, "127.0.0.1");
+    });
+  }).listen(0, "127.0.0.1");
   onTestFinished(() => {
     server.close();
   });
@@ -45,7 +56,7 @@ const serverHere = async (leads: (path: string) => string) => {
   const { port } = Schema.decodeUnknownSync(
     Schema.Struct({ port: Schema.Int })
   )(server.address());
-  return { origin: `http://127.0.0.1:${port}`, seen, signed };
+  return { bodies, origin: `http://127.0.0.1:${port}`, seen, signed };
 };
 
 /** Connect itself, with the account main at a service here, and another host with a sign-in page. */
@@ -67,6 +78,7 @@ export const signedIn = async () => {
   assert.ok(Exit.isSuccess(ready), String(ready));
   home.seen.length = 0;
   home.signed.length = 0;
+  home.bodies.length = 0;
   return {
     abroad,
     home,
