@@ -16,6 +16,7 @@ import { withJournalScopes } from "iii-effect-workflow/testing";
 import { notify } from "notify/contracts";
 
 import { onTrigger } from "../src/automations/contracts.ts";
+import { functionsInfo } from "../src/automations/facts.ts";
 import { automationFunctions } from "../src/automations/functions.ts";
 import {
   approvalsPending,
@@ -30,7 +31,6 @@ import { routerProviders } from "../src/automations/model.ts";
 import { stream } from "../src/automations/provider-contracts.ts";
 import type { Writer } from "../src/automations/provider-contracts.ts";
 import { streamLive } from "../src/automations/provider.ts";
-import { functionsInfo } from "../src/automations/save.ts";
 import { storeLayer } from "../src/automations/store.ts";
 import type { Store } from "../src/automations/store.ts";
 import { triggering, triggersLayer } from "../src/automations/triggers.ts";
@@ -78,12 +78,18 @@ export interface World {
   readonly state: MemoryState;
   /** What the engine's guard answers for every call; undefined where there is none. */
   guardSays: Schema.Json | undefined;
+  /** Whether automations may only read and tell the person. */
+  onlyReads: boolean;
+  /** The marks `mail::read` has. */
+  marks: Readonly<Record<string, Schema.Json>>;
 }
 
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
   caller: "llm-router",
   guardSays: undefined,
+  marks: {},
+  onlyReads: false,
   held: [],
   messages: new Map(),
   observed: [],
@@ -119,6 +125,10 @@ const FUNCTIONS = new Map<string, object>([
     },
   ],
   [
+    "notify::send",
+    { metadata: { on_behalf: "sends_to_person" }, request_schema: {} },
+  ],
+  [
     "mail::read",
     {
       request_schema: {
@@ -138,7 +148,7 @@ const standIns = (world: World) =>
           const known = FUNCTIONS.get(function_id);
           return known === undefined
             ? { error: "not_found", function_id }
-            : { function_id, ...known };
+            : { function_id, metadata: world.marks, ...known };
         }),
       })
     ),
@@ -217,7 +227,12 @@ const standIns = (world: World) =>
     implement(harnessStatus, () => Effect.sync(() => world.status))
   );
 
-export const SETTINGS = { keepDays: 30, model: "", mostRunsPerHour: 3 };
+export const SETTINGS = {
+  keepDays: 30,
+  model: "",
+  mostRunsPerHour: 3,
+  onlyReads: false,
+};
 
 type Services = IIIWorker | Scope.Scope | Store | Triggers;
 
@@ -233,7 +248,7 @@ export const onWorld = async <A, E>(
   ).pipe(
     Layer.provideMerge(triggersLayer),
     Layer.provideMerge(storeLayer),
-    Layer.provide(settings.of(SETTINGS)),
+    Layer.provide(settings.of({ ...SETTINGS, onlyReads: world.onlyReads })),
     Layer.provideMerge(standIns(world)),
     Layer.provideMerge(
       testLayer({

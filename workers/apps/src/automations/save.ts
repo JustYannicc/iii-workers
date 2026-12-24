@@ -2,15 +2,13 @@
 import { randomUUID } from "node:crypto";
 
 import { Clock, Cron, Effect, Equal, Option, Result, Schema } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
-import { defineFunction } from "iii-effect/contract";
 import { implementDescription } from "person-approval";
 
 import { settings } from "../settings.ts";
 import { change, existing, follow } from "./changing.ts";
 import { mayBeOlder, namedFunctions, problemsOf } from "./check.ts";
-import type { FunctionFacts } from "./check.ts";
 import {
   ChangedMeanwhile,
   describeSave,
@@ -22,78 +20,11 @@ import { cronOf } from "./cron.ts";
 import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import { describeSaving } from "./describe-save.ts";
+import { readFacts } from "./facts.ts";
 import { thinkingModel } from "./model.ts";
+import { notOnlyReads } from "./only-reads.ts";
 import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
-
-const Arguments = Schema.Struct({
-  additionalProperties: Schema.optionalKey(Schema.Unknown),
-  properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  required: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-const readArguments = Schema.decodeUnknownOption(Arguments);
-
-/** The engine takes this many ids in one question. */
-const BATCH = 32;
-export const functionsInfo = defineFunction({
-  description: "Functions' schemas, several at once.",
-  id: "engine::functions::info",
-  input: Schema.Struct({ function_ids: Schema.Array(Schema.String) }),
-  output: Schema.Struct({
-    functions: Schema.Array(
-      Schema.Struct({
-        args_format: Schema.optionalKey(Schema.Json),
-        error: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        function_id: Schema.String,
-        metadata: Schema.optionalKey(
-          Schema.NullOr(Schema.Record(Schema.String, Schema.Json))
-        ),
-        private: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-        request_schema: Schema.optionalKey(Schema.Json),
-        response_schema: Schema.optionalKey(Schema.Json),
-      })
-    ),
-  }),
-});
-
-const factsOf = (
-  fn: (typeof functionsInfo.output.Type)["functions"][number]
-): FunctionFacts => {
-  const takesThese = Option.getOrUndefined(readArguments(fn.request_schema));
-  const isPrivate = fn.private === true;
-  const gives = (isPrivate ? fn.request_schema : fn.response_schema) ?? {};
-  const facts = {
-    gives,
-    needs: takesThese?.required ?? [],
-    private: isPrivate,
-    staysWithPerson: fn.metadata?.on_behalf === "nobody_else",
-    watchedWith:
-      Option.getOrUndefined(readArguments(fn.args_format))?.required ?? [],
-  };
-  const named = takesThese?.properties;
-  // Fields a schema does not list are refused only by one that says it lists them all; an event's
-  // listed fields are the ones to filter on.
-  return named !== undefined &&
-    (takesThese?.additionalProperties === false || isPrivate)
-    ? { ...facts, takes: Object.keys(named) }
-    : facts;
-};
-
-const readFacts = (ids: readonly string[]) =>
-  Effect.gen(function* readAll() {
-    const facts = new Map<string, FunctionFacts>();
-    for (let at = 0; at < ids.length; at += BATCH) {
-      const { functions } = yield* call(functionsInfo, {
-        function_ids: ids.slice(at, at + BATCH),
-      });
-      for (const fn of functions) {
-        if ((fn.error ?? undefined) === undefined) {
-          facts.set(fn.function_id, factsOf(fn));
-        }
-      }
-    }
-    return facts;
-  });
 
 /** What the engine's rules for agents say of each function a run would call. */
 const askGate = (definition: Definition) =>
@@ -205,6 +136,7 @@ const inspect = (definition: Definition) =>
       ...(yield* misspelled),
       ...problemsOf(definition, facts),
       ...gate.refused,
+      ...(yield* notOnlyReads(definition.steps, facts)),
       ...(yield* tooOften(
         definition,
         definition.mostRunsPerHour ?? (yield* settings.get).mostRunsPerHour

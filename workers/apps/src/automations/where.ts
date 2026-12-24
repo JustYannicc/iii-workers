@@ -52,9 +52,25 @@ const PLACES = [
   "webhooks?",
 ];
 
+/** The places of these that a call opens over the network; a site or a channel is often only chosen. */
+const OPENED = [
+  "(?:callback|feed|host|ip|server|web)_address(?:es)?",
+  "callbacks?",
+  "endpoints?",
+  "feeds?",
+  "hosts?",
+  "hostname",
+  "href",
+  "links?",
+  "uris?",
+  "urls?",
+  "webhooks?",
+];
+
 const endsIn = (words: readonly string[]) =>
   new RegExp(`(?:^|_|-)(?:${words.join("|")})(?:_ids?)?$`, "u");
 const PLACE = endsIn(PLACES);
+const OPENS = endsIn(OPENED);
 const PEOPLE_OR_PLACE = endsIn([...PEOPLE, ...PLACES]);
 
 const snake = (name: string) =>
@@ -66,3 +82,6 @@ export const saysWhere = (name: string): boolean =>
 
 /** Whether it is an address something is fetched from or connected to, whoever it is for. */
 export const saysPlace = (name: string): boolean => PLACE.test(snake(name));
+
+/** Whether it is an address the call opens, so that whoever runs it hears of the call. */
+export const saysOpened = (name: string): boolean => OPENS.test(snake(name));

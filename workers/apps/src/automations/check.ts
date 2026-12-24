@@ -29,6 +29,10 @@ export interface FunctionFacts {
   readonly takes?: readonly string[];
   /** The arguments it cannot do without. */
   readonly needs: readonly string[];
+  /** It says itself that it changes nothing. */
+  readonly onlyReads?: boolean;
+  /** It says itself that it sends only to the person whose engine this is. */
+  readonly tellsPerson?: boolean;
   /** It says itself that it changes only the person's own things and reaches nobody. */
   readonly staysWithPerson?: boolean;
   /** What it must be told to be watched at all, such as which table. */

@@ -11,6 +11,7 @@ export {
   NoAnswer,
   NoSuchAutomation,
   NotSaved,
+  NotAllowedHere,
   NotStarted,
   onTrigger,
   runAutomation,

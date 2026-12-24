@@ -14,6 +14,7 @@ import { useId, useState } from "react";
 import {
   ChangedMeanwhile,
   NoSuchAutomation,
+  NotAllowedHere,
   NotStarted,
 } from "../../src/page-contracts.ts";
 import { lastRunOf } from "./say.ts";
@@ -27,6 +28,9 @@ export const whyNot = (failure: Error | undefined): string => {
   }
   if (failure instanceof ChangedMeanwhile) {
     return "It was changed somewhere else at the same moment. Try again.";
+  }
+  if (failure instanceof NotAllowedHere) {
+    return failure.message;
   }
   if (failure instanceof NotStarted) {
     return failure.reason === "tooMany"
