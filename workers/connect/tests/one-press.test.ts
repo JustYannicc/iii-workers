@@ -1,8 +1,9 @@
 // One press on Connections signs in to a provider and to what is kept apart from it (src/apart.ts):
 // each a grant of its own, asked for in turn. What came first is never undone by what comes after.
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 
-import { Effect, Exit, Fiber, Option, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import { stateList } from "iii-effect/state";
 import { afterEach, onTestFinished, test } from "vitest";
@@ -17,6 +18,7 @@ import {
   services,
   updateAccount,
 } from "../src/accounts.ts";
+import { oneInApp } from "../src/app-lock.ts";
 import { Attempts } from "../src/attempts.ts";
 import { recover } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
@@ -729,8 +731,7 @@ const twoTabs = (
     }
     const state = new URL(two.url).searchParams.get("state") ?? "";
     return {
-      ends: (record = done.record) =>
-        signIns.overtaken(state, one.attempt, record),
+      ends: (record = done.record) => signIns.overtaken(state, record),
       record: done.record,
       status: (yield* Attempts).read(two.attempt),
       two,
@@ -788,6 +789,75 @@ for (const [what, first, second] of [
   });
 }
 
+test("a service the account can never use stays that in a sign-in that ends with another, and is not called withheld", async () => {
+  await world()(
+    Effect.gen(function* neverTheirs() {
+      provider.person = { email: `ada@${PRIVATE_MAIL}`, id: "u-ada" };
+      const both = { ...ASKS, services: ["mail", "admin"] };
+      const { ends, status } = yield* twoTabs(both, both);
+      const before = yield* shownIn("google");
+      assert.deepEqual(before.not_for_account, ["admin"]);
+      yield* ends();
+      assert.equal((yield* status).state, "done");
+      const after = yield* shownIn("google");
+      assert.deepEqual(
+        [after.not_for_account, after.withheld],
+        [["admin"], undefined]
+      );
+    })
+  );
+});
+
+test("a sign-in that was to replace a key kept elsewhere is not called done with another's account", async () => {
+  await world()(
+    Effect.gen(function* replacing() {
+      const [mail] = ALL;
+      assert.ok(mail !== undefined);
+      const signIns = yield* SignIns;
+      const one = yield* opens(ASKS);
+      const two = yield* signIns.start(
+        mail,
+        "ada",
+        ["mail"],
+        undefined,
+        false,
+        undefined,
+        false,
+        true
+      );
+      const { record } = yield* signIns.finish(provider.consent(one.url));
+      assert.equal(yield* signIns.overtaken(two.state, record), true);
+      const ended = yield* (yield* Attempts).read(two.attempt);
+      assert.ok(ended.state === "failed");
+      assert.equal(ended.reason.key, "sign-in.overtaken");
+    })
+  );
+});
+
+test("a sign-in ends with another only once nobody else is changing the person's accounts", async () => {
+  await world()(
+    Effect.gen(function* itsTurn() {
+      const { ends, status } = yield* twoTabs(ASKS, ASKS);
+      const changing = yield* Deferred.make<boolean>();
+      const other = yield* Deferred.await(changing).pipe(
+        oneInApp("google"),
+        Effect.forkChild({ startImmediately: true })
+      );
+      const ending = yield* Effect.forkChild(ends(), {
+        startImmediately: true,
+      });
+      yield* Effect.promise(async () => {
+        await setImmediate();
+      });
+      assert.equal((yield* status).state, "waiting");
+      yield* Deferred.succeed(changing, true);
+      yield* Fiber.join(other);
+      yield* Fiber.join(ending);
+      assert.equal((yield* status).state, "done");
+    })
+  );
+});
+
 test("what was left out in the sign-in that ends with another is kept, since it was chosen later", async () => {
   await world()(
     Effect.gen(function* choiceKept() {
@@ -819,10 +889,7 @@ test("a sign-in for another name, one through another app, and one that renews a
       const again = yield* opens({ ...ASKS, again: true });
       const signIns = yield* SignIns;
       const state = new URL(again.url).searchParams.get("state") ?? "";
-      assert.equal(
-        yield* signIns.overtaken(state, again.attempt, record),
-        false
-      );
+      assert.equal(yield* signIns.overtaken(state, record), false);
       yield* signIns.finish(provider.consent(again.url));
     })
   );

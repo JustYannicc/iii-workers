@@ -905,7 +905,7 @@ const ATTEMPT = new Map<string, string>([
   ],
   [
     "sign-in.removed-meanwhile",
-    "The {{suite}} account was removed before the sign-in finished. Add it again if you still want it.",
+    "The {{suite}} account was removed before the sign-in finished. Whatever else it connected is still here.",
   ],
   [
     "sign-in.unconfirmed",

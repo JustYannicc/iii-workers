@@ -749,10 +749,8 @@ const madeAsChosen = Effect.fnUntraced(function* madeAsChosen(
 ) {
   const theirs = yield* accountsOfPerson(record.service, record);
   const on = yield* onFor(theirs);
-  const settled = new Set([
-    ...on,
-    ...theirs.flatMap(({ not_for_account: cannot = [] }) => cannot),
-  ]);
+  const never = theirs.flatMap(({ not_for_account: ids = [] }) => ids);
+  const settled = new Set([...on, ...never]);
   const chosen = [...attempt.services, ...attempt.later.flat()];
   const leavesOn = (attempt.leftOut ?? []).some((id) => on.includes(id));
   if (
@@ -766,7 +764,7 @@ const madeAsChosen = Effect.fnUntraced(function* madeAsChosen(
   const kept = yield* keepChosen(
     attempt,
     record,
-    [],
+    attempt.services.filter(({ id }) => never.includes(id)),
     ({ status }) => status === "connected"
   );
   return kept !== undefined;
@@ -894,14 +892,13 @@ export interface SignInsShape {
     why?: Said
   ) => Effect.Effect<boolean, never, IIIWorker>;
   /**
-   * Another sign-in, `attempt`, connected the account this one waits for. One that was to make that
-   * account can make it no more: it is forgotten, and whoever follows it hears of the other, or that
-   * not everything is as chosen in it. False for any that goes on: one that renews an account or
+   * Another sign-in connected the account this one waits for (`record`). One that was to make that
+   * account can make it no more: it is forgotten, and whoever follows it hears that the account is
+   * connected, or that not everything is as chosen in it. False for any that goes on: one that renews an account or
    * adds to it, and one for another account by now, as a later page of a press is.
    */
   readonly overtaken: (
     state: string,
-    attempt: string,
     record: AccountRecord
   ) => Effect.Effect<boolean, never, IIIWorker>;
   /** The tab iii's browser opened for a sign-in: from now on only that tab finishes it. */
@@ -2037,7 +2034,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             }
             return true;
           }),
-        overtaken: (state, by, record) =>
+        overtaken: (state, record) =>
           Effect.gen(function* overtaken() {
             const attempt = attempts.get(state);
             if (
@@ -2064,7 +2061,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               )
             );
             yield* asChosen
-              ? states.join(attempt.progress.id, by)
+              ? attempt.progress.done(record.account)
               : attempt.progress.failed(say("sign-in.overtaken", { suite }));
             return true;
           }),

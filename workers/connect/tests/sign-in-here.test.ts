@@ -38,7 +38,7 @@ import { attemptEnded, signInEnded, signInHereFn } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import { registerDeclared, replaceConsentLive } from "../src/declared.ts";
-import { listAccountsLive } from "../src/functions.ts";
+import { listAccountsLive, removeAccountLive } from "../src/functions.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { finishedHerePage } from "../src/pages.ts";
@@ -1812,6 +1812,30 @@ test("one being saved when a new one starts is saved, and the new one ends with 
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a reload of an old answer ends no sign-in begun since its account was removed", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  onTestFinished(close);
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* reloads() {
+      yield* services.set(tasks.id, tasks);
+      const input = { account: "work", service: tasks.id };
+      yield* signInHereLive.handler(input);
+      const answer = consentOf(seen, 0);
+      yield* cameBack(answer, "tab-1");
+      yield* removeAccountLive.handler(input);
+      const newer = yield* signInHereLive.handler(input);
+      assert.ok(newer.outcome === "opened");
+      yield* cameBack(answer, "tab-1");
+      yield* expectWaiting(newer.attempt, tasks.id);
+      yield* cameBack(consentOf(seen, 1), "tab-2");
+      yield* expectEnded(newer.attempt, tasks.id, { account: "work" });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
