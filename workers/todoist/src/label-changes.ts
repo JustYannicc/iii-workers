@@ -90,12 +90,13 @@ export const deleteLabelLive = implement(
     })
 );
 
+// Completed tasks keep it, and uncompleting one makes it again: the help, `introduction-to-labels`.
 export const describeDeleteLabelLive = implementDescription(
   describeDeleteLabel,
   ({ account, id, name_now }: typeof deleteLabel.input.Type) =>
     fitted(
       (most) =>
-        `Delete the Todoist label ${quoted(name_now, most)} for good and take it off every task, shared ones too`,
+        `Delete the Todoist label ${quoted(name_now, most)} for good and take it off every open task, shared ones too`,
       account,
       id
     )

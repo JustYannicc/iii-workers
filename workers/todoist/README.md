@@ -50,10 +50,10 @@ Every function takes `account`, the name of a connected Todoist account, and use
 What may tell somebody else is a function of its own. In a shared project (or a team's, a public one, or any Todoist says too little about) everyone sees what is done, but Todoist tells people only of some of it:
 
 - **Adding and changing a task** tells nobody, so it runs there as anywhere. Neither can assign the task to anyone. Todoist documents `+name` in a title for its Quick Add only, which this worker doesn't use; should it give a task to someone all the same, the answer says whom in `given_to` and the wide event has `todoist.given_to_someone`.
-- **Completing and reopening** a task may tell whoever made it, assigned it or has it. `::close` and `::reopen` run when all of those are the person. Otherwise they refuse with `ServiceRefused`, status 403, having done nothing; so they do when Todoist does not say, when completing would take sub-tasks along, and when a sub-task to reopen has a task above it.
-- **A comment** reaches everyone in the project, so `todoist::comments::create` refuses a shared one.
+- **Completing and reopening** a task may tell whoever made it, assigned it or has it. `::close` and `::reopen` run when all of those are the person. Otherwise they refuse with `ServiceRefused`, status 403, having done nothing; so they do when Todoist does not say, when completing would take sub-tasks along, and when a sub-task to reopen has a task above it. Reopening a task in an archived section brings the section back, in a shared project for everyone.
+- **A comment** can be read by everyone who sees the project, and Todoist may tell everyone in it, so `todoist::comments::create` refuses a shared one.
 
-The `-shared` function beside each of those three does it there, once per call the person approved: they read the project's name and the task's title, which the call gives and the worker checks against Todoist before it does anything.
+The `-shared` function beside each of those three does it there, once per call the person approved: they read the project's name and the task's title, and of a comment who sees the project (`visibility_now`), which the call gives and the worker checks against Todoist before it does anything.
 
 What reaches a person, lets others see something, or takes something others share away for good, is a send (`onBehalf: "sends"`, marked **asks** below): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and sends nothing. An id says nothing to a person, so each of those calls also carries what the thing is called now: `name_now`, `task_now`, the names of every project below one (`sub_projects`), how many open tasks are below one (`sub_tasks`) or in a section (`open_tasks`), who sees a project, or will (`visibility_now`), or how a comment begins, how much follows and the file attached to it (`starts_with`, `more_characters` and `file_name`, as `todoist::comments::get` gives them). The person reads it, and the worker checks it against Todoist before it changes anything. The gate shows 256 characters of a line, so a long text is shortened there, with what the call does first; the name and email of who gets a task are never shortened, and `todoist::tasks::assign` refuses the few that are too long to show. Put these functions in approval-gate's `always_ask`.
 
@@ -107,7 +107,7 @@ Three functions look first, and fail with `AsksFirst` before anything is changed
 | `todoist::labels::list`, `todoist::labels::get` | Personal labels |
 | `todoist::labels::create` | Make a personal label |
 | `todoist::labels::update` | Rename a label, or change its color or favorite |
-| `todoist::labels::delete` | Remove a label for good, from every task too (**asks**) |
+| `todoist::labels::delete` | Remove a label for good, from every open task too (**asks**) |
 | `todoist::comments::list`, `todoist::comments::get`, `todoist::comments::create` | Comments on a task or a project |
 | `todoist::comments::create-shared` | Comment on a shared project or a task in one (**asks**) |
 | `todoist::comments::update` | Replace a comment's text (**asks**) |
