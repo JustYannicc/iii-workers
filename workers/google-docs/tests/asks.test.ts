@@ -725,6 +725,22 @@ test("every address in a comment is named, whatever stands between two of them, 
   }
 });
 
+test("a link that is no text, which the line would leave out, is refused", async () => {
+  const { failure, sent } = await asked(untyped(contracts.createSuggestion), {
+    ...inDocument,
+    requests: [
+      {
+        updateTextStyle: {
+          fields: "link",
+          textStyle: { link: { url: ["https://example.com"] } },
+        },
+      },
+    ],
+  });
+  assert.match(String(failure), /url in Google's Link is an address as text/u);
+  assert.equal(sent.length, 0);
+});
+
 test("what is no address does not stop a comment", async () => {
   for (const content of ["meet @ 5", "@ada look", "mail me @", "a.b"]) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
