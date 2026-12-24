@@ -1,6 +1,6 @@
 // The vault's working tree on disk, read: every path a caller gives is checked to stay inside it,
 // and no file is read through a symlink. Writes go through the repository (repository.ts), never
-// to these files directly. Nothing here reads settings or logs; the handlers do.
+// to these files directly. Nothing here reads settings; the handlers do.
 import { constants } from "node:fs";
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import nodePath from "node:path";
@@ -16,7 +16,7 @@ import {
 import { gitUnavailable } from "./git.ts";
 import { same } from "./links.ts";
 import { keptOut } from "./rules.ts";
-import { warnOnce } from "./warned.ts";
+import { warnOfUnnamed } from "./warned.ts";
 
 export interface Folder {
   /** The folder as set, resolved through symlinks. */
@@ -219,12 +219,13 @@ const NO_UTF8 = "\uFFFD";
 
 /**
  * Every note in the folder, excluded folders included (links still lead into them), skipping
- * hidden files and folders and what a rule keeps out of the vault, and not following symlinks. A folder that cannot be read, or whose name is not
- * UTF-8, counts as empty.
+ * hidden files and folders and what a rule keeps out of the vault, and not following symlinks. A
+ * folder that cannot be read, or whose name is not UTF-8, counts as empty.
  */
 export const allNotes = (folder: Folder) =>
   Effect.gen(function* allNotesEffect() {
     const found: string[] = [];
+    const unnamed: string[] = [];
     const visit = (dir: string): Effect.Effect<void, FolderUnavailable> =>
       Effect.gen(function* visitEffect() {
         const entries = yield* io(
@@ -237,13 +238,12 @@ export const allNotes = (folder: Folder) =>
             // Gone since it was listed, or listed under a name that is not UTF-8.
             (code) => dir !== "" && (isDenied(code) || code === "ENOENT"),
             (code) =>
-              (code === "ENOENT" && dir.includes(NO_UTF8)
-                ? warnOnce(
-                    folder.root,
-                    `the folder ${JSON.stringify(dir)} counts as empty, since its name is not UTF-8; rename it to bring its notes in`
-                  )
-                : Effect.void
-              ).pipe(Effect.as([]))
+              Effect.sync(() => {
+                if (code === "ENOENT" && dir.includes(NO_UTF8)) {
+                  unnamed.push(dir);
+                }
+                return [];
+              })
           ),
           Effect.mapError(unavailable)
         );
@@ -268,7 +268,8 @@ export const allNotes = (folder: Folder) =>
         });
       });
     yield* visit("");
-    const out = yield* keptOut(folder.root, found).pipe(
+    const out = yield* warnOfUnnamed(folder.root, unnamed.toSorted()).pipe(
+      Effect.andThen(keptOut(folder.root, found)),
       Effect.mapError(gitUnavailable)
     );
     return found.filter((path) => !out.has(path)).toSorted();

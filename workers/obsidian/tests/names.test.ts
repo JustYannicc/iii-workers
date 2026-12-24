@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { call, eventText } from "iii-effect";
 import { test, vi } from "vitest";
 
@@ -23,6 +23,7 @@ import {
   remove,
   search,
 } from "../src/contracts.ts";
+import { warnOfUnnamed } from "../src/warned.ts";
 import { gitIn, no, ok, refusals, run, vault } from "./vault-run.ts";
 
 const at = (root: string, path: string) => nodePath.join(root, path);
@@ -105,6 +106,14 @@ test.runIf(process.platform === "linux")(
     ]);
     await mkdir(folder);
     await writeFile(Buffer.concat([folder, Buffer.from("/a.md")]), "a\n");
+    await writeFile(at(root, ".gitignore"), "Private/\n");
+    await mkdir(at(root, "Private"));
+    await mkdir(
+      Buffer.concat([
+        Buffer.from(`${root}/Private/`),
+        Buffer.from("B\u00FCcher", "latin1"),
+      ])
+    );
     const { events, result } = await run(root, call(list, {}));
     assert.ok(result._tag === "Success", JSON.stringify(result));
     assert.deepEqual(
@@ -112,6 +121,8 @@ test.runIf(process.platform === "linux")(
       ["Home.md"]
     );
     assert.match(eventText(events), /M\uFFFDller.*counts as empty/u);
+    assert.match(eventText(events), /1 folder below an ignore rule/u);
+    assert.doesNotMatch(eventText(events), /Private/u);
     await ok(root, call(read, { path: "Home" }));
     await ok(root, call(search, { query: "home" }));
     await ok(root, call(append, { path: "Home", text: "more" }));
@@ -122,6 +133,39 @@ test.runIf(process.platform === "linux")(
     ]);
   }
 );
+
+test("a folder below an ignore rule whose name is not UTF-8 is counted in the log, never named", async () => {
+  const root = await vault({
+    ".gitignore": "Private/\nM*ller-old/\n",
+    "Home.md": "home\n",
+  });
+  await ok(root, call(list, {}));
+  // As the walk finds them on a disk that keeps names as bytes: Linux's, not a Mac's.
+  const folders = [
+    "Archive/M\uFFFDller",
+    "M\uFFFDller-old",
+    "Private/B\uFFFDcher",
+  ];
+  const said: string[] = [];
+  const logger = Logger.make(({ message }) => {
+    said.push(String(message));
+  });
+  const warn = async (paths: readonly string[]) => {
+    await Effect.runPromise(
+      warnOfUnnamed(root, paths).pipe(Effect.provide(Logger.layer([logger])))
+    );
+  };
+  await warn(folders);
+  // Said once: every call meets them again.
+  await warn(folders);
+  assert.equal(said.length, 2, said.join("\n"));
+  assert.match(
+    said[0] ?? "",
+    /"Archive\/M\uFFFDller" counts as empty.*rename it/u
+  );
+  assert.match(said[1] ?? "", /: 2 folders below an ignore rule/u);
+  assert.doesNotMatch(said[1] ?? "", /Private|cher|ller|rename/u);
+});
 
 /** Each name below Private/, with a tracked note its characters would match as a pattern. */
 const PATTERNS = [
