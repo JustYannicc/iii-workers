@@ -79,8 +79,9 @@ interface ByHand {
  * Copy one book for exactly this account and marketplace, or look at its copy under way: ready,
  * still copying, or failed. The record says `copying` before Audible is asked, so nobody takes the
  * book for one nothing happens to. A failure is recorded on the book and returned as CopyFailed.
- * Without an account connect gives an id for, nothing is copied or recorded. A book that was taken
- * out is copied only `byHand`, and only while its record is the one that call read.
+ * Without an account connect gives an id for, nothing is copied or recorded. The worker's own calls
+ * copy only while the record waits for this copy, and one `byHand` only while the record is the one
+ * that call read: a book imported, put back or taken out since is left alone.
  */
 export const copy = (
   asin: string,
@@ -121,7 +122,7 @@ export const copy = (
         // accounts were kept on it belongs to nobody and is replaced.
         (since.status === "copying" && since.account_id !== undefined) ||
         (byHand === undefined
-          ? since.status === "skipped"
+          ? !waitsFor(since, whose)
           : movedOn(since, byHand.read)));
     const { after: known } = yield* change(asin, (since) =>
       since !== undefined && isLeft(since)
