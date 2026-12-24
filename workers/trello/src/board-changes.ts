@@ -114,7 +114,7 @@ const wordsOf = (account: string | undefined, board: string) =>
       service.as(Schema.Struct({ desc: Schema.String, name: Schema.String }))
     );
 
-/** How Trello answers for an id that is no board, or none the account can see. */
+/** How Trello answers for an id that is no board; any other refusal leaves open who sees it. */
 const NO_BOARD = new Set([400, 404]);
 
 /**
