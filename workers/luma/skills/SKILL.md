@@ -29,7 +29,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 - `luma::registration::buy` spends money with the card or Link saved on Luma, and checkout must show exactly the approved total right before it pays. `luma::registration::register` takes only a ticket whose price reads as free. Check-in names the guest by email.
 - `OutcomeUnknown`: the action acted or was sent, and what happened could not be read back; look with `luma::tickets::mine` before preparing it again, never retry blindly.
 - `luma::tickets::mine` never returns the ticket's QR code or key: they are an entry pass.
-- `luma::events::cancel` deletes the event and tells every guest; nothing brings it back. `EventChanged`: Luma has the event otherwise than the call said, and nothing was sent.
+- `luma::events::cancel` deletes the event; nothing brings it back. Luma tells its guests, after the event's end only those it refunds, and does not refund crypto. `EventChanged`: Luma has the event otherwise than the call said, and nothing was sent.
 - Changes are looked for every `checkEveryMinutes` (10 by default), not as they happen. The first look at a source only remembers it. A watched event's watch ends when the event has ended or is gone.
 - A feed has times, place and link, never registration or price.
 - `luma::account::change` always fails with `NotPossible`.
