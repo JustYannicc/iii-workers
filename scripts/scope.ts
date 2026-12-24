@@ -167,7 +167,7 @@ const run = (
  * ultracite; tsgolint, which oxlint starts for the type-aware rules and which has no setting of
  * its own, is a Go program, held by GOMAXPROCS.
  */
-const lintCap = (cores = runCores()) =>
+export const lintCap = (cores = runCores()) =>
   cores === undefined
     ? { env: {}, threads: [] }
     : { env: { GOMAXPROCS: String(cores) }, threads: [`--threads=${cores}`] };
