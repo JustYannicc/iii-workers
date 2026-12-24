@@ -6,8 +6,8 @@
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 
-import { dayOf, fromAdf } from "./adf.ts";
-import { textAt } from "./given.ts";
+import { dayOf, fromAdf, isStruck } from "./adf.ts";
+import { listAt, textAt } from "./given.ts";
 
 /** The nodes a text may have, each with the attributes it may have. */
 const NODES: ReadonlyMap<string, readonly string[]> = new Map([
@@ -19,11 +19,11 @@ const NODES: ReadonlyMap<string, readonly string[]> = new Map([
   ["doc", []],
   ["embedCard", ["layout", "url", "width"]],
   ["emoji", ["id", "shortName", "text"]],
-  ["hardBreak", []],
+  ["hardBreak", ["text"]],
   ["heading", ["level"]],
   ["inlineCard", ["url"]],
   ["listItem", []],
-  ["mention", ["accessLevel", "id", "text"]],
+  ["mention", ["accessLevel", "id", "text", "userType"]],
   ["orderedList", ["order"]],
   ["panel", ["panelType"]],
   ["paragraph", []],
@@ -40,10 +40,12 @@ const NODES: ReadonlyMap<string, readonly string[]> = new Map([
 const MARKS: ReadonlyMap<string, readonly string[]> = new Map([
   ["alignment", ["align"]],
   ["backgroundColor", ["color"]],
+  ["breakout", ["mode", "width"]],
   ["code", []],
   ["em", []],
+  ["fontSize", ["fontSize"]],
   ["indentation", ["level"]],
-  ["link", ["href"]],
+  ["link", ["href", "title"]],
   ["strike", []],
   ["strong", []],
   ["subsup", ["type"]],
@@ -62,7 +64,15 @@ const isRecord = (value: Schema.Json | undefined): value is Schema.JsonObject =>
   Predicate.isObject(value);
 
 /** The attributes the line shows, wherever they stand; every other one is only how a text looks. */
-const SAID = new Set(["href", "id", "shortName", "text", "timestamp", "url"]);
+const SAID = new Set([
+  "href",
+  "id",
+  "shortName",
+  "text",
+  "timestamp",
+  "title",
+  "url",
+]);
 /** How a look is written: a colour, a language, a number for the editor. Never words. */
 const LOOK = /^[\w#+.-]{0,64}$/u;
 
@@ -136,7 +146,7 @@ const emoji: Leaf = ({ attrs }) => {
       };
 };
 
-/** Where a text's links lead; undefined for a mark that is not known, or a link to nowhere. */
+/** Where a text's links lead, and what they say when pointed at; undefined for a mark that is not known, or a link to nowhere. */
 const linksOf = (
   marks: Schema.Json | undefined
 ): readonly string[] | undefined => {
@@ -150,7 +160,11 @@ const linksOf = (
   );
   const links = known.flatMap(({ attrs, type }) =>
     type === "link" && isRecord(attrs) && Predicate.isString(attrs.href)
-      ? [attrs.href]
+      ? [
+          (textAt(attrs, "title") ?? "") === ""
+            ? attrs.href
+            : `${attrs.href} ${JSON.stringify(attrs.title)}`,
+        ]
       : []
   );
   return known.length === each.length ? links : undefined;
@@ -161,7 +175,11 @@ const mention: Leaf = ({ attrs }, person) => {
   const id = textAt(attrs, "id");
   const text = textAt(attrs, "text");
   const called = id === undefined ? undefined : `@${person(id)}`;
-  return called !== undefined && (text === undefined || text === called)
+  // A special one is a group such as @here, or an app: no person anyone could look up.
+  const isPerson = ["DEFAULT", undefined].includes(textAt(attrs, "userType"));
+  return isPerson &&
+    called !== undefined &&
+    (text === undefined || text === called)
     ? { text: called, type: "text" }
     : undefined;
 };
@@ -179,7 +197,13 @@ const LEAVES: ReadonlyMap<string, Leaf> = new Map([
   ],
   ["embedCard", card],
   ["emoji", emoji],
-  ["hardBreak", (node) => node],
+  [
+    "hardBreak",
+    (node) =>
+      ["\n", undefined].includes(textAt(node, "attrs", "text"))
+        ? node
+        : undefined,
+  ],
   ["inlineCard", card],
   ["mention", mention],
   ["rule", (node) => node],
@@ -188,6 +212,31 @@ const LEAVES: ReadonlyMap<string, Leaf> = new Map([
     (node) => (textAt(node, "attrs", "text") === undefined ? undefined : node),
   ],
 ]);
+
+/** Words with where they lead behind them, struck out as the reader has it (`isStruck`). */
+const textSaid = (
+  text: string,
+  node: Schema.JsonObject,
+  links: readonly string[]
+) =>
+  [
+    isStruck(node) ? `~~${text}~~` : text,
+    ...links.map((link) => `(${link})`),
+  ].join(" ");
+/** What a leaf shows, struck out if it is: a leaf that is written anew has lost its marks. */
+const leafSaid = (
+  leaf: Leaf,
+  node: Schema.JsonObject,
+  person: (id: string) => string
+): Schema.JsonObject | undefined => {
+  const said = leaf(node, person);
+  return said !== undefined && isStruck(node)
+    ? Object.fromEntries([
+        ...Object.entries(said),
+        ["marks", [{ type: "strike" }]],
+      ])
+    : said;
+};
 
 /** The document with every link and name written out; undefined for one words cannot show. */
 const spelled = (
@@ -204,15 +253,14 @@ const spelled = (
     return undefined;
   }
   if (type === "text" && Predicate.isString(text) && content === undefined) {
-    const words = [text, ...links.map((link) => `(${link})`)].join(" ");
-    return { text: words, type };
+    return { text: textSaid(text, node, links), type };
   }
   if (type === "text" || text !== undefined || links.length > 0) {
     return undefined;
   }
   const leaf = LEAVES.get(textAt(node, "type") ?? "");
   if (leaf !== undefined) {
-    return content === undefined ? leaf(node, person) : undefined;
+    return content === undefined ? leafSaid(leaf, node, person) : undefined;
   }
   if (content === undefined) {
     return node;
@@ -224,6 +272,47 @@ const spelled = (
   return shown.length === inside.length
     ? Object.fromEntries([...Object.entries(node), ["content", shown]])
     : undefined;
+};
+
+/** The name a mention itself gives: whether a line can show it does not hang on who it is. */
+const asWritten = (node: Schema.JsonObject) => () =>
+  (textAt(node, "attrs", "text") ?? "@").replace(/^@/u, "");
+
+/** Whether a node can stand in a line, whatever is inside it. */
+export const isShowable = (node: Schema.JsonObject): boolean => {
+  const { content, ...alone } = node;
+  const isLeaf = LEAVES.has(textAt(node, "type") ?? "");
+  return (
+    (content === undefined || (Array.isArray(content) && !isLeaf)) &&
+    spelled(alone, asWritten(node)) !== undefined
+  );
+};
+
+/** What a document's first mention calls somebody who has another name now; undefined for none. */
+export const calledOtherwise = (
+  document: Schema.Json,
+  person: (id: string) => string
+): string | undefined => {
+  if (!isRecord(document)) {
+    return undefined;
+  }
+  const id = textAt(document, "attrs", "id");
+  const text = textAt(document, "attrs", "text");
+  if (
+    document.type === "mention" &&
+    id !== undefined &&
+    text !== undefined &&
+    text !== `@${person(id)}`
+  ) {
+    return text;
+  }
+  for (const child of listAt(document, "content")) {
+    const found = calledOtherwise(child, person);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
 };
 
 /** What `document` says, in words; undefined when words cannot show all of it. */

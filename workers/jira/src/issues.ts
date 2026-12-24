@@ -1,17 +1,19 @@
 // Issues: search, read, create, change, move along the workflow, delete. Each is one or two
 // requests through connect under the site's REST prefix. Summaries, descriptions and comments
 // never go on the wide event; keys, counts and the site do.
-import { fromAdf } from "atlassian";
+import { fromAdf, textsAt } from "atlassian";
 import { given } from "connect/service";
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import {
+  ChangedSince,
   ChoiceNotFound,
   createIssue,
   deleteIssue,
   getIssue,
+  IssueNotChanged,
   listTransitions,
   searchIssues,
   transitionIssue,
@@ -25,11 +27,13 @@ import {
   updateIssueAsked,
 } from "./contracts/asked.ts";
 import { isId, personOf, User } from "./jira-shapes.ts";
+import { keepsWhatIsThere } from "./keep.ts";
 import { transitionsOf } from "./names/issues.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
 import { API, below, pageOf, siteOf } from "./site.ts";
 import { transitionsCalled } from "./transition.ts";
+import { unread } from "./unread.ts";
 
 const LIST_FIELDS = [
   "summary",
@@ -272,16 +276,48 @@ export const updateIssueLive = implement(updateIssue, (input) =>
     yield* requirePersonApproval(updateIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
-    yield* updateIssueAsked.heldTo(input, at);
-    const fields = editable(input);
-    log.set({ jira: { changed: Object.keys(fields) } });
-    const before = yield* fieldsBefore(at, input.key, Object.keys(fields));
+    const { description, description_adf, unchanged_since } = input;
+    const fields = {
+      ...editable(input),
+      ...given({ description: description_adf }),
+    };
+    const changed = Object.keys(fields);
+    log.set({ jira: { changed } });
+    const { updated = null, ...before } = yield* updateIssueAsked
+      .heldTo(input, at)
+      .pipe(
+        Effect.andThen(
+          fieldsBefore(
+            at,
+            input.key,
+            unchanged_since === undefined ? changed : [...changed, "updated"]
+          )
+        ),
+        Effect.mapError(
+          unread("issue", (reason) => new IssueNotChanged({ reason }))
+        )
+      );
+    if (unchanged_since !== undefined && updated !== unchanged_since) {
+      return yield* new ChangedSince({
+        updated: Predicate.isString(updated) ? updated : null,
+      });
+    }
+    const next = description_adf ?? description;
+    const gone =
+      next === undefined
+        ? {}
+        : yield* keepsWhatIsThere(
+            "description",
+            before.description,
+            next,
+            textsAt(input.names, "dropped")
+          );
     yield* at.send({
       body: { fields },
       method: "PUT",
       ...at.issue(input.key),
     });
-    return { before, key: input.key };
+    return { before, key: input.key, ...gone };
   })
 );
 

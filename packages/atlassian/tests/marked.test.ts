@@ -719,6 +719,73 @@ test("a mention shows the person's name at Atlassian, a link where it leads, wha
   }
 });
 
+const lineSaying = async (...content: readonly Schema.JsonObject[]) =>
+  await lineOf("jira::api::add-comment", {
+    ...COMMENT,
+    body: {
+      body: {
+        content: [{ content, type: "paragraph" }],
+        type: "doc",
+        version: 1,
+      },
+    },
+  });
+
+test("struck out words show as that, a link says what it says when pointed at, a line break is one", async () => {
+  assert.match(
+    await lineSaying(
+      { text: "Do ", type: "text" },
+      { marks: [{ type: "strike" }], text: "not", type: "text" },
+      { text: " delete", type: "text" },
+      { attrs: { text: "\n" }, type: "hardBreak" },
+      {
+        marks: [
+          {
+            attrs: { href: "https://example.com/a", title: "Plan 7" },
+            type: "link",
+          },
+        ],
+        text: "it",
+        type: "text",
+      }
+    ),
+    /saying "Do ~~not~~ delete\\nit \(https:\/\/example\.com\/a \\"Plan 7\\"\)"/u
+  );
+  assert.match(
+    await lineSaying({
+      attrs: { text: "Done" },
+      marks: [{ type: "strike" }],
+      type: "status",
+    }),
+    /saying "~~\[Done\]~~"/u
+  );
+  // A mention is written anew by the person's name, and stays struck out.
+  assert.match(
+    await lineOf("jira::api::add-comment", {
+      ...COMMENT,
+      body: {
+        body: {
+          content: [
+            {
+              attrs: { id: "u-2" },
+              marks: [{ type: "strike" }],
+              type: "mention",
+            },
+          ],
+          type: "doc",
+          version: 1,
+        },
+      },
+      names: { issue: "Fix the roof", people: ["Bentley Cook"] },
+    }),
+    /saying "~~@Bentley Cook~~"/u
+  );
+  assert.match(
+    await lineSaying({ attrs: { text: "Any words" }, type: "hardBreak" }),
+    /^This will be refused: body\.body holds something no line can show/u
+  );
+});
+
 test("somebody named in a text too long to show is still named, whole", async () => {
   const long = `${"Road trip ".repeat(40)}[~accountid:u-2]`;
   const line = await lineOf("jira::api::add-comment", {

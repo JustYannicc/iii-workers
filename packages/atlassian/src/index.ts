@@ -1,7 +1,7 @@
 export { apiFunctions, multipart } from "./api.ts";
 export { scopeRefusal } from "./scopes.ts";
 export type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
-export { fromAdf, toAdf } from "./adf.ts";
+export { fromAdf, GAP, toAdf } from "./adf.ts";
 export { askedByHand, namesField, openInput } from "./by-hand.ts";
 export {
   CATALOG_END,
@@ -40,4 +40,5 @@ export {
   words,
 } from "./shows.ts";
 export type { Show } from "./shows.ts";
+export { keptSaid, partedIn } from "./kept-adf.ts";
 export { cut, listing, quoted, shownId, whole, wholeList } from "./words.ts";

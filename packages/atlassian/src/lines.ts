@@ -24,7 +24,9 @@ const lineOf = <S, F, R>(
   const unshown = asks.line(given, SHOWN);
   if ("cannotShow" in unshown) {
     return {
-      problem: `${unshown.cannotShow} holds something no line can show the person`,
+      problem:
+        unshown.why ??
+        `${unshown.cannotShow} holds something no line can show the person`,
     };
   }
   const says = fitted((most) => {

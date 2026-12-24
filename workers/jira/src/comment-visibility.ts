@@ -1,16 +1,8 @@
 // Who sees a comment, and keeping that while its text changes. Jira's update takes the comment's
 // restriction with the text, so the worker reads it first and sends it back as it was. That the
 // person knows who sees it is `names.seenBy` (names/issues.ts), held to Jira's answer before.
-import {
-  AnswerTooLarge,
-  given,
-  ServiceRefused,
-  ServiceUnavailable,
-  UnexpectedAnswer,
-} from "connect/service";
+import { given } from "connect/service";
 import { Option, Schema } from "effect";
-
-import { CommentNotChanged } from "./contracts/shared.ts";
 
 /** What Jira says about who sees a comment, both parts absent from one nobody restricted. */
 export const visibilityFields = {
@@ -65,27 +57,3 @@ export const sameReaders = (comment: Seen) =>
     properties: comment.jsdPublic === false ? [INTERNAL] : undefined,
     visibility: isRestricted(comment) ? comment.visibility : undefined,
   });
-
-/** A failure of the look before the write, saying that nothing was written. */
-export const unread = <E>(failure: E) => {
-  const said = "The comment could not be read first, so it was not changed.";
-  if (failure instanceof ServiceRefused) {
-    return new ServiceRefused({
-      ...given({ code: failure.code, retry_after: failure.retry_after }),
-      reason: `${said} ${failure.reason}`,
-      service: failure.service,
-      status: failure.status,
-    });
-  }
-  if (failure instanceof ServiceUnavailable) {
-    return new ServiceUnavailable({
-      reason: `${said} ${failure.reason}`,
-      service: failure.service,
-    });
-  }
-  // These two say that the request may have taken effect, which a read does not.
-  return failure instanceof UnexpectedAnswer ||
-    failure instanceof AnswerTooLarge
-    ? new CommentNotChanged({ reason: said })
-    : failure;
-};

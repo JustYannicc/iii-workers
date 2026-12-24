@@ -11,6 +11,7 @@ import {
   limit,
   NextStart,
   Person,
+  READ_AS_WORDS,
   site,
   startAt,
 } from "./shared.ts";
@@ -19,7 +20,7 @@ export const Worklog = Schema.Struct({
   author: Schema.NullOr(Person),
   comment: Schema.NullOr(
     Schema.String.annotate({
-      description: "The comment as plain text; formatting is not kept.",
+      description: `The comment as plain text; formatting is not kept. ${READ_AS_WORDS}`,
     })
   ),
   id: Schema.String,
@@ -32,8 +33,7 @@ export const Worklog = Schema.Struct({
 export type Worklog = typeof Worklog.Type;
 
 export const listWorklogs = defineFunction({
-  description:
-    "Lists the work logged on a Jira issue, oldest first: who, when, how long and the comment as text.",
+  description: `Lists the work logged on a Jira issue, oldest first: who, when, how long and the comment as text, where ${READ_AS_WORDS}`,
   error: Failure,
   id: "jira::worklogs::list",
   input: Schema.Struct({

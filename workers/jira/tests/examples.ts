@@ -1245,19 +1245,34 @@ export const byHand = {
       names: { ...issue, author: "Bentley Cook", text: "Looks fine" },
     },
   },
-  "comments::update": {
-    call: {
-      id: "100",
-      key: ISSUE,
-      names: {
-        ...issue,
-        ...restricted,
-        author: "Bentley Cook",
-        text: "Looks fine",
+  "comments::update": [
+    {
+      call: {
+        id: "100",
+        key: ISSUE,
+        names: {
+          ...issue,
+          ...restricted,
+          author: "Bentley Cook",
+          text: "Looks fine",
+        },
+        text: "Done",
       },
-      text: "Done",
     },
-  },
+    {
+      call: {
+        id: "100",
+        key: ISSUE,
+        names: {
+          ...issue,
+          ...restricted,
+          author: "Bentley Cook",
+          text: "Looks fine",
+        },
+        text_adf: say("Done"),
+      },
+    },
+  ],
   "issues::create": {
     call: {
       assignee_id: "5b10ac8d82e05b22cc7d4ef5",
@@ -1294,19 +1309,29 @@ export const byHand = {
       to: "21",
     },
   },
-  "issues::update": {
-    call: {
-      assignee_id: "5b10ac8d82e05b22cc7d4ef5",
-      description: "It drips",
-      due_date: "2027-01-15",
-      fields: { customfield_10023: { value: "Red" } },
-      key: ISSUE,
-      labels: ["roof"],
-      names: { ...issue, dropped: [], fields: ["Colour"], people: ADA },
-      priority: "High",
-      summary: "Tiles",
+  "issues::update": [
+    {
+      call: {
+        assignee_id: "5b10ac8d82e05b22cc7d4ef5",
+        description: "It drips",
+        due_date: "2027-01-15",
+        fields: { customfield_10023: { value: "Red" } },
+        key: ISSUE,
+        labels: ["roof"],
+        names: { ...issue, dropped: [], fields: ["Colour"], people: ADA },
+        priority: "High",
+        summary: "Tiles",
+      },
     },
-  },
+    {
+      call: {
+        description_adf: say("It drips"),
+        key: ISSUE,
+        names: issue,
+        unchanged_since: "2026-12-08",
+      },
+    },
+  ],
   "worklogs::add": {
     call: {
       adjust_estimate: "auto",

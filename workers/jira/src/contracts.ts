@@ -18,6 +18,7 @@ import {
   NextStart,
   Person,
   ProjectKey,
+  READ_AS_WORDS,
   site,
   startAt,
 } from "./contracts/shared.ts";
@@ -25,10 +26,15 @@ import {
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { SiteNotFound } from "atlassian";
 export {
+  ChangedSince,
   ChoiceNotFound,
   CommentNotChanged,
   Failure,
+  Formatting,
+  IssueNotChanged,
+  PartsNotKept,
   Person,
+  WouldLoseFormatting,
 } from "./contracts/shared.ts";
 export {
   addWorklog,
@@ -118,7 +124,7 @@ export const Issue = Schema.Struct({
   ...IssueSummary.fields,
   description: Schema.NullOr(
     Schema.String.annotate({
-      description: "The description as plain text; formatting is not kept.",
+      description: `The description as plain text; formatting is not kept. ${READ_AS_WORDS}`,
     })
   ),
   due_date: Schema.NullOr(Schema.String),
@@ -168,8 +174,7 @@ export const searchIssues = defineFunction({
 });
 
 export const getIssue = defineFunction({
-  description:
-    "Reads one Jira issue: summary, description as text, status, type, priority, people, labels, dates, parent and subtasks.",
+  description: `Reads one Jira issue: summary, description as text, status, type, priority, people, labels, dates, parent and subtasks. In the description ${READ_AS_WORDS}`,
   error: Failure,
   id: "jira::issues::get",
   input: Schema.Struct({ account, fields: fieldsWanted, key: IssueKey, site }),
@@ -188,7 +193,7 @@ export const listTransitions = defineFunction({
 });
 
 export const listComments = defineFunction({
-  description: "Lists the comments on a Jira issue, newest first, as text.",
+  description: `Lists the comments on a Jira issue, newest first, as text, where ${READ_AS_WORDS}`,
   error: Failure,
   id: "jira::comments::list",
   input: Schema.Struct({

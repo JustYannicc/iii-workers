@@ -13,6 +13,8 @@ interface StoredComment {
   readonly created: string;
   readonly id: string;
   jsdPublic?: unknown;
+  /** A status Jira refuses a change of it with. */
+  refuses?: number;
   updated: string;
   visibility?: unknown;
 }
@@ -390,6 +392,9 @@ export const fakeJira = (
     });
 
   const changeComment = onComment((_, found, { body }) => {
+    if (found.refuses !== undefined) {
+      return refused(found.refuses, "Not this way.");
+    }
     const ask = Option.getOrUndefined(decode(CommentBody, body));
     if (ask === undefined) {
       return invalid("comment", "Comment body can not be empty!");
