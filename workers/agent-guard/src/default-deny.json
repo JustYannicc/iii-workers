@@ -288,6 +288,10 @@
     "why": "Answers that hold key material, such as an Audible download's voucher, for the service's own worker and its SDK: no observer sees them, and never an agent."
   },
   {
+    "glob": "connect::call-tool",
+    "why": "Do anything a service's own tools do as any connected account, a send included, for the service's own worker, which asks the person first: never through an agent."
+  },
+  {
     "glob": "connect::accounts::device",
     "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
   },

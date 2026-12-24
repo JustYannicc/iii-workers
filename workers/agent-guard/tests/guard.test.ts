@@ -291,6 +291,7 @@ test("the default list covers every known way around step A", () => {
     "connect::accounts::device-state",
     "connect::request-exact",
     "connect::request-secret",
+    "connect::call-tool",
     "tailscale::state::compare-and-set",
     "harness::state::get",
     "audiobook-feed::feeds::mint",
