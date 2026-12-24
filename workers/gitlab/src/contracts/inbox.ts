@@ -1,10 +1,11 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What GitLab tells a person: their to-do list (mentions, review requests, assignments, failed
-// pipelines), activity, and the CI/CD variables of a project, whose values never come back.
+// pipelines), activity, and the CI/CD variables of a project, whose values never come back. Setting and
+// deleting one is in variable-changes.ts.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { Refusal } from "./planned.ts";
+import { closed } from "./asking.ts";
 import {
   account,
   Failure,
@@ -81,13 +82,17 @@ export const listTodos = defineFunction({
 });
 
 export const doneTodo = defineFunction({
-  description: "Marks one GitLab to-do done, or all of them without an id.",
+  description:
+    "Marks one of the account's GitLab to-dos done. GitLab's page has an Undo for it; to mark several, call it for each.",
   error: Failure,
   id: "gitlab::todo::done",
-  input: Schema.Struct({
-    account,
-    id: optional(NumericId, "The to-do; all without it."),
-  }),
+  input: closed(
+    Schema.Struct({
+      account,
+      id: NumericId.annotate({ description: "From gitlab::todo::list." }),
+    })
+  ),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ done: Schema.Boolean }),
 });
 
@@ -126,53 +131,4 @@ export const listVariables = defineFunction({
     next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
-});
-
-const VariableKey = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_]{1,255}$/u)
-);
-
-export const setVariable = defineFunction({
-  description:
-    "Creates or changes a GitLab project's CI/CD variable that is not a secret, such as a feature switch or a version. Setting a masked one, or changing one that is masked or hidden, fails with NotOffered: its value must come from the secret store.",
-  error: Refusal,
-  id: "gitlab::variable::set",
-  input: Schema.Struct({
-    account,
-    description: optional(Schema.String, "What it is for."),
-    environment_scope: optional(
-      Schema.NonEmptyString,
-      "Which environments it is for; * (all) unless given."
-    ),
-    key: VariableKey,
-    masked: optional(
-      Schema.Boolean,
-      "Masked in job logs; refused, see the description."
-    ),
-    project: ProjectId,
-    protected: optional(Schema.Boolean, "Only on protected branches and tags."),
-    raw: optional(Schema.Boolean, "$ in it is not expanded."),
-    value: Schema.String,
-    variable_type: optional(
-      Schema.Literals(["env_var", "file"]),
-      "env_var unless given."
-    ),
-  }),
-  output: Variable,
-});
-
-export const deleteVariable = defineFunction({
-  description: "Deletes a GitLab project's CI/CD variable.",
-  error: Failure,
-  id: "gitlab::variable::delete",
-  input: Schema.Struct({
-    account,
-    environment_scope: optional(
-      Schema.NonEmptyString,
-      "Which one, when the key has several scopes."
-    ),
-    key: VariableKey,
-    project: ProjectId,
-  }),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
 });
