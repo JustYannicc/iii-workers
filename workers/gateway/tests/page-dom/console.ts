@@ -1,13 +1,46 @@
-import type { ConfirmOptions, InputProps } from "@iii-dev/console-ui";
+import type {
+  ConfirmOptions,
+  InputProps,
+  SegmentedControlProps,
+  StatusPanelProps,
+} from "@iii-dev/console-ui";
 import { createElement, useState } from "react";
 
 // Controls supplied by the console import map in a real tab.
 export {
   Badge,
-  SegmentedControl,
   ShadcnButton,
   uiClasses,
 } from "../../ui/fixtures/usage-host.tsx";
+/** One button per option, as the console's: pressing one chooses it. */
+export const SegmentedControl = ({
+  onChange,
+  options,
+  value,
+}: Pick<SegmentedControlProps, "onChange" | "options" | "value">) =>
+  createElement(
+    "div",
+    { "data-value": value },
+    options.map((option) =>
+      createElement(
+        "button",
+        {
+          key: option.value,
+          onClick: () => {
+            onChange(option.value);
+          },
+          type: "button",
+        },
+        option.label
+      )
+    )
+  );
+export const StatusPanel = ({
+  action,
+  detail,
+  headline,
+}: Pick<StatusPanelProps, "action" | "detail" | "headline">) =>
+  createElement("div", null, headline, " ", detail, action);
 export const PageShell = "section";
 export const PageHeader = () => null;
 export const PageMain = "main";

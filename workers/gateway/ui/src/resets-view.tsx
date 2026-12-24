@@ -2,19 +2,21 @@ import { Button } from "@iii-dev/console-ui";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { ConsoleNotConnected, failureOf } from "iii-effect-ui";
+import { ConsoleNotConnected, failureOf, visit } from "iii-effect-ui";
 import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { CallFailed } from "iii-effect/contract";
 import { RefreshCw } from "lucide-react";
 
 // An account's limit resets in its row: how many, what each refills and until when, and the button
-// that uses one after a question. Only the latest reading is shown: while it is read again no
-// button works, and after a failed read nothing older is passed off as current.
+// that uses one after a question. The buttons work only on what this visit has just read. While that
+// is read again, after a read that got no answer, and on what an earlier visit read, the last count
+// is shown with its time and its buttons locked.
 import { ResetRefused } from "../../src/resets-contract.ts";
 import type { AccountResets, ResetResult } from "../../src/resets-contract.ts";
 import { accountName } from "./account-name.ts";
 import { InlineError } from "./bits.tsx";
 import type { Announce } from "./focus.ts";
+import { fromBefore } from "./old-figures.ts";
 import { useQuestion } from "./resets-question.tsx";
 import type { Confirm } from "./resets-question.tsx";
 import {
@@ -118,15 +120,17 @@ const newerLimits = (account: Account, used: ResetResult | undefined) => {
     : undefined;
 };
 
-const entryOf = (
-  list: ReturnType<typeof useResetList>,
-  index: string
-): AccountResets | undefined =>
-  AsyncResult.isSuccess(list)
-    ? list.value.accounts.find((entry) => entry.index === index)
-    : undefined;
-
-const useResetList = () => useAtomValue(State.resets);
+/** The resets as last read, and whether that is this visit's latest answer. */
+const useResetList = () => {
+  const list = useAtomValue(State.resets);
+  const old = fromBefore(list, useAtomValue(visit));
+  return {
+    current: AsyncResult.isSuccess(list) && !list.waiting && !old,
+    failed: AsyncResult.isFailure(list) && !list.waiting,
+    shown: Option.getOrUndefined(AsyncResult.value(list)),
+    waiting: list.waiting,
+  };
+};
 
 const Status = ({
   entry,
@@ -147,24 +151,32 @@ const Status = ({
 
 /** What is known of the last use: the vendor's list and the record first, then this tab's answer. */
 const LastUse = ({
+  current,
   entry,
   failure,
+  index,
   used,
 }: {
+  /** The resets were read since the last use. */
+  current: boolean;
   entry: AccountResets | undefined;
   failure: Parameters<typeof failureText>[0] | undefined;
+  index: string;
   used: ResetResult | undefined;
 }) => {
-  const open = entry?.state === "read" ? entry.unanswered : undefined;
+  const open = useAtomValue(State.unanswered).get(index);
   // The line about the unanswered use says it already, with its time.
   const told =
+    current &&
     failure === undefined &&
     open !== undefined &&
     used?.outcome === "no_answer";
   return (
     <>
       {!told && <Used failure={failure} result={used} />}
-      {open !== undefined && <p>{unansweredText(open)}</p>}
+      {open !== undefined && (
+        <p>{unansweredText(open, entry?.state === "read")}</p>
+      )}
     </>
   );
 };
@@ -188,7 +200,11 @@ export const useResets = ({
   const used = busy
     ? undefined
     : Option.getOrUndefined(AsyncResult.value(result));
-  const entry = entryOf(list, account.index);
+  // A count from before a use here says nothing once the read after it failed.
+  const outdated = list.failed && !AsyncResult.isInitial(result);
+  const entry = outdated
+    ? undefined
+    : list.shown?.accounts.find(({ index }) => index === account.index);
   const name = accountName(account);
 
   const askAndUse = async (offer: string) => {
@@ -215,20 +231,17 @@ export const useResets = ({
   // An API key has no resets, and the gateway lists none for it.
   const listed =
     REFILLABLE.has(account.kind) &&
-    (entry !== undefined || !AsyncResult.isSuccess(list));
+    (entry !== undefined || outdated || list.shown === undefined);
   return {
     limits: newerLimits(account, used),
     line: listed && (
       <div className="gateway-ui-resets">
         <span className="gateway-ui-window-name">Limit resets</span>
         <div className="gateway-ui-resets-lines">
-          <Status
-            entry={entry}
-            failed={AsyncResult.isFailure(list) && !list.waiting}
-          />
+          <Status entry={entry} failed={list.failed} />
           {entry?.state === "read" && (
             <Lines
-              disabled={busy || asking.reading || list.waiting}
+              disabled={busy || asking.reading || !list.current}
               entry={entry}
               onUse={(offer) => {
                 void askAndUse(offer);
@@ -243,7 +256,9 @@ export const useResets = ({
             <InlineError message={asking.problem} />
           )}
           <LastUse
+            current={list.current}
             entry={entry}
+            index={account.index}
             failure={busy ? undefined : failureOf(result)}
             used={used}
           />
@@ -258,10 +273,15 @@ export const ResetsRead = () => {
   const list = useResetList();
   const readAgain = useAtomRefresh(State.resets);
   const [readings, setReadings] = useAtom(State.resetReadings);
-  const at = AsyncResult.isSuccess(list) ? list.value.readAt : undefined;
+  const at = list.shown?.readAt;
   return (
     <span className="gateway-ui-resets-read gateway-ui-quiet">
-      {at !== undefined && <span>Limit resets read {dayText(at)}</span>}
+      {at !== undefined && (
+        <span>
+          Limit resets read {dayText(at)}
+          {list.failed && " · Couldn’t read them again"}
+        </span>
+      )}
       <Button
         disabled={list.waiting}
         onClick={() => {

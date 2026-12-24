@@ -1,5 +1,6 @@
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -7,9 +8,14 @@ import {
   action,
   callNow,
   consoleClient,
+  consoleRuntime,
+  failureOf,
+  live,
   query,
   requireConnected,
+  visit,
 } from "iii-effect-ui";
+import { call } from "iii-effect/client";
 
 import {
   removeAccount,
@@ -22,46 +28,99 @@ import {
 import { balanceExplain, balanceRun } from "../../src/balance-contract.ts";
 import { accountsList, poolMode } from "../../src/contracts.ts";
 import {
-  historyStatus,
   historySync,
   usageAccounts,
-  usageForecast,
-  usageOverview,
   usageSeries,
 } from "../../src/history-contract.ts";
 import type { UsageAccountSeries } from "../../src/history-contract.ts";
 import { resetsList, resetUse } from "../../src/resets-contract.ts";
+import type { AccountResets } from "../../src/resets-contract.ts";
+import { accountsAway, balanceAway, noAnswer } from "./old-figures.ts";
 import { accountPages, addAccountPage } from "./pool/account-pages.ts";
-import { resultOf, summarize } from "./pool/summary-data.ts";
-import type { SummaryState } from "./pool/summary-data.ts";
+import { resultOf } from "./pool/summary-data.ts";
 import type { Breakdown, Metric } from "./pool/summary-model.ts";
-import { defaultRange, summaryRange } from "./pool/summary-range.ts";
+import { defaultRange, rangeKey } from "./pool/summary-range.ts";
 import type { RangeChoice } from "./pool/summary-range.ts";
+import { readUsage, UsageIncomplete, usageView } from "./pool/usage-reading.ts";
+import type { UsageView } from "./pool/usage-reading.ts";
 import { signInDriver } from "./sign-in-driver.ts";
 import { idle, nextCheckIn, signInStep } from "./sign-in-flow.ts";
 import type { SignInEvent, SignInFlow } from "./sign-in-flow.ts";
 import type { SignInProvider } from "./types.ts";
 
+type Unanswered = NonNullable<
+  Extract<AccountResets, { state: "read" }>["unanswered"]
+>;
+
 const configChanged = "gateway::on-config-change";
-const listChanges = [configChanged, setEnabled, removeAccount, signInFinish];
-// Each reset read asks the vendors, so no timer makes one: only opening the page, "Read again" and
-// what a person changed here or in another tab.
-const resetChanges = [resetUse, ...listChanges];
+/** What makes every figure on the page another thing's: nothing from before it comes back. */
+export const forgetOn = [configChanged];
+// A sign-in with a device code, and one whose address the proxy took itself, ends in a status read.
+const signedIn = {
+  filters: { "output.status": { $eq: "ok" } },
+  function_id: signInStatus.id,
+};
+// What a read names here also drops its last answer, so nothing from before a write comes back as
+// its result. A reset used changes the limits in the account list, and with them the shares.
+const listChanges = [
+  configChanged,
+  setEnabled,
+  removeAccount,
+  signInFinish,
+  signedIn,
+  resetUse,
+];
 const balanceChanges = [balanceRun, ...listChanges];
 const historyChanges = [historySync, configChanged];
 
 // One proxy request can take 120 seconds. A write can make two.
-// A figure that may be old is never left up, so a change is read at once.
-const readOptions = { paced: false, timeout: 150_000 };
+const callOptions = { timeout: 150_000 };
 const writeOptions = { timeout: 270_000 };
+// A figure that may be old is never passed off as current, so a change is read at once.
+const readOptions = { ...callOptions, paced: false };
 
-export const mode = query(poolMode, {});
-export const accounts = query(accountsList, {}, listChanges, readOptions);
-export const balance = query(balanceExplain, {}, balanceChanges, readOptions);
-export const resets = query(resetsList, {}, resetChanges, readOptions);
+// Never remembered: an old answer could open the other mode's page.
+export const mode = query(poolMode, {}, [], { remember: false });
+export const accounts = query(accountsList, {}, listChanges, {
+  ...readOptions,
+  unavailable: accountsAway,
+});
+export const balance = query(balanceExplain, {}, balanceChanges, {
+  ...readOptions,
+  unavailable: balanceAway,
+});
+// Each read asks the vendors, so no timer makes one: only opening the page, "Read again" and what a
+// person changed here or in another tab. It is remembered although nobody may observe it: read for
+// every account at once, it does not say whose they are. It is kept while the page is open, so rows
+// that go and come back with the account list do not ask again.
+export const resets = query(resetsList, {}, listChanges, {
+  ...readOptions,
+  remember: true,
+  unavailable: noAnswer,
+}).pipe(Atom.keepAlive);
+/**
+ * The uses nobody answered, by account. A read that fails, or that says nothing of an account, does
+ * not settle one, so its line stays until a reading does.
+ */
+export const unanswered = Atom.make((get): ReadonlyMap<string, Unanswered> => {
+  const result = get(resets);
+  const known = new Map(
+    Option.getOrUndefined(get.self<ReadonlyMap<string, Unanswered>>())
+  );
+  if (AsyncResult.isSuccess(result)) {
+    for (const entry of result.value.accounts) {
+      if (entry.state === "read") {
+        known.delete(entry.index);
+        if (entry.unanswered !== undefined) {
+          known.set(entry.index, entry.unanswered);
+        }
+      }
+    }
+  }
+  return known;
+}).pipe(Atom.keepAlive);
 /** How often the person had the resets read again. */
 export const resetReadings = Atom.make(0);
-export const history = query(historyStatus, {}, historyChanges, readOptions);
 
 export const range = Atom.make<RangeChoice>(defaultRange);
 export const breakdown = Atom.make<Breakdown>("provider");
@@ -83,22 +142,6 @@ export const now = Atom.make((get) => {
   return read();
 });
 
-const bounds = Atom.make((get) => {
-  const choice = get(range);
-  const status = get(history);
-  const { read } = get(clock);
-  return status.waiting || AsyncResult.isInitial(status)
-    ? undefined
-    : summaryRange(
-        choice,
-        read(),
-        AsyncResult.value(status).pipe(
-          Option.map((value) => value.timezone),
-          Option.getOrElse(() => "UTC")
-        )
-      );
-});
-
 class UsageWindow extends Data.Class<{
   readonly from: string;
   readonly to: string;
@@ -107,54 +150,66 @@ class UsageWindow extends Data.Class<{
 export const rangeInput = ({ from, to }: { from: string; to: string }) =>
   new UsageWindow({ from, to });
 
-const overviewFor = Atom.family((input: { from: string; to: string }) =>
-  query(usageOverview, input, historyChanges, readOptions)
-);
-const forecastFor = Atom.family((input: { from: string; to: string }) =>
-  query(usageForecast, input, historyChanges, readOptions)
-);
-const modelsFor = Atom.family((input: { from: string; to: string }) =>
-  query(usageSeries, input, historyChanges, readOptions)
-);
-
-interface UsageView {
-  readonly state?: SummaryState;
-  readonly shownBy: Breakdown;
-  readonly updating: boolean;
-}
-
-export const usage = Atom.make((get): UsageView => {
-  const by = get(breakdown);
-  const window = get(bounds);
-  const previous = Option.getOrUndefined(get.self<UsageView>());
-  if (window !== undefined) {
-    const input = rangeInput(window);
-    const status = resultOf(get(history));
-    const overview = resultOf(get(overviewFor(input)));
-    const forecast = resultOf(get(forecastFor(input)));
-    const models = by === "model" ? resultOf(get(modelsFor(input))) : null;
-    if (status && overview && forecast && models !== undefined) {
-      return {
-        state: summarize(window, status, overview, forecast, models),
-        shownBy: by,
-        updating: false,
-      };
-    }
+/** The history of the chosen range, read and remembered as one: never part by part. */
+const usageReading = live(
+  (get) =>
+    readUsage(
+      get(range),
+      // Models asked for later are read on their own, and the rest is not read again.
+      get.once(breakdown) === "model",
+      get(clock).read,
+      callOptions
+    ),
+  historyChanges,
+  {
+    paced: false,
+    remember: (get) => `usage ${rangeKey(get(range))}`,
+    unavailable: (failure) =>
+      failure instanceof UsageIncomplete ? !failure.refused : noAnswer(failure),
   }
-  return { ...previous, shownBy: previous?.shownBy ?? by, updating: true };
+);
+
+/** The models of a window whose reading has none. */
+const modelsFor = Atom.family((input: { from: string; to: string }) =>
+  consoleRuntime.atom((get) =>
+    call(usageSeries, input, callOptions).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          // A refusal of one part is one of the whole, which only a reading of the whole forgets.
+          if (!noAnswer(failure)) {
+            get.refresh(usageReading);
+          }
+        })
+      )
+    )
+  )
+);
+
+/** What every part of a reading that failed said: one refused does not wait for the others. */
+const incomplete = Atom.make((get) => {
+  const failure = failureOf(get(usageReading));
+  return failure === undefined ? Effect.never : Fiber.join(failure.reading);
 });
 
+export const usage = Atom.make((get): UsageView =>
+  usageView({
+    by: get(breakdown),
+    incomplete: () => {
+      const parts = get(incomplete);
+      // While it waits it still holds what an earlier reading said.
+      return AsyncResult.isSuccess(parts) && !parts.waiting
+        ? parts.value
+        : undefined;
+    },
+    modelsOf: ({ bounds }) => resultOf(get(modelsFor(rangeInput(bounds)))),
+    result: get(usageReading),
+    shown: Option.getOrUndefined(get.self<UsageView>()),
+    visit: get(visit),
+  })
+);
+
 export const retryUsage = Atom.fnSync<undefined>()((_input, get) => {
-  const window = get(bounds);
-  if (window !== undefined) {
-    const input = rangeInput(window);
-    get.refresh(overviewFor(input));
-    get.refresh(forecastFor(input));
-    if (get(breakdown) === "model") {
-      get.refresh(modelsFor(input));
-    }
-  }
-  get.refresh(history);
+  get.refresh(usageReading);
 });
 
 export const accountUsage = Atom.family(
@@ -166,7 +221,7 @@ export const accountUsage = Atom.family(
           usageAccounts,
           cursor === undefined ? input : { ...input, cursor },
           historyChanges,
-          readOptions
+          { ...readOptions, remember: false }
         )
       )
     );
@@ -232,7 +287,7 @@ export const accountWrite = Atom.family((index: string) => {
 
 /** One account's resets and limits, asked of the vendor now: what the question before a use says. */
 export const checkResets = Atom.family((index: string) => {
-  const read = action(resetsList, readOptions);
+  const read = action(resetsList, callOptions);
   return Atom.fn<undefined>()((_input, get) =>
     get
       .setResult(read, { index })
@@ -240,7 +295,10 @@ export const checkResets = Atom.family((index: string) => {
   );
 });
 
-/** Uses one reset. The row stays busy until what is left has been read again, however it went. */
+/**
+ * Uses one reset. The row stays busy until what is left has been read again, however it went. How it
+ * went is kept while the page is open, also while a refused account list takes the row away.
+ */
 export const useReset = Atom.family((_index: string) => {
   const send = action(resetUse, writeOptions);
   return Atom.fn<typeof resetUse.input.Type>()((input, get) =>
@@ -253,7 +311,7 @@ export const useReset = Atom.family((_index: string) => {
       yield* Effect.ignore(get.result(resets, { suspendOnWaiting: true }));
       return yield* answered;
     })
-  );
+  ).pipe(Atom.keepAlive);
 });
 
 // Each sign-in call is a plain call, not an atom, so it settles after the panel closes. The
@@ -295,7 +353,7 @@ export const signIn = Atom.make((get): SignIn => {
       signInCancel: async (state) =>
         await callNow(client, signInCancel, { state }, writeOptions),
       signInStatus: async (state) =>
-        await callNow(client, signInStatus, { state }, readOptions),
+        await callNow(client, signInStatus, { state }, callOptions),
     }),
     dispatch,
     read: () => flow,

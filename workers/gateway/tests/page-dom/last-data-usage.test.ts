@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+// @vitest-environment-options {"url":"about:blank"}
+// The usage history of the Models page on return: the last whole reading at once, never a mix of two
+// readings, and nothing once a part of it was refused or the history changed.
+import assert from "node:assert/strict";
+
+import { typedFailure } from "iii-effect-ui/testing";
+import { act } from "react";
+import { test } from "vitest";
+
+import {
+  historyStatus,
+  historySync,
+  usageAccounts,
+  usageForecast,
+  usageOverview,
+} from "../../src/history-contract.ts";
+import { statusFixture } from "../../ui/fixtures/usage.ts";
+import { engine, settle, waits } from "./returning.ts";
+
+const AMBER = "amber@example.com";
+
+/** One visit that read the whole history, and left. */
+const usageSeen = async () => {
+  const tab = engine();
+  const first = await tab.visit();
+  assert.match(first.usage(), /By lab/u);
+  first.leave();
+  return tab;
+};
+
+test("usage history that failed in the worker's own words is always cleared", async () => {
+  const { answers, visit } = await usageSeen();
+  answers(usageForecast, () => {
+    throw typedFailure(usageForecast.id, {
+      _tag: "HistoryReadFailure",
+      message: "TIMEOUT",
+    });
+  });
+  // The other parts are not waited for: the last figures go with the first refusal.
+  answers(usageOverview, waits);
+  const back = await visit();
+  assert.equal(back.usage(), "");
+});
+
+test("usage is remembered as a whole: a part read since is never mixed in", async () => {
+  const { answers, answersAgain, hold, visit } = await usageSeen();
+  hold([usageOverview]);
+  answers(historyStatus, () => ({
+    ...statusFixture(),
+    timezone: "Asia/Tokyo",
+  }));
+  const back = await visit();
+  const before = back.usage();
+  assert.match(before, /By lab/u);
+  assert.match(back.text(), /Read just now · Updating…/u);
+  back.leave();
+  // Nothing of the visit that never got its whole was kept.
+  hold();
+  const third = await visit();
+  assert.equal(third.usage(), before);
+  third.leave();
+  answersAgain();
+  const fresh = await visit();
+  assert.doesNotMatch(fresh.text(), /Read just now/u);
+});
+
+test("another range's figures do not come back under the first range", async () => {
+  const { hold, visit } = engine();
+  const first = await visit();
+  const ninety = first.usage();
+  await first.press("7 days");
+  await settle();
+  assert.notEqual(first.usage(), ninety);
+  first.leave();
+  hold();
+  const back = await visit();
+  assert.equal(back.usage(), ninety);
+});
+
+test("the usage of single accounts is read again on every visit", async () => {
+  const { hold, visit } = engine();
+  const first = await visit();
+  await first.press("Accounts ▸");
+  await settle();
+  const drill = (page: typeof first) =>
+    page.container.querySelector(".pool-drill-details")?.textContent ?? "";
+  assert.match(drill(first), /amber|account-1/u);
+  first.leave();
+  hold([usageAccounts]);
+  const back = await visit();
+  await back.press("Accounts ▸");
+  await settle();
+  assert.doesNotMatch(drill(back), /amber|account-1/u);
+});
+
+test("a history sync drops the usage and leaves the accounts", async () => {
+  const { hold, host, visit } = engine();
+  const first = await visit();
+  hold();
+  await act(async () => {
+    await host.fire(historySync.id);
+  });
+  first.leave();
+  const back = await visit();
+  assert.equal(back.usage(), "");
+  assert.match(back.row(AMBER), /58% left/u);
+});

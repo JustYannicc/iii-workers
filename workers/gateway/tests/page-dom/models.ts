@@ -15,8 +15,13 @@ declare global {
 }
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// A browser has it and happy-dom does not; the account buttons hand it their failures.
+globalThis.reportError ??= (error) => {
+  throw error;
+};
 
-export const renderModels = async (host: ReturnType<typeof fakeConsole>) => {
+/** The console's tab with the gateway's script loaded: each `open` is one visit to its page. */
+export const modelsTab = (host: ReturnType<typeof fakeConsole>) => {
   const pages = new Map<string, PageRegistration>();
   setup({
     iii: host.iii,
@@ -35,21 +40,37 @@ export const renderModels = async (host: ReturnType<typeof fakeConsole>) => {
   });
   const page = pages.get("gateway-models");
   assert.ok(page);
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
   onTestFinished(() => {
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
     vi.useRealTimers();
   });
-  await act(async () => {
-    root.render(
-      createElement(page.render, { panelSide: "left", tabId: "one" })
-    );
-    await Promise.resolve();
-  });
+  return {
+    open: async () => {
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      let open = true;
+      const leave = () => {
+        if (open) {
+          open = false;
+          act(() => {
+            root.unmount();
+          });
+          container.remove();
+        }
+      };
+      onTestFinished(leave);
+      await act(async () => {
+        root.render(
+          createElement(page.render, { panelSide: "left", tabId: "one" })
+        );
+        await Promise.resolve();
+      });
+      return { container, leave };
+    },
+  };
+};
+
+export const renderModels = async (host: ReturnType<typeof fakeConsole>) => {
+  const { container } = await modelsTab(host).open();
   return container;
 };

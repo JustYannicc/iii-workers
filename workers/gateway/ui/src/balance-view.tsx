@@ -123,6 +123,9 @@ export const BalanceSection = ({
     {explain === null && error !== null && (
       <InlineError message={`Couldn't read the balancer: ${error}`} />
     )}
+    {explain !== null && error !== null && (
+      <InlineError message={`Couldn't update the balancer: ${error}`} />
+    )}
     {explain?.issue !== undefined && <InlineError message={explain.issue} />}
     {explain?.issue === undefined && explain?.vendors.length === 0 && (
       <p className="gateway-ui-quiet">

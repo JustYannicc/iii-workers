@@ -37,7 +37,7 @@ test("weekly gauges never reuse an old account list while an update is pending o
   });
   assert.ok(meter() === null);
   await act(async () => {
-    next.reject(new Error("Cannot refresh"));
+    next.reject(Object.assign(new Error("Too slow"), { code: "TIMEOUT" }));
     await Promise.resolve();
   });
   assert.ok(meter() === null);
