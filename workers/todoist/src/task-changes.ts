@@ -16,6 +16,7 @@ import {
 } from "./contracts.ts";
 import { taskAt } from "./places.ts";
 import { todoist } from "./service.ts";
+import { isReadable } from "./task-contracts.ts";
 import { fitted, quoted, whole } from "./words.ts";
 
 export const assignTaskLive = implement(
@@ -96,18 +97,21 @@ export const describeDeleteTaskLive = implementDescription(
     )
 );
 
-// Whom it goes to is shown whole: the contract takes no name and email the line has no room for.
+// Whom it goes to is shown whole. The contract refuses a name and email the line has no room for, but
+// only once the person was asked, so their line says that it will.
 export const describeAssignTaskLive = implementDescription(
   describeAssignTask,
   ({ account, assignee, id, task_now }: typeof assignTask.input.Type) =>
-    fitted(
-      (most) =>
-        assignee === null
-          ? `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever made it`
-          : `Assign the Todoist task ${quoted(task_now, most)} to ${whole(assignee.name)}, ${whole(assignee.email)}. Todoist tells them, and maybe whoever made it`,
-      account,
-      id
-    )
+    isReadable(assignee)
+      ? fitted(
+          (most) =>
+            assignee === null
+              ? `Take the Todoist task ${quoted(task_now, most)} from whoever has it. Todoist may tell whoever made it`
+              : `Assign the Todoist task ${quoted(task_now, most)} to ${whole(assignee.name)}, ${whole(assignee.email)}. Todoist tells them, and maybe whoever made it`,
+          account,
+          id
+        )
+      : "Too long a name and email to show: this will be refused"
 );
 
 export const taskChangesLive = [

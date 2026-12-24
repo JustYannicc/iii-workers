@@ -67,6 +67,7 @@ export const PROJECT_KEPT = {
   is_shared: true,
   name: "Launch",
   parent_id: null,
+  view_style: "list",
 };
 
 export const SECTION = {
