@@ -48,10 +48,13 @@ const customSaid = (values: CustomValues) =>
     )
     .join(", ");
 
-/** How each field is said; the short wording says the same. */
+/**
+ * How each field of an account that is there is said; the short wording says the same.
+ * https://knowledge.workspace.google.com/admin/billing/about-automatic-licensing-for-organizational-units
+ */
 const fieldsSaid = (isAmple: boolean) => ({
   orgUnitPath: (path: string) =>
-    `org unit ${whole(path)}${isAmple ? ", with its services and settings" : " and its services"}`,
+    `org unit ${whole(path)}${isAmple ? ", with its services and settings, and maybe another licence at another price" : ", its services, maybe another licence and price"}`,
   changePasswordAtNextLogin: isAmple
     ? either(
         "must change their password at the next sign-in",
@@ -104,6 +107,8 @@ export const createUserLine = lineOf(
         recoveryEmail: exact("recovery address"),
         recoveryPhone: exact("recovery phone"),
         ...fieldsSaid(isAmple),
+        orgUnitPath: (path: string) =>
+          `org unit ${whole(path)}, with its services and settings`,
       };
       return `Create the account ${said(fields, given, most)}; its password is the one given on the Connections page. It ${COSTS}`;
     }
@@ -149,13 +154,14 @@ export const updateUserLine = lineOf(
   ) =>
     `Change the account of ${person(user, admin_now)}: ${said(
       {
-        name: nameSaid,
-        ...fieldsSaid(isAmple),
         // https://knowledge.workspace.google.com/admin/users/impact-on-google-apps-when-changing-a-users-email-address
+        name: (name: Name) =>
+          `${nameSaid(name)}; Google says they LOSE their ChromeOS profile and what is saved in it`,
+        ...fieldsSaid(isAmple),
         primaryEmail: (address: string) =>
           isAmple
             ? `new address ${whole(address)} to sign in with, the old one stays an alias; they LOSE their ChromeOS profile and what is in it, their Android work profile, some apps' data`
-            : `new sign-in address ${whole(address)}, the old one an alias; they LOSE their ChromeOS and Android work profiles, some apps' data`,
+            : `sign-in address ${whole(address)}, old one an alias; LOSES ChromeOS and Android work profiles, some app data`,
       },
       changes,
       most
@@ -193,8 +199,8 @@ export const deleteUserLine = lineOf(
     isAmple
   ) =>
     isAmple
-      ? `DELETE the account of ${person(user, admin_now)}: they lose it at once. It can be brought back for 20 days; then its mail, files and calendars, shared ones too, are gone for good unless handed over`
-      : `DELETE the account of ${person(user, admin_now)}. Back for 20 days only; then its mail, files and calendars, shared ones too, are GONE unless handed over`
+      ? `DELETE the account of ${person(user, admin_now)}: they lose it at once. It can be brought back for 20 days; then its mail, files and calendars, shared ones too, are gone for good unless handed over before`
+      : `DELETE the account of ${person(user, admin_now)}. Back for 20 days only; then its mail, files and calendars, shared ones too, are GONE unless handed over before`
 );
 
 export const undeleteUserLine = lineOf(

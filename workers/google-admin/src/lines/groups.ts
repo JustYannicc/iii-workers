@@ -94,23 +94,27 @@ const KIND = {
 } as const;
 export type MemberKind = keyof typeof KIND;
 
-const memberCalled = (member: string, kind: MemberKind) =>
-  `${KIND[kind]}${whole(member)}`;
+const memberCalled = (member: string, kind: MemberKind, isAmple = true) =>
+  `${kind === "outside" && !isAmple ? "someone OUTSIDE, or not shown by Google, " : KIND[kind]}${whole(member)}`;
 
 export const addMemberLine = lineOf(
-  ({
-    delivery_settings,
-    member,
-    member_kind,
-    role = "MEMBER",
-    ...group
-  }: OnGroup & {
-    readonly delivery_settings?: Mail | undefined;
-    readonly member: string;
-    readonly member_kind: MemberKind;
-    readonly role?: Role | undefined;
-  }) =>
-    `Add ${memberCalled(member, member_kind)} to ${groupCalled(group)} as ${ROLE[role]}${delivery_settings === undefined ? "" : `, ${MAIL[delivery_settings]}`}: they get what is shared with it`
+  (
+    {
+      delivery_settings,
+      member,
+      member_kind,
+      role = "MEMBER",
+      ...group
+    }: OnGroup & {
+      readonly delivery_settings?: Mail | undefined;
+      readonly member: string;
+      readonly member_kind: MemberKind;
+      readonly role?: Role | undefined;
+    },
+    _most,
+    isAmple
+  ) =>
+    `Add ${memberCalled(member, member_kind, isAmple)} to ${groupCalled(group)} as ${ROLE[role]}${delivery_settings === undefined ? "" : `, ${MAIL[delivery_settings]}`}: they get what is shared with it`
 );
 
 interface OnMember extends OnGroup {
@@ -139,7 +143,8 @@ export const updateMemberLine = lineOf(
   }
 );
 
+// https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group
 export const removeMemberLine = lineOf(
-  ({ member, member_kind, role_now, ...group }: OnMember) =>
-    `Take ${memberCalled(member, member_kind)} (${role_now.toLowerCase()} now) out of ${groupCalled(group)}: they lose what is shared with it`
+  ({ member, member_kind, role_now, ...group }: OnMember, _most, isAmple) =>
+    `Take ${memberCalled(member, member_kind)} (${role_now.toLowerCase()} now) out of ${groupCalled(group)}: they lose its mail and ${isAmple ? "what is shared with it" : "shares"}`
 );

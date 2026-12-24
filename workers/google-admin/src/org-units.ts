@@ -54,6 +54,15 @@ export const OrgUnitRef = Schema.String.check(
     "An org unit's full path, such as /Sales/EMEA, or its id as id:<orgUnitId>.",
 });
 
+/** Google makes an underscore of a slash in a name, so the person would read another one. */
+const Name = Schema.String.check(
+  Schema.makeFilter((name: string) =>
+    name.includes("/")
+      ? "an org unit's name has no slash: Google would make it an underscore"
+      : true
+  )
+).annotate({ description: "Its name alone, without a slash." });
+
 const isPath = Schema.makeFilter((ref: string) =>
   ref.startsWith("/")
     ? true
@@ -110,7 +119,7 @@ export const createOrgUnit = defineFunction({
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Schema.String),
-    name: Schema.String,
+    name: Name,
     parent: OrgUnitPlace,
   }).check(showsWhole(createOrgUnitLine)),
   output: OrgUnit,
@@ -125,7 +134,7 @@ export const updateOrgUnit = defineFunction({
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Schema.String),
-    name: Schema.optionalKey(Schema.String),
+    name: Schema.optionalKey(Name),
     org_unit: OrgUnitPath,
   }).check(
     showsWhole(updateOrgUnitLine),

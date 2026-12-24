@@ -165,7 +165,7 @@ export const showsWhole = <I>(line: (input: I) => Line) =>
   Schema.makeFilter((input: I) =>
     isWhole(line(input))
       ? true
-      : "the person could not read whole, in the 256 characters they are shown, everything this names: change fewer things in one call, or say it shorter"
+      : "the person could not read whole, in the 256 characters they are shown, everything this names: change fewer things in one call, or say it shorter; where names alone are too long, an administrator does it in Google's Admin console"
   );
 
 /** Refuses a call that would change nothing: an approval of it would mislead. */
