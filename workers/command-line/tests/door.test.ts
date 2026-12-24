@@ -228,25 +228,70 @@ test.each([
   assert.deepEqual(result.success.stopped, [{ method: "GET", why }]);
 });
 
-test("redirects that go round end, and a change is not repeated by one", async () => {
+test("redirects that go round end", async () => {
   const round = redirecting("/api/v4/user", "/api/v4/user");
   const result = await round.run(call(read, command("GET", "/api/v4/user")));
   assert.ok(result._tag === "Success");
   assert.notEqual(result.success.exit_code, 0);
   assert.ok(round.sent.length < 30);
+});
 
+test.each([
+  ["another host", undefined, 307],
+  ["another project", "/api/v4/projects/2/star", 307],
+  ["another project for good", "/api/v4/projects/2/star", 308],
+])(
+  "a change the service wants made at %s is not made",
+  async (_case, to, status) => {
+    const { run: go, sent } = world({
+      answer: () =>
+        to === undefined
+          ? { body: "", status }
+          : { body: "", redirect: to, status },
+    });
+    const asked = changing("POST", "/api/v4/projects/1/star");
+    gate.allow(run, asked, "s_1");
+    const result = await go(call(run, asked, fromSession));
+    assert.ok(result._tag === "Success");
+    assert.notEqual(result.success.exit_code, 0);
+    assert.deepEqual(result.success.stopped, [
+      { method: "POST", why: "led_away" },
+    ]);
+    assert.deepEqual(sent.map(wentTo), ["POST /api/v4/projects/1/star"]);
+  }
+);
+
+test.each([301, 302, 303])(
+  "a change answered with a %i is sent once, and told as perhaps made",
+  async (status) => {
+    const { run: go, sent } = redirecting(
+      "/api/v4/projects/1/star",
+      "/api/v4/projects/2/star",
+      status
+    );
+    // The stand-in tool follows a redirect, as some vendors' tools do for a change.
+    const asked = changing("POST", "/api/v4/projects/1/star");
+    gate.allow(run, asked, "s_1");
+    const result = await go(call(run, asked, fromSession));
+    assert.ok(result._tag === "Success");
+    assert.notEqual(result.success.exit_code, 0);
+    assert.deepEqual(result.success.stopped, [
+      { method: "POST", why: "redirected" },
+    ]);
+    assert.deepEqual(sent.map(wentTo), ["POST /api/v4/projects/1/star"]);
+  }
+);
+
+test("a read is asked for again where the service says", async () => {
   const { run: go, sent } = redirecting(
-    "/api/v4/projects/1/star",
-    "/api/v4/projects/1"
+    "/api/v4/projects/1",
+    "/api/v4/projects/2",
+    307
   );
-  const asked = changing("POST", "/api/v4/projects/1/star");
-  gate.allow(run, asked, "s_1");
-  const changed = await go(call(run, asked, fromSession));
-  assert.ok(changed._tag === "Success");
-  assert.deepEqual(sent.map(wentTo), [
-    "POST /api/v4/projects/1/star",
-    "GET /api/v4/projects/1",
-  ]);
+  const result = await go(call(read, command("GET", "/api/v4/projects/1")));
+  assert.ok(result._tag === "Success");
+  assert.match(result.success.stdout, /arrived/u);
+  assert.equal(sent.length, 2);
 });
 
 test("a connect that does not say where an answer is from is refused", async () => {
