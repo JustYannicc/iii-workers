@@ -1,6 +1,6 @@
 # apps
 
-Shows every app on the engine in one place: what each does, what starts it, what reacts to it, and a diagram. An app is a worker; an automation is an app that serves a flow of [`iii-effect-flow`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-flow). It reads what is registered on the engine and changes nothing.
+Shows every app on the engine in one place: what each does, what starts it, what reacts to it, and a diagram. An app is a worker; an automation is an app that serves a flow of [`iii-effect-flow`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-flow), or one a person described to an agent, which this worker keeps and runs ([Automations](#automations)).
 
 ## Install
 
@@ -14,7 +14,7 @@ tar -xzf "$bundle" -C "$dir/apps"
 pnpm engine --with "$dir/apps"
 ```
 
-It needs nothing else. With iii's `cron` it also shows schedules a person saved, and with iii's `iii-directory` each app's instructions for agents.
+To show apps it needs nothing else. With iii's `cron` it also shows schedules a person saved, and with iii's `iii-directory` each app's instructions for agents. To run automations it needs iii's `harness` (1.22 or later) with `llm-router`, `session-manager` and a `state` that persists, `cron` for schedules, and `approval-gate` for a person to be asked at all: start the engine with `pnpm engine --with harness --with approval-gate --with cron`.
 
 ## Quickstart
 
@@ -26,9 +26,56 @@ pnpm call apps::get '{"app":"greeter"}'
 # { "title": "Greeter", "tools": […], "events": […], "starts": { … }, "diagrams": […], … }
 ```
 
+```sh
+pnpm call apps::automations::save '{"name":"Hello","description":"Greets once.","trigger":{"kind":"byHand"},"steps":[{"kind":"call","id":"hello","title":"Greet","function":"greeter::greet","with":{"name":"{{event.name}}"}}]}'
+# { "id": "hello-3f2a1c", "on": true, "asksFirst": [] }
+pnpm call apps::automations::run '{"id":"hello-3f2a1c","event":{"name":"Ada"}}'
+```
+
 ## Configuration
 
-No settings.
+A person changes these in iii, entry `apps`.
+
+| Setting | Default |  |
+| --- | --- | --- |
+| `mostRunsPerHour` | 60 | An automation that starts more often than this is switched off, with the reason, so one that sets itself off again ends |
+| `model` | empty | The model for `think` steps; empty takes the default model of the first provider that is set up, as iii's own workers do |
+| `keepDays` | 30 | How long finished runs stay listed |
+
+## Automations
+
+An automation is data: a trigger and steps (`src/automations/definition.ts` is the whole language). Nothing in it is code, so what a person sees in its diagram is all it does.
+
+| Trigger | Starts a run |
+| --- | --- |
+| `event` | Each time a worker raises that event, narrowed by exact values of its fields |
+| `schedule` | At five-field cron times in a time zone; the steps read that day and hour on its clock |
+| `byHand` | Only through `apps::automations::run` |
+
+| Step | Does |
+| --- | --- |
+| `call` | Calls one function of the engine |
+| `ask` | Asks the person to pick an answer, and waits |
+| `think` | Asks a model for named texts |
+| `if` | Goes one way or the other |
+| `each` | Takes steps once per item of a list, at most 100, one after the other |
+| `collect` | Writes a list as one text, a line per item |
+| `stop` | Ends the run |
+
+`{{mail.subject}}` in a step's text is a field of what the step `mail` answered, `{{event.…}}` one of what started the run. Saving checks every function, argument and field against the schemas on the engine and answers all problems at once. What comes in from outside is only ever a value: a `{{…}}` in a mail stays the text it is.
+
+### How a run works
+
+A run is a conversation of iii's own agent harness (`kind: "automation"`), and this worker is its model: `llm-router` asks `provider::apps::stream` for the next message, which is worked out from the definition and the answers so far. No model is asked and no tokens are spent, `think` steps aside. So:
+
+- **It asks where an agent would.** Every call passes the harness's pre-call hooks (`agent-guard`, `approval-gate`) and leaves the receipt a spend or a send needs. A held call waits, for days if it must, wherever the person answers an agent's calls. An automation may do what any agent on the engine may, and only call the functions its steps name.
+- **It goes on after a restart.** The harness keeps the conversation; the next step is worked out again from it, so a step that answered is never made twice. A step cut off between the call and its answer is the harness's to settle, as for an agent.
+- **One change, one run.** A run is saved under the event's `event_id` before anything else. An event without one starts a run on every delivery.
+- **A change reaches the next run.** A run keeps the steps it started with.
+
+What it does not do: catch up on a schedule missed while the engine was off, or on an event raised while this worker was away (events built on `changes()` wait while nobody observes them); run steps side by side; pass on an answer over the harness's limit (256 KB), which fails the step.
+
+`think` steps send their prompt to the model in the settings through `llm-router`, which keeps it in the engine's traces, whatever this worker's own trace setting.
 
 ## Functions
 
@@ -36,8 +83,14 @@ No settings.
 | --- | --- | --- |
 | `apps::list` | Every app, automations first and iii's own parts last: a title, one sentence, since when it is connected, and how many tools, events, schedules, web addresses and reactions it has | `CallFailed` |
 | `apps::get` | Everything about one app, by the name `apps::list` gives | `AppNotFound`, `CallFailed` |
+| `apps::automations::save` | Stores an automation, or changes one by its `id`; answers which functions ask the person first | `NotSaved`, `NoSuchAutomation`, `ChangedMeanwhile`, `CallFailed` |
+| `apps::automations::list` | The automations, whether each is on, and why one was stopped | `CallFailed` |
+| `apps::automations::get` | One whole: definition, diagram and latest runs | `NoSuchAutomation`, `CallFailed` |
+| `apps::automations::switch` | On, off, or out of the list; nothing is deleted for good | `NoSuchAutomation`, `ChangedMeanwhile`, `CallFailed` |
+| `apps::automations::run` | Starts one now | `NoSuchAutomation`, `NotStarted`, `CallFailed` |
+| `apps::think` | A running automation's question to a model; refuses every other caller | `NoAnswer` |
 
-Both read the engine's lists of workers, functions and observers, one call each whatever the number of apps. `CallFailed` means one of those lists could not be read.
+`apps::list` and `apps::get` read the engine's lists of workers, functions and observers, one call each whatever the number of apps. `CallFailed` means one of those lists could not be read.
 
 ### What an app is said to be
 
@@ -64,7 +117,7 @@ It says that something changed and not what: read `apps::list` again. It is rais
 
 ## Permissions
 
-`apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
+`apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::automations::*` change only the person's own automations, so they need none either: what an automation then does is asked for call by call. `apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
 
 ## Observability
 
