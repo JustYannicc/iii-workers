@@ -51,18 +51,22 @@ const Cursor = Schema.fromJsonString(
     history: Schema.String,
     mailbox: Schema.String,
     page: Schema.optionalKey(Schema.String),
+    // The record a look read only some arrivals of, and how many of them are done.
+    partly: Schema.optionalKey(
+      Schema.Struct({ read: Schema.Int, record: Schema.String })
+    ),
   })
 );
 type Cursor = typeof Cursor.Type;
 
 const NOT_FOUND = 404;
-// Records a look reads: of arrivals as many as a look raises, since each costs a request of its own.
+// Records a look reads.
 const MOST_ARRIVALS = 25;
 const MOST_CHANGES = 100;
+// Messages a look asks Gmail about, one after another: few enough to end well inside its two
+// minutes when Gmail is slow. The rest of a page, or of one record of hundreds, is the next look's.
+const MOST_READ = 20;
 const BETWEEN_MESSAGES = "500 millis";
-// A look has two minutes. Past this many messages, the rest go out without their time: one record
-// of hundreds would otherwise never be read to its end.
-const MOST_TIMED = 80;
 
 // The two fields asked for, so no first words of a message come with them.
 const Arrival = Schema.Struct({
@@ -143,31 +147,55 @@ const readArrival = (id: string, account: string) =>
     Arrival
   );
 
-/** The messages the records say arrived, read one after another. */
-const receivedIn = (records: readonly HistoryRecord[], account: string) =>
+/** Where a look stopped inside a page: the last record it finished, and the one it had begun. */
+interface Stopped {
+  readonly finished: string | undefined;
+  readonly partly: NonNullable<Cursor["partly"]>;
+}
+
+/** A page's changes, and where the look stopped when it did not read them all. */
+interface Found<C> {
+  readonly found: readonly C[];
+  readonly stopped?: Stopped;
+}
+
+/** The messages the records say arrived, read one after another, going on after `partly`. */
+const receivedIn = (
+  records: readonly HistoryRecord[],
+  account: string,
+  partly: Cursor["partly"]
+) =>
   Effect.gen(function* readArrivals() {
     const found: MessageReceived[] = [];
-    let timed = 0;
+    let asked = 0;
+    let finished: string | undefined;
     for (const record of records) {
-      for (const { message } of record.messagesAdded ?? []) {
-        if (isOwn(message.labelIds ?? [])) {
+      const done = partly?.record === record.id ? partly.read : 0;
+      for (const [index, { message }] of (
+        record.messagesAdded ?? []
+      ).entries()) {
+        if (index < done || isOwn(message.labelIds ?? [])) {
           continue;
         }
-        if (timed >= MOST_TIMED) {
-          found.push(...arrivalOf({ message, record }, account, {}));
-          continue;
+        if (asked === MOST_READ) {
+          const stopped = {
+            finished,
+            partly: { read: index, record: record.id },
+          };
+          return { found, stopped };
         }
-        if (timed > 0) {
+        if (asked > 0) {
           yield* Effect.sleep(BETWEEN_MESSAGES);
         }
-        timed += 1;
+        asked += 1;
         const read = yield* readArrival(message.id, account);
         if (read !== undefined) {
           found.push(...arrivalOf({ message, record }, account, read));
         }
       }
+      finished = record.id;
     }
-    return found;
+    return { found };
   });
 
 /** The messages a record says were relabelled or deleted, each once; not drafts being written. */
@@ -219,9 +247,15 @@ const after = (at: Cursor, page: typeof HistoryPage.Type): Cursor => {
   }
   const last = page.history?.at(-1);
   return last === undefined
-    ? { ...at, page: page.nextPageToken }
+    ? { history: at.history, mailbox: at.mailbox, page: page.nextPageToken }
     : { history: last.id, mailbox: at.mailbox };
 };
+
+/** Where to go on after a look that stopped inside a page: after the last record it finished. */
+const goOnFrom = (at: Cursor, { finished, partly }: Stopped): Cursor =>
+  finished === undefined
+    ? { ...at, partly }
+    : { history: finished, mailbox: at.mailbox, partly };
 
 const encode = (cursor: Cursor) =>
   Schema.encodeEffect(Cursor)(cursor).pipe(Effect.orDie);
@@ -248,8 +282,9 @@ const pollHistory =
   <C extends Change, R>(
     find: (
       records: readonly HistoryRecord[],
-      account: string
-    ) => Effect.Effect<readonly C[], PollFailed, R>,
+      account: string,
+      partly: Cursor["partly"]
+    ) => Effect.Effect<Found<C>, PollFailed, R>,
     asked: {
       readonly historyTypes?: "messageAdded";
       readonly maxResults: number;
@@ -275,7 +310,7 @@ const pollHistory =
           at === undefined ? "token_dropped" : "account_changed"
         );
       }
-      // Gmail keeps history for a week or longer: an id from before that answers 404.
+      // Gmail keeps history for a week or so, rarely only hours: an id from before that answers 404.
       const page = yield* readOrGone(
         {
           account,
@@ -292,12 +327,18 @@ const pollHistory =
       if (page === undefined) {
         return yield* startAt(account, mailbox, "token_dropped");
       }
-      const found = yield* find(page.history ?? [], account);
+      const { found, stopped } = yield* find(
+        page.history ?? [],
+        account,
+        at.partly
+      );
       log.set({ mailbox: { account, changed: found.length } });
       return {
         changes: found,
-        cursor: yield* encode(after(at, page)),
-        more: page.nextPageToken !== undefined,
+        cursor: yield* encode(
+          stopped === undefined ? after(at, page) : goOnFrom(at, stopped)
+        ),
+        more: stopped !== undefined || page.nextPageToken !== undefined,
       } satisfies Poll<C>;
     });
 
@@ -307,7 +348,9 @@ const pollReceived = pollHistory(receivedIn, {
 });
 const pollChanged = pollHistory(
   (records, account) =>
-    Effect.succeed(records.flatMap((record) => changedIn(record, account))),
+    Effect.succeed({
+      found: records.flatMap((record) => changedIn(record, account)),
+    }),
   { maxResults: MOST_CHANGES }
 );
 
