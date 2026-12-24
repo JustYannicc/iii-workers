@@ -11,20 +11,41 @@ import (
 
 const fallbackHeader = "X-Pool-Claude-Fallback"
 
-// Match only reviewed IDs from the pinned Claude catalog.
+// Only reviewed IDs from the pinned Claude catalog have a family. The tests
+// hold this list, Gateway's and that catalog to testdata/claude-models.json.
+var claudeFamilies = map[string]string{
+	"claude-opus-4-20250514":     "opus",
+	"claude-opus-4-1-20250805":   "opus",
+	"claude-opus-4-5-20251101":   "opus",
+	"claude-opus-4-6":            "opus",
+	"claude-opus-4-7":            "opus",
+	"claude-opus-4-8":            "opus",
+	"claude-opus-5":              "opus",
+	"claude-opus-5-5":            "opus",
+	"claude-opus-5-6":            "opus",
+	"claude-3-7-sonnet-20250219": "sonnet",
+	"claude-sonnet-4-20250514":   "sonnet",
+	"claude-sonnet-4-5-20250929": "sonnet",
+	"claude-sonnet-4-6":          "sonnet",
+	"claude-sonnet-5":            "sonnet",
+	"claude-sonnet-5-5":          "sonnet",
+	"claude-sonnet-5-6":          "sonnet",
+	"claude-fable-5":             "fable",
+	"claude-fable-5-1":           "fable",
+	"claude-fable-5-2":           "fable",
+	"claude-3-5-haiku-20241022":  "other",
+	"claude-haiku-4-5-20251001":  "other",
+	"claude-haiku-5-5":           "other",
+}
+
+// An unknown spelling keeps every family's week.
 func claudeBinds(model, name string) bool {
-	switch model {
-	case "claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-5-20251101", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5":
-		return name != "seven_day_sonnet" && name != "seven_day_fable"
-	case "claude-3-7-sonnet-20250219", "claude-sonnet-4-20250514", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5":
-		return name != "seven_day_opus" && name != "seven_day_fable"
-	case "claude-3-5-haiku-20241022", "claude-haiku-4-5-20251001", "claude-haiku-5-5":
-		return name != "seven_day_opus" && name != "seven_day_sonnet" && name != "seven_day_fable"
-	case "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2":
-		return name != "seven_day_opus" && name != "seven_day_sonnet"
-	default:
-		return true
+	switch name {
+	case "seven_day_opus", "seven_day_sonnet", "seven_day_fable":
+		family, known := claudeFamilies[model]
+		return !known || name == "seven_day_"+family
 	}
+	return true
 }
 
 // V1 fixes the unit, cadence, ceiling and ownership. Each balance must

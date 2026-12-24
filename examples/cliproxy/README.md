@@ -1,6 +1,6 @@
 # A private CLIProxyAPI executor for gateway
 
-This optional command embeds the Codex and Claude executors and OAuth clients from [CLIProxyAPI v8.1.29](https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.29). It uses the release unchanged. The Go module path places this command under CLIProxyAPI because the executor constructors are internal. The build is local to this directory. The path does not identify a published module. Include the [license](CLIProxyAPI-LICENSE) and applicable dependency notices with a binary.
+This optional command embeds the Codex and Claude executors and OAuth clients from [CLIProxyAPI v8.1.37](https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.37). It uses the release unchanged. The Go module path places this command under CLIProxyAPI because the executor constructors are internal. The build is local to this directory. The path does not identify a published module. Include the [license](CLIProxyAPI-LICENSE) and applicable dependency notices with a binary.
 
 The caller must authenticate requests, enforce model and account policy, hold a current lease, and obtain a reservation for each dispatch. Use only subscriptions and integrations explicitly authorized by the provider for this use. A working login establishes no such permission. No consumer subscription has been tested here.
 
@@ -15,6 +15,8 @@ go mod verify
 go test -race ./...
 go build -o /tmp/pool-proxy .
 ```
+
+When a new release adds a Claude model, `TestClaudeFamilyTable` fails and names it. Add the model to its family in [`testdata/claude-models.json`](testdata/claude-models.json), to `claudeFamilies` in `claude_fallback.go` and to [`claude-windows.ts`](../../packages/pool-routing/src/claude-windows.ts), which Gateway’s tests hold to the same file. Until then the model has to satisfy every family’s weekly limit.
 
 Tests terminate SOCKS5 and TLS locally with a temporary trust root. They exercise real provider executors, simulated token exchanges, quota reads, streaming, failures and interrupted refresh. They use a stand-in for the private vault socket. A gateway WebSocket turn arrives here as one HTTP request for an event stream. The command never accepts an upgrade.
 
@@ -170,7 +172,7 @@ Before rotating a grant the probe conditionally replaces it with a fresh encrypt
 
 During sign-in or enrollment, `POST /capabilities` reports the affected slot as `unavailable` and keeps the other slots visible. An unreadable credential also makes the slot unavailable. Only an explicitly empty record can indicate a disconnected account. Service enrollment requires an empty activation.
 
-The command does not start the stock management server, background scheduler, file watcher or access logs. It passes a single credential without a refresh grant to the selected executor and checks the final model, authorization and destination before allowing one provider request. Only an explicit rejection before output can return 429 to the gateway. A broken stream ends without replay.
+The command does not start the stock management server, background scheduler, file watcher or access logs. It passes a single credential without a refresh grant to the selected executor and checks the final model, authorization and destination before allowing one provider request. A provider’s 429, or a Codex limit reported with a reset time, returns 429 to the gateway as long as nothing has been sent to the caller. For Codex, that includes a limit that runs out after work has begun, if the caller did not ask for a stream or no chunk has gone out yet. Gateway may then run that request again on another account. Other rejections return 502. A broken stream ends without replay.
 
 ## The final drain before expiry
 
