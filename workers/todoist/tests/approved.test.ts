@@ -327,7 +327,7 @@ for (const [number, section, task] of [
   [0, "No open task is in it", "any completed tasks below it"],
   [
     1,
-    "The open task in it is completed and stays so when it comes back",
+    "The open task in it is completed and stays so when it comes back; whoever made, assigned or has it may be told",
     "the open task and any completed ones below it",
   ],
 ] as const) {
@@ -447,7 +447,7 @@ test("a task is taken from whoever has it without looking for anyone", async () 
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Take the Todoist task "Buy Milk" from whoever has it. Todoist may tell whoever made it. As default account (6XGgmFVcrG5RRjVr)'
+    'Take the Todoist task "Buy Milk" from whoever has it. Todoist may tell whoever has or made it. As default account (6XGgmFVcrG5RRjVr)'
   );
 });
 
@@ -599,7 +599,7 @@ test("a project with none below it says so in a sentence", async () => {
   );
 });
 
-test("a change that names nothing to change is refused before anyone is asked", async () => {
+test("a change that names nothing to change is refused, and nothing is sent", async () => {
   const { run, sent } = standIn(ok(PROJECT));
   const results = [
     await run(call(updateProject, { id: PROJECT.id })),

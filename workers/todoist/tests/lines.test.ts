@@ -167,18 +167,15 @@ for (const [visibility_now, says] of [
 }
 
 const LOSERS = [
-  ["public", "ANYONE with its link sees it now, and it goes away for everyone"],
-  [
-    "restricted",
-    "The people in it see it now, and it goes away for all of them",
-  ],
+  ["public", "It goes away for ANYONE with its link, and its people are told"],
+  ["restricted", "It goes away for the people in it, and they are told"],
   [
     "team",
-    "Everyone in its workspace sees it now, and it goes away for all of them",
+    "It goes away for everyone in its workspace, and its people are told",
   ],
   [
     "unknown",
-    "It goes away for everyone; Todoist does not say who sees it now",
+    "It goes away for all who see it, whoever they are; its people are told",
   ],
 ] as const;
 
@@ -196,7 +193,7 @@ for (const [visibility_now, says] of LOSERS) {
   });
 }
 
-test("a workspace's project whose name the line has no room for is refused before anyone is asked", async () => {
+test("a workspace's project whose name the line has no room for is refused, and nothing is sent", async () => {
   const { run, sent } = standIn(NOTHING);
   const input = {
     id,
