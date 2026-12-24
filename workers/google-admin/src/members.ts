@@ -217,7 +217,7 @@ export const describeUpdateMember = describeContract(updateMember);
 export const removeMember = defineFunction({
   ...asks(
     "google-admin::members::remove",
-    "Removes a member from a group: they lose what is shared with it. A group that holds an admin role, or is in one that does, is refused, since its members have that role through it."
+    "Removes a member from a group: they no longer get its mail and lose what is shared with it. A group that holds an admin role, or is in one that does, is refused, since its members have that role through it."
   ),
   error: ChangeFailure,
   input: Schema.Struct({ account, ...onGroup, ...onMember }).check(
