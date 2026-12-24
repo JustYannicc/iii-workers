@@ -89,6 +89,46 @@ for (const [how, contents, says] of [
     /require\(\) of a computed/u,
   ],
   [
+    "a require declared for types only",
+    "declare const require: any; require(process.argv[2])",
+    /require\(\) of a computed/u,
+  ],
+  [
+    "a require declared as a class",
+    "declare class require { constructor(id: string) } require(process.argv[2])",
+    /require\(\) of a computed/u,
+  ],
+  [
+    "a require imported as a type",
+    'import type { require } from "y"; require(process.argv[2])',
+    /require\(\) of a computed/u,
+  ],
+  [
+    "a require among value imports, as a type",
+    'import { type require, y } from "y"; y(); require(process.argv[2])',
+    /require\(\) of a computed/u,
+  ],
+  [
+    "require.call",
+    "require.call(null, process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "require.main.require",
+    "require.main.require(process.argv[2])",
+    /indirect use of require/u,
+  ],
+  [
+    "a require of its own making",
+    'import { createRequire } from "node:module"; createRequire(import.meta.url)("watch/report")',
+    /createRequire/u,
+  ],
+  [
+    "a require made through the module's namespace",
+    'import * as node from "node:module"; node.createRequire(import.meta.url)("watch/report")',
+    /createRequire/u,
+  ],
+  [
     "an alias of require",
     'const id = "watch/report"; const load = require; load(id)',
     /indirect use of require/u,
@@ -115,6 +155,14 @@ test("a require of the file's own, and a choice between literals, stay allowed",
     ["watching"]
   );
   assert.equal(result.output.length, 1);
+});
+
+test("require.resolve and a check for the main module stay allowed", async () => {
+  await assert.doesNotReject(
+    bundle(
+      'console.log(require.resolve("node:fs"), require.main === module, require.cache)'
+    )
+  );
 });
 
 test("type imports, dependency names and unrelated packages stay allowed", async () => {
