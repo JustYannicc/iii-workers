@@ -34,7 +34,7 @@ const ASK_AGAIN = "If it is still wanted, the agent has to ask again.";
 const TOLD = {
   done: [
     "It was allowed, and it ran",
-    "Whoever asked can pick up the result, or why it failed, for a day. Nothing tells them that it is there. It is not repeated.",
+    "Whoever asked can pick up what the approval gate kept of the result, for up to a day after it ended, unless the gate restarts. Nothing tells them that it is there. It is not repeated.",
   ],
   ended: [
     "It ended before anyone decided",

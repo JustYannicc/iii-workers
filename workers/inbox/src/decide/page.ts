@@ -240,7 +240,7 @@ export const listPage = (
   const started =
     outside.length === 0
       ? ""
-      : `<h2>Allowed, running now</h2>${links(outside)}`;
+      : `<h2>Allowed, not finished</h2>${links(outside)}`;
   const unknown =
     released.length === 0
       ? ""
@@ -300,7 +300,7 @@ export const outcomePage = (
           200,
           "Allowed",
           paragraph(
-            "This one call is running now. Whoever asked can pick up the result for a day. Nothing tells them that it is there. Open the link again to see how it ended."
+            "This one call is running now. Whoever asked can pick up what the approval gate kept of the result, for up to a day after it ended, unless the gate restarts. Nothing tells them that it is there. Open the link again to see how it ended."
           )
         )
       : page(
