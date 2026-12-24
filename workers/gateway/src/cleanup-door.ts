@@ -247,8 +247,10 @@ export const cleanupDoor = (
             return;
           }
           if (body === undefined) {
-            // The connection stays, so Node reads the rest away and the caller gets to the answer.
+            // A caller that sends everything before it reads gets to the answer once the rest is read
+            // away. Node does that only for a request nobody has read from.
             refuse(res, TOO_LARGE);
+            req.resume();
             return;
           }
           const cap = matchCap(req, capped.caps);
