@@ -20,12 +20,12 @@ jobs:
           - >-
             cd code-runner && cargo test --locked --all-features --no-fail-fast && cd ../approval-gate && cargo test --locked --all-features --test repository_permissions
           - >-
-            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 45095a78dcace19cdbee12a8b0370c3cc9208e7d && git checkout -q FETCH_HEAD -- harness/src && git checkout -q "$COMMIT" -- harness/src/side_chat/tests.rs harness/src/side_chat/tests && cd harness && if cargo test --locked --all-features --lib side_chat::tests::foreign > ../red.log 2>&1; then echo 'the tests pass without the fix'; exit 1; fi; tail -60 ../red.log; grep -q nothing_to_fork ../red.log
+            cd session-manager && cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 4401797e423e0918ca7771890c991e9512af9a1a # the full hash, pushed to the fork
+      COMMIT: 46bdbbc8af8862662d2d2c74b874a9329f557f14 # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -38,7 +38,7 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          pages=$(ls -d harness/ui acp-client/ui code-runner/ui approval-gate/ui 2>/dev/null || true)
+          pages=$(ls -d harness/ui acp-client/ui code-runner/ui approval-gate/ui session-manager/ui 2>/dev/null || true)
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
