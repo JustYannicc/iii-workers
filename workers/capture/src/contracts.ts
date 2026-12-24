@@ -99,10 +99,16 @@ export const get = defineFunction({
 export const search = defineFunction({
   callers: "any",
   description:
-    "Find the person's captures whose title, text or transcript hold every word of the query, newest first. Each result is an excerpt; read the capture by id for all of it.",
+    "Find the person's captures whose title, text or transcript hold every word of the query, newest first. Each result is an excerpt; read the capture by id for all of it. One call looks through up to 400 captures: while `next` isn't null, older ones weren't searched yet.",
   error: CaptureError,
   id: "capture::search",
   input: Schema.Struct({
+    before: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "`next` of the answer before, to go on with older captures",
+      })
+    ),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 })).annotate({
         description: "How many captures to return at most; 20 when omitted",
@@ -115,7 +121,10 @@ export const search = defineFunction({
       description: "Words to find, in any order and any case",
     }),
   }),
-  output: Schema.Array(PreviewSchema),
+  output: Schema.Struct({
+    items: Schema.Array(PreviewSchema),
+    next: Schema.NullOr(Schema.String),
+  }),
   readOnly: true,
 });
 

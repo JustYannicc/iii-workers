@@ -1,4 +1,4 @@
-import { Effect, Result } from "effect";
+import { Effect, Result, Schema } from "effect";
 
 import type { Item, Preview } from "./contracts.ts";
 import { graphemePrefix, prefix, suffix, SAMPLE_LIMIT } from "./sample.ts";
@@ -11,6 +11,7 @@ import {
 } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
 import { enrich } from "./store-state.ts";
+import { TimedWords } from "./words.ts";
 
 const PREVIEW_LENGTH = 280;
 const TITLE_LENGTH = 39;
@@ -55,6 +56,22 @@ export const readText = (bucket: string, ref: ObjectRef) =>
   getObject(bucket, ref).pipe(
     Effect.map((bytes) => new TextDecoder().decode(bytes))
   );
+
+/**
+ * The times of a transcript's words, or none when they can't be read. They are an extra: clean-up
+ * may just have replaced them, and a note is worth showing without them.
+ */
+export const wordTimes = (bucket: string, ref: ObjectRef | undefined) =>
+  ref === undefined
+    ? Effect.succeed([])
+    : readText(bucket, ref).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(TimedWords)),
+        Effect.catch(() =>
+          Effect.logWarning("Could not read a transcript's word times.").pipe(
+            Effect.as([])
+          )
+        )
+      );
 
 export const readTitle = (bucket: string, record: CaptureRecord) =>
   record.title === undefined

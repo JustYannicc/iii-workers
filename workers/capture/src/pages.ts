@@ -1,4 +1,4 @@
-// Every capture, newest first, a page at a time, for the apps. With words to find, a page looks
+// Every capture, newest first, a page at a time, for the apps and for agents that search. With words to find, a page looks
 // through a bounded number of captures and says where to go on, so one request never reads all.
 import { Effect } from "effect";
 
@@ -35,6 +35,10 @@ interface Asked {
 
 const invalid = new CaptureError({ reason: "invalid" });
 
+/** Whether `text` is a `next` this worker gave out. */
+export const isCursor = (text: string) =>
+  /^\d{1,16}\.[\da-f-]{36}$/u.test(text);
+
 export const askedFor = (
   params: URLSearchParams
 ): Effect.Effect<Asked, CaptureError> => {
@@ -50,7 +54,7 @@ export const askedFor = (
     count >= 1 &&
     count <= MAX_LIMIT &&
     query.length <= MAX_QUERY &&
-    (before === "" || /^\d{1,16}\.[\da-f-]{36}$/u.test(before))
+    (before === "" || isCursor(before))
     ? Effect.succeed({ before, limit: count, words: wordsOf(query) })
     : Effect.fail(invalid);
 };
