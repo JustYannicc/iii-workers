@@ -114,6 +114,27 @@ test("a place or a country typed whole is its region, where it is the only one",
   }
 });
 
+const found = (text: string) =>
+  IDENTITY_CENTER_REGIONS.filter((region) => isFoundBy(region, text)).map(
+    ({ value }) => value
+  );
+
+test("a short name finds what the country's own does", () => {
+  assert.deepEqual(found("uk"), ["eu-west-2"]);
+  assert.deepEqual(found("korea"), ["ap-northeast-2"]);
+  assert.deepEqual(found("usa"), found("united states"));
+  assert.equal(found("usa").length, 4);
+  assert.equal(valueOf(IDENTITY_CENTER_REGIONS, "UK"), "eu-west-2");
+  assert.equal(valueOf(IDENTITY_CENTER_REGIONS, "Korea"), "ap-northeast-2");
+});
+
+test("an address is taken letter by letter: one with an accent is another address", () => {
+  const options = [{ label: "Example (example.com)", value: "example.com" }];
+  assert.equal(valueOf(options, " Example.com "), "example.com");
+  assert.equal(valueOf(options, "exämple.com"), "exämple.com");
+  assert.equal(valueOf(options, "éxample (example.com)"), "example.com");
+});
+
 test("a country typed and left becomes its region in the field", async () => {
   const { field, sent, type } = mount(IDENTITY_CENTER_REGIONS);
   await type("sweden");

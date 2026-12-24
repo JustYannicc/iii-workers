@@ -5,13 +5,13 @@
 // https://docs.aws.amazon.com/singlesignon/latest/userguide/regions.html
 // https://docs.aws.amazon.com/global-infrastructure/latest/regions/aws-regions.html
 
-/** Each region's name in AWS's two parts, "Europe (Paris)", and the country it is in. */
+/** Each region's name in AWS's two parts, "Europe (Paris)", the country it is in, and its short names. */
 const REGIONS = {
   "af-south-1": ["Africa", "Cape Town", "South Africa"],
   "ap-east-1": ["Asia Pacific", "Hong Kong", "Hong Kong"],
   "ap-east-2": ["Asia Pacific", "Taipei", "Taiwan"],
   "ap-northeast-1": ["Asia Pacific", "Tokyo", "Japan"],
-  "ap-northeast-2": ["Asia Pacific", "Seoul", "South Korea"],
+  "ap-northeast-2": ["Asia Pacific", "Seoul", "South Korea", "Korea"],
   "ap-northeast-3": ["Asia Pacific", "Osaka", "Japan"],
   "ap-south-1": ["Asia Pacific", "Mumbai", "India"],
   "ap-south-2": ["Asia Pacific", "Hyderabad", "India"],
@@ -30,7 +30,7 @@ const REGIONS = {
   "eu-south-1": ["Europe", "Milan", "Italy"],
   "eu-south-2": ["Europe", "Spain", "Spain"],
   "eu-west-1": ["Europe", "Ireland", "Ireland"],
-  "eu-west-2": ["Europe", "London", "United Kingdom"],
+  "eu-west-2": ["Europe", "London", "United Kingdom", "UK"],
   "eu-west-3": ["Europe", "Paris", "France"],
   "il-central-1": ["Israel", "Tel Aviv", "Israel"],
   "me-central-1": ["Middle East", "UAE", "United Arab Emirates"],
@@ -38,23 +38,26 @@ const REGIONS = {
   "mx-central-1": ["Mexico", "Central", "Mexico"],
   "sa-east-1": ["South America", "São Paulo", "Brazil"],
   "sa-west-1": ["South America", "Chile", "Chile"],
-  "us-east-1": ["US East", "N. Virginia", "United States of America"],
-  "us-east-2": ["US East", "Ohio", "United States of America"],
-  "us-west-1": ["US West", "N. California", "United States of America"],
-  "us-west-2": ["US West", "Oregon", "United States of America"],
+  "us-east-1": ["US East", "N. Virginia", "United States of America", "USA"],
+  "us-east-2": ["US East", "Ohio", "United States of America", "USA"],
+  "us-west-1": ["US West", "N. California", "United States of America", "USA"],
+  "us-west-2": ["US West", "Oregon", "United States of America", "USA"],
 } as const satisfies Readonly<
-  Record<string, readonly [area: string, place: string, country: string]>
+  Record<
+    string,
+    readonly [area: string, place: string, country: string, ...short: string[]]
+  >
 >;
 
 export const IDENTITY_CENTER_REGIONS: readonly {
   readonly label: string;
-  /** What else it is found by: its place alone, and its country. */
+  /** What else it is found by: its place alone, its country, and what people call that for short. */
   readonly names: readonly string[];
   readonly value: string;
 }[] = Object.entries(REGIONS)
-  .map(([value, [area, place, country]]) => ({
+  .map(([value, [area, place, ...country]]) => ({
     label: `${area} (${place}) ${value}`,
-    names: [place, country],
+    names: [place, ...country],
     value,
   }))
   .toSorted((a, b) => a.label.localeCompare(b.label));
