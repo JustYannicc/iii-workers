@@ -1,8 +1,7 @@
 import { request, ServiceUnavailable } from "connect/contracts";
 import { ServiceRefused } from "connect/service";
 // Search, releases, and the way to everything else in GitLab's API.
-import type { Schema } from "effect";
-import { Effect, pipe, Record } from "effect";
+import { Effect, pipe, Record, Schema } from "effect";
 import { call, implement } from "iii-effect";
 
 import {
@@ -159,21 +158,23 @@ const asRaw = (path: string) =>
       }
     : { path: GRAPHQL };
 
-const anything = (input: {
+interface Asked {
   readonly account?: string | undefined;
   readonly body?: unknown;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   readonly path: string;
   readonly query?: Readonly<Record<string, string>> | undefined;
-}) =>
-  Effect.gen(function* send() {
-    yield* note({ method: input.method, path: input.path });
+}
+
+/** Fails for a request that may not go to GitLab, each one a redirect asks for included. */
+const mayGo = (input: Asked) =>
+  Effect.gen(function* mayItGo() {
     if (slipsPastWithhold(input.path)) {
       return yield* new NotOffered({
         capability: "Reaching a credential endpoint by another spelling",
         reason: `${input.path} names an endpoint whose credentials are withheld, spelled so they would not be.`,
         route:
-          "spell the path plainly: an encoded / only inside an id, no .json suffix.",
+          "spell the path plainly: an encoded / only inside an id, no ending such as .json.",
       });
     }
     const carried = credentialsSent(input.path, input.body, input.query);
@@ -198,42 +199,112 @@ const anything = (input: {
         });
       }
     }
-    const answer = yield* call(request, {
-      ...(input.account === undefined ? {} : { account: input.account }),
-      ...(input.body === undefined ? {} : { body: input.body }),
-      method: input.method,
-      ...asRaw(input.path),
-      ...(input.query === undefined ? {} : { query: input.query }),
-      service: service.id,
-    }).pipe(
-      Effect.catchTags({
-        CallFailed: ({ message }) =>
-          Effect.fail(
-            new ServiceUnavailable({
-              reason: `connect did not answer: ${message}`,
-              service: service.id,
-            })
+  });
+
+const isOffered = Schema.is(apiGet.input);
+
+/** Most redirects within GitLab one call follows. */
+const MOST_REDIRECTS = 5;
+
+/**
+ * What a redirect within GitLab asks for, when the contract offers that path: 307 and 308 repeat
+ * the request, the others read. A name given twice in its query has no place in ours.
+ */
+const redirectedTo = (
+  input: Asked,
+  { redirect, status }: { readonly redirect: string; readonly status: number }
+): Asked | undefined => {
+  const at = redirect.indexOf("?");
+  const path = at === -1 ? redirect : redirect.slice(0, at);
+  const given = [
+    ...new URLSearchParams(at === -1 ? "" : redirect.slice(at)).entries(),
+  ];
+  const query = Object.fromEntries(given);
+  return isOffered({ path, query }) &&
+    Object.keys(query).length === given.length
+    ? {
+        ...(status === 307 || status === 308
+          ? { body: input.body, method: input.method }
+          : { method: "GET" as const }),
+        path,
+        query,
+      }
+    : undefined;
+};
+
+/** One request as it is. Connect does not follow a redirect within GitLab, and says where it goes. */
+const sendOnce = (input: Asked) =>
+  call(request, {
+    ...(input.account === undefined ? {} : { account: input.account }),
+    ...(input.body === undefined ? {} : { body: input.body }),
+    method: input.method,
+    redirects: "away",
+    ...asRaw(input.path),
+    ...(input.query === undefined ? {} : { query: input.query }),
+    service: service.id,
+  }).pipe(
+    Effect.catchTags({
+      CallFailed: ({ message }) =>
+        Effect.fail(
+          new ServiceUnavailable({
+            reason: `connect did not answer: ${message}`,
+            service: service.id,
+          })
+        ),
+      // Connect refuses this to a worker that may not send for the service, and this one is the
+      // service's own: a fault, as in connect's kit.
+      NotOwner: Effect.die,
+      RequestRefused: ({ reason }) =>
+        Effect.fail(
+          new ServiceRefused({ reason, service: "GitLab", status: 400 })
+        ),
+      UnknownService: Effect.die,
+    })
+  );
+
+/** Any request, and what a redirect within GitLab asks for in turn, held to the same rules. */
+const anything = (input: Asked) =>
+  Effect.gen(function* send() {
+    let asked = input;
+    for (let sent = 0; sent <= MOST_REDIRECTS; sent += 1) {
+      yield* note({ method: asked.method, path: asked.path });
+      yield* mayGo(asked);
+      const answer = yield* sendOnce(asked);
+      yield* note({ status: answer.status });
+      const { redirect, status } = answer;
+      if (redirect === undefined) {
+        // From another path, perhaps: connect did not say where the answer is from.
+        return yield* new ServiceUnavailable({
+          reason:
+            "connect is older than this worker and may have followed a redirect. Update connect.",
+          service: service.id,
+        });
+      }
+      if (redirect === null) {
+        return {
+          body: answer.body,
+          // Only the typed list readers consume the extra paging headers.
+          headers: pipe(
+            answer.headers ?? {},
+            Record.filter((_, name) => !pagingHeaders.includes(name))
           ),
-        // Connect refuses this only for a service only its own worker reads (auth.read_by: owner),
-        // which this one is not: a fault, as in connect's kit.
-        NotOwner: Effect.die,
-        RequestRefused: ({ reason }) =>
-          Effect.fail(
-            new ServiceRefused({ reason, service: "GitLab", status: 400 })
-          ),
-        UnknownService: Effect.die,
-      })
-    );
-    yield* note({ status: answer.status });
-    return {
-      body: answer.body,
-      // Only the typed list readers consume the extra paging headers.
-      headers: pipe(
-        answer.headers ?? {},
-        Record.filter((_, name) => !pagingHeaders.includes(name))
-      ),
-      status: answer.status,
-    };
+          status,
+        };
+      }
+      const next = redirectedTo(asked, { redirect, status });
+      if (next === undefined) {
+        break;
+      }
+      // The account that was redirected, also when the default changes meanwhile.
+      asked = { ...next, account: answer.account };
+    }
+    yield* note({ refused: "redirect" });
+    return yield* new NotOffered({
+      capability: "Following this redirect",
+      reason:
+        "GitLab answered with a redirect to an address that is not offered here, or with too many of them.",
+      route: "open it in GitLab.",
+    });
   });
 
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>

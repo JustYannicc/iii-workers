@@ -2,6 +2,8 @@
 // hand on, redirects, and a credential the service echoes, against the stand-in service.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 
 import { Effect, Exit, Schema } from "effect";
 import { test } from "vitest";
@@ -9,7 +11,7 @@ import { test } from "vitest";
 import { services } from "../src/accounts.ts";
 import { withheldAt } from "../src/api.ts";
 import { Withheld } from "../src/contracts.ts";
-import { requestLive } from "../src/functions.ts";
+import { namedRedirect, requestLive } from "../src/functions.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { FILE, startProvider } from "./provider.ts";
 
@@ -158,6 +160,132 @@ test("a redirect within the service is followed with the token, one elsewhere wi
   assert.ok(arrived !== undefined, "the redirect elsewhere was followed");
   assert.equal(arrived.authorization, undefined);
   assert.doesNotMatch(JSON.stringify(arrived), /access-/u);
+});
+
+const ask = (path: string) =>
+  requestLive.handler({
+    method: "GET",
+    path,
+    redirects: "away",
+    service: "tasks",
+  });
+
+test("a caller that holds redirects to its own rules is told of one within the service", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* told() {
+      yield* connect(provider, "main");
+      const before = provider.apiCalls.length;
+      const hop = yield* ask("/api/hop");
+      const asked = provider.apiCalls.length - before;
+      const plain = yield* ask("/api/me");
+      const away = yield* ask("/api/away");
+      return { asked, away, hop, plain };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { asked, away, hop, plain } = exit.value;
+  assert.equal(hop.status, 302);
+  assert.equal(hop.redirect, "/api/me");
+  assert.equal(asked, 1, "nothing was asked at the redirect's address");
+  assert.equal(plain.status, 200);
+  assert.equal(plain.redirect, null);
+  // One that leaves the service is followed as ever, without the token.
+  assert.equal(away.status, 200);
+  assert.equal(away.redirect, null);
+  assert.equal(provider.away.at(-1)?.authorization, undefined);
+});
+
+/** A server here that answers each path as `answer` says, and what reached it. */
+const serverHere = async (
+  answer: (path: string, token: string) => string | undefined
+) => {
+  const seen: { readonly path: string; readonly signed: boolean }[] = [];
+  const server = createServer(({ headers, url = "" }, response) => {
+    seen.push({ path: url, signed: headers.authorization !== undefined });
+    const token = headers.authorization?.replace("Bearer ", "") ?? "";
+    const location = answer(url, token);
+    response.setHeader("content-type", "application/json");
+    if (location !== undefined) {
+      response.writeHead(302, { location });
+    }
+    response.end(JSON.stringify({ email: "ada@example.com", id: "u-1" }));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = Schema.decodeUnknownSync(
+    Schema.Struct({ port: Schema.Int })
+  )(server.address());
+  return { origin: `http://127.0.0.1:${port}`, seen, server };
+};
+
+test("a redirect that left the service is not named when it comes back, nor a token in one", async () => {
+  const { close, run } = open(makeWorld());
+  let back = "";
+  const abroad = await serverHere(() => back);
+  const home = await serverHere((path, token) =>
+    new Map([
+      ["/api/out", `${abroad.origin}/x`],
+      // Round in a circle, so the last answer is a redirect too.
+      ["/api/again", "/api/again"],
+      ["/api/echoes", `/api/me?key=${token}`],
+    ]).get(path)
+  );
+  back = `${home.origin}/api/again`;
+  const exit = await run(
+    Effect.gen(function* outAndBack() {
+      yield* connect(provider, "main", {
+        ...provider.service,
+        api: { ...provider.service.api, base_url: home.origin },
+      });
+      home.seen.length = 0;
+      const out = yield* ask("/api/out");
+      const reached = [...home.seen];
+      return { echoes: yield* ask("/api/echoes"), out, reached };
+    })
+  );
+  await close();
+  home.server.close();
+  abroad.server.close();
+  assert.ok(Exit.isSuccess(exit));
+  const { echoes, out, reached } = exit.value;
+  assert.equal(out.redirect, null);
+  assert.equal(echoes.redirect, "/api/me?key=[withheld]");
+  assert.deepEqual(reached, [
+    { path: "/api/out", signed: true },
+    ...Array.from({ length: 4 }, () => ({ path: "/api/again", signed: false })),
+  ]);
+  assert.deepEqual(abroad.seen, [{ path: "/x", signed: false }]);
+});
+
+test("no redirect is named for a service that lists items, nor for a media origin", () => {
+  const { service } = provider;
+  const told = { redirect: "/api/me", status: 302 };
+  const named = { redirect: "/api/me" };
+  assert.deepEqual(namedRedirect(service, {}, told), named);
+  assert.deepEqual(namedRedirect(service, {}, { status: 200 }), {});
+  assert.deepEqual(
+    namedRedirect(
+      service,
+      { media: { origin: "https://m.example.com" } },
+      told
+    ),
+    {}
+  );
+  const lists = {
+    ...service,
+    api: {
+      ...service.api,
+      discovered: {
+        from: { path: "/api/items" },
+        id: "/id",
+        origins: "/origins",
+        token: "/token",
+      },
+    },
+  };
+  // @ts-expect-error -- only whether it lists items counts here.
+  assert.deepEqual(namedRedirect(lists, {}, told), {});
 });
 
 test("a token the service echoes is blanked out of the answer", async () => {

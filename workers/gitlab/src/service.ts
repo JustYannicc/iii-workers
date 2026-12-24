@@ -25,10 +25,13 @@ const v4 = (endpointPath: string) => `${API}${endpointPath}`;
  * metric's value, a custom attribute's value, a key in a file) comes back as it is.
  */
 export const WITHHELD = [
-  // Any OAuth access token, wherever an answer carries one; and the instance's runner
-  // registration token in its settings.
+  // Wherever an answer carries one: an OAuth access token; the token that registers a runner, the
+  // instance's or, in every list of projects and groups, theirs; and the one in an invitation, with
+  // which whoever holds it joins.
   "access_token",
+  "invite_token",
   "runners_registration_token",
+  "runners_token",
   // CI/CD variables' values: a project's, a group's, the instance's, a pipeline's, a schedule's.
   ...[
     "/projects/*/variables",
@@ -63,16 +66,13 @@ export const WITHHELD = [
     "/ai/duo_workflows/direct_access",
     "/code_suggestions/direct_access",
   ].map((path) => ({ fields: ["token"], path: v4(path) })),
-  // A project's or group's runner registration token, in its own answer and in lists of them.
-  ...["/projects", "/groups"].map((path) => ({
-    fields: ["runners_token"],
-    path: v4(path),
-  })),
-  // OAuth applications' client secrets, the instance's and a group's.
-  ...["/applications", "/groups/*/applications"].map((path) => ({
-    fields: ["secret"],
-    path: v4(path),
-  })),
+  // OAuth applications' client secrets, the instance's, a group's and the account's own.
+  ...["/applications", "/groups/*/applications", "/user/applications"].map(
+    (path) => ({
+      fields: ["secret"],
+      path: v4(path),
+    })
+  ),
   // Integrations' credentials; GitLab blanks most itself, these are the names it uses.
   ...[
     "/projects/*/integrations",
@@ -105,6 +105,8 @@ export const WITHHELD = [
       "eks_secret_access_key",
       "arkose_labs_private_api_key",
       "telesign_api_key",
+      "static_objects_external_storage_auth_token",
+      "secret_detection_service_auth_token",
     ],
     path: v4("/application/settings"),
   },

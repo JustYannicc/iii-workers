@@ -244,7 +244,7 @@ interface Piece {
   readonly whole: boolean;
 }
 
-/** Every reading of a path GitLab may make: each segment whole or split at /, .json dropped. */
+/** Every reading of a path GitLab may make: each segment whole or split at /. */
 const readings = (read: readonly string[]): Piece[][] => {
   let all: Piece[][] = [[]];
   for (const segment of read) {
@@ -261,31 +261,27 @@ const readings = (read: readonly string[]): Piece[][] => {
       options.map((option) => [...before, ...option])
     );
   }
-  return all.flatMap((reading) => {
-    const last = reading.at(-1);
-    return last !== undefined && /\.json$/iu.test(last.text)
-      ? [
-          reading,
-          [...reading.slice(0, -1), { ...last, text: last.text.slice(0, -5) }],
-        ]
-      : [reading];
-  });
+  return all;
 };
 
 /**
  * Whether a pattern names a reading. A * is an id, which GitLab reads as one whole segment even
- * when it holds an encoded / (group%2Fproject); a fixed part may match a piece.
+ * when it holds an encoded / (group%2Fproject); a fixed part may match a piece. GitLab takes any
+ * ending for a format and drops it (variables.json, variables.foo), so one is no other name here,
+ * wherever in the path it stands.
  */
 const namesReading = (wanted: readonly string[], reading: readonly Piece[]) =>
   reading.length >= wanted.length &&
   wanted.every((part, at) => {
     const piece = reading[at];
-    return part === "*" ? piece?.whole === true : part === piece?.text;
+    return part === "*"
+      ? piece?.whole === true
+      : part === piece?.text || piece?.text.startsWith(`${part}.`) === true;
   });
 
 /**
  * Whether a path reaches an endpoint whose credentials connect withholds, but is spelled so that
- * connect would not see it (an encoded / in a fixed part, a .json suffix): such a request is
+ * connect would not see it (an encoded / in a fixed part, an ending): such a request is
  * refused before it is sent.
  */
 export const slipsPastWithhold = (path: string): boolean => {
@@ -295,10 +291,11 @@ export const slipsPastWithhold = (path: string): boolean => {
       return false;
     }
     const wanted = parts(entry.path);
-    const plain = read.map((text) => ({ text, whole: true }));
+    const plain = wanted.every((part, at) =>
+      part === "*" ? read[at] !== undefined : part === read[at]
+    );
     return (
-      !namesReading(wanted, plain) &&
-      readings(read).some((reading) => namesReading(wanted, reading))
+      !plain && readings(read).some((reading) => namesReading(wanted, reading))
     );
   });
 };

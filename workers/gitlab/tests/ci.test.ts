@@ -1,7 +1,9 @@
 // Pipelines, jobs and their logs, search, and the way to the rest of the API.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { ServiceUnavailable } from "connect/contracts";
+import { withConnect } from "connect/testing";
+import { Effect, Layer, Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -18,7 +20,9 @@ import {
   viewRelease,
   viewJob,
 } from "../src/contracts.ts";
+import { functions } from "../src/functions.ts";
 import { logLines } from "../src/requests.ts";
+import { settings } from "../src/settings.ts";
 import { gitlab, job, ok, pipeline, project } from "./fixtures.ts";
 
 test("a pipeline's view carries its jobs, and a merge request's pipelines are its own list", async () => {
@@ -230,6 +234,170 @@ test("gitlab::api stays inside GitLab's API", async () => {
   assert.equal(sent[0]?.path, "/api/graphql");
 });
 
+const moved = (location: string, status = 302) => ({
+  body: null,
+  headers: { location },
+  status,
+});
+
+test("a redirect within GitLab is held to the same rules as the first address", async () => {
+  const from = "/api/v4/projects/old%2Fname/wikis";
+  const { run, sent } = gitlab((request) =>
+    request.path === from
+      ? moved("https://gitlab.example.com/api/v4/projects/42/wikis?page=2", 301)
+      : ok([{ slug: "home" }])
+  );
+  const followed = await run(call(apiGet, { account: "work", path: from }));
+  assert.ok(followed._tag === "Success");
+  assert.deepEqual(followed.success.body, [{ slug: "home" }]);
+  assert.deepEqual(
+    sent.map(({ account, method, path, query }) => ({
+      account,
+      method,
+      path,
+      query,
+    })),
+    [
+      { account: "work", method: "GET", path: from, query: undefined },
+      {
+        account: "work",
+        method: "GET",
+        path: "/api/v4/projects/42/wikis",
+        query: { page: "2" },
+      },
+    ]
+  );
+  const refused = [
+    "/api/v4/projects/42/secure_files/3/download",
+    "/api/v4/projects/42/x/../terra%66orm/state/prod",
+    "/api/v4/projects/42/releases/v1/downloads/x",
+    "/api/v4/projects/42/variables.json",
+    "/api/v4/projects/42/variables%2FKEY",
+    "/api/v4/projects/42/hooks?token=x",
+    "/api/v4/projects/42/issues?a=1&a=2",
+    "/api/graphql",
+    "/team/engine/-/raw/main/x",
+    "https://gitlab.example.com//api/v4/user",
+  ];
+  await Promise.all(
+    refused.flatMap((to) =>
+      [
+        call(apiGet, { path: from }),
+        call(api, { method: "GET", path: from }),
+      ].map(async (asks) => {
+        const world = gitlab((request) =>
+          request.path === from ? moved(to) : ok({ value: "x" })
+        );
+        const result = await world.run(asks);
+        assert.ok(result._tag === "Failure", to);
+        assert.ok(result.failure instanceof NotOffered, to);
+        assert.equal(world.sent.length, 1, to);
+      })
+    )
+  );
+  // The account that was redirected is asked again, named or not.
+  const unnamed = gitlab((request) =>
+    request.path === from ? moved("/api/v4/projects/42/wikis") : ok([])
+  );
+  await unnamed.run(call(apiGet, { path: from }));
+  assert.deepEqual(
+    unnamed.sent.map(({ account }) => account),
+    [undefined, "work"]
+  );
+  // One that goes round in a circle ends.
+  const circle = gitlab(moved(from));
+  const ended = await circle.run(call(apiGet, { path: from }));
+  assert.ok(ended._tag === "Failure" && ended.failure instanceof NotOffered);
+  assert.equal(circle.sent.length, 6);
+});
+
+test("only 307 and 308 repeat a write where GitLab redirects it", async () => {
+  const from = "/api/v4/projects/old%2Fname/labels";
+  await Promise.all(
+    [301, 302, 303, 307, 308].map(async (status) => {
+      const { run, sent } = gitlab((request) =>
+        request.path === from
+          ? moved("/api/v4/projects/42/labels", status)
+          : ok({})
+      );
+      await run(
+        call(api, { body: { name: "bug" }, method: "POST", path: from })
+      );
+      const [, second] = sent;
+      assert.equal(second?.method, status > 303 ? "POST" : "GET");
+      assert.deepEqual(second.body, status > 303 ? { name: "bug" } : undefined);
+    })
+  );
+});
+
+test("a connect that does not say where an answer is from gives nothing", async () => {
+  // Without a description the stand-in says nothing of redirects, as an older connect does.
+  const { run } = withConnect(
+    functions.pipe(
+      Layer.provide(settings.of(Schema.decodeUnknownSync(settings.schema)({})))
+    ),
+    ok({ value: "x" })
+  );
+  const result = await run(call(apiGet, { path: "/api/v4/version" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceUnavailable
+  );
+});
+
+test("a release is read, its downloads are not: they lead to another address", async () => {
+  const { run, sent } = gitlab(ok({}));
+  const read = [
+    "/api/v4/projects/42/releases",
+    "/api/v4/projects/42/releases/v1",
+    "/api/v4/projects/42/releases/v1/assets/links",
+    "/api/v4/projects/42/releases/permalink/latest",
+    "/api/v4/projects/42/repository/files/releases%2Fv1%2Fdownloads%2Fx/raw",
+    // A file, a page, a branch or a project may be called like one that is refused.
+    "/api/v4/projects/42/repository/files/terraform%2Fstate.tf",
+    "/api/v4/projects/42/repository/files/infra%2Fterraform%2Fstate%2Fmain.tf/raw",
+    "/api/v4/projects/42/repository/files/secure_files%2Fdownload.sh",
+    "/api/v4/projects/42/wikis/terraform%2Fstate.md",
+    "/api/v4/projects/42/repository/branches/terraform%2Fstate.v2",
+    "/api/v4/projects/terraform%2Fstate.io/issues",
+    "/api/v4/projects/42/secure_files",
+  ];
+  const answered = await run(
+    Effect.all(read.map((path) => call(apiGet, { path })))
+  );
+  assert.equal(answered._tag, "Success");
+  assert.equal(sent.length, read.length);
+  const refused = [
+    "/api/v4/projects/42/releases/v1/downloads/x",
+    "/api/v4/projects/team%2Fengine/releases/v1/downloads/bin/x",
+    "/api/v4/projects/42/r%65leases/v1/%64ownloads/x",
+    "/api/v4/projects/42/releases/v1%2Fdownloads%2Fx",
+    "/api/v4/projects/42/releases/permalink/latest/x",
+    "/api/v4/projects/42/releases/v1/downloads.x/y",
+    "/api/v4/projects/42/terra%66orm%2Fstate%2Fprod",
+    "/api/v4/projects/42/terraform/state.x/prod",
+    "/api/v4/projects/team%2Fengine/terraform/state/prod/versions/3",
+    "/api/v4/projects/42/terraform.x/state/prod",
+    "/api/v4/projects%2F42%2Fterraform%2Fstate%2Fprod",
+    "/api/v4/projects%2Fteam%2Fengine/secure_files/5/download",
+    "/api/v4/projects/42/secure_files/5/download.json",
+    "/api/v4/projects/42/secure_files/5/download%2Ex",
+    "/api/v4/projects/42/secure_files.x/5/download.x%2Fy",
+    // A part that cannot be read as text.
+    "/api/v4/projects/42/v%61riables.%ff",
+    "/api/v4/projects/42/secure_files/5/%64ownload.%ff",
+    "/api/v4/projects/42/wikis/%",
+  ];
+  await Promise.all(
+    refused.map(async (path) => {
+      const asRead = await run(call(apiGet, { path }));
+      assert.equal(asRead._tag, "Failure", path);
+      const asSent = await run(call(api, { method: "GET", path }));
+      assert.equal(asSent._tag, "Failure", path);
+    })
+  );
+  assert.equal(sent.length, read.length);
+});
+
 test("gitlab::api::get reads REST only: GraphQL, secure files and Terraform state need approval", async () => {
   const blocked = [
     "/api/graphql",
@@ -302,6 +470,7 @@ test("connect withholds credentials by endpoint, and leaves fields that only sha
     "/api/v4/projects/42/dora/metrics": [{ date: "2026-12-01", value: 4 }],
     "/api/v4/applications": [{ id: 1, secret: "app-secret" }],
     "/api/v4/users/7/custom_attributes": [{ key: "team", value: "core" }],
+    "/api/v4/users/7/projects": [{ id: 42, runners_token: "GR-secret" }],
     "/api/v4/users/7/whatever": { access_token: "oauth-secret" },
     "/api/v4/application/settings": {
       akismet_api_key: "akismet-secret",
@@ -320,6 +489,7 @@ test("connect withholds credentials by endpoint, and leaves fields that only sha
     ["/api/v4/projects/42/variables", "var-secret"],
     ["/api/v4/projects/team%2Fsub%2Fengine/variables/A", "var-secret"],
     ["/api/v4/applications", "app-secret"],
+    ["/api/v4/users/7/projects", "GR-secret"],
     ["/api/v4/users/7/whatever", "oauth-secret"],
     ["/api/v4/application/settings", "akismet-secret"],
   ] as const;
@@ -440,6 +610,16 @@ test("a credential endpoint spelled so connect would not see it is refused", asy
     "/api/v4/user%2Fpersonal_access_tokens",
     "/api/v4/application%2Fsettings.json",
     "/api/v4/projects/42/variables.JSON",
+    // GitLab takes any ending for a format.
+    "/api/v4/projects/42/variables.x",
+    "/api/v4/projects/42/variables%2Ex",
+    "/api/v4/projects/42/variables.x/KEY",
+    "/api/v4/projects/42/variables.x%2FKEY",
+    "/api/v4/projects/42/triggers.x",
+    "/api/v4/groups/42/variables.x",
+    "/api/v4/application/settings.x",
+    "/api/v4/application.x/settings",
+    "/api/v4/user/applications.x",
   ];
   await Promise.all(
     spelled.map(async (path) => {
