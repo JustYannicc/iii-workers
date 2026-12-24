@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
 
-import { REFUSES_UNTAKEN, written } from "./line-schema.ts";
+import { DESCRIBES, REFUSES_UNTAKEN, written } from "./line-schema.ts";
 import type { Path } from "./line-schema.ts";
 import { taking } from "./line-taking.ts";
 import type { Json } from "./line-taking.ts";
@@ -97,25 +97,27 @@ export const asked = <I extends object, const W extends string = never>(
       ? (shown(lineOf(input)) ?? `${REFUSED}it is too much to show you whole`)
       : clipped(`${REFUSED}${why}`);
   };
+  const describes = SchemaGetter.transformEffect((call: Json) =>
+    Schema.decodeUnknownEffect(codec)(call).pipe(
+      Effect.tap((input) =>
+        Effect.sync(() => {
+          const [path] = untaken(call);
+          if (path !== undefined) {
+            refusedFor.set(
+              input,
+              `it takes no field ${started(written(path), 60)}`
+            );
+          }
+        })
+      ),
+      Effect.mapError(({ issue }) => issue)
+    )
+  );
+  DESCRIBES.add(describes);
   return {
     described: sent(() => true).pipe(
       Schema.decodeTo(Schema.declare(Schema.is(Schema.toType(struct))), {
-        decode: SchemaGetter.transformEffect((call: Json) =>
-          Schema.decodeUnknownEffect(codec)(call).pipe(
-            Effect.tap((input) =>
-              Effect.sync(() => {
-                const [path] = untaken(call);
-                if (path !== undefined) {
-                  refusedFor.set(
-                    input,
-                    `it takes no field ${started(written(path), 60)}`
-                  );
-                }
-              })
-            ),
-            Effect.mapError(({ issue }) => issue)
-          )
-        ),
+        decode: describes,
         encode: SchemaGetter.transformEffect((input: I) =>
           Schema.encodeEffect(codec)(input).pipe(
             Effect.map(jsonSent),

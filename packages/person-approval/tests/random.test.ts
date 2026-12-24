@@ -14,7 +14,10 @@ type Part = Schema.Codec<unknown, unknown>;
 /** A schema, as data, so that another one can be made of it that is nearly the same. */
 type Spec =
   | { readonly kind: "json" | "text" | "unknown" }
-  | { readonly kind: "list" | "maybe" | "nested"; readonly of: Spec }
+  | {
+      readonly kind: "list" | "maybe" | "nested" | "written";
+      readonly of: Spec;
+    }
   | {
       readonly kind: "record";
       readonly names: keyof typeof NAMES;
@@ -71,6 +74,7 @@ const madeBy = (below: (most: number) => number) => {
       "nested",
       "record",
       "renamed",
+      "written",
       "step",
       "step",
       "step",
@@ -81,7 +85,8 @@ const madeBy = (below: (most: number) => number) => {
     switch (kind) {
       case "list":
       case "maybe":
-      case "nested": {
+      case "nested":
+      case "written": {
         return { kind, of: spec(depth - 1) };
       }
       case "record": {
@@ -129,7 +134,8 @@ const madeBy = (below: (most: number) => number) => {
       }
       case "list":
       case "maybe":
-      case "nested": {
+      case "nested":
+      case "written": {
         return { ...given, of: varied(given.of) };
       }
       case "record": {
@@ -192,6 +198,9 @@ const madeBy = (below: (most: number) => number) => {
       case "list": {
         return some(() => call(given.of));
       }
+      case "written": {
+        return JSON.stringify(call(given.of));
+      }
       case "maybe": {
         return { _tag: "Some", value: call(given.of) };
       }
@@ -246,6 +255,9 @@ const schemaOf = (given: Spec): Part => {
     }
     case "list": {
       return Schema.Array(schemaOf(given.of));
+    }
+    case "written": {
+      return partOf(Schema.fromJsonString(schemaOf(given.of)));
     }
     case "maybe": {
       return partOf(Schema.Option(schemaOf(given.of)));
@@ -306,7 +318,8 @@ type Read = typeof Schema.Unknown.Type;
 
 const textsIn = (value: Read): readonly string[] => {
   if (Predicate.isString(value)) {
-    return value.startsWith("text ") ? [value] : [];
+    // Also those in a text that holds JSON.
+    return value.match(/text \d+/gu) ?? [];
   }
   return Predicate.isObject(value) || Array.isArray(value)
     ? Object.values(value).flatMap(textsIn)
