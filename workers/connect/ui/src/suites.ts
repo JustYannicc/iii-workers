@@ -238,20 +238,22 @@ export interface AccountRow {
    */
   readonly review?: { readonly url?: string };
   readonly reviewUnknown?: true;
-  /** What the server loses once this account is made the default; none when nothing stops. */
+  /** What becomes of the copies kept for another account once this one is made the default. */
   readonly switchStops?: SwitchStops;
 }
 
 /** The services, by name, whose copy a switch of the default takes from the account that has it. */
 export interface SwitchStops {
-  /** Whether a person's Allow ends with it, which switching back does not bring back. */
-  readonly endsAllow: boolean;
   /** Turned on for the chosen account, and used again once the person allows it for that one. */
   readonly untilAllowed: readonly string[];
-  /** Not turned on for the chosen account. */
+  /** Not turned on for the chosen account, whose switch takes these at once or with the next. */
   readonly notOn: readonly string[];
-  /** Left with the account that has it, and renewed no more, until the chosen one is signed in. */
+  /** Not turned on either, and left with the account that has it, renewed no more. */
+  readonly notOnYetKept: readonly string[];
+  /** Turned on, and left the same way until the chosen account is signed in. */
   readonly untilSignedIn: readonly string[];
+  /** How many of the person's Allows end, which switching back does not bring back. */
+  readonly allowsEnded: number;
 }
 
 /** Who an account is at the service, when the service said: never connect's placeholder. */
@@ -1073,25 +1075,23 @@ const switchStopsOf = (
       declared?.kept_for !== undefined && declared.kept_for !== account?.account
   );
   const onAllow = ({ declared }: ServiceEntry) => declared?.on_allow === true;
-  const untilAllowed = kept.filter((each) => onAllow(each) && isOn(each));
-  // An Allow ends whatever the others do; while none of the rest can switch, all keep the account
-  // they have.
-  const switches = follows.some(isOn);
-  const notOn = kept.filter(
-    (each) => !isOn(each) && (onAllow(each) || switches)
-  );
-  const untilSignedIn =
-    account?.status === "needs_sign_in"
-      ? kept.filter((each) => !onAllow(each) && isOn(each))
-      : [];
-  return untilAllowed.length + notOn.length + untilSignedIn.length === 0
-    ? undefined
-    : {
-        endsAllow: kept.some(onAllow),
-        notOn: notOn.map(({ name }) => name),
-        untilAllowed: untilAllowed.map(({ name }) => name),
-        untilSignedIn: untilSignedIn.map(({ name }) => name),
-      };
+  if (kept.length === 0) {
+    return undefined;
+  }
+  // Once one copy has moved by itself, those left with another account are taken back. Until then
+  // all keep the account they have, renewed no more. An Allow ends whatever the others do.
+  const signedIn = account?.status !== "needs_sign_in";
+  const moves =
+    signedIn && follows.some((each) => isOn(each) && !onAllow(each));
+  const named = (which: (member: ServiceEntry) => boolean) =>
+    kept.flatMap((each) => (which(each) ? [each.name] : []));
+  return {
+    allowsEnded: kept.filter(onAllow).length,
+    notOn: named((each) => !isOn(each) && (onAllow(each) || moves)),
+    notOnYetKept: named((each) => !(isOn(each) || onAllow(each) || moves)),
+    untilAllowed: named((each) => isOn(each) && onAllow(each)),
+    untilSignedIn: named((each) => isOn(each) && !onAllow(each) && !signedIn),
+  };
 };
 
 /**

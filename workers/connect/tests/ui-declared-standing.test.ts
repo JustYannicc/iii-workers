@@ -1043,6 +1043,75 @@ test("a switch is asked about only when it ends the Allow of a copy that is kept
   }
 });
 
+test("a row of one service counts as connected only while its active account is in use", () => {
+  assert.equal(done(oneService(COPIED).suite), true);
+  // The other account works, and gives the server nothing.
+  for (const [home, state] of [
+    [{ delivery_pending: true }, "error"],
+    [{ status: "needs_sign_in" }, "needs_sign_in"],
+  ] as const) {
+    const { suite } = oneService(COPIED, home);
+    assert.equal(accountsFrom(suite)[0]?.status.state, state);
+    assert.equal(declaredStanding(suite), "attention");
+  }
+  // Nor does one that works while the active one lacks what its service cannot do without.
+  const needed = {
+    needed: "always",
+    kind: "text",
+    label: "Its password",
+    name: "password",
+  } as const;
+  const lacking = oneService(COPIED, {}, [], [needed]).suite;
+  const [active, other] = lacking.accounts;
+  assert.ok(active?.isDefault === true && other !== undefined);
+  const given = other.inputs.map((input) => ({ ...input, given: true }));
+  const beside = {
+    ...lacking,
+    accounts: [active, { ...other, inputs: given }],
+  };
+  assert.equal(declaredStanding(beside), "attention");
+  // Each account still says its own: the other one works.
+  const both = oneService(PER_ACCOUNT, { status: "needs_sign_in" }).suite;
+  assert.deepEqual(
+    accountsFrom(both).map(({ status }) => status.state),
+    ["needs_sign_in", "connected"]
+  );
+});
+
+test("a key connect vouches for is done only once its service answered; kept, stopped and given rows stand as before", () => {
+  const unproved: AccountRow = { ...ACCOUNT, proof: "checking" };
+  for (const proof of ["checking", "unreachable", "none"] as const) {
+    const suite = row(KEY, [{ ...ACCOUNT, proof }]);
+    const under = (["connected", "attention", "available"] as const).filter(
+      (tab) => suitesUnder([suite], tab).length === 1
+    );
+    assert.deepEqual(under, [], proof);
+  }
+  assert.equal(declaredStanding(row(KEY, [unproved, ACCOUNT])), "done");
+  assert.equal(declaredStanding(row(KEPT, [unproved])), "done");
+  assert.equal(
+    declaredStanding(row({ ...KEY, owner: "not_running" }, [unproved])),
+    "done"
+  );
+});
+
+test("an account nothing can tell of now is not called connected, says nothing of a check, and offers none", () => {
+  for (const suite of [
+    row({ ...KEY, owner: "not_running" }, [ACCOUNT]),
+    row({ ...KEY, owner: "unknown" }, [ACCOUNT]),
+    row(KEY, [{ ...ACCOUNT, reviewUnknown: true }]),
+  ]) {
+    const [account] = suite.accounts;
+    assert.ok(account);
+    const checked = { ...account, provedAt: GIVEN_AT };
+    const [listed] = accountsFrom({ ...suite, accounts: [checked] });
+    assert.ok(listed);
+    assert.notEqual(listed.status.state, "connected");
+    assert.equal(listed.status.workedAt, undefined);
+    assert.equal(listed.checks, undefined);
+  }
+});
+
 const besideAcme = (
   id: string,
   name: string,
@@ -1069,7 +1138,7 @@ test("on a row of several services, a switch names each one that stops, and why"
   const all = ["acme", "acme-2", "acme-3"];
   assert.equal(
     switchSaid(all, kept, besideAcme("acme-2", "Files", kept)),
-    "Acme and Files stop working on this server at once, until you review and allow them for this account. Switching back needs a new Allow too."
+    "Acme and Files stop working on this server at once, until you review and allow them for this account. Switching back needs a new Allow for each."
   );
   assert.equal(
     switchSaid(all, moves, besideAcme("acme-2", "Files", kept)),
@@ -1078,7 +1147,7 @@ test("on a row of several services, a switch names each one that stops, and why"
   // Nothing to allow for an account that has not turned it on; its Allow ends all the same.
   assert.equal(
     switchSaid(["acme"], moves, besideAcme("acme-2", "Files", kept)),
-    "Files isn't turned on for this account, so it stops working on this server. Switching back needs a new Allow too."
+    "Files isn't turned on for this account, so it stops working on this server. Switching back needs a new Allow."
   );
   assert.equal(
     switchSaid(
@@ -1089,10 +1158,10 @@ test("on a row of several services, a switch names each one that stops, and why"
     ),
     "Files and Notes aren't turned on for this account, so they stop working on this server."
   );
-  // While none can switch, all keep the account they have.
+  // While none can switch, all keep the account they have, renewed no more.
   assert.equal(
     switchSaid([], moves, besideAcme("acme-2", "Files", moves)),
-    undefined
+    "Acme and Files aren't turned on for this account and can stop working on this server."
   );
   // Its copy is this account's already, or was never connect's.
   assert.equal(
@@ -1106,10 +1175,13 @@ test("on a row of several services, a switch names each one that stops, and why"
   );
 });
 
-test("a switch to an account that needs a sign-in says what may stop until it has one", () => {
-  const moves = { ...COPIED, kept_for: "home" } as const;
+/** What the page says before work, which needs a sign-in, becomes the default. */
+const signedOutSaid = (
+  declared: NonNullable<ServiceEntry["declared"]>,
+  ...others: readonly ServiceEntry[]
+) => {
   const [suite] = suitesOf(
-    [{ ...service("acme", "Acme", "sign_in"), declared: moves }],
+    [{ ...service("acme", "Acme", "sign_in"), declared }, ...others],
     [
       worked("home"),
       { ...worked("work"), default: false, status: "needs_sign_in" },
@@ -1117,8 +1189,23 @@ test("a switch to an account that needs a sign-in says what may stop until it ha
   );
   const work = suite?.accounts.find((each) => each.account === "work");
   assert.ok(suite !== undefined && work !== undefined);
+  return lostBySwitch(suite, work);
+};
+
+test("a switch to an account that needs a sign-in says so, and what may stop until it has one", () => {
+  const moves = { ...COPIED, kept_for: "home" } as const;
+  const kept = { ...moves, on_allow: true } as const;
   assert.equal(
-    lostBySwitch(suite, work),
+    signedOutSaid(moves),
     "This account needs a sign-in first. Until then Acme can stop working on this server."
+  );
+  assert.equal(
+    signedOutSaid(kept),
+    "Acme stops working on this server at once, until you sign in to this account again, then review and allow it. Switching back needs a new Allow too."
+  );
+  // Nothing has switched before the sign-in, so what is not turned on has not stopped yet either.
+  assert.equal(
+    signedOutSaid(moves, besideAcme("acme-2", "Files", moves)),
+    "This account needs a sign-in first. Until then Acme can stop working on this server. Files isn't turned on for this account and can stop working on this server."
   );
 });
