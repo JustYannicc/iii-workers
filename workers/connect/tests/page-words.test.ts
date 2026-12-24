@@ -261,6 +261,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "inputs.named-twice",
       "inputs.no-path",
       "services.api-check",
+      "services.api-switch",
       "services.authorization-params",
       "services.bad-name",
       "services.bad-suite-name",
