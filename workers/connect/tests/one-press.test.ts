@@ -2,7 +2,7 @@
 // each a grant of its own, asked for in turn. What came first is never undone by what comes after.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option, Schema } from "effect";
+import { Effect, Exit, Fiber, Option, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import { stateList } from "iii-effect/state";
 import { afterEach, onTestFinished, test } from "vitest";
@@ -1331,17 +1331,18 @@ test("a service just taken out stays the person's choice though what they have o
       const { left_out_marks: marks } = yield* findAccount("google", "ada");
       assert.deepEqual(Object.keys(marks ?? {}), ["projects"]);
       away = true;
-      yield* (yield* SignIns).finish({
+      const done = yield* (yield* SignIns).finish({
         error: "access_denied",
         state: new URL(url).searchParams.get("state") ?? "",
       });
       away = false;
       assert.equal(missed, 1);
+      // Nobody knows what they still lack: nothing is said of it, and nothing noted.
+      assert.deepEqual(done.withheld, []);
       const after = yield* findAccount("google", "ada");
       assert.deepEqual(after.left_out, ["projects"]);
       assert.deepEqual(after.left_out_marks, marks);
-      // The write went through: what was declined is noted.
-      assert.deepEqual(after.withheld, ["apis"]);
+      assert.equal(after.withheld, undefined);
     })
   );
 });
@@ -1431,6 +1432,120 @@ test("what a second tab was not given stays the person's choice where they took 
       // One begun before it was taken out does not turn it on either.
       yield* signIns.finish(provider.consent(three.url)).pipe(Effect.exit);
       assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+    })
+  );
+});
+
+for (const [what, meanwhile] of [
+  ["taken out", adaLeavesOut("projects")],
+  [
+    "turned on in another tab",
+    press({ account: "ada", service: "mail", services: ["projects"] }),
+  ],
+] as const) {
+  test(`a service one page did not give, ${what} while a later page is open, is not named at the end`, async () => {
+    const made = makeWorld();
+    await world(made)(
+      Effect.gen(function* atTheEnd() {
+        yield* pressAs("u-ada", "ada");
+        const { url } = yield* opens({
+          account: "ada",
+          service: "mail",
+          services: ["projects", "sleep"],
+        });
+        const signIns = yield* SignIns;
+        const { next } = yield* signIns.finish({
+          error: "access_denied",
+          state: new URL(url).searchParams.get("state") ?? "",
+        });
+        assert.ok(next !== undefined);
+        assert.deepEqual((yield* shownIn("google")).withheld, ["projects"]);
+        yield* meanwhile;
+        const before = made.events.length;
+        const done = yield* signIns.finish(provider.consent(next.url));
+        assert.deepEqual(done.withheld, []);
+        assert.deepEqual(
+          made.events.slice(before).map(({ service }) => service),
+          ["google-health"]
+        );
+      })
+    );
+  });
+}
+
+test("a service that is on is not called withheld though its worker is stopped", async () => {
+  await world()(
+    Effect.gen(function* stopped() {
+      yield* pressAs("u-ada", "ada");
+      const input = { account: "ada", service: "mail", services: ["sleep"] };
+      const one = yield* opens(input);
+      const two = yield* opens(input);
+      const signIns = yield* SignIns;
+      yield* signIns.finish(provider.consent(one.url));
+      yield* services.remove("sleep");
+      const done = yield* signIns.finish({
+        error: "access_denied",
+        state: new URL(two.url).searchParams.get("state") ?? "",
+      });
+      assert.deepEqual(done.withheld, []);
+      assert.equal((yield* findAccount("google", "ada")).withheld, undefined);
+    })
+  );
+});
+
+test("a press writes nothing as left out that is on for the person", async () => {
+  await world()(
+    Effect.gen(function* oldList() {
+      yield* pressAs("u-ada", "ada", ["projects"]);
+      yield* opens({
+        account: "ada",
+        left_out: ["apis", "projects"],
+        service: "mail",
+        services: ["sleep"],
+      });
+      const { left_out: kept } = yield* findAccount("google", "ada");
+      assert.deepEqual(kept, ["apis"]);
+    })
+  );
+});
+
+test("a service taken out as a press writes its choice stays the person's choice", async () => {
+  let takesOut: Effect.Effect<unknown> | undefined;
+  let leaving: Fiber.Fiber<unknown> | undefined;
+  const ofAda = Schema.is(Schema.Struct({ key: Schema.Literal("google:ada") }));
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    Effect.gen(function* meanwhile() {
+      if (
+        takesOut !== undefined &&
+        functionId === "state::compare-and-set" &&
+        ofAda(payload)
+      ) {
+        const running = yield* Effect.forkDetach(takesOut);
+        takesOut = undefined;
+        leaving = running;
+        // It is done by then, or waits for the press.
+        yield* Fiber.join(running).pipe(Effect.timeoutOption("300 millis"));
+      }
+      return yield* proceed;
+    })
+  );
+  await world(made)(
+    Effect.gen(function* atOnce() {
+      yield* pressAs("u-ada", "ada", ["apis", "projects"]);
+      const leaves = adaLeavesOut("projects");
+      const context = yield* Effect.context<Effect.Services<typeof leaves>>();
+      takesOut = leaves.pipe(Effect.provide(context), Effect.orDie);
+      yield* opens({
+        account: "ada",
+        left_out: ["files"],
+        service: "mail",
+        services: ["sleep"],
+      });
+      assert.ok(leaving !== undefined);
+      yield* Fiber.join(leaving);
+      const { left_out: kept } = yield* findAccount("google", "ada");
+      assert.equal(kept?.includes("projects"), true);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["apis"]);
     })
   );
 });

@@ -468,7 +468,8 @@ const withTakenOut = (
 
 /**
  * The services on for a person, each on the account of its own suite: one turned on before it was
- * kept apart is on no more, though the old account still lists it.
+ * kept apart is on no more, though the old account still lists it. One whose worker is stopped is
+ * on: nobody turned it off.
  */
 const onFor = Effect.fnUntraced(function* onFor(
   records: readonly AccountRecord[]
@@ -477,11 +478,13 @@ const onFor = Effect.fnUntraced(function* onFor(
     (yield* services.list).map((member) => [member.id, suiteOf(member)])
   );
   return records.flatMap((record) =>
-    Object.keys(onOf(record)).filter((id) => suites.get(id) === record.service)
+    Object.keys(onOf(record)).filter(
+      (id) => (suites.get(id) ?? record.service) === record.service
+    )
   );
 });
 
-/** What a person has on and took out since a press began; nothing while the store cannot say. */
+/** What a person has on and took out since a press began: undefined while the store cannot say. */
 const standingOf = (
   { identity, service, site }: AccountRecord,
   then: readonly string[] | undefined
@@ -493,12 +496,38 @@ const standingOf = (
     Effect.catchDefect((defect) =>
       Effect.logWarning(
         `what a person took out during a sign-in could not be read: ${failureKind(Cause.fail(defect))}`
-      ).pipe(
-        Effect.as<{ on: readonly string[]; out: readonly string[] }>({
-          on: [],
-          out: [],
-        })
       )
+    )
+  );
+
+/**
+ * Of the names a press collected, those of what is still off and not taken out since. While the
+ * store cannot say, they stand as they were collected.
+ */
+const stillLacking = (
+  record: AccountRecord,
+  names: readonly string[],
+  then: readonly string[] | undefined
+) =>
+  Effect.gen(function* lacking() {
+    const standing =
+      names.length === 0 ? undefined : yield* standingOf(record, then);
+    if (standing === undefined) {
+      return names;
+    }
+    const settled = new Set([...standing.on, ...standing.out]);
+    const members = (yield* services.list).filter(
+      (member) => appSuite(suiteOf(member)) === appSuite(record.service)
+    );
+    return names.filter((name) => {
+      const named = members.filter((member) => member.name === name);
+      return named.length === 0 || named.some(({ id }) => !settled.has(id));
+    });
+  }).pipe(
+    Effect.catchDefect((defect) =>
+      Effect.logWarning(
+        `what a press still lacks could not be read: ${failureKind(Cause.fail(defect))}`
+      ).pipe(Effect.as(names))
     )
   );
 
@@ -506,6 +535,7 @@ const standingOf = (
  * What a person lacks of the services a grant apart was asked for and did not give: not what another
  * sign-in of theirs has on, nor what they took out meanwhile. Kept on the account the press began
  * with, since the page shows one list for both, and one line for what the provider did not give.
+ * Undefined while the store cannot say what they have: nothing is noted then.
  */
 const noteLacking = (
   record: AccountRecord,
@@ -513,25 +543,25 @@ const noteLacking = (
   then: readonly string[] | undefined
 ) =>
   Effect.gen(function* noting() {
-    const { on, out } = yield* standingOf(record, then);
+    const standing = yield* standingOf(record, then);
+    if (standing === undefined) {
+      return;
+    }
+    const { on, out } = standing;
     const lacks = wanted.filter(
       ({ id }) => !on.includes(id) && !out.includes(id)
     );
     if (lacks.length > 0) {
       yield* savedAfterwards(
-        updateAccount(record, (current) => {
-          // Its own word on what was taken out, for when the accounts could not be read before.
-          const outHere = takenOut(then, [current]);
+        updateAccount(record, (current) =>
           // Removed meanwhile, and its name given to another account: that one was asked for nothing.
-          return sameAccount(current, record)
+          sameAccount(current, record)
             ? rechosen(current, {
-                asked: lacks.flatMap(({ id }) =>
-                  outHere.includes(id) ? [] : [id]
-                ),
+                asked: lacks.map(({ id }) => id),
                 on: Object.keys(onOf(current)),
               })
-            : current;
-        }),
+            : current
+        ),
         NOTED
       );
     }
@@ -1470,8 +1500,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const withheld = [...before.withheld];
         const { identity } = before.record;
         for (const [index, wanted] of attempt.later.entries()) {
-          const { out } = yield* standingOf(before.record, attempt.leftOutThen);
-          const group = wanted.filter(({ id }) => !out.includes(id));
+          const standing = yield* standingOf(
+            before.record,
+            attempt.leftOutThen
+          );
+          const group = wanted.filter(
+            ({ id }) => standing?.out.includes(id) !== true
+          );
           const [first] = group;
           if (first === undefined) {
             continue;
@@ -1530,11 +1565,24 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             };
             return { ...sofar, next };
           }
+          // Nobody was asked for these: they are said to be missing even while the store is away.
           withheld.push(
-            ...(yield* noteLacking(sofar.record, group, attempt.leftOutThen))
+            ...((yield* noteLacking(
+              sofar.record,
+              group,
+              attempt.leftOutThen
+            )) ?? group.map(({ name }) => name))
           );
         }
-        const done: Finished = { ...before, withheld };
+        // A later page may have been open for long: what was missing by then may not be any more.
+        const done: Finished = {
+          ...before,
+          withheld: yield* stillLacking(
+            before.record,
+            withheld,
+            attempt.leftOutThen
+          ),
+        };
         return done;
       });
 
@@ -1630,18 +1678,30 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           }
           if (leftOut !== undefined) {
             const ids = yield* listedWith(suiteOf(given));
-            yield* updateAccount(existing, (current) =>
-              rechosen(current, {
-                asked: [],
-                // Taken out since it began, while its page was being started, it stays so.
-                leftOut: withTakenOut(
-                  keptOut(current, leftOut, ids),
-                  leftOutThen,
-                  current
-                ),
-                on: Object.keys(onOf(current)),
-              })
-            );
+            yield* Effect.gen(function* choosing() {
+              const theirs = yield* accountsOfPerson(
+                existing.service,
+                existing.identity.id,
+                existing.site
+              );
+              // The page may still name as left out what is on by now, on whichever of these.
+              const onNow = yield* onFor(theirs);
+              yield* updateAccount(existing, (current) =>
+                sameAccount(current, existing)
+                  ? rechosen(current, {
+                      asked: [],
+                      // Taken out since it began, while its page was being started, it stays so.
+                      leftOut: withTakenOut(
+                        keptOut(current, leftOut, ids),
+                        leftOutThen,
+                        current
+                      ),
+                      on: [...Object.keys(onOf(current)), ...onNow],
+                    })
+                  : current
+              );
+              // Alone, so that what was on is still on when it is written.
+            }).pipe(oneInApp(existing.service));
           }
           return {
             attempt: progress.id,
@@ -1680,11 +1740,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const lacks =
           sofar === undefined
             ? refused
-            : yield* noteLacking(
+            : ((yield* noteLacking(
                 sofar.record,
                 attempt.services.filter(({ name }) => refused.includes(name)),
                 attempt.leftOutThen
-              );
+              )) ?? []);
         const first = sofar ?? Result.getOrThrow(outcome);
         const result = yield* goOn(attempt, {
           ...first,
