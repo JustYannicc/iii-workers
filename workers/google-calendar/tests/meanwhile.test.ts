@@ -602,7 +602,7 @@ test("the line says that others are called the same, with the id", async () => {
   );
   assert.equal(
     await lineOf(describeTransferCalendar, { ...giving, called_so_now: 3 }),
-    'Give the calendar "Team" (id c_team1), one of 3 called that, owned by "ada@example.com", to "bo@example.com", who then owns it. As account "work"'
+    'Give the calendar "Team" (id c_team1), one of 3 called that, owned by "ada@example.com", to "bo@example.com", who then owns it and alone can delete it. As account "work"'
   );
 });
 

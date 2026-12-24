@@ -1,6 +1,7 @@
 // What an event is given beyond its time and guests, in the words of a line: each says what is sent,
 // and undefined for what a call leaves out.
 import { quoted, whole } from "./words.ts";
+import type { Room } from "./words.ts";
 
 /** A long text by its beginning and length; an empty one takes away what was there. */
 export const textSaid = (
@@ -89,19 +90,50 @@ export interface Rights {
   readonly guests_can_see_other_guests?: boolean;
 }
 
-/** What guests may do, and what they may not. */
-export const rightsSaid = (input: Rights) => {
+/** Rights in a row, the last after `word`: "invite others, change it or see each other". */
+const listed = (rights: readonly string[], word: "and" | "or") =>
+  rights.length < 2
+    ? rights.join("")
+    : `${rights.slice(0, -1).join(", ")} ${word} ${rights.at(-1)}`;
+
+/**
+ * What guests may do, and what they may not. With the right to change it given, those to invite others
+ * and to see the guests "are automatically enabled and cannot be turned off"
+ * (https://support.google.com/calendar/answer/72143).
+ */
+export const rightsSaid = (input: Rights, { isAmple }: Room) => {
+  const isOpen = input.guests_can_modify === true;
   const rights = [
-    ["invite others", input.guests_can_invite_others],
+    [
+      isOpen && !isAmple ? "invite" : "invite others",
+      input.guests_can_invite_others,
+    ],
     ["change it", input.guests_can_modify],
-    ["see each other", input.guests_can_see_other_guests],
+    [
+      isOpen && !isAmple ? "see" : "see each other",
+      input.guests_can_see_other_guests,
+    ],
   ] as const;
   const those = (given: boolean) =>
-    rights.flatMap(([right, may]) => (may === given ? [right] : [])).join(", ");
+    rights.flatMap(([right, may]) => (may === given ? [right] : []));
   const [may, mayNot] = [those(true), those(false)];
+  if (isOpen) {
+    const all = isAmple
+      ? "guests may change it, invite others and see each other"
+      : "guests may change it, invite, see each other";
+    return mayNot.length === 0
+      ? all
+      : `${all}, ${isAmple ? "although " : ""}set NOT to ${listed(mayNot, "or")}`;
+  }
   const said = [
-    may !== "" && `guests may ${may}`,
-    mayNot !== "" && `guests may NOT ${mayNot}`,
+    may.length > 0 && `guests may ${listed(may, "and")}`,
+    mayNot.length > 0 && `guests may NOT ${listed(mayNot, "or")}`,
   ].filter((each) => each !== false);
   return said.length === 0 ? undefined : said.join(", ");
 };
+
+/**
+ * Whether there is room for what follows from a call beside what it does. The texts of an ordinary call
+ * are not cut to a few letters for it, nor the call refused: the README lists what is left out then.
+ */
+export const hasSpare = ({ isAmple, most }: Room) => isAmple || most >= 20;

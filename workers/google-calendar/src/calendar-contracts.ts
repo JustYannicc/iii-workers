@@ -240,7 +240,7 @@ export const deleteCalendar = defineFunction({
   ...writes,
   ...DELETE,
   approvalDescribe: describeId(DELETE),
-  description: `Deletes a secondary calendar and every event in it, for everyone who has it. It cannot be undone; google-calendar::calendar-list::update with hidden puts one out of sight instead. A primary calendar cannot be deleted (see google-calendar::calendars::clear). ${ASKS}`,
+  description: `Deletes a secondary calendar and every event in it, for everyone who has it. Only its owner may (data_owner of google-calendar::calendars::get). It cannot be undone; google-calendar::calendar-list::update with hidden puts one out of sight instead. A primary calendar cannot be deleted (see google-calendar::calendars::clear). ${ASKS}`,
   error: SendFailure,
   input: DeleteInput.check(showsWhole(deleteCalendarLine)),
   onBehalf: "sends",
