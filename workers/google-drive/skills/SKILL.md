@@ -44,7 +44,7 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 - `google-drive::files::create-any`, `google-drive::files::update-any`, `google-drive::files::copy-any`, `google-drive::files::delete`, `google-drive::files::empty-trash` — ask first: the same where others have the folder or the file, and deleting for good.
 - `google-drive::files::empty-trash::preview` — what emptying the bin would delete.
 - `google-drive::files::generate-ids`, `google-drive::files::cse-key-service` — ids for later creates; which key service holds a file's client-side encryption keys (never its token).
-- `google-drive::labels::list`, `google-drive::labels::modify` — Workspace labels on a file; changing them asks first.
+- `google-drive::labels::list`, `google-drive::labels::modify` — Workspace labels on a file; changing them asks first, and names in `goes` each value that a field or a label taken off no longer says.
 - `google-drive::permissions::list`, `google-drive::permissions::get`, `google-drive::permissions::create`, `google-drive::permissions::update`, `google-drive::permissions::delete` — who a file or shared drive is shared with; every change asks first.
 - `google-drive::access-proposals::list`, `google-drive::access-proposals::get`, `google-drive::access-proposals::resolve` — requests for access; answering one asks first.
 - `google-drive::approvals::list`, `google-drive::approvals::get`, `google-drive::approvals::start`, `google-drive::approvals::approve`, `google-drive::approvals::decline`, `google-drive::approvals::cancel`, `google-drive::approvals::comment`, `google-drive::approvals::reassign` — approvals on a file; every step emails people and asks first.

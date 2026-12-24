@@ -81,6 +81,7 @@ export const THERE = {
     requesterEmailAddress: "bo@example.com",
   },
   "files/file1/approvals/a1": APPROVAL,
+  "files/file1/listLabels": {},
   "files/file1/comments/c1": COMMENT,
   "files/file1/comments/c1/replies/r1": YES,
   "files/file1/permissions/p1": PERMISSION,

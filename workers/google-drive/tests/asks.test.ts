@@ -727,7 +727,27 @@ const label = (change: Partial<LabelChange>) => ({
   ...change,
 });
 const field = (change: Partial<LabelField>) => ({
-  changes: [label({ fields: [{ field_id: "f1", ...change }] })],
+  changes: [label({ fields: [{ field_id: "f1", goes: [], ...change }] })],
+});
+/** Two labels changed, and what goes with that. */
+const relabelling = ({
+  first = ["Q0"],
+  removed = ["Late", BO],
+  second = [],
+}: {
+  readonly first?: readonly string[];
+  readonly removed?: readonly string[];
+  readonly second?: readonly string[];
+}) => ({
+  changes: [
+    label({
+      fields: [
+        { field_id: "f1", goes: first, texts: ["Q1"] },
+        { field_id: "f2", goes: second, unset: true },
+      ],
+    }),
+    { goes: removed, label_id: "l2", remove: true },
+  ],
 });
 const DRIVE = { id: "sd1", name_now: "Team" };
 const aDrive = {
@@ -754,35 +774,54 @@ const rest: readonly Case[] = [
         { labelId: "l2", removeLabel: true },
       ],
     },
-    elsewhere: otherFile,
-    input: {
-      ...onFile,
-      changes: [
-        {
-          fields: [
-            { field_id: "f1", texts: ["Q1"] },
-            { field_id: "f2", unset: true },
-          ],
-          label_id: "l1",
-        },
-        { label_id: "l2", remove: true },
-      ],
-    },
+    elsewhere: [
+      ...otherFile,
+      relabelling({ first: [] }),
+      relabelling({ first: ["Q0", "Q1"] }),
+      relabelling({ second: ["Due"] }),
+      relabelling({ removed: [BO] }),
+      relabelling({ removed: [] }),
+    ],
+    input: { ...onFile, ...relabelling({}) },
     keeps: NAME,
-    line: 'On the Drive file "report.pdf", by the ids Google gives: put on the label "l1", field "f1" the text "Q1", field "f2" emptied; take off the label "l2" and what it says. The organisation\'s rules for labels may act on that. As default account',
+    line: `On the Drive file "report.pdf": label "l1", "f1" becomes the text "Q1", NO LONGER "Q0", "f2" emptied; take off label "l2", and with it "Late", "${BO}". Rules for labels may act on it. As default account`,
     nested: {
       dates: [field({ dates: ["2026-12-24"] })],
       field_id: [field({ field_id: "f9" })],
       fields: [{ changes: [label({ fields: [] })] }],
       integers: [field({ integers: ["7"] })],
       label_id: [{ changes: [label({ label_id: "l9" })] }],
-      remove: [{ changes: [label({ remove: true })] }],
+      goes: [
+        field({ goes: ["7"], unset: true }),
+        { changes: [label({ goes: ["8"], remove: true })] },
+      ],
+      remove: [{ changes: [label({ goes: [], remove: true })] }],
       selections: [field({ selections: ["7"] })],
       texts: [field({ texts: ["7"] })],
       unset: [field({ unset: true })],
       users: [field({ users: [BO] })],
     },
     samples: { ...file, changes: [{ changes: [label({})] }] },
+    there: {
+      "files/file1/listLabels": {
+        labels: [
+          {
+            fields: {
+              f1: { text: ["Q1", "Q0"], valueType: "text" },
+              f3: { text: ["Kept"], valueType: "text" },
+            },
+            id: "l1",
+          },
+          {
+            fields: {
+              f7: { user: [{ emailAddress: BO }], valueType: "user" },
+              f8: { text: ["Late"], valueType: "text" },
+            },
+            id: "l2",
+          },
+        ],
+      },
+    },
   }),
   one(contracts.updateAnyDrive, contracts.describeUpdateAnyDrive, {
     body: {
@@ -1036,6 +1075,39 @@ test("a call that says two things that do not go together is refused before the 
     [
       contracts.modifyLabels,
       { ...onFile, changes: [{ label_id: "l", other: 1 }] },
+    ],
+    [
+      contracts.modifyLabels,
+      { ...onFile, changes: [{ label_id: "l", remove: true }] },
+    ],
+    [
+      contracts.modifyLabels,
+      { ...onFile, changes: [{ goes: [], label_id: "l" }] },
+    ],
+    [
+      contracts.modifyLabels,
+      {
+        ...onFile,
+        changes: [{ fields: [{ field_id: "f1", users: [] }], label_id: "l" }],
+      },
+    ],
+    ...[
+      [{ field_id: "f1", goes: [], users: [] }],
+      [{ field_id: "f1", goes: [], texts: ["a"], unset: true }],
+      [
+        { field_id: "f1", goes: [], texts: ["a"] },
+        { field_id: "f1", goes: ["a"], unset: true },
+      ],
+    ].map(
+      (fields) =>
+        [
+          contracts.modifyLabels,
+          { ...onFile, changes: [{ fields, label_id: "l" }] },
+        ] as const
+    ),
+    [
+      contracts.modifyLabels,
+      { ...onFile, changes: [{ label_id: "l" }, { label_id: "l" }] },
     ],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
@@ -1530,6 +1602,74 @@ test("a file is not locked again where Drive does not say whose lock it has, and
   assert.deepEqual(made.changes[0]?.body, {
     contentRestrictions: [{ readOnly: true }],
   });
+});
+
+test("a label's line says what goes in its long words too, and with ids as long as Google's", async () => {
+  const id = "KtRMTy1Q9zMxkeVnM9CwJx8GkTKpaHtSOLKRNNEbbFcb";
+  const set = (label_id: string) => ({
+    ...onFile,
+    changes: [
+      { fields: [{ field_id: "f1", goes: [BO], users: [ADA] }], label_id },
+    ],
+  });
+  const lines = await linesOf(contracts.describeModifyLabels, [
+    set("l1"),
+    set(id),
+    { ...onFile, changes: [{ goes: [], label_id: "l1", remove: true }] },
+  ]);
+  const rules = "The organisation's rules for labels may act on that";
+  assert.deepEqual(lines, [
+    `On the Drive file "report.pdf", by the ids Google gives: put on the label "l1", field "f1" becomes the person "${ADA}", NO LONGER "${BO}". ${rules}. As default account`,
+    `On the Drive file "report.pdf": label "${id}", "f1" becomes the person "${ADA}", NO LONGER "${BO}". Rules for labels may act on it. As default account`,
+    `On the Drive file "report.pdf", by the ids Google gives: take off the label "l1", which says nothing. ${rules}. As default account`,
+  ]);
+});
+
+test("what a label's field said is handed back, since Drive puts the new values in its place", async () => {
+  const input = {
+    ...onFile,
+    changes: [
+      {
+        fields: [{ field_id: "f1", goes: [BO], users: [ADA] }],
+        label_id: "l1",
+      },
+      { goes: ["Q1"], label_id: "l2", remove: true },
+    ],
+  };
+  const relabel = async (user: Readonly<Record<string, string>>) =>
+    await asked(contracts.modifyLabels, input, {
+      there: {
+        "files/file1/listLabels": {
+          labels: [
+            {
+              fields: { f1: { user: [user], valueType: "user" } },
+              id: "l1",
+              revisionId: "r1",
+            },
+            { fields: { f7: { text: ["Q1"], valueType: "text" } }, id: "l2" },
+            { fields: {}, id: "l3" },
+          ],
+        },
+      },
+    });
+  const { changes, result } = await relabel({ emailAddress: BO });
+  assert.equal(changes.length, 1);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, [
+    {
+      fields: [{ id: "f1", type: "user", values: [BO] }],
+      id: "l1",
+      revision_id: "r1",
+    },
+    {
+      fields: [{ id: "f7", type: "text", values: ["Q1"] }],
+      id: "l2",
+      revision_id: null,
+    },
+  ]);
+  const unnamed = await relabel({ displayName: "Bo" });
+  assert.match(String(unnamed.failure), /could not be handed back/u);
+  assert.equal(unnamed.changes.length, 0);
 });
 
 test("a file already in the folder is not moved out of it", async () => {
