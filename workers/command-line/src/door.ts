@@ -32,9 +32,13 @@ export type Broken =
   | ToolNotRun;
 
 const WHY: Readonly<Record<Stopped, string>> = {
+  led_away:
+    "This was not carried out: the service asked for it at another address, and iii does not send it there.",
   not_open:
     "iii did not send this request: a tool may not reach this address, or not in this way.",
   not_passed: "iii cannot pass this form of request on.",
+  redirected:
+    "This change was sent and may have been made. The service answered with another address, which iii does not go to for a change: read what is there now.",
   too_large:
     "The request was sent, but its answer is larger than iii passes on.",
   would_change:
@@ -104,6 +108,28 @@ const queryOf = (search: URLSearchParams) => {
   return new Set(names).size === names.length
     ? Object.fromEntries(search)
     : undefined;
+};
+
+/** The redirects that ask for the same request again: whatever was asked for is not done yet. */
+const REPEATS = new Set([307, 308]);
+/** The others: what was asked for may be done, and its answer is elsewhere. */
+const MOVES_ON = new Set([301, 302, 303]);
+
+/**
+ * Why a redirect ends here instead of going to the tool. A change is made where the person said and
+ * nowhere else: some tools send a change again to wherever any redirect leads, so none sees one. A
+ * read ends here when connect did not follow it out of the service.
+ */
+const endsHere = (
+  method: string,
+  status: number,
+  redirect: string | null
+): Stopped | undefined => {
+  const isChange = method !== "GET";
+  if (REPEATS.has(status) && (isChange || redirect === null)) {
+    return "led_away";
+  }
+  return isChange && MOVES_ON.has(status) ? "redirected" : undefined;
 };
 
 /** A request, filled one field at a time. */
@@ -189,6 +215,10 @@ export const passOn = (
             service: tool.serviceName,
           })
         );
+      }
+      const why = endsHere(METHODS[method], status, redirect);
+      if (why !== undefined) {
+        return Effect.succeed(refusal(why));
       }
       const { location: _elsewhere, ...headers } = answer.headers ?? {};
       const given: Mutable<Reply["headers"]> = headers;

@@ -58,6 +58,9 @@ const accountFor = (tool: ToolName, account: string | undefined) => {
   );
 };
 
+/** What is told of a request that was sent, and may have made its change all the same. */
+const MAY_BE_MADE = new Set<Stopped>(["too_large", "redirected"]);
+
 /** Requests of one run sent at the same time, and the most that may wait: no tool asks for so many. */
 const SENT_AT_ONCE = 8;
 const MOST_OPEN = 100;
@@ -88,7 +91,7 @@ const served = (run: Run, line: Line) =>
             ask,
             why === undefined
               ? reply.status < 400 || reply.status >= 500
-              : why === "too_large"
+              : MAY_BE_MADE.has(why)
           );
           if (why !== undefined) {
             stopped.push({ method: ask.method, why });

@@ -110,11 +110,13 @@ const Result = Schema.Struct({
         "not_open",
         "not_passed",
         "too_large",
+        "led_away",
+        "redirected",
       ]),
     })
   ).annotate({
     description:
-      "Requests of the tool that did not go through: would_change (a change, in a run that only reads: use command-line::run), not_open (an address or a change this worker has not opened to tools), not_passed (a form of request this worker cannot pass on), none of them sent; or too_large (sent, but its answer is larger than iii passes on).",
+      "Requests of the tool that did not go through: would_change (a change, in a run that only reads: use command-line::run), not_open (an address or a change this worker has not opened to tools), not_passed (a form of request this worker cannot pass on), none of them sent; too_large (sent, but its answer is larger than iii passes on); led_away (sent, but the service wanted it at another address, where iii does not send it: not carried out); or redirected (a change that was sent and may have been made, answered with another address: read what is there now).",
   }),
 });
 

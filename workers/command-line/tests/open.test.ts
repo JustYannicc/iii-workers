@@ -119,6 +119,15 @@ test("a GitLab job is not started, an npm seat not bought, a ref not written", (
 });
 
 test("an ending a service ignores opens nothing", () => {
+  // An address that is on the list is not under another ending, so none can stand for a closed one.
+  assert.deepEqual(
+    openOf("glab", [
+      "GET /api/v4/projects/1/issues.json",
+      "GET /api/v4/projects/1/issues.x",
+      "GET /api/v4/user.json",
+    ]),
+    []
+  );
   const closed = ["variables", "triggers", "hooks", "runners", "access_tokens"];
   assert.deepEqual(
     openOf(
