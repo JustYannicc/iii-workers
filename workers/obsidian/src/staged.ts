@@ -6,7 +6,7 @@ import nodePath from "node:path";
 
 import { Effect } from "effect";
 
-import { git, gitFields, gitText } from "./git.ts";
+import { git, gitNames, gitText } from "./git.ts";
 import { at } from "./in-the-way.ts";
 import { belowUnreadRules } from "./rules.ts";
 
@@ -15,8 +15,8 @@ const UNREADABLE = [1] as const;
 
 /** Every file whose tracking was switched off by hand, as `<letter> <path>`. */
 const switchedOff = (dir: string) =>
-  gitFields(dir, ["ls-files", "-v", "-z"]).pipe(
-    Effect.map((entries) => entries.filter((entry) => /^[a-zS] /u.test(entry)))
+  gitNames(dir, ["ls-files", "-v", "-z"]).pipe(
+    Effect.map(({ read }) => read.filter((entry) => /^[a-zS] /u.test(entry)))
   );
 
 const mark = (dir: string, flag: string, paths: readonly string[]) =>
@@ -60,19 +60,32 @@ const forgetTheFiles = (dir: string) =>
     );
   });
 
+/** The files said already to stay out for their name: once in the life of the worker is enough. */
+const said = new Set<string>();
+
 /**
  * The files the vault does not have yet: none an ignore rule names, none hidden, even where a rule
  * takes one in again (`!.env`). Another repository inside the folder is listed as `Name/`, not its
- * files, and is left alone.
+ * files, and is left alone. A file whose name is not UTF-8 stays out, and is named in the log.
  */
 const listNew = (dir: string) =>
-  gitFields(dir, [
-    "ls-files",
-    "-z",
-    "--others",
-    "--exclude-standard",
-    "--exclude=.*",
-  ]).pipe(Effect.map((listed) => listed.filter((path) => !path.endsWith("/"))));
+  Effect.gen(function* listNewEffect() {
+    const { read, unreadable } = yield* gitNames(dir, [
+      "ls-files",
+      "-z",
+      "--others",
+      "--exclude-standard",
+      "--exclude=.*",
+    ]);
+    const news = unreadable.filter((name) => !said.has(`${dir}/${name}`));
+    for (const name of news) {
+      said.add(`${dir}/${name}`);
+      yield* Effect.logWarning(
+        `obsidian: ${JSON.stringify(name)} stays out of the vault, since its name is not UTF-8 and no device could hold it; rename it to bring it in`
+      );
+    }
+    return read.filter((path) => !path.endsWith("/"));
+  });
 
 /** Stages them. Below a .gitignore that cannot be used nothing new comes in. */
 const stageNew = (dir: string) =>
@@ -97,13 +110,16 @@ const stageNew = (dir: string) =>
     Effect.retry({ times: 2 })
   );
 
-/** What is staged: each path with its mode, blob and stage, as `git ls-files -s` says them. */
+/**
+ * What is staged: each path with its mode, blob and stage, as `git ls-files -s` says them. Without
+ * those whose name is not UTF-8, which an earlier version may have taken in: git alone has them.
+ */
 const staged = (dir: string) =>
-  gitFields(dir, ["ls-files", "-s", "-z"]).pipe(
+  gitNames(dir, ["ls-files", "-s", "-z"]).pipe(
     Effect.map(
-      (entries): ReadonlyMap<string, string> =>
+      ({ read }): ReadonlyMap<string, string> =>
         new Map(
-          entries.map((entry) => {
+          read.map((entry) => {
             const tab = entry.indexOf("\t");
             return [entry.slice(tab + 1), entry.slice(0, tab)];
           })

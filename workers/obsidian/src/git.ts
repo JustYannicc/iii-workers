@@ -109,3 +109,37 @@ export const gitFields = (
         .filter((field) => field !== "")
     )
   );
+
+// Keeps a byte order mark, which is part of a name like any other character.
+const names = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * File names from `-z` output. A name is bytes, and one that is not UTF-8 (Latin-1, from an old
+ * archive) can be neither text here nor a path on a device: those come apart, as they can be shown.
+ */
+export const gitNames = (
+  dir: string,
+  args: readonly string[],
+  options: GitOptions = {}
+) =>
+  git(dir, args, options).pipe(
+    Effect.map(({ stdout }) => {
+      const read: string[] = [];
+      const unreadable: string[] = [];
+      let from = 0;
+      for (
+        let end = stdout.indexOf(0, from);
+        end !== -1;
+        end = stdout.indexOf(0, from)
+      ) {
+        const name = stdout.subarray(from, end);
+        try {
+          read.push(names.decode(name));
+        } catch {
+          unreadable.push(name.toString("utf-8"));
+        }
+        from = end + 1;
+      }
+      return { read, unreadable };
+    })
+  );
