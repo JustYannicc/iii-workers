@@ -231,18 +231,28 @@ test("a copy to another board is one the person read as such, comments and attac
   assert.ok(line._tag === "Success");
   assert.equal(
     line.success.summary,
-    'Copy Trello card "Quarterly report", board "Roadmap", to ANOTHER board "Roadmap", list "To do", with comments, files, people: its members (and paid Workspace admins) see it, people, watchers told. As default account (AbCd1234)'
+    'Copy Trello card "Quarterly report", board "Roadmap", to ANOTHER board "Roadmap", list "To do", with comments, files, people: its members (and paid Workspace admins) see it. Told: people, watchers. As default account (AbCd1234)'
   );
 });
 
 for (const [level, right, wrong, words] of [
-  ["public", EVERYONE, [MEMBERS, WORKSPACE_WIDE], "ANYONE on the internet"],
-  ["org", WORKSPACE_WIDE, [MEMBERS, EVERYONE], "everyone in its Workspace"],
+  [
+    "public",
+    EVERYONE,
+    [MEMBERS, WORKSPACE_WIDE],
+    "ANYONE on the internet sees",
+  ],
+  [
+    "org",
+    WORKSPACE_WIDE,
+    [MEMBERS, EVERYONE],
+    "everyone in its Workspace sees",
+  ],
   [
     "private",
     MEMBERS,
     [EVERYONE, WORKSPACE_WIDE],
-    "its members (and paid Workspace admins)",
+    "its members (and paid Workspace admins) see",
   ],
 ] as const) {
   test(`a card is copied and a list moved to a board seen as ${level} only when the person read so`, async () => {
@@ -281,11 +291,13 @@ for (const [level, right, wrong, words] of [
     );
     assert.ok(copyLine._tag === "Success" && moveLine._tag === "Success");
     assert.ok(
-      copyLine.success.summary.includes(`files, people: ${words} see it, `)
+      copyLine.success.summary.includes(
+        `files, people: ${words} it. Told: people, watchers. `
+      )
     );
     assert.ok(
       moveLine.success.summary.includes(
-        `with its cards, board "Roadmap", to board "Roadmap": ${words} see them, `
+        `with its cards, board "Roadmap", to board "Roadmap": ${words} them, off the old board. `
       )
     );
   });
@@ -533,9 +545,8 @@ test("a board is archived only while those the person read about see it", async 
 
 test("the line says who sees a board that moves, and who no longer does", async () => {
   const says = {
-    org: "everyone there sees it and may change it, those here no longer",
-    private:
-      "its members see it, and a paid Workspace's admins there, not here",
+    org: "everyone there sees and may change it, here only its members",
+    private: "its members see it, and paid Workspace admins there, not here",
     public: "ANYONE on the internet sees it, everyone there may change it",
   } as const;
   const { run } = standIn(ok(null));
@@ -554,7 +565,7 @@ test("the line says who sees a board that moves, and who no longer does", async 
     lines.map((line) => line._tag === "Success" && line.success.summary),
     [says.org, says.private, says.public].map(
       (said) =>
-        `Move Trello board "Roadmap" to Workspace "Organization Name": ${said}. Refused if guests cost money or lose it; a free Workspace over 10 people goes view-only. As default account (dQHqCohZ)`
+        `Move Trello board "Roadmap" to Workspace "Organization Name": ${said}. Refused if a guest costs money or is shut out; a free Workspace over 10 people is view-only. As default account (dQHqCohZ)`
     )
   );
 });
@@ -573,7 +584,7 @@ const SEEN_LINES = [
   [
     "private",
     "public",
-    'Show the Trello board "Roadmap" with all its cards and files to ANYONE on the internet; whoever uses Trello may comment and vote on it',
+    'Show the Trello board "Roadmap" with all its cards and files to ANYONE on the internet; whoever uses Trello may comment and vote on it, everyone in the Workspace "Home" may join and change it',
   ],
   [
     "private",
@@ -583,7 +594,7 @@ const SEEN_LINES = [
   [
     "org",
     "public",
-    'Show the Trello board "Roadmap" with all its cards and files to ANYONE on the internet; whoever uses Trello may comment and vote on it',
+    'Show the Trello board "Roadmap" with all its cards and files to ANYONE on the internet; whoever uses Trello may comment and vote on it, everyone in the Workspace "Home" may join and change it',
   ],
   [
     "org",

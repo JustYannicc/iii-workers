@@ -28,7 +28,29 @@ export const quoted = (words: string, most: number) => {
     }
     start += segment;
   }
+  // A link is cut after its host or before it.
+  if (/^[^\s/?#]/u.test(words.slice(start.length))) {
+    start = start.replace(/https?:\/\/[^\s/?#]*$/iu, "");
+  }
   return whole(`${start}…`);
+};
+
+/**
+ * Where a link leads, at most `most` characters as shown but its scheme and host always whole: the
+ * start of a host reads as another one. A name before an @ is no host and could pass for one, so only
+ * its place is shown.
+ */
+export const quotedLink = (url: string, most: number) => {
+  const { hash, host, password, pathname, protocol, search, username } =
+    new URL(url);
+  const named = username === "" && password === "" ? "" : "…@";
+  const place = `${protocol}//${named}${host}`;
+  const rest = `${pathname}${search}${hash}`;
+  // The quotes, and the sign that more follows.
+  return quoted(
+    rest === "/" ? place : `${place}${rest}`,
+    Math.max(most, place.length + 3)
+  );
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */
