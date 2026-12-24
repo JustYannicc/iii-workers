@@ -186,10 +186,10 @@ const PROBES: readonly Probe[] = [
     }
   ),
   probe(
-    "the built-in pump rule also applies to heating",
+    "an exempt heat pump is a heater, not a sump pump",
     "climate.set_temperature",
     ["fake:climate.heatpump"],
-    "person",
+    "everyday",
     { temperature: 21 }
   ),
   probe(

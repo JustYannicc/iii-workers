@@ -1,10 +1,12 @@
 // The approval describes one whole call. Read the setpoint, not the room or tank sensor.
 import { Effect } from "effect";
+import { shownInFull } from "person-approval";
 
 import type { callAction } from "../contracts/act.ts";
+import { Refused } from "../contracts/errors.ts";
 import { numberOf } from "../model.ts";
 import type { Judged } from "../sensitive.ts";
-import { refuseWithheld } from "../withheld.ts";
+import { withheldNow } from "../withheld.ts";
 import { statesById } from "./home.ts";
 
 type ActionInput = typeof callAction.input.Type;
@@ -62,6 +64,33 @@ const SETPOINTS = new Map([
 const degrees = (value: number | null, unit: string | null) =>
   value === null ? "unknown" : `${value} ${unit ?? "(unit unknown)"}`;
 
+// Share the ID prefix and the new setpoint when names and areas would overflow the card.
+// Preserve every distinguishing part of each ID and every other argument.
+const compactQuestion = (
+  input: ActionInput,
+  heaters: readonly Judged[],
+  before: (id: string, key: string) => number | null,
+  rest: string
+) => {
+  const [first] = heaters;
+  if (
+    !first ||
+    first.unit === null ||
+    !heaters.every(({ unit }) => unit === first.unit) ||
+    numberOf(input.data?.temperature) === null ||
+    Object.keys(input.data ?? {}).length !== 1
+  ) {
+    return;
+  }
+  const prefix = first.id.slice(0, first.id.indexOf(".") + 1);
+  const common = heaters.every(({ id }) => id.startsWith(prefix)) ? prefix : "";
+  const current = heaters.map(
+    ({ id, unit }) =>
+      `${id.slice(common.length)} ${degrees(before(id, "temperature"), unit)}`
+  );
+  return `${rest} ${first.unit}? From ${common}[${current.join(", ")}]`;
+};
+
 export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
   Effect.gen(function* describe() {
     const heaters = reached.filter(
@@ -75,15 +104,20 @@ export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
     if (heaters.length === 0 || keys.length === 0) {
       return wordsOf(input, reached);
     }
+    const withheld = yield* withheldNow;
     const ids = heaters.map(({ id }) => id);
-    yield* refuseWithheld(ids);
+    // A caller can name a room without knowing what is in it. Keep that boundary in the quote.
+    if (ids.some(withheld)) {
+      return wordsOf(input, []);
+    }
     const states = new Map(
       (yield* statesById(ids)).map((state) => [state.entity, state])
     );
+    const previous = (id: string, key: string) =>
+      numberOf(states.get(id)?.attributes[key]);
     const changes = heaters.map(({ id, unit }) => {
-      const state = states.get(id);
       const values = keys.map(([key, label]) => {
-        const before = degrees(numberOf(state?.attributes[key]), unit);
+        const before = degrees(previous(id, key), unit);
         const after = degrees(numberOf(input.data?.[key]), unit);
         return `${label}from ${before} to ${after}`;
       });
@@ -91,5 +125,16 @@ export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
     });
     // Avoid repeating all the names on the approval card. Keep the exact action and data.
     const rest = wordsOf(input, reached, new Set(ids));
-    return `Change ${changes.join(", ")}? ${rest}`;
+    const question = `Change ${changes.join(", ")}? ${rest}`;
+    if (shownInFull(question)) {
+      return question;
+    }
+    const compact = compactQuestion(input, heaters, previous, rest);
+    if (compact !== undefined && shownInFull(compact)) {
+      return compact;
+    }
+    return yield* new Refused({
+      reason:
+        "The temperature question does not fit the approval card. Ask for fewer devices or use shorter targets.",
+    });
   });

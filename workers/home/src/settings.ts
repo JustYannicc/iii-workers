@@ -3,7 +3,7 @@
 import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
-import { HomeId, Kind } from "./contracts/shapes.ts";
+import { KindOrEntity } from "./contracts/shapes.ts";
 import { EVERYDAY, Everyday } from "./everyday.ts";
 
 const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
@@ -30,7 +30,7 @@ const temperatures = (title: string) =>
 
 export const Sensitive = Schema.Struct({
   withoutAsking: withDefault(
-    Schema.Array(Schema.Union([HomeId, Kind])).annotate({
+    Schema.Array(KindOrEntity).annotate({
       title: "These may change without asking",
       description:
         "List full entity IDs such as home-assistant:light.hall or whole kinds such as light, or leave empty to ask before every change.",
