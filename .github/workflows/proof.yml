@@ -1,0 +1,79 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.part }} ${{ matrix.folder }} ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: acp-client, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: acp-client, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: approval-gate, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: approval-gate, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: session-manager, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: harness-tui, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: harness-tui, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: eval, what: check, run: 'cargo check --locked --all-targets --all-features' }
+          - { part: step3, commit: b7fa9bd5f556cda13e95c78289617bb8412f5ed0, folder: fp, what: check, run: 'cargo check --locked --all-targets --all-features' }
+          - { part: step1, commit: 472a9ab591f59db3eefbcd71fca0d05b4580231b, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: 472a9ab591f59db3eefbcd71fca0d05b4580231b, folder: acp-client, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: 472a9ab591f59db3eefbcd71fca0d05b4580231b, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: 472a9ab591f59db3eefbcd71fca0d05b4580231b, folder: harness-tui, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step2, commit: 50afad98ce64973202561fa4f19b430947b8c89d, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step2, commit: 50afad98ce64973202561fa4f19b430947b8c89d, folder: approval-gate, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step2, commit: 50afad98ce64973202561fa4f19b430947b8c89d, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: step1, commit: 472a9ab591f59db3eefbcd71fca0d05b4580231b, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install packages, and build the pages the crate embeds
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          folders="$FOLDER"
+          case "$FOLDER" in approval-gate) folders="approval-gate harness state queue session-manager" ;; eval) folders="eval harness" ;; esac
+          for f in $folders; do
+            for p in "$f/ui" "$f/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
+          done
+      - name: Install the engine, as the project's own checks do
+        if: matrix.what == 'test' && (matrix.folder == 'harness' || matrix.folder == 'approval-gate')
+        env:
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
+      - name: Build the workers the gate's tests start
+        if: matrix.what == 'test' && matrix.folder == 'approval-gate'
+        run: |
+          for w in state queue session-manager harness; do
+            (cd "$w" && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin "$w")
+            [ -x "$w/target/debug/$w" ]
+            name=$(echo "$w" | tr 'a-z-' 'A-Z_')
+            echo "III_${name}_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find "$w/target/debug" -mindepth 1 -maxdepth 1 ! -name "$w" -exec rm -rf {} +
+          done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
