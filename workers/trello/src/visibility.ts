@@ -34,3 +34,7 @@ export const SEERS = {
   private: "its members (and paid Workspace admins)",
   public: "ANYONE on the internet",
 } as const;
+
+/** The same, seeing it: `everyone in its Workspace sees it`. */
+export const seenAs = (seen: Seen, what: "it" | "them") =>
+  `${SEERS[seen]} ${seen === "private" ? "see" : "sees"} ${what}`;

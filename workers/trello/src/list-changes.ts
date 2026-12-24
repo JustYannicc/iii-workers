@@ -25,7 +25,7 @@ import {
   updateList,
 } from "./contracts.ts";
 import { note, service } from "./service.ts";
-import { SEERS, seenBy } from "./visibility.ts";
+import { seenAs, seenBy } from "./visibility.ts";
 import { fitted, quoted } from "./words.ts";
 
 export const createListLive = implement(
@@ -158,7 +158,7 @@ export const describeMoveListLive = implementDescription(
   }: typeof moveList.input.Type) =>
     fitted(
       (most) =>
-        `Move Trello list ${quoted(name_now, most)} with its cards, board ${quoted(board_name, most)}, to board ${quoted(to_board_name, most)}${placed(pos)}: ${SEERS[seenBy(to)]} see them, not the old board. Lost: the cards' history, members not there`,
+        `Move Trello list ${quoted(name_now, most)} with its cards, board ${quoted(board_name, most)}, to board ${quoted(to_board_name, most)}${placed(pos)}: ${seenAs(seenBy(to), "them")}, off the old board. Lost: the cards' history, members not there`,
       account,
       id
     )

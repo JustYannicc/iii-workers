@@ -146,7 +146,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: CHANGED_BOARD,
       body: { closed: false },
-      line: 'Bring back the Trello board "Roadmap", for everyone who could see it. Refused if guests cost money or lose it; a free Workspace over 10 people goes view-only. As account "work" (dQHqCohZ)',
+      line: 'Bring back the Trello board "Roadmap", for everyone who could see it. Refused if a guest costs money or is shut out; a free Workspace over 10 people is view-only. As account "work" (dQHqCohZ)',
       paths: [
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "GET /1/organizations/5abbe4b7ddc1b351ef961419/newBillableGuests/5abbe4b7ddc1b351ef961414",
@@ -163,7 +163,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: CHANGED_BOARD,
       body: { idOrganization: WORKSPACE.id },
-      line: 'Move Trello board "Roadmap" to Workspace "Organization Name": its members see it, and a paid Workspace\'s admins there, not here. Refused if guests cost money or lose it; a free Workspace over 10 people goes view-only. As account "work" (dQHqCohZ)',
+      line: 'Move Trello board "Roadmap" to Workspace "Organization Name": its members see it, and paid Workspace admins there, not here. Refused if a guest costs money or is shut out; a free Workspace over 10 people is view-only. As account "work" (dQHqCohZ)',
       paths: [
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=displayName",
@@ -187,7 +187,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: LIST,
       body: { idBoard: BOARD_ID, pos: "top" },
-      line: 'Move Trello list "To do" with its cards, board "Roadmap", to board "Roadmap", first: its members (and paid Workspace admins) see them, not the old board. Lost: the cards\' history, members not there. As account "work" (5abbe4b7ddc1b351ef961415)',
+      line: 'Move Trello list "To do" with its cards, board "Roadmap", to board "Roadmap", first: its members (and paid Workspace admins) see them, off the old board. Lost: the cards\' history, members not there. As account "work" (5abbe4b7ddc1b351ef961415)',
       paths: [
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=idOrganization%2Cname",
@@ -216,7 +216,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: CARD_KEPT,
       body: { idBoard: BOARD_ID, idList: LIST_ID },
-      line: 'Move Trello card "Quarterly report", board "Ideas", to ANOTHER board, "Roadmap", list "To do": its members (and paid Workspace admins) see it, not the old board. Lost: history, members not there. Watchers told. As account "work" (AbCd1234)',
+      line: 'Move Trello card "Quarterly report", board "Ideas", to ANOTHER board "Roadmap", list "To do": its members (and paid Workspace admins) see it, off the old board. Lost: history, members not there. Told: watchers. As account "work" (AbCd1234)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
@@ -366,7 +366,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: { board_id: "dQHqCohZ", username: "bentleycook" },
 
-      line: 'Take the Trello member "bentleycook" off the Trello board "Roadmap" and all its cards, with the automations they made there: a private board closes to them. As account "work" (dQHqCohZ)',
+      line: 'Take the Trello member "bentleycook" off the Trello board "Roadmap" and all its cards, with their automations there: a private board closes to them, unless an admin of its paid Workspace. As account "work" (dQHqCohZ)',
       paths: [
         "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
         "GET /1/members/bentleycook?fields=username",
@@ -388,7 +388,7 @@ export const changes: readonly Change[] = [
         name: "Next report",
         pos: "top",
       },
-      line: 'Copy Trello card "Quarterly report", board "Roadmap", to the same board, list "To do", as "Next report", without comments, files, people: its members (and paid Workspace admins) see it, watchers told. As account "work" (AbCd1234)',
+      line: 'Copy Trello card "Quarterly report", board "Roadmap", to the same board, list "To do", as "Next report", without comments, files, people: its members (and paid Workspace admins) see it. Told: watchers. As account "work" (AbCd1234)',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/lists/5abbe4b7ddc1b351ef961415?fields=idBoard%2Cname",
@@ -517,7 +517,7 @@ export const changes: readonly Change[] = [
     expected: {
       answer: ATTACHMENT,
       body: { name: ATTACHMENT.name, url: ATTACHMENT.url },
-      line: 'Attach the link "https://admin.typeform.com/form/RzExEM/sha…", called "Deprecation Extension Notice", to the Trello card "Quarterly report" of the board "Roadmap": its members (and paid Workspace admins) see it, its watchers are told. As account "work"',
+      line: 'Attach the link "https://admin.typeform.com/form/RzExEM/sha…", called "Deprecation Extension Notice", to the Trello card "Quarterly report" of the board "Roadmap": its members (and paid Workspace admins) see it, all watchers are told. As account "work"',
       paths: [
         "GET /1/cards/AbCd1234?board=true&board_fields=name&fields=idBoard%2Cname",
         "GET /1/boards/5abbe4b7ddc1b351ef961414?fields=prefs",
