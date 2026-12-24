@@ -117,12 +117,15 @@ const record: AccountRecord = {
 /** What no log, span or event may hold. */
 export const PRIVATE = [ACCOUNT, PERSON, FIRST, SECOND];
 
-/** The person switches notes off, straight in what connect keeps. */
-export const turnOff = (state: MemoryState) => {
+/** The stored account changes under a call that is on its way, as another call of connect's would. */
+export const changeAccount = (
+  state: MemoryState,
+  changed: Partial<AccountRecord>
+) => {
   state(stateSet.id, {
     key: keyOf("notes", ACCOUNT),
     scope: "connect.accounts",
-    value: { ...record, on: {} },
+    value: { ...record, ...changed },
   });
 };
 

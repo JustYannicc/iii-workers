@@ -35,6 +35,8 @@ export type ToolReply =
     }
   /** The connection breaks after the call arrived. */
   | { readonly _tag: "breaks" }
+  /** No connection is made: the call never arrives, though the stand-in lists it as tried. */
+  | { readonly _tag: "unreachable" }
   /** Nothing ever comes back. */
   | { readonly _tag: "silent" };
 
@@ -94,6 +96,7 @@ export const toolReply = {
     status,
   }),
   silent: { _tag: "silent" },
+  unreachable: { _tag: "unreachable" },
 } satisfies Record<string, ToolReply | ((...given: never[]) => ToolReply)>;
 
 /** One tool call as the server got it. */
@@ -207,6 +210,14 @@ const reply = async (
   }
   if (given._tag === "rpc_error") {
     return rpcError(given.status, given.code);
+  }
+  if (given._tag === "unreachable") {
+    throw new TypeError("fetch failed", {
+      cause: Object.assign(new Error("connect ECONNREFUSED"), {
+        code: "ECONNREFUSED",
+        syscall: "connect",
+      }),
+    });
   }
   if (given._tag === "silent") {
     return await cut(signal);

@@ -87,14 +87,6 @@ const pastTheKit = (sources: readonly SourceFile[]) =>
 
 const SKIPS = new Set(["skip", "skipIf", "todo", "runIf", "fails"]);
 
-/** Whether a call declares a test, or a group of them, that does not run or need not pass. */
-const isSkipped = (node: Node): boolean =>
-  node.type === "CallExpression" &&
-  nodesWithin(node.callee, { intoFunctions: false }).some(
-    (each) =>
-      each.type === "MemberExpression" && SKIPS.has(nameOf(each.property) ?? "")
-  );
-
 /** Whether a call declares a test: `test(…)`, `it(…)`, `test.each(…)(…)`. */
 const isTest = (node: Node): boolean => {
   if (node.type !== "CallExpression") {
@@ -105,6 +97,35 @@ const isTest = (node: Node): boolean => {
   );
   return first?.type === "Identifier" && /^(?:it|test)$/u.test(first.name);
 };
+
+/** An option of a test that skips it: `{ skip: true }`, or by a value only the run knows. */
+const isSkipOption = (node: Node): boolean =>
+  node.type === "ObjectProperty" &&
+  SKIPS.has(nameOf(node.key) ?? stringOf(node.key) ?? "") &&
+  !(node.value.type === "BooleanLiteral" && !node.value.value);
+
+/**
+ * Whether a call declares a test, or a group of them, that does not run or need not pass: by how it
+ * is declared, by its options, or by a `skip()` in its body.
+ */
+const isSkipped = (node: Node): boolean =>
+  node.type === "CallExpression" &&
+  (nodesWithin(node.callee, { intoFunctions: false }).some(
+    (each) =>
+      each.type === "MemberExpression" && SKIPS.has(nameOf(each.property) ?? "")
+  ) ||
+    node.arguments.some(
+      (each) =>
+        each.type === "ObjectExpression" && each.properties.some(isSkipOption)
+    ) ||
+    (isTest(node) && callsWithin(node).some((call) => SKIPS.has(call.callee))));
+
+/** What waits for a call it holds: an `await`, a `return`, or an arrow function that is its value. */
+const waits = (node: Node): boolean =>
+  node.type === "AwaitExpression" ||
+  node.type === "ReturnStatement" ||
+  (node.type === "ArrowFunctionExpression" &&
+    node.body.type !== "BlockStatement");
 
 const holds =
   (call: Range) =>
@@ -120,14 +141,14 @@ const askedIn = (tests: readonly SourceFile[]): ReadonlySet<string> =>
       }
       const { program } = treeOf(text, path);
       const nodes = nodesWithin(program);
-      const [skipped, running] = [
-        nodes.filter(isSkipped),
-        nodes.filter(isTest),
-      ];
+      const skipped = nodes.filter(isSkipped);
+      const running = nodes.filter(isTest);
+      const waiting = nodes.filter(waits);
       return callsWithin(program).flatMap((call) =>
         call.callee === HELPER &&
         call.firstArg !== undefined &&
         running.some(holds(call)) &&
+        waiting.some(holds(call)) &&
         !skipped.some(holds(call))
           ? [call.firstArg]
           : []
