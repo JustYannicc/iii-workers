@@ -37,54 +37,6 @@ export const fetchPresentation = (
     })
     .pipe(service.as(Presentation));
 
-// https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
-const REQUEST_KINDS = new Set([
-  "createImage",
-  "createLine",
-  "createParagraphBullets",
-  "createShape",
-  "createSheetsChart",
-  "createSlide",
-  "createTable",
-  "createVideo",
-  "deleteObject",
-  "deleteParagraphBullets",
-  "deleteTableColumn",
-  "deleteTableRow",
-  "deleteText",
-  "duplicateObject",
-  "groupObjects",
-  "insertTableColumns",
-  "insertTableRows",
-  "insertText",
-  "mergeTableCells",
-  "refreshSheetsChart",
-  "replaceAllShapesWithImage",
-  "replaceAllShapesWithSheetsChart",
-  "replaceAllText",
-  "replaceImage",
-  "rerouteLine",
-  "ungroupObjects",
-  "unmergeTableCells",
-  "updateImageProperties",
-  "updateLineCategory",
-  "updateLineProperties",
-  "updatePageElementAltText",
-  "updatePageElementTransform",
-  "updatePageElementsZOrder",
-  "updatePageProperties",
-  "updateParagraphStyle",
-  "updateShapeProperties",
-  "updateSlideProperties",
-  "updateSlidesPosition",
-  "updateTableBorderProperties",
-  "updateTableCellProperties",
-  "updateTableColumnProperties",
-  "updateTableRowProperties",
-  "updateTextStyle",
-  "updateVideoProperties",
-]);
-
 export interface Batch {
   readonly account: string | undefined;
   readonly presentation_id: string;
@@ -101,14 +53,10 @@ export const apply = Effect.fn("google-slides.apply")(function* apply(
   log.set({
     "google-slides": {
       presentation: batch.presentation_id,
-      // The kinds of request Google knows, such as createShape, and how many: never their text,
-      // nor a key the caller made up.
+      // The kinds of request, such as createShape, and how many: never their text. The contracts
+      // take no kind but those this worker knows.
       kinds: [
-        ...new Set(
-          batch.requests.flatMap((request) =>
-            Object.keys(request).filter((key) => REQUEST_KINDS.has(key))
-          )
-        ),
+        ...new Set(batch.requests.flatMap((request) => Object.keys(request))),
       ],
       requests: batch.requests.length,
     },

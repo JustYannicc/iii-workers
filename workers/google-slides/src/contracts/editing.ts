@@ -1,15 +1,16 @@
 // The functions that change a presentation's slides and elements. Each is one
 // presentations.batchUpdate, which Google applies whole or not at all.
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { defineFunction } from "iii-effect/contract";
+import { change } from "google-suite/asking";
 
+import { GoogleRequest } from "./requests.ts";
 import {
   account,
   Changed,
   Created,
   Failure,
   GroupedElement,
+  HISTORY,
   Index,
   newObjectId,
   ObjectId,
@@ -18,14 +19,13 @@ import {
   pageId,
   placement,
   Points,
-  presentationId,
+  editedPresentationId,
   requiredRevisionId,
   revisionId,
   wholeSize,
 } from "./shared.ts";
 
-export const createPresentation = defineFunction({
-  ...writes,
+export const createPresentation = change({
   description:
     "Creates a Google Slides presentation with one blank title slide, in the account's Drive. The google-drive worker makes it, so that only the account can open it even where an organisation has new files start open to everyone in it: without that worker it fails with ServiceUnavailable, and without Google Drive turned on for the account with SignInRequired, whose link turns it on.",
   error: Failure,
@@ -42,19 +42,16 @@ export const createPresentation = defineFunction({
   }),
 });
 
-export const batchUpdate = defineFunction({
-  ...writes,
+export const batchUpdate = change({
   description:
-    "Sends Google Slides' own batchUpdate requests, for a change no other function makes, such as {\"updateShapeProperties\": …}. Each request is one object named after its kind, as in Google's reference; all are applied, or none.",
+    "Sends Google Slides' own batchUpdate requests, for a change no other function makes, such as {\"updateShapeProperties\": …}. Each request is one object named after its kind, as in Google's reference (developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request), with the fields Google documents; all are applied, or none. Comments, charts from Google Sheets and videos from Drive are refused. A person can bring back an earlier version under File > Version history. A presentation published to the web shows the change there by itself.",
   error: Failure,
   id: "google-slides::presentations::batch-update",
   input: Schema.Struct({
     account,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     required_revision_id: requiredRevisionId,
-    requests: Schema.Array(Schema.Record(Schema.String, Schema.Json)).check(
-      Schema.isMinLength(1)
-    ),
+    requests: Schema.Array(GoogleRequest).check(Schema.isMinLength(1)),
   }),
   output: Schema.Struct({
     presentation_id: Schema.String,
@@ -66,8 +63,7 @@ export const batchUpdate = defineFunction({
   }),
 });
 
-export const createSlide = defineFunction({
-  ...writes,
+export const createSlide = change({
   description:
     "Adds a slide to a Google Slides presentation, at the end unless insertion_index says where, on a predefined layout or one of the deck's own.",
   error: Failure,
@@ -99,13 +95,12 @@ export const createSlide = defineFunction({
       })
     ),
     object_id: newObjectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
   }),
   output: Created,
 });
 
-export const moveSlides = defineFunction({
-  ...writes,
+export const moveSlides = change({
   description:
     "Moves slides of a Google Slides presentation so that they start at insertion_index, keeping their order.",
   error: Failure,
@@ -115,29 +110,26 @@ export const moveSlides = defineFunction({
     insertion_index: Index.annotate({
       description: "Where the first one goes, counted from 0 before the move.",
     }),
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     slide_ids: Schema.Array(ObjectId).check(Schema.isMinLength(1)),
   }),
   output: Changed,
 });
 
-export const deleteObject = defineFunction({
-  ...writes,
-  description:
-    "Deletes a slide or an element from a Google Slides presentation. Deleting a group deletes what is in it.",
+export const deleteObject = change({
+  description: `Deletes a slide or an element from a Google Slides presentation. Deleting a group deletes what is in it. ${HISTORY}`,
   error: Failure,
   id: "google-slides::objects::delete",
   input: Schema.Struct({
     account,
     object_id: objectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     required_revision_id: requiredRevisionId,
   }),
   output: Changed,
 });
 
-export const duplicateObject = defineFunction({
-  ...writes,
+export const duplicateObject = change({
   description:
     "Copies a slide or an element of a Google Slides presentation. A copied slide goes right after the original; a copied element sits on top of it.",
   error: Failure,
@@ -145,13 +137,12 @@ export const duplicateObject = defineFunction({
   input: Schema.Struct({
     account,
     object_id: objectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
   }),
   output: Created,
 });
 
-export const transformObject = defineFunction({
-  ...writes,
+export const transformObject = change({
   description:
     "Moves or scales an element of a Google Slides presentation, keeping its top-left corner where it is unless x_pt or y_pt moves it. absolute (the default) puts it at x_pt, y_pt and sets its scale; relative moves it by x_pt, y_pt and multiplies its scale. What is not given is kept. An element inside a group fails with GroupedElement: transform the group.",
   error: Schema.Union([Failure, ObjectNotFound, GroupedElement]),
@@ -160,7 +151,7 @@ export const transformObject = defineFunction({
     account,
     mode: Schema.optionalKey(Schema.Literals(["absolute", "relative"])),
     object_id: objectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     scale_x: Schema.optionalKey(Schema.Finite),
     scale_y: Schema.optionalKey(Schema.Finite),
     x_pt: Schema.optionalKey(Points),
@@ -169,8 +160,7 @@ export const transformObject = defineFunction({
   output: Changed,
 });
 
-export const createImage = defineFunction({
-  ...writes,
+export const createImage = change({
   description:
     "Puts an image on a slide of a Google Slides presentation, from a public https address: PNG, JPEG or GIF, under 50 MB. Google fetches it once. Without a size it keeps its own.",
   error: Failure,
@@ -179,7 +169,7 @@ export const createImage = defineFunction({
     account,
     object_id: newObjectId,
     page_id: pageId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     url: Schema.String.check(Schema.isPattern(/^https:\/\//u)).annotate({
       description: "Where Google fetches it; at most 2 kB.",
     }),
@@ -188,8 +178,7 @@ export const createImage = defineFunction({
   output: Created,
 });
 
-export const createShape = defineFunction({
-  ...writes,
+export const createShape = change({
   description:
     "Puts a shape on a slide of a Google Slides presentation: a TEXT_BOX for text, or a RECTANGLE, ROUND_RECTANGLE, ELLIPSE, ARROW_EAST, STAR_5 or any other of Google's shape types. Add text with google-slides::text::insert.",
   error: Failure,
@@ -198,7 +187,7 @@ export const createShape = defineFunction({
     account,
     object_id: newObjectId,
     page_id: pageId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     shape_type: Schema.String.check(Schema.isPattern(/^[A-Z0-9_]+$/u)).annotate(
       {
         description: "Google's name for it, such as TEXT_BOX or RECTANGLE.",
@@ -211,8 +200,7 @@ export const createShape = defineFunction({
   output: Created,
 });
 
-export const createTable = defineFunction({
-  ...writes,
+export const createTable = change({
   description:
     "Puts an empty table on a slide of a Google Slides presentation. Fill its cells with google-slides::text::insert and a cell.",
   error: Failure,
@@ -222,7 +210,7 @@ export const createTable = defineFunction({
     columns: Schema.Int.check(Schema.isBetween({ maximum: 20, minimum: 1 })),
     object_id: newObjectId,
     page_id: pageId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     rows: Schema.Int.check(Schema.isBetween({ maximum: 20, minimum: 1 })),
     ...placement,
   }).check(wholeSize),

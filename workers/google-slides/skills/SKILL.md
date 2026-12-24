@@ -16,7 +16,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - A deck is to be changed: `google-slides::presentations::get` first for the slide and element ids, layouts and positions, then the function for the change.
 - A placeholder text is to be filled across a deck, such as `{{customer}}`: `google-slides::text::replace`.
 - A person wants to see a slide: `google-slides::pages::thumbnail`, and show them the PNG it answers.
-- A change none of the functions make, such as a shape's fill or a paragraph's alignment: `google-slides::presentations::batch-update` with Google's own requests.
+- A change none of the functions make, such as a shape's fill or a paragraph's alignment: `google-slides::presentations::batch-update` with Google's own requests; comments, charts from Google Sheets and videos from Drive are refused there.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Slides is not turned on, the link turns it on.
 
 ## Boundaries
@@ -24,7 +24,8 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - It acts in one account at a time: a presentation id belongs to one account.
 - A long deck is described up to a set number of slides (50 unless changed); `slides_truncated` says so, and `google-slides::pages::get` reads the rest one at a time.
 - Images come from a public https address, PNG, JPEG or GIF under 50 MB. A private Drive file or uploaded bytes waits for another route (`google-slides::images::upload`).
-- To read a deck as one plain text, `google-drive::files::read` also works. Creating, renaming, copying, the bin, sharing and downloads go through the `google-drive` worker; comments and version history still fail with `NeedsAnotherRoute`.
+- To read a deck as one plain text, `google-drive::files::read` also works. Creating, renaming, copying, the bin and downloads go through the `google-drive` worker. Sharing, publishing and comments are google-drive's: `google-drive::permissions::create`, `google-drive::revisions::update-any`, `google-drive::comments::create` and `google-drive::replies::create`, each asking the person; the functions here refuse and name them.
+- An edit can be taken back by a person in the version history, not by a function here. A presentation published to the web shows it there by itself.
 - A 400 `ServiceRefused` after a read-then-change (`google-slides::notes::update`, `google-slides::objects::transform`) means someone changed the deck in between: call again.
 - A function fails with `NeedsAnotherRoute`: that cannot be done yet; its reason names the route planned for it. Tell the person, and that they can do it in Google Slides for now.
 - An element inside a group moves with its group: `google-slides::objects::transform` on it fails with `GroupedElement`; transform the group instead.

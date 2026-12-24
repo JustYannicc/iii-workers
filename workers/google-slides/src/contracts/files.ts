@@ -2,8 +2,8 @@
 // Slides API has none of these, Google Drive's has them, so each calls the google-drive worker's
 // function after checking the file is a Google Slides presentation.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
-import { refused } from "google-suite/asking";
+import { reads } from "google-suite";
+import { change, refused } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
@@ -24,21 +24,20 @@ const Folder = Schema.String.check(Schema.isPattern(/^[\w-]+$/u)).annotate({
   description: "A Drive folder's id.",
 });
 
-export const renamePresentation = defineFunction({
-  ...writes,
+export const renamePresentation = change({
   description:
-    "Changes a presentation's title, which is its name in Drive, through the google-drive worker.",
+    "Changes a presentation's title, which is its name in Drive, and answers the one it had in before, through the google-drive worker.",
   error: Failure,
   id: "google-slides::presentations::rename",
   input: on({ title: Title }),
   output: Schema.Struct({
+    before: Schema.Struct({ title: Schema.String }),
     presentation_id: Schema.String,
     title: Schema.String,
   }),
 });
 
-export const copyPresentation = defineFunction({
-  ...writes,
+export const copyPresentation = change({
   description:
     "Copies a presentation, slides, notes and theme, into a new one, through the google-drive worker.",
   error: Failure,
@@ -60,10 +59,9 @@ export const copyPresentation = defineFunction({
   }),
 });
 
-export const trashPresentation = defineFunction({
-  ...writes,
+export const trashPresentation = change({
   description:
-    "Moves a presentation to the bin in Drive, or out of it again, through the google-drive worker.",
+    "Moves a presentation to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days. Where the account may not take it out again it is refused, naming google-drive::files::update-any, which asks the person.",
   error: Failure,
   id: "google-slides::presentations::trash",
   input: on({
@@ -73,6 +71,9 @@ export const trashPresentation = defineFunction({
   }),
   output: Schema.Struct({
     presentation_id: Schema.String,
+    restorable_until: Schema.NullOr(Schema.String).annotate({
+      description: "Until when it can be taken out of the bin again.",
+    }),
     trashed: Schema.Boolean,
   }),
 });

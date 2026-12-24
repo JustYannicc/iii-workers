@@ -3,6 +3,7 @@
 // worker describes it.
 import { Id } from "connect/service";
 import { Schema } from "effect";
+import { closed } from "google-suite/asking";
 
 import { KINDS } from "../google.ts";
 import { service } from "../service.ts";
@@ -35,6 +36,16 @@ export const presentationId = Id.annotate({
   description:
     "The presentation's id, as in docs.google.com/presentation/d/<id>/edit.",
 });
+
+/** The presentation a change goes into. */
+export const editedPresentationId = Id.annotate({
+  description:
+    "The presentation's id, as in docs.google.com/presentation/d/<id>/edit. One published to the web shows the change there by itself.",
+});
+
+/** What a deletion says of the way back. */
+export const HISTORY =
+  "A person can bring back an earlier version under File > Version history, which no function here can do; Google does not say whether comments on what was removed come back with it.";
 
 /**
  * An object id as Google spells them: letters, digits and underscores, then also dashes and
@@ -80,10 +91,12 @@ export const Created = Schema.Struct({
 
 /** A cell of a table, for text inside it. */
 export const Cell = Schema.optionalKey(
-  Schema.Struct({
-    column: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    row: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  }).annotate({
+  closed(
+    Schema.Struct({
+      column: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      row: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    })
+  ).annotate({
     description:
       "For a table: the cell, counted from 0. Leave out for a shape or text box.",
   })

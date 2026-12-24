@@ -3,8 +3,7 @@
 // YouTube videos. Each is one presentations.batchUpdate request.
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { defineFunction } from "iii-effect/contract";
+import { change } from "google-suite/asking";
 
 import {
   account,
@@ -17,7 +16,7 @@ import {
   objectId,
   pageId,
   placement,
-  presentationId,
+  editedPresentationId,
   textRange,
   wholeSize,
 } from "./shared.ts";
@@ -26,37 +25,34 @@ const Color = Schema.String.check(
   Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)
 ).annotate({ description: "As #RRGGBB." });
 
-export const skipSlide = defineFunction({
-  ...writes,
+export const skipSlide = change({
   description:
     "Skips a slide when presenting, or stops skipping it. The slide stays in the deck.",
   error: Failure,
   id: "google-slides::slides::skip",
   input: Schema.Struct({
     account,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     skipped: Schema.Boolean,
     slide_id: objectId,
   }),
   output: Changed,
 });
 
-export const setBackground = defineFunction({
-  ...writes,
+export const setBackground = change({
   description: "Fills a slide's background with one colour.",
   error: Failure,
   id: "google-slides::slides::background",
   input: Schema.Struct({
     account,
     color: Color,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     slide_id: objectId,
   }),
   output: Changed,
 });
 
-export const groupObjects = defineFunction({
-  ...writes,
+export const groupObjects = change({
   description:
     "Groups two or more elements of one slide, so they move and scale together. Tables, videos and placeholders cannot be grouped.",
   error: Failure,
@@ -65,26 +61,24 @@ export const groupObjects = defineFunction({
     account,
     object_id: newObjectId,
     object_ids: Schema.Array(ObjectId).check(Schema.isMinLength(2)),
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
   }),
   output: Created,
 });
 
-export const ungroupObjects = defineFunction({
-  ...writes,
+export const ungroupObjects = change({
   description: "Ungroups groups, keeping their members where they are.",
   error: Failure,
   id: "google-slides::objects::ungroup",
   input: Schema.Struct({
     account,
     group_ids: Schema.Array(ObjectId).check(Schema.isMinLength(1)),
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
   }),
   output: Changed,
 });
 
-export const setAltText = defineFunction({
-  ...writes,
+export const setAltText = change({
   description:
     "Sets the alt text of an element: its title and description, read by screen readers.",
   error: Failure,
@@ -93,7 +87,7 @@ export const setAltText = defineFunction({
     account,
     description: Schema.optionalKey(Schema.String),
     object_id: objectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     title: Schema.optionalKey(Schema.String),
   }).check(
     Schema.makeFilter((input) =>
@@ -105,8 +99,7 @@ export const setAltText = defineFunction({
   output: Changed,
 });
 
-export const orderObjects = defineFunction({
-  ...writes,
+export const orderObjects = change({
   description:
     "Brings elements of one slide to the front or forward, or sends them backward or to the back.",
   error: Failure,
@@ -115,13 +108,12 @@ export const orderObjects = defineFunction({
     account,
     object_ids: Schema.Array(ObjectId).check(Schema.isMinLength(1)),
     operation: Schema.Literals(["front", "forward", "backward", "back"]),
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
   }),
   output: Changed,
 });
 
-export const setBullets = defineFunction({
-  ...writes,
+export const setBullets = change({
   description:
     "Makes the paragraphs of a shape or table cell a bulleted or numbered list, or plain paragraphs again: all of its text, or the range given.",
   error: Failure,
@@ -151,14 +143,13 @@ export const setBullets = defineFunction({
       description:
         "Google's bullet glyphs, such as BULLET_DISC_CIRCLE_SQUARE or NUMBERED_DIGIT_ALPHA_ROMAN; none removes the bullets.",
     }),
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     ...textRange,
   }),
   output: Changed,
 });
 
-export const alignText = defineFunction({
-  ...writes,
+export const alignText = change({
   description:
     "Aligns the paragraphs of a shape or table cell: start, center, end or justified; all of its text, or the range given.",
   error: Failure,
@@ -168,14 +159,13 @@ export const alignText = defineFunction({
     alignment: Schema.Literals(["start", "center", "end", "justified"]),
     cell: Cell,
     object_id: objectId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     ...textRange,
   }),
   output: Changed,
 });
 
-export const createLine = defineFunction({
-  ...writes,
+export const createLine = change({
   description:
     "Draws a line on a slide inside the box given: straight from its top-left to its bottom-right corner, or a bent or curved connector.",
   error: Failure,
@@ -187,14 +177,13 @@ export const createLine = defineFunction({
     ),
     object_id: newObjectId,
     page_id: pageId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     ...placement,
   }).check(wholeSize),
   output: Created,
 });
 
-export const createVideo = defineFunction({
-  ...writes,
+export const createVideo = change({
   description:
     "Puts a YouTube video on a slide by its video id (the v= of its link). A video from Drive needs a Drive scope this worker does not ask for: google-slides::videos::create-from-drive says so.",
   error: Failure,
@@ -203,7 +192,7 @@ export const createVideo = defineFunction({
     account,
     object_id: newObjectId,
     page_id: pageId,
-    presentation_id: presentationId,
+    presentation_id: editedPresentationId,
     youtube_id: Schema.String.check(Schema.isPattern(/^[\w-]{6,20}$/u)),
     ...placement,
   }).check(wholeSize),
