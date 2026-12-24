@@ -161,27 +161,103 @@ test("a note from before the rule stays in the vault, and taking a rule away bri
   await ok(root, call(read, { path: "Home" }));
   await writeFile(at(root, ".gitignore"), "Private/\n");
   await writeFile(at(root, "Private/b.md"), "kept out\n");
-  const { commit: revision } = await ok(
-    root,
-    call(append, { path: "Private/a", text: "more" })
-  );
+  await ok(root, call(append, { path: "Private/a", text: "more" }));
   assert.equal(await text(root, "Private/a.md"), "old\nmore\n");
   assert.deepEqual(await onDevice(root), ["Home.md", "Private/a.md"]);
 
-  // Once it is deleted, the rule holds for it as for any other path.
-  await ok(root, call(remove, { path: "Private/a" }));
-  refusedWith(
-    [await no(root, call(restore, { path: "Private/a", revision }))],
-    /ignore rule/u
-  );
   await rm(at(root, ".gitignore"));
-  await ok(root, call(restore, { path: "Private/a", revision }));
-  assert.equal(await text(root, "Private/a.md"), "old\nmore\n");
+  await ok(root, call(append, { path: "Home", text: "more" }));
   assert.deepEqual(await onDevice(root), [
     "Home.md",
     "Private/a.md",
     "Private/b.md",
   ]);
+});
+
+/** A vault whose Private/a.md came before the rule and was deleted after it, and the device's view. */
+const deletedAfterTheRule = async () => {
+  const root = await vault({ "Home.md": "home\n", "Private/a.md": "old\r\n" });
+  const { revision } = await ok(root, call(read, { path: "Private/a" }));
+  await ok(root, call(hello, { device: "phone", name: "Phone" }));
+  assert.deepEqual(await onDevice(root), ["Home.md", "Private/a.md"]);
+  await writeFile(at(root, ".gitignore"), "Private/\n");
+  const { commit } = await ok(root, call(remove, { path: "Private/a" }));
+  return { commit, revision, root };
+};
+
+test("a note from before the rule can be restored after it was deleted, the same bytes, on the devices too", async () => {
+  const { commit, revision, root } = await deletedAfterTheRule();
+  await ok(root, call(restore, { path: "Private/a", revision }));
+  assert.equal(await text(root, "Private/a.md"), "old\r\n");
+  assert.equal(gitIn(root, "ls-files", "Private"), "Private/a.md");
+  // The device that had it, and pulled the deletion, gets it back.
+  const { changes } = await ok(
+    root,
+    call(pull, { device: "phone", since: commit })
+  );
+  assert.deepEqual(
+    changes.map(({ path }) => path),
+    ["Private/a.md"]
+  );
+  await ok(root, call(append, { path: "Private/a", text: "more" }));
+  assert.equal(await text(root, "Private/a.md"), "old\r\nmore\n");
+});
+
+test("a deleted note does not come back over a file that was put there since", async () => {
+  const { commit, revision, root } = await deletedAfterTheRule();
+  await mkdir(at(root, "Private"), { recursive: true });
+  await writeFile(at(root, "Private/a.md"), "mine\n");
+  refusedWith(
+    [await no(root, call(restore, { path: "Private/a", revision }))],
+    /ignore rule/u
+  );
+  assert.equal(await text(root, "Private/a.md"), "mine\n");
+  const { revision: now } = await ok(root, call(read, { path: "Home" }));
+  assert.equal(now, commit, "main has not moved");
+});
+
+test("a rule keeps out what the vault never had, also where a note was: another text, another path", async () => {
+  const { commit, root } = await deletedAfterTheRule();
+  refusedWith(
+    await refusals(root, [
+      call(create, { content: "new\n", path: "Private/a" }),
+      pushed(commit, "op-71000001", [
+        { content: "new\n", path: "Private/a.md" },
+      ]),
+      call(move, { path: "Home", to: "Private/b" }),
+    ]),
+    /ignore rule/u
+  );
+  assert.deepEqual(await onDevice(root), ["Home.md"]);
+});
+
+test("a note moved away from a path a rule names now can be moved back", async () => {
+  const root = await vault({ "Home.md": "home\n", "Private/a.md": "old\n" });
+  await ok(root, call(read, { path: "Home" }));
+  await writeFile(at(root, ".gitignore"), "Private/\n");
+  await ok(root, call(move, { path: "Private/a", to: "Open" }));
+  await ok(root, call(append, { path: "Open", text: "more" }));
+  await ok(root, call(move, { path: "Open", to: "Private/a" }));
+  assert.equal(await text(root, "Private/a.md"), "old\nmore\n");
+  assert.deepEqual(await onDevice(root), ["Home.md", "Private/a.md"]);
+});
+
+test("a deletion is undone through a conflict too, where nothing is in the way", async () => {
+  const { revision, root } = await deletedAfterTheRule();
+  const clash = await no(
+    root,
+    call(edit, { content: "edited\n", path: "Private/a", revision })
+  );
+  assert.ok(clash instanceof Conflicted);
+  await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "write", path: "Private/a.md" }],
+      conflict: clash.conflict,
+    })
+  );
+  assert.equal(await text(root, "Private/a.md"), "edited\n");
+  assert.deepEqual(await onDevice(root), ["Home.md", "Private/a.md"]);
 });
 
 test("a conflict is not settled onto a path a rule keeps out", async () => {

@@ -1,7 +1,14 @@
 // While a .gitignore cannot be used, nothing new comes in below it: what it names would be in the
 // history, and on every device, for good.
 import assert from "node:assert/strict";
-import { chmod, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
@@ -72,7 +79,6 @@ for (const [why, spoil] of UNUSABLE) {
       call(create, { content: "new\n", path: "secret" }),
       call(create, { content: "new\n", path: "Private/p" }),
       call(move, { path: "Home", to: "Moved" }),
-      call(restore, { path: "Old", revision }),
       call(push, {
         base: head,
         device: "phone",
@@ -87,7 +93,9 @@ for (const [why, spoil] of UNUSABLE) {
         /the rules in "\.gitignore" cannot be read/u
       );
     }
-    // What the vault has goes on, by an agent and by hand.
+    // What the vault had may come back, and what it has goes on, by an agent and by hand.
+    await ok(root, call(restore, { path: "Old", revision }));
+    await ok(root, call(remove, { path: "Old" }));
     await ok(root, call(append, { path: "Home", text: "more" }));
     await writeFile(at(root, "Home.md"), "by hand\n");
     const { listed, onDevice } = await ok(
@@ -113,6 +121,51 @@ for (const [why, spoil] of UNUSABLE) {
     assert.deepEqual(tracked(root), ["Home.md", "New.md"]);
   });
 }
+
+/** The vault's paths after one more call, as every device gets them. */
+const inTheVault = async (root: string) => {
+  await ok(root, call(append, { path: "Home", text: "more" }));
+  const { changes } = await ok(
+    root,
+    call(pull, { device: "phone", since: null })
+  );
+  return changes.map(({ path }) => path).toSorted();
+};
+
+test("while the rules cannot be read, a note renamed or deleted by hand keeps its place in the vault", async () => {
+  const root = await vault({
+    "Folder/a.md": "a\n",
+    "Gone.md": "gone\n",
+    "Home.md": "home\n",
+    "Note.md": "note\n",
+    "Sub/b.md": "b\n",
+  });
+  await ok(root, call(hello, { device: "phone", name: "Phone" }));
+  const before = await inTheVault(root);
+  // The rules of one folder are enough: the new name may be the one they keep out.
+  await writeFile(at(root, "Sub/.gitignore"), "p.md\n");
+  await chmod(at(root, "Sub/.gitignore"), 0o000);
+  await rename(at(root, "Note.md"), at(root, "Sub/p.md"));
+  await rm(at(root, "Gone.md"));
+  await rm(at(root, "Folder"), { recursive: true });
+  await writeFile(at(root, "Folder"), "a file in its place\n");
+  assert.deepEqual(await inTheVault(root), before);
+  const refused = await refusals(root, [
+    call(push, {
+      base: gitIn(root, "rev-parse", "main"),
+      device: "phone",
+      edits: [{ content: "edited\n", path: "Note.md" }],
+      operation: "op-94000001",
+    }),
+  ]);
+  assert.ok(refused[0] instanceof BadPath, JSON.stringify(refused));
+  assert.match(refused[0].message, /gone from the folder/u);
+
+  // Once they can be read, the folder is what counts again.
+  await chmod(at(root, "Sub/.gitignore"), 0o644);
+  assert.deepEqual(await inTheVault(root), ["Folder", "Home.md", "Sub/b.md"]);
+  assert.equal(await readFile(at(root, "Sub/p.md"), "utf-8"), "note\n");
+});
 
 test("rules for the whole vault that cannot be read keep new files out too", async () => {
   const root = await vault({ ".rules": "p.md\n", "Home.md": "home\n" });
