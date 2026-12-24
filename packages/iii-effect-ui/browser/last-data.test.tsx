@@ -432,6 +432,18 @@ test("an automation run right before leaving does not come back as it was", asyn
   expect(third.text()).not.toContain("Goldcrest");
 });
 
+test("an automation whose runs cannot be read again says so", async () => {
+  const console = await seenOnce(automations);
+  const second = console.open();
+  await expect.poll(second.text).toContain("Goldcrest");
+  second.press(ROW);
+  await expect.poll(second.text).toContain("It has not run yet.");
+  expect(second.text()).not.toContain("Couldn’t update.");
+  console.fail(coded("TIMEOUT"));
+  second.press("Refresh");
+  await expect.poll(second.text).toContain("Couldn’t update.");
+});
+
 /** The Inbox's own failure, as its worker answers it. */
 const inboxSays = (reason: "forbidden" | "unavailable") =>
   typedFailure("inbox::list", { _tag: "InboxError", reason });

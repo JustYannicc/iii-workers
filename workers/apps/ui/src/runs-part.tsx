@@ -15,7 +15,7 @@ import {
 } from "console-blocks/ui/card";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import { LastUpdate, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { MessageSquare, RefreshCw } from "lucide-react";
 
 import { RUN_STATES, timeOf } from "./say.ts";
@@ -101,6 +101,7 @@ export const RunsPart = ({
         </CardAction>
       </CardHeader>
       <CardContent>
+        <LastUpdate onRetry={refresh} result={result} />
         {isEmpty ? (
           <BlockStateProvider
             errorMessage={errorMessage}
