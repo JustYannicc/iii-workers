@@ -1576,7 +1576,8 @@ export const send = Effect.fn("connect.send")(function* send(
  * A request that went through with the account's credential. For a key, at a path its description
  * names, it is a sign the key works, recorded once a day (keyWorked). Any other says nothing new of
  * an account in order: it takes back what its service said against one that is not, and shows that a
- * sign-in nothing proved yet works. It never shows that of a key, which a public address ignores.
+ * sign-in nothing proved yet works. It never shows that of a key, which a public address ignores:
+ * one that never worked stays as it is, a refusal noted of it included.
  */
 const workedOnce = (
   service: Service,
@@ -1588,7 +1589,11 @@ const workedOnce = (
   (response.worked === true &&
     request.media === undefined &&
     heedsUse(record, service))
-    ? keyWorked(service, record)
+    ? keyWorked(
+        service,
+        record,
+        response.keyCheck === "accepted" || service.auth.type !== "api_key"
+      )
     : Effect.void;
 
 /**
