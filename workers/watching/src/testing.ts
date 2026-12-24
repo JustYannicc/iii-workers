@@ -23,7 +23,6 @@ import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import manifest from "../package.json" with { type: "json" };
 import type { WatchChange } from "./contracts.ts";
 import { onWatch } from "./contracts.ts";
-import { parseFeedLive } from "./feed.ts";
 import {
   correctLive,
   forgetLive,
@@ -59,7 +58,6 @@ export const withWatching = <R = never>(
   const database = databaseInMemory();
   const ids = providers.map((each) => each.spec.id);
   const functions = serve(
-    parseFeedLive,
     ...routerLive,
     recordLive,
     listHistoryLive,

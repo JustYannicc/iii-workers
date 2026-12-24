@@ -1,0 +1,31 @@
+# Agent permissions for the podcasts worker. First match wins.
+#
+# Agents find, follow, read and unfollow shows as the person can: none of it costs anything or
+# reaches anybody. Removing a feed deletes for good, so it is left out and needs approval. The
+# functions that take a typed address are the console page's alone: a private feed's address is the
+# person's key.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!podcasts::on-config-change"
+  # The event: observed, never called; only podcasts raises it.
+  - "!podcasts::on-episode"
+  # The page's own: it refuses every other caller too.
+  - "!podcasts::feeds::add"
+  - "!podcasts::feeds::move"
+  - "!podcasts::feeds::import"
+  - podcasts::search
+  - podcasts::feeds::list
+  - podcasts::feeds::get
+  - podcasts::feeds::follow
+  - podcasts::feeds::refresh
+  - podcasts::feeds::unfollow
+  - podcasts::feeds::resume
+  - podcasts::episodes::list
+  - podcasts::episodes::get
+  # Hands iii's console the worker's page; it holds nothing private.
+  - podcasts::ui-content

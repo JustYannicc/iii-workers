@@ -2,7 +2,7 @@
 // The shapes every watching service speaks: a thing to watch, a list, a subscription, progress
 // and a play. A service fills what it knows and leaves the rest out; nothing here is one
 // service's field name.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
 export const optional = <S extends Schema.Top>(
   schema: S,

@@ -1,6 +1,6 @@
 # watching
 
-One place for everything a person watches. Each watching service sits behind it as a backend (today [`plex`](https://github.com/JustYannicc/iii-workers/tree/main/workers/plex)), so a viewer or an agent asks one function for the person's lists, subscriptions, what is new and how far they got, across all of them, in one shape. It also keeps the person's own watch history in the engine: each service writes its plays to it, a person reads and corrects them here, and every change is an event to build on, such as a scrobbler, a diary or a "continue watching" row of one's own.
+One place for everything a person watches. Each watching service sits behind it as a backend (such as [`plex`](https://github.com/JustYannicc/iii-workers/tree/main/workers/plex) and [`podcasts`](https://github.com/JustYannicc/iii-workers/tree/main/workers/podcasts)), so a viewer or an agent asks one function for the person's lists, subscriptions, what is new and how far they got, across all of them, in one shape. It also keeps the person's own watch history in the engine: each service writes its plays to it, a person reads and corrects them here, and every change is an event to build on, such as a scrobbler, a diary or a "continue watching" row of one's own.
 
 iii ships nothing for this, so the layer is built the way iii builds its own: like `judge` with its `judge-*` providers, it finds the services by function id. A backend serves `<service>::watching::…` functions on the contract `watching/backend` exports, in any language, and is a backend from the moment it starts; the layer never changes for it.
 
@@ -44,7 +44,6 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 
 | Function | Does | Fails with |
 | --- | --- | --- |
-| `watching::feeds::parse` | Read a page of public RSS episodes from XML | `FeedRefused` |
 | `watching::services::list` | The services on the engine, which operations each serves, and the contract version each speaks |  |
 | `watching::lists::list` | The person's lists on every service: watch later, watchlists, playlists, On Deck |  |
 | `watching::list-items::list` | One list's items | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
@@ -60,16 +59,6 @@ Entry `default-watching` in the default Compose namespace (`watching` when start
 | `watching::on-watch` | The event raised at most once for each change to the history |  |
 
 `NotOffered` names something the person can do in the service's own app that the backend does not do, why, and the route it needs. `NotPossible` names something the service itself does not do, and why. `ServiceFailed` carries a `code` and, when only the person can fix it, a `sign_in_url`; the layer knows `sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected` and `not_found`, and a service may send a snake_case code of its own (such as `quota_exceeded`), which a caller that does not know it treats as `unexpected`. `NoProvider` means no worker on the engine serves that service's function. `HistoryUnavailable` says what kind of database failure it was (`its database failed the statement (UniqueViolation)`, or a row that does not read as a play) and never what the database said: a database's message can hold the statement and the values of the row it refused, and a row's schema error quotes the row, while the reason reaches the caller and the wide event. Every value in a statement is a bound parameter.
-
-## Public podcast and audiobook feeds
-
-Pass public RSS 2.0 `xml` to `watching::feeds::parse`. It makes no network calls and stores nothing. Never supply private feeds or signed links. Each page reads the whole document again, up to 524,288 characters, 16,384 elements and 32 levels. The channel needs a title of at most 1,024 characters. Pass `next_cursor` back as `cursor` with unchanged XML and feed identity for another page of up to `limit` episodes (1–50, default 50). A changed document or invalid cursor gives `stale_cursor`. Start again from the first page.
-
-A channel's Podcasting 2.0 GUID (UUIDv5) follows a move. Without one, supply a stable `feed_key` for that feed and its aliases or get `missing_feed_id`. Switching between the two changes identity. The channel's `medium` preserves values such as `audiobook` and defaults to `podcast`. Invalid XML, a document type declaration, ambiguous fields or a malformed channel GUID give `invalid_feed`.
-
-Each episode has a watching `item` with service `rss`. Use its opaque `id` as the source id across edits. It depends on the feed identity and the trimmed, case-sensitive RSS item GUID. A repeated GUID gives `duplicate_item` for the whole document. The document-wide `skipped` counts items missing a GUID, title or usable enclosure.
-
-Enclosures and Podcasting 2.0 chapter and transcript links need a type and an HTTPS URL without credentials, query or fragment. All feed content is untrusted, including the first enclosure returned as the item URL. Apply the fetcher's address checks before any request. A URL or item id gives no assurance of availability, timing or matching bytes. Bind clips to the exact recording separately.
 
 ## The shapes
 
@@ -149,6 +138,8 @@ serve(
   progressLive /* , the service's own functions */
 );
 ```
+
+A backend with a console page of its own imports its contracts from `watching/backend-contracts`, which needs no Node.
 
 `watching::services::list` shows it at once. Record plays with `watching::history::record` as they happen, and serve `history::list` for `watching::history::import`. A list a backend cannot finish in one answer returns `next_cursor`; the layer passes it back as `cursor`.
 

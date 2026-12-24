@@ -1,0 +1,22 @@
+iii: v1
+name: podcasts
+language: javascript
+description: Follows podcast feeds, public and private, keeps their episodes, and says when a new one is out.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - podcasts
+  - rss
+  - feeds
+  - listening
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.29.0"
+dependencies:
+  cron: "latest"
+  database: "latest"
+  secrets: "latest"
+  state: "latest"
+  web: "latest"

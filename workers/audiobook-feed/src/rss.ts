@@ -112,6 +112,8 @@ export const render = (
     // Never listed anywhere: a podcast directory that is handed this address must not index it.
     element("itunes:block", "Yes"),
     element("podcast:locked", "yes"),
+    // What tells a book from a podcast in an app that knows the difference.
+    element("podcast:medium", "audiobook"),
     channel.cover !== undefined && channel.cover !== ""
       ? `<itunes:image href="${escape(channel.cover)}"/><image><url>${escape(channel.cover)}</url>${element("title", channel.title)}${element("link", links.home)}</image>`
       : "",

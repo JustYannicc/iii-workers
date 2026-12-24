@@ -1,0 +1,109 @@
+# podcasts
+
+Follows podcast feeds, public and private, and keeps their episodes in the engine. It reads each feed again on a schedule, reports every new episode as an event, and sits behind [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching) as one of its services, so shows and videos are asked for in one place. It plays nothing itself: it is what a player, an automation or an agent builds on.
+
+iii ships no feed reader, so this worker reads the feeds itself: RSS, Atom and JSON Feed, with the Podcasting 2.0 and Apple tags for chapters, transcripts, video editions, seasons and moves, through [feedsmith](https://github.com/macieklamberski/feedsmith).
+
+## Install
+
+After `pnpm install` at the repository root, pack this worker and start the bundle on the scratch engine.
+
+```sh
+bundle="$(pnpm pack-worker podcasts)"
+dir="$(mktemp -d)"
+mkdir "$dir/podcasts"
+tar -xzf "$bundle" -C "$dir/podcasts"
+pnpm engine --with cron --with database --with secrets --with web --with "$dir/podcasts"
+```
+
+It needs iii's `cron`, `database` (one connection; SQLite is enough), `state`, `secrets` for private feeds, and `web` for the search.
+
+## Quickstart
+
+```sh
+iii call podcasts::search query="night trains"
+# { "podcasts": [ { "title": "…", "author": "…", "address": "https://example.com/feed.xml" } ] }
+
+iii call podcasts::feeds::follow address=https://example.com/feed.xml
+# { "id": "…", "title": "…", "episodes": 212, "latest_at": "…", … }
+
+iii call podcasts::episodes::list since=2026-12-01T00:00:00Z limit=10
+```
+
+A paid show's address is added on the Podcasts page in iii's console, not in a chat or on a command line: see [Private feeds](#private-feeds).
+
+## Configuration
+
+Entry `default-podcasts` in the default Compose namespace (`podcasts` when started directly), changed in iii's settings or with `configuration::set` while it runs.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `refresh_minutes` | `60` | How often each followed feed is read again |
+| `timeout_seconds` | `20` | How long a host may take to send its feed |
+| `largest_feed_megabytes` | `30` | A larger feed is not read |
+| `new_within_days` | `14` | An episode that appears now but came out longer ago is kept, not reported |
+| `poll_seconds` | `30` | How soon a new episode is reported once its feed was read |
+| `event_attempts` | `5` | Tries at reporting an episode before it is passed over |
+| `due_limit` | `1000` | New episodes that may wait to be reported before no more are looked for |
+
+`PODCASTS_ALLOW_PRIVATE_ADDRESSES=1` in the worker's environment lets it read feeds on this machine or a private network, for a stand-in in a proof. It belongs to the host, so it is no setting.
+
+## Functions
+
+| Function | Does | Fails with |
+| --- | --- | --- |
+| `podcasts::search` | Finds shows by name in Apple's public directory; the words go to Apple | `DirectoryUnavailable` |
+| `podcasts::feeds::follow` | Follows a public address, or a private one by the name of the secret holding it | `FeedRefused`, `AlreadyFollowed`, `PrivateAddress`, `StoreUnavailable` |
+| `podcasts::feeds::list`, `podcasts::feeds::get` | The feeds, and why one could not be read lately | `NoSuchFeed`, `StoreUnavailable` |
+| `podcasts::feeds::refresh` | Reads one feed now | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |
+| `podcasts::feeds::unfollow`, `podcasts::feeds::resume` | Stops reading a feed, and takes it up again | `NoSuchFeed`, `StoreUnavailable` |
+| `podcasts::feeds::remove` | Deletes a feed, its episodes and positions, and the address kept for it | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |
+| `podcasts::episodes::list`, `podcasts::episodes::get` | Episodes newest first, by feed, time or words; one with its recording, chapters and transcripts | `NoSuchEpisode`, `StoreUnavailable` |
+| `podcasts::feeds::add`, `podcasts::feeds::move`, `podcasts::feeds::import` | The console page's own: a typed address, a feed's new address, another app's exported list (OPML) | `FeedRefused`, `AlreadyFollowed`, `NoSuchFeed`, `StoreUnavailable` |
+
+`FeedRefused` carries a `reason` and the feed's host, never its address.
+
+### Behind the watching layer
+
+The service is `podcasts`: `watching::subscriptions::list` has the shows, `watching::releases::list` what came out, `watching::lists::list` the episodes begun, and `watching::progress::get`, `watching::progress::set` and `watching::watched::set` read and set where the person is, which is kept here since a feed knows nothing of its listeners. An episode is heard from 95% of its length. A feed has no lists to change and no history of plays: those refuse with `NotPossible`.
+
+## What stays the same thing
+
+- **A feed** keeps its id when it moves. It moves when its host redirects there for good (every hop a 301 or 308), or when the feed names a new address and the feed there has an episode of this one. A feed's word alone moves nothing. A private feed is never moved on its own word, and nothing moves from HTTPS to HTTP.
+- **One show followed twice** is refused with `AlreadyFollowed`: the same address in another spelling, the address the feed gives as its own, or the same Podcasting 2.0 id. A paid edition and the free one of a show often share that id and are kept apart.
+- **An episode** keeps its id when its title, notes or file change. When a host gives every episode a new id, as after a move, an episode is known by its recording, or by its title and time together.
+- **What a feed no longer lists** is kept, with `listed: false`. An empty or broken answer changes nothing: the feed says why under `problem` and is tried again later each time, up to a day apart, or as long as the host asks.
+
+**A position belongs to one copy of a recording.** Many hosts put adverts into a file as it is downloaded, so the same address can give another length tomorrow. This worker says what the feed says and opens no recording. A clip that must stay in place is bound to the bytes it was cut from, as the [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) worker's clips are.
+
+## Private feeds
+
+A paid show gives each listener an address of their own, and whoever has it hears the show as them. So:
+
+- An address that may hold a key is kept in iii's `secrets`, readable by this worker alone. That is one with a sign-in, a telling name (`auth`, `token`, …), a paid-podcast service's host, or a long mixed part such as a UUID. The last kind is also how some public hosts name shows: `public: true` on `podcasts::feeds::follow` says it is one.
+- No address of a private feed is ever answered, logged, reported or written to the database: not its own, nor those of its recordings, pictures, chapters or pages. Addresses in its show notes become the name of the site, and the feed's key is taken out wherever else it stands. Failures name the host only.
+- `podcasts::feeds::follow` refuses an address that plainly holds a key (`PrivateAddress`), since it was then already in a chat or a trace. The person types it on the Podcasts page, whose functions refuse every other caller, or keeps it as a secret with `podcasts` among its consumers and gives the secret's name.
+- A feed's user name and password go to the feed's own host, never to one it redirects to.
+
+What this does not cover: any worker on the engine can add itself to a secret's consumers ([the secrets adapter](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#secrets) says more), and the recording of a private episode cannot be fetched through this worker yet.
+
+## Reaching the hosts
+
+The worker asks podcast hosts itself, not through `web::fetch`: a call's payload is copied into the traces of the worker that serves it, and a private address would be in it. Each address is checked before it is asked, each redirect too, and once more as the connection is made, so a feed leads to nothing on this machine or its private network. No span is made for these requests. A feed that has not changed is not sent again (`ETag`, `Last-Modified`).
+
+## Events
+
+`podcasts::on-episode` is raised for each new episode of a followed feed, at least once while observed; dedupe on `event_id`, `podcasts/<episode id>`. It carries `episode_id`, `feed_id` and `published_at`, and for a public feed the `show` and `title`. A private feed's carries no words. Read the episode with `podcasts::episodes::get`.
+
+- Following a feed reports none of the episodes it has, nor does taking it up again.
+- What appears late but came out more than `new_within_days` ago is kept and not reported.
+- While nothing observes, nothing is raised, and the first observer back gets what came meanwhile.
+- The look behind it reads this worker's table and asks no podcast host. It follows the nine rules of [`changes()`](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#changes), with `event_attempts` tries and `due_limit` waiting.
+
+## Permissions
+
+Agents may search, follow, read and unfollow. `podcasts::feeds::remove` deletes for good: put it in the deployment's `always_ask`. The page's three functions and the event are denied.
+
+## Observability
+
+Each invocation is one wide event with the feed's or episode's id and counts: new, changed, gone, skipped, moved. The job that reads the feeds whose turn it is, once a minute, names each that failed and why. Payloads stay out of the engine's traces.
