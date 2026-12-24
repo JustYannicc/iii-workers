@@ -95,7 +95,7 @@ test("one reset is not a plural, and the vendor's own words stand in for limits 
   const one = { batches: [{ left: 1, until: UNTIL }], left: 1 };
   assert.equal(
     resetText(reset({ ...one, refills: "fable" }), "claude"),
-    `1 reset · gives back Fable’s use of the week and refills the 5-hour limit · until ${until}`
+    `1 reset · gives back Fable’s use of the week and refills any 5-hour limit · until ${until}`
   );
   assert.equal(
     resetText(
@@ -108,7 +108,9 @@ test("one reset is not a plural, and the vendor's own words stand in for limits 
 
 test("only a Claude reset of the week says that the usual refill stays", () => {
   const usual = /usual time/u;
-  assert.match(ask(reset({ refills: "fable" }), [week]).lines[1] ?? "", usual);
+  for (const refills of ["both", "fable", "week"] as const) {
+    assert.match(ask(reset({ refills }), [week]).lines[1] ?? "", usual);
+  }
   assert.doesNotMatch(
     ask(reset({ refills: "five_hour" }), [five]).lines[1] ?? "",
     usual
@@ -127,9 +129,20 @@ test("with several ends the question says which reset it would use", () => {
       `Of the 2, this uses the one that ends first. Unused, it ends ${dayText(UNTIL)}.`
     )
   );
+});
+
+const codexLines = (...batches: Reset["batches"]) =>
+  ask(reset({ batches, refills: "not_stated" }), [week], "codex").lines;
+
+test("no reset is said to end first when none does", () => {
+  const none = codexLines({ left: 1 }, { left: 1 });
+  assert.ok(none.includes("OpenAI gives no end date for it."));
+  const same = codexLines({ left: 1, until: UNTIL }, { left: 1, until: UNTIL });
+  assert.ok(same.includes(`Unused, it ends ${dayText(UNTIL)}.`));
+  const one = codexLines({ left: 1, until: UNTIL }, { left: 1 });
   assert.ok(
-    ask(reset({ batches: [{ left: 2 }] }), [week]).lines.includes(
-      "It has no end date."
+    one.includes(
+      `Of the 2, this uses the one that ends first. Unused, it ends ${dayText(UNTIL)}.`
     )
   );
 });
