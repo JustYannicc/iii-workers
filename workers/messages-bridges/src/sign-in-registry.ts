@@ -51,10 +51,14 @@ const LOGOUT_RETRIES = 2;
 /** The wait before each of those tries. */
 const LOGOUT_RETRY_WAIT = "500 millis";
 /**
- * How long what is on its way is waited for while the person waits too: a scan the phone has
- * confirmed is with the bridge well within it.
+ * How long what is on its way is waited for while the person waits too. A shown code mostly has
+ * nothing on its way, so the wait is short; one the phone confirmed can still take longer. An
+ * answer the person typed always gets one from the bridge.
  */
-export const MOMENT_SECONDS = 2;
+const CODE_MOMENT_SECONDS = 2;
+const TYPED_MOMENT_SECONDS = 8;
+export const momentFor = ({ step }: SignIn) =>
+  step?.type === "user_input" ? TYPED_MOMENT_SECONDS : CODE_MOMENT_SECONDS;
 /** How long a new sign-in waits for one being let go of at its bridge, a moment and its logout. */
 const FIRST_SECONDS = 15;
 
@@ -263,7 +267,7 @@ export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
       const hurry = yield* Deferred.make<undefined>();
       sign.hurry = hurry;
       const moment = Deferred.await(hurry).pipe(
-        Effect.andThen(Effect.sleep(`${MOMENT_SECONDS} seconds`))
+        Effect.andThen(Effect.sleep(`${momentFor(sign)} seconds`))
       );
       yield* Fiber.await(waiting).pipe(
         Effect.raceFirst(moment),
@@ -295,7 +299,8 @@ export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
  * Waits, before a new sign-in begins at the bridge, for those still being let go of there, and has
  * them hurry, for a network whose stops wait for what is on its way (`answersFirst`). The same
  * phone comes back under the same login id: a login the first one made has to be ended before the
- * second can make it again, or it would be left there (endOwn).
+ * second can make it again, or it would be left there (endOwn). False when one has not settled in
+ * time: the new sign-in must not begin then.
  */
 export const lettingGoFirst = (bridge: Bridge) =>
   Effect.gen(function* waitingForThem() {
@@ -307,11 +312,12 @@ export const lettingGoFirst = (bridge: Bridge) =>
         yield* Deferred.succeed(hurry, undefined);
       }
     }
-    yield* Effect.forEach(
+    const settledAll = yield* Effect.forEach(
       theirs.flatMap(({ settled }) => (settled === undefined ? [] : [settled])),
       (settled) => Deferred.await(settled),
       { concurrency: "unbounded", discard: true }
     ).pipe(Effect.timeoutOption(`${FIRST_SECONDS} seconds`));
+    return Option.isSome(settledAll);
   });
 
 /**

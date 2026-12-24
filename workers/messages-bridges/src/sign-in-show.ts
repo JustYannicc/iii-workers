@@ -4,7 +4,7 @@
 // that does not sign in in iii's browser) or a field the network's module refuses. A network that
 // does sign in there hands its cookies step over in sign-in-browser.ts. Pure: the sign-in remembers what is shown and asked, and sign-in.ts
 // talks to the bridge.
-import type { StepAnswer } from "connect/worker-steps";
+import type { StepAnswer, StepUnavailable } from "connect/worker-steps";
 import type { Deferred, Fiber, Option } from "effect";
 import type { BackendUnavailable, Refused } from "messages/backend";
 
@@ -48,6 +48,8 @@ export interface SignIn {
   /** Whether the network signs in with a code typed on the phone too, offered beside a QR code. */
   offersCode?: boolean;
   waiting: Fiber.Fiber<Step, Failed> | undefined;
+  /** The answer to the fields the person sent, while it is on its way: whoever sends again shares it. */
+  answering?: Deferred.Deferred<Answer, StepUnavailable>;
   /** While it is let go of: asks it to wait no longer than a moment for what is on its way. */
   hurry?: Deferred.Deferred<undefined>;
   /** Done once the flow that abandons or finishes it has settled. */

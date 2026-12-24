@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { call, eventText } from "iii-effect";
 import { test, vi } from "vitest";
 
@@ -8,6 +9,7 @@ import { plain } from "../../../connect/src/steps-words.ts";
 import { accounts, cancel, chats, forget, step } from "../../src/contracts.ts";
 import { networkOf } from "../../src/networks/index.ts";
 import { selfOf } from "../../src/portals.ts";
+import { signInsHeld } from "../../src/sign-in-registry.ts";
 import { keptAccounts } from "../../src/sign-in-state.ts";
 import { GROUP, ROOM, USER } from "../homeserver.ts";
 import { BRIDGE_SECRET, world } from "../world.ts";
@@ -365,14 +367,24 @@ test("Cancel while the password is on its way leaves neither a session nor an ac
   assert.deepEqual(await keptNow(w), []);
 });
 
-test("asking for a code just after the phone confirmed signs that session out first", async () => {
+test("asking for a code just after the phone confirmed waits a moment for that session and signs it out", async () => {
   const { advance, bridge, start } = await setup();
   const sign = await start("home");
   await advance(sign);
   bridge.confirm(first);
   const switching = advance({ ...sign, input: { use: "code" } });
+  // The bridge says so only once the worker lets go of the QR code, and waits for it.
+  await vi.waitFor(() => {
+    assert.ok(
+      signInsHeld().some(
+        ({ hurry, service: row, waiting }) =>
+          row === service && hurry !== undefined && waiting === undefined
+      )
+    );
+  });
   bridge.release(first);
   assert.equal(asked(await switching).kind, "phone");
+  assert.deepEqual(bridge.cancelled, []);
   await nothingLeft(bridge);
 });
 
@@ -405,6 +417,7 @@ test("Cancel and a new sign-in of the same phone at once: the first session is s
   });
   assert.deepEqual(bridge.ended, [first.id]);
   assert.deepEqual([...bridge.logins.keys()], [first.id]);
+  assert.equal(bridge.sessions.size, 1);
   const kept = await keptNow(w);
   assert.deepEqual(
     kept.map((each) => each.kept.login),
@@ -430,4 +443,106 @@ test("Cancel with nothing confirmed and a new sign-in at once does not wait for 
   });
   assert.deepEqual(bridge.ended, []);
   assert.deepEqual([...bridge.logins.keys()], [first.id]);
+});
+
+test("a new sign-in does not begin while the one before is still being stopped, and says to try again", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  bridge.slowStop.on = true;
+  await stop(w, sign, async () => {
+    const answer = await Effect.runPromise(
+      Effect.gen(function* tooLong() {
+        const again = yield* Effect.forkChild(
+          Effect.flip(call(step, { account: "home", service }))
+        );
+        yield* TestClock.adjust("20 seconds");
+        return yield* Fiber.join(again);
+      }).pipe(
+        Effect.provide(w.layer("connect")),
+        Effect.provide(TestClock.layer())
+      )
+    );
+    assert.ok(answer._tag === "StepUnavailable", answer._tag);
+    assert.match(answer.reason, /still being stopped; try again/u);
+    assert.deepEqual(bridge.started, ["qr"]);
+    // The phone confirms while the stop hangs at the bridge. Let through, that login is signed out,
+    // and a new sign-in may begin.
+    await vi.waitFor(
+      () => {
+        assert.equal(bridge.slowStop.waiting.length, 1);
+      },
+      { timeout: 4000 }
+    );
+    bridge.confirm(first);
+    bridge.release(first);
+    bridge.slowStop.on = false;
+    for (const go of bridge.slowStop.waiting) {
+      go();
+    }
+    await nothingLeft(bridge);
+    assert.ok("show" in (await advance({ account: "home" })));
+  });
+});
+
+test("a cancelled sign-in's login that cannot be signed out is said on a wide event of its own", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  bridge.confirm(first);
+  bridge.slowLogout.on = true;
+  await stop(w, sign, async () => {
+    bridge.release(first);
+    await vi.waitFor(
+      () => {
+        const ending = w.events.find(
+          (event) => event.action === "messages-bridges::sign-in::ending"
+        );
+        assert.ok(ending !== undefined);
+        assert.match(JSON.stringify(ending), /was not logged out/u);
+      },
+      { timeout: 4000 }
+    );
+  });
+  nothingSaid(w, first.id, first.name, NUMBER);
+});
+
+test("the password sent twice at once reaches the bridge once, and both are told what came of it", async () => {
+  const { advance, bridge, start } = await setup();
+  const sign = await start("home");
+  bridge.next.push("ask_password");
+  const password = asked(await advance(sign));
+  const send = async (value: string) =>
+    await advance({ ...sign, input: { [password.name]: value } });
+  const both = async (answer: "wrong" | Identity) => {
+    const sending = [send("one"), send("two")];
+    await vi.waitFor(() => {
+      assert.ok(bridge.holds());
+    });
+    bridge.release(answer);
+    return await Promise.all(sending);
+  };
+  for (const again of await both("wrong")) {
+    assert.match(asked(again).label, /not right/u);
+  }
+  for (const done of await both(first)) {
+    assert.deepEqual(done, { done: { id: first.id, name: "@made_up_one" } });
+  }
+  assert.equal(bridge.submitted.length, 2);
+});
+
+test("two new sign-ins at once after a Cancel both begin, and the cancelled one is signed out once", async () => {
+  const { advance, bridge, start, w } = await setup();
+  const sign = await start("home");
+  await advance(sign);
+  bridge.confirm(first);
+  await stop(w, sign, async () => {
+    const both = [advance({ account: "home" }), advance({ account: "work" })];
+    bridge.release(first);
+    for (const shown of await Promise.all(both)) {
+      assert.ok("show" in shown, JSON.stringify(shown));
+    }
+    assert.deepEqual(bridge.ended, [first.id]);
+    await nothingLeft(bridge);
+  });
 });
