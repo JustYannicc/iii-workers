@@ -30,7 +30,7 @@ import type { Fails, Needs, Site } from "../names/reads.ts";
 import { customFieldsAt, issueFields } from "../shows/fields.ts";
 import { isId, isSaid } from "../transition.ts";
 import { theComment, toCustomer, wrongReaders } from "../visibility.ts";
-import { commentWithin, taking } from "./issues.ts";
+import { commentWithin, taking, timeLeft } from "./issues.ts";
 
 type JiraAsks = Asks<Site, Fails, Needs>;
 
@@ -248,7 +248,7 @@ export const addWorklogMark: JiraAsks = {
     names: { issue: issueTitle("key") },
     said: ["key", "time_spent"],
     says: (call) =>
-      `Log ${whole(call.text("time_spent"))} on ${theIssue(call)}, mailing its watchers`,
+      `Log ${whole(call.text("time_spent"))} on ${theIssue(call)}, mailing its watchers${timeLeft(call, "adjust_estimate")}`,
   }),
   mark: "sends",
   why: "Others see it, and its watchers are mailed.",

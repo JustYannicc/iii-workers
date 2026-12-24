@@ -686,6 +686,62 @@ test("whoever is given something has the end of their account id beside the name
   assert.ok(line.includes(`giving it to ${who}`), line);
 });
 
+test("what Jira does with the time left, and what a link is, are in the line when the call does not say", () => {
+  const adjusts = /, moving its time left/u;
+  const one = { id: "100", issueIdOrKey: "PROJ-1" };
+  const work = { ...issue, work: "1h by Ada Lovelace" };
+  const several = { body: { ids: [100] }, issueIdOrKey: "PROJ-1" };
+  const calls: readonly (readonly [string, Given])[] = [
+    [
+      "api::add-worklog",
+      { body: { timeSpent: "1h" }, issueIdOrKey: "PROJ-1", names: issue },
+    ],
+    [
+      "api::update-worklog",
+      {
+        ...one,
+        body: { timeSpent: "1h" },
+        names: { ...work, seenBy: EVERYONE },
+      },
+    ],
+    ["api::delete-worklog", { ...one, names: work }],
+    [
+      "api::bulk-delete-worklogs",
+      { ...several, names: { ...issue, works: ["1h by Ada Lovelace"] } },
+    ],
+    [
+      "api::bulk-move-worklogs",
+      {
+        body: { ids: [100], issueIdOrKey: "PROJ-2" },
+        issueIdOrKey: "PROJ-1",
+        names: { ...issue, target: "Door", works: ["1h by Ada Lovelace"] },
+      },
+    ],
+  ];
+  for (const [key, call] of calls) {
+    assert.match(lineOf(key, call), adjusts, key);
+    assert.doesNotMatch(
+      lineOf(key, joined(call, { adjustEstimate: "leave" })),
+      adjusts,
+      key
+    );
+  }
+  const log = { key: "PROJ-1", names: issue, time_spent: "1h" };
+  assert.match(byHand("worklogs::add", log), adjusts);
+  assert.doesNotMatch(
+    byHand("worklogs::add", { ...log, adjust_estimate: "leave" }),
+    adjusts
+  );
+  assert.match(
+    lineOf("api::create-or-update-remote-issue-link", {
+      body: { object: { title: "Roof", url: "https://example.com/roof" } },
+      issueIdOrKey: "PROJ-1",
+      names: issue,
+    }),
+    /, which "links to": titled "Roof"/u
+  );
+});
+
 test("the input for a move says that a number is always an id", () => {
   assert.match(
     JSON.stringify(Schema.toJsonSchemaDocument(transitionIssue.input)),

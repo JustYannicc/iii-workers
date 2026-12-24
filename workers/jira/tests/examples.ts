@@ -1198,15 +1198,20 @@ export const examples = {
     },
     {
       call: {
-        body: {
-          started: "2027-01-01T09:00:00.000+0000",
-          timeSpentSeconds: 3600,
-          visibility,
-        },
+        body: { timeSpentSeconds: 3600, visibility },
         id: "100",
         issueIdOrKey: ISSUE,
         names: { ...issue, ...restricted, work: "1h by Ada Lovelace" },
         notifyUsers: true,
+      },
+      others: kinds,
+    },
+    {
+      call: {
+        body: { started: "2027-01-01T09:00:00.000+0000", visibility },
+        id: "100",
+        issueIdOrKey: ISSUE,
+        names: { ...issue, ...restricted, work: "1h by Ada Lovelace" },
       },
       others: kinds,
     },

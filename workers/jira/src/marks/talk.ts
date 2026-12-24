@@ -11,7 +11,7 @@ import {
   words,
 } from "atlassian";
 import type { Given, Show } from "atlassian";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 
 import { idOf, kept, orNone } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
@@ -38,16 +38,21 @@ import {
   toCustomer,
   wrongReaders,
 } from "../visibility.ts";
-import { mailing, theIssue } from "./issues.ts";
+import { mailing, theIssue, timeLeft } from "./issues.ts";
 import type { JiraMarks } from "./refusing.ts";
 
 const UNSHOWN = "nobody asked would see what it does";
 const NO_PROPERTIES = { "body.properties": UNSHOWN };
 
 /** Who may read it: everyone who sees the issue, unless it says a role or a group. */
+const KINDS = new Set(["group", "role"]);
 const visibility = {
-  "body.visibility.type": exact("only for the"),
-  "body.visibility.value": exact("called"),
+  "body.visibility.type": (value, { given }) =>
+    Predicate.isString(value) && KINDS.has(value)
+      ? `only for the ${value} ${whole(textAt(given, "body", "visibility", "value") ?? "")}`
+      : undefined,
+  // Said beside its kind: `halfVisible` refuses the one without the other.
+  "body.visibility.value": () => "",
 } satisfies Readonly<Record<string, Show>>;
 
 const ESTIMATE = {
@@ -204,7 +209,8 @@ export const talk: JiraMarks = {
       also: { ...work, reduceBy: exact("less by") },
       names: { issue: issueTitle() },
       said: ["issueIdOrKey", "notifyUsers"],
-      says: (call) => `Log time on ${theIssue(call)}, ${mailing(call)}`,
+      says: (call) =>
+        `Log time on ${theIssue(call)}, ${mailing(call)}${timeLeft(call)}`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -224,7 +230,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), works: worksNow },
       said: ["body.ids", "issueIdOrKey"],
       says: (call) =>
-        `Delete logged time from ${theIssue(call)} for good, telling nobody: ${works(call)}`,
+        `Delete logged time from ${theIssue(call)} for good, telling nobody${timeLeft(call)}: ${works(call)}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.ids", "has to name what is deleted"),
@@ -241,7 +247,7 @@ export const talk: JiraMarks = {
       },
       said: ["body.ids", "body.issueIdOrKey", "issueIdOrKey"],
       says: (call) =>
-        `Move logged time from ${theIssue(call)} to ${call.text("body.issueIdOrKey")} ${quoted(call.name("target"), call.most)}, with no mail and no history: ${works(call)}`,
+        `Move logged time from ${theIssue(call)} to ${call.text("body.issueIdOrKey")} ${quoted(call.name("target"), call.most)}, with no mail and no history${timeLeft(call)}: ${works(call)}`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -257,7 +263,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle() },
       said: ["issueIdOrKey"],
       says: (call) =>
-        `Put a web link on ${theIssue(call)}, replacing one with the same globalId`,
+        `Put a web link on ${theIssue(call)}, replacing one with the same globalId${valueAt(call.given, "body", "relationship") === undefined ? ', which "links to"' : ""}`,
     }),
     before: (given, at) =>
       textAt(given, "body", "globalId") === undefined
@@ -317,7 +323,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Delete the logged time ${whole(call.name("work"))} (${call.text("id")}) from ${theIssue(call)} for good, ${mailing(call)}`,
+        `Delete the logged time ${whole(call.name("work"))} (${call.text("id")}) from ${theIssue(call)} for good, ${mailing(call)}${timeLeft(call)}`,
     }),
     mark: "sends",
     why: "Takes a record others see, and its watchers are mailed.",
@@ -432,7 +438,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), seenBy: workSeenBy, work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Change the logged time ${whole(call.name("work"))} (${call.text("id")}), read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}`,
+        `Change the logged time ${whole(call.name("work"))} (${call.text("id")}), read by ${whole(call.name("seenBy"))}, on ${theIssue(call)}, ${mailing(call)}${timeLeft(call)}`,
     }),
     before: worklogNow,
     mark: "sends",

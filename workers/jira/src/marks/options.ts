@@ -30,6 +30,7 @@ import { projectName } from "../names/places.ts";
 import { asks } from "../names/reads.ts";
 import { eachOf, hasOnly, isRecord } from "../shows/parts.ts";
 import type { JiraMarks } from "./refusing.ts";
+import { withId } from "./with-id.ts";
 
 const OPTIONS = "body.options";
 const options = (given: Given) => listAt(given, "body", "options");
@@ -38,16 +39,17 @@ type Names = "field" | "projects";
 
 /** The field by its name and id, two can share a name, and the projects its choices are for. */
 const theField = ({
+  most,
   name,
   names,
   text,
-}: Pick<LineOf<Names>, "name" | "names" | "text">) => {
+}: Pick<LineOf<Names>, "most" | "name" | "names" | "text">) => {
   const covered = names("projects");
   const where =
     covered[0] === ALL_PROJECTS
       ? ALL_PROJECTS
       : `${covered.length === 1 ? "the project" : "the projects"} ${covered.map(whole).join(", ") || "NONE"}`;
-  return `the field ${whole(name("field"))} (id ${text("fieldId")}) in ${where}`;
+  return `the field ${withId({ most, name, text }, "field", "fieldId")} in ${where}`;
 };
 const CONTEXT = { field: theFieldName, projects: coveredProjects };
 const PLACE = ["contextId", "fieldId"];
