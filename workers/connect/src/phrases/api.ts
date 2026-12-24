@@ -11,6 +11,8 @@ export const apiPhrases = {
     "the path leaves the only origin {{service}}'s token is sent to",
   "api.list-json-only":
     "{{service}}'s list of what the account reaches is read as JSON only: it takes no accept",
+  "api.write-redirect-not-answered":
+    "{{service}} did not answer: {{redirected}}, and there {{kind}}. If it was a change, look whether it was made before sending it again.",
   "api.redirect-not-answered":
     "{{service}} did not answer: {{redirected}}, and there {{kind}}",
   "api.untrusted":
