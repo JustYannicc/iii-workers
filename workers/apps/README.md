@@ -129,7 +129,11 @@ It says that something changed and not what: read `apps::list` again. It is rais
 
 ## Permissions
 
-`apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::automations::*` change only the person's own automations, so they need none either: what an automation then does is asked for call by call. A run has the deployment's own rules for agents and not those of the chat that saved it, so a deployment that holds some agents or chats to less puts `apps::automations::save` and `apps::automations::run` in the gate's `always_ask`; save has a describe line naming what starts it and what it calls. `apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
+`apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::automations::list`, `get`, `switch` and `run` need none either: they reach nothing the person did not see saved.
+
+**Put `apps::automations::save` in approval-gate's `always_ask`.** A run is asked for call by call, but a call that needs no approval, such as fetching a page, can carry what the run read to an address, and a saved mistake does so every time, long after the chat. The approval shows one line: what starts the automation, the addresses and recipients written in it, and what it calls, with a count of what did not fit in the 256 characters the gate shows. A run has the deployment's own rules for agents, not those of the chat that saved it; the automation keeps that chat's id (`savedIn`).
+
+`apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
 
 ## Observability
 

@@ -1,8 +1,8 @@
 # Agent permissions for the apps worker. First match wins.
 #
 # list and get only read what is registered on the engine: an agent may call both without approval.
-# The automations' functions change only the person's own automations. What an automation then does
-# is asked for call by call, when it runs.
+# The automations' functions change only the person's own automations. Saving one asks the person;
+# what it then does is asked for call by call, when it runs.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -23,7 +23,8 @@ rules:
   - apps::get
   - apps::automations::list
   - apps::automations::get
-  - apps::automations::save
+  # apps::automations::save has no rule on purpose, so a person is asked: a mistake in what it saves
+  # goes on by itself. Its describe line says what starts it, where it goes and what it calls.
   - apps::automations::switch
   - apps::automations::run
   # Only a running automation's step gets an answer; a run is an agent's session to the gate.

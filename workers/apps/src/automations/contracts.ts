@@ -75,14 +75,14 @@ export const EXAMPLE = {
 
 export const saveAutomation = defineFunction({
   description:
-    "Saves an automation the person described: what starts it and the steps it takes. It works at once, with no deployment, and stays after a restart. A call in it that sends, spends, deletes for good or changes something at home waits for the person's yes on every run, as an agent's own call does. Give an id to change one that exists.",
+    "Saves an automation the person described: what starts it and the steps it takes. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. A call in it that sends, spends, deletes for good or changes something at home waits for the person's yes on every run, as an agent's own call does. Give an id to change one that exists.",
   error: Schema.Union([
     NotSaved,
     NoSuchAutomation,
     ChangedMeanwhile,
     CallFailed,
   ]),
-  // A deployment that wants every new automation confirmed puts this in the gate's always_ask.
+  // It belongs in the deployment's always_ask: a saved mistake goes on by itself, long after the chat.
   approvalDescribe: describeId({ id: "apps::automations::save" }),
   id: "apps::automations::save",
   input: Schema.Struct({

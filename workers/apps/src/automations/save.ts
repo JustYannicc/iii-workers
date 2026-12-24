@@ -7,7 +7,7 @@ import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 import { defineFunction } from "iii-effect/contract";
 import { implementDescription } from "person-approval";
 
-import { change, existing, follow, startedBy } from "./changing.ts";
+import { change, existing, follow } from "./changing.ts";
 import { namedFunctions, problemsOf } from "./check.ts";
 import type { FunctionFacts } from "./check.ts";
 import {
@@ -19,8 +19,9 @@ import {
 import type { Automation } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
+import { describeSaving } from "./describe-save.ts";
 import { thinkingModel } from "./model.ts";
-import { allowedFor } from "./runs.ts";
+import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
 import { cronOf } from "./triggers.ts";
 
@@ -202,11 +203,13 @@ export const saveLive = implement(
               revision: was.revision + 1,
             };
       log.set({ automation: { id: next.id, revision: next.revision } });
+      const chat = sessionOf(yield* CurrentInvocation);
       // Corrected but still off: why it was stopped stays until somebody switches it on.
-      const kept =
+      const noted =
         was?.stoppedBecause === undefined || on
           ? next
           : { ...next, stoppedBecause: was.stoppedBecause };
+      const kept = chat === undefined ? noted : { ...noted, savedIn: chat };
       if (was === undefined && !(yield* (yield* Store).create(kept))) {
         return yield* new ChangedMeanwhile({ id: next.id });
       }
@@ -218,6 +221,5 @@ export const saveLive = implement(
 
 export const describeSaveLive = implementDescription(
   describeSave,
-  ({ name, steps, trigger }) =>
-    `Save the automation "${name}". It starts: ${startedBy({ trigger })}. It calls: ${allowedFor(steps).join(", ")}.`
+  describeSaving
 );
