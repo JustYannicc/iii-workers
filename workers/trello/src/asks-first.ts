@@ -1,9 +1,12 @@
 // How a function that runs without asking refuses what belongs to one that asks: before anything is
-// sent, naming that one. What reaches a person, or shows others what they could not see, waits for
-// the person's approval; the mark is fixed per function, so the two are apart.
+// sent, naming that one. What reaches a person, shows others what they could not see, or takes a
+// whole board away from them, waits for the person's approval; the mark is fixed per function, so
+// the two are apart.
 import { Schema } from "effect";
 
 const WHY = {
+  archives_shared:
+    "others are on the board or can see it, as admins of its Workspace may, or Trello does not say, and it would go away for them too",
   assigns: "Trello tells whoever an item is assigned to",
   members:
     "Trello tells whoever is put on the card, and it is taken from whoever is taken off",
@@ -28,6 +31,7 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     description: "What the call names; left out when it makes something new.",
   }),
   reason: Schema.Literals([
+    "archives_shared",
     "assigns",
     "members",
     "mentions",

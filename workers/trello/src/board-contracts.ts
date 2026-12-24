@@ -1,7 +1,7 @@
 // Boards made, changed and deleted, who is on one, and the Workspaces they live in. What can be
 // taken back and shows nobody anything new runs (`onBehalf: "nobody_else"`). Letting others
-// see one or shutting them out, bringing one back, moving and deleting one run only on the person's approval of exactly
-// that call (`onBehalf: "sends"`).
+// see one or shutting them out, archiving one they see, bringing one back, moving and deleting one
+// run only on the person's approval of exactly that call (`onBehalf: "sends"`).
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -40,6 +40,7 @@ export const ChangedBoard = Schema.Struct(kept);
 const boardName = Schema.NonEmptyString.check(Schema.isMaxLength(MOST_TEXT));
 
 const SET_VISIBILITY = "trello::boards::set-visibility";
+const ARCHIVE_SHARED = "trello::boards::archive-shared";
 const REOPEN = "trello::boards::reopen";
 const MOVE = "trello::boards::move";
 
@@ -69,7 +70,7 @@ export const createBoard = defineFunction({
 });
 
 export const updateBoard = defineFunction({
-  description: `Renames a Trello board, changes its description, or archives it (closed: true); fields left out stay. ${HANDS_BACK} Bringing it back, changing who sees it and moving it fail with AsksFirst, changing nothing: ${REOPEN}, ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
+  description: `Renames a Trello board, changes its description, or archives it (closed: true) when nobody but the person sees it; fields left out stay. ${HANDS_BACK} Archiving one that others are on, invited ones included, or can see, or of which Trello does not say, fails with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that once the person approved it. Bringing it back, changing who sees it and moving it fail with AsksFirst, changing nothing: ${REOPEN}, ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
   error: RunsOrAsks,
   id: "trello::boards::update",
   input: Schema.Struct({
@@ -77,7 +78,7 @@ export const updateBoard = defineFunction({
     board_id: onBoard.board_id,
     closed: optional(
       Schema.Boolean,
-      `true archives the board. false is not taken here: ${REOPEN} brings it back.`
+      `true archives the board, which only the person may see: ${ARCHIVE_SHARED} archives any other. false is not taken here: ${REOPEN} brings it back.`
     ),
     desc: optional(Schema.String, "The new description."),
     name: optional(boardName, "The board's new name."),
@@ -134,6 +135,16 @@ export const setBoardVisibility = defineFunction({
         : true;
     })
   ),
+  onBehalf: "sends",
+  output: ChangedBoard,
+});
+
+export const archiveSharedBoard = defineFunction({
+  approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
+  description: `Archives a Trello board others are on or can see: it goes away for everyone on it. Nothing is deleted, and ${REOPEN} brings it back, which asks the person too. ${ASKS} A board only the person sees is archived by trello::boards::update without asking.`,
+  error: ChangeFailure,
+  id: ARCHIVE_SHARED,
+  input: Schema.Struct(onBoard),
   onBehalf: "sends",
   output: ChangedBoard,
 });
@@ -299,6 +310,7 @@ export const listWorkspaces = defineFunction({
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeSetBoardVisibility = describeContract(setBoardVisibility);
+export const describeArchiveSharedBoard = describeContract(archiveSharedBoard);
 export const describeReopenBoard = describeContract(reopenBoard);
 export const describeMoveBoard = describeContract(moveBoard);
 export const describeDeleteBoard = describeContract(deleteBoard);

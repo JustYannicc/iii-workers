@@ -1,5 +1,6 @@
-// What changes who sees a board: setting it, bringing one back and moving one to another Workspace.
-// Each waits for the person's approval, then checks the board is the one they read about.
+// What changes who sees a board: setting it, archiving one others see, bringing one back and moving
+// one to another Workspace. Each waits for the person's approval, then checks the board is the one
+// they read about.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -7,6 +8,8 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 import { heldTo, isBoard, isSeenBy, isWorkspace } from "./approved.ts";
 import { sendChange } from "./board-changes.ts";
 import {
+  archiveSharedBoard,
+  describeArchiveSharedBoard,
   describeMoveBoard,
   describeReopenBoard,
   describeSetBoardVisibility,
@@ -94,6 +97,17 @@ export const setBoardVisibilityLive = implement(
       }
       yield* isSeenBy(account, board_id, visibility_now);
       return yield* sendChange(account, board_id, { visibility });
+    })
+);
+
+export const archiveSharedBoardLive = implement(
+  archiveSharedBoard,
+  ({ account, board_id, board_name }) =>
+    Effect.gen(function* archiving() {
+      yield* requirePersonApproval(archiveSharedBoard);
+      yield* note({ board_id });
+      yield* isBoard({ account, id: board_id, name: board_name });
+      return yield* sendChange(account, board_id, { closed: true });
     })
 );
 
@@ -192,6 +206,17 @@ export const describeSetBoardVisibilityLive = implementDescription(
     )
 );
 
+export const describeArchiveSharedBoardLive = implementDescription(
+  describeArchiveSharedBoard,
+  ({ account, board_id, board_name }: typeof archiveSharedBoard.input.Type) =>
+    fitted(
+      (most) =>
+        `Archive the Trello board ${quoted(board_name, most)}: it goes away for everyone on it. Nothing is deleted, and bringing it back asks you again`,
+      account,
+      board_id
+    )
+);
+
 const GUESTS =
   "Not done if a guest would cost the Workspace money or lose the board";
 
@@ -233,9 +258,11 @@ export const describeMoveBoardLive = implementDescription(
 
 export const boardSharingLive = [
   setBoardVisibilityLive,
+  archiveSharedBoardLive,
   reopenBoardLive,
   moveBoardLive,
   describeSetBoardVisibilityLive,
+  describeArchiveSharedBoardLive,
   describeReopenBoardLive,
   describeMoveBoardLive,
 ] as const;

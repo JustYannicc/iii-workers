@@ -1,6 +1,6 @@
 // Boards made, changed and deleted, and the Workspaces they live in. A change looks first whether
-// it changes who sees the board; a deletion waits for the approval, then checks the board is the
-// one they read about.
+// it changes who sees the board, or takes it from others; a deletion waits for the approval, then
+// checks the board is the one they read about.
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
@@ -10,6 +10,7 @@ import { asAsked, handedBack, isBoard, wordsBefore } from "./approved.ts";
 import type { Before } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
+  archiveSharedBoard,
   ChangedBoard,
   createBoard,
   deleteBoard,
@@ -21,6 +22,7 @@ import {
   updateBoard,
 } from "./contracts.ts";
 import { note, requireScope, service } from "./service.ts";
+import { isAloneOn } from "./who.ts";
 import { fitted, quoted } from "./words.ts";
 
 export const createBoardLive = implement(
@@ -112,6 +114,18 @@ const wordsOf = (account: string | undefined, board: string) =>
       service.as(Schema.Struct({ desc: Schema.String, name: Schema.String }))
     );
 
+/**
+ * Whether the person alone sees the board. When Trello refuses to say who does, or its answer cannot
+ * be read, that counts as others too.
+ */
+const isTheirsAlone = (account: string | undefined, board: string) =>
+  isAloneOn(account, board).pipe(
+    Effect.catchTag(
+      ["AnswerTooLarge", "ServiceRefused", "UnexpectedAnswer"],
+      ({ _tag }) => note({ board_unread: _tag }).pipe(Effect.as(false))
+    )
+  );
+
 export const updateBoardLive = implement(
   updateBoard,
   ({ account, board_id, visibility, workspace_id, ...changes }) =>
@@ -127,6 +141,12 @@ export const updateBoardLive = implement(
       }
       if (visibility !== undefined) {
         return yield* asksFirst(setBoardVisibility.id, "other_audience");
+      }
+      if (
+        changes.closed === true &&
+        !(yield* isTheirsAlone(account, board_id))
+      ) {
+        return yield* asksFirst(archiveSharedBoard.id, "archives_shared");
       }
       const before = yield* wordsBefore(
         changes,

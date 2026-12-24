@@ -18,9 +18,11 @@ import {
 import { Board, Card, List, Member } from "./shapes.ts";
 
 export {
+  archiveSharedBoard,
   ChangedBoard,
   createBoard,
   deleteBoard,
+  describeArchiveSharedBoard,
   describeDeleteBoard,
   describeInvite,
   describeMoveBoard,

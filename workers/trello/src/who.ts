@@ -1,7 +1,7 @@
 // Who is on a board and who sees it: what decides whether a change reaches anyone but the person.
 import { Effect, Schema } from "effect";
 
-import { heldTo } from "./approved.ts";
+import { heldTo, seenByNow } from "./approved.ts";
 import { NotWhatWasApproved } from "./failures.ts";
 import { note, requireScope, service } from "./service.ts";
 import { By } from "./shapes.ts";
@@ -122,16 +122,22 @@ const nobodyAbove = Effect.fnUntraced(function* nobodyAbove(
 });
 
 /**
- * Whether nobody but the person sees a private board: nobody else is on it, none is in its Workspace,
- * and no Enterprise is above either. The admins of a paid Workspace see its private boards without
- * being on them (https://support.atlassian.com/trello/docs/workspace-admin-capabilities/), and an
- * Enterprise's admins see those of its Workspaces without being listed there. What Trello leaves out
- * or refuses to say counts as somebody.
+ * Whether nobody but the person sees a board: it is private, nobody else is on it, none is in its
+ * Workspace, and no Enterprise is above either. The admins of a paid Workspace see its private
+ * boards without being on them
+ * (https://support.atlassian.com/trello/docs/workspace-admin-capabilities/), and an Enterprise's
+ * admins see those of its Workspaces without being listed there. What Trello leaves out or refuses
+ * to say of who is above it counts as somebody.
  */
 export const isAloneOn = Effect.fnUntraced(function* isAloneOn(
   account: string | undefined,
   board: string
 ) {
+  const level = yield* seenByNow(account, board);
+  // Trello's reference calls a board its members alone see private in one place, board in another.
+  if (level !== "private" && level !== "board") {
+    return false;
+  }
   if (!(yield* areAlone(account, yield* membersOf(account, board)))) {
     return false;
   }
