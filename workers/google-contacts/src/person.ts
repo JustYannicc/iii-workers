@@ -240,5 +240,7 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
 export const PersonResponse = Schema.Struct({
   person: Schema.optionalKey(GooglePerson),
   requestedResourceName: Text,
-  status: Schema.optionalKey(Schema.Struct({ message: Text })),
+  status: Schema.optionalKey(
+    Schema.Struct({ code: Schema.optionalKey(Schema.Int) })
+  ),
 });

@@ -121,16 +121,18 @@ pnpm call google-contacts::people::update '{"resource_name":"people/c…","etag"
 
 ### What asks the person first
 
-`google-contacts::photos::replace` loses the old photo, which nothing brings back, so it asks (`onBehalf: "sends"`): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put it in approval-gate's `always_ask`. The call carries the contact's `name`, which the person reads in one line and the worker checks against Google before the change. An image is longer than the 256 characters approval-gate's card shows, so it needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say.
+`google-contacts::photos::replace` loses the old photo, which nothing brings back, so it asks (`onBehalf: "sends"`): it runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put it in approval-gate's `always_ask`. The call carries the contact's `name`, which the person reads in one line and the worker checks against Google before the change. An image is longer than the 256 characters approval-gate's card shows, so it needs an allow from where the whole call is shown (person-approval's README, "What the person sees"). `google-contacts::photos::update` looks first and fails with `AsksFirst` when there is a photo, or when Google does not say. Google takes no etag with a photo, so one that somebody sets between that look and the change, a moment later, is replaced all the same.
 
-`google-contacts::delegates::add` and `::remove` are marked the same and refuse every call. Every other marked write runs.
+`google-contacts::delegates::add` and `::remove` are marked the same and refuse every call; `google-contacts::trash::restore`, `google-contacts::file-as::update` and `google-contacts::settings::update` are marked as the person's own and refuse every call too, since Google's API does not offer them. Every other marked write runs.
 
 **Not asking by themselves yet**, though they delete, or may, for good: `google-contacts::people::delete`, `::delete-many` and `::merge` (Google Contacts keeps what a person deletes there in its bin for 30 days, but does not say so of a deletion through its API), `google-contacts::groups::delete` and `google-contacts::photos::delete`. Put them in `always_ask` too.
 
 ### How a change works
 
 - **A field given replaces all of it.** `emails` replaces every email address, `name` the whole name; a field left out is not touched. `birthday: null` and `notes: null` remove them.
-- **What it replaced comes back.** `google-contacts::people::update` and `::update-many` answer `before`: each field replaced, with all Google had in it, in Google's own words. Parts this worker has no field for, such as the dates of a job, are in it too, but only the person can put them back, in Google Contacts. When Google answers a field in a way the worker can't read, nothing is changed (`UnexpectedAnswer`). `google-contacts::groups::update` answers the old name, and `google-contacts::group-members::modify` who of the contacts named was in the group (`were_in`). An answer that is lost loses it too, so read first when it matters.
+- **What it replaced comes back.** `google-contacts::people::update` and `::update-many` hand back in their answer what Google had in the fields they replaced (`before`), in Google's own words. Google promises no order, so the main entry of a field is the one with `metadata.sourcePrimary`: give it `main: true` when putting it back. Parts this worker has no field for, such as the dates of a job or a PO box, are in `before` too, and notes that were HTML come back with their markup, which this worker writes only as plain text: those only the person can put back, in Google Contacts. When Google answers a field in a way the worker can't read, nothing is changed (`UnexpectedAnswer`). `google-contacts::groups::update` answers the old name, and `google-contacts::group-members::modify` who of the contacts named was in the group (`were_in`). An answer that is lost loses it too, so read first when it matters.
+- **Several at once.** Google answers for each contact of `google-contacts::people::update-many`. One it refused is in `refused` with Google's code and not in `before`; one it does not say of, or had an error of its own with, is in `unknown` and in `before`.
+- **Out of a group for good.** Of Google's own groups only `contactGroups/myContacts` and `contactGroups/starred` take contacts; the others, such as `contactGroups/friends`, only let them go. Taking a contact out of one of those, by `google-contacts::group-members::modify` or by leaving it out of `labels`, fails with `NoWayBack` and changes nothing.
 - **A field a write does not take** is refused by its name (`FieldNotTaken`), never ignored, inside lists and objects too.
 - **Guarded by the etag.** `google-contacts::people::get` answers the contact's `etag`. Pass it to `update` or `update-many`, and the change is refused with `Changed` when the contact changed since, with nothing written. Without an etag the change is laid over the contact as it is when the worker reads it, just before writing. Groups work the same way with `google-contacts::groups::update`.
 - **One read before each update.** Google wants a change to carry the contact's sources and etag, so an update reads the contact first and sends it back with the change, as Google's own samples do. `update-many` reads each contact (eight at a time) and sends one request; a contact that does not change a field another one changes gets it back as read.
@@ -166,6 +168,7 @@ A search asks both of Google's searches for each account: `people:searchContacts
 | `UnexpectedAnswer` | Google answered with something this worker cannot read; for a change, it may have been written | Read the contact before trying again |
 | `Changed` | The contact or group changed since its `etag` was read; nothing was written | Read it again and pass the new `etag` |
 | `AsksFirst` | The change belongs to a function that asks; nothing was changed | Call the function in `function_id`, which asks the person |
+| `NoWayBack` | A contact would leave a group Google puts nobody back into (`group`); nothing was changed | Leave the contact in it |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was done | Ask again in a way the person can approve |
 | `NotWhatWasApproved` | The contact is called otherwise than the call says; nothing was changed | Read it again and ask with what it says now |
 | `FieldNotTaken` | A write was given a field it does not take, by name in `fields`; nothing was changed | Leave it out |
@@ -194,7 +197,8 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/service.ts` | Contacts and its directory in the Google suite: their address, scopes, and the directory's opt-in |
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts by resource, and the shape of a person and a group |
 | `src/people.ts` | Search, get, get-many, list |
-| `src/changes.ts` | Create, update, delete, photos |
+| `src/changes.ts` | Create, update, delete |
+| `src/photos.ts` | Set, replace and remove a photo |
 | `src/groups.ts` | Contact groups and members |
 | `src/asks.ts`, `src/takes.ts`, `src/lines.ts`, `src/words.ts` | How a write leaves something to one that asks and holds a call to what the person read; fields not taken; the lines the person reads |
 | `src/others.ts` | Other contacts |

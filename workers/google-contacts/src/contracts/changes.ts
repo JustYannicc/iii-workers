@@ -8,6 +8,7 @@ import { describeContract, describeId } from "person-approval/contract";
 import {
   AsksFirst,
   ASKS,
+  NoWayBack,
   SendFailure,
   showsWhole,
   WriteFailure,
@@ -17,14 +18,14 @@ import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName } from "./shared.ts";
 
 const REPLACED =
-  "What it replaces comes back as before, in Google's own field names: send it again under this function's to undo it. What this function has no field for, such as the dates of a job, only the person can put back, in Google Contacts. An answer that is lost loses it too, so read it first when it matters.";
+  "Its answer hands back what Google had in the fields it replaced as before, in Google's own field names: send it again under this function's to undo it. The entry with metadata.sourcePrimary was the main one: give it main: true, since Google keeps no order. What this function has no field for, such as the dates of a job or a PO box, and the formatting of notes that were HTML (contentType TEXT_HTML), only the person can put back, in Google Contacts. An answer that is lost loses before too, so read the contact first when it matters. Taking a contact out of an old group of Google's own fails with NoWayBack.";
 
 const Replaced = Schema.Record(
   Schema.String,
   Schema.Array(Schema.Json)
 ).annotate({
   description:
-    "Each field that was replaced, by the name this function takes it by, with all Google had there, in Google's own words; empty for none.",
+    "Each field that was replaced, by the name this function takes it by, with what Google had there, in Google's own words; empty for none. metadata.sourcePrimary marks the main entry.",
 });
 
 const Etag = Schema.optionalKey(
@@ -65,7 +66,7 @@ export const createPeople = defineFunction({
 export const updatePerson = defineFunction({
   ...writes,
   description: `Changes a saved contact. Each field given replaces that whole field (emails replaces every email address); fields left out stay as they are. Pass the etag from google-contacts::people::get to refuse a change made since. ${REPLACED}`,
-  error: Schema.Union([WriteFailure, Changed]),
+  error: Schema.Union([WriteFailure, Changed, NoWayBack]),
   id: "google-contacts::people::update",
   onBehalf: "nobody_else",
   input: Schema.Struct({
@@ -79,8 +80,8 @@ export const updatePerson = defineFunction({
 
 export const updatePeople = defineFunction({
   ...writes,
-  description: `Changes up to 200 saved contacts in one request, each as google-contacts::people::update takes it. If one of them changed since its etag was read, nothing is written. ${REPLACED}`,
-  error: Schema.Union([WriteFailure, Changed]),
+  description: `Changes up to 200 saved contacts in one request, each as google-contacts::people::update takes it. If one of them changed since its etag was read, nothing is written. Google answers for each: refused and unknown name those that were not, or may not have been, changed. ${REPLACED}`,
+  error: Schema.Union([WriteFailure, Changed, NoWayBack]),
   id: "google-contacts::people::update-many",
   onBehalf: "nobody_else",
   input: Schema.Struct({
@@ -105,8 +106,25 @@ export const updatePeople = defineFunction({
   output: Schema.Struct({
     before: Schema.Array(
       Schema.Struct({ fields: Replaced, resource_name: ContactName })
-    ),
+    ).annotate({
+      description: "One for each contact that was changed or may have been.",
+    }),
     people: Schema.Array(PersonDetails),
+    refused: Schema.Array(
+      Schema.Struct({
+        code: Schema.Int.annotate({
+          description:
+            "Google's status code (google.rpc.Code), such as 9 when the contact changed meanwhile.",
+        }),
+        resource_name: ContactName,
+      })
+    ).annotate({
+      description: "The contacts Google refused to change; they are as before.",
+    }),
+    unknown: Schema.Array(ContactName).annotate({
+      description:
+        "The contacts Google does not say of whether they were changed: read them.",
+    }),
   }),
 });
 
