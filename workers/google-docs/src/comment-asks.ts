@@ -5,7 +5,7 @@
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
 import { asking } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { ENOUGH, fitted, quoted, whole } from "google-suite/words";
 
 import {
   account,
@@ -23,12 +23,9 @@ import {
   threadFields,
 } from "./fields.ts";
 
-/** How much of a text tells the person which one it is, in characters. */
-export const ENOUGH = 200;
-
 const start = (of: string) =>
   Schema.String.check(Schema.isMaxLength(ENOUGH)).annotate({
-    description: `${of}, its first ${ENOUGH} characters at most, for the person approving the call. Another one is refused.`,
+    description: `${of}, for the person approving the call: whole, or the first 150 to ${ENOUGH} characters of a longer one, cut between two characters. Anything else is refused.`,
   });
 
 const AskFailure = Schema.Union([Failure, TabNotFound]);

@@ -3,8 +3,8 @@
 // change then goes out at the revision that was read, where Google gives one (to those who may edit).
 import { Effect } from "effect";
 import { heldTo, NotWhatWasApproved } from "google-suite/asking";
+import { begins } from "google-suite/words";
 
-import { ENOUGH } from "./comment-asks.ts";
 import { bodyOf, Elements, segmentOf } from "./document.ts";
 import { linesOf } from "./parts.ts";
 import { fetchDocument } from "./read.ts";
@@ -59,7 +59,7 @@ export const isOnText = Effect.fnUntraced(function* isOnText(
     .join("");
   yield* heldTo(
     "the text to comment on",
-    text.length > 0 && text.slice(0, ENOUGH) === input.on_text
+    text.length > 0 && begins(text, input.on_text)
   );
   return target;
 });
@@ -96,10 +96,7 @@ export const theThreadNow = Effect.fnUntraced(function* theThreadNow(
     posts: [...(found.head === null ? [] : [found.head]), ...replies],
     reply_authors: replies.map((each) => each.author),
     target: targetOf(input, read.revision_id),
-    text: (comment?.head?.content ?? suggestion?.summary ?? "").slice(
-      0,
-      ENOUGH
-    ),
+    text: comment?.head?.content ?? suggestion?.summary ?? "",
   };
 });
 
@@ -108,7 +105,7 @@ type ThreadNow = Effect.Success<ReturnType<typeof theThreadNow>>;
 /** The thread was begun with the words, and by whom, the person read. */
 export const isBegunBy = (now: ThreadNow, text: string, by: string | null) =>
   Effect.andThen(
-    heldTo("what the thread is about", now.text === text),
+    heldTo("what the thread is about", begins(now.text, text)),
     heldTo("who began the thread", now.author === by)
   );
 
@@ -119,7 +116,7 @@ export const isAllThatGoes = (
   authors: readonly (string | null)[]
 ) =>
   Effect.andThen(
-    heldTo("what the thread is about", now.text === text),
+    heldTo("what the thread is about", begins(now.text, text)),
     heldTo(
       "who replied to it",
       JSON.stringify(now.reply_authors) === JSON.stringify(authors)
@@ -130,7 +127,5 @@ export const isAllThatGoes = (
 export const isPost = (now: ThreadNow, id: string, says: string) =>
   heldTo(
     "what the comment says now",
-    now.posts.some(
-      (post) => post.post_id === id && post.content.slice(0, ENOUGH) === says
-    )
+    now.posts.some((post) => post.post_id === id && begins(post.content, says))
   );
