@@ -48,6 +48,8 @@ test("a re-export through an alias still names the resolved Watch input", async 
 for (const [how, contents] of [
   ["a dynamic import", 'import("watch/report")'],
   ["a require", 'console.log(require("watch/report"))'],
+  ["an import under a cast", 'import("watch/report" as string)'],
+  ["a require under a cast", '(require as NodeJS.Require)("watch/report")'],
   ["an import", 'import { x } from "watch/report"; console.log(x)'],
   ["a re-export", 'export { x } from "watch/report"'],
 ] as const) {
@@ -189,6 +191,16 @@ for (const [how, contents, says] of [
     /createRequire/u,
   ],
   [
+    "createRequire in a template",
+    'import * as node from "node:module"; node[`createRequire`](import.meta.url)("watch/report")',
+    /createRequire/u,
+  ],
+  [
+    "a parameter property beside a computed require",
+    "export class H { constructor(private module: string) { require(module); } }",
+    /require\(\) of a computed/u,
+  ],
+  [
     "the loader under Module",
     'import Module from "node:module"; Module._load(process.argv[2])',
     /_load/u,
@@ -234,6 +246,30 @@ test("require.resolve and a check for the main module stay allowed", async () =>
     )
   );
 });
+
+for (const [what, contents] of [
+  ["an index signature", "export interface A { [module: string]: number }"],
+  ["a function type", "export type F = (module: string, require: F) => void;"],
+  ["a method's signature", "export interface B { load(module: string): void }"],
+  [
+    "an overload",
+    "export function f(module: string): void; export function f(module: unknown) { console.log(module); }",
+  ],
+  [
+    "a parameter property",
+    "export class H { constructor(private module: string) { console.log(module, this.module); } }",
+  ],
+  ["typeof require", "export type R = typeof require;"],
+  [
+    "a decorator and an accessor",
+    "const d = (v: unknown) => v; @d export class C { accessor one = 1; }",
+  ],
+  ["a literal under a cast", 'import("watching/a" as string);'],
+] as const) {
+  test(`${what} is no load`, async () => {
+    await assert.doesNotReject(bundle(contents, ["watching"]));
+  });
+}
 
 test("type imports, dependency names and unrelated packages stay allowed", async () => {
   const result = await bundle(
