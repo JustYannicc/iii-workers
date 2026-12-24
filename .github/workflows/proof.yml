@@ -1,26 +1,19 @@
-name: Proof of a public commit
+name: Proof of a public commit on Windows
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: mcp-server, commit: c9f5f9870422a57d1f348516cb879ca0a20be1d6, folder: mcp-server }
-          - { name: acp-client, commit: e04d311de53d8eb515b784faf002cb948160c646, folder: acp-client }
-          - { name: claude-code, commit: e04d311de53d8eb515b784faf002cb948160c646, folder: provider-claude-code }
-          - { name: message harness, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: harness }
-          - { name: message workflow, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: workflow }
-          - { name: message session-manager, commit: f39451e0f73dca72753208c0f35110f31be19551, folder: session-manager }
-          - { name: found servers, commit: 3ffd9f23bda534ff27588abe5ac78bf5b2227729, folder: mcp-client }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+  windows:
+    name: mcp-client on Windows
+    runs-on: windows-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     env:
+      COMMIT: 3ffd9f23bda534ff27588abe5ac78bf5b2227729
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -28,35 +21,16 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git config --global core.longpaths true && git config --global core.autocrlf false
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          pages=$(ls -d "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/native-ui "${{ matrix.folder }}"/web 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Build the page
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir mcp-client/ui build
       - name: Compile
-        working-directory: ${{ matrix.folder }}
+        working-directory: mcp-client
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo check --tests --all-features --message-format short
-      - name: What the lock file needs
-        if: always()
-        run: git diff -- '*Cargo.lock'
-      - name: Install iii 0.28.0 for the engine tests
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          III_RELEASE_TAG: iii/v0.28.0
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-          iii --version
-      - name: Test
-        working-directory: ${{ matrix.folder }}
-        run: cargo test --all-features --no-fail-fast
-      - name: Clippy
-        if: always()
-        working-directory: ${{ matrix.folder }}
-        run: cargo clippy --all-targets --all-features -- -D warnings
+          cargo check --locked --tests --all-features --message-format short
+      - name: Test the search for servers
+        working-directory: mcp-client
+        run: cargo test --locked --all-features found
