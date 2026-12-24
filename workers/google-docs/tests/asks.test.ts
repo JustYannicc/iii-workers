@@ -508,11 +508,29 @@ test("a comment's first words are enough to name a long one", async () => {
     thread_text: start,
   });
   assert.equal(named.changes.length, 1);
-  const cut = await asked(contracts.deleteComment, {
-    ...long,
-    thread_text: start.slice(1),
-  });
-  assert.ok(cut.failure instanceof NotWhatWasApproved);
+  for (const thread_text of [start.slice(0, 149), `${start.slice(1)}y`]) {
+    // oxlint-disable-next-line no-await-in-loop -- two cases, one after another
+    const cut = await asked(contracts.deleteComment, { ...long, thread_text });
+    assert.ok(cut.failure instanceof NotWhatWasApproved);
+  }
+  // Its 200th character is the first half of an emoji, which nothing can send alone.
+  const emoji = `${"x".repeat(199)}🌱 and more`;
+  const there = {
+    ...THERE,
+    comments: [
+      {
+        commentId: "c2",
+        headPost: { content: emoji, postId: "p5" },
+        status: "OPEN",
+      },
+    ],
+  };
+  const before = await asked(
+    contracts.deleteComment,
+    { ...long, thread_text: "x".repeat(199) },
+    { there }
+  );
+  assert.equal(before.changes.length, 1);
 });
 
 test("a document that names no revision is changed at the one there is", async () => {

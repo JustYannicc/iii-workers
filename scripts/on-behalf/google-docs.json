@@ -23,7 +23,7 @@
     {"id":"google-docs::documents::set-language","to":"nobody_else","why":"refuses every call for now; would change only the document itself"},
     {"id":"google-docs::documents::star","to":"nobody_else","why":"changes only whether the account sees the document as starred"},
     {"id":"google-docs::documents::translate","to":"nobody_else","why":"refuses every call for now; would make a new document"},
-    {"id":"google-docs::documents::trash","to":"nobody_else","why":"moves the document to the bin, which keeps it for 30 days; restore: true takes it out again"},
+    {"id":"google-docs::documents::trash","to":"nobody_else","why":"moves the document to the bin, which keeps it for 30 days; restore: true takes it out again where the account may do that"},
     {"id":"google-docs::documents::update-style","to":"nobody_else","why":"an edit inside a document, which gives nobody access to it; a person can bring back an earlier version under Version history"},
     {"id":"google-docs::drawings::insert","to":"nobody_else","why":"refuses every call for now; would change only the document itself"},
     {"id":"google-docs::dropdowns::define","to":"nobody_else","why":"an edit inside a document, which gives nobody access to it; a person can bring back an earlier version under Version history"},

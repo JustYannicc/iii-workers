@@ -7,7 +7,7 @@ import type { WireSchema } from "iii-effect/contract";
 import { test } from "vitest";
 
 import { asking, change, refused } from "../src/asking.ts";
-import { fitted, isShown, quoted, whole } from "../src/words.ts";
+import { begins, fitted, isShown, quoted, whole } from "../src/words.ts";
 
 const parts = {
   description: "Does it.",
@@ -76,5 +76,21 @@ test("a text is cut where it can be seen, and cannot end its own quotes or turn 
   assert.ok(cut.length <= 20 && cut.endsWith('…"'), cut);
   assert.ok(
     isShown(fitted((most) => `Say ${quoted("x".repeat(900), most)}`, "work"))
+  );
+});
+
+test("what nobody sees is spelled out, and an emoji stays one", () => {
+  assert.equal(whole("a\u2800\u3164b"), '"a\\u2800\\u3164b"');
+  assert.equal(whole("👩\u200D🌾\uFE0F"), '"👩\u200D🌾\uFE0F"');
+});
+
+test("a text is named by all of it, or by enough of how it begins", () => {
+  assert.ok(begins("Short", "Short") && !begins("Short", "Shor"));
+  const long = "x".repeat(300);
+  assert.ok(
+    begins(long, long.slice(0, 150)) && begins(long, long.slice(0, 200))
+  );
+  assert.ok(
+    !begins(long, long.slice(0, 149)) && !begins(long, `${"x".repeat(180)}y`)
   );
 });
