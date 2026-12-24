@@ -25,7 +25,7 @@ import {
 } from "./contracts/time.ts";
 import type { Job, Project, TimeLog, Timesheet } from "./contracts/time.ts";
 import { clockOf, clockOfMinutes, dayOf, hoursOf } from "./dates.ts";
-import { timeLogOwnedBy } from "./owner.ts";
+import { ownOpenTimeLog, timeLogOwnedBy } from "./owner.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
 import { service } from "./service.ts";
 import { NotTheirTime } from "./shapes.ts";
@@ -175,16 +175,25 @@ export const create = (
     return { id };
   });
 
-/** The time log as it is before a change, once Zoho said it is the employee's. */
-export const logToChange = Effect.fnUntraced(function* logToChange(
+const BILLINGS: ReadonlySet<unknown> = new Set(Object.values(BILLING));
+
+/** Zoho said how long and whether billable, which timeLogOf otherwise takes as 0 and not. */
+const isWhole = (row: typeof Row.Type, read: TimeLog) =>
+  (hoursOf(row.hours) ?? numberOf(row.totaltime)) !== undefined &&
+  BILLINGS.has(string(row.billingStatus)?.toLowerCase()) &&
+  (String(row.type) !== "1" ||
+    (read.from !== undefined && read.to !== undefined));
+
+/** The time log as it is before a change, to hand back; fails when it could not be set back. */
+export const asItWas = Effect.fnUntraced(function* asItWas(
   { account, id }: { readonly account?: string; readonly id: string },
-  employee: string | undefined
+  row: typeof Row.Type
 ) {
-  const row = yield* timeLogOwnedBy({ account, employee, id });
   const before = timeLogOf(row, yield* formatFor(account));
-  return (
-    before ?? (yield* new NotTheirTime({ time_log_id: id, why: "unreadable" }))
-  );
+  if (before === undefined || !isWhole(row, before)) {
+    return yield* new NotTheirTime({ time_log_id: id, why: "unreadable" });
+  }
+  return before;
 });
 
 export const change = (
@@ -220,7 +229,8 @@ export const createTimeLogLive = implement(createTimeLog, (input) =>
 
 export const updateTimeLogLive = implement(updateTimeLog, (input) =>
   Effect.gen(function* changeOwn() {
-    const before = yield* logToChange(input, undefined);
+    const row = yield* ownOpenTimeLog(input.account, input.id);
+    const before = yield* asItWas(input, row);
     return { before, id: yield* change(input, undefined) };
   })
 );

@@ -24,18 +24,12 @@ import {
   saying,
   whose,
 } from "./said.ts";
-import {
-  CREATE_FOR,
-  TimeLog,
-  UPDATE_FOR,
-  logged,
-  oneWay,
-  relogged,
-} from "./time.ts";
+import { CREATE_FOR, UPDATE_FOR } from "./submitted.ts";
+import { TimeLog, logged, oneWay, relogged } from "./time.ts";
 
 const theirs = Email.annotate({
   description:
-    "The other employee's work email. Changing their records needs the rights to in Zoho People.",
+    "The other employee's work email, or the person's own for time already submitted. Changing somebody else's records needs the rights to in Zoho People.",
 });
 const jobName = Schema.NonEmptyString.annotate({
   description:

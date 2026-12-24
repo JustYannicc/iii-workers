@@ -19,7 +19,13 @@ import {
   startTimer,
   withdrawTimesheet,
 } from "../src/contracts.ts";
-import { DETAILS, standIn, timeLogDetails, zoho } from "./stand-in.ts";
+import {
+  DETAILS,
+  TIMESHEETS,
+  standIn,
+  timeLogDetails,
+  zoho,
+} from "./stand-in.ts";
 
 test("the running timer is read with its job, its time log and how long it has run", async () => {
   const { run, sent } = standIn(
@@ -75,6 +81,9 @@ test("a timer starts for the signed-in person on a job, and pauses and resumes b
     if (request.path === DETAILS) {
       return timeLogDetails(request, "Ada@Example.com");
     }
+    if (request.path === TIMESHEETS) {
+      return zoho({ response: { message: "No records", status: 0 } });
+    }
     return request.query?.timer === "start" &&
       request.query.timeLogId === undefined
       ? zoho({
@@ -95,6 +104,13 @@ test("a timer starts for the signed-in person on a job, and pauses and resumes b
   assert.ok(started._tag === "Success");
   assert.deepEqual(started.success, { time_log_id: "900000000000000018" });
   assert.deepEqual(sent[0]?.query, {
+    dateFormat: "yyyy-MM-dd",
+    fromDate: "2026-02-02",
+    limit: "200",
+    toDate: "2026-04-05",
+    user: "ada@example.com",
+  });
+  assert.deepEqual(sent[1]?.query, {
     billingStatus: "billable",
     dateFormat: "yyyy-MM-dd",
     jobId: "900000000000000002",
@@ -106,7 +122,7 @@ test("a timer starts for the signed-in person on a job, and pauses and resumes b
   await run(call(pauseTimer, { time_log_id: "900000000000000018" }));
   await run(call(resumeTimer, { time_log_id: "900000000000000018" }));
   assert.deepEqual(
-    sent.slice(1).map((each) => each.query),
+    sent.slice(2).map((each) => each.query),
     [
       { timelogId: "900000000000000018" },
       { timeLogId: "900000000000000018", timer: "stop" },

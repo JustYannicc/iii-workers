@@ -131,6 +131,7 @@ export {
   describeDecideTimesheet,
   describeUpdateFor,
 } from "./contracts/timesheets.ts";
+export { AlreadySubmitted } from "./contracts/submitted.ts";
 export { NotWhatWasApproved } from "./contracts/asking.ts";
 export { NeedsPersonApproval } from "person-approval/contract";
 export {

@@ -138,6 +138,7 @@ const byIds = {
 };
 const OTHER_DAY = { day: "04" };
 const OTHER_NAME = { name: "Sick" };
+const OTHER_TIME = { minutes: 570 };
 const THEIRS = { mine: false };
 const OK = { ok: true };
 const MY_RECORD =
@@ -474,7 +475,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCancelPermission,
     expected: {
       answer: OK,
-      line: `Cancel your hourly permission in Zoho People: "Vacation", 2026-03-05 (${ID}, form ${FORM}). The approver can see it. As account "work"`,
+      line: `Cancel your hourly permission in Zoho People: "Vacation", 2026-03-05 09:00-11:00 (${ID}, form ${FORM}). The approver can see it. As account "work"`,
       paths: [
         `GET /people/api/attendance/getPermissionDetails?formId=${FORM}&recordId=${ID}`,
         MY_RECORD,
@@ -486,15 +487,19 @@ export const changes: readonly Change[] = [
       ...byIds,
       date: [{ date: "2026-03-04" }],
       form_id: [{ form_id: "66" }],
+      from: [{ from: "09:30" }],
+      to: [{ to: "11:30" }],
       type_name: types.type_name,
     },
     input: {
       ...byId,
       date: "2026-03-05",
       form_id: FORM,
+      from: "09:00",
+      to: "11:00",
       type_name: "Vacation",
     },
-    otherwise: [OTHER_DAY, OTHER_NAME, THEIRS],
+    otherwise: [OTHER_DAY, OTHER_NAME, OTHER_TIME, THEIRS],
   }),
   change({
     contract: contracts.createCompOff,
@@ -676,10 +681,10 @@ export const changes: readonly Change[] = [
       answer: {
         before: {
           approval: "notsubmitted",
-          billable: false,
+          billable: true,
           date: "2026-03-05",
           employee: "grace@example.com",
-          hours: 0,
+          hours: 1.5,
           id: LOG,
           job: { id: JOB, name: "Vacation" },
           running: false,

@@ -8,9 +8,9 @@
   "exits": [
     {"id":"zoho-people::pages::sign-in","to":"nobody_else","why":"opens Zoho People in the browser worker for the person to sign in there themselves; the worker keeps whose sign-in it is"},
     {"id":"zoho-people::time-logs::create","to":"nobody_else","why":"logs only the person's own time, which runs without asking; another employee is refused, and time-logs::create-for asks"},
-    {"id":"zoho-people::time-logs::update","to":"nobody_else","why":"changes only a time log Zoho says is the person's own, and hands back what it was; time-logs::update-for asks"},
-    {"id":"zoho-people::timers::pause","to":"nobody_else","why":"pauses only a timer on a time log Zoho says is the person's own; timers::resume runs it again"},
-    {"id":"zoho-people::timers::resume","to":"nobody_else","why":"runs only a paused timer on a time log Zoho says is the person's own; timers::pause stops it"},
-    {"id":"zoho-people::timers::start","to":"nobody_else","why":"starts a timer on the person's own time, which timers::pause stops"}
+    {"id":"zoho-people::time-logs::update","to":"nobody_else","why":"changes only a time log Zoho says is the person's own and not submitted or approved, and hands back what it was, or refuses one it cannot read whole; time-logs::update-for asks"},
+    {"id":"zoho-people::timers::pause","to":"nobody_else","why":"pauses only a timer on a time log Zoho says is the person's own and not submitted or approved; timers::resume runs it again"},
+    {"id":"zoho-people::timers::resume","to":"nobody_else","why":"runs again only a timer Zoho does not say is running, on a time log it says is the person's own and not submitted or approved; timers::pause stops it"},
+    {"id":"zoho-people::timers::start","to":"nobody_else","why":"starts a timer on the person's own time, on a day in no timesheet of theirs that is submitted or approved; timers::pause stops it"}
   ]
 }
