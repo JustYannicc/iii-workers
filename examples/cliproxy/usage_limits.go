@@ -44,17 +44,19 @@ func (b *usageBlocks) refuse(name string) {
 }
 
 type usageWindows struct {
-	slot       *slot
-	now        int64
-	result     []window
-	blocked    usageBlocks
-	sessionRow bool
+	slot    *slot
+	now     int64
+	result  []window
+	blocked usageBlocks
+	listed  sessionListing
+	// Buckets that read zero only because another one is full.
+	implied []string
 }
 
 func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
 	u := usageWindows{slot: a, now: now}
-	u.blocked.session = a.exhaustedSession(data, now)
-	var ok bool
+	var ok, repeated bool
+	u.listed, repeated = listing(a.Provider, data)
 	switch a.Provider {
 	case "claude":
 		ok = u.claude(data)
@@ -62,6 +64,7 @@ func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
 	case "codex":
 		ok = u.codex(data)
 	}
+	u.rememberSession(ok && u.blocked.flags&(invalidUsage|unknownExhausted) == 0, u.listed, repeated)
 	// An early refusal may have skipped another field. Keep any warnings
 	// we saw, but only a complete pass can clear previous ones.
 	if ok {
@@ -181,7 +184,6 @@ func (u *usageWindows) claude(data []byte) bool {
 		case "limits":
 			continue
 		default:
-			u.sessionRow = u.sessionRow || sessionField(name, raw)
 			u.extraField(name, raw)
 			continue
 		}
@@ -206,7 +208,7 @@ func (u *usageWindows) claude(data []byte) bool {
 		return true
 	}
 	week := slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-seven_day" })
-	u.blocked.noSession = common == 1 && week && !u.sessionRow && explicitNull(body["five_hour"]) && !u.hidesSession(data)
+	u.blocked.noSession = common == 1 && week && u.listed == sessionNull
 	return u.blocked.noSession
 }
 
@@ -249,14 +251,12 @@ func (u *usageWindows) claudeLimits(raw json.RawMessage) bool {
 	}
 	for _, entry := range rows {
 		var row struct {
-			Kind  string          `json:"kind"`
-			Group json.RawMessage `json:"group"`
-			Scope claudeScope     `json:"scope"`
+			Kind  string      `json:"kind"`
+			Scope claudeScope `json:"scope"`
 		}
 		if json.Unmarshal(entry, &row) != nil || row.Kind == "" {
 			return false
 		}
-		u.sessionRow = u.sessionRow || namesSession(row.Kind, row.Group)
 		name, model, period := "", "", weekMs
 		switch row.Kind {
 		case "session":

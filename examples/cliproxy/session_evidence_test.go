@@ -18,6 +18,17 @@ func TestSessionZeroSurvivesAnUnusableAnswer(t *testing.T) {
 		return fmt.Sprintf(`{"utilization":%d,"resets_at":%q}`, used, time.Now().Add(reset).UTC().Format(time.RFC3339))
 	}
 	const week = 7 * 24 * time.Hour
+	renamed := func(field string) func() string {
+		return func() string {
+			return `{"five_hour":null,"seven_day":` + claudeWindow(10, 48*time.Hour) + `,` + field + `}`
+		}
+	}
+	lengths := func(seconds int) func() string {
+		return func() string {
+			return fmt.Sprintf(`{"rate_limit":{"allowed":false,"limit_reached":true,"primary_window":{"used_percent":100,"limit_window_seconds":%d,"reset_at":%d},"secondary_window":%s}}`,
+				seconds, time.Now().Add(4*time.Hour).Unix(), codexWindow(10, week, 48*time.Hour))
+		}
+	}
 	for _, tc := range []struct {
 		name, provider string
 		first          func() string
@@ -76,8 +87,46 @@ func TestSessionZeroSurvivesAnUnusableAnswer(t *testing.T) {
 		{"claude session row beside null", "claude", func() string {
 			return `{"five_hour":null,"seven_day":` + claudeWindow(10, 48*time.Hour) + `,"limits":[{"kind":"session","percent":100}]}`
 		}, true},
-		{"claude unusable without an empty session", "claude", func() string {
+		// Unusable, so its balance proves nothing either.
+		{"claude session with room", "claude", func() string {
 			return `{"five_hour":` + claudeWindow(50, 4*time.Hour) + `,"seven_day":{}}`
+		}, true},
+		{"claude cut off", "claude", func() string {
+			return `{"five_hour":` + claudeWindow(100, 4*time.Hour) + `,"seven_day"`
+		}, true},
+		{"claude null beside a malformed week", "claude", func() string {
+			return `{"five_hour":null,"seven_day":{}}`
+		}, false},
+		{"claude unrelated repeat", "claude", func() string {
+			return `{"five_hour":null,"seven_day":{},"meter":1,"Meter":2}`
+		}, false},
+		{"claude new names", "claude", renamed(`"five_hour_v2":{"used_percent":100}`), true},
+		{"claude new remaining", "claude", renamed(`"five_hour_v2":{"remaining":0}`), true},
+		{"claude new verdict", "claude", renamed(`"five_hour_v2":{"limit_reached":true}`), true},
+		{"claude nested", "claude", renamed(`"five_hour_v2":{"current":{"utilization":100}}`), true},
+		{"claude list", "claude", renamed(`"five_hours":[{"utilization":100}]`), true},
+		{"claude text", "claude", renamed(`"five_hour_v2":{"used_percent":"100"}`), true},
+		{"claude number", "claude", renamed(`"five_hour_utilization":100`), true},
+		{"claude limits object", "claude", renamed(`"limits":{"kind":"session","percent":100}`), true},
+		{"claude escaped kind", "claude", renamed(`"limits":[{"kind":"\u0073ession","percent":100}]`), true},
+		{"claude repeated percentage", "claude", renamed(`"limits":[{"kind":"session","percent":100,"percent":60}]`), true},
+		{"claude repeat beside a malformed week", "claude", func() string {
+			return `{"five_hour":` + claudeWindow(100, 4*time.Hour) + `,"five_hour":null,"seven_day":{}}`
+		}, true},
+		{"claude repeat beside extra usage", "claude", func() string {
+			return `{"five_hour":` + claudeWindow(100, 4*time.Hour) + `,` + renamed(`"extra_usage":{"is_enabled":true}`)()[1:]
+		}, true},
+		{"codex new window", "codex", func() string {
+			return `{"rate_limit":{"allowed":true,"limit_reached":false,"primary_window":null,"session_window":` + codexWindow(100, 5*time.Hour, 4*time.Hour) + `,"secondary_window":` + codexWindow(10, week, 48*time.Hour) + `}}`
+		}, true},
+		{"codex repeat beside malformed extras", "codex", func() string {
+			return `{"rate_limit":{"primary_window":` + codexWindow(100, 5*time.Hour, 4*time.Hour) + `,"primary_window":null,"secondary_window":` + codexWindow(10, week, 48*time.Hour) + `},"additional_rate_limits":{}}`
+		}, true},
+		{"codex length in milliseconds", "codex", lengths(18000000), true},
+		{"codex length in minutes", "codex", lengths(300), true},
+		{"codex length of a second", "codex", lengths(1), true},
+		{"codex week without a length", "codex", func() string {
+			return `{"rate_limit":{"allowed":true,"primary_window":null,"secondary_window":{}}}`
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,7 +158,7 @@ func TestRepeatedNamesNeverMeanNoSession(t *testing.T) {
 	short := fmt.Sprintf(`{"used_percent":100,"limit_window_seconds":18000,"reset_at":%d}`, at.Unix())
 	week := fmt.Sprintf(`{"used_percent":10,"limit_window_seconds":604800,"reset_at":%d}`, at.Unix())
 	claudeWeek := fmt.Sprintf(`"seven_day":{"utilization":10,"resets_at":%q}`, stamp)
-	for i, tc := range []struct{ provider, body string }{
+	for _, tc := range []struct{ provider, body string }{
 		{"claude", `{"five_hour":{"utilization":100,"resets_at":"` + stamp + `"},"five_hour":null,` + claudeWeek + `}`},
 		{"claude", `{"five_hour":null,` + claudeWeek + `,"limits":[{"kind":"session_v2","percent":60}]}`},
 		{"claude", `{"five_hour":null,"five_hour_v2":{"utilization":60},` + claudeWeek + `}`},
@@ -124,15 +173,13 @@ func TestRepeatedNamesNeverMeanNoSession(t *testing.T) {
 		if len(windows) != 0 || blocked.flags&invalidUsage == 0 {
 			t.Errorf("accepted %s: %+v", tc.body, windows)
 		}
-		// Rows 1 to 3 list a session with room left. The others hide one.
-		if hidden := i < 1 || i > 3; (blocked.session.until > 0) != hidden {
-			t.Errorf("remembered = %t for %s", !hidden, tc.body)
+		if blocked.session.until == 0 {
+			t.Errorf("forgot %s", tc.body)
 		}
 	}
 }
 
-// The end of an empty session follows its own window. One that has just
-// ended may still be listed as empty for a moment.
+// The end of an empty session follows its own window.
 func TestEmptySessionEnd(t *testing.T) {
 	const hour = int64(time.Hour / time.Millisecond)
 	now := time.Now().Truncate(time.Second).UnixMilli()
@@ -146,8 +193,7 @@ func TestEmptySessionEnd(t *testing.T) {
 	}{
 		{"dated", window(100, sessionMs, now+hour), window(10, weekMs, now+30*hour), now + hour},
 		{"a longer window with room left", window(100, sessionMs, now+hour), window(10, 24*hour, now+20*hour), now + hour},
-		{"just over", window(100, sessionMs, now-2000), window(10, weekMs, now+30*hour), now + 60000},
-		{"long over", window(100, sessionMs, now-hour), window(10, weekMs, now+30*hour), now + sessionMs},
+		{"just over", window(100, sessionMs, now-2000), window(10, weekMs, now+30*hour), now + sessionMs},
 		{"too far", window(100, sessionMs, now+9*hour), window(10, weekMs, now+30*hour), now + sessionMs},
 	} {
 		a := &slot{account: account{Provider: "codex", Bucket: "one"}}
@@ -172,6 +218,28 @@ func TestScheduledSessionZeroSurvivesNoSession(t *testing.T) {
 		member.publish(member.begin(), noSessionTestReading(now+1))
 		if !memberSessionExhausted(member, now+2) {
 			t.Errorf("late=%t: a scheduled empty session was forgotten", late)
+		}
+	}
+}
+
+// An error page before the first clean answer closes the account to be safe.
+// One that interrupts a plan known to have no session says nothing about it.
+func TestUnclearAnswerCountsUntilTheWeekIsConfirmed(t *testing.T) {
+	now := time.Now().UnixMilli()
+	unclear := reading{Connected: true, ObservedAt: now, blocked: usageBlocks{session: sessionZero{at: now, until: now + sessionMs, unclear: true}}}
+	for _, confirmed := range []bool{false, true} {
+		_, member := sessionTestMember()
+		if confirmed {
+			member.publish(member.begin(), noSessionTestReading(now-1))
+		}
+		member.publish(member.begin(), unclear)
+		if memberSessionExhausted(member, now+1) == confirmed {
+			t.Errorf("confirmed=%t: wrong use of an unclear answer", confirmed)
+		}
+		member.publish(member.begin(), sessionTestReading(now+2, 9000, now+sessionMs))
+		member.publish(member.begin(), unclear)
+		if !memberSessionExhausted(member, now+3) {
+			t.Errorf("confirmed=%t: a plan with a session kept its earlier confirmation", confirmed)
 		}
 	}
 }

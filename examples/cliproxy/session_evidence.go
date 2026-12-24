@@ -4,204 +4,169 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
-	"strconv"
+	"slices"
 	"strings"
-	"time"
 )
 
 const sessionMs int64 = 5 * 60 * 60 * 1000
 
-// An answer can show an empty session and still be refused for another
-// reason, such as a malformed week. Read the session on its own, field by
-// field, so that a later answer without one cannot hide it. A session that
-// is listed without a readable balance counts as empty.
-func (a *slot) exhaustedSession(data []byte, now int64) sessionZero {
-	var until int64
-	switch a.Provider {
-	case "claude":
-		until = claudeEmptySession(data, now)
-	case "codex":
-		until = codexEmptySession(data, now)
-	}
-	if until == 0 {
-		return sessionZero{}
-	}
-	return sessionZero{at: now, until: until}
-}
+// What an answer says about the session, apart from its balance. Only an
+// answer that lists it as null, with nothing to the contrary, speaks for a
+// plan without one. Unclear answers do not mention it, or cannot be read.
+type sessionListing int
 
-func claudeEmptySession(data []byte, now int64) (until int64) {
-	var body map[string]json.RawMessage
-	_ = json.Unmarshal(data, &body)
-	var sessions, limits []json.RawMessage
-	for name, raw := range body {
-		if sessionField(name, raw) {
-			sessions = append(sessions, raw)
+const (
+	sessionUnclear sessionListing = iota
+	sessionNull
+	sessionShown
+)
+
+// An unusable answer can hide an empty session in more ways than a reader
+// can list. So do not look for one: unless the answer rules a session out,
+// assume that it is empty and has its whole period to go.
+func (u *usageWindows) rememberSession(usable bool, listed sessionListing, repeated bool) {
+	seen := sessionZero{at: u.now, unclear: listed == sessionUnclear}
+	if repeated || !usable && listed != sessionNull {
+		seen.until = u.now + sessionMs
+	} else if usable {
+		for _, w := range u.result {
+			if w.PeriodMs >= weekMs || w.Remaining > 0 || slices.Contains(u.implied, w.Bucket) {
+				continue
+			}
+			until := w.ResetAt
+			if until == 0 {
+				until = u.now + w.PeriodMs
+			}
+			seen.until = max(seen.until, until)
 		}
 	}
-	_ = json.Unmarshal(body["limits"], &limits)
-	for _, raw := range limits {
-		var row struct {
-			Kind  json.RawMessage `json:"kind"`
+	if seen.until > 0 {
+		u.blocked.session = seen
+	}
+}
+
+func listing(provider string, data []byte) (listed sessionListing, repeated bool) {
+	var body map[string]json.RawMessage
+	if json.Unmarshal(data, &body) != nil || body == nil {
+		return sessionUnclear, false
+	}
+	if repeatsLimits(data) {
+		return sessionShown, true
+	}
+	for name, raw := range body {
+		if namesSession(name) && holdsBalance(raw) {
+			return sessionShown, false
+		}
+	}
+	if provider == "claude" {
+		return claudeListing(body), false
+	}
+	return codexListing(body), false
+}
+
+func claudeListing(body map[string]json.RawMessage) sessionListing {
+	if raw := body["limits"]; raw != nil && !explicitNull(raw) {
+		var rows []struct {
+			Kind  *string         `json:"kind"`
 			Group json.RawMessage `json:"group"`
 		}
-		_ = json.Unmarshal(raw, &row)
-		if namesSession(string(row.Kind), row.Group) {
-			sessions = append(sessions, raw)
+		if json.Unmarshal(raw, &rows) != nil {
+			return sessionShown
+		}
+		for _, row := range rows {
+			var group string
+			_ = json.Unmarshal(row.Group, &group)
+			if row.Kind == nil || namesSession(*row.Kind) || namesSession(group) {
+				return sessionShown
+			}
 		}
 	}
-	for _, raw := range sessions {
-		row := claudeBalance(raw)
-		used, first := readNumber(row.Used)
-		percent, second := readNumber(row.Percent)
-		if (first || second) && !spent(max(used, percent)) {
+	switch raw := body["five_hour"]; {
+	case raw == nil:
+		return sessionUnclear
+	case explicitNull(raw):
+		return sessionNull
+	}
+	return sessionShown
+}
+
+func codexListing(body map[string]json.RawMessage) sessionListing {
+	var rate map[string]json.RawMessage
+	if json.Unmarshal(body["rate_limit"], &rate) != nil {
+		return sessionUnclear
+	}
+	for name, raw := range rate {
+		switch strings.ToLower(name) {
+		case "primary_window", "secondary_window", "allowed", "limit_reached":
 			continue
 		}
-		var reset int64
-		var at time.Time
-		if json.Unmarshal(row.Reset, &at) == nil && !at.IsZero() {
-			reset = at.UnixMilli()
-		}
-		until = max(until, sessionEnd(now, sessionMs, reset))
-	}
-	return until
-}
-
-// A refusal that no full week explains counts against the session, unless
-// the answer says that there is none.
-func codexEmptySession(data []byte, now int64) (until int64) {
-	var body struct {
-		Rate struct {
-			Primary   json.RawMessage `json:"primary_window"`
-			Secondary json.RawMessage `json:"secondary_window"`
-			Reached   json.RawMessage `json:"limit_reached"`
-			Allowed   json.RawMessage `json:"allowed"`
-		} `json:"rate_limit"`
-	}
-	// A field of the wrong type leaves the others readable.
-	_ = json.Unmarshal(data, &body)
-	rate := body.Rate
-	var explained bool
-	var other int64
-	for _, raw := range []json.RawMessage{rate.Primary, rate.Secondary} {
-		if explicitNull(raw) {
-			continue
-		}
-		if raw == nil {
-			other = max(other, now+sessionMs)
-			continue
-		}
-		var w struct {
-			Used    json.RawMessage `json:"used_percent"`
-			Seconds json.RawMessage `json:"limit_window_seconds"`
-			Reset   json.RawMessage `json:"reset_at"`
-		}
-		_ = json.Unmarshal(raw, &w)
-		percent, known := readNumber(w.Used)
-		period := readSeconds(w.Seconds)
-		if period >= weekMs {
-			explained = explained || known && spent(percent)
-			continue
-		}
-		if period == 0 {
-			period = sessionMs
-		}
-		end := sessionEnd(now, period, readSeconds(w.Reset))
-		if !known || spent(percent) {
-			until = max(until, end)
-		} else {
-			other = max(other, end)
+		// A new window can be the session under another name.
+		if namesSession(name) && holdsBalance(raw) || bytes.ContainsAny(raw, "{[") {
+			return sessionShown
 		}
 	}
-	refused := refuses(rate.Reached, "false") || refuses(rate.Allowed, "true")
-	if until == 0 && refused && !explained {
-		return other
+	var extra []struct {
+		Name string `json:"limit_name"`
 	}
-	return until
-}
-
-// Anything but null, no value or the harmless one is a refusal.
-func refuses(verdict json.RawMessage, harmless string) bool {
-	return verdict != nil && !explicitNull(verdict) && string(verdict) != harmless
-}
-
-type claudeSession struct {
-	Used    json.RawMessage `json:"utilization"`
-	Percent json.RawMessage `json:"percent"`
-	Reset   json.RawMessage `json:"resets_at"`
-}
-
-func claudeBalance(raw json.RawMessage) (row claudeSession) {
-	_ = json.Unmarshal(raw, &row)
-	return row
-}
-
-// A new name needs a balance to count. Other fields can describe a session
-// without limiting it.
-func sessionField(name string, raw json.RawMessage) bool {
-	if explicitNull(raw) || !namesSession(name, nil) {
-		return false
+	_ = json.Unmarshal(body["additional_rate_limits"], &extra)
+	for _, row := range extra {
+		if namesSession(row.Name) {
+			return sessionShown
+		}
 	}
-	row := claudeBalance(raw)
-	return name == "five_hour" || row.Used != nil || row.Percent != nil
-}
-
-func readNumber(raw json.RawMessage) (float64, bool) {
-	var text string
-	if json.Unmarshal(raw, &text) != nil {
-		text = string(raw)
+	var known codexRate
+	_ = json.Unmarshal(body["rate_limit"], &known)
+	first, second := explicitNull(known.Primary), explicitNull(known.Secondary)
+	if first == second {
+		if known.Primary != nil && known.Secondary != nil && !first {
+			return sessionShown
+		}
+		return sessionUnclear
 	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
-	return n, err == nil && n >= 0 && !math.IsInf(n, 0)
-}
-
-// In milliseconds, or zero if the value is no plausible time.
-func readSeconds(raw json.RawMessage) int64 {
-	n, ok := readNumber(raw)
-	if !ok || n > 1e11 {
-		return 0
+	other := known.Primary
+	if first {
+		other = known.Secondary
 	}
-	return int64(n * 1000)
+	if other == nil {
+		return sessionUnclear
+	}
+	var w struct {
+		Seconds *float64 `json:"limit_window_seconds"`
+	}
+	// The second position belongs to the week, even if its length is lost.
+	if json.Unmarshal(other, &w) == nil && w.Seconds != nil && int64(*w.Seconds*1000) == weekMs || first && w.Seconds == nil {
+		return sessionNull
+	}
+	return sessionShown
 }
 
 // Rounds as a reported balance does.
 func spent(percent float64) bool { return math.Ceil(percent*100) >= 10000 }
 
-// Without a plausible clock a session still ends within its own period. One
-// that has just ended can still be listed as empty for a moment.
-func sessionEnd(now, period, reset int64) int64 {
-	if reset <= now && now-reset <= 60000 {
-		return now + 60000
-	}
-	if reset <= now || reset-now > period+60000 {
-		return now + period
-	}
-	return reset
+// An identifier or a switch can mention a session without limiting it.
+func holdsBalance(raw json.RawMessage) bool {
+	text := strings.Trim(string(raw), `" `)
+	return text != "" && strings.ContainsRune("{[-0123456789", rune(text[0]))
 }
 
-// A renamed session row still contradicts a null session.
-func namesSession(kind string, group json.RawMessage) bool {
-	name := strings.ToLower(kind + " " + string(group))
+func namesSession(name string) bool {
+	name = strings.ToLower(name)
 	return strings.Contains(name, "session") || strings.Contains(name, "hour")
 }
 
-// A repeated name can hide a session behind a null. Its balance is unknown,
-// so it counts as empty.
-func (u *usageWindows) hidesSession(data []byte) bool {
-	if !repeatsNames(data) {
-		return false
-	}
-	seen := u.blocked.session
-	u.blocked.session = sessionZero{at: u.now, until: max(seen.until, u.now+sessionMs)}
-	return true
+var limitNames = []string{
+	"seven_day", "limits", "kind", "group", "percent", "utilization",
+	"rate_limit", "primary_window", "secondary_window", "allowed", "limit_reached",
+	"used_percent", "limit_window_seconds", "reset_at", "resets_at",
 }
 
-// The decoder keeps the last of two equal names and ignores their case, so
-// a repeated name could replace a limit with null. Data is valid JSON.
-func repeatsNames(data []byte) bool {
-	return repeatsNamesIn(json.NewDecoder(bytes.NewReader(data)))
+// The decoder keeps the last of two equal names and can ignore their case,
+// so a repeated name could replace a limit with null. Data is valid JSON.
+func repeatsLimits(data []byte) bool {
+	return repeatsLimitsIn(json.NewDecoder(bytes.NewReader(data)))
 }
 
-func repeatsNamesIn(d *json.Decoder) bool {
+func repeatsLimitsIn(d *json.Decoder) bool {
 	token, err := d.Token()
 	if err != nil {
 		return true
@@ -217,12 +182,12 @@ func repeatsNamesIn(d *json.Decoder) bool {
 			name, _ := key.(string)
 			// Both, since some letters share only one of their cases.
 			name = strings.ToLower(strings.ToUpper(name))
-			if err != nil || seen[name] {
+			if err != nil || seen[name] && (namesSession(name) || slices.Contains(limitNames, name)) {
 				return true
 			}
 			seen[name] = true
 		}
-		if repeatsNamesIn(d) {
+		if repeatsLimitsIn(d) {
 			return true
 		}
 	}

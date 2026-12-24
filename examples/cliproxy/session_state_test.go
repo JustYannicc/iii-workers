@@ -17,7 +17,10 @@ func sessionTestMember() (*quotaGroup, *quotaMember) {
 func sessionTestReading(at, remaining, reset int64) reading {
 	var blocked usageBlocks
 	if remaining == 0 {
-		blocked.session = sessionZero{at: at, until: sessionEnd(at, sessionMs, reset)}
+		blocked.session = sessionZero{at: at, until: reset}
+		if reset == 0 {
+			blocked.session.until = at + sessionMs
+		}
 	}
 	return reading{
 		blocked:    blocked,

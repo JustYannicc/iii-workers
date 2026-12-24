@@ -92,7 +92,7 @@ func (u *usageWindows) codex(data []byte) bool {
 			Name string    `json:"limit_name"`
 			Rate codexRate `json:"rate_limit"`
 		}
-		if json.Unmarshal(raw, &extra) != nil || strings.TrimSpace(extra.Name) == "" || !extra.Rate.positive(u.now) || explicitNull(extra.Rate.Primary) && repeatsNames(raw) {
+		if json.Unmarshal(raw, &extra) != nil || strings.TrimSpace(extra.Name) == "" || !extra.Rate.positive(u.now) || explicitNull(extra.Rate.Primary) && repeatsLimits(raw) {
 			// Other display names can refer to a feature, not a model.
 			model := ""
 			if strings.EqualFold(extra.Name, "gpt-5.3-codex-spark") {
@@ -107,7 +107,7 @@ func (u *usageWindows) codex(data []byte) bool {
 		return false
 	}
 	if week := body.Rate.weekAlone(primary, secondary); week != nil {
-		if u.hidesSession(data) {
+		if u.listed != sessionNull {
 			return false
 		}
 		primary, secondary = nil, week
@@ -119,6 +119,7 @@ func (u *usageWindows) codex(data []byte) bool {
 		// the declared inventory all refer to a counter by this name.
 		primary, secondary = secondary, primary
 	}
+	full := primary != nil && spent(*primary.Used) || spent(*secondary.Used)
 	for i, w := range []*codexWindow{primary, secondary} {
 		if w == nil {
 			continue
@@ -127,7 +128,11 @@ func (u *usageWindows) codex(data []byte) bool {
 			return false
 		}
 		if body.Rate.denied() {
-			u.result[len(u.result)-1].Remaining = 0
+			last := &u.result[len(u.result)-1]
+			if full && last.Remaining > 0 {
+				u.implied = append(u.implied, last.Bucket)
+			}
+			last.Remaining = 0
 		}
 	}
 	return true
