@@ -1,0 +1,18 @@
+# Agent permissions for the command-line worker. First match wins.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration entry
+# of the deployment. This file records the posture the worker is written for.
+version: 1
+
+# command-line::run may change things in the person's name: it is left out, so it needs approval,
+# and the deployment puts it in approval-gate's always_ask. Its handler refuses unless the person
+# approved exactly this command (package person-approval).
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!command-line::on-config-change"
+  # The worker's own check, and what it tells connect.
+  - "!command-line::check"
+  - "!command-line::tools::in-use"
+  - command-line::tools::list
+  - command-line::read
+  - command-line::run::describe

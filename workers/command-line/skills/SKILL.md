@@ -1,0 +1,32 @@
+---
+name: command-line
+description: >-
+  Runs vendors' own command-line tools (glab, npm, pscale, vercel) as the accounts a person already connected, without a token. Use it when a task is quickest with the tool's own command, or when no other function covers what the tool can do.
+---
+
+# command-line
+
+This worker runs one command of a vendor's command-line tool at a time, as an account connected on the Connections page. The tool is signed in already: it never needs a token, a login or a config file, and it cannot show one.
+
+Each command starts fresh, without files, without a network of its own and without anything a command before it left behind.
+
+## When to Use
+
+- A person names the tool ("run `vercel project ls`"), or its command gives in one step what would take several calls.
+- No function of the service's own worker (`gitlab`, `npm`, `planetscale`, `vercel`) does it. Prefer those where they do: their answers are typed.
+- For GitHub use iii's `github` functions, which run `gh`.
+
+## Boundaries
+
+- Pass the words after the tool's name in `args`, one per entry, without shell quoting. Pipes, redirects and several commands in one do not work. Begin with a command, not with an option.
+- `command-line::read` stops a request that would change something and lists it in `stopped` as `would_change`. Ask for the same command with `command-line::run`; the person approves exactly that command.
+- `holds_credentials` in `stopped` means the answer would be a key or a token. Do not look for another way to it.
+- Commands that need a folder (deploy, publish, build) have none here.
+- `ToolNotRun` with `not_offered`: choose another command. With `not_set_up`: whoever runs the machine has to finish the setup. With `too_long` or `broke_off` after a `run`, read what is there before trying again: some changes may have been made.
+- For `AccountNotFound` or `SignInRequired`, give the person its `sign_in_url`. Never ask for a token.
+
+## Functions
+
+- `command-line::tools::list` — which tools work with which accounts, and whether this machine can run them.
+- `command-line::read` — one command that only reads, with what it printed.
+- `command-line::run` — one command that may change something, after the person's approval.
