@@ -730,7 +730,10 @@ export const stepLive = implement(step, (input) =>
       // A code in place of the QR: the QR's login stops (one scanned meanwhile is ended), and one
       // by phone number starts. The wait is let go of first, so a step still waiting on it sees so.
       yield* letGo(sign, momentFor(sign));
-      return yield* begin(id, sign, bridge, true);
+      // Cancelled meanwhile: nothing begins for it.
+      return signInFor(id) === sign
+        ? yield* begin(id, sign, bridge, true)
+        : refused(ENDED);
     }
     if (current.type === "user_input") {
       return yield* submit(id, sign, bridge, current, given);
@@ -753,9 +756,10 @@ export const cancelLive = implement(cancel, (input) =>
       return { cancelled: false };
     }
     const stopping = abandoning(input.sign_in_id, sign, letGo(sign));
+    const onTheWay = sign.waiting !== undefined || sign.lettingGo !== undefined;
     // The person does not wait for what is on its way: it is answered for and ended behind this.
     // Started at once, so that no later step of the sign-in finds it still going on.
-    yield* sign.waiting !== undefined && answersFirst(sign) > 0
+    yield* onTheWay && answersFirst(sign) > 0
       ? stopping.pipe(
           Effect.catchTag("StepUnavailable", () =>
             Effect.logWarning(

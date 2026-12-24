@@ -50,6 +50,8 @@ export interface SignIn {
   waiting: Fiber.Fiber<Step, Failed> | undefined;
   /** The answer to the fields the person sent, while it is on its way: whoever sends again shares it. */
   answering?: Deferred.Deferred<Answer, StepUnavailable>;
+  /** While it is let go of: done with what came of that, for whoever lets go of it again. */
+  lettingGo?: Deferred.Deferred<undefined, StepUnavailable>;
   /** While it is let go of: asks it to wait no longer than a moment for what is on its way. */
   hurry?: Deferred.Deferred<undefined>;
   /** Done once the flow that abandons or finishes it has settled. */

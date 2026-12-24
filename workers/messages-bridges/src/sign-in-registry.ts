@@ -7,6 +7,7 @@
 // bridge does not answer is tried again a few times; a login not logged out is left and found
 // (sweep.ts), never silently gone.
 // One messages-bridges runs per engine. Only browser hand-over ids and their age survive a restart.
+import type { StepUnavailable } from "connect/worker-steps";
 import {
   Clock,
   Deferred,
@@ -257,7 +258,7 @@ export const answersFirst = ({ bridge }: SignIn) =>
  * A network whose bridge would lose the session that way (`answersFirst`) has what is on its way
  * answered first, for up to `most` seconds, and its login stopped after.
  */
-export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
+const letGoNow = (sign: SignIn, most: number) =>
   Effect.gen(function* lettingGo() {
     const { bridge, waiting } = sign;
     sign.waiting = undefined;
@@ -293,6 +294,27 @@ export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
     if (stopped._tag === "Failure") {
       return yield* Effect.fail(stopped.failure);
     }
+  });
+
+/**
+ * Lets go of what a sign-in has going at the bridge (letGoNow), once: asked again meanwhile (Cancel
+ * just after a code was asked for in place of the QR), it waits for the one already going on. A
+ * second one would find no wait, stop the bridge at once and lose the login on its way.
+ */
+export const letGo = (sign: SignIn, most = Number.POSITIVE_INFINITY) =>
+  Effect.suspend(() => {
+    if (sign.lettingGo !== undefined) {
+      return Deferred.await(sign.lettingGo);
+    }
+    const going = Deferred.makeUnsafe<undefined, StepUnavailable>();
+    sign.lettingGo = going;
+    return letGoNow(sign, most).pipe(
+      Effect.as(undefined),
+      Effect.onExit((exit) => {
+        delete sign.lettingGo;
+        return Deferred.done(going, exit);
+      })
+    );
   });
 
 /**
