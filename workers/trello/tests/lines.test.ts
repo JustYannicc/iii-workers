@@ -3,12 +3,15 @@
 // reaches, whose account it is or which thing it names.
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
 import {
+  archiveSharedBoard,
   createComment,
+  describeArchiveSharedBoard,
   describeCopyCard,
   describeCreateComment,
   describeInvite,
@@ -169,6 +172,30 @@ test("an address is whole in the line, so two that differ in their end differ th
   assert.match(one ?? "", /"firstname\.lastname@example\.com"/u);
   assert.match(other ?? "", /"firstname\.lastname@example\.org"/u);
   assert.notEqual(one, other);
+});
+
+const fieldsIn = Schema.decodeUnknownSync(
+  Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Json) })
+);
+
+test("every field of archiving a shared board changes its line", async () => {
+  const input = {
+    account: "work",
+    board_id: "dQHqCohZ",
+    board_name: "Roadmap",
+  };
+  const { properties } = fieldsIn(
+    Schema.toJsonSchemaDocument(archiveSharedBoard.input).schema
+  );
+  assert.deepEqual(Object.keys(input), Object.keys(properties).toSorted());
+  const line = await lineOf(describeArchiveSharedBoard, input);
+  const others = await Promise.all(
+    Object.keys(input).map(
+      async (field) =>
+        await lineOf(describeArchiveSharedBoard, { ...input, [field]: "other" })
+    )
+  );
+  assert.equal(new Set([line, ...others]).size, others.length + 1);
 });
 
 const NAME = "maximiliane_von_hohenstein_1906";

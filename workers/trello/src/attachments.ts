@@ -6,13 +6,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import {
-  asAsked,
-  isAttachment,
-  isCard,
-  isSeenBy,
-  seenByNow,
-} from "./approved.ts";
+import { asAsked, isAttachment, isCard, isSeenBy } from "./approved.ts";
 import { AsksFirst } from "./asks-first.ts";
 import {
   Attachment,
@@ -112,10 +106,7 @@ export const createOwnAttachmentLive = implement(createOwnAttachment, (link) =>
     const { account, card_id } = link;
     yield* note({ card_id });
     const board = yield* boardOfCard(account, card_id);
-    const level = yield* seenByNow(account, board);
-    // Trello's reference calls a board its members alone see private in one place, board in another.
-    const isPrivate = level === "private" || level === "board";
-    if (!isPrivate || !(yield* isAloneOn(account, board))) {
+    if (!(yield* isAloneOn(account, board))) {
       return yield* new AsksFirst({
         function_id: createAttachment.id,
         id: card_id,

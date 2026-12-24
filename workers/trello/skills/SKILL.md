@@ -27,7 +27,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 
 - What deletes cannot be undone: a card, board, checklist, item, comment, label or attachment. Offer archiving a card or board first. Trello cannot delete a list; archive it.
 - The functions marked "asks the person" fail with `NeedsPersonApproval` until the person approves exactly that call. They take what the thing is called now and where it is, which the person reads: `board_name` and `card_name`, `name_now`, a label's `color_now`, and `author`, `starts_with` and `more_characters` of a comment as `trello::comments::list` gives them. `NotWhatWasApproved` says why they did not hold; read the thing again. The rest run without asking.
-- `AsksFirst` means nothing was changed because it tells someone, or changes who sees something: call the one in `function_id`, which asks the person.
+- `AsksFirst` means nothing was changed because it tells someone, changes who sees something, or takes a board away from others: call the one in `function_id`, which asks the person.
 - `trello::boards::reopen` and `trello::boards::move` fail with `GuestsAffected` when guests of the board could cost the Workspace money or lose the board: the person does that in Trello.
 - `NotAsAsked` means the change was sent and Trello's answer does not show it: look before sending it again, and with `made: true` never make it again, since it exists with that `id`. `trello::board-members::invite` answers `sent: true` once the invitation is out, also when `listed` is null: never send it twice.
 - `trello::cards::copy`, `trello::cards::move`, `trello::lists::move`, `trello::comments::create` and `trello::attachments::create` take who sees the board it goes to: `to_public_board` when `prefs.permissionLevel` of `trello::boards::list` is `public`, `to_workspace_board` when it is `org`, both false when only its members do. `trello::boards::set-visibility` and `trello::boards::move` take that level itself as `visibility_now`. A copy also takes `to_another_board`.
@@ -70,7 +70,8 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `trello::labels::list` — a board's labels: the ids `label_ids` takes.
 - `trello::labels::create` and `trello::labels::update` — make a label, or change it.
 - `trello::labels::delete` — remove a label for good; asks the person.
-- `trello::boards::create` and `trello::boards::update` — make a private board, or rename, describe or archive one.
+- `trello::boards::create` and `trello::boards::update` — make a private board, or rename or describe one, or archive one nobody but the person sees.
+- `trello::boards::archive-shared` — archive a board others are on or can see; asks the person.
 - `trello::boards::reopen`, `trello::boards::set-visibility` and `trello::boards::move` — bring a board back, set who sees it, or take it to another Workspace; asks the person.
 - `trello::boards::delete` — remove a board for good; asks the person.
 - `trello::board-members::list` — who is on a board, and as what.

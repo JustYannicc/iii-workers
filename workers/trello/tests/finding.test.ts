@@ -302,6 +302,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
     "trello::attachments::delete",
     "trello::board-members::invite",
     "trello::board-members::remove",
+    "trello::boards::archive-shared",
     "trello::boards::delete",
     "trello::boards::move",
     "trello::boards::reopen",

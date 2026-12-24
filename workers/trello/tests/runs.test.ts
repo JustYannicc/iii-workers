@@ -110,8 +110,15 @@ const runs: readonly Runs[] = [
     body: { closed: true },
     effect: call(updateBoard, { ...board, closed: true }),
     kept: { ...CHANGED_BOARD, closed: true },
-    name: "archiving a board",
-    paths: ["PUT /1/boards/dQHqCohZ"],
+    name: "archiving a board only the person sees",
+    paths: [
+      "GET /1/boards/dQHqCohZ?fields=prefs",
+      "GET /1/boards/dQHqCohZ/memberships?member=true&member_fields=fullName%2Cusername",
+      "GET /1/boards/dQHqCohZ?fields=enterpriseOwned%2CidOrganization",
+      "GET /1/organizations/5abbe4b7ddc1b351ef961419?fields=idEnterprise",
+      "GET /1/organizations/5abbe4b7ddc1b351ef961419/memberships?member=true",
+      "PUT /1/boards/dQHqCohZ",
+    ],
   },
   {
     answered: { ...LIST, limits: {} },
@@ -345,6 +352,64 @@ const shared = having("/memberships", [on(WHO, "admin"), on(ADA, "normal")]);
 const seen = (permissionLevel: string) =>
   having("", { prefs: { permissionLevel } }, "prefs");
 
+const link: Run = call(createOwnAttachment, { ...card, url: ATTACHMENT.url });
+// With a new name and description beside it, which a refusal leaves as they are too.
+const archive: Run = call(updateBoard, {
+  account,
+  board_id: BOARD_ID,
+  closed: true,
+  desc: "Done",
+  name: "Old roadmap",
+});
+
+/** Boards others see, or of which Trello does not say. */
+const notAlone: readonly (readonly [
+  where: string,
+  has: (sent: Sent) => Json,
+])[] = [
+  ["a board others are on, invited ones included", shared],
+  ["a board Trello lists nobody on", having("/memberships", [])],
+  [
+    "a private board of a Workspace others are in",
+    having(`/organizations/${WORKSPACE.id}/memberships`, [
+      on(WHO, "admin"),
+      on(ADA, "admin"),
+    ]),
+  ],
+  [
+    "a private board of a Workspace Trello lists nobody in",
+    having(`/organizations/${WORKSPACE.id}/memberships`, []),
+  ],
+  [
+    "a private board an Enterprise owns",
+    having(`/boards/${BOARD_ID}`, { ...BOARD, enterpriseOwned: true }),
+  ],
+  [
+    "a private board in no Workspace, when Trello does not say an Enterprise owns it",
+    having(`/boards/${BOARD_ID}`, { ...BOARD, idOrganization: null }),
+  ],
+  [
+    "a private board in no Workspace, which an Enterprise owns",
+    having(`/boards/${BOARD_ID}`, {
+      ...BOARD,
+      enterpriseOwned: true,
+      idOrganization: null,
+    }),
+  ],
+  [
+    "a private board of a Workspace an Enterprise is above",
+    having(`/organizations/${WORKSPACE.id}`, {
+      idEnterprise: "617ac9070293e6612650e0ca",
+    }),
+  ],
+  [
+    "a private board of a Workspace Trello does not say an Enterprise is above",
+    having(`/organizations/${WORKSPACE.id}`, {}),
+  ],
+  ["a public board only the person is on", seen("public")],
+  ["a board its Workspace sees", seen("org")],
+];
+
 const refusals: readonly (readonly [
   name: string,
   effect: Run,
@@ -495,74 +560,22 @@ const refusals: readonly (readonly [
     "trello::check-items::update-telling",
     "assigns",
   ],
-  [
-    "a link on a board others are on",
-    call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
-    shared,
-    "trello::attachments::create",
-    "shared_board",
-  ],
-  [
-    "a link on a private board of a Workspace others are in",
-    call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
-    having(`/organizations/${WORKSPACE.id}/memberships`, [
-      on(WHO, "admin"),
-      on(ADA, "admin"),
-    ]),
-    "trello::attachments::create",
-    "shared_board",
-  ],
-  [
-    "a link on a private board of a Workspace Trello lists nobody in",
-    call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
-    having(`/organizations/${WORKSPACE.id}/memberships`, []),
-    "trello::attachments::create",
-    "shared_board",
-  ],
-  ...(
+  ...notAlone.flatMap(([where, has]) => [
     [
-      ["an Enterprise owns", { ...BOARD, enterpriseOwned: true }],
-      [
-        "in no Workspace, when Trello does not say an Enterprise owns it",
-        { ...BOARD, idOrganization: null },
-      ],
-      [
-        "in no Workspace, which an Enterprise owns",
-        { ...BOARD, enterpriseOwned: true, idOrganization: null },
-      ],
-    ] as const
-  ).map(
-    ([whose, found]) =>
-      [
-        `a link on a private board ${whose}`,
-        call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
-        having(`/boards/${BOARD_ID}`, found),
-        "trello::attachments::create",
-        "shared_board",
-      ] as const
-  ),
-  ...(
+      `a link on ${where}`,
+      link,
+      has,
+      "trello::attachments::create",
+      "shared_board",
+    ] as const,
     [
-      ["an Enterprise is above", { idEnterprise: "617ac9070293e6612650e0ca" }],
-      ["Trello does not say one is above", {}],
-    ] as const
-  ).map(
-    ([what, found]) =>
-      [
-        `a link on a private board of a Workspace ${what}`,
-        call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
-        having(`/organizations/${WORKSPACE.id}`, found),
-        "trello::attachments::create",
-        "shared_board",
-      ] as const
-  ),
-  [
-    "a link on a public board only the person is on",
-    call(createOwnAttachment, { ...card, url: ATTACHMENT.url }),
-    seen("public"),
-    "trello::attachments::create",
-    "shared_board",
-  ],
+      `archiving ${where}`,
+      archive,
+      has,
+      "trello::boards::archive-shared",
+      "archives_shared",
+    ] as const,
+  ]),
 ];
 
 for (const [name, effect, has, function_id, reason] of refusals) {
@@ -588,8 +601,6 @@ for (const [name, effect, has, function_id, reason] of refusals) {
   });
 }
 
-const link = call(createOwnAttachment, { ...card, url: ATTACHMENT.url });
-
 test("a link goes on a private board in no Workspace without asking for one", async () => {
   const { run, sent } = standIn((asked) => {
     if (asked.method !== "GET") {
@@ -610,17 +621,40 @@ for (const [why, scopes, status] of [
   ["Trello refuses to list its members", undefined, 401],
   ["the sign-in has no right to read it", FIRST_SCOPES, 200],
 ] as const) {
-  test(`a link is left to the function that asks when ${why}`, async () => {
-    const { run, sent } = standIn(
-      (asked) =>
-        asked.path.startsWith("/1/organizations/")
-          ? { body: "unauthorized", status }
-          : ok(there(asked)),
-      scopes
+  for (const [what, effect, function_id] of [
+    ["a link", link, "trello::attachments::create"],
+    ["archiving a board", archive, "trello::boards::archive-shared"],
+  ] as const) {
+    test(`${what} is left to the function that asks when ${why}`, async () => {
+      const { run, sent } = standIn(
+        (asked) =>
+          asked.path.startsWith("/1/organizations/")
+            ? { body: "unauthorized", status }
+            : ok(there(asked)),
+        scopes
+      );
+      const result = await run(effect);
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof AsksFirst
+      );
+      assert.equal(result.failure.function_id, function_id);
+      assert.ok(sent.every(({ method }) => method === "GET"));
+    });
+  }
+}
+
+for (const [why, answer] of [
+  ["Trello refuses to say who is on it", { body: "no", status: 403 }],
+  ["Trello fails to say who is on it", { body: "no", status: 503 }],
+  ["who is on it cannot be read", ok({})],
+] as const) {
+  test(`archiving a board is left to the function that asks when ${why}`, async () => {
+    const { run, sent } = standIn((asked) =>
+      asked.path.endsWith("/memberships") ? answer : ok(there(asked))
     );
-    const result = await run(link);
+    const result = await run(archive);
     assert.ok(result._tag === "Failure" && result.failure instanceof AsksFirst);
-    assert.equal(result.failure.function_id, "trello::attachments::create");
+    assert.equal(result.failure.reason, "archives_shared");
     assert.ok(sent.every(({ method }) => method === "GET"));
   });
 }

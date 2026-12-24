@@ -1,6 +1,7 @@
 // Every change that waits for the person, one row each, for approved.test.ts and
 // request-paths.test.ts.
 import {
+  archiveSharedBoard,
   copyCard,
   createAttachment,
   createComment,
@@ -11,6 +12,7 @@ import {
   deleteChecklist,
   deleteComment,
   deleteLabel,
+  describeArchiveSharedBoard,
   describeCopyCard,
   describeCreateAttachment,
   describeCreateComment,
@@ -119,6 +121,22 @@ export const changes: readonly Change[] = [
       visibility_now: "private",
       workspace_name: WORKSPACE.displayName,
     },
+  }),
+  change({
+    answers: ok({ ...BOARD, closed: true }),
+    contract: archiveSharedBoard,
+    describe: describeArchiveSharedBoard,
+    expected: {
+      answer: { ...CHANGED_BOARD, closed: true },
+      body: { closed: true },
+      line: 'Archive the Trello board "Roadmap": it goes away for everyone on it. Nothing is deleted, and bringing it back asks you again. As account "work" (dQHqCohZ)',
+      paths: [
+        "GET /1/boards/dQHqCohZ?fields=idOrganization%2Cname",
+        "PUT /1/boards/dQHqCohZ",
+      ],
+    },
+
+    input: board,
   }),
   change({
     answers: ok(BOARD),
