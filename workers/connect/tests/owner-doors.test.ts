@@ -375,6 +375,7 @@ test("the request goes by the connection the engine stamped, whatever name the c
       through("c2", "home"),
       through("c3", "gateway"),
       through("c3", "home"),
+      through("tab", "browser:tab"),
     ]).pipe(Effect.provide(Layer.mergeAll(callingWorkerLayer, connected)))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -383,6 +384,7 @@ test("the request goes by the connection the engine stamped, whatever name the c
     "NotOwner",
     "NotOwner",
     "ServiceUnavailable",
+    "NotOwner",
   ]);
 });
 

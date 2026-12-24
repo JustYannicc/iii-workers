@@ -119,9 +119,17 @@ test("a connection the engine does not list under a name yet is unknown, and kno
   const names = [null, "gmail"];
   const { seen } = await asked(
     () => [row("c3", names.shift() ?? null)],
-    [from(stamped("c3")), from(stamped("c3")), from(stamped("c9"), "gmail")]
+    [from(stamped("c3")), from(stamped("c3")), from(stamped("c9"))]
   );
   assert.deepEqual(seen, [UNKNOWN, worker("gmail"), UNKNOWN]);
+});
+
+test("a connection the engine names and leaves out of its list, as a tab of the console, is nobody", async () => {
+  const { seen } = await asked(
+    () => [row("c1", "gmail")],
+    [from(stamped("c9"), "browser:tab"), from(stamped("c9"), "gmail")]
+  );
+  assert.deepEqual(seen, [NOBODY, NOBODY]);
 });
 
 test("many calls at once from new connections share the engine's answer", async () => {
@@ -132,7 +140,7 @@ test("many calls at once from new connections share the engine's answer", async 
   const unlisted = await asked(() => [], calls, {}, true);
   // The first asked before the others came, so they ask once more, together.
   assert.equal(unlisted.lists, 2);
-  assert.ok(unlisted.seen.every(({ _tag }) => _tag === "unknown"));
+  assert.ok(unlisted.seen.every(({ _tag }) => _tag === "nobody"));
 });
 
 test("a connection that took another name counts by the one it has now", async () => {

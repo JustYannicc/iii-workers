@@ -15,6 +15,7 @@ import { test } from "vitest";
 import { findAccount, services } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
 import { configurationGet, configurationList } from "../src/callees.ts";
+import { CallingWorker } from "../src/calling-worker.ts";
 import { recoverKeys } from "../src/check.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
 import {
@@ -182,6 +183,24 @@ test("a forced check-all checks a client only its owner uses when its owner forc
     other: refused,
     owner: { checked: true, sent: 1 },
   });
+});
+
+test("a forced check-all whose caller the engine does not say goes on, without the client only its owner uses", async () => {
+  const { made, run } = await world();
+  made.changeAccount("fleet", "main", (stored) => ({
+    ...stored,
+    checked_at: new Date(Date.now() - 1000).toISOString(),
+  }));
+  const exit = await run(
+    counted(checkAccountsLive.handler({ force: true })).pipe(
+      Effect.provideService(CallingWorker, {
+        now: Effect.succeed({ _tag: "unknown" } as const),
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.done.checked, []);
+  assert.equal(exit.value.sent, 0);
 });
 
 test("a change in the store, which any worker can announce, never asks for a token with a client only its owner uses", async () => {

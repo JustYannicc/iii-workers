@@ -1221,7 +1221,10 @@ const sweep = Effect.fnUntraced(function* sweep(round: Round) {
           due(record, members, at, hours, round) ||
           (round === "force" &&
             takesForced(members, record) &&
-            (yield* mayUseKeyOf(members)))
+            // Not knowing who forced it leaves that account to its own time, not the round undone.
+            (yield* mayUseKeyOf(members).pipe(
+              Effect.catchCause(() => Effect.succeed(false))
+            )))
         )
       ) {
         return [];

@@ -19,9 +19,9 @@ import type { IIIWorker } from "iii-effect";
 import { workersList } from "./callees.ts";
 
 /**
- * Who calls: a worker of connect's namespace by its name; nobody, for a call from no connection or
- * from another namespace; or unknown, when the engine did not say or does not list the connection
- * under a name yet.
+ * Who calls: a worker of connect's namespace by its name; nobody, for a call from no connection,
+ * from another namespace, or from one the engine names and does not list, as a tab of the console;
+ * or unknown, when the engine did not say or has no name for the connection yet.
  */
 export type Calling =
   | { readonly _tag: "worker"; readonly name: string }
@@ -133,10 +133,12 @@ export const callingWorkerLayer = Layer.effect(
         }
         worker = (yield* Ref.get(seen)).get(id);
       }
-      // A connection the engine does not list under a name yet may be anyone's, its service's own
-      // worker included: that is not knowing, and the caller may ask again.
       if (!agrees(worker)) {
-        return UNKNOWN;
+        // One the engine names and leaves out of its list is no worker (a tab of the console), and
+        // asking again changes nothing. One without a name yet, or whose name changes right now,
+        // may be anyone's, its service's own worker included: that is not knowing.
+        const named = given !== undefined && given !== "";
+        return named && worker === undefined ? NOBODY : UNKNOWN;
       }
       return worker.namespace === own
         ? ({ _tag: "worker", name: worker.name } as const)
