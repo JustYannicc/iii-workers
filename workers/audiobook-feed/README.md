@@ -65,6 +65,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | Podcast Addict | the device | likely; mark the podcast private |
 | Apple Podcasts (Follow a Show by URL) | the device, as far as Apple says | probably; use HTTPS |
 | Overcast, Pocket Casts, Castro | their own servers | no |
+| Snipd | the feed and cover from its own servers, the audio from the device | no: it cannot read the feed |
 
 ## Functions
 
@@ -73,7 +74,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | `audiobook-feed::books::list` | `{}` | `books`: each with `status` (`copying`, `ready`, `failed`, `skipped`), `feed` when ready, `reason` when failed; `library_feed` |
 | `audiobook-feed::books::add` | `{ asin, account?, marketplace?, wait_seconds? }`; `marketplace` is the book's own, from its library item, kept with the book (us unless given) | The book's record, with the account it was copied for (`account_id`, Connect's id, which a rename keeps, and `account`, its name) and its marketplace. A ready book is answered as it is only for the same `account_id` and marketplace, asked of Connect (`connect::accounts::get`); for another account or marketplace, or a record without an account (an imported book, or one copied before accounts were kept), the book is copied. A copy still under way for another account or marketplace is left to it, and the call fails with `CopyFailed`. Fails with `CopyFailed` and the feed's own sentence for why |
 | `audiobook-feed::books::remove` | `{ asin, delete_files? }` | The record, now `skipped`: the sync never copies it again; `add` brings it back |
-| `audiobook-feed::books::import` | `{ asin, title, files: [{ bucket, key, title?, duration_ms? }], authors?, narrators?, summary?, cover?, chapters? }` | The record, `ready`; fails with `MissingFile` for a file storage does not have |
+| `audiobook-feed::books::import` | `{ asin, title, files: [{ bucket, key, title?, duration_ms? }], authors?, narrators?, summary?, cover?, chapters?, added_at? }`; `added_at` is when the book joined the feeds it comes from, so it keeps its dates and its place in the library feed | The record, `ready`; fails with `MissingFile` for a file storage does not have |
 | `audiobook-feed::sync` | `{}` | `started`: books whose copy was started or looked at; `already`, `skipped`. A copy under way or failed is looked at again only for the account it was started for, while its name still stands for the same account in Connect, never as the default; with `copy: all`, the sync account is resolved to its `account_id` once, and a book counts as copied only when its record is for that id and the book's marketplace. The feeds keep one record per book: a copy for another account or marketplace replaces a ready one when it starts, and the book is out of the feeds until that copy is ready. A copy left unfinished when its account was renamed is not looked at again by the sync, which finds accounts by name: add the book under the new name, and audible picks up its own copy, which is kept by `account_id` |
 | `audiobook-feed::feeds::mint` | `{ asin? }` | A new token for the library feed, or one book's, replacing the one before: `feed`, `address`, `token`, `with_token`, shown this once. Denied to agents |
 | `audiobook-feed::feeds::revoke` | `{ asin? }` | `{ feed, revoked }`: that feed opens for nobody until a new token is minted |
@@ -91,11 +92,11 @@ A feed asks for its token and a file for its own file token or its feed's (`401`
 | `GET /audiobooks/books/:asin/cover` | The cover |
 | `GET /audiobooks/books/:asin/chapters` | The chapters, as Podcasting 2.0 JSON |
 
-A book copied from Audible is one episode, its chapters inside the M4B (which Apple Podcasts and most apps show) and in the chapters route. A book imported in parts is one episode per part, numbered, GUIDs `<asin>-000`, `<asin>-001`.
+A book copied from Audible is one episode, its chapters inside the M4B (which Apple Podcasts and most apps show) and in the chapters route. A book imported in parts is one episode per part, numbered, GUIDs `<asin>-000`, `<asin>-001`. A book's own feed says it is an audiobook (`podcast:medium`).
 
 ## Moving books from another server
 
-Books already converted elsewhere come in without downloading or converting again: copy the files into the storage bucket, then call `audiobook-feed::books::import` per book with its files in order. Copy the audio only; the encrypted originals are not needed. The routes change, so each podcast app subscribes again to the new address.
+Books already converted elsewhere come in without downloading or converting again: copy the files into the storage bucket, then call `audiobook-feed::books::import` per book with its files in order, and the date it had there as `added_at`. Copy the audio and the cover only; the encrypted originals are not needed. The routes change, so each podcast app subscribes again to the new address.
 
 ## Permissions
 

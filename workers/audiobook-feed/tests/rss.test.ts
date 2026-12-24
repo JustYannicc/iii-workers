@@ -86,6 +86,7 @@ test("a whole book is one episode with its chapters, escaped, never listed in a 
   assert.match(xml, /<itunes:duration>0:02:30<\/itunes:duration>/u);
   assert.match(xml, /<itunes:block>Yes<\/itunes:block>/u);
   assert.match(xml, /<itunes:type>serial<\/itunes:type>/u);
+  assert.match(xml, /<podcast:medium>audiobook<\/podcast:medium>/u);
   assert.doesNotMatch(
     xml,
     /token|https:[^"<]*\?/u,
@@ -107,6 +108,7 @@ test("a book in parts is an episode per part, in order, with the old feeds' GUID
     links
   );
   assert.equal(xml.match(/<item>/gu)?.length, 3);
+  assert.doesNotMatch(xml, /podcast:medium/u, "the library is no one book");
   assert.match(xml, /<guid isPermaLink="false">B0EXAMPLE2-000<\/guid>/u);
   assert.match(xml, /<guid isPermaLink="false">B0EXAMPLE2-001<\/guid>/u);
   assert.match(xml, /<title>Part One<\/title>/u);
