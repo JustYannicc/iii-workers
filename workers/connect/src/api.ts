@@ -12,7 +12,6 @@ import {
 import type { HttpClientResponse } from "effect/http";
 
 import {
-  keyNeverWorked,
   keyWorked,
   membersOf,
   modifyAccount,
@@ -1687,7 +1686,7 @@ const canPass = (service: Service) =>
   service.auth.type === "api_key" && provingRequest(service) === undefined;
 
 /**
- * Notes such a 401, and answers whether it counts: only a second one does, minutes after the first
+ * Notes such a 401, and answers whether it ended the key, or was its first use: only a second one does, minutes after the first
  * (nextNo), with nothing that worked in between, and where a check of its suite is free, only what
  * that check says there and then ends the key. Not on a key's first use, at a path that would have
  * shown it to work: that one counts
@@ -1751,11 +1750,14 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     }
     return Option.some(noted);
   });
+  // A request that worked while this was written found nothing to take back, and forgot it.
+  noteRefusal(record);
   if (!counts) {
-    return false;
+    return "kept" as const;
   }
   if (free && !firstUse) {
-    return askSuite === undefined ? false : yield* askSuite(record);
+    const ended = askSuite === undefined ? false : yield* askSuite(record);
+    return ended ? ("ended" as const) : ("kept" as const);
   }
   // Ended here and not by whoever is told, since only here is it known what would take it back: a
   // request that worked since the refusal was judged keeps the key.
@@ -1764,7 +1766,7 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
     record,
     service.name,
     say(
-      keyNeverWorked(record)
+      firstUse
         ? "credentials.key-refused-first-use"
         : "credentials.key-refused",
       { service: nameOf(service) }
@@ -1775,7 +1777,10 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
       return !worked && sameKey(stored, record);
     }
   );
-  return !worked;
+  if (worked) {
+    return "kept" as const;
+  }
+  return firstUse ? ("first_use" as const) : ("ended" as const);
 });
 
 /** The description with an Amazon device sign-in's store in place of api.base_url, when one is named. */
@@ -1889,8 +1894,13 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       // a declared key-specific refusal speaks, and a plain 401 does, but not a refusal read
       // from a body alone. Where a 401 may pass, only its second does.
       if (!keyRefused && response.refusedInBody !== true && canPass(service)) {
-        const refused = yield* saidNoTo(service, record, request);
-        return { keyRefused, refused, response };
+        const became = yield* saidNoTo(service, record, request);
+        return {
+          // Said as any refused key's, and not asked for again: only a first use has its own words.
+          keyRefused: became === "ended",
+          refused: became !== "kept",
+          response,
+        };
       }
       return {
         keyRefused,

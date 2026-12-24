@@ -19,8 +19,9 @@
 // Limits, outages, silence and a store connect may not read say nothing, however often.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import { findAccount, services } from "../src/accounts.ts";
@@ -1071,6 +1072,68 @@ test("many requests refused at once ask the suite's check once, and not again wi
         1
       );
       assert.equal((yield* row).status, "connected");
+    })
+  );
+});
+
+test("a refusal written after a request that worked meanwhile is still taken back by the next that does", async () => {
+  const written = Promise.withResolvers<undefined>();
+  const goesOn = Promise.withResolvers<undefined>();
+  let holds = false;
+  const { answers, run } = stage(({ functionId, payload }, proceed) => {
+    if (
+      !holds ||
+      functionId !== stateSwap.id ||
+      !JSON.stringify(payload).includes('"connect.accounts"')
+    ) {
+      return proceed;
+    }
+    holds = false;
+    written.resolve(undefined);
+    return Effect.promise(async () => {
+      await goesOn.promise;
+    }).pipe(Effect.andThen(proceed));
+  });
+  await run(
+    Effect.gen(function* meanwhile() {
+      yield* paste(ALONE);
+      yield* routeOf(ALONE);
+      const read = yield* findAccount(ALONE.id, (yield* row).account);
+      answers.reply = ANSWERS["401"];
+      holds = true;
+      const refused = yield* Effect.forkChild(answeredLate(read));
+      yield* Effect.promise(async () => {
+        await written.promise;
+      });
+      answers.reply = {};
+      yield* answeredLate(read);
+      goesOn.resolve(undefined);
+      yield* Fiber.join(refused);
+      const noted = yield* findAccount(ALONE.id, read.account);
+      assert.equal(noted.first_no?.of, "credential");
+      yield* answeredLate(read);
+      const after = yield* findAccount(ALONE.id, read.account);
+      assert.equal(after.first_no, undefined);
+    })
+  );
+});
+
+test("a key no request can show to work is not said to be refused on its first use at its second 401", async () => {
+  const { answers, run } = stage();
+  const { key_check: _paths, ...api } = ALONE.api;
+  const unnamed: Service = { ...ALONE, api };
+  await run(
+    Effect.gen(function* aMonth() {
+      yield* paste(unnamed);
+      yield* routeOf(unnamed);
+      yield* TestClock.adjust("30 days");
+      answers.reply = ANSWERS["401"];
+      yield* routeOf(unnamed);
+      yield* TestClock.adjust("5 minutes");
+      const told = yield* routeOf(unnamed).pipe(Effect.flip);
+      assert.equal((yield* row).reason, "Routes refused the key.");
+      assert.ok(told._tag === "SignInRequired");
+      assert.equal(told.reason, "Routes refused the key.");
     })
   );
 });
