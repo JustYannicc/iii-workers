@@ -102,12 +102,14 @@ const evidence = (
   accounts: readonly Account[],
   loads: readonly Load[],
   people: readonly number[],
-  claude: boolean
+  claude: boolean,
+  extra: readonly number[] = []
 ) => {
   const cache: LayoutCache = new Map();
   const byAccount = Map.groupBy(loads, (load) => load.account);
   const provider = claude ? "claude" : "codex";
-  const readings = times.map((at): Reading => {
+  const instants = [...times, ...extra].toSorted((a, b) => a - b);
+  const readings = instants.map((at): Reading => {
     const routes = accounts.flatMap((account) => {
       if (account.from > at || at >= account.to) {
         return [];
@@ -338,9 +340,9 @@ test.each(cases)(
       }
     }
     if (after.breach) {
-      // Never warn where the full history says there is enough. If an account
-      // joined or left it says nothing, which is no proof of enough. Then the
-      // same planner has to warn for the weeks after the stop alone.
+      // Never warn where the full history has an answer and would not warn.
+      // If an account joined or left it has none, which is no proof of enough.
+      // Then the planner has to warn for the weeks after the stop alone.
       const counted = full.plans[0]?.required !== null;
       const alone = counted ? full : answer(since(input, index + 1), provider);
       assert.equal(alone.breach, true);
@@ -378,6 +380,43 @@ test("a Claude run never estimates past its end when readings follow", () => {
   assert.ok(full.dial && after.dial);
   assert.ok(after.dial.sparePercent >= full.dial.sparePercent);
   assert.equal(after.dial.additional, 0);
+});
+
+test("a Claude run estimates nothing at its end, even for a limit refilled there", () => {
+  // The session that opens five hours before week four ends with week three.
+  const closing = start + 3 * week;
+  const account = {
+    edge: 0,
+    from: start,
+    name: "slot",
+    refill: 4,
+    to: Infinity,
+  };
+  const loads = [
+    [start + 0.9 * week, 100],
+    [start + 1.9 * week, 100],
+    [closing - 2 * hour, 7980],
+    [start + 3.9 * week, 100],
+  ].map(([at = 0, amount = 0]) => ({
+    account: account.name,
+    amount,
+    at,
+    fable: false,
+  }));
+  const { input, provider } = evidence([account], loads, [4, 4, 4, 4], true, [
+    closing - 2000,
+  ]);
+  const full = answer(input, provider);
+  // The stop also takes the reading two seconds before the week ends.
+  const kept = input.history.filter(
+    (row) => Math.abs(row.at - closing) >= minute
+  );
+  const after = answer({ ...input, history: kept }, provider);
+  assert.equal(full.plans[0]?.required, 1);
+  assert.equal(after.plans[0]?.minimumAccounts, 1);
+  assert.ok(full.dial && after.dial);
+  assert.equal(after.dial.upperBound, true);
+  assert.ok(after.dial.sparePercent >= full.dial.sparePercent);
 });
 
 test("the fixed seeds reach every kind of history and answer", () => {

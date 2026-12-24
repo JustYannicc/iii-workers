@@ -205,10 +205,10 @@ const closingEstimate = (
     return;
   }
   const observed = valueAt(frame.values, window.offset);
-  // Never estimate past training if real readings follow it. They belong
-  // to a week that proves nothing here.
+  // Real readings can follow the last one of training. Never estimate there,
+  // whichever limit refills. Leaving it out can only lower the bound.
   const extra =
-    observed === boundary - 1 || (readOn && end > cutoff)
+    observed === boundary - 1 || (readOn && through === cutoff)
       ? 0
       : closingDebit(
           limit - valueAt(frame.values, window.offset + 1),
