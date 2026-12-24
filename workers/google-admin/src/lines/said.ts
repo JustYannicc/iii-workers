@@ -55,6 +55,38 @@ const SHORT = 8;
 export const ending = (id: string) =>
   whole(id.length > SHORT ? `…${id.slice(-SHORT)}` : id);
 
+/**
+ * A list by what is new in it, each with the one it comes after, and how many of it stay as they
+ * are; `shown` and `added` hold the same texts.
+ */
+export const newSaid = (shown: readonly string[], added: readonly string[]) => {
+  const left = [...added];
+  const runs: {
+    readonly after: string | undefined;
+    readonly names: string[];
+  }[] = [];
+  let last: string | undefined;
+  let isInRun = false;
+  for (const each of shown) {
+    const at = left.indexOf(each);
+    if (at === -1) {
+      last = each;
+    } else {
+      left.splice(at, 1);
+      if (!isInRun) {
+        runs.push({ after: last, names: [] });
+      }
+      runs.at(-1)?.names.push(each);
+    }
+    isInRun = at !== -1;
+  }
+  const fresh = runs.map(
+    ({ after, names }) =>
+      `${names.join(", ")} ${after === undefined ? "first" : `after ${after}`}`
+  );
+  return `${runs.length === 0 ? "nothing new" : `new ${fresh.join(", ")}`}, ${shown.length - added.length} stay as they are`;
+};
+
 /** The line of a call as an account, from what it does. */
 export const lineOf =
   <Input extends { readonly account?: string | undefined }>(

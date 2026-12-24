@@ -1,8 +1,18 @@
 // The lines about one person of the Workspace: their account, addresses, photo and apps.
-import type { Schema } from "effect";
+import { Schema } from "effect";
 
+import { partsOf } from "../custom-values.ts";
 import { quoted, whole } from "../words.ts";
-import { either, ending, exact, joined, lineOf, named, said } from "./said.ts";
+import {
+  either,
+  ending,
+  exact,
+  joined,
+  lineOf,
+  named,
+  newSaid,
+  said,
+} from "./said.ts";
 
 export type Admin = "admin" | "no" | "super_admin";
 
@@ -37,26 +47,60 @@ export interface UserFields {
   readonly suspended?: boolean;
 }
 
-/** Each value of the Workspace's own fields, by schema and field: whole, since one can be an address. */
-const customSaid = (values: CustomValues) =>
-  Object.entries(values)
-    .flatMap(([schema, fields]) =>
-      Object.entries(fields).map(
-        ([field, value]) =>
-          `${whole(`${schema}.${field}`)} ${value === null ? "emptied" : `= ${whole(value)}`}`
+type SomeValues = Readonly<
+  Record<string, Readonly<Record<string, readonly Json[]>>>
+>;
+
+const isList = Schema.is(Schema.Array(Schema.Json));
+/** One of the several values of a field, with its type; whole, since it can be an address. */
+const oneSaid = (item: Json) => {
+  const one = partsOf(item);
+  if (one === undefined) {
+    return whole(item);
+  }
+  const { customType, type, value } = one;
+  const kind = joined([
+    type,
+    customType === undefined ? undefined : whole(customType),
+  ]);
+  return `${whole(value)}${kind === "" ? "" : ` (${kind})`}`;
+};
+
+const valueSaid = (value: Json, added: readonly Json[] | undefined) => {
+  if (value === null) {
+    return " emptied";
+  }
+  if (!isList(value)) {
+    return ` = ${whole(value)}`;
+  }
+  const values = value.map(oneSaid);
+  if (added !== undefined) {
+    return `: ${newSaid(values, added.map(oneSaid))}`;
+  }
+  return values.length === 0 ? " emptied" : ` = ${values.join(", ")}`;
+};
+
+/** Each value of the Workspace's own fields, by schema and field. */
+const customSaid =
+  (added: SomeValues = {}) =>
+  (values: CustomValues) =>
+    Object.entries(values)
+      .flatMap(([schema, fields]) =>
+        Object.entries(fields).map(
+          ([field, value]) =>
+            `${whole(`${schema}.${field}`)}${valueSaid(value, added[schema]?.[field])}`
+        )
       )
-    )
-    .join(", ");
+      .join(", ");
 
 /** The values a list leaves out of the one a field has. */
-const valuesGoneSaid = (
-  gone: Readonly<Record<string, Readonly<Record<string, readonly Json[]>>>>
-) =>
+const valuesGoneSaid = (gone: SomeValues) =>
   Object.entries(gone)
     .flatMap(([schema, fields]) =>
-      Object.entries(fields).map(
-        ([field, values]) =>
-          `; ${whole(`${schema}.${field}`)} LOSES ${values.map(whole).join(", ")}`
+      Object.entries(fields).map(([field, values]) =>
+        values.length === 0
+          ? ""
+          : `; ${whole(`${schema}.${field}`)} LOSES ${values.map(oneSaid).join(", ")}`
       )
     )
     .join("");
@@ -74,7 +118,7 @@ const fieldsSaid = (isAmple: boolean) => ({
         "need not change their password at the next sign-in"
       )
     : either("must change password", "need not change password"),
-  customSchemas: customSaid,
+  customSchemas: customSaid(),
   includeInGlobalAddressList: either(
     "shown in the directory",
     "hidden from the directory"
@@ -180,11 +224,11 @@ export const updateUserLine = lineOf(
       admin_now,
       changes,
       values_gone = {},
+      values_new,
       ...user
     }: OnUser & {
-      readonly values_gone?:
-        | Readonly<Record<string, Readonly<Record<string, readonly Json[]>>>>
-        | undefined;
+      readonly values_gone?: SomeValues | undefined;
+      readonly values_new?: SomeValues | undefined;
       readonly admin_now: Admin;
       readonly changes: UserFields & {
         readonly name?: Name;
@@ -198,6 +242,7 @@ export const updateUserLine = lineOf(
       {
         name: nameSaid,
         ...fieldsSaid(isAmple),
+        customSchemas: customSaid(values_new),
         primaryEmail: (address: string) =>
           isAmple
             ? `new address ${whole(address)} to sign in with, the old one stays an alias`
