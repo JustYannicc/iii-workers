@@ -191,18 +191,16 @@ for (const [id, published_now] of [
 }
 
 test("an editor is added as a Drive writer; a responder waits for google-drive to set the published view", async () => {
-  const editor = await allowed(shareForm, {
+  const editor = await runs(shareForm, {
     account: "work",
     email: "ada@example.com",
     id: "form1",
     message: "For the plans",
-    name_now: "Summer party",
     role: "editor",
     type: "user",
   });
-  const responder = await allowed(shareForm, {
+  const responder = await runs(shareForm, {
     id: "form1",
-    name_now: "Summer party",
     role: "responder",
     type: "anyone",
   });

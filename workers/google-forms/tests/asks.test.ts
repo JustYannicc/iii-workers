@@ -24,7 +24,6 @@ import {
   NotWhatWasApproved,
   setPublishSettings,
   setSettings,
-  shareForm,
   trashAny,
   updateForm,
 } from "../src/contracts.ts";
@@ -216,14 +215,6 @@ const binning = {
   name_now: "Summer party",
   published_now: true,
 };
-const sharing = {
-  account: "a3",
-  email: "ada@example.com",
-  id: "a3-party",
-  name_now: "Summer party",
-  role: "editor",
-  type: "user",
-} as const;
 
 interface Failed extends Error {
   readonly _tag: string;
@@ -247,7 +238,6 @@ waits(batchUpdateAny, change);
 waits(deleteItem, deleting);
 waits(setPublishSettings, publishing);
 waits(trashAny, binning);
-waits(shareForm, sharing);
 
 test("an approved change of a published form goes to Google without the titles read", async () => {
   const { changes, success } = await allowed(batchUpdateAny, change);
@@ -303,7 +293,6 @@ held(deleteItem, dropping, { item_kind: "question" }, "other_item");
 held(deleteItem, dropping, { item_title_now: "x" }, "other_item");
 held(trashAny, binning, { name_now: "x" }, "other_name");
 held(trashAny, binning, { published_now: null }, "published_or_not");
-held(shareForm, sharing, { name_now: "x" }, "other_name");
 held(setPublishSettings, publishing, { title_now: "x" }, "other_title", {
   permissions: ANYONE,
 });

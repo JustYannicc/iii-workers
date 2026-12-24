@@ -10,7 +10,6 @@ import { ASKING, heldTo, leftTo } from "./asks.ts";
 import {
   copyForm,
   CopyMayBePublished,
-  describeShare,
   describeTrashAny,
   NeedsAnotherRoute,
   renameForm,
@@ -19,7 +18,7 @@ import {
   trashForm,
 } from "./contracts.ts";
 import { drive, theForm } from "./drive.ts";
-import { shareLine, trashLine } from "./form-lines.ts";
+import { trashLine } from "./form-lines.ts";
 import { publish } from "./forms.ts";
 import { describing, takesAll } from "./takes.ts";
 
@@ -130,8 +129,7 @@ export const renameFormLive = implement(renameForm, (input) =>
 
 export const shareFormLive = implement(shareForm, (input) =>
   Effect.gen(function* share() {
-    yield* requirePersonApproval(shareForm);
-    yield* takesAll(shareForm, input);
+    const { file } = yield* theForm(input);
     if (input.role === "responder") {
       return yield* new NeedsAnotherRoute({
         capability: "letting people respond to a form",
@@ -139,8 +137,6 @@ export const shareFormLive = implement(shareForm, (input) =>
           "google-drive::permissions::create, once it sets view: published, the permission Drive gives a form's responders",
       });
     }
-    const { details, file } = yield* theForm(input);
-    yield* heldTo("other_name", details.name === input.name_now);
     const permission = yield* drive(createPermission, {
       account: file.account,
       file_id: file.id,
@@ -162,5 +158,4 @@ export const fileHandlers = [
   renameFormLive,
   shareFormLive,
   describing(describeTrashAny, trashLine),
-  describing(describeShare, shareLine),
 ] as const;
