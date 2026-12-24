@@ -23,7 +23,12 @@ import {
   sayOnChange,
 } from "iii-effect";
 
-import { clearRecords, keptUnder, lockScopeOf } from "./changes-forget.ts";
+import {
+  clearRecords,
+  dropLockWithoutRecords,
+  keptUnder,
+  lockScopeOf,
+} from "./changes-forget.ts";
 import { lookOf } from "./changes-look.ts";
 import { PollFailed, PollOutput, pollId } from "./changes-shapes.ts";
 import type {
@@ -217,6 +222,9 @@ export const changes = <C extends Change, R = never, RE = never>(
                   reason: `state did not answer: ${failure.message}`,
                 })
               )
+            ),
+            Effect.tapError(() =>
+              dropLockWithoutRecords(scope, recordKeyOf(key, at))
             )
           );
 
