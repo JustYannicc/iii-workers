@@ -133,16 +133,21 @@ const TYPED: ReadonlySet<string> = new Set([
   "InterpolationPoint.value",
 ]);
 
-/** Refuses a formula that may reach outside the spreadsheet, wherever Google reads one. */
+/**
+ * Refuses a formula that may reach outside the spreadsheet, wherever Google reads one, and one that
+ * is no text, which nobody could read for that. An address is text too.
+ */
 const whyNotHeld = (type: string, field: string, held: Json) => {
   const at = `${type}.${field}`;
-  if (!isText(held)) {
+  const isFormula = FORMULAS.has(at);
+  if (!isFormula && !TYPED.has(at) && field !== "uri") {
     return;
   }
-  const typed = FORMULAS.has(at) && !held.startsWith("=") ? `=${held}` : held;
-  return (FORMULAS.has(at) || TYPED.has(at)) && !staysInside(typed)
-    ? REACHES
-    : undefined;
+  if (!isText(held)) {
+    return `${field} in Google's ${type} is written as text`;
+  }
+  const typed = isFormula && !held.startsWith("=") ? `=${held}` : held;
+  return field === "uri" || staysInside(typed) ? undefined : REACHES;
 };
 
 export const GoogleRequest = Schema.Record(Schema.String, Schema.Json)
