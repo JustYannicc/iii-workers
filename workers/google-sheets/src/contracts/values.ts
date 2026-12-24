@@ -2,7 +2,7 @@
 // data filter (a grid range, or where developer metadata is attached).
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { asking, change, closed } from "google-suite/asking";
+import { asking, change, closed, IN_HISTORY } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
@@ -235,6 +235,7 @@ export const clearValues = change({
     range: Range,
     spreadsheet_id: edited_spreadsheet_id,
   }),
+  keeps: IN_HISTORY,
   output: Schema.Struct({
     cleared_range: Schema.String,
     spreadsheet_id: Schema.String,
@@ -251,6 +252,7 @@ export const batchClearValues = change({
     ranges: Ranges,
     spreadsheet_id: edited_spreadsheet_id,
   }),
+  keeps: IN_HISTORY,
   output: Cleared,
 });
 
@@ -264,5 +266,6 @@ export const batchClearValuesByDataFilter = change({
     data_filters: DataFilters,
     spreadsheet_id: edited_spreadsheet_id,
   }),
+  keeps: IN_HISTORY,
   output: Cleared,
 });
