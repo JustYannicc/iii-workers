@@ -28,8 +28,8 @@ interface Held {
   readonly inUse: () => boolean;
   /** The atom it belongs to: an `Atom.family` keeps its members only while something holds them. */
   readonly owner: Atom.Atom<unknown>;
-  /** The visit that showed it last: what is on screen stays there for as long as that lasts. */
-  shownIn: Visit | undefined;
+  /** The visits that show it: what is on screen stays there for as long as its page is open. */
+  readonly shownIn: WeakSet<Visit>;
   /** When the visit that read it last showed it, in epoch milliseconds. */
   usedAt: number;
 }
@@ -363,7 +363,7 @@ export const makeAnswers = <A>(
         },
         inUse: () => users.has(key),
         owner,
-        shownIn: before?.shownIn,
+        shownIn: before?.shownIn ?? new WeakSet<Visit>(),
         stamp: began,
         usedAt: Date.now(),
       };
@@ -380,10 +380,10 @@ export const makeAnswers = <A>(
       const before = kept.get(key);
       if (before !== undefined) {
         // A read made again gives its answer up and takes it back: the same visit still shows it.
-        if (before.shownIn !== now && isExpired(before)) {
+        if (!before.shownIn.has(now) && isExpired(before)) {
           memory.forget(before);
         }
-        before.shownIn = now;
+        before.shownIn.add(now);
       }
       users.set(key, (users.get(key) ?? 0) + 1);
       return () => {

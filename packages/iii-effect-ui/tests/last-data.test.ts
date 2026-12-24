@@ -403,6 +403,24 @@ test("an old answer on screen stays there for as long as the page is open", asyn
   assert.deepEqual(visit(engine, Page).first, NOTHING);
 });
 
+test("a second pane that closes leaves the first one's old answer on screen", async () => {
+  clock();
+  const { engine, Page } = await readOnce(query(list, {}));
+  engine.answers(fails("TIMEOUT"));
+  vi.advanceTimersByTime(40 * MINUTE);
+  const left = visit(engine, Page);
+  await left.until({ locked: true, words: "one" });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+  });
+  const right = visit(engine, Page);
+  right.leave();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+  });
+  assert.equal(left.seen().words, "one");
+});
+
 test("a page open for hours keeps what it shows", async () => {
   clock();
   const { engine, Page } = await readOnce(query(list, {}));
