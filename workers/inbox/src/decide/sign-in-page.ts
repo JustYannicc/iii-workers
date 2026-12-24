@@ -73,6 +73,20 @@ export const notMade = page(
   paragraph("Open the link again. If it no longer works, make a new one.")
 );
 
+export const taken = page(
+  403,
+  "Another device decides already",
+  paragraph(
+    "Only one can. Remove its passkey first, on the computer that manages this installation, then make a new link."
+  )
+);
+
+export const tooMany = page(
+  429,
+  "Too many tries",
+  paragraph("Wait a minute, then open the link again.")
+);
+
 export const notSignedIn = page(
   403,
   "That didn't work",

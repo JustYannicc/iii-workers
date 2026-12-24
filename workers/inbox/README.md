@@ -91,12 +91,12 @@ Let a device decide, on the machine Inbox runs on, as its user and with the two 
 
 ```sh
 node dist/index.js passkey add             # prints a link: open it on the phone within ten minutes
-node dist/index.js passkey list            # one line per passkey, its name first
+node dist/index.js passkey list            # the passkey, its name first
 node dist/index.js passkey forget <name>   # a lost phone: it is signed out and can't sign in again
 ```
 
 - **No function decides.** The page is not reached through the engine, so an agent, a worker or a page in the console has nothing to call, and none can make a passkey. The gate takes a decision under this worker's name only with a signature by its key, over a challenge for exactly that call.
-- **Who gets in.** Whoever holds a passkey made from a link, and whom the device has just verified by fingerprint, face or PIN: a session of 15 minutes, in this browser alone. A link works once, for ten minutes, and a new one ends the one before. The worker keeps public halves and a hash of the link, never a secret, and no page shows a call without a session.
+- **Who gets in.** Whoever holds a passkey made from a link, and whom the device has just verified by fingerprint, face or PIN: a session of 15 minutes, in this browser alone. A link works once, for ten minutes, and a new one ends the one before. **One device at a time:** while there is a passkey, no link is made or taken, so whoever gets hold of one can't add a device beside the person's own. For a new phone, `forget` the old one first. After ten failed tries within a minute nobody can sign in until that minute is over. The worker keeps public halves and a hash of the link, never a secret, and no page shows a call without a session.
 - **What the passkey signs.** For an Allow the device asks again, and signs this showing of the page, the call's id, when it was asked, the digest of its arguments and which Allow it is. That is of no use for any other call, answer or showing. A wrong or missing signature decides nothing and uses the page up. **Deny** and **Take back** need the session alone. A decision must also be posted by the page itself, over its HTTPS origin, within ten minutes. A second tap decides nothing more and is told what the first did.
 - **Where the passkey lives.** The page asks the device for one that stays on it. Some keep it in the person's account instead, and it can then be used on their other devices, each asking for its own fingerprint or PIN. The page says which it became, and so does `passkey list`. A device that keeps its passkey may count its uses, and one whose count does not grow is refused. A copied one always says 0.
 - **What an Allow covers.** One call, with exactly the values shown, once. The gate itself refuses it for anything else.

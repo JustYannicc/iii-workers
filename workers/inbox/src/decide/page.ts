@@ -123,9 +123,12 @@ export interface Offer {
   readonly always?: Asked;
 }
 
+/** iii's function for a click or typing in its browser. What a click sets off, the gate can't tell. */
+const CLICK = "browser::act";
+
 /** What the wider answer covers, said before it can be given. */
 const always = (held: HeldCall, asked: Asked) =>
-  `<p>Or stop being asked: every later call of ${escape(visible(held.function_id))} in this chat then runs without asking, whatever it does, also when it sends, buys or deletes something. ${ENDS}</p><button name="decision" value="always" ${asking(asked)}>Allow in this chat from now on</button>`;
+  `<p>Or stop being asked: every later call of ${escape(visible(held.function_id))} in this chat then runs without asking, whatever it does, also when it sends, buys or deletes something.${held.function_id === CLICK ? " That is every click and key press on every website, payment pages too." : ""} ${ENDS}</p><button name="decision" value="always" ${asking(asked)}>Allow in this chat from now on</button>`;
 
 /** The answers, or after an answer that was not sent a link to them: a late second tap decides nothing. */
 const answers = (held: HeldCall, offer: Offer | undefined) => {

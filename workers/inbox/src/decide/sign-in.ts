@@ -1,17 +1,24 @@
 // Signing in with a passkey, and making one from a link. Neither is reached through the engine.
 import { randomBytes } from "node:crypto";
 
-import { Clock, Effect, Semaphore } from "effect";
+import { Clock, Effect, Option, Semaphore } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import type { Page } from "./document.ts";
 import { Once } from "./once.ts";
-import { askToMake, askToSign, madeWith, provenBy } from "./passkey-check.ts";
+import {
+  askToMake,
+  askToSign,
+  madeWith,
+  NotProven,
+  provenBy,
+} from "./passkey-check.ts";
 import { isInvited, keep, passkeysIn, spendInvite } from "./passkeys.ts";
 import { DECIDE_PATH } from "./place.ts";
 import type { Place } from "./place.ts";
 import type { Sessions } from "./sessions.ts";
 import * as pages from "./sign-in-page.ts";
+import { Tries } from "./tries.ts";
 
 const CHALLENGE_BYTES = 32;
 const newChallenge = () => randomBytes(CHALLENGE_BYTES).toString("base64url");
@@ -27,6 +34,7 @@ export class SignIn {
   }>();
   /** One check at a time, so a counter is never read before the last one is written. */
   private readonly checking = Semaphore.makeUnsafe(1);
+  private readonly tries = new Tries();
   private readonly place: Place;
   private readonly sessions: Sessions;
 
@@ -62,78 +70,91 @@ export class SignIn {
   /** Opens a session for whoever signed the challenge of this token. */
   enter(form: URLSearchParams) {
     const { sessions, signing } = this;
-    const proven = (challenge: string) =>
-      this.proves(challenge, form.get("proof") ?? "");
-    return Effect.gen(function* openSession() {
+    return this.limited((now) => {
+      const challenge = signing.take(form.get("token") ?? "", now);
+      return challenge === undefined
+        ? Effect.fail(new NotProven())
+        : this.proves(challenge, form.get("proof") ?? "").pipe(
+            Effect.map((passkey) => {
+              const to = form.get("to") ?? "";
+              return pages.signedIn(
+                ONWARD.test(to) ? to : DECIDE_PATH,
+                sessions.start(passkey, now)
+              );
+            })
+          );
+    }, pages.notSignedIn);
+  }
+
+  /**
+   * The two steps from a link to a passkey: the token is shown valid, then used up. One passkey at a
+   * time: whoever gets hold of a link can't add a device beside the person's own.
+   */
+  register(form: URLSearchParams) {
+    return passkeysIn(this.place.folder).length > 0
+      ? Effect.succeed(pages.taken)
+      : this.limited(
+          (now) =>
+            form.get("step") === "make"
+              ? this.finish(form, now)
+              : this.start(form.get("link") ?? "", now),
+          form.get("step") === "make" ? pages.notMade : pages.linkOver
+        );
+  }
+
+  /** Runs one try, unless too many failed just now. A failed one is counted and answered `refused`. */
+  private limited(
+    attempt: (now: number) => Effect.Effect<Page, NotProven, EvlogLogger>,
+    refused: Page
+  ) {
+    const { tries } = this;
+    return Effect.gen(function* tryOnce() {
       const log = yield* EvlogLogger;
       const now = yield* Clock.currentTimeMillis;
-      const challenge = signing.take(form.get("token") ?? "", now);
-      if (challenge === undefined) {
-        return pages.notSignedIn;
+      if (tries.isFull(now)) {
+        log.set({ decide: { shown: "too many tries" } });
+        return pages.tooMany;
       }
-      const passkey = yield* proven(challenge);
-      log.set({ decide: { signed_in: true } });
-      const to = form.get("to") ?? "";
-      return pages.signedIn(
-        ONWARD.test(to) ? to : DECIDE_PATH,
-        sessions.start(passkey, now)
-      );
-    }).pipe(
-      Effect.catchTag("NotProven", () =>
-        Effect.gen(function* refuse() {
-          (yield* EvlogLogger).set({ decide: { signed_in: false } });
-          return pages.notSignedIn;
-        })
-      )
-    );
-  }
-
-  /** The two steps from a link to a passkey: the token is shown valid, then used up. */
-  register(form: URLSearchParams): Effect.Effect<Page, never, EvlogLogger> {
-    return form.get("step") === "make"
-      ? this.finish(form)
-      : this.start(form.get("link") ?? "");
-  }
-
-  private start(link: string) {
-    const { making, place } = this;
-    return Effect.gen(function* startMaking() {
-      const now = yield* Clock.currentTimeMillis;
-      if (!isInvited(place.folder, link, now)) {
-        return pages.linkOver;
+      const page = yield* Effect.option(attempt(now));
+      const isShown = Option.isSome(page);
+      if (!isShown) {
+        tries.fail(now);
       }
-      const challenge = newChallenge();
-      const token = making.issue({ challenge, link }, now);
-      return pages.makePage(
-        { create: yield* askToMake(place, challenge) },
-        token
-      );
+      log.set({ decide: { shown: isShown } });
+      return Option.getOrElse(page, () => refused);
     });
   }
 
-  private finish(form: URLSearchParams) {
+  private start(link: string, now: number) {
     const { making, place } = this;
-    return Effect.gen(function* finishMaking() {
-      const now = yield* Clock.currentTimeMillis;
-      const started = making.take(form.get("token") ?? "", now);
-      if (started === undefined) {
-        return pages.notMade;
-      }
-      const { counter, passkey } = yield* madeWith(
-        place,
-        started.challenge,
-        form.get("proof") ?? "",
-        now
-      );
-      // Last, so that a device that failed can use its link again, and only one can use it up.
-      if (!spendInvite(place.folder, started.link, now)) {
-        return pages.linkOver;
-      }
-      keep(place.folder, passkey, counter);
-      (yield* EvlogLogger).set({
-        decide: { passkey_made: true, synced: passkey.synced },
-      });
-      return pages.madePage(passkey.synced);
-    }).pipe(Effect.catchTag("NotProven", () => Effect.succeed(pages.notMade)));
+    if (!isInvited(place.folder, link, now)) {
+      return Effect.fail(new NotProven());
+    }
+    const challenge = newChallenge();
+    const token = making.issue({ challenge, link }, now);
+    return askToMake(place, challenge).pipe(
+      Effect.map((create) => pages.makePage({ create }, token))
+    );
+  }
+
+  private finish(form: URLSearchParams, now: number) {
+    const { making, place } = this;
+    const started = making.take(form.get("token") ?? "", now);
+    return started === undefined
+      ? Effect.fail(new NotProven())
+      : madeWith(place, started.challenge, form.get("proof") ?? "", now).pipe(
+          Effect.map(({ counter, passkey }) => {
+            // Nothing from here on gives way to another device, so only one can be first. The link is used
+            // up last: a device that failed can open it again.
+            if (passkeysIn(place.folder).length > 0) {
+              return pages.taken;
+            }
+            if (!spendInvite(place.folder, started.link, now)) {
+              return pages.linkOver;
+            }
+            keep(place.folder, passkey, counter);
+            return pages.madePage(passkey.synced);
+          })
+        );
   }
 }
