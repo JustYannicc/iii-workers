@@ -18,6 +18,8 @@ import {
   transcriptionWorker,
   voice,
 } from "../src/transcription.ts";
+import { maxInline } from "../src/validation.ts";
+import { wav } from "../src/wav.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 const id = "12345678-aaaa-4321-8000-000000000000";
@@ -34,6 +36,7 @@ interface SpeechFixture {
   installed: boolean;
   text: string;
   calls: number;
+  heard: number[];
   beforeReply: Effect.Effect<void, unknown, IIIWorker>;
 }
 
@@ -45,6 +48,7 @@ const setup = async () => {
     installed: false,
     text: "Train",
     calls: 0,
+    heard: [],
     beforeReply: Effect.void,
   };
   const fake = serve(
@@ -54,9 +58,10 @@ const setup = async () => {
         stt: { backend: "whisper_cpp", installed: state.installed },
       })
     ),
-    implement(voice, () =>
+    implement(voice, ({ audio_base64: audio }) =>
       Effect.gen(function* answer() {
         state.calls += 1;
+        state.heard.push(Buffer.from(audio, "base64").length);
         yield* state.beforeReply.pipe(Effect.orDie);
         return { text: state.text };
       })
@@ -343,3 +348,43 @@ test.each(["before", "after"])(
     }
   }
 );
+
+// Seven minutes at 16 kHz: over what Voice takes at once.
+const long = () => {
+  const samples = Buffer.alloc(7 * 60 * 32_000, 1);
+  return wav({ frame: 2, rate: 16_000, samples }, 0, samples.length);
+};
+const saveLong = save(
+  { audio: "wav", id, createdAt: 1, source: "clip", text: "" },
+  long()
+);
+
+test("a recording over the inline limit is heard in pieces and kept as one transcript", async () => {
+  const { run, state, world } = await setup();
+  state.installed = true;
+  await run(saveLong);
+  await run(request);
+  await run(fillTranscripts);
+  assert.equal(state.calls, 2);
+  assert.ok(state.heard.every((bytes) => bytes <= maxInline));
+  assert.equal(
+    state.heard.reduce((sum, bytes) => sum + bytes - 44, 0),
+    7 * 60 * 32_000
+  );
+  const heard = await run(detail(id));
+  assert.equal(heard.transcript, "Train Train");
+  assert.equal(world.records.get(id)?.transcription, undefined);
+});
+
+test("cancelling between pieces sends no further audio and keeps nothing", async () => {
+  const { run, state, world, storage } = await setup();
+  state.installed = true;
+  await run(saveLong);
+  await run(request);
+  state.beforeReply = cancel.pipe(Effect.asVoid);
+  await run(fillTranscripts);
+  assert.equal(state.calls, 1);
+  assert.equal(world.records.get(id)?.transcription, undefined);
+  assert.equal(world.records.get(id)?.transcript, undefined);
+  assert.equal(storage.objects.size, 1);
+});

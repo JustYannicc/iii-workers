@@ -75,9 +75,9 @@ export const put = defineFunction({
 });
 
 export const get = defineFunction({
-  callers: "app",
+  callers: "any",
   description:
-    "Read a capture by id with up to 4 MiB of text and transcript. Use the device endpoint for larger captures.",
+    "Read one of the person's captures by id: its text, any transcript and its title, up to 4 MiB together. A recording's audio is not included.",
   error: CaptureError,
   id: "capture::get",
   input: Reference,
@@ -85,10 +85,33 @@ export const get = defineFunction({
   readOnly: true,
 });
 
-export const list = defineFunction({
-  callers: "app",
+export const search = defineFunction({
+  callers: "any",
   description:
-    "Read up to 100 recent previews, newest first. Open a capture by id for the full text.",
+    "Find the person's captures whose title, text or transcript hold every word of the query, newest first. Each result is an excerpt; read the capture by id for all of it.",
+  error: CaptureError,
+  id: "capture::search",
+  input: Schema.Struct({
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 })).annotate({
+        description: "How many captures to return at most; 20 when omitted",
+      })
+    ),
+    query: Schema.String.check(
+      Schema.isPattern(/\S/u),
+      Schema.isMaxLength(200)
+    ).annotate({
+      description: "Words to find, in any order and any case",
+    }),
+  }),
+  output: Schema.Array(PreviewSchema),
+  readOnly: true,
+});
+
+export const list = defineFunction({
+  callers: "any",
+  description:
+    "Read previews of the person's 100 newest captures, newest first. Read a capture by id for the full text.",
   error: CaptureError,
   id: "capture::recent",
   input: Schema.Struct({}),
@@ -99,7 +122,7 @@ export const list = defineFunction({
 export const transcribe = defineFunction({
   callers: "app",
   description:
-    "Request transcription of one short saved WAV, queue it without waiting, or cancel its pending request. The original stays unchanged.",
+    "Request transcription of one saved WAV, queue it without waiting, or cancel its pending request. The original stays unchanged.",
   error: CaptureError,
   id: "capture::transcribe",
   input: Schema.Struct({

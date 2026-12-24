@@ -8,6 +8,7 @@ import {
   listLive,
   putLive,
   savedLive,
+  searchLive,
   statusLive,
 } from "./handlers.ts";
 import { deviceListener } from "./listener.ts";
@@ -25,7 +26,15 @@ const worker = layer({
 });
 runMain(
   Layer.mergeAll(
-    serve(getLive, listLive, putLive, savedLive, statusLive, transcribeLive),
+    serve(
+      getLive,
+      listLive,
+      putLive,
+      savedLive,
+      searchLive,
+      statusLive,
+      transcribeLive
+    ),
     consolePage(new URL("../ui/dist/", import.meta.url)),
     deviceListener
   ).pipe(

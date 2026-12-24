@@ -1,9 +1,18 @@
 import { Effect } from "effect";
 import { implement, isObserved, raise } from "iii-effect";
 
-import { CaptureError, get, list, put, saved, status } from "./contracts.ts";
+import {
+  CaptureError,
+  get,
+  list,
+  put,
+  saved,
+  search as searchContract,
+  status,
+} from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { WakeTitles } from "./enrichment.ts";
+import { search } from "./search.ts";
 import type { Recording } from "./spool.ts";
 import { detail, recent, save } from "./store.ts";
 import { voice, WakeTranscription } from "./transcription.ts";
@@ -70,6 +79,10 @@ export const getLive = implement(get, ({ id }) =>
 
 export const listLive = implement(list, () =>
   recent().pipe(Effect.mapError(storageFailure))
+);
+
+export const searchLive = implement(searchContract, ({ limit, query }) =>
+  search(query, limit ?? 20).pipe(Effect.mapError(storageFailure))
 );
 
 export const statusLive = implement(status, () =>
