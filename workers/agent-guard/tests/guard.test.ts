@@ -339,6 +339,7 @@ test("the default list covers every known way around step A", () => {
     "aws::script::run",
     "home::backups::restore",
     "home::users::manage",
+    "zoho-people::admin-settings::update",
     "gateway::caps::list",
     "gateway::usage::overview",
     "gateway::usage::series",

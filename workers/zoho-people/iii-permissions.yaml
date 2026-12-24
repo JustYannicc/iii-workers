@@ -1,11 +1,21 @@
 # Agent permissions for the zoho-people worker. First match wins.
 #
 # Reading a person's attendance, time logs, jobs, leave, holidays, employee record and web-app pages
-# changes nothing, so an agent may do it without approval. Everything that writes to Zoho People
-# (check in or out, add, change or delete attendance entries, regularize, log, change or delete
-# time, create a timesheet, apply for or cancel leave) is left out and needs approval: it acts in
-# the person's name on their employer's records. So is zoho-people::pages::sign-in, which keeps a
-# Zoho sign-in in the browser worker's profile.
+# changes nothing, so an agent may do it without approval. Every write is left out: whether an
+# agent's call of one waits for the person is then up to the deployment's gate and its mode.
+#
+# The worker itself holds what reaches an approver or a colleague, or changes the employer's record,
+# to the person's approval of exactly that call (package person-approval), and refuses without it:
+# checking in and out, adding and changing attendance entries, regularizing, applying for and
+# cancelling every kind of request, timesheets, and another employee's time.
+#
+# What touches only the person's own time runs without asking: zoho-people::time-logs::create and
+# ::update, zoho-people::timers::start, ::pause and ::resume. Each refuses anybody else's.
+#
+# Keep zoho-people::time-logs::delete and zoho-people::attendance-entries::delete in approval-gate's
+# always_ask: the worker does not hold them to an approval yet, and Zoho documents no way back.
+#
+# The ::describe functions are what the person reads there; they change nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for. The same reads,
@@ -16,6 +26,9 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!zoho-people::on-config-change"
+  # Any setting of the organisation, in free text, for everybody in it: no approval of one call
+  # bounds that (onBehalf "administers"), so no agent reaches it. It refuses every call for now.
+  - "!zoho-people::admin-settings::update"
   - zoho-people::attendance-entries::list
   - zoho-people::attendance::get
   - zoho-people::attendance::list
@@ -37,3 +50,30 @@ rules:
   - zoho-people::time-logs::list
   - zoho-people::timers::get
   - zoho-people::timesheets::list
+  - zoho-people::admin-settings::update::describe
+  - zoho-people::approvals::decide::describe
+  - zoho-people::attendance-entries::create::describe
+  - zoho-people::attendance-entries::update::describe
+  - zoho-people::attendance::break-end::describe
+  - zoho-people::attendance::break-start::describe
+  - zoho-people::attendance::check-in::describe
+  - zoho-people::attendance::check-out::describe
+  - zoho-people::attendance::regularize::describe
+  - zoho-people::comp-off::cancel::describe
+  - zoho-people::comp-off::create::describe
+  - zoho-people::leave-grants::cancel::describe
+  - zoho-people::leave-grants::create::describe
+  - zoho-people::leave::cancel::describe
+  - zoho-people::leave::cancel-days::describe
+  - zoho-people::leave::create::describe
+  - zoho-people::on-duty::cancel::describe
+  - zoho-people::on-duty::create::describe
+  - zoho-people::permissions::cancel::describe
+  - zoho-people::permissions::create::describe
+  - zoho-people::remote-work::cancel::describe
+  - zoho-people::remote-work::create::describe
+  - zoho-people::time-logs::create-for::describe
+  - zoho-people::time-logs::update-for::describe
+  - zoho-people::timesheets::create::describe
+  - zoho-people::timesheets::decide::describe
+  - zoho-people::timesheets::withdraw::describe

@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { Failure, account, optional, reads } from "../shapes.ts";
+import { closed } from "./asking.ts";
 
 /** The browser worker is not running, or could not open the page. */
 export class BrowserUnavailable extends Schema.TaggedError<BrowserUnavailable>()(
@@ -62,13 +63,16 @@ export const signIn = defineFunction({
     "Opens Zoho People in iii's browser worker and waits for the person to sign in there, once: the browser keeps the sign-in for zoho-people::pages::read and for what the API refuses. It never sees or types a password; the person does, in the browser tab the console shows.",
   error: WebFailure,
   id: "zoho-people::pages::sign-in",
-  input: Schema.Struct({
-    account,
-    minutes: optional(
-      Schema.Int.check(Schema.isBetween({ maximum: 60, minimum: 1 })),
-      "How long to wait for the person; the sign_in_minutes setting unless given."
-    ),
-  }),
+  input: closed(
+    Schema.Struct({
+      account,
+      minutes: optional(
+        Schema.Int.check(Schema.isBetween({ maximum: 60, minimum: 1 })),
+        "How long to wait for the person; the sign_in_minutes setting unless given."
+      ),
+    })
+  ),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     signed_in: Schema.Boolean,
     url: Schema.String.annotate({

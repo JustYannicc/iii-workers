@@ -7,27 +7,37 @@ import { serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
+import * as attendanceChanges from "../src/attendance-changes.ts";
 import * as attendance from "../src/attendance.ts";
+import * as describing from "../src/describing.ts";
+import * as leaveChanges from "../src/leave-changes.ts";
 import * as leave from "../src/leave.ts";
 import * as pages from "../src/pages.ts";
 import { WEB_SCOPE } from "../src/pages.ts";
+import * as requestChanges from "../src/request-changes.ts";
 import * as requests from "../src/requests.ts";
-import { routesLive } from "../src/routes.ts";
+import * as routes from "../src/routes.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import * as time from "../src/time.ts";
 import * as timers from "../src/timers.ts";
+import * as timesheets from "../src/timesheets.ts";
 
 const handlers = [
   ...Object.values(attendance),
-  ...Object.values(leave).filter((each) => typeof each !== "function"),
+  ...Object.values(attendanceChanges),
+  ...Object.values(describing),
+  ...Object.values(leave),
+  ...Object.values(leaveChanges),
+  ...Object.values(requestChanges),
   ...Object.values(requests),
   pages.readPageLive,
   pages.signInLive,
+  ...Object.values(routes),
   ...Object.values(time),
   ...Object.values(timers),
-  ...routesLive,
-];
+  ...Object.values(timesheets),
+].filter((each) => typeof each === "object" && "spec" in each);
 
 /** Zoho's answer as connect hands it on when asked for bytes. */
 export const zoho = (body: unknown, status = 200): Answer => ({
@@ -46,9 +56,11 @@ export const timeLogDetails = (
   sent: Sent,
   owner: string | undefined,
   more: {
+    readonly jobName?: string;
     readonly timelogId?: string;
     readonly timerLog?: boolean;
     readonly type?: string;
+    readonly workDate?: string;
   } = {}
 ): Answer =>
   zoho({
@@ -65,6 +77,7 @@ export const timeLogDetails = (
           timelogId: sent.query?.timelogId,
           timerLog: true,
           type: "2",
+          workDate: "2026-03-05",
           ...more,
         },
       ],

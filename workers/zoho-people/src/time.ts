@@ -2,7 +2,6 @@
 // it takes when told), jobs, projects and clients on its newer one.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   Listed,
@@ -16,28 +15,24 @@ import {
 } from "./answers.ts";
 import {
   createTimeLog,
-  createTimeLogFor,
-  createTimesheet,
   deleteTimeLogs,
   listClients,
   listJobs,
   listProjects,
   listTimeLogs,
   listTimesheets,
-  describeCreateFor,
-  describeUpdateFor,
   updateTimeLog,
-  updateTimeLogFor,
 } from "./contracts/time.ts";
 import type { Job, Project, TimeLog, Timesheet } from "./contracts/time.ts";
 import { clockOf, clockOfMinutes, dayOf, hoursOf } from "./dates.ts";
 import { timeLogOwnedBy } from "./owner.ts";
 import { ask, emailOf, formatFor } from "./people.ts";
 import { service } from "./service.ts";
+import { NotTheirTime } from "./shapes.ts";
 
 const ISO = "yyyy-MM-dd";
 // The older API's success: { response: { result } }.
-const Result = <S extends Schema.Top>(result: S) =>
+export const Result = <S extends Schema.Top>(result: S) =>
   Schema.Struct({
     response: Schema.Struct({ result: Schema.optionalKey(result) }),
   });
@@ -152,7 +147,7 @@ const howLong = (input: { hours?: number; from?: string; to?: string }) => ({
 const loggedId = (body: typeof LoggedAnswer.Type) =>
   body.response.result?.[0]?.timeLogId;
 
-const create = (
+export const create = (
   input: typeof createTimeLog.input.Type,
   employee: string | undefined
 ) =>
@@ -180,13 +175,24 @@ const create = (
     return { id };
   });
 
-const update = (
+/** The time log as it is before a change, once Zoho said it is the employee's. */
+export const logToChange = Effect.fnUntraced(function* logToChange(
+  { account, id }: { readonly account?: string; readonly id: string },
+  employee: string | undefined
+) {
+  const row = yield* timeLogOwnedBy({ account, employee, id });
+  const before = timeLogOf(row, yield* formatFor(account));
+  return (
+    before ?? (yield* new NotTheirTime({ time_log_id: id, why: "unreadable" }))
+  );
+});
+
+export const change = (
   input: typeof updateTimeLog.input.Type,
   employee: string | undefined
 ) =>
   Effect.gen(function* changeTime() {
-    // The address below names somebody to Zoho; it does not say whose the time log is.
-    yield* timeLogOwnedBy({ account: input.account, employee, id: input.id });
+    // This address names somebody to Zoho; it does not say whose the time log is.
     const user = yield* emailOf(input.account, employee);
     const body = yield* ask({
       account: input.account,
@@ -204,7 +210,7 @@ const update = (
         ...howLong(input),
       },
     }).pipe(service.as(LoggedAnswer));
-    return { id: loggedId(body) ?? input.id };
+    return loggedId(body) ?? input.id;
   });
 
 // The contract refuses an employee here, so this is always the person's own time.
@@ -212,67 +218,11 @@ export const createTimeLogLive = implement(createTimeLog, (input) =>
   create(input, undefined)
 );
 
-export const createTimeLogForLive = implement(
-  createTimeLogFor,
-  ({ employee, ...input }) =>
-    Effect.gen(function* logTheirs() {
-      yield* requirePersonApproval(createTimeLogFor);
-      return yield* create(input, employee);
-    })
-);
-
 export const updateTimeLogLive = implement(updateTimeLog, (input) =>
-  update(input, undefined)
-);
-
-export const updateTimeLogForLive = implement(
-  updateTimeLogFor,
-  ({ employee, ...input }) =>
-    Effect.gen(function* changeTheirs() {
-      yield* requirePersonApproval(updateTimeLogFor);
-      return yield* update(input, employee);
-    })
-);
-
-const from = (account: string | undefined) =>
-  account === undefined ? "the default account" : `account ${account}`;
-
-const duration = (input: {
-  readonly hours?: number;
-  readonly from?: string;
-  readonly to?: string;
-}) =>
-  input.hours === undefined
-    ? `${input.from} to ${input.to}`
-    : `${input.hours} hours`;
-
-/** What a time log becomes, each only when given. */
-const changes = (input: typeof updateTimeLogFor.input.Type) =>
-  [
-    input.date === undefined ? undefined : `day ${input.date}`,
-    input.hours === undefined && input.from === undefined
-      ? undefined
-      : duration(input),
-    input.job_id === undefined ? undefined : `job ${input.job_id}`,
-    input.billable === undefined
-      ? undefined
-      : `${input.billable ? "" : "not "}billable`,
-    input.work_item === undefined ? undefined : `item "${input.work_item}"`,
-    input.description === undefined
-      ? undefined
-      : `description "${input.description}"`,
-  ].filter((each) => each !== undefined);
-
-export const describeCreateForLive = implementDescription(
-  describeCreateFor,
-  (input: typeof createTimeLogFor.input.Type) =>
-    `Log ${duration(input)} on ${input.date} for ${input.employee} in Zoho People, job ${input.job_id}${input.description === undefined ? "" : `, "${input.description}"`}, from ${from(input.account)}`
-);
-
-export const describeUpdateForLive = implementDescription(
-  describeUpdateFor,
-  (input: typeof updateTimeLogFor.input.Type) =>
-    `Change ${input.employee}'s time log ${input.id} in Zoho People to: ${changes(input).join(", ") || "nothing new"}; from ${from(input.account)}`
+  Effect.gen(function* changeOwn() {
+    const before = yield* logToChange(input, undefined);
+    return { before, id: yield* change(input, undefined) };
+  })
 );
 
 export const deleteTimeLogsLive = implement(deleteTimeLogs, (input) =>
@@ -461,36 +411,5 @@ export const listTimesheetsLive = implement(listTimesheets, (input) =>
           ];
     });
     return { more: rows.length === limit, timesheets: sheets };
-  })
-);
-
-export const createTimesheetLive = implement(createTimesheet, (input) =>
-  Effect.gen(function* timesheet() {
-    const user = yield* emailOf(input.account, input.employee);
-    const body = yield* ask({
-      account: input.account,
-      method: "POST",
-      path: "/people/api/timetracker/createtimesheet",
-      query: {
-        dateFormat: ISO,
-        description: input.description,
-        fromDate: input.from,
-        jobId: input.job_id,
-        projectId: input.project_id,
-        sendforApproval: input.submit,
-        timesheetName: input.name,
-        toDate: input.to,
-        user,
-      },
-    }).pipe(
-      service.as(
-        Result(
-          Schema.Struct({
-            timesheetId: Schema.optionalKey(Schema.Array(Schema.String)),
-          })
-        )
-      )
-    );
-    return { ids: body.response.result?.timesheetId ?? [] };
   })
 );

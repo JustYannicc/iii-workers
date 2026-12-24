@@ -4,27 +4,8 @@
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
+import { Listed, Row, at, given, idOf, numberOf, string } from "./answers.ts";
 import {
-  Listed,
-  Row,
-  at,
-  given,
-  idOf,
-  numberOf,
-  string,
-  unexpected,
-} from "./answers.ts";
-import {
-  cancelCompOff,
-  cancelGrant,
-  cancelOnDuty,
-  cancelPermission,
-  cancelRemoteWork,
-  createCompOff,
-  createGrant,
-  createOnDuty,
-  createPermission,
-  createRemoteWork,
   listCompOff,
   listGrants,
   listOnDuty,
@@ -40,12 +21,10 @@ import type {
   Permission,
   RemoteWork,
 } from "./contracts/requests.ts";
-import { clockOfMinutes, dayOf, formatDate, minutesOf } from "./dates.ts";
-import { recordIdOf } from "./leave.ts";
-import { ask, emailOf, formatFor } from "./people.ts";
+import { clockOfMinutes, dayOf, formatDate } from "./dates.ts";
+import { ask, formatFor } from "./people.ts";
 import { service } from "./service.ts";
 
-const OK = { ok: true as const };
 const Result = Schema.Struct({ result: Schema.optionalKey(Row) });
 const rowsOf = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value)
@@ -61,26 +40,6 @@ const approvalOf = (value: unknown) =>
   typeof value === "number"
     ? { approval_code: value }
     : given({ approval: string(value) });
-
-/** Every day from one to another, included, as ISO. */
-const daysBetween = (from: string, to: string): string[] => {
-  const days: string[] = [];
-  for (
-    let day = Date.parse(`${from}T00:00:00Z`);
-    day <= Date.parse(`${to}T00:00:00Z`);
-    day += 86_400_000
-  ) {
-    days.push(new Date(day).toISOString().slice(0, 10));
-  }
-  return days;
-};
-
-/** The person's employee record id, which some of these requests are raised with. */
-const myRecord = (account: string | undefined) =>
-  Effect.gen(function* record() {
-    const found = yield* service.find(account);
-    return yield* recordIdOf(found, yield* emailOf(account, undefined));
-  });
 
 // Working from home ---------------------------------------------------------------------------
 
@@ -129,37 +88,11 @@ export const listRemoteWorkLive = implement(listRemoteWork, (input) =>
   })
 );
 
-export const createRemoteWorkLive = implement(createRemoteWork, (input) =>
-  Effect.gen(function* askRemote() {
-    const format = yield* formatFor(input.account);
-    return yield* ask({
-      account: input.account,
-      form: {
-        description: input.description,
-        eDate: formatDate(input.to, format),
-        sDate: formatDate(input.from, format),
-        wfhReason: input.reason,
-      },
-      method: "POST",
-      path: "/api/attendance/wfh/request",
-    }).pipe(Effect.as(OK));
-  })
-);
-
-export const cancelRemoteWorkLive = implement(cancelRemoteWork, (input) =>
-  ask({
-    account: input.account,
-    form: { reason: input.reason, recordId: input.id },
-    method: "PATCH",
-    path: "/api/attendance/wfh/request",
-  }).pipe(Effect.as(OK))
-);
-
 // On duty ---------------------------------------------------------------------------------------
 
-export const listOnDutyTypesLive = implement(listOnDutyTypes, (input) =>
+export const onDutyTypes = (account: string | undefined) =>
   ask({
-    account: input.account,
+    account,
     method: "GET",
     path: "/people/api/attendance/getAllODTypes",
   }).pipe(
@@ -177,7 +110,10 @@ export const listOnDutyTypesLive = implement(listOnDutyTypes, (input) =>
       }),
       whole_days: at(result, "isOnDutyFullDayEnabled") !== false,
     }))
-  )
+  );
+
+export const listOnDutyTypesLive = implement(listOnDutyTypes, (input) =>
+  onDutyTypes(input.account)
 );
 
 const startIndex = (offset: number | undefined) =>
@@ -235,59 +171,11 @@ export const listOnDutyLive = implement(listOnDuty, (input) =>
   })
 );
 
-const PART = { half: 1, quarter: 2, whole: 0 } as const;
-const SESSION = { first: 1, second: 2 } as const;
-
-export const createOnDutyLive = implement(createOnDuty, (input) =>
-  Effect.gen(function* askOnDuty() {
-    const format = yield* formatFor(input.account);
-    const byHour = input.start !== undefined && input.end !== undefined;
-    const each = byHour
-      ? {
-          ftime: minutesOf(input.start ?? ""),
-          ttime: minutesOf(input.end ?? ""),
-        }
-      : {
-          dayTaken: PART[input.part ?? "whole"],
-          ...(input.half === undefined ? {} : { session: SESSION[input.half] }),
-        };
-    return yield* ask({
-      account: input.account,
-      method: "POST",
-      path: "/people/api/attendance/addOnDuty",
-      query: {
-        dataObj: JSON.stringify(
-          Object.fromEntries(
-            daysBetween(input.from, input.to).map((day) => [
-              formatDate(day, format),
-              each,
-            ])
-          )
-        ),
-        endDate: formatDate(input.to, format),
-        odType: input.type_id,
-        startDate: formatDate(input.from, format),
-        type: "addData",
-        unit: byHour ? "1" : "0",
-      },
-    }).pipe(Effect.as(OK));
-  })
-);
-
-export const cancelOnDutyLive = implement(cancelOnDuty, (input) =>
-  ask({
-    account: input.account,
-    method: "POST",
-    path: "/people/api/attendance/cancelOD",
-    query: { formId: input.form_id, ODId: input.id },
-  }).pipe(Effect.as(OK))
-);
-
 // Hourly permission -----------------------------------------------------------------------------
 
-export const listPermissionTypesLive = implement(listPermissionTypes, (input) =>
+export const permissionTypes = (account: string | undefined) =>
   ask({
-    account: input.account,
+    account,
     method: "GET",
     // Zoho's page names getPermissionApprovals in its address and this one in its answer's uri.
     path: "/people/api/attendance/getApplicablePermForUser",
@@ -323,7 +211,10 @@ export const listPermissionTypesLive = implement(listPermissionTypes, (input) =>
         ),
       };
     })
-  )
+  );
+
+export const listPermissionTypesLive = implement(listPermissionTypes, (input) =>
+  permissionTypes(input.account)
 );
 
 export const listPermissionsLive = implement(listPermissions, (input) =>
@@ -363,39 +254,6 @@ export const listPermissionsLive = implement(listPermissions, (input) =>
     });
     return { requests };
   })
-);
-
-export const createPermissionLive = implement(createPermission, (input) =>
-  Effect.gen(function* askPermission() {
-    const format = yield* formatFor(input.account);
-    const erecno = yield* myRecord(input.account);
-    return yield* ask({
-      account: input.account,
-      method: "POST",
-      path: "/people/api/attendance/applyPermission",
-      query: {
-        input: JSON.stringify(
-          given({
-            date: formatDate(input.date, format),
-            erecno,
-            fromTime: minutesOf(input.from),
-            permissionId: input.type_id,
-            reason: input.reason,
-            toTime: minutesOf(input.to),
-          })
-        ),
-      },
-    }).pipe(Effect.as(OK));
-  })
-);
-
-export const cancelPermissionLive = implement(cancelPermission, (input) =>
-  ask({
-    account: input.account,
-    method: "POST",
-    path: "/people/api/attendance/cancelPermission",
-    query: { formId: input.form_id, recordId: input.id },
-  }).pipe(Effect.as(OK))
 );
 
 // Compensatory off and leave grants ---------------------------------------------------------------
@@ -457,62 +315,6 @@ export const listCompOffLive = implement(listCompOff, (input) =>
   })
 );
 
-const DURATION = {
-  half: "HALF_DAY",
-  quarter: "QUARTER_DAY",
-  whole: "FULL_DAY",
-} as const;
-const asClock = (hours: number) => {
-  const minutes = Math.round(hours * 60);
-  return (
-    clockOfMinutes(minutes) ??
-    `${String(Math.floor(minutes / 60))}:${String(minutes % 60).padStart(2, "0")}`
-  );
-};
-
-export const createCompOffLive = implement(createCompOff, (input) =>
-  Effect.gen(function* askCompOff() {
-    const format = yield* formatFor(input.account);
-    const erecno = yield* myRecord(input.account);
-    const body = yield* ask({
-      account: input.account,
-      form: {
-        duration:
-          input.hours === undefined
-            ? DURATION[input.part ?? "whole"]
-            : asClock(input.hours),
-        employee_zoho_id: erecno,
-        expiry_date:
-          input.expires === undefined
-            ? undefined
-            : formatDate(input.expires, format),
-        reason: input.reason,
-        unit: input.hours === undefined ? "Days" : "Hours",
-        worked_date: formatDate(input.worked, format),
-        worked_time_from: input.worked_from,
-        worked_time_to: input.worked_to,
-      },
-      method: "POST",
-      path: "/api/v3/leave-tracker/compensatory",
-    }).pipe(service.as(Schema.Struct({ data: Row })));
-    const id = idOf(body.data.compensatory_id);
-    return id === undefined
-      ? yield* unexpected(
-          "Zoho said the compensatory off was asked for but gave no id"
-        )
-      : { id };
-  })
-);
-
-export const cancelCompOffLive = implement(cancelCompOff, (input) =>
-  ask({
-    account: input.account,
-    method: "PATCH",
-    params: { id: input.id },
-    path: `/api/v3/leave-tracker/compensatory/{id}`,
-  }).pipe(Effect.as(OK))
-);
-
 export const listGrantsLive = implement(listGrants, (input) =>
   Effect.gen(function* grants() {
     const format = yield* formatFor(input.account);
@@ -566,36 +368,4 @@ export const listGrantsLive = implement(listGrants, (input) =>
       more: body.is_next_available ?? rows.length === limit,
     };
   })
-);
-
-export const createGrantLive = implement(createGrant, (input) =>
-  Effect.gen(function* askGrant() {
-    const format = yield* formatFor(input.account);
-    const erecno = yield* myRecord(input.account);
-    const body = yield* ask({
-      account: input.account,
-      form: {
-        effective_from_date: formatDate(input.effective, format),
-        employee_zoho_id: erecno,
-        grant_count: input.count,
-        leave_type_id: input.type_id,
-        reason: input.reason,
-      },
-      method: "POST",
-      path: "/api/v3/leave-tracker/grant",
-    }).pipe(service.as(Schema.Struct({ data: Row })));
-    const id = idOf(body.data.id);
-    return id === undefined
-      ? yield* unexpected("Zoho said the grant was asked for but gave no id")
-      : { id };
-  })
-);
-
-export const cancelGrantLive = implement(cancelGrant, (input) =>
-  ask({
-    account: input.account,
-    method: "PATCH",
-    params: { id: input.id },
-    path: `/api/v3/leave-tracker/grant/{id}`,
-  }).pipe(Effect.as(OK))
 );

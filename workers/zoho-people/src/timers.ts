@@ -12,7 +12,6 @@ import {
   unexpected,
 } from "./answers.ts";
 import {
-  decideTimesheet,
   getTimer,
   pauseTimer,
   resumeTimer,
@@ -128,20 +127,3 @@ const toggle =
 
 export const pauseTimerLive = implement(pauseTimer, toggle("stop"));
 export const resumeTimerLive = implement(resumeTimer, toggle("start"));
-
-export const decideTimesheetLive = implement(decideTimesheet, (input) =>
-  ask({
-    account: input.account,
-    method: "POST",
-    path: "/people/api/timetracker/approvetimesheet",
-    query: {
-      approvalStatus: input.decision,
-      comments: input.comment,
-      timeLogs:
-        input.time_logs === undefined
-          ? undefined
-          : JSON.stringify(input.time_logs),
-      timesheetId: input.id,
-    },
-  }).pipe(Effect.as({ id: input.id }))
-);

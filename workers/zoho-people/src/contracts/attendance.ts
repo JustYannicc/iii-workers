@@ -4,7 +4,6 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import {
-  Clock,
   Day,
   Failure,
   Hours,
@@ -15,9 +14,7 @@ import {
   optional,
   reads,
   text,
-  writes,
 } from "../shapes.ts";
-import { WebFailure } from "./pages.ts";
 
 /** One check-in and its check-out, as the day's summary shows them. */
 export const Punch = Schema.Struct({
@@ -123,116 +120,4 @@ export const listEntries = defineFunction({
   id: "zoho-people::attendance-entries::list",
   input: Schema.Struct({ account, employee, ...range }),
   output: Schema.Struct({ entries: Schema.Array(Entry) }),
-});
-
-const Changed = Schema.Struct({ ok: Schema.Literal(true) });
-
-export const checkIn = defineFunction({
-  ...writes,
-  description:
-    "Checks the person in now, as the Check-in button in Zoho People does. Where Zoho does not let the person's role check in through its API, it presses that button on the web app instead, through iii's browser worker, once the person has signed in there with zoho-people::pages::sign-in; the note is not sent that way.",
-  error: WebFailure,
-  id: "zoho-people::attendance::check-in",
-  input: Schema.Struct({ account, note: text("A note on the check-in.") }),
-  output: Changed,
-});
-
-export const checkOut = defineFunction({
-  ...writes,
-  description:
-    "Checks the person out now, as the Check-out button in Zoho People does. Where Zoho does not let the person's role check out through its API, it presses that button on the web app instead, through iii's browser worker, once the person has signed in there with zoho-people::pages::sign-in; the note is not sent that way.",
-  error: WebFailure,
-  id: "zoho-people::attendance::check-out",
-  input: Schema.Struct({ account, note: text("A note on the check-out.") }),
-  output: Changed,
-});
-
-export const addAttendance = defineFunction({
-  ...writes,
-  description:
-    "Adds a check-in, and its check-out when given, for any day, past days included. Zoho lets only attendance admins add entries this way; anyone else corrects a past day with zoho-people::attendance::regularize.",
-  error: Failure,
-  id: "zoho-people::attendance-entries::create",
-  input: Schema.Struct({
-    account,
-    check_in: LocalTime,
-    check_out: optional(LocalTime, "The check-out that goes with it."),
-    employee,
-    time_zone: optional(
-      Schema.String,
-      "The time zone the times are in, such as Europe/Paris. The employee's own in Zoho unless given."
-    ),
-  }).check(
-    Schema.makeFilter(({ check_in, check_out }) =>
-      check_out === undefined || check_out > check_in
-        ? true
-        : "check_out must come after check_in"
-    )
-  ),
-  output: Schema.Struct({
-    added: Schema.Int,
-    skipped: Schema.Array(Schema.String).annotate({
-      description: "What Zoho said about each entry it did not add.",
-    }),
-  }),
-});
-
-const EntryRef = {
-  date: Day.annotate({ description: "The day the entry counts for." }),
-  id: Id.annotate({
-    description: "The entry's id, from zoho-people::attendance-entries::list.",
-  }),
-};
-
-export const updateAttendance = defineFunction({
-  ...writes,
-  description:
-    "Changes one attendance entry's check-in or check-out time, or its notes.",
-  error: Failure,
-  id: "zoho-people::attendance-entries::update",
-  input: Schema.Struct({
-    account,
-    ...EntryRef,
-    check_in: optional(LocalTime, "The new check-in."),
-    check_in_note: text("A note on the check-in."),
-    check_out: optional(LocalTime, "The new check-out."),
-    check_out_note: text("A note on the check-out."),
-  }),
-  output: Changed,
-});
-
-export const deleteAttendance = defineFunction({
-  ...writes,
-  description: "Deletes one attendance entry.",
-  error: Failure,
-  id: "zoho-people::attendance-entries::delete",
-  input: Schema.Struct({ account, ...EntryRef }),
-  output: Changed,
-});
-
-export const regularize = defineFunction({
-  ...writes,
-  description:
-    "Asks for a past day's attendance to be corrected to the times given, as Regularization in Zoho People does: the request goes to the person's approver, and the day changes once it is approved.",
-  error: Failure,
-  id: "zoho-people::attendance::regularize",
-  input: Schema.Struct({
-    account,
-    check_in: Clock.annotate({
-      description: "When the person actually checked in, as HH:MM.",
-    }),
-    check_out: Clock.annotate({
-      description: "When the person actually checked out, as HH:MM.",
-    }),
-    date: Day,
-    description: text("What happened, for the approver."),
-    reason: text(
-      "The reason, as the organisation names its reasons, such as Forgot to Check-Out."
-    ),
-  }).check(
-    Schema.makeFilter(({ check_in, check_out }) =>
-      check_out > check_in ? true : "check_out must come after check_in"
-    )
-  ),
-  output: Changed,
 });

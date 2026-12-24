@@ -110,7 +110,7 @@ test("exactly the functions that change nothing are read-only, and only those ar
     );
   }
   assert.deepEqual(
-    open.toSorted(),
+    open.filter((id) => !id.endsWith("::describe")).toSorted(),
     contracts
       .filter((each) => !WRITES.has(each.id))
       .map((each) => each.id)

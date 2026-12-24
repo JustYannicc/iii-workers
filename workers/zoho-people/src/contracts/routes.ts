@@ -4,18 +4,12 @@
 // route is built, so a caller's code does not change that day; until then it fails with
 // NeedsAnotherRoute, naming the route planned for it.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect/contract";
+import { NeedsPersonApproval } from "person-approval/contract";
 
-import {
-  Clock,
-  Day,
-  Failure,
-  Id,
-  account,
-  optional,
-  text,
-  writes,
-} from "../shapes.ts";
+import { Clock, Day, Failure, Id, account, optional, text } from "../shapes.ts";
+import { fitted, quoted, whole } from "../words.ts";
+import { refused } from "./asking.ts";
+import { saying } from "./said.ts";
 
 /** What Zoho's API does not offer, and the route that will do it. */
 export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
@@ -31,59 +25,89 @@ export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
 export const BROWSER =
   "iii's browser worker on Zoho People's own page, signed in through zoho-people::pages::sign-in";
 
-/** The capability and route of each refusing function, by its id, for its handler. */
-export const PLANNED = new Map<string, { capability: string; route: string }>();
-
-const refusing = (spec: {
-  id: string;
-  does: string;
-  capability: string;
-  route: string;
-}) => {
-  PLANNED.set(spec.id, { capability: spec.capability, route: spec.route });
-  return {
-    ...writes,
-    description: `${spec.does} Zoho's API does not offer this: it fails with NeedsAnotherRoute until the planned route, ${spec.route}, is built.`,
-    error: Schema.Union([Failure, NeedsAnotherRoute]),
-    id: spec.id,
+interface Planned<I, O> {
+  readonly capability: string;
+  readonly does: string;
+  readonly id: string;
+  readonly input: Schema.Codec<I, unknown> & {
+    readonly fields: Readonly<Record<string, Schema.Codec<unknown, unknown>>>;
   };
-};
+  readonly line: (input: I) => string;
+  readonly onBehalf?: "administers" | "sends";
+  readonly output: Schema.Codec<O, unknown>;
+  readonly route: string;
+}
+
+/** A function that waits for its route: its contract, its line, and the failure it answers. */
+const waiting = <I, O>({
+  capability,
+  does,
+  onBehalf = "sends",
+  route,
+  ...spec
+}: Planned<I, O>) => ({
+  ...refused({
+    ...spec,
+    description: `${does} Zoho's API does not offer this: it fails with NeedsAnotherRoute until the planned route, ${route}, is built.`,
+    error: Schema.Union([Failure, NeedsAnotherRoute, NeedsPersonApproval]),
+    onBehalf,
+    refuses: `Zoho People's API cannot ${capability}, and the route through its web app is not built.`,
+  }),
+  plan: { capability, route },
+});
 
 const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
-export const startBreak = defineFunction({
-  ...refusing({
-    capability: "start a break now",
-    does: "Starts a break now, as the Break button on Zoho People's home page does.",
-    id: "zoho-people::attendance::break-start",
-    route: `${BROWSER}: the home page's Break button`,
-  }),
+export const {
+  contract: startBreak,
+  describe: describeStartBreak,
+  plan: START_BREAK,
+} = waiting({
+  capability: "start a break now",
+  does: "Starts a break now, as the Break button on Zoho People's home page does.",
+  id: "zoho-people::attendance::break-start",
   input: Schema.Struct({
     account,
     name: text("The break's name, as the organisation names its breaks."),
   }),
+  line: ({ account: as, name }) =>
+    fitted(
+      () =>
+        `Start ${name === undefined ? "a break" : `the break ${whole(name)}`} now in Zoho People, on your employer's attendance record`,
+      as
+    ),
   output: Done,
+  route: `${BROWSER}: the home page's Break button`,
 });
 
-export const endBreak = defineFunction({
-  ...refusing({
-    capability: "end a break now",
-    does: "Ends the running break and resumes work, as Zoho People's home page does.",
-    id: "zoho-people::attendance::break-end",
-    route: `${BROWSER}: the home page's Resume button`,
-  }),
+export const {
+  contract: endBreak,
+  describe: describeEndBreak,
+  plan: END_BREAK,
+} = waiting({
+  capability: "end a break now",
+  does: "Ends the running break and resumes work, as Zoho People's home page does.",
+  id: "zoho-people::attendance::break-end",
   input: Schema.Struct({ account }),
+  line: ({ account: as }) =>
+    fitted(
+      () =>
+        "End your break now in Zoho People, on your employer's attendance record",
+      as
+    ),
   output: Done,
+  route: `${BROWSER}: the home page's Resume button`,
 });
 
-export const decideRequest = defineFunction({
-  ...refusing({
-    capability:
-      "approve or reject leave, regularization, permission, compensatory-off or leave-grant requests",
-    does: "Approves or rejects a request waiting for the person the account signed in as.",
-    id: "zoho-people::approvals::decide",
-    route: `${BROWSER}: the Approvals page (zoho-people::pages::read shows what waits), or Zoho Flow's Approve record`,
-  }),
+export const {
+  contract: decideRequest,
+  describe: describeDecideRequest,
+  plan: DECIDE_REQUEST,
+} = waiting({
+  capability:
+    "approve or reject leave, regularization, permission, compensatory-off or leave-grant requests",
+  does: "Approves or rejects a request waiting for the person the account signed in as.",
+  id: "zoho-people::approvals::decide",
   input: Schema.Struct({
     account,
     comment: text("A comment for the person who asked."),
@@ -97,30 +121,45 @@ export const decideRequest = defineFunction({
       "leave-grant",
     ]),
   }),
+  line: ({ account: as, comment, decision, id, kind }) =>
+    fitted(
+      (most) =>
+        `${decision === "approved" ? "APPROVE" : "REJECT"} somebody's ${kind} request in Zoho People (${id})${saying("comment", comment, most)}`,
+      as
+    ),
   output: Schema.Struct({ id: Id }),
+  route: `${BROWSER}: the Approvals page (zoho-people::pages::read shows what waits), or Zoho Flow's Approve record`,
 });
 
-export const withdrawTimesheet = defineFunction({
-  ...refusing({
-    capability: "withdraw a submitted timesheet",
-    does: "Takes a submitted timesheet back from approval, so it can be changed and sent again.",
-    id: "zoho-people::timesheets::withdraw",
-    route: `${BROWSER}: the timesheet's Withdraw action`,
-  }),
+export const {
+  contract: withdrawTimesheet,
+  describe: describeWithdrawTimesheet,
+  plan: WITHDRAW_TIMESHEET,
+} = waiting({
+  capability: "withdraw a submitted timesheet",
+  does: "Takes a submitted timesheet back from approval, so it can be changed and sent again.",
+  id: "zoho-people::timesheets::withdraw",
   input: Schema.Struct({
     account,
     id: Id.annotate({ description: "The timesheet." }),
   }),
+  line: ({ account: as, id }) =>
+    fitted(
+      () => `Take the timesheet ${id} back from its approver in Zoho People`,
+      as
+    ),
   output: Schema.Struct({ id: Id }),
+  route: `${BROWSER}: the timesheet's Withdraw action`,
 });
 
-export const cancelLeaveDays = defineFunction({
-  ...refusing({
-    capability: "cancel some days of a leave and keep the rest",
-    does: "Cancels some days of a multi-day leave request and keeps the others.",
-    id: "zoho-people::leave::cancel-days",
-    route: `${BROWSER}: the leave request's partial cancellation, where the organisation allows it`,
-  }),
+export const {
+  contract: cancelLeaveDays,
+  describe: describeCancelLeaveDays,
+  plan: CANCEL_LEAVE_DAYS,
+} = waiting({
+  capability: "cancel some days of a leave and keep the rest",
+  does: "Cancels some days of a multi-day leave request and keeps the others.",
+  id: "zoho-people::leave::cancel-days",
   input: Schema.Struct({
     account,
     days: Schema.NonEmptyArray(Day).annotate({
@@ -131,17 +170,29 @@ export const cancelLeaveDays = defineFunction({
     }),
     reason: text("Why, for the approver."),
   }),
+  line: ({ account: as, days, id, reason }) =>
+    fitted(
+      (most) =>
+        `Cancel ${days.join(", ")} of the leave request ${id} in Zoho People${saying("reason", reason, most)}. The approver can see it`,
+      as
+    ),
   output: Schema.Struct({ id: Id }),
+  route: `${BROWSER}: the leave request's partial cancellation, where the organisation allows it`,
 });
 
-export const changeSetting = defineFunction({
-  ...refusing({
-    capability:
-      "change the organisation's settings (attendance policy, breaks, geo or IP rules, leave types, time tracker rules)",
-    does: "Changes one of the organisation's Zoho People settings, for an administrator.",
-    id: "zoho-people::admin-settings::update",
-    route: `${BROWSER}: the Settings pages, as an administrator`,
-  }),
+/**
+ * Any setting of the organisation, said in free text: it changes the rules for everybody there, and
+ * no approval of one call bounds that (`onBehalf: "administers"`). Never through an agent.
+ */
+export const {
+  contract: changeSetting,
+  describe: describeChangeSetting,
+  plan: CHANGE_SETTING,
+} = waiting({
+  capability:
+    "change the organisation's settings (attendance policy, breaks, geo or IP rules, leave types, time tracker rules)",
+  does: "Changes one of the organisation's Zoho People settings, for an administrator.",
+  id: "zoho-people::admin-settings::update",
   input: Schema.Struct({
     account,
     area: Schema.Literals([
@@ -163,5 +214,13 @@ export const changeSetting = defineFunction({
       "A time it concerns, such as a shift or break start, as HH:MM."
     ),
   }),
+  line: ({ account: as, area, change, effective, start }) =>
+    fitted(
+      (most) =>
+        `Change your organisation's ${area} settings in Zoho People, for EVERYONE in it: ${quoted(change, most)}${start === undefined ? "" : `, at ${start}`}, ${effective === undefined ? "at once" : `from ${effective}`}`,
+      as
+    ),
+  onBehalf: "administers",
   output: Done,
+  route: `${BROWSER}: the Settings pages, as an administrator`,
 });
