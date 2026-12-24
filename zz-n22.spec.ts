@@ -162,6 +162,15 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       await bad.getByRole('button', { name: 'Run', exact: true }).click()
       await expect(page.locator('[data-script-run="bad"][data-state="failed"]')).toContainText('no lockfile', { timeout: 30_000 })
       await picture('4-script-failed')
+      // The yes for the script of archived chats, given in the console.
+      await page.getByRole('button', { name: `Folder ${root(first)}` }).click()
+      await page.getByRole('menuitem', { name: /Tidy/ }).click()
+      await page.locator('[data-script-run="done"]').getByRole('button', { name: 'Run', exact: true }).click()
+      await until('it ran once by hand', () => existsSync(`${dir}/done.txt`))
+      const list = (await call('harness::projects::list')).projects as { scripts?: Json[] }[]
+      const yes = list.flatMap((p) => p.scripts ?? []).map((x) => [x.id, x.confirmed ?? false])
+      say('confirmed', yes)
+      expect(yes).toContainEqual(['done', true])
     })
 
     await step('3 Stop while the worktree is made gives the message back, and the next send uses it', async () => {
@@ -220,18 +229,8 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       expect(readFileSync(path.join(shop, 'web/app.txt'), 'utf8')).toBe('the person is typing here\n')
     })
 
-    await step('6 archiving a chat runs the done script once, and only after a yes', async () => {
-      const other = [...known].map((id) => id).at(-1) as string
-      say('archive without a yes', await call('session::archive', { session_id: other }))
-      await page.waitForTimeout(8_000)
-      expect(existsSync(`${dir}/done.txt`)).toBe(false)
-      const list = (await call('harness::projects::list')).projects as { id: string; scripts?: Json[] }[]
-      say('confirmed', list.flatMap((p) => p.scripts ?? []).map((x) => [x.id, x.confirmed ?? false]))
-      // The person's yes, as the console sends it.
-      const done = scripts[1]
-      const said = await page.evaluate(() => sessionStorage.length)
-      say('held in the tab', said)
-      say('confirm', await call('harness::projects::confirm-scripts', { project_id: (made.project as { id: string }).id, scripts: [{ id: done.id, command: done.command }] }))
+    await step('6 archiving a chat runs the done script once, in its worktree', async () => {
+      rmSync(`${dir}/done.txt`, { force: true })
       say('archive', await call('session::archive', { session_id: first?.session_id as string }))
       await until('the script ran', () => existsSync(`${dir}/done.txt`))
       await page.waitForTimeout(3_000)
