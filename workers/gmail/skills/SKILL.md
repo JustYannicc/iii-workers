@@ -14,7 +14,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 
 - A person asks what is new, whether someone wrote, or about a subject: `gmail::messages::search` (`from:ada is:unread newer_than:7d`), then `gmail::messages::read` or `gmail::threads::read`.
 - A person wants mail tidied: `gmail::messages::modify` or `gmail::threads::modify` (archive, read, star, important, a tab, not spam, trash, labels by name), `gmail::snoozed::create` to bring it back later.
-- A person wants a reply, a forward or a new message written: `gmail::drafts::create` (`reply_to_message_id` with `reply_all`, or `forward_message_id`), then `gmail::drafts::get`, and `gmail::drafts::send` with its `id` and everything in `sendable`; asks the person.
+- A person wants a reply, a forward or a new message written: `gmail::drafts::create` (`reply_to_message_id` with `reply_all`, or `forward_message_id`), then `gmail::drafts::get`, and `gmail::drafts::send` with its `id` and everything in `sendable`; asks the person, who has to allow it where the whole call is shown (`not_shown_in_full` means they did not).
 - Something must go out at a time, or with a chance to take it back: `gmail::scheduled::create`, given the draft the same way; asks the person. `gmail::scheduled::cancel` stops it.
 - Mail is spam: `gmail::spam::report`, which asks the person, with `senders` for up to five.
 - A sender is unwanted: `gmail::senders::block`, or for a list `gmail::messages::how-to-unsubscribe`, then `gmail::messages::unsubscribe` with its `mail`.

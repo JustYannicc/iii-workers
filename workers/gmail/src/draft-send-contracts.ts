@@ -5,33 +5,42 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { askedWithTotals } from "person-approval/line";
 
 import { ASKS, SendFailure, showsWhole } from "./asks.ts";
 import { DraftNotFound, MessageSent } from "./compose-contracts.ts";
 import { InvalidTime, Scheduled } from "./scheduled-contracts.ts";
+import { sendLine } from "./send-line.ts";
 import { mailLine, ofDraft } from "./sendable.ts";
 import { momentOf } from "./times.ts";
 import type { Line } from "./words.ts";
 
 const SEND = { id: "gmail::drafts::send" };
 const SendInput = Schema.Struct(ofDraft);
-export const sendLine = (input: typeof SendInput.Type): Line =>
-  mailLine("Send", input);
+const send = askedWithTotals(
+  SendInput,
+  sendLine,
+  ({ bcc, cc, to }) =>
+    to.length + cc.length + bcc.length === 0
+      ? "the mail goes to nobody"
+      : undefined,
+  "it holds too much for one line beside whom it goes to: send this draft in Gmail"
+);
 
 export const sendDraft = defineFunction({
   ...writes,
   ...SEND,
   approvalDescribe: describeId(SEND),
-  description: `Sends a draft of a Gmail account as it is now, to the recipients it names. ${ASKS} Read it with gmail::drafts::get and give its sendable with the id. Fails with DraftNotFound when the draft is gone: someone sent or deleted it.`,
+  description: `Sends a draft of a Gmail account as it is now, to the recipients it names. ${ASKS} Read it with gmail::drafts::get and give its sendable with the id. However many recipients, the person is shown the whole call before they allow it. Fails with DraftNotFound when the draft is gone: someone sent or deleted it.`,
   error: Schema.Union([SendFailure, DraftNotFound]),
-  input: SendInput.check(showsWhole(sendLine)),
+  input: send.input,
   onBehalf: "sends",
   output: MessageSent,
 });
-export const describeSendDraft = describeContract({
-  ...sendDraft,
-  input: SendInput,
-});
+export const describeSendDraft = Object.assign(
+  describeContract({ ...sendDraft, input: send.described }),
+  { line: send.line }
+);
 
 const SCHEDULE = { id: "gmail::scheduled::create" };
 const ScheduleInput = Schema.Struct({

@@ -199,7 +199,7 @@ test("each place is named once, up to three, and the rest by how many", async ()
   );
   assert.match(
     await lineWith(some(4), ["ada@example.com"]),
-    /n2\.example\.com and 1 more place: open the draft/u
+    /n2\.example\.com and 1 more in the whole call/u
   );
   assert.equal(draftWith(some(4)).links_to.length, 4);
   // Text alone leads where it says.
@@ -285,7 +285,7 @@ test("ordinary mails with a signature's links fit, by their addresses where name
     assert.doesNotMatch(line, /REFUSED/u, what);
     assert.match(
       line,
-      /LINKS TO www\.example\.com.*(?:and \d more|jobs)/u,
+      /LINKS TO (?:www\.example\.com.*(?:and \d more|jobs)|4 places.*\. More: open the whole call$)/u,
       what
     );
     for (const each of to_) {
@@ -302,20 +302,20 @@ test("ordinary mails with a signature's links fit, by their addresses where name
   );
 });
 
-test("what goes first is the wording, then the names, then the places after the first", async () => {
+test("what goes first are the names, the pictures and the places after the first, then every place by its number", async () => {
   const html = STYLED + PICTURE.repeat(2);
-  const wording = await ordinary(html, SHORT.slice(0, 1));
-  assert.match(
-    wording,
-    /^FORMATTED: open the draft first\. Send it to "Ada Lang <ada/u
-  );
-  assert.doesNotMatch(wording, /PICTURE/u);
-  assert.match(wording, /news\.example\.com and 1 more\./u);
   const names = await ordinary(html, LONG.slice(0, 1));
-  assert.match(names, /Send it to ada\.with-longnames@example\.com,/u);
-  assert.match(names, /news\.example\.com and 1 more\./u);
+  assert.match(
+    names,
+    /^FORMATTED: open the draft first\. Send it to ada\.with-longnames@example\.com, /u
+  );
+  assert.doesNotMatch(names, /PICTURE/u);
+  assert.match(
+    names,
+    /LINKS TO www\.example\.com and 3 more\. .*More: open the whole call$/u
+  );
   const places = await ordinary(html, LONG);
-  assert.match(places, /LINKS TO www\.example\.com and 3 more\./u);
+  assert.match(places, /LINKS TO 4 places\. .*More: open the whole call$/u);
 });
 
 test("a scheduled answer to one person with a file fits, its time said shorter", async () => {
@@ -336,16 +336,20 @@ test("a scheduled answer to one person with a file fits, its time said shorter",
   assert.match(line, /Minutes of the meeting\.pdf/u);
 });
 
-test("a mail too much for one line says what the person can do, to one person too", async () => {
-  const line = await ordinary(STYLED, SHORT.slice(0, 1), {
+test("a scheduled mail too much for one line says what the person can do, to one person too", async () => {
+  const line = await lineOf(describeCreateScheduled, {
+    ...draftWith(STYLED),
+    account: "work",
     files: Array.from(
       { length: 9 },
       (_, at) => `Minutes of the meeting ${at}.pdf (48213 bytes)`
     ),
+    id: "r1",
+    send_at: "2026-12-26T08:00:00+01:00",
+    to: SHORT.slice(0, 1),
   });
   assert.equal(
     line,
     "This will be REFUSED, whatever is answered: too much for one line: send this draft in Gmail"
   );
-  assert.equal(await ordinary(STYLED, LONG, { files: PDF }), line);
 });
