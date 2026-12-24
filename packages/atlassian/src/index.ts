@@ -1,5 +1,5 @@
 export { apiFunctions, multipart } from "./api.ts";
-export { scopeRefusal } from "./scopes.ts";
+export { grantedLater, scopeRefusal } from "./scopes.ts";
 export type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
 export { fromAdf, toAdf } from "./adf.ts";
 export { askedByHand, namesField, openInput } from "./by-hand.ts";

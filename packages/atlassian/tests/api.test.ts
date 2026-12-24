@@ -329,6 +329,48 @@ test("an operation the service's scopes do not cover is refused unsent, naming t
   );
 });
 
+test("an operation only a later right opens asks whether the account has it, before anything is sent", async () => {
+  sent.length = 0;
+  const asked: (string | undefined)[] = [];
+  let has = false;
+  const build = (name: string) => {
+    const [built] = apiFunctions({
+      at,
+      failure: Refused,
+      later: {
+        granted: (account) => {
+          asked.push(account);
+          return has ? Effect.void : Effect.fail(new Refused());
+        },
+        scopes: ["write:jira-work"],
+      },
+      refuse: () => new Refused(),
+      scopes: ["read:jira-work"],
+      table: {
+        ...tables.jira,
+        operations: tables.jira.operations.filter((op) => op.name === name),
+      },
+    });
+    assert.ok(built, name);
+    return built;
+  };
+  const read = build("get-issue");
+  const first = await run(read, call(read.spec, { issueIdOrKey: "PROJ-1" }));
+  assert.equal(first._tag, "Success");
+  // What every account was granted is not asked about.
+  assert.deepEqual(asked, []);
+  sent.length = 0;
+  const write = build("delete-issue");
+  const input = { account: "work", issueIdOrKey: "PROJ-1" };
+  const without = await run(write, call(write.spec, input));
+  assert.ok(without._tag === "Failure" && without.failure instanceof Refused);
+  assert.deepEqual([asked, sent], [["work"], []]);
+  has = true;
+  const with_ = await run(write, call(write.spec, input));
+  assert.equal(with_._tag, "Success");
+  assert.equal(sent.length, 1);
+});
+
 test("an operation named in `refused` by its segment is refused unsent with its reason, whatever the scopes", async () => {
   const reasons: string[] = [];
   const getIssueWith = (

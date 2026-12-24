@@ -28,6 +28,17 @@ export interface Calling<S extends Sender<F, R>, F, R> {
   readonly scopes?: readonly string[];
   readonly refuse?: (operation: Operation, refusal: Refusal) => F;
   /**
+   * The service's `more_scopes`, which an account signed in before may lack. An operation that
+   * needs one first has `granted` say that the call's account has it (`grantedLater`).
+   */
+  readonly later?: {
+    readonly scopes: readonly string[];
+    readonly granted: (
+      account: string | undefined,
+      operation: Operation
+    ) => Effect.Effect<void, F, R>;
+  };
+  /**
    * Operations refused unsent whatever the scopes, by `<segment>::<operation>` (`ops::create-jec-channel`),
    * with why and what would make them callable: one whose answer is a credential, say.
    */
@@ -56,6 +67,7 @@ export const neverSent = (
   options: {
     readonly refused?: Readonly<Record<string, Refusal>>;
     readonly scopes?: readonly string[];
+    readonly later?: { readonly scopes: readonly string[] };
   },
   table: OperationTable,
   operation: Operation
@@ -63,7 +75,20 @@ export const neverSent = (
   options.refused?.[`${table.segment}::${operation.name}`] ??
   (options.scopes === undefined
     ? undefined
-    : scopeRefusal(operation, options.scopes, table.worker));
+    : scopeRefusal(
+        operation,
+        [...options.scopes, ...(options.later?.scopes ?? [])],
+        table.worker
+      ));
+
+/** Whether only the service's `more_scopes` let an account call `operation`. */
+const needsLater = (
+  options: { readonly scopes?: readonly string[] },
+  table: OperationTable,
+  operation: Operation
+) =>
+  options.scopes !== undefined &&
+  scopeRefusal(operation, options.scopes, table.worker) !== undefined;
 
 /**
  * One call of `operation` with `given`, its answer Atlassian's. `ready` runs once everything that
@@ -103,6 +128,9 @@ export const callOperation = <
       neverSent(options, table, operation) ?? dotSegment(operation, given);
     if (early !== undefined) {
       return yield* refuseWith(early);
+    }
+    if (options.later !== undefined && needsLater(options, table, operation)) {
+      yield* options.later.granted(textAt(given, "account"), operation);
     }
     const at = yield* options.at(given, keys);
     const request = requestOf(table, operation, given, at.root);
