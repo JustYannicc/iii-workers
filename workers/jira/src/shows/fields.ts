@@ -8,6 +8,8 @@ import type { Schema } from "effect";
 import { after, eachOf, every, hasOnly, isList, isRecord } from "./parts.ts";
 
 const CUSTOM = /^customfield_\d+$/u;
+/** Two custom fields can have one name, by Atlassian's own words: the line has the id too. */
+const CUSTOM_ID = "customfield_";
 const FIELD = /^[A-Za-z][\w-]*$/u;
 const isCustom = (field: string) => CUSTOM.test(field);
 
@@ -85,7 +87,10 @@ const fieldsOf = (
         const name = names[from + custom.indexOf(field)];
         return name === undefined
           ? undefined
-          : after(`${whole(name)} `, say(held));
+          : after(
+              `${whole(name)} (${field.replace(CUSTOM_ID, "id ")}) `,
+              say(held)
+            );
       }
       // Jira has no field with a space or a comma in its id: such words would read as the line's.
       return FIELD.test(field) ? after(`${field} `, say(held)) : undefined;

@@ -177,7 +177,18 @@ const readComment = (given: Given, at: Site) =>
       )
     );
 
-/** Whether an issue is a service desk's request, which a customer reads; undefined when Jira does not say. */
+/**
+ * Whether the customer reads what is said on an issue, by the type of its project. Atlassian names
+ * others besides these, such as customer_service, and does not say who reads a comment there.
+ */
+const CUSTOMER_READS = new Map([
+  ["business", false],
+  ["product_discovery", false],
+  ["service_desk", true],
+  ["software", false],
+]);
+
+/** Whether an issue is a service desk's request; undefined when Jira does not say, or names a type nobody knows. */
 const isRequest = (at: Site, issue: string) =>
   Effect.gen(function* isRequestOf() {
     const { fields } = yield* at
@@ -211,8 +222,7 @@ const isRequest = (at: Site, issue: string) =>
         path: `${API}/project/{project}`,
       })
       .pipe(service.as(Schema.Struct({ projectTypeKey: text })));
-    const kind = known(projectTypeKey);
-    return kind === undefined ? undefined : kind === "service_desk";
+    return CUSTOMER_READS.get(known(projectTypeKey) ?? "");
   });
 
 /** What makes a public or an internal comment on a request, and says which itself. */
@@ -232,7 +242,7 @@ export const commentReadBy = (
   when?: (given: Given) => boolean
 ): Reads =>
   one({
-    description: `Who will read the comment: "${EVERYONE}"; or "${CUSTOMER}", in a project of the type service_desk (jira::projects::list).`,
+    description: `Who will read the comment: "${EVERYONE}"; or "${CUSTOMER}", in a project of the type service_desk (jira::projects::list). A type besides software, business, product_discovery and service_desk is refused: nothing says who reads a comment there.`,
     instead: ON_A_REQUEST,
     of: [],
     read: (given, at) =>
@@ -261,7 +271,7 @@ export const commentText: Reads = one({
 /** Who may read a comment or a logged time now. */
 const SEEN_BY = `Who may read it now: "${EVERYONE}"; or, when its visibility says so, the role or the group, as in: the role Developers.`;
 export const commentSeenBy: Reads = one({
-  description: `${SEEN_BY} In a project of the type service_desk (jira::projects::list): "${CUSTOMER}", or "${INTERNAL}" when its jsdPublic is false.`,
+  description: `${SEEN_BY} In a project of the type service_desk (jira::projects::list): "${CUSTOMER}", or "${INTERNAL}" when jsdPublic of jira::api::get-comment is false. A type besides software, business, product_discovery and service_desk is refused.`,
   instead: "the person, in Jira",
   of: [],
   read: (given, at) =>

@@ -189,12 +189,23 @@ const tellsSomebody = (given: Given) => {
 
 const NOT_HERE = "nobody asked would see what it does";
 
-/** A comment among the changes: a customer may read it, so it goes where the line says who does. */
+const hasComment = (record: Schema.Json | undefined) =>
+  Predicate.isObject(record) &&
+  Object.keys(record).some((field) => field.toLowerCase() === "comment");
+
+/**
+ * Why a comment among an issue's fields or changes at `paths` is refused, in whatever form: a
+ * customer may read it, so it goes where the line says who does.
+ */
+export const commentWithin = (
+  given: Schema.Json,
+  ...paths: readonly string[]
+): string | undefined =>
+  paths.some((path) => hasComment(valueAt(given, ...path.split("."))))
+    ? "a comment goes through jira::comments::create, or jira::issues::transition with its comment, which say who reads it"
+    : undefined;
 const aComment = (given: Given) =>
-  valueAt(given, "body", "update", "comment") === undefined &&
-  valueAt(given, "body", "fields", "comment") === undefined
-    ? undefined
-    : "a comment goes through jira::comments::create, or jira::issues::transition with its comment, which say who reads it";
+  commentWithin(given, "body.fields", "body.update");
 
 export const issues: JiraMarks = {
   "api::archive-issues": {
@@ -248,7 +259,7 @@ export const issues: JiraMarks = {
     refusedFor: (given) =>
       textAt(given, "body", "fields", "project", "key") === undefined
         ? "body.fields.project has to name the project by its key"
-        : undefined,
+        : aComment(given),
     why: "A new issue on a shared tracker; those the project tells are mailed.",
     without: { "body.historyMetadata": NOT_HERE, "body.properties": NOT_HERE },
   },
@@ -288,7 +299,9 @@ export const issues: JiraMarks = {
         (issue) => textAt(issue, "fields", "project", "key") === undefined
       )
         ? "each issue has to name its project by its key"
-        : undefined),
+        : listAt(given, "body", "issueUpdates")
+            .map((issue) => commentWithin(issue, "fields", "update"))
+            .find((why) => why !== undefined)),
     why: "New issues on a shared tracker; those the project tells are mailed.",
   },
   "api::delete-issue": {
@@ -347,7 +360,7 @@ export const issues: JiraMarks = {
         const parent = call.name("parent");
         const mails =
           valueAt(call.given, "notifyUsers") === false
-            ? "asking for no mail, which Jira follows only for its admins"
+            ? "asking for no mail (admins only)"
             : mailing(call);
         return `Change ${theIssue(call)}, ${mails}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}`;
       },

@@ -3,7 +3,7 @@
 // then refused.
 import { createHash } from "node:crypto";
 
-import { listAt, textAt, valueAt, whole } from "atlassian";
+import { listAt, quoted, textAt, valueAt, whole } from "atlassian";
 import type { Given, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -139,7 +139,7 @@ const fileSaid = (file: Schema.Json) => {
 export const files: Show = (value) => eachOf(value, fileSaid)?.join(", ");
 
 /** What a plan draws on, by name. */
-export const sources: Show = (value, { names }) =>
+export const sources: Show = (value, { most, names }) =>
   after(
     "from ",
     eachOf(value, (source, at) => {
@@ -147,7 +147,7 @@ export const sources: Show = (value, { names }) =>
       return isRecord(source) &&
         hasOnly(source, ["type", "value"]) &&
         called !== undefined
-        ? `the ${textAt(source, "type") ?? ""} ${whole(called)}`
+        ? `the ${textAt(source, "type") ?? ""} ${quoted(called, most)} (id ${textAt(source, "value") ?? ""})`
         : undefined;
     })?.join(", ")
   );

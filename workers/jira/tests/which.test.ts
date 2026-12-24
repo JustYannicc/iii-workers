@@ -16,6 +16,7 @@ import {
   createComment,
   transitionIssue,
   updateComment,
+  updateIssue,
 } from "../src/contracts.ts";
 import { joined } from "./examples.ts";
 import { make, THERE } from "./jira-answers.ts";
@@ -194,6 +195,11 @@ const requested = (comment: Schema.JsonObject = {}) => ({
   ),
   [`${API}/project/10000`]: { id: "10000", projectTypeKey: "service_desk" },
 });
+/** A project of a type Atlassian names without saying who reads a comment there, and of none it does. */
+const ofType = (projectTypeKey: string) => ({
+  ...requested({ jsdPublic: false }),
+  [`${API}/project/10000`]: { id: "10000", projectTypeKey },
+});
 
 /** Every call that puts a new comment on an issue, with `seenBy` as who reads it. */
 const comments = (seenBy: string) => [
@@ -304,6 +310,36 @@ const raw = (seenBy: string) => ({
   names: commentNames(seenBy),
 });
 
+test("in a project of another type nothing says who reads a comment, and none goes out", async () => {
+  for (const type of ["customer_service", "brand_new"]) {
+    const there = ofType(type);
+    const tries = [EVERYONE, CUSTOMER].flatMap((seenBy) => [
+      ...comments(seenBy).map((each) => ({ ...each, there })),
+      {
+        contract: taking(updateComment),
+        input: hand(seenBy),
+        there,
+      },
+      {
+        contract: generated("api::update-comment"),
+        input: raw(seenBy),
+        there,
+      },
+    ]);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    for (const failure of await stopped(tries)) {
+      assert.ok(failure instanceof NotWhatWasApproved, type);
+      assert.equal(failure.reason, "unreadable", type);
+      assert.equal(failure.what, "names.seenBy", type);
+    }
+  }
+  const everyone = comments(EVERYONE);
+  for (const type of ["software", "business", "product_discovery"]) {
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await gone(everyone.map((each) => ({ ...each, there: ofType(type) })));
+  }
+});
+
 test("a changed comment says who reads it now, an internal note included", async () => {
   const contract = taking(updateComment);
   const kept = {
@@ -346,22 +382,134 @@ test("a changed comment says who reads it now, an internal note included", async
   }
 });
 
-test("a comment among the changes of an issue is sent where its line says who reads it", () => {
-  const update = { comment: [{ add: { body: text("Hello") } }] };
+test("a comment among an issue's fields or changes is refused in every form, naming where it goes", () => {
+  const refused = /refused: a comment goes through jira::comments::create/u;
+  const project = { key: "WEB" };
+  const forms: readonly Schema.Json[] = [
+    [{ add: { body: text("Hello") } }],
+    "Hello",
+    { comments: [{ body: "Hello" }] },
+    [],
+  ];
+  for (const comment of forms) {
+    // What is no list does not fit `update` at all.
+    const update = Array.isArray(comment) ? [{ update: { comment } }] : [];
+    for (const body of [...update, { fields: { Comment: comment } }]) {
+      for (const [key, call] of [
+        ["api::do-transition", moves("31", "Approve")["api::do-transition"]],
+        ["api::edit-issue", { issueIdOrKey: "PROJ-1", names: issue }],
+        ["api::create-issue", { body: { fields: { project } }, names: {} }],
+      ] as const) {
+        const { body: rest = {} } = "body" in call ? call : {};
+        const fields = {
+          ...("fields" in rest && rest.fields),
+          ...("fields" in body && body.fields),
+        };
+        assert.match(
+          lineOf(key, { ...call, body: { ...rest, ...body, fields } }),
+          refused,
+          key
+        );
+      }
+      const issueUpdates = [
+        { fields: { project } },
+        { ...body, fields: { project, ...("fields" in body && body.fields) } },
+      ];
+      assert.match(
+        lineOf("api::create-issues", { body: { issueUpdates }, names: {} }),
+        refused
+      );
+    }
+    const fields = { comment };
+    assert.match(
+      byHand("issues::update", { fields, key: "PROJ-1", names: issue }),
+      refused
+    );
+    assert.match(
+      byHand("issues::create", {
+        fields,
+        issue_type: "Task",
+        names: { project: "Website" },
+        project: "WEB",
+        summary: "Tiles",
+      }),
+      refused
+    );
+  }
+});
+
+test("a number is a transition's id, never another one's name", async () => {
+  const [failure] = await stopped([
+    {
+      contract: taking(transitionIssue),
+      input: moveTo("31", "31"),
+      there: {
+        [`${API}/issue/PROJ-1/transitions`]: {
+          transitions: [{ id: "5", name: "31", to: { name: "Closed" } }],
+        },
+      },
+    },
+  ]);
+  assert.ok(failure instanceof ChoiceNotFound);
+  assert.match(failure.message, /31 \(5, to Closed\)/u);
+});
+
+const putUnder = (parent: string) => ({
+  fields: { parent: { key: "PROJ-5" } },
+  key: "PROJ-1",
+  names: { ...issue, parent },
+});
+
+test("an issue put under another names it, as Jira does now", async () => {
   assert.match(
-    lineOf("api::do-transition", {
-      ...moves("31", "Approve")["api::do-transition"],
-      body: { transition: { id: "31" }, update },
-    }),
-    /refused: a comment goes through jira::comments::create/u
+    byHand("issues::update", putUnder("The roof")),
+    /putting it under "The roof": parent "PROJ-5"/u
   );
+  const [failure] = await stopped([
+    { contract: taking(updateIssue), input: putUnder("Another"), there: {} },
+  ]);
+  assert.ok(failure instanceof NotWhatWasApproved);
+  assert.equal(failure.what, "names.parent");
+});
+
+const LONG =
+  "A name that is so long that no line has the room for all of it ".repeat(4);
+
+test("a thing two can share the name of has its id in the line, also where the name is cut", () => {
+  const of = (key: string, call: Given, id: string) => {
+    const line = lineOf(key, call);
+    assert.ok(line.includes(`…" (id ${id})`), line);
+  };
+  of("agile::delete-board", { boardId: 7, names: { board: LONG } }, "7");
+  of("agile::delete-sprint", { names: { sprint: LONG }, sprintId: 8 }, "8");
+  of("api::trash-plan", { names: { plan: LONG }, planId: 3 }, "3");
+  of(
+    "api::delete-filter",
+    { id: 10_001, names: { filter: LONG, owner: "Ada Lovelace", seenBy: [] } },
+    "10001"
+  );
+  of(
+    "api::delete-dashboard",
+    { id: "10000", names: { dashboard: LONG, seenBy: [] } },
+    "10000"
+  );
+  of(
+    "api::remove-gadget",
+    {
+      dashboardId: 10_000,
+      gadgetId: 6,
+      names: { dashboard: "D", gadget: LONG },
+    },
+    "6"
+  );
+  // Two custom fields can be called the same.
   assert.match(
     lineOf("api::edit-issue", {
-      body: { update },
+      body: { fields: { customfield_10023: 1, customfield_10024: 2 } },
       issueIdOrKey: "PROJ-1",
-      names: issue,
+      names: { ...issue, fields: ["Points", "Points"] },
     }),
-    /refused: a comment goes through jira::comments::create/u
+    /"Points" \(id 10023\) 1, "Points" \(id 10024\) 2/u
   );
 });
 

@@ -59,7 +59,7 @@ export const webhooksNow: Reads = several({
   count: (given) => textsAt(given, "body", "webhookIds").length,
   description:
     "Each webhook's address, then its events, in the order of the call, as in: https://example.com/hook (jira:issue_updated, comment_created).",
-  of: ["body.webhookIds"],
+  of: [],
   read: (given, at) =>
     at
       .send({

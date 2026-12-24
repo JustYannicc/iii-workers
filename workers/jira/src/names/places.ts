@@ -6,7 +6,15 @@ import { Effect, Schema } from "effect";
 
 import { service } from "../service.ts";
 import { AGILE, API } from "../site.ts";
-import { Named, all, idAt, known, namedAt, text } from "./reads.ts";
+import {
+  Named,
+  all,
+  idAt,
+  known,
+  namedAt,
+  sharedNameAt,
+  text,
+} from "./reads.ts";
 import type { Fails, Needs, Reads, Site } from "./reads.ts";
 
 const readVersion = (at: Site, version: string) =>
@@ -34,7 +42,7 @@ export const versionName = namedAt("The version's name.", readVersion);
 
 export const componentName = namedAt("The component's name.", readComponent);
 
-export const boardName = namedAt("The board's name.", (at, board) =>
+export const boardName = sharedNameAt("The board's name.", (at, board) =>
   at.send({
     method: "GET",
     params: { board },
@@ -42,7 +50,7 @@ export const boardName = namedAt("The board's name.", (at, board) =>
   })
 );
 
-export const sprintName = namedAt("The sprint's name.", (at, sprint) =>
+export const sprintName = sharedNameAt("The sprint's name.", (at, sprint) =>
   at.send({
     method: "GET",
     params: { sprint },
@@ -50,7 +58,7 @@ export const sprintName = namedAt("The sprint's name.", (at, sprint) =>
   })
 );
 
-export const filterName = namedAt("The filter's name.", (at, filter) =>
+export const filterName = sharedNameAt("The filter's name.", (at, filter) =>
   at.send({
     method: "GET",
     params: { filter },
@@ -58,27 +66,31 @@ export const filterName = namedAt("The filter's name.", (at, filter) =>
   })
 );
 
-export const dashboardName = namedAt("The dashboard's name.", (at, dashboard) =>
-  at.send({
-    method: "GET",
-    params: { dashboard },
-    path: `${API}/dashboard/{dashboard}`,
-  })
+export const dashboardName = sharedNameAt(
+  "The dashboard's name.",
+  (at, dashboard) =>
+    at.send({
+      method: "GET",
+      params: { dashboard },
+      path: `${API}/dashboard/{dashboard}`,
+    })
 );
 
 export const roleName = namedAt("The project role's name.", (at, role) =>
   at.send({ method: "GET", params: { role }, path: `${API}/role/{role}` })
 );
 
-export const categoryName = namedAt("The category's name.", (at, category) =>
-  at.send({
-    method: "GET",
-    params: { category },
-    path: `${API}/projectCategory/{category}`,
-  })
+export const categoryName = sharedNameAt(
+  "The category's name.",
+  (at, category) =>
+    at.send({
+      method: "GET",
+      params: { category },
+      path: `${API}/projectCategory/{category}`,
+    })
 );
 
-export const planName = namedAt("The plan's name.", (at, plan) =>
+export const planName = sharedNameAt("The plan's name.", (at, plan) =>
   at.send({
     method: "GET",
     params: { plan },
@@ -118,7 +130,7 @@ export const componentProject = projectAround("component", readComponent);
 
 export const gadgetTitle: Reads = one({
   description: "The gadget's title.",
-  of: ["gadgetId"],
+  of: [],
   read: (given, at) =>
     at
       .send({
@@ -152,7 +164,7 @@ export const gadgetTitle: Reads = one({
 
 export const teamName: Reads = one({
   description: "The team's name.",
-  of: ["planOnlyTeamId"],
+  of: [],
   read: (given, at) =>
     at
       .send({
@@ -172,7 +184,7 @@ export const teamName: Reads = one({
 export const relatedTitle = (field: string): Reads =>
   one({
     description: "What the link of the version is called now.",
-    of: [field],
+    of: [],
     read: (given, at) =>
       at
         .send({
@@ -198,7 +210,7 @@ export const theDashboard = (given: Given) =>
   textsAt(given, "body", "entityIds")[0] ?? "";
 export const theDashboardName: Reads = one({
   description: "The dashboard's name.",
-  of: ["body.entityIds"],
+  of: [],
   read: (given, at) =>
     at
       .send({
@@ -217,7 +229,7 @@ export const sourceNames: Reads = several({
   count: (given) => listAt(given, "body", "issueSources").length,
   description:
     "The name of each board, project or filter it draws on, in the order of the call.",
-  of: ["body.issueSources.value"],
+  of: [],
   read: (given, at) =>
     Effect.forEach(listAt(given, "body", "issueSources"), (source) => {
       const id = textAt(source, "value") ?? "";
@@ -298,7 +310,7 @@ export const mailAddress: Reads = one({
 
 export const taskNow: Reads = one({
   description: "What Jira says the background job does (jira::api::get-task).",
-  of: ["taskId"],
+  of: [],
   read: (given, at) =>
     at
       .send({

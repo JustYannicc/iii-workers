@@ -40,6 +40,7 @@ import { columns, customColumns } from "../shows/fields.ts";
 import { sharedProjectsAt, shares, theGroup } from "../shows/people.ts";
 import { API } from "../site.ts";
 import type { JiraMarks } from "./refusing.ts";
+import { named, withId } from "./with-id.ts";
 
 const SHARED = ["body.sharePermissions", "body.editPermissions"] as const;
 const projects = projectNames(SHARED);
@@ -194,8 +195,8 @@ export const sharedViews: JiraMarks = {
       },
       names: { dashboard: dashboardName("dashboardId") },
       said: ["dashboardId"],
-      says: ({ name }) =>
-        `Add a gadget to the dashboard ${whole(name("dashboard"))}, for everyone who sees it`,
+      says: ({ most, name, text }) =>
+        `Add a gadget to the dashboard ${withId({ most, name, text }, "dashboard", "dashboardId")}, for everyone who sees it`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -237,7 +238,7 @@ export const sharedViews: JiraMarks = {
         const instead = replacesAll(call.given)
           ? `, instead of ${nobody(call.names("seenBy"))}`
           : "";
-        return `Show the filter ${whole(call.name("filter"))} to ${who.get(call.text("body.type")) ?? ""}${instead}`;
+        return `Show the filter ${withId(call, "filter", "id")} to ${who.get(call.text("body.type")) ?? ""}${instead}`;
       },
     }),
     before: sharedNow,
@@ -282,7 +283,7 @@ export const sharedViews: JiraMarks = {
       ],
       says: (call) => {
         const owner = call.text("body.changeOwnerDetails.newOwner");
-        const what = `the dashboard ${whole(call.name("dashboard"))}`;
+        const what = `the dashboard ${named(call.name("dashboard"), theDashboard(call.given), call.most)}`;
         const now = `now seen by ${nobody(call.names("seenBy"))}, changed by ${nobody(call.names("editedBy"))}`;
         return owner === ""
           ? `Share ${what} otherwise, ${now}`
@@ -308,7 +309,7 @@ export const sharedViews: JiraMarks = {
       names: { filter: filterName("id"), owner: filterOwner },
       said: ["body.accountId", "id"],
       says: (call) =>
-        `Give the filter ${whole(call.name("filter"))} of ${whole(call.name("owner"))} to ${whole(call.person(call.text("body.accountId")))}. Only they or an admin can give it back`,
+        `Give the filter ${withId(call, "filter", "id")} of ${whole(call.name("owner"))} to ${whole(call.person(call.text("body.accountId")))}. Only they or an admin can give it back`,
     }),
     before: kept(
       (at, given) =>
@@ -327,8 +328,8 @@ export const sharedViews: JiraMarks = {
       also: { "body.description": words("about"), ...seen() },
       names: { dashboard: dashboardName("id"), projects },
       said: ["body.name", "id"],
-      says: ({ name, text }) =>
-        `Copy the dashboard ${whole(name("dashboard"))} as ${whole(text("body.name"))}`,
+      says: ({ most, name, text }) =>
+        `Copy the dashboard ${withId({ most, name, text }, "dashboard", "id")} as ${whole(text("body.name"))}`,
     }),
     mark: "sends",
     why: "The copy can be opened to others.",
@@ -369,8 +370,8 @@ export const sharedViews: JiraMarks = {
         seenBy: dashboardSharedWith(),
       },
       said: ["id"],
-      says: ({ name, names }) =>
-        `Delete the dashboard ${whole(name("dashboard"))}, open to ${nobody(names("seenBy"))}, perhaps for good: at most an admin can bring it back, for 60 days`,
+      says: ({ most, name, names, text }) =>
+        `Delete the dashboard ${withId({ most, name, text }, "dashboard", "id")}, open to ${nobody(names("seenBy"))}, perhaps for good: at most an admin can bring it back, for 60 days`,
     }),
     mark: "sends",
     why: "Takes it from everyone who has it.",
@@ -383,8 +384,8 @@ export const sharedViews: JiraMarks = {
         seenBy: filterSharedWith(),
       },
       said: ["id"],
-      says: ({ name, names }) =>
-        `Delete for good the filter ${whole(name("filter"))} of ${whole(name("owner"))}, open to ${nobody(names("seenBy"))}. Boards and gadgets on it break`,
+      says: ({ most, name, names, text }) =>
+        `Delete for good the filter ${withId({ most, name, text }, "filter", "id")} of ${whole(name("owner"))}, open to ${nobody(names("seenBy"))}. Boards and gadgets on it break`,
     }),
     mark: "sends",
     why: "Takes it from everyone who uses it, with no bin.",
@@ -393,8 +394,8 @@ export const sharedViews: JiraMarks = {
     asks: asks({
       names: { filter: filterName("id"), share: shareNow },
       said: ["id", "permissionId"],
-      says: ({ name }) =>
-        `No longer show the filter ${whole(name("filter"))} to ${whole(name("share"))}`,
+      says: ({ most, name, text }) =>
+        `No longer show the filter ${withId({ most, name, text }, "filter", "id")} to ${whole(name("share"))}`,
     }),
     mark: "sends",
     why: "Takes it from others.",
@@ -406,8 +407,8 @@ export const sharedViews: JiraMarks = {
         gadget: gadgetTitle,
       },
       said: ["dashboardId", "gadgetId"],
-      says: ({ name }) =>
-        `Take the gadget ${whole(name("gadget"))} off the dashboard ${whole(name("dashboard"))} for everyone. Its settings are lost`,
+      says: ({ most, name, text }) =>
+        `Take the gadget ${withId({ most, name, text }, "gadget", "gadgetId")} off the dashboard ${withId({ most, name, text }, "dashboard", "dashboardId")} for everyone. Its settings are lost`,
     }),
     mark: "sends",
     why: "Changes a dashboard others may have, and its settings are gone.",
@@ -416,8 +417,8 @@ export const sharedViews: JiraMarks = {
     asks: asks({
       names: { filter: filterName("id") },
       said: ["id"],
-      says: ({ name }) =>
-        `Put the columns of the filter ${whole(name("filter"))} back to the default, for everyone who uses it`,
+      says: ({ most, name, text }) =>
+        `Put the columns of the filter ${withId({ most, name, text }, "filter", "id")} back to the default, for everyone who uses it`,
     }),
     before: columnsNow,
     mark: "sends",
@@ -428,8 +429,8 @@ export const sharedViews: JiraMarks = {
       also: { "body.columns": columns },
       names: { fields: fieldNames(customColumns), filter: filterName("id") },
       said: ["id"],
-      says: ({ name }) =>
-        `Set the columns of the filter ${whole(name("filter"))} for everyone who uses it`,
+      says: ({ most, name, text }) =>
+        `Set the columns of the filter ${withId({ most, name, text }, "filter", "id")} for everyone who uses it`,
     }),
     before: columnsNow,
     mark: "sends",
@@ -470,8 +471,8 @@ export const sharedViews: JiraMarks = {
         seenBy: dashboardSharedWith(),
       },
       said: ["body.name", "id"],
-      says: ({ name, names, text }) =>
-        `Replace the dashboard ${whole(name("dashboard"))}, seen by ${nobody(names("seenBy"))}, changed by ${nobody(names("editedBy"))}, naming it ${whole(text("body.name"))}`,
+      says: ({ most, name, names, text }) =>
+        `Replace the dashboard ${withId({ most, name, text }, "dashboard", "id")}, seen by ${nobody(names("seenBy"))}, changed by ${nobody(names("editedBy"))}, named ${whole(text("body.name"))}`,
     }),
     before: dashboardNow,
     mark: "sends",
@@ -492,7 +493,7 @@ export const sharedViews: JiraMarks = {
         seenBy: filterSharedWith(has("sharePermissions")),
       },
       said: ["body.name", "id"],
-      says: ({ given, name, names, text }) => {
+      says: ({ given, most, name, names, text }) => {
         const now = [
           has("sharePermissions")(given) &&
             `now seen by ${nobody(names("seenBy"))}`,
@@ -500,7 +501,7 @@ export const sharedViews: JiraMarks = {
             `changed by ${nobody(names("editedBy"))}`,
         ].filter((part) => part !== false);
         return [
-          `Change the filter ${whole(name("filter"))} for all who use it, naming it ${whole(text("body.name"))}`,
+          `Change the filter ${withId({ most, name, text }, "filter", "id")} for everyone, named ${whole(text("body.name"))}`,
           ...now,
         ].join(", ");
       },
@@ -521,8 +522,8 @@ export const sharedViews: JiraMarks = {
         gadget: gadgetTitle,
       },
       said: ["dashboardId", "gadgetId"],
-      says: ({ name }) =>
-        `Change the gadget ${whole(name("gadget"))} on the dashboard ${whole(name("dashboard"))}, for everyone who sees it`,
+      says: ({ most, name, text }) =>
+        `Change the gadget ${withId({ most, name, text }, "gadget", "gadgetId")} on the dashboard ${withId({ most, name, text }, "dashboard", "dashboardId")}, for everyone who sees it`,
     }),
     before: keptOf(
       (at, given) =>

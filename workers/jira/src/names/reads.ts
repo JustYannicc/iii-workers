@@ -65,16 +65,14 @@ export const issueOf = (given: Given) =>
 export const has = (field: string) => (given: Given) =>
   textAt(given, ...path(field)) !== undefined;
 
-/** A thing whose own address answers `{ name }`, by the id in `field`. */
-export const namedAt =
-  (
-    description: string,
-    read: (at: Site, id: string) => ReturnType<Site["send"]>
-  ) =>
+type ReadsById = (at: Site, id: string) => ReturnType<Site["send"]>;
+const nameBy =
+  (isItsOwn: boolean) =>
+  (description: string, read: ReadsById) =>
   (field: string): Reads =>
     one({
       description,
-      of: [field],
+      of: isItsOwn ? [field] : [],
       read: (given, at) =>
         read(at, idAt(given, field)).pipe(
           service.as(Named),
@@ -82,3 +80,9 @@ export const namedAt =
         ),
       when: has(field),
     });
+
+/** A thing whose own address answers `{ name }`, by the id in `field`. */
+export const namedAt = nameBy(true);
+
+/** The same for a thing two can share the name of: the line has its id beside it (`withId`). */
+export const sharedNameAt = nameBy(false);

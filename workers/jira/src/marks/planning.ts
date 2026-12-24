@@ -32,6 +32,7 @@ import { meaning } from "../shows/parts.ts";
 import { AGILE, API } from "../site.ts";
 import { theIssue, theIssues } from "./issues.ts";
 import type { JiraMarks } from "./refusing.ts";
+import { withId } from "./with-id.ts";
 
 const RANK = {
   "body.rankAfterIssue": exact("right after"),
@@ -160,8 +161,8 @@ export const planning: JiraMarks = {
         project: projectName("body.location.projectKeyOrId"),
       },
       said: ["body.filterId", "body.name"],
-      says: ({ name, text }) =>
-        `Make the Jira board ${whole(text("body.name"))} on the filter ${whole(name("filter"))}: whoever sees the filter sees the board`,
+      says: ({ most, name, text }) =>
+        `Make the Jira board ${whole(text("body.name"))} on the filter ${withId({ most, name, text }, "filter", "body.filterId")}: whoever sees the filter sees the board`,
     }),
     mark: "sends",
     refusedFor: lacks("body.filterId", "has to name the filter"),
@@ -176,8 +177,8 @@ export const planning: JiraMarks = {
       },
       names: { board: boardName("body.originBoardId") },
       said: ["body.name", "body.originBoardId"],
-      says: ({ name, text }) =>
-        `Make the sprint ${whole(text("body.name"))} on the board ${whole(name("board"))}`,
+      says: ({ most, name, text }) =>
+        `Make the sprint ${whole(text("body.name"))} on the board ${withId({ most, name, text }, "board", "body.originBoardId")}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.originBoardId", "has to name the board"),
@@ -187,8 +188,8 @@ export const planning: JiraMarks = {
     asks: asks({
       names: { board: boardName("boardId") },
       said: ["boardId"],
-      says: ({ name }) =>
-        `Delete the Jira board ${whole(name("board"))} for good, for everyone; its issues stay`,
+      says: ({ most, name, text }) =>
+        `Delete the Jira board ${withId({ most, name, text }, "board", "boardId")} for good, for everyone; its issues stay`,
     }),
     mark: "sends",
     why: "Takes it from everyone who uses it.",
@@ -197,8 +198,8 @@ export const planning: JiraMarks = {
     asks: asks({
       names: { sprint: sprintName("sprintId") },
       said: ["sprintId"],
-      says: ({ name }) =>
-        `Delete the sprint ${whole(name("sprint"))} for good, for everyone; its open issues go to the backlog`,
+      says: ({ most, name, text }) =>
+        `Delete the sprint ${withId({ most, name, text }, "sprint", "sprintId")} for good, for everyone; its open issues go to the backlog`,
     }),
     mark: "sends",
     why: "Takes it from the team, and moves its issues.",
@@ -208,7 +209,7 @@ export const planning: JiraMarks = {
       names: { board: boardName("boardId"), issue: issueTitle() },
       said: ["boardId", "body.value", "issueIdOrKey"],
       says: (call) =>
-        `Estimate ${theIssue(call)} at ${whole(call.text("body.value"))}, in the field the board ${whole(call.name("board"))} uses`,
+        `Estimate ${theIssue(call)} at ${whole(call.text("body.value"))}, in the field the board ${withId(call, "board", "boardId")} uses`,
     }),
     before: kept(
       (at, given) =>
@@ -244,7 +245,7 @@ export const planning: JiraMarks = {
       names: { board: boardName("boardId"), issues: issueTitles() },
       said: ["boardId", "body.issues"],
       says: (call) =>
-        `Move to the backlog of the board ${whole(call.name("board"))}: ${theirs(call)}`,
+        `Move to the backlog of the board ${withId(call, "board", "boardId")}: ${theirs(call)}`,
     }),
     before: placesNow,
     mark: "sends",
@@ -258,7 +259,7 @@ export const planning: JiraMarks = {
       names: { board: boardName("boardId"), issues: issueTitles() },
       said: ["boardId", "body.issues"],
       says: (call) =>
-        `Move from the backlog onto the board ${whole(call.name("board"))}, which can change their status: ${theirs(call)}`,
+        `Move from the backlog onto the board ${withId(call, "board", "boardId")}, which can change their status: ${theirs(call)}`,
     }),
     before: placesNow,
     mark: "sends",
@@ -284,7 +285,7 @@ export const planning: JiraMarks = {
       names: { issues: issueTitles(), sprint: sprintName("sprintId") },
       said: ["body.issues", "sprintId"],
       says: (call) =>
-        `Put into the sprint ${whole(call.name("sprint"))}: ${theirs(call)}`,
+        `Put into the sprint ${withId(call, "sprint", "sprintId")}: ${theirs(call)}`,
     }),
     before: placesNow,
     mark: "sends",
@@ -318,8 +319,8 @@ export const planning: JiraMarks = {
       also: SPRINT_CHANGES,
       names: { sprint: sprintName("sprintId") },
       said: ["sprintId"],
-      says: ({ name }) =>
-        `Change the sprint ${whole(name("sprint"))} for its team`,
+      says: ({ most, name, text }) =>
+        `Change the sprint ${withId({ most, name, text }, "sprint", "sprintId")} for its team`,
     }),
     before: sprintNow,
     mark: "sends",
@@ -371,8 +372,8 @@ export const planning: JiraMarks = {
         sprint: sprintName("sprintId"),
       },
       said: ["body.sprintToSwapWith", "sprintId"],
-      says: ({ name }) =>
-        `Swap the places of the sprints ${whole(name("sprint"))} and ${whole(name("other"))}`,
+      says: ({ most, name, text }) =>
+        `Swap the places of the sprints ${withId({ most, name, text }, "sprint", "sprintId")} and ${withId({ most, name, text }, "other", "body.sprintToSwapWith")}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.sprintToSwapWith", "has to name the other one"),
@@ -383,8 +384,8 @@ export const planning: JiraMarks = {
       also: { "body.enabling": either("switched ON", "switched OFF") },
       names: { board: boardName("boardId") },
       said: ["boardId", "body.feature"],
-      says: ({ name, text }) =>
-        `Change the feature ${whole(text("body.feature"))} of the board ${whole(name("board"))} for everyone`,
+      says: ({ most, name, text }) =>
+        `Change the feature ${whole(text("body.feature"))} of the board ${withId({ most, name, text }, "board", "boardId")} for everyone`,
     }),
     before: keptOf(
       (at, given) =>
@@ -411,8 +412,8 @@ export const planning: JiraMarks = {
       also: SPRINT_CHANGES,
       names: { sprint: sprintName("sprintId") },
       said: ["sprintId"],
-      says: ({ name }) =>
-        `Replace all of the sprint ${whole(name("sprint"))} for its team, EMPTYING what is left out`,
+      says: ({ most, name, text }) =>
+        `Replace all of the sprint ${withId({ most, name, text }, "sprint", "sprintId")} for its team, EMPTYING what is left out`,
     }),
     before: sprintNow,
     mark: "sends",
@@ -506,7 +507,7 @@ export const planning: JiraMarks = {
       },
       said: ["relatedWorkId", "versionId"],
       says: (call) =>
-        `Take the link ${whole(call.name("work"))} off ${theVersion(call)} for good`,
+        `Take the link ${withId(call, "work", "relatedWorkId")} off ${theVersion(call)} for good`,
     }),
     mark: "sends",
     why: "Everyone in the project loses it.",
@@ -570,7 +571,7 @@ export const planning: JiraMarks = {
       names: { ...version, work: relatedTitle("body.relatedWorkId") },
       said: ["body.relatedWorkId", "id"],
       says: (call) =>
-        `Change the link ${whole(call.name("work"))} on ${theVersion(call)}`,
+        `Change the link ${withId(call, "work", "body.relatedWorkId")} on ${theVersion(call)}`,
     }),
     before: keptOf(
       (at, given) =>

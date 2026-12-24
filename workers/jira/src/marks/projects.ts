@@ -1,7 +1,6 @@
 // One project and who is in it, plans, and what reaches everybody: each names the one thing it
 // changes. What several projects share is in shared-setup.ts, and always refuses.
 import {
-  calledAs,
   cut,
   either,
   exact,
@@ -44,6 +43,7 @@ import {
 import { hooks, sources } from "../shows/things.ts";
 import { API } from "../site.ts";
 import type { JiraMarks } from "./refusing.ts";
+import { calledWithId, withId } from "./with-id.ts";
 
 const project = projectName("projectIdOrKey");
 const theProject = ({ name, text }: Pick<LineOf<"project">, "name" | "text">) =>
@@ -65,7 +65,7 @@ const PROJECT_WITHOUT = {
 };
 const PROJECT = {
   "body.assigneeType": exact("new issues go to"),
-  "body.categoryId": calledAs("in the category", "category"),
+  "body.categoryId": calledWithId("in the category", "category"),
   "body.description": words("about"),
   "body.leadAccountId": someone("led by"),
   "body.url": exact("at"),
@@ -128,6 +128,14 @@ const bannerNow = kept(
   (at) => at.send({ method: "GET", path: `${API}/announcementBanner` }),
   ["isDismissible", "isEnabled", "message", "visibility"]
 );
+/** Webhooks by their whole addresses, each with its id: two can send the same. */
+const theWebhooks = ({
+  given,
+  names,
+}: Pick<LineOf<"webhooks">, "given" | "names">) =>
+  textsAt(given, "body", "webhookIds")
+    .map((id, at) => `${whole(names("webhooks")[at] ?? "")} (id ${id})`)
+    .join(", ");
 const allSaid = (given: Given, ...fields: readonly string[]) => {
   const missing = fields.find(
     (field) => valueAt(given, ...field.split(".")) === undefined
@@ -165,8 +173,8 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { plan },
       said: ["planId"],
-      says: ({ name }) =>
-        `Archive the plan ${whole(name("plan"))} for everyone. An admin can bring it back`,
+      says: ({ most, name, text }) =>
+        `Archive the plan ${withId({ most, name, text }, "plan", "planId")} for everyone. An admin can bring it back`,
     }),
     mark: "sends",
     why: "Takes it from everyone who uses it.",
@@ -223,8 +231,8 @@ export const projects: JiraMarks = {
       names: { plan },
       people: ["body.memberAccountIds"],
       said: ["body.name", "planId"],
-      says: ({ name, text }) =>
-        `Make the team ${whole(text("body.name"))} in the plan ${whole(name("plan"))}`,
+      says: ({ most, name, text }) =>
+        `Make the team ${whole(text("body.name"))} in the plan ${withId({ most, name, text }, "plan", "planId")}`,
     }),
     mark: "sends",
     why: "Everyone who sees the plan sees it.",
@@ -294,8 +302,8 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { plan, team: teamName },
       said: ["planId", "planOnlyTeamId"],
-      says: ({ name }) =>
-        `Delete the team ${whole(name("team"))} from the plan ${whole(name("plan"))} for good`,
+      says: ({ most, name, text }) =>
+        `Delete the team ${withId({ most, name, text }, "team", "planOnlyTeamId")} from the plan ${withId({ most, name, text }, "plan", "planId")} for good`,
     }),
     mark: "sends",
     why: "Takes it from everyone who sees the plan.",
@@ -325,8 +333,7 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { webhooks: webhooksNow },
       said: ["body.webhookIds"],
-      says: ({ names }) =>
-        `Stop sending Jira's events to ${wholeList(names("webhooks"))}`,
+      says: (call) => `Stop sending Jira's events to ${theWebhooks(call)}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.webhookIds", "has to name them"),
@@ -336,8 +343,8 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { plan },
       said: ["body.name", "planId"],
-      says: ({ name, text }) =>
-        `Copy the plan ${whole(name("plan"))} as ${whole(text("body.name"))}`,
+      says: ({ most, name, text }) =>
+        `Copy the plan ${withId({ most, name, text }, "plan", "planId")} as ${whole(text("body.name"))}`,
     }),
     mark: "sends",
     why: "Others can see the copy.",
@@ -346,8 +353,8 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { webhooks: webhooksNow },
       said: ["body.webhookIds"],
-      says: ({ names }) =>
-        `Go on sending Jira's events for 30 more days to ${wholeList(names("webhooks"))}`,
+      says: (call) =>
+        `Go on sending Jira's events for 30 more days to ${theWebhooks(call)}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.webhookIds", "has to name them"),
@@ -368,8 +375,8 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { category: categoryName("id") },
       said: ["id"],
-      says: ({ name }) =>
-        `Delete the project category ${whole(name("category"))} for good, for everyone; its projects lose it`,
+      says: ({ most, name, text }) =>
+        `Delete the project category ${withId({ most, name, text }, "category", "id")} for good, for everyone; its projects lose it`,
     }),
     mark: "sends",
     why: "Every project that has it loses it.",
@@ -456,8 +463,8 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { plan },
       said: ["planId"],
-      says: ({ name }) =>
-        `Put the plan ${whole(name("plan"))} in the bin for everyone. An admin can bring it back for 60 days; then it is gone`,
+      says: ({ most, name, text }) =>
+        `Put the plan ${withId({ most, name, text }, "plan", "planId")} in the bin for everyone. An admin can bring it back for 60 days; then it is gone`,
     }),
     mark: "sends",
     why: "Takes it from everyone who uses it.",
@@ -500,8 +507,8 @@ export const projects: JiraMarks = {
       also: CATEGORY_CHANGES,
       names: { category: categoryName("id") },
       said: ["id"],
-      says: ({ name }) =>
-        `Change the project category ${whole(name("category"))} for everyone on this Jira`,
+      says: ({ most, name, text }) =>
+        `Change the project category ${withId({ most, name, text }, "category", "id")} for everyone on this Jira`,
     }),
     before: kept(
       (at, given) =>

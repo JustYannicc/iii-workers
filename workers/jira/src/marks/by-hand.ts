@@ -28,9 +28,9 @@ import { projectName } from "../names/places.ts";
 import { asks, has, issueOf } from "../names/reads.ts";
 import type { Fails, Needs, Site } from "../names/reads.ts";
 import { customFieldsAt, issueFields } from "../shows/fields.ts";
-import { isSaid } from "../transition.ts";
+import { isId, isSaid } from "../transition.ts";
 import { theComment, toCustomer, wrongReaders } from "../visibility.ts";
-import { taking } from "./issues.ts";
+import { commentWithin, taking } from "./issues.ts";
 
 type JiraAsks = Asks<Site, Fails, Needs>;
 
@@ -109,23 +109,29 @@ export const createIssueMark: JiraAsks = {
   refusedFor: (given) =>
     NUMBER.test(textAt(given, "issue_type") ?? "")
       ? "issue_type has to be the type's name: a number tells the person nothing"
-      : ownInput({
+      : (ownInput({
           ...OWN,
           issuetype: "issue_type",
           parent: "parent",
           project: "project",
-        })(given),
+        })(given) ?? commentWithin(given, "fields")),
   why: "A new issue on a shared tracker; those the project tells are mailed.",
 };
 
 export const updateIssueMark: JiraAsks = {
   asks: asks({
     also: { ...VALUES, summary: words("titled") },
-    names: { fields, issue: issueTitle("key") },
+    names: {
+      fields,
+      issue: issueTitle("key"),
+      parent: issueTitle("fields.parent.key"),
+    },
     people: ["assignee_id"],
     said: ["assignee_id", "key"],
-    says: (call) =>
-      `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}`,
+    says: (call) => {
+      const parent = call.name("parent");
+      return `Change ${theIssue(call)}, mailing its watchers${newAssignee(call)}${parent === "" ? "" : `, putting it under ${quoted(parent, call.most)}`}`;
+    },
   }),
   mark: "sends",
   refusedFor: (given) =>
@@ -134,7 +140,7 @@ export const updateIssueMark: JiraAsks = {
       (field) => valueAt(given, field) === undefined
     )
       ? "it names nothing to change"
-      : ownInput(OWN)(given),
+      : (ownInput(OWN)(given) ?? commentWithin(given, "fields")),
   why: "Its watchers are mailed.",
 };
 
@@ -170,7 +176,7 @@ export const transitionIssueMark: JiraAsks = {
     said: ["key", "to"],
     says: (call) => {
       const to = call.text("to");
-      return `${toCustomer(call.given, "THE COMMENT")}Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), NUMBER.test(to) ? to : "")}, mailing its watchers`;
+      return `${toCustomer(call.given, "THE COMMENT")}Move ${theIssue(call)} ${taking(call.name("status"), call.name("transition"), isId(to) ? to : "")}, mailing its watchers`;
     },
   }),
   mark: "sends",
