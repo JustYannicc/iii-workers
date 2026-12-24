@@ -12,10 +12,10 @@ import {
 import type { HttpClientResponse } from "effect/http";
 
 import {
-  keyNeverWorked,
   keyWorked,
   membersOf,
   modifyAccount,
+  neverShown,
   now,
   pickService,
   sameAccount,
@@ -1598,31 +1598,22 @@ export const refusedOnce = (service: Service) =>
 
 /**
  * Whether a plain 401 to a request with a key is one no among others: its service has no identity
- * address and no check of its own to ask, so one that passes looks as one that lasts. Not on a key's
- * first use, at a path that would have shown it to work: that one is told at once, as when a key is
- * given.
+ * address and no check of its own to ask, so one that passes looks as one that lasts.
  */
-const canPass = (
-  service: Service,
-  record: AccountRecord,
-  request: ApiRequest
-) =>
-  service.auth.type === "api_key" &&
-  provingRequest(service) === undefined &&
-  !(
-    keyNeverWorked(record) &&
-    record.proved_at === undefined &&
-    service.api.key_check?.paths.includes(request.path) === true
-  );
+const canPass = (service: Service) =>
+  service.auth.type === "api_key" && provingRequest(service) === undefined;
 
 /**
  * Notes such a 401, and answers whether it counts: only a second one does, minutes after the first
  * (nextNo), with nothing that worked in between. A check of its suite, where one is free, is
- * made by then. Judged on the record as it is written, as check.ts's saidNo is.
+ * made by then. Not on a key's first use, at a path that would have shown it to work: that one counts
+ * at once, as when a key is given. All of it is judged on the record as it is stored now: another
+ * request may have shown meanwhile that the key works.
  */
 const saidNoTo = Effect.fnUntraced(function* saidNoTo(
   service: Service,
-  record: AccountRecord
+  record: AccountRecord,
+  request: ApiRequest
 ) {
   const at = yield* now;
   const members = yield* membersOf(record.service);
@@ -1639,6 +1630,13 @@ const saidNoTo = Effect.fnUntraced(function* saidNoTo(
       !sameKey(stored, record) ||
       credentialOf(stored) !== credentialOf(record)
     ) {
+      return Option.none();
+    }
+    if (
+      neverShown(stored) &&
+      service.api.key_check?.paths.includes(request.path) === true
+    ) {
+      counts = true;
       return Option.none();
     }
     const no = nextNo(stored.first_no, "credential", at, service);
@@ -1779,12 +1777,8 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       // Some sign-ins (Amazon devices, Identity Center, Maps keys) have no identity endpoint:
       // a declared key-specific refusal speaks, and a plain 401 does, but not a refusal read
       // from a body alone. Where a 401 may pass, only its second does.
-      if (
-        !keyRefused &&
-        response.refusedInBody !== true &&
-        canPass(service, record, request)
-      ) {
-        const refused = yield* saidNoTo(service, record);
+      if (!keyRefused && response.refusedInBody !== true && canPass(service)) {
+        const refused = yield* saidNoTo(service, record, request);
         return { keyRefused, refused, response };
       }
       return {

@@ -884,7 +884,9 @@ test("two first uses of a new key at once: the 401 that comes after the other wo
       assert.equal(standsOf(yield* row), "works");
       answers.reply = ANSWERS["401"];
       yield* answeredLate(read);
-      assert.equal(standsOf(yield* row), "works");
+      assert.equal((yield* row).status, "connected");
+      const { first_no: noted } = yield* findAccount(ALONE.id, read.account);
+      assert.equal(noted?.of, "credential");
     })
   );
 });
