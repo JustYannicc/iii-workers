@@ -12,6 +12,8 @@ import {
   apiGet,
   apiGetThrough,
   apiSend,
+  expireSilence,
+  runQuery,
   ServiceRefused,
 } from "../src/contracts.ts";
 import { allowed } from "./gate.ts";
@@ -96,8 +98,8 @@ const redirecting = (
       all.push(sent);
       return all.length === nth ? moved(to, status) : ok(body);
     },
-    /** Whether connect hands back a redirect within Grafana of each request instead of following it. */
-    stays: () => all.every(({ redirects }) => redirects === "away"),
+    /** Whether connect hands back a redirect of each request instead of following it. */
+    stays: () => all.every(({ redirects }) => redirects === "none"),
   };
 };
 
@@ -133,6 +135,46 @@ test("neither a GET the person approved nor its data source's name is followed, 
       })
     )
   );
+});
+
+const ELSEWHERE = "https://login.example.com/sign-in";
+
+test("a redirect to another host is an answer to no function: it fails with that host", async () => {
+  const { run, sent } = grafana({ "GET /api/folders": moved(ELSEWHERE) });
+  const read = await run(call(apiGet, { path: "/api/folders" }));
+  assert.ok(read._tag === "Failure" && read.failure instanceof ServiceRefused);
+  assert.equal(read.failure.redirected_to, "login.example.com");
+  assert.deepEqual(
+    sent.map(({ redirects }) => redirects),
+    ["none"]
+  );
+  const disk = { name: "alertname", value: "DiskFull" };
+  const silence = { comment_now: "Deploy", id: "s1", matchers_now: [disk] };
+  const there = {
+    comment: "Deploy",
+    endsAt: "2026-12-24T12:00:00Z",
+    id: "s1",
+    matchers: [{ ...disk, isEqual: true, isRegex: false }],
+  };
+  const query = {
+    datasource: "pg",
+    datasourceName: "Platform",
+    model: { rawSql: "delete from jobs" },
+  };
+  // The change itself is redirected, after the reads it is held to.
+  const changed = [
+    await allowed(expireSilence, silence, ({ method }) =>
+      method === "GET" ? ok(there) : moved(ELSEWHERE)
+    ),
+    await allowed(runQuery, query, ({ method }) =>
+      method === "GET" ? ok({ name: "Platform", uid: "pg" }) : moved(ELSEWHERE)
+    ),
+  ];
+  for (const { changes, failure, said } of changed) {
+    assert.equal(failure, "ServiceRefused", said);
+    assert.equal(changes.length, 1);
+    assert.match(said, /Nobody can tell whether the change was made/u);
+  }
 });
 
 test("neither a write nor a read it is held to is followed, not even to a path grafana::api::get reads", async () => {

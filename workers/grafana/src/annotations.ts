@@ -6,7 +6,7 @@ import { requirePersonApproval } from "person-approval";
 
 import { createAnnotation, listAnnotations } from "./contracts.ts";
 import { readDashboard } from "./dashboards.ts";
-import { heldTo, notFound } from "./held.ts";
+import { exactly, heldTo, notFound } from "./held.ts";
 import { grafana } from "./service.ts";
 
 const RawAnnotation = Schema.Struct({
@@ -102,21 +102,19 @@ export const createAnnotationLive = implement(createAnnotation, (input) =>
     const log = yield* EvlogLogger;
     yield* isPlace(input);
     const time = input.time ?? (yield* Clock.currentTimeMillis);
-    const { id } = yield* grafana
-      .send({
-        account: input.account,
-        body: given({
-          dashboardUID: input.dashboardUid,
-          panelId: input.panelId,
-          tags: input.tags,
-          text: input.text,
-          time,
-          timeEnd: input.timeEnd,
-        }),
-        method: "POST",
-        path: "/api/annotations",
-      })
-      .pipe(grafana.as(Schema.Struct({ id: Schema.Int })));
+    const { id } = yield* exactly({
+      account: input.account,
+      body: given({
+        dashboardUID: input.dashboardUid,
+        panelId: input.panelId,
+        tags: input.tags,
+        text: input.text,
+        time,
+        timeEnd: input.timeEnd,
+      }),
+      method: "POST",
+      path: "/api/annotations",
+    }).pipe(grafana.as(Schema.Struct({ id: Schema.Int })));
     log.set({ grafana: { annotation: id, dashboard: input.dashboardUid } });
     return { id };
   })

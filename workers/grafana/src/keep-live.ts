@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { refusing, requirePersonApproval } from "person-approval";
 
 import { text } from "./fields.ts";
+import { exactly } from "./held.ts";
 import {
   createInvite,
   createToken,
@@ -66,34 +67,32 @@ export const createInviteLive = implement(
       yield* requirePersonApproval(createInvite);
       const log = yield* EvlogLogger;
       // Always by email: an invitation not emailed could only be used through its link.
-      const answer = yield* grafana
-        .send({
-          account,
-          body: {
-            loginOrEmail: email,
-            ...(name === undefined ? {} : { name }),
-            role,
-            sendEmail: true,
-          },
-          method: "POST",
-          path: INVITES,
-        })
-        .pipe(
-          Effect.catchTag("ServiceRefused", (refused) =>
-            // Grafana keeps the invitation before it emails it, so a mail that cannot go out
-            // leaves it pending and unsent.
-            Effect.fail(
-              refused.status === 412 || refused.status === 500
-                ? new ServiceRefused({
-                    service: refused.service,
-                    status: refused.status,
-                    reason: `${refused.reason}. Grafana may have kept the invitation unsent: see grafana::invites::list, and withdraw it on Grafana's page`,
-                  })
-                : refused
-            )
-          ),
-          grafana.as(Schema.Struct({ message: Schema.String }))
-        );
+      const answer = yield* exactly({
+        account,
+        body: {
+          loginOrEmail: email,
+          ...(name === undefined ? {} : { name }),
+          role,
+          sendEmail: true,
+        },
+        method: "POST",
+        path: INVITES,
+      }).pipe(
+        Effect.catchTag("ServiceRefused", (refused) =>
+          // Grafana keeps the invitation before it emails it, so a mail that cannot go out
+          // leaves it pending and unsent.
+          Effect.fail(
+            refused.status === 412 || refused.status === 500
+              ? new ServiceRefused({
+                  service: refused.service,
+                  status: refused.status,
+                  reason: `${refused.reason}. Grafana may have kept the invitation unsent: see grafana::invites::list, and withdraw it on Grafana's page`,
+                })
+              : refused
+          )
+        ),
+        grafana.as(Schema.Struct({ message: Schema.String }))
+      );
       log.set({ grafana: { invite: role } });
       return { message: answer.message };
     })

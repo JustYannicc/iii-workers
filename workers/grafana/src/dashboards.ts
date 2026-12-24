@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { getDashboard, searchDashboards } from "./contracts.ts";
 import { exprOf, folderOf, text } from "./fields.ts";
+import { exactly } from "./held.ts";
 import { grafana } from "./service.ts";
 import type { DatasourceRef, Panel } from "./shapes.ts";
 
@@ -210,14 +211,12 @@ export const readDashboard = Effect.fnUntraced(function* readDashboard(
   account: string | undefined,
   uid: string
 ) {
-  const { dashboard, meta } = yield* grafana
-    .send({
-      account,
-      method: "GET",
-      params: { uid },
-      path: `/api/dashboards/uid/{uid}`,
-    })
-    .pipe(grafana.as(RawDashboard));
+  const { dashboard, meta } = yield* exactly({
+    account,
+    method: "GET",
+    params: { uid },
+    path: `/api/dashboards/uid/{uid}`,
+  }).pipe(grafana.as(RawDashboard));
   const panels = [
     ...panelsOf(dashboard.panels ?? []),
     ...(dashboard.rows ?? []).flatMap((old) =>

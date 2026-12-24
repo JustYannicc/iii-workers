@@ -14,7 +14,7 @@ import {
   SilenceTooLong,
 } from "./contracts.ts";
 import { exprOf, text } from "./fields.ts";
-import { heldTo } from "./held.ts";
+import { exactly, heldTo } from "./held.ts";
 import { grafana } from "./service.ts";
 import { settings } from "./settings.ts";
 import { Labels } from "./shapes.ts";
@@ -228,25 +228,23 @@ export const createSilenceLive = implement(createSilence, (input) =>
     const now = yield* Clock.currentTimeMillis;
     const startsAt = new Date(now).toISOString();
     const endsAt = new Date(now + input.minutes * 60_000).toISOString();
-    const { silenceID } = yield* grafana
-      .send({
-        account: input.account,
-        body: {
-          comment: input.comment,
-          createdBy: input.createdBy ?? silenceAuthor,
-          endsAt,
-          matchers: input.matchers.map((matcher) => ({
-            isEqual: matcher.equal ?? true,
-            isRegex: matcher.regex ?? false,
-            name: matcher.name,
-            value: matcher.value,
-          })),
-          startsAt,
-        },
-        method: "POST",
-        path: `${ALERTMANAGER}/silences`,
-      })
-      .pipe(grafana.as(Schema.Struct({ silenceID: Schema.String })));
+    const { silenceID } = yield* exactly({
+      account: input.account,
+      body: {
+        comment: input.comment,
+        createdBy: input.createdBy ?? silenceAuthor,
+        endsAt,
+        matchers: input.matchers.map((matcher) => ({
+          isEqual: matcher.equal ?? true,
+          isRegex: matcher.regex ?? false,
+          name: matcher.name,
+          value: matcher.value,
+        })),
+        startsAt,
+      },
+      method: "POST",
+      path: `${ALERTMANAGER}/silences`,
+    }).pipe(grafana.as(Schema.Struct({ silenceID: Schema.String })));
     log.set({ grafana: { minutes: input.minutes, silence: silenceID } });
     return { endsAt, id: silenceID };
   })
@@ -278,14 +276,12 @@ export const expireSilenceLive = implement(expireSilence, (input) =>
     yield* requirePersonApproval(expireSilence);
     const log = yield* EvlogLogger;
     const { account, id } = input;
-    const now = yield* grafana
-      .send({
-        account,
-        method: "GET",
-        params: { id },
-        path: `${ALERTMANAGER}/silence/{id}`,
-      })
-      .pipe(grafana.as(RawSilence));
+    const now = yield* exactly({
+      account,
+      method: "GET",
+      params: { id },
+      path: `${ALERTMANAGER}/silence/{id}`,
+    }).pipe(grafana.as(RawSilence));
     const before = {
       comment: now.comment ?? "",
       endsAt: now.endsAt,
@@ -301,7 +297,7 @@ export const expireSilenceLive = implement(expireSilence, (input) =>
       JSON.stringify(inOrder(before.matchers)) ===
       JSON.stringify(inOrder(input.matchers_now));
     yield* heldTo("silence", before.comment === input.comment_now && isSame);
-    yield* grafana.send({
+    yield* exactly({
       account,
       method: "DELETE",
       params: { id },

@@ -41,7 +41,7 @@ test("any API path is read with GET, and its answer passed on as Grafana sent it
       method: "GET",
       path: "/api/folders",
       query: { limit: "5" },
-      redirects: "away",
+      redirects: "none",
       service: "grafana",
     },
   ]);

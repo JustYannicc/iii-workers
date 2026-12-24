@@ -241,7 +241,7 @@ Start the worker before registering the stand-in: the worker registers its own d
 | `AccountNotFound` | No Grafana is connected, or none has that name | A person links one on connect's page |
 | `SignInRequired` | Grafana refused the token, or it is gone from the secret store | A person links a working token |
 | `ServiceUnavailable` | Grafana or connect could not be reached | Try again later |
-| `ServiceRefused` | Grafana answered with an error, such as 403 for a role without the permission above, or 301 to 308 for a redirect that is not followed: `grafana::api::get` follows a redirect within Grafana only to a path it reads itself, `grafana::api::get-through` and `grafana::api::send` follow no redirect within Grafana | Read its `reason`. A write that was redirected may have happened: look before sending it again |
+| `ServiceRefused` | Grafana answered with an error, such as 403 for a role without the permission above, or 301 to 308 for a redirect that is not followed: `grafana::api::get` follows one only to a path of Grafana's that it reads itself, and no call the person approved, nor a read it is held to, follows any | Read its `reason`, and `redirected_to`, when it is there, for the other host a redirect leads to. A write that was redirected may have happened: look before sending it again |
 | `UnexpectedAnswer` | Grafana answered with something this worker cannot read | For a write, look before sending it again: it may have happened |
 | `SilenceTooLong` | A silence longer than `longestSilenceHours` | Ask for a shorter one, or change the setting |
 | `AnswerTooLarge` | A drawn dashboard larger than connect hands on | A smaller `width` and `height`, or one panel |
