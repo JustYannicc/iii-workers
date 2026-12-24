@@ -15,13 +15,18 @@ const polling = (rest: string) => ({
 
 test("a poll of a connected account must hand on what it keeps", () => {
   assert.match(
-    forgetsRemovedProblems([service, polling("")])[0] ?? "",
+    forgetsRemovedProblems([
+      service,
+      polling("const owner = ownerOf(found);"),
+    ])[0] ?? "",
     /^src\/events\.ts keeps a cursor/u
   );
   assert.deepEqual(
     forgetsRemovedProblems([
       service,
-      polling("forgetsRemoved({ kept: [events.kept] });"),
+      polling(
+        "const owner = ownerOf(found);\nforgetsRemoved({ kept: [events.kept] });"
+      ),
     ]),
     []
   );
@@ -29,4 +34,14 @@ test("a poll of a connected account must hand on what it keeps", () => {
 
 test("a worker without a connected account has nothing to forget", () => {
   assert.deepEqual(forgetsRemovedProblems([polling("")]), []);
+});
+
+test("a poll that never says whose its cursor is fails, though its records are handed on", () => {
+  assert.match(
+    forgetsRemovedProblems([
+      service,
+      polling("forgetsRemoved({ kept: [events.kept] });"),
+    ])[0] ?? "",
+    /no poll says whose it is/u
+  );
 });

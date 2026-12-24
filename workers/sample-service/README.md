@@ -80,7 +80,7 @@ What a subscriber may rely on, from `changes()` in [`iii-effect-adapters`](https
 - **While nothing observes, nothing is lost:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
 - **Across restarts** of the worker, a subscriber or the engine it resumes from the cursor. The very first poll only marks where now is.
 - **Bounded:** a change whose call the engine refused stays due until it goes out. One whose call timed out, or that was sent and whose record could not be saved, is sent again on at most `event_attempts` looks, then passed over with `gave_up` on the poll's wide event. While `due_limit` or more changes wait, the look is held: the cursor stays, the poll says `due_full`, and they go out from there once the engine takes them.
-- **Gone with the account.** The cursor and what is due behind it name the account they were read from, and are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a renamed account, or one that needs a new sign-in, keeps them.
+- **Gone with the account.** The cursor and what is due behind it name the account they were read from, and are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts); a rename or a new sign-in deletes nothing.
 
 ## Failures
 

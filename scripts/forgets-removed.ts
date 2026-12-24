@@ -3,6 +3,7 @@
 // (packages/removed-accounts). Read from the text, as the names are written in each file.
 const POLLS = /\bchanges\(\s*\{/u;
 const FROM_ADAPTERS = /from ["']iii-effect-adapters\/changes["']/u;
+const NAMED = /\bownerOf\(/u;
 const HANDED_ON = /\.kept\b|\{ kept \}/u;
 
 export const forgetsRemovedProblems = (
@@ -13,11 +14,20 @@ export const forgetsRemovedProblems = (
   ) {
     return [];
   }
-  return sources.flatMap(({ path, text }) =>
-    FROM_ADAPTERS.test(text) && POLLS.test(text) && !HANDED_ON.test(text)
-      ? [
+  const polling = sources.filter(
+    ({ text }) => FROM_ADAPTERS.test(text) && POLLS.test(text)
+  );
+  const [first] = polling;
+  if (first !== undefined && !sources.some(({ text }) => NAMED.test(text))) {
+    return [
+      `${first.path} keeps a cursor of a connected account with changes(), and no poll says whose it is, so it is never deleted. Fix: answer \`owner: ownerOf(…)\` from the poll, as workers/sample-service/src/events.ts does`,
+    ];
+  }
+  return polling.flatMap(({ path, text }) =>
+    HANDED_ON.test(text)
+      ? []
+      : [
           `${path} keeps a cursor of a connected account with changes(), and nothing deletes it when the person removes that account. Fix: answer \`owner: ownerOf(…)\` from the poll and hand \`<events>.kept\` to forgetsRemoved, as workers/sample-service/src/events.ts does`,
         ]
-      : []
   );
 };
