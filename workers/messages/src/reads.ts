@@ -5,7 +5,7 @@
 // accounts and chats they saw so the backfill pages their history in. Off, they all go to the
 // backends and nothing is recorded.
 import { Effect } from "effect";
-import type { Schema } from "effect";
+import type { Schema, Types } from "effect";
 import type { SqlError } from "effect/sql";
 import { implement } from "iii-effect";
 
@@ -15,7 +15,7 @@ import { directoryEntry } from "./display.ts";
 import { attachmentsBucket, fileIn, keep, mostBytes } from "./files.ts";
 import { listHistory } from "./history-away.ts";
 import { availability, historyIsOn, stored } from "./history-state.ts";
-import { getFromStore, searchStore } from "./history.ts";
+import { getFromStore, searchStore, timeOr } from "./history.ts";
 import { tag } from "./ids.ts";
 import type { Chat, Message } from "./model.ts";
 import { namedNow } from "./own-chat.ts";
@@ -107,6 +107,10 @@ export const chatsListLive = implement(c.chatsList, (input) =>
   })
 );
 
+/** A time as a backend compares it with `sent_at`, as text: ISO 8601 in UTC, to the millisecond. */
+const inUtc = (at: string) =>
+  timeOr(at).pipe(Effect.map((ms) => new Date(ms).toISOString()));
+
 /** messages::search through the backends' own search, newest first across them. */
 const searchBackends = (input: typeof c.search.input.Type) =>
   Effect.gen(function* searching() {
@@ -117,8 +121,15 @@ const searchBackends = (input: typeof c.search.input.Type) =>
     // The chat's id first when both are named; an account alone otherwise.
     const [chat, account] =
       input.chat === undefined ? [undefined, natives[0]] : natives;
+    const times: Types.Mutable<Pick<typeof input, "after" | "before">> = {};
+    if (input.after !== undefined) {
+      times.after = yield* inUtc(input.after);
+    }
+    if (input.before !== undefined) {
+      times.before = yield* inUtc(input.before);
+    }
     const gathered = yield* gather((backend) => {
-      const asked = { ...rest, ...own(backend) };
+      const asked = { ...rest, ...times, ...own(backend) };
       const inAccount = account === undefined ? asked : { ...asked, account };
       return ask(
         backend,

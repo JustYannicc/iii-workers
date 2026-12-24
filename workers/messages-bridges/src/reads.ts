@@ -22,12 +22,15 @@ import { reportHealthOf } from "./health.ts";
 import {
   attachmentParts,
   contentOf,
+  isEdit,
   messageOf,
   pageOf,
+  relation,
 } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { bridgeOf, Machine } from "./machine.ts";
 import { download, event, messages, searchRooms } from "./matrix.ts";
+import type { RoomEvent } from "./matrix.ts";
 import { accountOf, chatOf, namesOf } from "./portals.ts";
 import { settings } from "./settings.ts";
 import {
@@ -229,6 +232,20 @@ const sentBy = (each: Message, from: string | undefined) => {
   return each.sender.id === from;
 };
 
+/** The message an edit changed, as the search gives a result; none when it is gone. */
+const editedBy = (room: string, edit: RoomEvent) => {
+  const { target } = relation(edit);
+  return target === undefined
+    ? Effect.succeed([])
+    : event(room, target).pipe(
+        Effect.map((result) => [{ result, room }]),
+        Effect.catchIf(
+          (error) => error._tag === "Refused" && error.status === 404,
+          () => Effect.succeed([])
+        )
+      );
+};
+
 export const searchLive = implement(search, (input) =>
   Effect.gen(function* searching() {
     yield* fromHub("bridges");
@@ -261,27 +278,40 @@ export const searchLive = implement(search, (input) =>
         return portal === undefined ? [] : [[id, portal] as const];
       })
     );
-    const shown: Message[] = found.results.flatMap(({ room, result }) => {
-      const portal = portals.get(room);
-      if (
-        portal === undefined ||
-        (input.account !== undefined && portal.account !== input.account)
-      ) {
-        return [];
-      }
-      const names = namesOf(portal.joined.state?.events ?? []);
-      const each = messageOf(
-        { account: portal.account, names, room, self: portal.self },
-        result
-      );
-      const { after, before } = input;
-      return sentBy(each, input.from) &&
-        hasMedia(each, input.media) &&
-        (after === undefined || each.sent_at > after) &&
-        (before === undefined || each.sent_at < before)
-        ? [each]
-        : [];
-    });
+    // Words an edit brought in are found in the edit; what is shown is the message it changed.
+    const edited = yield* Effect.forEach(
+      found.results.filter(
+        ({ room, result }) => isEdit(result) && portals.has(room)
+      ),
+      ({ room, result }) => editedBy(room, result),
+      { concurrency: 4 }
+    );
+    const events = [...found.results, ...edited.flat()];
+    const { after, before } = input;
+    const shown = [...portals]
+      .filter(
+        ([, { account }]) =>
+          input.account === undefined || account === input.account
+      )
+      .flatMap(([id, { account, joined, self }]) =>
+        pageOf(
+          {
+            account,
+            names: namesOf(joined.state?.events ?? []),
+            room: id,
+            self,
+          },
+          events.flatMap(({ room, result }) => (room === id ? [result] : []))
+        )
+      )
+      .filter(
+        (each) =>
+          sentBy(each, input.from) &&
+          hasMedia(each, input.media) &&
+          (after === undefined || each.sent_at > after) &&
+          (before === undefined || each.sent_at < before)
+      )
+      .toSorted((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at));
     yield* note({ found: shown.length });
     const answer: Building<Found> = {
       has_more: found.next !== undefined,
