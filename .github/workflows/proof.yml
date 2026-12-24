@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2d77aa8099569d46865f2671eacd97d4298506be # the full hash, pushed to the fork
+      COMMIT: f251300a9c9563f9bffd86363859f5764eb508dc # the full hash, pushed to the fork
       FOLDER: provider-openai # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
