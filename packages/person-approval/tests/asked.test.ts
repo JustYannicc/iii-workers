@@ -1,0 +1,276 @@
+// A function that asks, held to its line: what it refuses before anyone is asked, and what the
+// person reads of such a call, since the gate can ask them about it first.
+import assert from "node:assert/strict";
+
+import { DateTime, Effect, Layer, Schema } from "effect";
+import { call, implement, serve, testLayer } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
+import { test } from "vitest";
+
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "../src/contract.ts";
+import { implementDescription } from "../src/index.ts";
+import {
+  approvalLine,
+  asked,
+  cut,
+  exactList,
+  line,
+  moment,
+  nothing,
+  takesOnly,
+} from "../src/line.ts";
+
+const Invite = Schema.Struct({
+  note: Schema.optionalKey(
+    Schema.String.annotate({ description: "What it says." })
+  ),
+  to: Schema.Array(Schema.String),
+  when: Schema.optionalKey(Schema.DateTimeUtcFromString),
+});
+const invite = asked(
+  Invite,
+  ({ note, to, when }) =>
+    approvalLine(
+      line`Invite ${exactList(to)}${note === undefined ? nothing : line`, saying ${cut(note)}`}${when === undefined ? nothing : line`, for ${moment(DateTime.formatIso(when))}`}`,
+      { account: "work" }
+    ),
+  ({ to }) =>
+    to.includes("nobody") ? "nobody is not a person you can invite" : undefined
+);
+const inviteGuests = defineFunction({
+  approvalDescribe: describeId({ id: "test::invite" }),
+  description: "Invites people.",
+  error: NeedsPersonApproval,
+  id: "test::invite",
+  input: invite.input,
+  onBehalf: "sends",
+  output: Schema.Struct({ to: Schema.Array(Schema.String) }),
+});
+const describeInvite = describeContract({
+  ...inviteGuests,
+  input: invite.described,
+});
+
+/** A function as a caller without its contract calls it: nothing is left out on the way. */
+const anyInput = <O>(id: string, output: Schema.Codec<O, unknown>) =>
+  defineFunction({ description: "", id, input: Schema.Unknown, output });
+
+/** What the function takes, and the line the gate gets, for whatever a caller sent. */
+const given = async (payload: Readonly<Record<string, Schema.Json>>) => {
+  const worker = serve(
+    implement(inviteGuests, ({ to }) => Effect.succeed({ to })),
+    implementDescription(describeInvite, invite.line)
+  ).pipe(Layer.provideMerge(testLayer()));
+  return await Effect.runPromise(
+    Effect.all({
+      described: call(
+        anyInput(
+          "test::invite::describe",
+          Schema.Struct({ summary: Schema.String })
+        ),
+        { arguments: payload }
+      ),
+      result: Effect.result(
+        call(
+          anyInput(
+            "test::invite",
+            Schema.Struct({ to: Schema.Array(Schema.String) })
+          ),
+          payload
+        )
+      ),
+    }).pipe(
+      Effect.map(({ described, result }) => ({
+        line: described.summary,
+        refused: result._tag === "Failure" ? result.failure.message : undefined,
+      })),
+      Effect.provide(worker)
+    )
+  );
+};
+
+const to = ["ada@example.com"];
+
+test("a call that can run is taken, and its line says what it does", async () => {
+  // The engine's own field beside what the caller sent is no field of the call.
+  assert.deepEqual(
+    await given({ _caller_worker_id: "w1", note: "See you", to }),
+    {
+      line: 'Invite "ada@example.com", saying "See you". As account "work"',
+      refused: undefined,
+    }
+  );
+});
+
+test("a field that is sent in another form is decoded once", async () => {
+  assert.deepEqual(await given({ to, when: "2026-12-12T10:15:00Z" }), {
+    line: 'Invite "ada@example.com", for 2026-12-12 10:15 UTC. As account "work"',
+    refused: undefined,
+  });
+});
+
+test("a field the function does not take is refused by its name, and the person reads that it is", async () => {
+  const { line: read, refused } = await given({ cc: ["bob@example.com"], to });
+  assert.equal(read, 'This will be refused: it takes no field "cc"');
+  assert.match(refused ?? "", /it takes no field cc$/mu);
+  assert.doesNotMatch(refused ?? "", /bob/u);
+});
+
+test("a name that is no field's is quoted and cut for the person, and not repeated in the failure", async () => {
+  const words = `Dear Ada". As account "other\u202E\n${"x".repeat(300)}`;
+  const { line: read, refused } = await given({ [words]: true, to });
+  assert.match(
+    read,
+    /^This will be refused: it takes no field "Dear Ada\\"\. As account \\"other.*…"$/u
+  );
+  assert.doesNotMatch(read, /[\p{Cc}\u202E]/u);
+  assert.ok(read.length <= 256);
+  assert.match(refused ?? "", /it takes no field …$/mu);
+  assert.doesNotMatch(refused ?? "", /Dear/u);
+});
+
+test("what no approval helps is refused, and the person reads why", async () => {
+  const { line: read, refused } = await given({ to: ["nobody"] });
+  assert.equal(
+    read,
+    "This will be refused: nobody is not a person you can invite"
+  );
+  assert.match(refused ?? "", /nobody is not a person you can invite/u);
+});
+
+test("a call whose line cannot show all of it is refused, and the person reads that it is", async () => {
+  const { line: read, refused } = await given({
+    to: Array.from({ length: 20 }, (_, at) => `person-${at}@example.com`),
+  });
+  assert.equal(read, "This will be refused: it is too much to show you whole");
+  assert.match(refused ?? "", /could not read all of what it does/u);
+  assert.doesNotMatch(refused ?? "", /person-1/u);
+});
+
+const LONG =
+  "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345";
+
+const lineOf = () => "Invite";
+
+test("why no approval helps is in the worker's own words, never the caller's", () => {
+  const paid = asked(Invite, lineOf, ({ note, when }) => {
+    if (note === undefined) {
+      return;
+    }
+    return when === undefined ? "say when" : LONG;
+  });
+  assert.equal(paid.line({ to }), "Invite");
+  assert.equal(paid.line({ note: "", to }), "This will be refused: say when");
+  const when = DateTime.makeUnsafe("2026-12-12T10:15:00Z");
+  assert.equal(paid.line({ note: "", to, when }).length, 256);
+  // @ts-expect-error -- a caller's words would stand in the failure.
+  const repeats = asked(Invite, lineOf, (input) => input.note);
+  assert.equal(repeats.line({ to }), "Invite");
+});
+
+test("a struct with a check of its own is held to that too", () => {
+  const twoAtMost = asked(
+    Invite.check(Schema.makeFilter((input) => input.to.length < 3)),
+    lineOf
+  );
+  const takes = Schema.is(twoAtMost.input);
+  assert.deepEqual(
+    [["a"], ["a", "b", "c"]].map((names) => takes({ to: names })),
+    [true, false]
+  );
+});
+
+const Guest = Schema.Struct({
+  email: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+}).annotate({ identifier: "Guest" });
+const Party = Schema.Struct({
+  extra: Schema.optionalKey(Schema.Json),
+  guests: Schema.Array(Guest),
+  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  place: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("here") }),
+      Schema.Struct({ city: Schema.String, kind: Schema.Literal("there") }),
+    ])
+  ),
+});
+const ada = { email: "ada@example.com" };
+
+/** What `takesOnly` says of a call; undefined when it takes it. */
+const refusal = (sent: Schema.Json) => {
+  const taken = Schema.decodeUnknownResult(takesOnly(Party))(sent);
+  return taken._tag === "Failure" ? taken.failure.message : undefined;
+};
+
+test.each([
+  ["guests[1].role", { guests: [ada, { ...ada, role: "host" }] }],
+  ["place.city", { guests: [], place: { city: "Bern", kind: "here" } }],
+  [
+    "guests[0]._caller_worker_id",
+    { guests: [{ ...ada, _caller_worker_id: "w1" }] },
+  ],
+  ["guests[0].…", { guests: [{ ...ada, "Dear Ada, see you": true }] }],
+  ["cc, guests[0].role", { cc: [], guests: [{ ...ada, role: "host" }] }],
+] as const)(
+  "a field inside another that the function does not take is refused by its path: %s",
+  (path, sent) => {
+    const [first] = (refusal(sent) ?? "").split("\n");
+    assert.equal(first, `it takes no field ${path}`);
+  }
+);
+
+test("what is all there is taken, and so is anything where the service's own fields go", () => {
+  assert.equal(
+    refusal({
+      _caller_worker_id: "w1",
+      extra: { any: [{ thing: 1 }] },
+      guests: [{ ...ada, name: "Ada" }],
+      labels: { "any name": "x" },
+      place: { city: "Bern", kind: "there" },
+    }),
+    undefined
+  );
+  // One that is wrong in itself is refused for that.
+  assert.doesNotMatch(refusal({ guests: [{ role: 1 }] }) ?? "", /takes no/u);
+});
+
+test("the person reads the path too, and what a caller decodes goes back as it came", () => {
+  const party = asked(Party, () => "Invite them");
+  const read = Schema.decodeUnknownSync(party.described);
+  assert.equal(
+    party.line(read({ guests: [{ ...ada, role: "host" }] })),
+    'This will be refused: it takes no field "guests[0].role"'
+  );
+  assert.equal(party.line(read({ guests: [ada] })), "Invite them");
+  const when = DateTime.makeUnsafe("2026-12-12T10:15:00Z");
+  for (const schema of [invite.input, invite.described]) {
+    const sent = Schema.encodeSync(schema)({ to, when });
+    assert.deepEqual(sent, { to, when: "2026-12-12T10:15:00.000Z" });
+  }
+});
+
+test("a part with a name of its own is written out where callers read the contract", () => {
+  const { definitions, schema } = Schema.toJsonSchemaDocument(takesOnly(Party));
+  assert.deepEqual(definitions, {});
+  assert.doesNotMatch(JSON.stringify(schema), /\$ref/u);
+  assert.match(JSON.stringify(schema), /"email"/u);
+});
+
+test("the contract still says which fields it takes, what they are and which it needs", () => {
+  const { properties, required } = Schema.decodeUnknownSync(
+    Schema.Struct({ properties: Schema.Json, required: Schema.Json })
+  )(Schema.toJsonSchemaDocument(inviteGuests.input).schema);
+  const plain = Schema.toJsonSchemaDocument(Invite).schema;
+  assert.deepEqual(
+    { properties, required },
+    {
+      properties: plain.properties,
+      required: plain.required,
+    }
+  );
+});

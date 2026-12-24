@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./canonical": "./src/canonical.ts",
     "./contract": "./src/contract.ts",
+    "./line": "./src/line.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
