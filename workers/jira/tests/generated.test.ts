@@ -1,26 +1,30 @@
 // The generated functions as this worker serves them: every operation of both documents, under
 // the site the call means and as its account, through connect, against the fake Jira.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { scopeRefusal } from "atlassian";
 import { tables } from "atlassian/tables";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { generated, PROVIDER_ONLY } from "../src/api.ts";
+import { generatedContracts } from "../scripts/contracts.ts";
+import { generatedHandlers } from "../scripts/handlers.ts";
+import { functions, PROVIDER_ONLY } from "../src/api.ts";
 import { downloadAttachment, NotOffered } from "../src/contracts.ts";
 import * as exported from "../src/contracts/generated.ts";
+import { marks } from "../src/marks.ts";
 import { SCOPES, service } from "../src/service.ts";
 import { ok, worker } from "./worker.ts";
 
 const spec = (id: string) => {
-  const found = generated.find((each) => each.spec.id === id);
+  const found = functions.contracts.find((contract) => contract.id === id);
   assert.ok(found, id);
-  return found.spec;
+  return found;
 };
 
 test("every operation of the Jira platform and Jira Software documents is served, under its own segment", () => {
-  const ids = generated.map((each) => each.spec.id);
+  const ids = functions.contracts.map(({ id }) => id);
   assert.equal(
     ids.length,
     tables.jira.operations.length + tables.jiraSoftware.operations.length
@@ -55,15 +59,38 @@ test("every operation of the Jira platform and Jira Software documents is served
   }
 });
 
-test("jira/contracts exports every generated contract by name, as scripts/contracts.ts writes them", () => {
-  assert.deepEqual(
-    Object.values(exported)
-      .map((contract) => contract.id)
-      .toSorted(),
-    generated.map((each) => each.spec.id).toSorted()
-  );
+const written = (file: string) =>
+  readFileSync(new URL(`../src/${file}`, import.meta.url), "utf-8");
+
+test("the generated files are exactly what their scripts write today", async () => {
+  assert.equal(written("contracts/generated.ts"), await generatedContracts());
+  assert.equal(written("generated-handlers.ts"), await generatedHandlers());
+  const ids = new Set(Object.values(exported).map((contract) => contract.id));
+  for (const { id } of [...functions.contracts, ...functions.lines]) {
+    assert.ok(ids.has(id), id);
+  }
   assert.equal(exported.apiGetIssue.id, "jira::api::get-issue");
   assert.equal(exported.agileGetAllSprints.id, "jira::agile::get-all-sprints");
+});
+
+test("every write is marked: it runs, asks or always refuses, and only a read has no mark", () => {
+  const marked = functions.contracts.filter(
+    ({ readOnly }) => readOnly !== true
+  );
+  assert.equal(marked.length, Object.keys(marks).length);
+  for (const { approvalDescribe, id, onBehalf, refuses } of marked) {
+    assert.ok(onBehalf, id);
+    assert.equal(
+      approvalDescribe === undefined,
+      onBehalf === "nobody_else",
+      id
+    );
+    assert.equal(
+      onBehalf === "administers" && refuses === undefined,
+      false,
+      id
+    );
+  }
 });
 
 test("the scopes asked for cover every operation a person can call; the provider APIs are refused", () => {
@@ -150,33 +177,6 @@ test("a generated read goes to the site's prefix as the account", async () => {
   assert.match(JSON.stringify(sprints), /Sprint 7.*Sprint 8/u);
 });
 
-test("a generated write sends its body, and the change is there to read", async () => {
-  const { run, sent } = worker();
-  ok(
-    await run(
-      call(spec("jira::api::add-watcher"), {
-        body: "u-2",
-        issueIdOrKey: "PROJ-1",
-      })
-    )
-  );
-  assert.deepEqual(sent.at(-1), {
-    account: "work",
-    body: "u-2",
-    method: "POST",
-    path: "/ex/jira/cloud-1/rest/api/3/issue/PROJ-1/watchers",
-    service: "jira",
-  });
-  const watching = ok(
-    await run(
-      call(spec("jira::api::get-issue-watchers"), { issueIdOrKey: "PROJ-1" })
-    )
-  );
-  assert.match(JSON.stringify(watching), /"watchCount":1/u);
-  assert.equal(spec("jira::api::add-watcher").readOnly, undefined);
-  assert.equal(spec("jira::api::get-issue-watchers").readOnly, true);
-});
-
 test("a refused generated call reaches the caller as ServiceRefused", async () => {
   const { run } = worker();
   const result = await run(
@@ -187,20 +187,19 @@ test("a refused generated call reaches the caller as ServiceRefused", async () =
 });
 
 test("an upload reaches Jira as multipart bytes, and the file downloads back", async () => {
-  const { jira, run, sent } = worker();
+  const { approved, jira, run, sent } = worker();
   const added = ok(
-    await run(
-      call(spec("jira::api::add-attachment"), {
-        files: [
-          {
-            base64: Buffer.from("hello\r\nworld").toString("base64"),
-            content_type: "text/plain",
-            name: "notes.txt",
-          },
-        ],
-        issueIdOrKey: "PROJ-1",
-      })
-    )
+    await approved(spec("jira::api::add-attachment"), {
+      files: [
+        {
+          base64: Buffer.from("hello\r\nworld").toString("base64"),
+          content_type: "text/plain",
+          name: "notes.txt",
+        },
+      ],
+      issueIdOrKey: "PROJ-1",
+      names: { issue: "Fix the roof" },
+    })
   );
   const upload = sent.at(-1);
   assert.equal(upload?.method, "POST");

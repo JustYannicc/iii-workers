@@ -189,7 +189,11 @@ export const openDefinitions = (
     ])
   );
 
-/** The fields of a call that its function does not take, each by its path. */
+/**
+ * The fields of a call that its function does not take, each by its path. Where it takes fields
+ * below a value, a value that has none (a list, a text, a number, null) is one: it would be sent, and
+ * nothing of it shown.
+ */
 export const strangersIn = (
   given: Given,
   paths: readonly string[]
@@ -201,9 +205,12 @@ export const strangersIn = (
           if (below === undefined) {
             return above === "" && ALWAYS.has(name) ? [] : [`${above}${name}`];
           }
-          return below.below.size === 0
-            ? []
-            : look(field, below, `${above}${name}.`);
+          if (below.below.size === 0) {
+            return [];
+          }
+          return isRecord(field)
+            ? look(field, below, `${above}${name}.`)
+            : [`${above}${name}`];
         })
       : [];
   return look(given, treeOf(paths), "");

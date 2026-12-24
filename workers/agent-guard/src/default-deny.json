@@ -994,5 +994,685 @@
   {
     "glob": "*::failure-detail",
     "why": "Generated per worker for one bound call to read a full failure; agents already receive their own failures through the harness path."
+  },
+  {
+    "glob": "jira::api::add-field-to-default-screen",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-issue-types-to-context",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-issue-types-to-issue-type-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-notifications",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-policy-to-projects",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-project-role-actors-to-role",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-screen-tab",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-screen-tab-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-security-level",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-security-level-members",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::add-user-to-group",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::append-mappings-for-issue-type-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::assign-field-configuration-scheme-to-project",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::assign-issue-type-scheme-to-project",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::assign-issue-type-screen-scheme-to-project",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::assign-permission-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::assign-projects-to-custom-field-context",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::assign-scheme-to-project",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::associate-projects-to-field-association-schemes",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::associate-schemes-to-projects",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::bulk-pin-unpin-projects-async",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::clone-field-association-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::copy-workflow",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-associations",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-custom-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-custom-field-context",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-custom-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-field-association-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-field-configuration",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-field-configuration-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-group",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-issue-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-issue-link-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-issue-security-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-issue-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-issue-type-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-issue-type-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-notification-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-permission-grant",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-permission-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-priority",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-priority-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-project-role",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-project-with-custom-template",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-resolution",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-screen",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-statuses",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-user",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-workflow-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-workflow-scheme-draft-from-parent",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::create-workflows",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-custom-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-custom-field-context",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-custom-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-default-workflow",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-draft-default-workflow",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-draft-workflow-mapping",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-field-association-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-field-configuration",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-field-configuration-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-inactive-workflow",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-issue-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-issue-link-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-issue-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-issue-type-property",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-issue-type-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-issue-type-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-notification-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-permission-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-permission-scheme-entity",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-priority",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-priority-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-project-role",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-project-role-actors-from-role",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-resolution",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-screen",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-screen-tab",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-security-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-statuses-by-id",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-workflow-mapping",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-workflow-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-workflow-scheme-draft",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-workflow-scheme-draft-issue-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::delete-workflow-scheme-issue-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::edit-template",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::fully-update-project-role",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::move-priorities",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::move-resolutions",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::move-screen-tab",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::move-screen-tab-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::partial-update-project-role",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::publish-draft-workflow-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-associations",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-custom-field-context-from-projects",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-default-project-classification",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-field-association-scheme-item-parameters",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-fields-associated-with-schemes",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-group",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-issue-type-from-issue-type-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-issue-types-from-context",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-issue-types-from-global-field-configuration-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-level",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-mappings-from-issue-type-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-member-from-security-level",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-notification-from-notification-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-policy-from-projects",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-screen-tab-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-template",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-user",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::remove-user-from-group",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::rename-screen-tab",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::reorder-custom-field-options",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::reorder-issue-types-in-issue-type-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::replace-custom-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::replace-issue-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::restore-custom-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::save-template",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::select-time-tracking-implementation",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-application-property",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-context-default-values",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-default-levels",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-default-priority",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-default-resolution",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-default-values",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-field-configuration-scheme-mapping",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-issue-navigator-default-columns",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-issue-type-property",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-project-policies",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-shared-time-tracking-configuration",
+    "why": "It reaches the whole site. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-workflow-scheme-draft-issue-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::set-workflow-scheme-issue-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::switch-workflow-scheme-for-project",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::trash-custom-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-custom-field",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-custom-field-configuration",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-custom-field-context",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-custom-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-default-project-classification",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-default-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-default-workflow",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-draft-default-workflow",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-draft-workflow-mapping",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-field-association-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-field-association-scheme-item-parameters",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-field-configuration",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-field-configuration-items",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-field-configuration-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-fields-associated-with-schemes",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-issue-field-option",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-issue-link-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-issue-security-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-issue-type",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-issue-type-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-issue-type-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-notification-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-permission-scheme",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-priority",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-priority-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-resolution",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-schemes",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-screen",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-screen-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-security-level",
+    "why": "Changes other people's rights, and no line can say whose. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-statuses",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-workflow-mapping",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-workflow-scheme",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-workflow-scheme-draft",
+    "why": "Many projects share it, and no line can say which. It always refuses."
+  },
+  {
+    "glob": "jira::api::update-workflows",
+    "why": "Many projects share it, and no line can say which. It always refuses."
   }
 ]

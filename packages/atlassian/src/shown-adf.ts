@@ -61,7 +61,32 @@ const DEEPEST = 60;
 const isRecord = (value: Schema.Json | undefined): value is Schema.JsonObject =>
   Predicate.isObject(value);
 
-/** Whether a node or a mark holds only what `kinds` lists for its type. */
+/** The attributes the line shows, wherever they stand; every other one is only how a text looks. */
+const SAID = new Set(["href", "id", "shortName", "text", "timestamp", "url"]);
+/** How a look is written: a colour, a language, a number for the editor. Never words. */
+const LOOK = /^[\w#+.-]{0,64}$/u;
+
+/** Whether an attribute is what the line shows of it, or so little that it can go unsaid. */
+const isOfItsKind = ([name, value]: readonly [
+  string,
+  Schema.Json,
+]): boolean => {
+  if (SAID.has(name)) {
+    return (
+      value === null ||
+      Predicate.isString(value) ||
+      (name === "timestamp" && Predicate.isNumber(value))
+    );
+  }
+  if (name === "colwidth" && Array.isArray(value)) {
+    return value.every((width) => Predicate.isNumber(width));
+  }
+  return Predicate.isString(value)
+    ? LOOK.test(value)
+    : value === null || Predicate.isNumber(value) || Predicate.isBoolean(value);
+};
+
+/** Whether a node or a mark holds only what `kinds` lists for its type, each of its kind. */
 const isKnown = (
   thing: Schema.JsonObject,
   kinds: ReadonlyMap<string, readonly string[]>,
@@ -73,7 +98,10 @@ const isKnown = (
     known !== undefined &&
     isRecord(attrs) &&
     Object.keys(thing).every((key) => keys.includes(key)) &&
-    Object.keys(attrs).every((key) => key === LOCAL_ID || known.includes(key))
+    Object.keys(attrs).every(
+      (key) => key === LOCAL_ID || known.includes(key)
+    ) &&
+    Object.entries(attrs).every(isOfItsKind)
   );
 };
 
@@ -108,13 +136,17 @@ const emoji: Leaf = ({ attrs }) => {
       };
 };
 
-/** Where a text's links lead; undefined when it carries a mark that is not known. */
+/** Where a text's links lead; undefined for a mark that is not known, or a link to nowhere. */
 const linksOf = (
   marks: Schema.Json | undefined
 ): readonly string[] | undefined => {
   const each: readonly Schema.Json[] = Array.isArray(marks) ? marks : [];
   const known = each.flatMap((mark) =>
-    isRecord(mark) && isKnown(mark, MARKS, MARK_KEYS) ? [mark] : []
+    isRecord(mark) &&
+    isKnown(mark, MARKS, MARK_KEYS) &&
+    (mark.type !== "link" || textAt(mark, "attrs", "href") !== undefined)
+      ? [mark]
+      : []
   );
   const links = known.flatMap(({ attrs, type }) =>
     type === "link" && isRecord(attrs) && Predicate.isString(attrs.href)

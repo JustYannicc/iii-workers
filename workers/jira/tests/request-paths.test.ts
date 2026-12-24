@@ -1,6 +1,7 @@
 // Where each function whose path is a template sends its request, as connect fills the template:
 // the exact method, path and query, through connect's stand-in. Every path starts with the site's
-// cloud id; the generated functions build theirs from Atlassian's documents.
+// cloud id; the generated functions build theirs from Atlassian's documents. What a function that asks
+// sends once the person approved is in approved.test.ts, for every one of them.
 import assert from "node:assert/strict";
 
 import { SiteLookup, TenantLookup } from "atlassian";
@@ -8,18 +9,12 @@ import { wentTo, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer, Option } from "effect";
 import { call } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  addWorklog,
   agileGetBoard,
   apiGetIssue,
   apiGetIssueProperty,
-  createComment,
-  createIssue,
-  deleteComment,
-  deleteIssue,
   downloadAttachment,
   getIssue,
   listComments,
@@ -30,9 +25,6 @@ import {
   listWorklogs,
   searchIssues,
   searchUsers,
-  transitionIssue,
-  updateComment,
-  updateIssue,
 } from "../src/contracts.ts";
 import { served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
@@ -71,7 +63,6 @@ const functions = served.pipe(
 );
 
 const API = `/ex/jira/${SITE.id}/rest/api/3`;
-const COMMENT = { created: "2026-12-08", id: "10100", updated: "2026-12-08" };
 
 // What Jira answers each request with, enough for a function to make its next one: issue types
 // one per page of two, so create metadata reads a second page; a file's bytes as base64.
@@ -100,14 +91,8 @@ const bodyOf = ({ method, path, query }: Sent) => {
   if (path.endsWith("/comment") && method === "GET") {
     return { comments: [] };
   }
-  if (path.includes("/comment")) {
-    return COMMENT;
-  }
   if (path.endsWith("/worklog") && method === "GET") {
     return { worklogs: [] };
-  }
-  if (path.endsWith("/worklog")) {
-    return { id: "10200", started: "2026-12-08T08:00:00.000+0000" };
   }
   if (path.endsWith("/search/jql")) {
     return { issues: [] };
@@ -126,14 +111,7 @@ const bodyOf = ({ method, path, query }: Sent) => {
 
 const answer = (sent: Sent): Answer => ({ body: bodyOf(sent), status: 200 });
 
-/** A case: what it is, the call, and the lines it sends, in order. */
-type Case = readonly [
-  name: string,
-  effect: Effect.Effect<unknown, unknown, IIIWorker>,
-  expected: readonly string[],
-];
-
-const cases: readonly Case[] = [
+const cases = [
   [
     "searching issues",
     call(searchIssues, { jql: "project = PROJ" }),
@@ -147,36 +125,9 @@ const cases: readonly Case[] = [
     ],
   ],
   [
-    "creating an issue",
-    call(createIssue, {
-      issue_type: "Bug",
-      project: "PROJ",
-      summary: "Q3 plan/draft",
-    }),
-    [`POST ${API}/issue`],
-  ],
-  [
-    "updating an issue by its id",
-    call(updateIssue, { key: "10001", summary: "Q3 plan/draft" }),
-    [`PUT ${API}/issue/10001`],
-  ],
-  [
-    "deleting an issue",
-    call(deleteIssue, { key: "PROJ-1" }),
-    [`DELETE ${API}/issue/PROJ-1?deleteSubtasks=false`],
-  ],
-  [
     "listing an issue's transitions",
     call(listTransitions, { key: "PROJ-1" }),
     [`GET ${API}/issue/PROJ-1/transitions`],
-  ],
-  [
-    "moving an issue by a transition's name",
-    call(transitionIssue, { key: "PROJ-1", to: "Done" }),
-    [
-      `GET ${API}/issue/PROJ-1/transitions`,
-      `POST ${API}/issue/PROJ-1/transitions`,
-    ],
   ],
   [
     "listing an issue's comments",
@@ -184,24 +135,6 @@ const cases: readonly Case[] = [
     [
       `GET ${API}/issue/PROJ-1/comment?maxResults=25&orderBy=-created&startAt=0`,
     ],
-  ],
-  [
-    "adding a comment",
-    call(createComment, { key: "PROJ-1", text: "Q3 plan/draft" }),
-    [`POST ${API}/issue/PROJ-1/comment`],
-  ],
-  [
-    "changing a comment",
-    call(updateComment, { id: "10100", key: "PROJ-1", text: "Q3 plan/draft" }),
-    [
-      `GET ${API}/issue/PROJ-1/comment/10100`,
-      `PUT ${API}/issue/PROJ-1/comment/10100`,
-    ],
-  ],
-  [
-    "deleting a comment",
-    call(deleteComment, { id: "10100", key: "PROJ-1" }),
-    [`DELETE ${API}/issue/PROJ-1/comment/10100`],
   ],
   [
     "listing projects",
@@ -243,15 +176,6 @@ const cases: readonly Case[] = [
     [`GET ${API}/issue/PROJ-1/worklog?maxResults=25&startAt=5`],
   ],
   [
-    "logging work",
-    call(addWorklog, {
-      key: "PROJ-1",
-      started: "2026-12-08T09:00:00+01:00",
-      time_spent: "1h",
-    }),
-    [`POST ${API}/issue/PROJ-1/worklog?adjustEstimate=auto`],
-  ],
-  [
     "downloading an attachment: its details, then its bytes",
     call(downloadAttachment, { id: "10300" }),
     [
@@ -287,7 +211,7 @@ const cases: readonly Case[] = [
     call(agileGetBoard, { boardId: 7 }),
     [`GET /ex/jira/${SITE.id}/rest/agile/1.0/board/7`],
   ],
-];
+] as const;
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {

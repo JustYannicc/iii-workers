@@ -24,18 +24,10 @@ export class ChoiceNotFound extends Schema.TaggedError<ChoiceNotFound>()(
   }
 }
 
-/** A comment's text was not changed: who sees it is not as the call says, or could not be read. */
+/** A comment's text was not changed: it could not be read first. */
 export class CommentNotChanged extends Schema.TaggedError<CommentNotChanged>()(
   "CommentNotChanged",
-  {
-    reason: Schema.String,
-    visible_to: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Who alone can see the comment: what to pass as visible_to to change its text.",
-      })
-    ),
-  }
+  { reason: Schema.String }
 ) {
   override get message() {
     return this.reason;

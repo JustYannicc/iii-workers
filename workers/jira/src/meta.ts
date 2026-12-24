@@ -14,7 +14,7 @@ import {
 } from "./contracts.ts";
 import { isId, nameOf, User } from "./jira-shapes.ts";
 import { service } from "./service.ts";
-import { below, pageOf, preferredSite, siteOf } from "./site.ts";
+import { API, below, pageOf, preferredSite, siteOf } from "./site.ts";
 import type { Where } from "./site.ts";
 
 export const listSitesLive = implement(listSites, ({ account }) =>
@@ -33,7 +33,7 @@ export const listProjectsLive = implement(listProjects, (input) =>
     const page = yield* at
       .send({
         method: "GET",
-        path: `${at.api}/project/search`,
+        path: `${API}/project/search`,
         query: {
           maxResults: yield* pageOf(input.limit),
           query: input.query,
@@ -113,7 +113,7 @@ const RawIssueType = Schema.Struct({
 
 const createMetaOf = (at: At, project: string): Where => ({
   params: { project },
-  path: `${at.api}/issue/createmeta/{project}/issuetypes`,
+  path: `${API}/issue/createmeta/{project}/issuetypes`,
 });
 
 const issueTypesOf = (at: At, project: string) =>
@@ -225,7 +225,7 @@ export const searchUsersLive = implement(searchUsers, (input) =>
     const found = yield* at
       .send({
         method: "GET",
-        path: `${at.api}/user/search`,
+        path: `${API}/user/search`,
         query: { maxResults: yield* pageOf(input.limit), query: input.query },
       })
       .pipe(

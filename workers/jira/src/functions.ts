@@ -5,14 +5,16 @@ import { sitesLayer } from "atlassian";
 import { Layer } from "effect";
 import { serve } from "iii-effect";
 
-import { generated } from "./api.ts";
+import { functions as generated } from "./api.ts";
 import { downloadAttachmentLive } from "./attachments.ts";
+import { BY_HAND } from "./by-hand.ts";
 import {
   createCommentLive,
   deleteCommentLive,
   listCommentsLive,
   updateCommentLive,
 } from "./comments.ts";
+import { generatedHandlers } from "./generated-handlers.ts";
 import {
   createIssueLive,
   deleteIssueLive,
@@ -55,7 +57,9 @@ export const implementations = [
   addWorklogLive,
   downloadAttachmentLive,
   ...routes,
-  ...generated,
+  ...Object.values(BY_HAND).map(({ asked }) => asked.describe),
+  ...generated.served,
+  ...generatedHandlers,
 ] as const;
 
 export const served = serve(...implementations);

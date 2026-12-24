@@ -17,7 +17,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - A person asks what they are working on: `jira::issues::search` with JQL such as `assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC`.
 - A person names an issue (`PROJ-12`): `jira::issues::get`, then `jira::comments::list` and `jira::worklogs::list`.
 - A person wants an issue created: `jira::projects::list`, `jira::issue-types::list` and `jira::create-fields::list`, then `jira::issues::create`.
-- A person says an issue is done or started: `jira::issues::transition` with `to` set to the status, such as `Done`.
+- A person says an issue is done or started: `jira::issues::transition` with `to` set to the status, such as `Done`, and the transition's own name in `names` (`jira::transitions::list`). When several lead to that status, it fails listing them: ask which, and give its id.
 - A person wants someone assigned or mentioned: `jira::users::search` for the account id, then `assignee_id`, or `[~accountid:<id>]` in a comment's text.
 - A person logs time: `jira::worklogs::add` with `time_spent` such as `1h 30m`.
 - A person attaches a file: `jira::api::add-attachment` with `files` as base64; to read one, `jira::attachments::download` with its id from `jira::api::get-issue` (fields `attachment`).
@@ -26,13 +26,15 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 
 ## Boundaries
 
-- Every function not marked `readOnly` acts in the person's name where colleagues see it. Confirm with the person first; deleting an issue, a project or a bulk delete cannot be undone.
+- Reads run, and so do the person's own stars, preferences, columns and watching. Every other write asks the person before it does anything, or always refuses; its description says which.
+- A call that asks carries `names`: what each thing it names by id is called now (`names: { issue: "Fix the roof", people: ["Ada Lovelace"] }`), as its `request_format` lists. Read them first. `NotWhatWasApproved` means one is called otherwise by now, `what` says which: read it and ask again. A new comment says in `names.seenBy` who reads it: "everyone who sees the issue", or in a project of the type `service_desk` "the customer and everyone who sees the request"; in a type besides those, `software`, `business` and `product_discovery` it is refused; an internal note goes through `jira-service-management::comments::create`. A field a function does not take is refused by name; a call too long for the person's line is refused, so send less at once.
+- A new value in place of an old one answers the old one as `before`; keep it to put things back. What is added, deleted or put in another order has none, and an issue, a comment or a bulk delete has no bin. Changing a restricted comment or logged time by `jira::api::*` needs its `body.visibility` too. A comment with `visible_to` is seen by them alone: tell the person.
+- Users, groups, permissions, schemes, shared fields, screens, workflows and site settings always refuse with `NotOffered`: a Jira admin does those in Jira. So do hidden properties, pictures, `jira::api::submit-bulk-edit` (use `jira::api::edit-issue` per issue) and changing a plan.
 - JQL must be bounded: Jira refuses a query without a restriction such as `project = X` or `assignee = currentUser()`.
 - Hand-written text is plain both ways; Jira's formatting is not kept. For rich text, call the generated function with an Atlassian Document Format body.
-- A comment with `visible_to` (`role Administrators`) is seen by them alone: tell the person, and pass exactly that `visible_to` to `jira::comments::update`, which keeps it so. The generated `jira::api::update-comment` sends only what you give, so give it the comment's `visibility` too.
 - A generated function answers Jira's JSON as it comes, and refuses an input that does not match Atlassian's documented parameters before sending it.
 - A download larger than connect's answer limit fails with `AnswerTooLarge`.
-- Atlassian refuses OAuth apps the automation rules, the language and redaction; those functions fail with `NotOffered` naming an API token account as the route, which connect cannot hold beside a sign-in in one suite yet. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
+- Atlassian refuses OAuth apps the automation rules and redaction; those functions fail with `NotOffered` naming an API token account as the route, which connect cannot hold beside a sign-in in one suite yet. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
 - The 44 `jira::agile::*` functions for builds, deployments, development information, feature flags, remote links, security, operations and DevOps components need a provider app's credential, not a person's: they fail with `NotOffered` before sending, naming the scope or credential.
 - Confluence pages and Service Management requests are other workers of the Atlassian suite.
 
@@ -53,12 +55,8 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - `jira::api::<operation>` — each of the 595 operations of Jira's platform REST API v3, and `jira::agile::<operation>` each of the 105 of Jira Software, listed below by area.
 - `jira::on-issue-changed` — event: an issue the account reported, is assigned or watches changed.
 - `jira::attachments::download` — an attachment's file, with its name, type and size.
-- `jira::issues::export`, `jira::issues::redact` — the issues of a JQL query as a CSV, Word, XML or printable file; redact a passage of an issue for good; not offered yet.
-- `jira::reports::get` — a board's sprint, burndown, velocity or flow report; not offered yet.
-- `jira::boards::set-columns` — a board's columns and their statuses; not offered yet.
-- `jira::filters::subscribe` — email a filter's issues on a schedule; not offered yet.
-- `jira::notifications::list`, `jira::preferences::set-language` — the person's notification inbox; the language Jira shows them; not offered yet.
-- `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` — automation rules: list, run a manual one on issues, turn one on or off; not offered yet.
+- `jira::preferences::set-language` — the language Jira shows the person; Atlassian took the address away, so the person sets it in their Atlassian account.
+- Not offered yet: `jira::issues::export`, the issues of a JQL query as a file; `jira::issues::redact`, a passage gone for good; `jira::reports::get`, a board's sprint, burndown, velocity or flow report; `jira::boards::set-columns`, its columns and their statuses; `jira::filters::subscribe`, a filter's issues by email on a schedule; `jira::notifications::list`, the person's inbox; `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled`, automation rules.
 
 Every generated function, by the area Atlassian files it under; its contract gives the arguments:
 
@@ -116,4 +114,4 @@ Every generated function, by the area Atlassian files it under; its contract giv
 
 ## Observing events
 
-When something should happen as an issue of the person's changes, observe `jira::on-issue-changed` rather than polling a search: `worker.observe({ function_id: "jira::on-issue-changed", filters: { "input.kind": { $eq: "done" } }, capture: ["input"] }, "triage::on-done")`. It is called once per change of an issue the account reported, is assigned or watches, on any of its sites, usually within a minute or two, as one event for the most that happened since the last look, with `account`, `site`, `issue_id`, `at`, `event_id` and `kind`: `created`, `done`, `status_changed`, `commented` (with `comment_id`) or `changed`. `by_account` is true when the account did it itself, and missing when Jira does not say. It never holds a summary, a text or a person: read the issue with `jira::issues::get` (`issue_id` as `key`, with `site` and `account`), a comment with `jira::comments::list`. One can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got.
+Observe `jira::on-issue-changed` instead of polling a search: `worker.observe({ function_id: "jira::on-issue-changed", filters: { "input.kind": { $eq: "done" } }, capture: ["input"] }, "triage::on-done")`. It comes within minutes, once for each change of an issue the account reported, is assigned or watches, with `account`, `site`, `issue_id`, `event_id` and `kind`: `created`, `done`, `status_changed`, `commented` (with `comment_id`) or `changed`. `by_account` is true when the account did it itself, and missing when Jira does not say. It holds no text: read the issue with `jira::issues::get` (`issue_id` as `key`, with `site` and `account`). Act once per `event_id`, since one can come twice.
