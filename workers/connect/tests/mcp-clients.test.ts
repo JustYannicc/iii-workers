@@ -61,7 +61,7 @@ test("the door alone reads a client's digest, and no answer names a secret", asy
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { id, listed, shown, stranger } = exit.value;
   assert.ok("id" in id);
-  assert.match(id.id, /^laptop-[0-9a-f]{8}$/u);
+  assert.match(id.id, /^laptop-[0-9a-f]{12}$/u);
   assert.equal(id.name, bearerName(id.id));
   assert.deepEqual(listed.clients, [
     { digest: DIGEST, id: id.id, label: "Laptop" },
@@ -105,6 +105,35 @@ test("two clients of one label never share an id, and one taken back is gone fro
     [first, second].map((id) => made.secrets.has(bearerName(id))),
     [false, true]
   );
+});
+
+test("a long label still makes a key that is listed, shown and taken back", async () => {
+  const { made, run } = world();
+  const label = "Claude Code on my laptop at home";
+  const exit = await run(
+    Effect.gen(function* longLabel() {
+      const added = yield* addClient(label, KEY);
+      const id = "id" in added ? added.id : "";
+      const listed = yield* mcpClientsListLive
+        .handler({})
+        .pipe(asWorker("mcp-server"));
+      const shown = yield* mcpClientsShownLive.handler({});
+      const saved = made.secrets.has(bearerName(id));
+      const { revoked } = yield* mcpClientsRevokeLive.handler({ id });
+      return { id, listed, revoked, saved, shown };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { id, listed, revoked, saved, shown } = exit.value;
+  // The label is cut, never the random part, within the 32 characters an id may have.
+  assert.match(id, /^claude-code-on-my-l-[0-9a-f]{12}$/u);
+  assert.equal(id.length, 32);
+  assert.deepEqual(
+    [listed.clients, shown.clients].map((all) => all.map((one) => one.label)),
+    [[label], [label]]
+  );
+  assert.deepEqual([saved, revoked], [true, true]);
+  assert.equal(made.secrets.has(bearerName(id)), false);
 });
 
 const HOLIDAYS = "swiss-open-data::holidays::list";
