@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect";
 import { LanguageModel } from "effect/ai";
 import type * as AiError from "effect/ai/AiError";
-import { call, defineFunction } from "iii-effect";
+import { call, defineFunction, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 
@@ -93,6 +93,7 @@ const terms = call(
   { status: "active" },
   { timeout: "10 seconds" }
 ).pipe(
+  sayingChanges("reading the dictionary for clean-up", { say: "kind" }),
   Effect.map(({ entries }) =>
     entries
       .slice(0, MAX_TERMS)
