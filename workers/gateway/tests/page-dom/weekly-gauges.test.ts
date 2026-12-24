@@ -89,7 +89,7 @@ test("a lab whose limits are never read says so on its dial, not that a reading 
         onOpenLab: constVoid,
       })
     );
-    assert.match(html, /Limits not read/u);
+    assert.match(html, /Limits not tracked/u);
     assert.doesNotMatch(
       html,
       /Reading unavailable|No complete weekly reading|%|pool-gauge-needle/u

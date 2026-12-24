@@ -1,7 +1,7 @@
 import { useAtomValue } from "iii-effect-ui/react";
 
 import { providerName } from "../format.ts";
-import { LIMITS_NOT_READ, READING_OLD_MS } from "../limits.ts";
+import { LIMITS_NOT_TRACKED, READING_OLD_MS } from "../limits.ts";
 import type { Reading } from "../limits.ts";
 import {
   ageText,
@@ -153,7 +153,7 @@ export const LiveBars = ({
     <LimitSection
       caption={
         unread.length > 0
-          ? `${LIMITS_NOT_READ}: ${unread.join(", ")}`
+          ? `${LIMITS_NOT_TRACKED}: ${unread.join(", ")}`
           : undefined
       }
     >

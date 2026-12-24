@@ -383,8 +383,26 @@ test("a model row with a refilled week says how many, beside the age of the othe
   assert.match(fableRow(section()), /1 refilled, not read yet · read 3d ago/u);
 });
 
-test("a sliver is announced as less than one percent, never as nothing", async () => {
-  const { container } = await start(() => [account("a", win("7d", 0.6))]);
+test("a last sliver is shown and announced as less than one percent, never as nothing", async () => {
+  const { container, section } = await start(() => [
+    account("a", win("7d", 0.4)),
+  ]);
+  const shown = [
+    section(),
+    ...[
+      ".pool-gauge-value",
+      ".pool-weekly-percent",
+      ".gateway-ui-account .gateway-ui-windows",
+    ].map((place) => container.querySelector(place)),
+  ].map((place) => place?.textContent ?? "");
+  for (const text of shown) {
+    assert.match(text, /<1%/u);
+    assert.doesNotMatch(text, /(?<!\d)0%/u);
+  }
+  assert.equal(
+    container.querySelector(".pool-weekly-amount")?.textContent,
+    "<0.01 of 1"
+  );
   const spoken = [
     ".gateway-ui-account [role=meter]",
     ".pool-capacity-row meter",
@@ -516,7 +534,7 @@ test("labs whose limits are not read are named instead of left out", async () =>
   ]);
   assert.match(
     section()?.textContent ?? "",
-    /Limits not read: xAI, Antigravity/u
+    /Limits not tracked: xAI, Antigravity/u
   );
   assert.equal(section()?.querySelectorAll("h3").length, 1);
 });

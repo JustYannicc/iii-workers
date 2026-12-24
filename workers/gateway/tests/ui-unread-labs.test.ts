@@ -35,11 +35,14 @@ test.each(["xai", "antigravity"])(
   (kind) => {
     const [row] = rowsOf(kind);
     assert.ok(row);
-    assert.equal(missingWeeklyText(row), "Limits not read");
+    assert.equal(missingWeeklyText(row), "Limits not tracked");
     assert.equal(missingFiveHourText(row), "—");
-    assert.equal(row.verdict?.chip, "Not read");
+    assert.equal(row.verdict?.chip, "Not tracked");
     assert.doesNotMatch(row.verdict?.text ?? "", /Waiting|forecast starts/u);
-    assert.match(row.verdict?.text ?? "", /Limits aren't read for this lab\./u);
+    assert.match(
+      row.verdict?.text ?? "",
+      /Limits aren't tracked for this lab\./u
+    );
   }
 );
 
