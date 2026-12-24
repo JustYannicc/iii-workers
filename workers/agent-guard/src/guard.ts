@@ -61,7 +61,7 @@ const REFUSED: Readonly<
   starting: (id) =>
     `${id} is refused while agent-guard is still reading the engine's functions. Try again shortly.`,
   unclassified: (id, by) =>
-    `${id}${by} is not classified for agents on this engine, so it is refused. The person decides on agent-guard's page whether agents may use it.`,
+    `Nobody has opened ${id}${by} for agents yet (agent-guard). The person can, with agent-guard::classify; nothing ran.`,
 };
 
 /**
