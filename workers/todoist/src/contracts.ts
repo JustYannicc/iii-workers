@@ -102,6 +102,15 @@ export {
   describeDeleteTask,
 } from "./task-contracts.ts";
 export { AsksFirst } from "./asks-first.ts";
+export {
+  lookAtTasks,
+  taskEvent,
+  TaskState,
+  taskWatchStatus,
+  unwatchTask,
+  WatchedTask,
+  watchTask,
+} from "./task-watch-contracts.ts";
 export { Failure, NotWhatWasApproved } from "./fields.ts";
 export {
   Collaborator,

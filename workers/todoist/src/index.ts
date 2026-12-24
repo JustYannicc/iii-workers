@@ -24,6 +24,7 @@ import { todoist } from "./service.ts";
 import { settings } from "./settings.ts";
 import { sharedHandlers } from "./shared.ts";
 import { taskChangesLive } from "./task-changes.ts";
+import { taskWatching } from "./task-watch.ts";
 import {
   closeTaskLive,
   createTaskLive,
@@ -71,6 +72,7 @@ runMain(
     functions,
     taskEvents.layer,
     forgetting,
+    taskWatching.layer,
     todoist.registered
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );
