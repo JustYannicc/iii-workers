@@ -12,6 +12,7 @@ export const follow = defineFunction({
     "Follows a lesson, or with whole_class every coming lesson of its class, so the asvz::on-* events are raised for it.",
   error: Schema.Union([Failure, NoSuchLesson]),
   id: "asvz::follows::add",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     lesson_id: LessonId,
     whole_class: optional(
@@ -34,6 +35,7 @@ export const unfollow = defineFunction({
   description:
     "Stops following a lesson, or the class followed from it. No more events are raised for it.",
   id: "asvz::follows::remove",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ lesson_id: LessonId }),
   output: Schema.Struct({ removed: Schema.Boolean }),
 });
@@ -46,6 +48,7 @@ export const CHECK_DESCRIPTION =
 export const checkFollowsNow = defineFunction({
   description: CHECK_DESCRIPTION,
   id: "asvz::follows::check",
+  onBehalf: "nobody_else",
   input: RunInput,
   output: RunOutput,
 });

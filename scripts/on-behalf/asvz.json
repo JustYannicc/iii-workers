@@ -5,11 +5,13 @@
     "asvz::registrations::create": "registers for a paid course, ending in a payment (refuses until its route is built)"
   },
   "backlog": [
-    "asvz::follows::add",
-    "asvz::follows::check",
-    "asvz::follows::remove",
     "asvz::profile::picture",
     "asvz::profile::update",
     "asvz::registrations::leave-waitlist"
+  ],
+  "exits": [
+    {"id":"asvz::follows::add","to":"nobody_else","why":"adds a lesson to the worker's own list of followed lessons; ASVZ is only read, nothing is enrolled"},
+    {"id":"asvz::follows::remove","to":"nobody_else","why":"takes a lesson off the worker's own list of followed lessons; it can be followed again"},
+    {"id":"asvz::follows::check","to":"nobody_else","why":"looks at the followed lessons now, as the schedule does every minute, and raises the worker's own events; it enrols in nothing"}
   ]
 }

@@ -38,13 +38,14 @@ export const addWatchLive = implement(addWatch, ({ id, note }) =>
 // What was seen of it is forgotten by the next look, which no longer reads it.
 export const removeWatchLive = implement(removeWatch, ({ id }) =>
   Effect.gen(function* removing() {
-    const { after, before } = yield* editWatches((list) =>
+    const { before } = yield* editWatches((list) =>
       Effect.succeed(
         list.some((w) => w.id === id) ? list.filter((w) => w.id !== id) : list
       )
     );
     (yield* EvlogLogger).set({ luma: { watch: id } });
-    return { removed: after.length !== before.length };
+    const watch = before.find((w) => w.id === id) ?? null;
+    return { removed: watch !== null, watch };
   }).pipe(Effect.mapError(unavailable))
 );
 

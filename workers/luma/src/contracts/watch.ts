@@ -132,6 +132,7 @@ export const addWatch = defineFunction({
     "Watch a public calendar (cal-…) or city or community Discover feed (discplace-…) without an account. Both report as calendar. Watching an event (evt-…) needs a connected key and ends with the event. The first look records the baseline for luma::on-change.",
   error: LookUnavailable,
   id: "luma::watch::add",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     id: WatchId,
     note: Schema.optionalKey(
@@ -144,11 +145,18 @@ export const addWatch = defineFunction({
 });
 
 export const removeWatch = defineFunction({
-  description: "Stops watching a calendar, Discover page or event.",
+  description:
+    "Stops watching a calendar, Discover page or event, and hands the watch back with its note: luma::watch::add with its id and note watches it again.",
   error: LookUnavailable,
   id: "luma::watch::remove",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ id: WatchId }),
-  output: Schema.Struct({ removed: Schema.Boolean }),
+  output: Schema.Struct({
+    removed: Schema.Boolean,
+    watch: Schema.NullOr(Watch).annotate({
+      description: "The watch that ended; null when there was none.",
+    }),
+  }),
 });
 
 export const listWatches = defineFunction({
@@ -191,6 +199,7 @@ export const check = defineFunction({
     "Looks at everything watched now, instead of waiting for the next scheduled look, raises luma::on-change for what changed, and says what it read and skipped.",
   error: LookUnavailable,
   id: "luma::watch::check",
+  onBehalf: "nobody_else",
   input: Schema.Struct({}),
   output: CheckReport,
 });
