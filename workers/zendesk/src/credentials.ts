@@ -14,7 +14,7 @@ import {
   updateApiToken,
   updateOAuthClient,
 } from "./credential-contracts.ts";
-import { heldTo, notFound, peopleOf } from "./held.ts";
+import { heldTo, notFound, peopleOf, sameSet } from "./held.ts";
 import { listAll } from "./paging.ts";
 import { maybe } from "./raw.ts";
 import { service } from "./service.ts";
@@ -58,17 +58,42 @@ export const listApiTokensLive = implement(listApiTokens, ({ account }) =>
   )
 );
 
+/** The API token of an id is called what the person read. */
+const isApiToken = Effect.fnUntraced(function* isApiToken(input: {
+  readonly account?: string | undefined;
+  readonly description_now: string;
+  readonly id: number;
+}) {
+  const { api_tokens: all } = yield* read(
+    input.account,
+    "/api/v2/api_tokens.json",
+    ApiTokens
+  );
+  const now = all.find(({ id }) => id === input.id);
+  if (now === undefined) {
+    return yield* notFound("API token");
+  }
+  return yield* heldTo(
+    "API token",
+    (now.description ?? "") === input.description_now
+  );
+});
+
 // Zendesk removes only a token that is off: an active one is turned off first.
-export const deleteApiTokenLive = implement(deleteApiToken, ({ account, id }) =>
-  service
-    .send({
+export const deleteApiTokenLive = implement(deleteApiToken, (input) =>
+  Effect.gen(function* deleteApiTokenHandler() {
+    yield* requirePersonApproval(deleteApiToken);
+    const { account, id } = input;
+    yield* isApiToken(input);
+    yield* service.send({
       account,
       body: { api_token: { active: false } },
       method: "PUT",
       params: { id },
       path: `/api/v2/api_tokens/{id}.json`,
-    })
-    .pipe(Effect.andThen(remove(account, "/api/v2/api_tokens/{id}.json", id)))
+    });
+    return yield* remove(account, "/api/v2/api_tokens/{id}.json", id);
+  })
 );
 
 const Clients = Schema.Struct({
@@ -101,11 +126,6 @@ export const listOAuthClientsLive = implement(listOAuthClients, ({ account }) =>
       complete,
     }))
   )
-);
-
-export const deleteOAuthClientLive = implement(
-  deleteOAuthClient,
-  ({ account, id }) => remove(account, "/api/v2/oauth/clients/{id}.json", id)
 );
 
 const Tokens = Schema.Struct({
@@ -170,6 +190,16 @@ const clientNow = (account: string | undefined, id: number) =>
       Effect.map((found) => found.client)
     );
 
+export const deleteOAuthClientLive = implement(deleteOAuthClient, (input) =>
+  Effect.gen(function* deleteOAuthClientHandler() {
+    yield* requirePersonApproval(deleteOAuthClient);
+    const { account, id } = input;
+    const { name } = yield* clientNow(account, id);
+    yield* heldTo("OAuth client", name === input.name_now);
+    return yield* remove(account, "/api/v2/oauth/clients/{id}.json", id);
+  })
+);
+
 /**
  * The sign-in of an id, from the list it is in: the person's own, or every user's for an admin. Not
  * from its own address, whose answer keeps all of it under `token`, which connect blanks there.
@@ -229,19 +259,7 @@ export const updateApiTokenLive = implement(updateApiToken, (input) =>
     yield* requirePersonApproval(updateApiToken);
     const log = yield* EvlogLogger;
     log.set({ zendesk: { api_token: input.id } });
-    const { api_tokens: all } = yield* read(
-      input.account,
-      "/api/v2/api_tokens.json",
-      ApiTokens
-    );
-    const now = all.find(({ id }) => id === input.id);
-    if (now === undefined) {
-      return yield* notFound("API token");
-    }
-    yield* heldTo(
-      "API token",
-      (now.description ?? "") === input.description_now
-    );
+    yield* isApiToken(input);
     const { api_token: token } = yield* service
       .send({
         account: input.account,
@@ -275,8 +293,7 @@ export const updateOAuthClientLive = implement(updateOAuthClient, (input) =>
       "OAuth client",
       now.name === input.name_now &&
         (input.redirect_uris_now === undefined ||
-          (uris.length === input.redirect_uris_now.length &&
-            input.redirect_uris_now.every((uri) => uris.includes(uri))))
+          sameSet(input.redirect_uris_now, uris))
     );
     const { client } = yield* service
       .send({

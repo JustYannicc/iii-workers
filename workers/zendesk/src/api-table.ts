@@ -6,6 +6,7 @@
 // https://developer.zendesk.com/api-reference/ticketing/). Data, and pure.
 import { Schema } from "effect";
 
+import { saying } from "./on-ticket.ts";
 import { quoted, whole } from "./words.ts";
 
 type Json = typeof Schema.Json.Type;
@@ -30,7 +31,11 @@ const text: Kind = {
   shown: (value, most) => quoted(plain(value), most),
   takes: "a text",
 };
-const said: Kind = { ...text, filled: true };
+const said: Kind = {
+  ...text,
+  filled: true,
+  shown: (value, most) => saying(plain(value), most),
+};
 const name: Kind = {
   is: isText,
   shown: (value) => whole(plain(value)),
@@ -64,8 +69,10 @@ const state: Kind = {
 
 /** Something named only by a number: what it is called now, and where Zendesk says so. */
 export interface Named {
-  /** The field of its answer that is the name. */
+  /** The field of its answer that is the name, dotted for one inside another. */
   readonly by: string;
+  /** The field that is when that one is empty. */
+  readonly or?: string;
   /** What the answer keeps it under; a list is looked through for its id. */
   readonly in: string;
   /** The path that answers it, in the entry's placeholders or the names of its fields. */
@@ -74,14 +81,14 @@ export interface Named {
   readonly thing: string;
   /** The placeholder or field that holds its id. */
   readonly id: string;
+  /** For a ticket: what `now` calls whom it is for and, where they matter, who is copied in. */
+  readonly people?: { readonly others?: string; readonly requester: string };
 }
 
 export interface Entry {
   /** What follows, in Zendesk's own documented words, for the person. */
   readonly effect: string;
   readonly fields: Readonly<Record<string, Kind>>;
-  /** What a line calls a field, where its own name is long. */
-  readonly labels?: Readonly<Record<string, string>>;
   readonly method: "DELETE" | "POST" | "PUT";
   readonly named: readonly Named[];
   readonly page: string;
@@ -90,6 +97,8 @@ export interface Entry {
   readonly required: readonly string[];
   /** What it does, `{now:<thing>}` and the path's placeholders filled in. */
   readonly says: string;
+  /** The fields in words, where one means nothing without another; each by its own name when left out. */
+  readonly told?: (fields: Fields, most: number) => string;
   /** The request's body, from the fields given; left out when it sends none. */
   readonly body?: (fields: Fields) => Json;
 }
@@ -103,6 +112,7 @@ const TICKET: Named = {
   id: "ticket_id",
   in: "ticket",
   path: "/tickets/{ticket_id}",
+  people: { requester: "requester" },
   thing: "ticket",
 };
 const SIDE: Named = {
@@ -119,6 +129,15 @@ const named = (thing: string, plural: string, by: string): Named => ({
   path: `/${plural}/{${thing}_id}`,
   thing: thing.replaceAll("_", " "),
 });
+/** A comment of a merge and who sees it; without one Zendesk may still write its own. */
+const mergeComment = (
+  where: string,
+  words: Json | undefined,
+  isPublic: Json | undefined,
+  most: number
+) =>
+  `${where} ${isPublic === true ? "PUBLIC" : "private"}${words === undefined ? ", no text" : ` ${saying(plain(words), most)}`}`;
+const MAILED = "They are mailed; triggers may mail others";
 const GONE = "It is gone for good, for everyone";
 
 /** A message as a side conversation takes one: its people as objects. */
@@ -163,6 +182,12 @@ const deleted = (
   says: `Delete the ${thing.replaceAll("_", " ")} {now:${thing.replaceAll("_", " ")}}`,
 });
 
+const HELD_BACK = named("suspended_ticket", "suspended_tickets", "subject");
+const SUSPENDED: readonly Named[] = [
+  HELD_BACK,
+  { ...HELD_BACK, by: "author.email", or: "author.name", thing: "sender" },
+];
+
 const organization = { details: text, external_id: name, name, notes: text };
 const listed = { active: flag, description: text, title: name };
 
@@ -172,19 +197,13 @@ export const TABLE: readonly Entry[] = [
       ids: [merged],
       ...rest,
     }),
-    effect: "A merge cannot be undone",
+    effect: "Its people can then read both; no undo",
     fields: {
       merged_ticket_id: id,
       source_comment: said,
       source_comment_is_public: flag,
       target_comment: said,
       target_comment_is_public: flag,
-    },
-    labels: {
-      source_comment: "comment on the merged",
-      source_comment_is_public: "public",
-      target_comment: "comment on the other",
-      target_comment_is_public: "that public",
     },
     method: "POST",
     named: [
@@ -193,6 +212,7 @@ export const TABLE: readonly Entry[] = [
         ...TICKET,
         id: "merged_ticket_id",
         path: "/tickets/{merged_ticket_id}",
+        people: { others: "merged copied in", requester: "merged requester" },
         thing: "merged ticket",
       },
     ],
@@ -203,7 +223,22 @@ export const TABLE: readonly Entry[] = [
       "source_comment_is_public",
       "target_comment_is_public",
     ],
-    says: "Merge the ticket {now:merged ticket} into the ticket {now:ticket}",
+    says: "Merge {now:merged ticket} into {now:ticket}",
+    told: (fields, most) =>
+      [
+        mergeComment(
+          "merged",
+          fields.source_comment,
+          fields.source_comment_is_public,
+          most
+        ),
+        mergeComment(
+          "other",
+          fields.target_comment,
+          fields.target_comment_is_public,
+          most
+        ),
+      ].join("; "),
   },
   {
     effect: "It can be brought back for 30 days",
@@ -216,7 +251,7 @@ export const TABLE: readonly Entry[] = [
     says: "Delete the ticket {now:ticket}",
   },
   {
-    effect: "Agents see it again",
+    effect: "Agents see it again; Zendesk does not say here whom it is for",
     fields: {},
     method: "PUT",
     named: [
@@ -235,36 +270,36 @@ export const TABLE: readonly Entry[] = [
   },
   {
     body: message,
-    effect: "They are mailed",
+    effect: MAILED,
     fields: { body: said, subject: said, to: addresses },
     method: "POST",
     named: [TICKET],
     page: "side_conversation/side_conversation/#create-side-conversation",
     path: "/tickets/{ticket_id}/side_conversations",
     required: ["body", "subject", "to"],
-    says: "Start a side conversation on the ticket {now:ticket}",
+    says: "Start a side conversation on {now:ticket}",
   },
   {
     body: message,
-    effect: "They are mailed",
+    effect: MAILED,
     fields: { body: said, to: addresses },
     method: "POST",
     named: [TICKET, SIDE],
     page: "side_conversation/side_conversation/#reply-to-side-conversation",
     path: "/tickets/{ticket_id}/side_conversations/{side_conversation_id}/reply",
     required: ["body", "to"],
-    says: "Reply in the side conversation {now:side conversation} of the ticket {now:ticket}",
+    says: "Reply in the side conversation {now:side conversation} on {now:ticket}",
   },
   {
     body: under("side_conversation"),
-    effect: "Agents see it",
-    fields: { state, subject: text },
+    effect: "Agents see it; triggers run and may mail the customer",
+    fields: { state, subject: said },
     method: "PUT",
     named: [TICKET, SIDE],
     page: "side_conversation/side_conversation/#update-side-conversation",
     path: "/tickets/{ticket_id}/side_conversations/{side_conversation_id}",
     required: [],
-    says: "Change the side conversation {now:side conversation} of the ticket {now:ticket}",
+    says: "Change the side conversation {now:side conversation} on {now:ticket}",
   },
   {
     body: under("organization"),
@@ -313,21 +348,25 @@ export const TABLE: readonly Entry[] = [
   deleted("view", "views", "title", "business-rules/views/#delete-view"),
   {
     effect:
-      "It becomes a ticket with this account as its requester, and agents may be mailed",
+      "It becomes a ticket, or part of the one it was sent for, with this account as requester; agents may be mailed",
     fields: {},
     method: "PUT",
-    named: [named("suspended_ticket", "suspended_tickets", "subject")],
+    named: SUSPENDED,
     page: "tickets/suspended_tickets/#recover-suspended-ticket",
     path: "/suspended_tickets/{suspended_ticket_id}/recover",
     required: [],
-    says: "Recover the suspended ticket {now:suspended ticket}",
+    says: "Recover the suspended ticket {now:suspended ticket} from {now:sender}",
   },
-  deleted(
-    "suspended_ticket",
-    "suspended_tickets",
-    "subject",
-    "tickets/suspended_tickets/#delete-suspended-ticket"
-  ),
+  {
+    ...deleted(
+      "suspended_ticket",
+      "suspended_tickets",
+      "subject",
+      "tickets/suspended_tickets/#delete-suspended-ticket"
+    ),
+    named: SUSPENDED,
+    says: "Delete the suspended ticket {now:suspended ticket} from {now:sender}",
+  },
 ];
 
 /** What another function of the worker does, by the path under /api/v2. */

@@ -9,6 +9,7 @@ import { test } from "vitest";
 
 import { plain, TABLE } from "../src/api-table.ts";
 import type { Entry } from "../src/api-table.ts";
+import { asksOf } from "../src/api-writes.ts";
 import { apiWrite, describeApiWrite } from "../src/contracts.ts";
 import { allowed, lineOf, linesOf } from "./gate.ts";
 import { ok } from "./harness.ts";
@@ -28,7 +29,11 @@ const IDS = new Map([
   ["view_id", "50"],
 ]);
 const CALLED = new Map([
+  ["merged copied in", "agent77@example.com"],
+  ["merged requester", "agent905@example.com"],
   ["merged ticket", "Again"],
+  ["requester", "ada@example.com"],
+  ["sender", "ada@example.com"],
   ["suspended ticket", "Printer jam"],
   ["ticket", "Printer jam"],
 ]);
@@ -50,7 +55,7 @@ const callOf = (entry: Entry): Call => ({
   ),
   method: entry.method,
   now: Object.fromEntries(
-    entry.named.map(({ thing }) => [thing, CALLED.get(thing) ?? "Support"])
+    asksOf(entry).map(({ thing }) => [thing, CALLED.get(thing) ?? "Support"])
   ),
   path: `/api/v2${entry.path.replaceAll(/\{(?<name>\w+)\}/gu, (_, name: string) => IDS.get(name) ?? "")}`,
 });
@@ -71,13 +76,19 @@ for (const entry of TABLE) {
     assert.doesNotMatch(line, /refused/u, line);
     assert.ok(line.includes(entry.effect), line);
     for (const [field, value] of Object.entries(call.fields ?? {})) {
-      const shown = (Array.isArray(value) ? value : [value]).map(plain);
+      // A merge says a comment's flag as who sees it.
+      const flag = value === true ? "PUBLIC" : "private";
+      const shown = field.endsWith("_is_public")
+        ? [flag]
+        : (Array.isArray(value) ? value : [value]).map(plain);
       for (const one of shown) {
         assert.ok(line.includes(one), `${field} is not in: ${line}`);
       }
     }
     for (const [thing, called] of Object.entries(call.now ?? {})) {
-      assert.ok(line.includes(`"${called}" (`), `${thing} is not in: ${line}`);
+      for (const one of called.split(", ")) {
+        assert.ok(line.includes(`"${one}"`), `${thing} is not in: ${line}`);
+      }
     }
   });
 
@@ -122,6 +133,76 @@ const entryAt = (method: Entry["method"], path: string) => {
   assert.ok(entry !== undefined);
   return entry;
 };
+
+const MERGE = entryAt("POST", "/tickets/{ticket_id}/merge");
+
+test("each comment of a merge is said with whether it is public, whatever order the fields come in", async () => {
+  const call = callOf(MERGE);
+  const line = await lineOf(describeApiWrite, {
+    ...call,
+    fields: {
+      source_comment: "Customer is a pain",
+      target_comment_is_public: false,
+      target_comment: "Same jam",
+      source_comment_is_public: true,
+      merged_ticket_id: 8,
+    },
+  });
+  assert.match(
+    line,
+    /merged PUBLIC "Customer is a pain"; other private "Same jam"/u
+  );
+});
+
+test("a merge changes nothing when somebody else would be let in", async () => {
+  const call = callOf(MERGE);
+  const others = [
+    { "merged requester": "bo@example.com" },
+    { "merged copied in": "nobody" },
+    { "merged copied in": "agent42@example.com" },
+    { requester: "bo@example.com" },
+  ];
+  const all = await Promise.all(
+    others.map(
+      async (one) =>
+        await changing(MERGE, { ...call, now: { ...call.now, ...one } })
+    )
+  );
+  for (const ran of all) {
+    assert.deepEqual([ran.failure, ran.changes], ["reads_otherwise", []]);
+  }
+});
+
+test("a deleted ticket is found past the first page, the newest deletion first", async () => {
+  const entry = entryAt("PUT", "/deleted_tickets/{ticket_id}/restore");
+  const ran = await allowed(apiWrite, callOf(entry), (sent) => {
+    if (sent.method === "PUT") {
+      return ok(null);
+    }
+    return sent.query?.page === "2"
+      ? ok({
+          deleted_tickets: [{ id: 7, subject: "Printer jam" }],
+          next_page: null,
+        })
+      : ok({
+          deleted_tickets: [{ id: 6, subject: "Else" }],
+          next_page: "https://acme.zendesk.com/api/v2/deleted_tickets?page=2",
+        });
+  });
+  assert.equal(ran.failure, undefined, ran.said);
+  assert.equal(
+    ran.paths[0],
+    "GET /api/v2/deleted_tickets?page=1&sort_by=deleted_at&sort_order=desc"
+  );
+});
+
+test("a path of the list with .json is told to leave it out", async () => {
+  const line = await lineOf(describeApiWrite, {
+    method: "DELETE",
+    path: "/api/v2/tickets/7.json",
+  });
+  assert.equal(line, "This will be refused: write the path without .json");
+});
 
 test("a side conversation's people go as Zendesk takes them, and a changed organization comes back as it was", async () => {
   const side = entryAt("POST", "/tickets/{ticket_id}/side_conversations");

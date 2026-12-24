@@ -31,7 +31,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 
 - It cannot connect an account. A person signs in on connect's page; never ask for a password or token in a chat.
 - Every function that writes acts in the person's name and runs only once they approved exactly that call; without it, it fails with `NeedsPersonApproval`. A public reply reaches a customer by email, and any change to a ticket can mail somebody.
-- The person reads names, not numbers, so a call on a ticket takes `subject_now`, `requester_now` and, when anybody is copied in, `cc_now`; setting an agent, a group or a custom field takes its email, name or title too. When Zendesk has it otherwise it fails with `NotWhatWasApproved` and changes nothing: read it again and ask anew. A call too long for the 256 characters the person is shown is refused, and so is a `{{placeholder}}`.
+- The person reads names, not numbers, so a call on a ticket takes `subject_now`, `requester_now` and, when anybody is copied in or follows it, `cc_now` and `followers_now`; `zendesk::api::write` takes them in `now`, as its README lists; removing or changing an API token or OAuth client takes what it is called now; setting an agent, a group or a custom field takes its email, name or title too. When Zendesk has it otherwise it fails with `NotWhatWasApproved` and changes nothing: read it again and ask anew. A call too long for the 256 characters the person is shown is refused, and so is a `{{placeholder}}` or a `{% tag %}`.
 - Zendesk's search returns at most 1000 results across pages; narrow the query rather than paging far.
 - It carries out what lives under `/api/v2` of the account's subdomain: Support, and through `zendesk::api::read` the Help Center's articles and Talk's call logs. Explore reports, billing, messaging and live chat, who is viewing a ticket and sidebar apps have functions that refuse with `NotOffered` and name their route.
 - It never creates or shows a credential: creating an OAuth client, a new client secret and a webhook's signing secret refuse until connect can put them straight into the secret store. Zendesk no longer creates API tokens at all, and turns the rest off on 2027-04-30.
@@ -62,12 +62,12 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::api-tokens::list` — the account's API tokens, never their values.
 - `zendesk::api-tokens::create` — refuses with `NotOffered`: Zendesk stopped creating API tokens; use `zendesk::oauth-clients::create`.
 - `zendesk::api-tokens::update` — describe an API token, or turn it off or on. A write.
-- `zendesk::api-tokens::delete` — turn an API token off and remove it. A write.
+- `zendesk::api-tokens::delete` — turn an API token off and remove it, for good. A write.
 - `zendesk::oauth-clients::list` — the account's OAuth clients, never their secrets.
 - `zendesk::oauth-clients::create` — create an OAuth client kept in the secret store; refuses with `NotOffered` until connect can.
 - `zendesk::oauth-clients::update` — rename an OAuth client or change where it sends people back. A write.
 - `zendesk::oauth-clients::new-secret` — give an OAuth client a new secret, kept in the secret store; refuses with `NotOffered` until connect can.
-- `zendesk::oauth-clients::delete` — remove an OAuth client and every sign-in through it. A write.
+- `zendesk::oauth-clients::delete` — remove an OAuth client and every sign-in through it, for good. A write.
 - `zendesk::oauth-tokens::list` — the sign-ins OAuth clients hold: the person's own, or with `all` every user's (admins). Never a token.
 - `zendesk::oauth-tokens::revoke` — end one sign-in. A write.
 - `zendesk::webhooks::signing-secret` — keep a webhook's signing secret in the secret store; refuses with `NotOffered` until connect can.

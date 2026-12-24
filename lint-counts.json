@@ -41,7 +41,6 @@
     "workers/web-sessions/src/http.ts": 1,
     "workers/web-sessions/src/tokens.ts": 1,
     "workers/zendesk/live/fake-zendesk.ts": 1,
-    "workers/zendesk/src/macros.ts": 1,
     "workers/zoho-people/live/fake-zoho.ts": 1,
     "workers/zoho-people/tests/contracts.test.ts": 1
   },

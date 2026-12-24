@@ -10,9 +10,15 @@ import { requirePersonApproval } from "person-approval";
 
 import type { Named } from "./api-table.ts";
 import { plain } from "./api-table.ts";
-import { matched } from "./api-writes.ts";
+import { matched, peopleIn } from "./api-writes.ts";
 import { apiRead, apiWrite } from "./contracts.ts";
-import { heldTo, notFound } from "./held.ts";
+import {
+  heldTo,
+  notFound,
+  sameAddress,
+  samePeople,
+  ticketNow,
+} from "./held.ts";
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
 
@@ -96,26 +102,82 @@ const Rows = Schema.is(Schema.Array(Answer));
 const at = (template: string, ids: Readonly<Record<string, string>>) =>
   `${ROOT}${template.replaceAll(/\{(?<name>\w+)\}/gu, (_, name: string) => ids[name] ?? "")}`;
 
-/** What Zendesk calls a thing now, from its own answer or from the list it is in. */
-const nameNow = (
+/** A field of an answer, dotted for one inside another. */
+const fieldAt = (row: typeof Answer.Type, dotted: string) => {
+  let inner: typeof Schema.Json.Type | undefined = row;
+  for (const key of dotted.split(".")) {
+    inner = isRow(inner) ? inner[key] : undefined;
+  }
+  return inner === "" || inner === null ? undefined : inner;
+};
+
+// Zendesk lists 100 deleted tickets at a time and answers ten such lists a minute.
+const MOST_PAGES = 5;
+
+/** The one thing of an id: the answer's own, or its row in the list, the newest deletion first. */
+const rowOf = Effect.fnUntraced(function* rowOf(
   account: string | undefined,
-  { by, id, in: key, path }: Named,
+  { id, in: key, path }: Named,
   params: Readonly<Record<string, string>>
-) =>
-  exactly({
-    account,
-    method: "GET",
-    ...asRaw(at(path, params)),
-  }).pipe(
-    service.as(Answer),
-    Effect.map((answer) => {
-      const held = answer[key];
-      const row = Rows(held)
-        ? held.find((each) => plain(each.id ?? null) === params[id])
-        : held;
-      return isRow(row) ? row[by] : undefined;
-    })
-  );
+) {
+  const isListed = key === "deleted_tickets";
+  for (let page = 1; page <= (isListed ? MOST_PAGES : 1); page += 1) {
+    const answer = yield* exactly({
+      account,
+      method: "GET",
+      ...asRaw(at(path, params)),
+      query: isListed
+        ? { page, sort_by: "deleted_at", sort_order: "desc" }
+        : undefined,
+    }).pipe(service.as(Answer));
+    const held = answer[key];
+    const row = Rows(held)
+      ? held.find((each) => plain(each.id ?? null) === params[id])
+      : held;
+    if (isRow(row)) {
+      return row;
+    }
+    if ((answer.next_page ?? null) === null) {
+      break;
+    }
+  }
+  return null;
+});
+
+/** The thing of an id is what the person read: a ticket with its people, anything else by name. */
+const isNamed = Effect.fnUntraced(function* isNamed(
+  account: string | undefined,
+  one: Named,
+  params: Readonly<Record<string, string>>,
+  now: Readonly<Record<string, string>>
+) {
+  const what = "thing its path names";
+  const { by, or, people, thing } = one;
+  if (people !== undefined) {
+    const there = yield* ticketNow(account, Number(params[one.id]));
+    return yield* heldTo(
+      what,
+      there.subject_now === now[thing] &&
+        sameAddress(there.requester_now, now[people.requester] ?? "") &&
+        (people.others === undefined ||
+          samePeople(
+            // Followers are let in only where Zendesk has no CCs apart from them.
+            Array.isArray(there.ticket.email_cc_ids)
+              ? there.cc_now
+              : [...there.cc_now, ...there.followers_now],
+            peopleIn(now[people.others])
+          ))
+    );
+  }
+  const row = yield* rowOf(account, one, params);
+  const name =
+    row === null
+      ? undefined
+      : (fieldAt(row, by) ?? (or === undefined ? undefined : fieldAt(row, or)));
+  return yield* name === undefined
+    ? notFound(what)
+    : heldTo(what, name === now[thing]);
+});
 
 export const apiWriteLive = implement(apiWrite, (input) =>
   Effect.gen(function* apiWriteHandler() {
@@ -138,14 +200,7 @@ export const apiWriteLive = implement(apiWrite, (input) =>
     };
     yield* Effect.forEach(
       entry.named,
-      (one) =>
-        nameNow(account, one, ids).pipe(
-          Effect.flatMap((name) =>
-            name === undefined || name === null
-              ? notFound("thing its path names")
-              : heldTo("thing its path names", name === now[one.thing])
-          )
-        ),
+      (one) => isNamed(account, one, ids, now),
       { discard: true }
     );
     // A change or a deletion of what a GET of the same path answers hands that back.

@@ -3,7 +3,7 @@
 import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields } from "./api-table.ts";
 import { PLACEHOLDER } from "./on-ticket.ts";
-import { fieldName, fitted, listing, whole } from "./words.ts";
+import { fieldName, fitted, listing, quoted, whole } from "./words.ts";
 
 export interface ApiWrite {
   readonly account?: string | undefined;
@@ -63,7 +63,10 @@ export const matched = ({ method, path }: ApiWrite): Matched | undefined => {
   return undefined;
 };
 
-const unknown = (path: string) => {
+const unknown = ({ method, path }: ApiWrite) => {
+  if (matched({ method, path: path.replace(/\.json$/u, "") }) !== undefined) {
+    return "write the path without .json";
+  }
   const own = ELSEWHERE.find(([pattern]) =>
     pattern.test(path.slice(PREFIX.length).replace(/\.json$/u, ""))
   )?.[1];
@@ -86,7 +89,7 @@ const wrongFields = (
       return `its field ${name} takes ${kind.takes}`;
     }
     if (kind.filled === true && PLACEHOLDER.test(plain(value))) {
-      return `its field ${name} holds a {{placeholder}}, which Zendesk replaces after the person approved: write what it should say`;
+      return `its field ${name} holds a {{placeholder}} or a {% tag %}, which Zendesk replaces after the person approved: write what it should say`;
     }
   }
   const missing = required.find((name) => !Object.hasOwn(given, name));
@@ -98,25 +101,49 @@ const wrongFields = (
     : undefined;
 };
 
-const wrongNames = (
-  { named }: Entry,
-  now: Readonly<Record<string, string>>
-) => {
-  const missing = named.find(({ thing }) => (now[thing] ?? "") === "");
+/** What `now` has to say of each thing an entry names, and what of it that is. */
+export const asksOf = ({ named }: Entry) =>
+  named.flatMap(({ by, people, thing }) => [
+    { its: by, thing },
+    ...(people === undefined
+      ? []
+      : [
+          {
+            its: "requester, by email address, or by name when Zendesk has none",
+            thing: people.requester,
+          },
+        ]),
+    ...(people?.others === undefined
+      ? []
+      : [
+          {
+            its: 'CCs, by email address with ", " between them, or nobody',
+            thing: people.others,
+          },
+        ]),
+  ]);
+
+const wrongNames = (entry: Entry, now: Readonly<Record<string, string>>) => {
+  const asks = asksOf(entry);
+  const missing = asks.find(({ thing }) => (now[thing] ?? "") === "");
   if (missing !== undefined) {
-    return `give now["${missing.thing}"]: its ${missing.by} as Zendesk has it now, which the person reads when approving`;
+    return `give now["${missing.thing}"]: its ${missing.its}, as Zendesk has it now, which the person reads when approving`;
   }
-  const things = named.map(({ thing }) => thing);
+  const things = asks.map(({ thing }) => thing);
   return Object.keys(now).every((thing) => things.includes(thing))
     ? undefined
-    : `now takes ${things.length === 0 ? "nothing" : `only ${things.join(" and ")}`} for this write`;
+    : `now takes ${things.length === 0 ? "nothing" : `only ${things.join(", ")}`} for this write`;
 };
+
+/** The people `now` names in one text, none for nobody. */
+export const peopleIn = (text: string | undefined) =>
+  text === undefined || text === "nobody" ? [] : text.split(", ");
 
 /** What is wrong with a write that no approval helps, or undefined for one that may run. */
 export const wrongWrite = (call: ApiWrite): string | undefined => {
   const entry = matched(call)?.entry;
   return entry === undefined
-    ? unknown(call.path)
+    ? unknown(call)
     : (wrongFields(entry, call.fields ?? {}) ??
         wrongNames(entry, call.now ?? {}));
 };
@@ -127,26 +154,39 @@ const NOW = /\{now:(?<thing>[^}]+)\}/gu;
 export const writeLine = (call: ApiWrite) => {
   const found = matched(call);
   if (found === undefined) {
-    return unknown(call.path);
+    return unknown(call);
   }
   const { entry, params } = found;
-  const idOf = (thing: string) => {
-    const id = entry.named.find((one) => one.thing === thing)?.id ?? "";
-    return params[id] ?? plain(call.fields?.[id] ?? "");
+  // What a thing is called and its number, once when it has two names; a ticket with its people.
+  const called = (thing: string, most: number) => {
+    const one = entry.named.find((each) => each.thing === thing);
+    const id = one?.id ?? "";
+    const name = call.now?.[thing] ?? "";
+    const isFirst = entry.named.find((each) => each.id === id) === one;
+    const people = one?.people;
+    const others = peopleIn(call.now?.[people?.others ?? ""]);
+    return [
+      // A subject is a text: its number and its people say which ticket it is.
+      people === undefined ? whole(name) : quoted(name, most),
+      isFirst ? ` (${params[id] ?? plain(call.fields?.[id] ?? "")})` : "",
+      people === undefined
+        ? ""
+        : ` of ${whole(call.now?.[people.requester] ?? "")}`,
+      others.length === 0 ? "" : ` with ${others.map(whole).join(", ")}`,
+    ].join("");
   };
-  const does = entry.says.replaceAll(
-    NOW,
-    (_, thing: string) => `${whole(call.now?.[thing] ?? "")} (${idOf(thing)})`
-  );
   return fitted((most) => {
-    const given = listing(
-      ...Object.entries(call.fields ?? {})
-        // An id that is named is said beside its name.
-        .filter(([name]) => !entry.named.some(({ id }) => id === name))
-        .map(
+    const fields = call.fields ?? {};
+    const given =
+      entry.told?.(fields, most) ??
+      listing(
+        ...Object.entries(fields).map(
           ([name, value]) =>
-            `${entry.labels?.[name] ?? name.replaceAll("_", " ")} ${entry.fields[name]?.shown(value, most) ?? ""}`
+            `${name.replaceAll("_", " ")} ${entry.fields[name]?.shown(value, most) ?? ""}`
         )
+      );
+    const does = entry.says.replaceAll(NOW, (_, thing: string) =>
+      called(thing, most)
     );
     return `Zendesk: ${does}${given === "" ? "" : `: ${given}`}. ${entry.effect}`;
   }, call.account);
