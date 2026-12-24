@@ -405,15 +405,21 @@ test("records of more messages than one look reads are finished by the next ones
   const first = Array.from({ length: 5 }, (_, n) => `a${n}`);
   const large = Array.from({ length: 40 }, (_, n) => `b${n}`);
   // Only the records after the id asked for.
-  const records = [
+  // Gmail lists a record's messages in another order each time, and leaves out some already read.
+  let asked = 0;
+  const shuffled = (ids: readonly string[]) => {
+    asked += 1;
+    return asked === 1 ? ids : ids.slice(5).toReversed();
+  };
+  const records = () => [
     { id: "101", messagesAdded: added(first) },
-    { id: "102", messagesAdded: added(large) },
+    { id: "102", messagesAdded: added(shuffled(large)) },
   ];
   const { raised, runOnTestClock, sent } = mailbox(({ path, query }) =>
     path === `${ME}/profile`
       ? profile("100")
       : ok({
-          history: records.filter(
+          history: records().filter(
             ({ id }) => Number(id) > Number(query?.startHistoryId)
           ),
           historyId: "110",
@@ -453,8 +459,8 @@ test("records of more messages than one look reads are finished by the next ones
   assert.equal(read(), 45);
   const received = raised.map(({ input }) => readReceived(input));
   assert.deepEqual(
-    received.map(({ message_id }) => message_id),
-    [...first, ...large]
+    received.map(({ message_id }) => message_id).toSorted(),
+    [...first, ...large].toSorted()
   );
   assert.ok(received.every(({ at, place }) => at === AT && place === "inbox"));
 });
