@@ -24,6 +24,7 @@ interface El {
   setAttribute: (n: string, value: string) => void;
   removeAttribute: (n: string) => void;
   closest: (css: string) => El | null;
+  matches: (css: string) => boolean;
   querySelector: (css: string) => El | null;
   querySelectorAll: (css: string) => Iterable<El>;
   options?: Iterable<{ value: string; label: string; textContent: string }>;
@@ -221,6 +222,8 @@ export const fakeBrowser = (
     readonly beforeOpen?: (
       number: number
     ) => Effect.Effect<void, BrowserFailed>;
+    /** What lies over a target now, as the page script names it: this browser has no layout. */
+    readonly covers?: (target: Target) => string | undefined;
     /** Called after each read, with how many reads the tab has made: what the page does on its own. */
     readonly onRead?: ((reads: number, page: LivePage) => void) | undefined;
   } = {}
@@ -624,7 +627,17 @@ export const fakeBrowser = (
             focused = focusOf(el);
           }
           handles.push(el);
-          return Option.some({ x: handles.length - 1, y: 0 });
+          const at = { x: handles.length - 1, y: 0 };
+          if (
+            el.matches(":disabled") ||
+            el.closest('[aria-disabled="true"],[inert]') !== null
+          ) {
+            return Option.some({ ...at, blocked: "disabled" });
+          }
+          const over = through.covers?.(target);
+          return Option.some(
+            over === undefined ? at : { ...at, blocked: `covered by ${over}` }
+          );
         }),
       press: (key) =>
         run("press", async () => {

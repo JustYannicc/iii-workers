@@ -4,6 +4,7 @@ import { totp } from "iii-effect-adapters/one-time-code";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import { challenge, checkApp, renewalWindow } from "./app-check.ts";
+import { clickable } from "./browser.ts";
 import type { Tab } from "./browser.ts";
 import type { Login, Site } from "./contracts.ts";
 import { providerOf, speaksFor } from "./origin.ts";
@@ -167,7 +168,7 @@ export const fillCss = <E = never, R = never>(
 ) =>
   Effect.gen(function* fill() {
     const target = { css };
-    const found = yield* tab.locate(target, false).pipe(
+    const found = yield* clickable(tab, target).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.fail("absent" as const),
@@ -199,7 +200,7 @@ export const fillCss = <E = never, R = never>(
   });
 
 const click = (tab: Tab, css: string) =>
-  tab.locate({ css }, false).pipe(
+  clickable(tab, { css }).pipe(
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.succeed(false),

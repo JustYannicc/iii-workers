@@ -114,13 +114,42 @@ const go = (r: Run, step: StepOf<"go">) =>
     yield* inspect(r.tab, r.site, r.account, r.visitor);
   });
 
+/**
+ * Where a click reaches the target, looked for up to five seconds as the page renders: a target
+ * that stays absent, disabled or covered fails the step before anything is clicked.
+ */
+const reach = (r: Run, target: Target, index: number) =>
+  r.tab.locate(target, false).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(r.changed(index, describe(target))),
+        onSome: (at) =>
+          at.blocked === undefined
+            ? Effect.succeed(at)
+            : Effect.fail(
+                r.changed(
+                  index,
+                  `${describe(target)} to click, but it is ${at.blocked}`
+                )
+              ),
+      })
+    ),
+    Effect.retry({
+      schedule: Schedule.spaced(250),
+      times: 20,
+      while: (e) => e._tag === "PageChanged",
+    })
+  );
+
+/** Waits until a step that clicks reaches its target; any other step has none to reach. */
+const reachable = (r: Run, step: Step, index: number) =>
+  step.do === "click" || step.do === "fill"
+    ? Effect.asVoid(reach(r, step.target, index))
+    : Effect.void;
+
 const click = (r: Run, step: StepOf<"click">, index: number) =>
   Effect.gen(function* clickStep() {
-    const at = yield* awaitTarget(r.tab, step.target, false, 5000);
-    if (Option.isNone(at)) {
-      return yield* r.changed(index, describe(step.target));
-    }
-    yield* r.tab.click(at.value);
+    yield* r.tab.click(yield* reach(r, step.target, index));
     return yield* inspect(r.tab, r.site, r.account, r.visitor);
   });
 
@@ -144,11 +173,7 @@ const stillOnSite = (r: Run) =>
 
 const fill = (r: Run, step: StepOf<"fill">, index: number) =>
   Effect.gen(function* fillStep() {
-    const at = yield* awaitTarget(r.tab, step.target, false, 5000);
-    if (Option.isNone(at)) {
-      return yield* r.changed(index, describe(step.target));
-    }
-    yield* r.tab.click(at.value);
+    yield* r.tab.click(yield* reach(r, step.target, index));
     // Select what the field holds, so typing replaces it.
     yield* r.tab.locate(step.target, true);
     // Checked again right before the keys go in: the field may have taken seconds to appear,
@@ -503,7 +528,8 @@ export const runSteps = (
         );
       }
       if (index === commit) {
-        yield* atTheClick(tab, site.id, index, before, spendOnce).pipe(
+        const reached = reachable(r, step, index);
+        yield* atTheClick(tab, site.id, index, before, reached, spendOnce).pipe(
           Effect.catch((error) => Effect.fail(withActed(error, acting.steps)))
         );
       }

@@ -2,6 +2,7 @@
 // the tab's own banner, where Continue looks like the way to the form.
 import { Effect, Option, Schedule } from "effect";
 
+import { clickable } from "./browser.ts";
 import type { Tab } from "./browser.ts";
 import type { Site } from "./contracts.ts";
 import { ownPage } from "./rules.ts";
@@ -19,7 +20,7 @@ const FOR_A_WHILE = { schedule: Schedule.spaced(500), times: 20 };
 const clickThrough = (tab: Tab, css: string) =>
   Effect.gen(function* through() {
     const from = yield* tab.probe({});
-    const at = yield* tab.locate({ css }, false).pipe(
+    const at = yield* clickable(tab, { css }).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.fail("absent" as const),

@@ -37,6 +37,14 @@ const CLOSING = "receiver is gone";
 const isCheckDigest = Schema.is(
   Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))
 );
+/** Where the page script found a target; none for its null. */
+const pointOf = Schema.decodeUnknownOption(
+  Schema.Struct({
+    blocked: Schema.optionalKey(Schema.String),
+    x: Schema.Finite,
+    y: Schema.Finite,
+  })
+);
 const isStatus = Schema.is(
   Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 999 }))
 );
@@ -185,13 +193,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
         id: session_id,
         locate: (target, select) =>
           exec(session_id, script.locate(target, select)).pipe(
-            Effect.map((v) => {
-              const x = keyOf(v, "x");
-              const y = keyOf(v, "y");
-              return typeof x === "number" && typeof y === "number"
-                ? Option.some({ x, y })
-                : Option.none();
-            })
+            Effect.map(pointOf)
           ),
         press: (key) =>
           call(act, { action: "press", key, session_id }).pipe(

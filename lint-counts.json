@@ -661,7 +661,7 @@
     "workers/vercel/src/functions.ts": 1,
     "workers/watching/src/fan-out.ts": 1,
     "workers/web-sessions/src/auth.ts": 2,
-    "workers/web-sessions/src/browser-stock.ts": 15,
+    "workers/web-sessions/src/browser-stock.ts": 13,
     "workers/web-sessions/src/calls.ts": 2,
     "workers/web-sessions/src/credentials.ts": 4,
     "workers/web-sessions/src/owners.ts": 1,

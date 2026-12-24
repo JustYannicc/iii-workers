@@ -5,7 +5,7 @@
 // nothing is clicked.
 import { Effect } from "effect";
 
-import type { Tab } from "./browser.ts";
+import type { BrowserFailed, Tab } from "./browser.ts";
 import { NotAllowed, NotAsAgreed, PageChanged } from "./contracts.ts";
 import type { SiteUnavailable, Step } from "./contracts.ts";
 import { canonical } from "./preview.ts";
@@ -52,20 +52,24 @@ export const sameAtTheClick = (
   });
 
 /**
- * Everything checked at the commit, before it acts: the page as its preview read it, then the
- * approval spent once (so a page that changed does not use it up).
+ * Everything checked at the commit, before it acts: a click reaches its target, the page is as its
+ * preview read it, then the approval is spent once (so a covered button or a page that changed does
+ * not use it up). Reaching the target can wait for a banner to go, so the page is read after it.
  */
 export const atTheClick = (
   tab: Tab,
   site: string,
   index: number,
   before: ReadBefore | undefined,
+  reached: Effect.Effect<void, PageChanged | BrowserFailed>,
   spendOnce: Effect.Effect<boolean, SiteUnavailable> | undefined
 ) =>
   Effect.gen(function* click() {
+    const target = yield* Effect.result(reached);
     if (before !== undefined) {
       yield* sameAtTheClick(tab, site, before, index);
     }
+    yield* Effect.fromResult(target);
     if (spendOnce !== undefined && !(yield* spendOnce)) {
       return yield* new NotAllowed({
         reason:
