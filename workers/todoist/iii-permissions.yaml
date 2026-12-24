@@ -29,9 +29,13 @@ rules:
   - "!todoist::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!todoist::on-account-removed"
-  # The task event: observed, never called. Its poll asks Todoist on the worker's own clock.
-  - "!todoist::on-task-changed"
+  # The task event's poll asks Todoist on the worker's own clock. The event itself has no rule: a deny
+  # would keep a chat from observing it. It is private, so only the worker calls it.
   - "!todoist::on-task-changed::poll"
+  # One chat follows one task: its look runs on the worker's own clock. watch and unwatch write only
+  # the worker's own record, so they keep the default. todoist::tasks::on-event has no rule either.
+  - "!todoist::tasks::watch-look"
+  - todoist::tasks::watch-status
   - todoist::tasks::list
   - todoist::tasks::get
   - todoist::tasks::list-completed

@@ -77,8 +77,17 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::filters::list` — saved filters; each `query` is a `filter` for `todoist::tasks::list`.
 - `todoist::filters::create`, `todoist::filters::update` and `todoist::filters::delete` — save a filter, change it, or remove it for good (asks the person).
 - `todoist::on-task-changed` — the task event: observe it, never call it (only todoist does).
+- `todoist::tasks::watch` — follow one task for this chat until it is completed or gone; `todoist::tasks::unwatch` stops, `todoist::tasks::watch-status` says how it stands. Observe `todoist::tasks::on-event` first.
 
 ## Observing events
+
+To follow one task ("tell me when this is done"), use its watch. What the calls take and say is in their live descriptions; the order matters:
+
+1. Observe `todoist::tasks::on-event` first, with the filter `input.watch_id` on an id you make up, or a change right after the start is lost.
+2. Call `todoist::tasks::watch` with the same `watch_id`. If it fails, nothing was started: remove the observer.
+3. When you are notified, act on each of `items` you have not seen. An event never has the task's words: read it with `todoist::tasks::get`. Unless `final_event` is true, observe again the same way before your turn ends, then call `todoist::tasks::watch-status`.
+4. If the watch has ended meanwhile, act on what is in `untold`. After `no_observer` you were away too long: call `watch` again with the same `watch_id`, and skip what it names once more.
+5. After changing the task yourself, call `watch` again with the same `watch_id`, so your own change does not come back as an event.
 
 `todoist::on-task-changed` is called once per task created, changed, completed or deleted in the account the worker's `events_account` setting names (the default account unless set). It carries `kind`, `task_id`, `project_id`, `account`, `at` and `event_id`, never the task's words: read the task with `todoist::tasks::get` when you need them. Filter on `input.kind` (`created`, `changed`, `completed`, `deleted`) and `input.project_id` to receive only what you act on.
 

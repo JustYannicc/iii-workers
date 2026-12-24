@@ -22,7 +22,7 @@ const Place = Schema.Struct({
 
 type Account = string | undefined;
 
-const readTask = (account: Account, id: string) =>
+export const readTask = (account: Account, id: string) =>
   todoist.send({
     account,
     method: "GET",

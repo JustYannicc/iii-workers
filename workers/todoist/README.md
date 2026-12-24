@@ -136,8 +136,9 @@ pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"to
 | Event | Reports |
 | --- | --- |
 | `todoist::on-task-changed` | A task created, changed, completed or deleted in the account `events_account` names: `kind`, `task_id`, `project_id`, `account`, `at` and `event_id`. Never the task's content: read it with `todoist::tasks::get`. |
+| `todoist::tasks::on-event` | A task one chat watches (`todoist::tasks::watch`) changed, or its watch ended: `watch_id`, `items`, `final_event`, `stopped_because`, `snapshot` (ids, day, priority, state) and `event_id`. Each item has its own `event_id` and a `kind`: `rescheduled`, `moved`, `priority_changed`, `completed_once` (a repeating task), and at the end `completed` or `gone`. Never the task's words |
 
-Observe it, filtering on `input.kind` or `input.project_id`:
+Observe `todoist::on-task-changed`, filtering on `input.kind` or `input.project_id`:
 
 ```ts
 worker.registerFunction("inbox::on-task-done", async ({ input }) => {
