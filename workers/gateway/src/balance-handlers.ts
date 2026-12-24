@@ -80,7 +80,7 @@ export const balanceExplainLive = implement(
             applied === undefined
               ? undefined
               : {
-                  notes: applied.notes,
+                  notes: [...applied.left, ...applied.notes],
                   providers: applied.state === "on" ? applied.providers : [],
                   unfinished: applied.state === "leaving",
                 },
@@ -116,7 +116,16 @@ export const balanceApplyLive = implement(
             const applied = yield* store.read;
             if (providers.length > 0) {
               const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-              return yield* switchOn(connection, store, applied, providers, at);
+              const { balance } = yield* settings.get;
+              yield* switchOn(
+                connection,
+                store,
+                applied,
+                providers,
+                balance,
+                at
+              );
+              return [];
             }
             return applied === undefined || applied.state === "off"
               ? yield* store.forget.pipe(Effect.as([]))
