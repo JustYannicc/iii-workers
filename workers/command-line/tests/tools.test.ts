@@ -43,7 +43,7 @@ test("an answer without a credential is passed on byte for byte", async () => {
 
 test("an answer too large to pass on is told apart from a request that was not sent", async () => {
   const { run: go, sent } = world({
-    fails: new AnswerTooLarge({ bytes: 2, most: 1, service: "gitlab" }),
+    fails: () => new AnswerTooLarge({ bytes: 2, most: 1, service: "gitlab" }),
   });
   const result = await go(call(read, command("GET", "/api/v4/user")));
   assert.ok(result._tag === "Success");
@@ -60,7 +60,7 @@ test("a person's own sign-in problem is the answer, not the tool's words for it"
     service: "gitlab",
     sign_in_url: "http://127.0.0.1:3111/connect/start",
   });
-  const { run: go } = world({ fails: wanted });
+  const { run: go } = world({ fails: () => wanted });
   const result = await go(call(read, command("GET", "/api/v4/user")));
   assert.ok(result._tag === "Failure");
   assert.ok(result.failure instanceof SignInRequired);
@@ -85,7 +85,7 @@ const reasonOf = async (
 test("a run that takes too long, a machine without the image and a wrong command say so", async () => {
   assert.equal(await reasonOf({ seconds: 1 }, command("hang")), "too_long");
   assert.equal(
-    await reasonOf({ ready: false }, command("GET", "/api/v4/user")),
+    await reasonOf({ ready: () => false }, command("GET", "/api/v4/user")),
     "not_set_up"
   );
   assert.equal(await reasonOf({}, command("--help")), "not_offered");
@@ -114,4 +114,15 @@ test("the person approving a command reads all of it, hidden characters too", as
     JSON.stringify(line.success),
     /Run glab mr merge 12 --message .*a b.*u\{202e\}c.*u\{85\}d.*u\{3164\}e.* as the GitLab account work/u
   );
+});
+
+test("a package's page reaches npm as the registry has it", async () => {
+  const body = '{"dependencies":{"js-tokens":"^4.0.0","jwt":"1.0.0"}}';
+  const { run: go } = world({
+    accounts: { npm: ["work"] },
+    answer: () => ({ body }),
+  });
+  const result = await go(call(read, { args: ["view", "/pk"], tool: "npm" }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.stdout.trim(), body);
 });

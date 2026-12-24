@@ -194,14 +194,19 @@ export const tryingLive = Layer.effectDiscard(
     yield* Effect.forkScoped(
       Effect.gen(function* onTimer() {
         let last: number | undefined;
+        let could = false;
         for (;;) {
           const { check_hours } = yield* settings.get;
           const now = yield* Clock.currentTimeMillis;
+          // An image that went or came is known soon, whatever the setting says.
+          const can = yield* Boxes.use(({ ready }) => ready);
           const due =
             last === undefined ||
+            can !== could ||
             (check_hours > 0 && now - last >= check_hours * 3_600_000);
           if (due) {
             last = now;
+            could = can;
             yield* call(checkTools, {}, { timeout: "1 hour" }).pipe(
               sayingChanges("trying the command-line tools"),
               Effect.ignore

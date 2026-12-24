@@ -4,7 +4,7 @@
 import { request } from "connect/contracts";
 import { ServiceUnavailable } from "connect/service-contract";
 import type { AccountNotFound, SignInRequired } from "connect/service-contract";
-import { Effect, Predicate } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -72,7 +72,7 @@ const isPlain = (part: string) =>
 // A base only to read the address by; nothing is fetched from it.
 const INSIDE = "http://127.0.0.1";
 
-/** Query names that make a request somebody else's, another method, or signed in another way. */
+/** Names that make a request somebody else's, another method, or signed in another way. */
 const NEVER = new Set([
   "_method",
   "access_token",
@@ -80,6 +80,23 @@ const NEVER = new Set([
   "private_token",
   "sudo",
 ]);
+
+const readBody = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+);
+
+/** The names a request gives values to, in its address and in its body, JSON or a form. */
+const namesIn = (search: URLSearchParams, body: string) => {
+  const text = Buffer.from(body, "base64").toString("utf-8");
+  const fields = Option.match(readBody(text), {
+    onNone: () => [...new URLSearchParams(text).keys()],
+    onSome: Object.keys,
+  });
+  return [...search.keys(), ...fields];
+};
+
+/** Whether every part of an address is well encoded: one that is not is read in several ways. */
+const isEncoded = (pathname: string) => !/%(?![0-9a-f]{2})/iu.test(pathname);
 
 /** The query as connect takes it: every name once. */
 const queryOf = (search: URLSearchParams) => {
@@ -122,7 +139,10 @@ export const passOn = (
     at === undefined ||
     query === undefined ||
     !at.parts.every(isPlain) ||
-    [...searchParams.keys()].some((name) => NEVER.has(name.toLowerCase()))
+    !isEncoded(pathname) ||
+    namesIn(searchParams, ask.body).some((name) =>
+      NEVER.has(name.toLowerCase())
+    )
   ) {
     return Effect.succeed(refusal("not_passed"));
   }
@@ -132,6 +152,10 @@ export const passOn = (
   if (!run.mayChange && METHODS[method] !== "GET") {
     return Effect.succeed(refusal("would_change"));
   }
+  // A package's page is public, its dependencies are named like credentials (js-tokens), and npm
+  // writes the page it read back.
+  const shownOf =
+    at.template === "package" ? (body: string) => body : maskedBody;
   const asked: Mutable<typeof request.input.Type> = {
     account: run.account,
     answer: "base64",
@@ -151,7 +175,7 @@ export const passOn = (
   return call(request, asked).pipe(
     Effect.map(({ body, content_type: type, headers, status }): Passed => ({
       reply: {
-        body: Predicate.isString(body) ? maskedBody(body) : "",
+        body: Predicate.isString(body) ? shownOf(body) : "",
         headers:
           type === undefined || type === null
             ? { ...headers }

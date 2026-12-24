@@ -62,6 +62,9 @@ export interface Tool {
   readonly serviceName: string;
 }
 
+/** A package's name, with its scope or without. */
+const PACKAGE = /^(?:@[\w.~-]+\/)?\w[\w.~-]*$/u;
+
 export const TOOLS: Readonly<Record<ToolName, Tool>> = {
   glab: {
     before: [],
@@ -77,7 +80,8 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
     files: {},
     at: (pathname) => {
       const raw = after("/api/v4/", pathname);
-      return raw === undefined
+      // A number with a path behind an encoded slash is nobody's project: read on, it is an address.
+      return raw === undefined || /^(?:projects|groups)\/\d+%2f/iu.test(raw)
         ? undefined
         : { params: { raw }, parts: partsOf(raw), template: "gitlab" };
     },
@@ -116,7 +120,7 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
       }
       // Anything else is a package by its name, whose own slash npm sends encoded.
       const name = after("/", pathname);
-      return name === undefined || name.includes("/")
+      return name === undefined || !PACKAGE.test(decoded(name))
         ? undefined
         : {
             params: { name: decoded(name) },
@@ -157,7 +161,7 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
         ? undefined
         : {
             params: { all: decoded(all) },
-            parts: partsOf(all.replace(/^v\d+\//u, "")),
+            parts: partsOf(all.replace(/^(?:v\d+|now)\//u, "")),
             template: "vercel",
           };
     },

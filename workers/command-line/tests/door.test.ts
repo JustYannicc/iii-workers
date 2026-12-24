@@ -2,7 +2,11 @@
 // the container is the real one; connect, the service and the gate stand in.
 import assert from "node:assert/strict";
 
-import { ServiceUnavailable } from "connect/service-contract";
+import {
+  AnswerTooLarge,
+  ServiceUnavailable,
+  SignInRequired,
+} from "connect/service-contract";
 import { wentTo } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
@@ -127,7 +131,7 @@ test("a change goes out only once the person approved exactly that command", asy
 
 test("a change whose answer never came is told as one that may have been made", async () => {
   const { run: go } = world({
-    fails: new ServiceUnavailable({ reason: "away", service: "gitlab" }),
+    fails: () => new ServiceUnavailable({ reason: "away", service: "gitlab" }),
   });
   const asked = changing("POST", "/api/v4/projects/1/star");
   gate.allow(run, asked, "s_1");
@@ -139,6 +143,52 @@ test("a change whose answer never came is told as one that may have been made", 
   const reading = await go(call(read, command("GET", "/api/v4/user")));
   assert.ok(reading._tag === "Failure");
   assert.ok(reading.failure instanceof ServiceUnavailable);
+});
+
+test.each([
+  ["whose answer was too large", { too: "large" }],
+  ["still on its way", { too: "slow" }],
+])(
+  "a change %s is not hidden by a sign-in that ended",
+  async (_case, { too }) => {
+    const { run: go } = world({
+      fails: ({ method }) => {
+        if (method === "GET") {
+          return new SignInRequired({
+            account: "work",
+            reason: "The key ended.",
+            service: "gitlab",
+            sign_in_url: "http://127.0.0.1:3111/connect/start",
+          });
+        }
+        return too === "large"
+          ? new AnswerTooLarge({ bytes: 2, most: 1, service: "gitlab" })
+          : "never";
+      },
+    });
+    const both = ["POST /api/v4/projects/1/star", "GET /api/v4/user"];
+    const asked = changing(too === "large" ? "each" : "together", ...both);
+    gate.allow(run, asked, "s_1");
+    const result = await go(call(run, asked, fromSession));
+    assert.ok(result._tag === "Failure");
+    assert.ok(result.failure instanceof ToolNotRun);
+  }
+);
+
+test("a person cannot be stood in for, in the body either", async () => {
+  const { run: go, sent } = world();
+  const asked = changing(
+    "POST",
+    "/api/v4/projects/1/labels",
+    '{"sudo":"root"}'
+  );
+  gate.allow(run, asked, "s_1");
+  const result = await go(call(run, asked, fromSession));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.stopped, [
+    { method: "POST", why: "not_passed" },
+  ]);
+  assert.deepEqual(sent, []);
 });
 
 /** Why each path was stopped, all asked side by side. */
@@ -165,7 +215,6 @@ test("an address that is not on the list is not sent, however it is spelled", as
     "/api/v4/projects/1/variables",
     "/api/v4/projects/1/variables.json",
     "/api/v4/projects/1/VARIABLES/KEY",
-    "/api/v4/projects/1%2Fvariables/x",
     "/api/v4/projects/1/terraform/state/main",
     "/api/v4/projects/1/releases/v1/downloads/x",
     "/api/v4/user/support_pin",
@@ -183,6 +232,8 @@ test("an address the service's API is not at, or that reads two ways, is not pas
     "/api/v4/projects/1/x%2F..%2Fvariables",
     "/api/v4/projects?a=1&a=2",
     "/api/v4/projects?sudo=1",
+    "/api/v4/projects/%zz",
+    "/api/v4/projects/1%2Fvariables",
   ];
   assert.deepEqual(await stoppedAt(go, odd), allAre(odd, "not_passed"));
   assert.deepEqual(sent, []);

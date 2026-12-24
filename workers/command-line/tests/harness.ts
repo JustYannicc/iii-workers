@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { RequestFailure } from "connect/contracts";
+import type { NotOwner, RequestFailure } from "connect/contracts";
 import {
   AccountNotFound,
   getAccount,
@@ -29,7 +29,7 @@ import { checkToolsLive, knownLive } from "../src/trying.ts";
 const here = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
 /** The container's own program, in a folder of its own that goes with the scope. */
-const boxes = (ready: boolean) =>
+const boxes = (ready: () => boolean) =>
   Layer.succeed(Boxes, {
     open: () =>
       Effect.acquireRelease(
@@ -46,10 +46,11 @@ const boxes = (ready: boolean) =>
           })
         )
       ),
-    ready: Effect.succeed(ready),
+    ready: Effect.sync(ready),
   });
 
 type Answered = typeof request.output.Type;
+type Failing = typeof RequestFailure.Type | NotOwner;
 export interface World {
   readonly accounts?: Readonly<Record<string, readonly string[]>>;
   /** What the service answers, as text; its JSON is bytes to the worker. */
@@ -59,8 +60,9 @@ export interface World {
     readonly status?: number;
   };
   readonly caller?: string;
-  readonly fails?: typeof RequestFailure.Type;
-  readonly ready?: boolean;
+  /** What connect fails a request with, if it does; "never" does not answer. */
+  readonly fails?: (sent: Sent) => Failing | "never" | undefined;
+  readonly ready?: () => boolean;
   readonly seconds?: number;
 }
 
@@ -87,7 +89,7 @@ export const world = ({
   answer = () => ({ body: '{"username":"sample"}' }),
   caller = "harness",
   fails,
-  ready = true,
+  ready = () => true,
   seconds = 20,
 }: World = {}) => {
   const sent: Sent[] = [];
@@ -116,8 +118,12 @@ export const world = ({
     implement(request, (input) => {
       const one = asSent(input);
       sent.push(one);
-      if (fails !== undefined) {
-        return Effect.fail(fails);
+      const failure = fails?.(one);
+      if (failure === "never") {
+        return Effect.never;
+      }
+      if (failure !== undefined) {
+        return Effect.fail(failure);
       }
       const { body, headers = {}, status = 200 } = answer(one);
       return Effect.succeed<Answered>({

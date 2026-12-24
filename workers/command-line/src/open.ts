@@ -2,14 +2,15 @@
 // an address may hand out a key, charge the person, run code or start a deployment on a plain GET,
 // and the vendors add new ones all the time. Add one only after reading what it answers and does.
 //
-// `*` is one part of an address, `**` one or more. A vendor's version number (`/v9`) is left out.
+// `*` is one part of an address, `**` one or more. Vercel's version (`/v9`, `/now`) is left out.
 // A line that changes something is only ever sent for a command a person approved.
 import type { ToolName } from "./contracts.ts";
 
 const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
   // Under /api/v4. Not here: variables, tokens, keys, hooks, runners, triggers, secure files,
   // Terraform state, settings and integrations; release downloads and artifacts, which lead on to
-  // an address somebody else wrote; GraphQL, which can rename any field.
+  // an address somebody else wrote; starting or retrying a job, which runs code; GraphQL, which can
+  // rename any field.
   glab: [
     "GET /user",
     "GET /users",
@@ -47,9 +48,32 @@ const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
     "GET /projects/*/users",
     "GET /projects/*/search",
     "GET /projects/*/issues",
-    "GET /projects/*/issues/**",
+    "GET /projects/*/issues/*",
+    "GET /projects/*/issues/*/notes",
+    "GET /projects/*/issues/*/discussions",
+    "GET /projects/*/issues/*/links",
+    "GET /projects/*/issues/*/related_merge_requests",
+    "GET /projects/*/issues/*/closed_by",
+    "GET /projects/*/issues/*/participants",
+    "GET /projects/*/issues/*/time_stats",
     "GET /projects/*/merge_requests",
-    "GET /projects/*/merge_requests/**",
+    // Not merge_ref: asked for, it writes a ref.
+    "GET /projects/*/merge_requests/*",
+    "GET /projects/*/merge_requests/*/notes",
+    "GET /projects/*/merge_requests/*/discussions",
+    "GET /projects/*/merge_requests/*/commits",
+    "GET /projects/*/merge_requests/*/changes",
+    "GET /projects/*/merge_requests/*/diffs",
+    "GET /projects/*/merge_requests/*/raw_diffs",
+    "GET /projects/*/merge_requests/*/versions",
+    "GET /projects/*/merge_requests/*/pipelines",
+    "GET /projects/*/merge_requests/*/approvals",
+    "GET /projects/*/merge_requests/*/approval_state",
+    "GET /projects/*/merge_requests/*/closes_issues",
+    "GET /projects/*/merge_requests/*/related_issues",
+    "GET /projects/*/merge_requests/*/participants",
+    "GET /projects/*/merge_requests/*/reviewers",
+    "GET /projects/*/merge_requests/*/time_stats",
     "GET /projects/*/pipelines",
     "GET /projects/*/pipelines/*",
     "GET /projects/*/pipelines/*/jobs",
@@ -91,9 +115,7 @@ const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
     "POST /projects/*/merge_requests/*/unapprove",
     "PUT /projects/*/merge_requests/*/merge",
     "PUT /projects/*/merge_requests/*/rebase",
-    "POST /projects/*/pipelines/*/retry",
     "POST /projects/*/pipelines/*/cancel",
-    "POST /projects/*/jobs/*/retry",
     "POST /projects/*/jobs/*/cancel",
     "POST /projects/*/labels",
     "PUT /projects/*/labels/*",
@@ -110,7 +132,8 @@ const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
     "POST /projects/*/unarchive",
     "POST /todos/*/mark_as_done",
   ],
-  // Not here: tokens, sign-ins, and changing the person's own profile, password included.
+  // Not here: tokens, sign-ins, and changing the person's own profile, password included; and
+  // adding a member to an organization, which it is charged for.
   npm: [
     "GET /*",
     "GET /-/ping",
@@ -132,7 +155,6 @@ const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
     "PUT /-/package/*/dist-tags/*",
     "DELETE /-/package/*/dist-tags/*",
     "POST /-/package/*/access",
-    "PUT /-/org/*/user",
     "DELETE /-/org/*/user",
     "PUT /-/org/*/team",
     "DELETE /-/team/*/*",
@@ -164,6 +186,9 @@ const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
     "GET /organizations/*/databases/*/schema-recommendations/*",
     "GET /organizations/*/databases/*/branches",
     "GET /organizations/*/databases/*/branches/*",
+    "GET /organizations/*/databases/*/branches/*/diff",
+    "GET /organizations/*/databases/*/branches/*/routing-rules",
+    "GET /organizations/*/databases/*/branches/*/cluster-size-skus",
     "GET /organizations/*/databases/*/branches/*/schema",
     "GET /organizations/*/databases/*/branches/*/schema/lint",
     "GET /organizations/*/databases/*/branches/*/backups",
@@ -188,7 +213,8 @@ const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
     "DELETE /organizations/*/databases/*/branches/*/safe-migrations",
   ],
   // Not here: tokens, keys, drains, webhooks and deploy hooks; a new deployment or a sandbox, which
-  // run code; one variable's value; purchases, renewals and a domain's transfer code; and
+  // run code; one variable's value; a new
+  // project, whose settings decide what it costs; purchases, renewals and a domain's transfer code; and
   // starting a project again that was paused, which may be for what it costs.
   vercel: [
     "GET /user",
@@ -209,17 +235,24 @@ const OPEN: Readonly<Record<ToolName, readonly string[]>> = {
     "GET /deployments/*/events",
     "GET /deployments/*/aliases",
     "GET /deployments/*/checks",
+    "GET /deployments/*/check-runs",
+    "GET /deployments/*/builds",
+    "GET /projects/*/deployments/*/runtime-logs",
+    "GET /certs",
+    "GET /certs/*",
     "GET /aliases",
     "GET /aliases/*",
     "GET /domains",
     "GET /domains/*",
     "GET /domains/*/config",
     "GET /domains/*/records",
+    "GET /domains/records/*",
     "GET /registrar/domains/*/price",
     "GET /registrar/domains/*/availability",
-    "POST /projects",
     "POST /projects/*/domains",
     "DELETE /projects/*/domains/*",
+    "POST /projects/*/alias",
+    "DELETE /projects/*/alias",
     "DELETE /projects/*/env/*",
     "POST /projects/*/promote/*",
     "POST /projects/*/rollback/*",

@@ -8,7 +8,7 @@ const MASKED = "[withheld]";
 
 /** How the name of a field that holds a credential ends, once written as snake_case. */
 const CREDENTIAL =
-  /(?:^|_)(?:tokens?|token_value|secrets?|passwords?|passphrase|credentials?|authorization|auth_code|pin|jwt|(?:private|api|access|signing|secret|client|sdk)_keys?|key_string|key_value|connection_strings?|connection_url|database_url|plain_text)$/u;
+  /(?:^|_)(?:tokens?|token_value|secrets?|passwords?|passphrase|invite_code|portal_url|credentials?|authorization|auth_code|pin|jwt|(?:private|api|access|signing|secret|client|sdk)_keys?|key_string|key_value|connection_strings?|connection_url|database_url|plain_text)$/u;
 /** Where the next page starts, which only looks like one. */
 const PAGING = /(?:^|_)(?:page|next|continuation|cursor|sync)_token$/u;
 
@@ -85,10 +85,12 @@ export const maskedBody = (base64: string): string => {
   if (whole !== undefined) {
     return Buffer.from(whole).toString("base64");
   }
-  if (!/^\s*\{.*\}\s*\n\s*\{/u.test(text)) {
+  const lines = text.split("\n");
+  // Lines of JSON, one value each, as a log comes: told by the first two, never by a search of all.
+  const begun = lines.filter((line) => line.trim() !== "").slice(0, 2);
+  if (begun.length < 2 || !begun.every((line) => /^\s*\{/u.test(line))) {
     return base64;
   }
-  const lines = text.split("\n");
   const shown = lines.map((line) => maskedJson(line) ?? line);
   return shown.some((line, at) => line !== lines[at])
     ? Buffer.from(shown.join("\n")).toString("base64")
