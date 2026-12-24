@@ -11,7 +11,7 @@
 // older export's IM 1 - Type, - Service, - Value). Numbered columns run to the most any person has.
 import type { PersonDetails } from "../contracts/person.ts";
 import type { Kind } from "./types.ts";
-import { labelNames, shownType } from "./types.ts";
+import { labelNames, nicknamesOf, shownType } from "./types.ts";
 
 const CRLF = "\r\n";
 
@@ -53,7 +53,7 @@ const GOOGLE_COLUMNS: readonly (readonly [string, Read])[] = [
   ["Phonetic Last Name", (person) => person.name_parts?.phonetic_family],
   ["Name Prefix", (person) => person.name_parts?.prefix],
   ["Name Suffix", (person) => person.name_parts?.suffix],
-  ["Nickname", (person) => person.nicknames.join(" ::: ")],
+  ["Nickname", (person) => nicknamesOf(person).join(" ::: ")],
   // Google's People API neither reads nor writes File As, so the column stays empty.
   ["File As", () => ""],
   ["Organization Name", (person) => person.organizations[0]?.name],

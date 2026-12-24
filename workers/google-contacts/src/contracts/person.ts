@@ -46,11 +46,19 @@ const SomeDate = Schema.optionalKey(
   Schema.String.annotate({ description: "As YYYY-MM-DD, YYYY-MM or YYYY." })
 );
 
+const Main = Schema.optionalKey(
+  Schema.Literal(true).annotate({
+    description: "The contact's main one of these; left out for the others.",
+  })
+);
+const Marked = Schema.Struct({ ...Labelled.fields, main: Main });
+
 /** A person with everything google-contacts::people::get reads. */
 export const PersonDetails = Schema.Struct({
   ...Person.fields,
   addresses: Schema.Array(
     Schema.Struct({
+      main: Main,
       city: Maybe,
       country: Maybe,
       country_code: Some,
@@ -78,22 +86,27 @@ export const PersonDetails = Schema.Struct({
   ).annotate({ description: "The notes kept about the person." }),
   birthdays: Schema.Array(Schema.Struct({ date: DateText, text: Maybe })),
   chat: Schema.Array(
-    Schema.Struct({ protocol: Maybe, type: Maybe, username: Schema.String })
+    Schema.Struct({
+      main: Main,
+      protocol: Maybe,
+      type: Maybe,
+      username: Schema.String,
+    })
   ).annotate({ description: "Chat (instant messaging) addresses." }),
   custom_fields: Schema.Array(
-    Schema.Struct({ key: Schema.String, value: Schema.String })
+    Schema.Struct({ key: Schema.String, main: Main, value: Schema.String })
   ).annotate({ description: "The person's own fields, label and value." }),
   etag: Maybe.annotate({
     description:
       "The saved contact's version. Pass it to google-contacts::people::update to refuse a change made since you read it; null for people who are not saved contacts.",
   }),
   emails: Schema.Array(
-    Schema.Struct({ ...Labelled.fields, display_name: Some })
+    Schema.Struct({ ...Labelled.fields, display_name: Some, main: Main })
   ),
-  events: Schema.Array(Schema.Struct({ date: DateText, type: Maybe })).annotate(
-    { description: "Significant dates, such as an anniversary." }
-  ),
-  internet_calls: Schema.Array(Labelled).annotate({
+  events: Schema.Array(
+    Schema.Struct({ date: DateText, main: Main, type: Maybe })
+  ).annotate({ description: "Significant dates, such as an anniversary." }),
+  internet_calls: Schema.Array(Marked).annotate({
     description: "SIP addresses for internet calls.",
   }),
   labels: Schema.Array(Schema.String).annotate({
@@ -116,7 +129,16 @@ export const PersonDetails = Schema.Struct({
       unstructured: Some,
     })
   ),
-  nicknames: Schema.Array(Schema.String),
+  nicknames: Schema.Array(
+    Schema.Union([
+      Schema.String,
+      Schema.Struct({ main: Main, type: Some, value: Schema.String }),
+    ])
+  ).annotate({
+    description:
+      "Each by itself, or as { value, type, main } where it has a type or is the main one.",
+  }),
+  phones: Schema.Array(Marked),
   organizations: Schema.Array(
     Schema.Struct({
       cost_center: Some,
@@ -127,6 +149,7 @@ export const PersonDetails = Schema.Struct({
       full_time_millipercent: Schema.optionalKey(Schema.Int),
       job_description: Some,
       location: Some,
+      main: Main,
       name: Maybe,
       phonetic_name: Some,
       start_date: SomeDate,
@@ -136,9 +159,9 @@ export const PersonDetails = Schema.Struct({
     })
   ).annotate({ description: "Where they work or worked." }),
   relations: Schema.Array(
-    Schema.Struct({ person: Schema.String, type: Maybe })
+    Schema.Struct({ main: Main, person: Schema.String, type: Maybe })
   ).annotate({ description: "Related people, such as a spouse or a manager." }),
-  websites: Schema.Array(Labelled),
+  websites: Schema.Array(Marked),
 });
 export type PersonDetails = typeof PersonDetails.Type;
 

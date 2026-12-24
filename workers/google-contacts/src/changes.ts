@@ -1,7 +1,7 @@
 // The handlers that change saved contacts. An update reads the contact first: Google wants the
 // contact's sources and etag sent back with the change (people.updateContact), and the read lets a
 // caller's etag refuse a change made since they looked.
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { PartNotKept, PartsNotNamed } from "./asks.ts";
@@ -56,6 +56,18 @@ export const changedSince =
 
 const Entries = Schema.Array(Entry);
 
+const isPrimary = ({ metadata }: typeof Entry.Type) =>
+  Predicate.hasProperty(metadata, "primary") && metadata.primary === true;
+
+/** The place of each entry, from 1, as google-contacts::people::get shows them: the primary first. */
+const placesOf = (entries: readonly (typeof Entry.Type)[]) => {
+  const shown = entries
+    .map((entry, at) => ({ at, isFirst: isPrimary(entry) }))
+    .toSorted((a, b) => Number(b.isFirst) - Number(a.isFirst))
+    .map(({ at }) => at);
+  return entries.map((_, at) => shown.indexOf(at) + 1);
+};
+
 const Words = Schema.Record(Schema.String, Schema.Json);
 
 /**
@@ -74,7 +86,10 @@ const replacedIn = Effect.fnUntraced(function* replacedIn(
     mask.map((field) =>
       Effect.succeed(raw[field] ?? []).pipe(
         service.as(Entries),
-        Effect.map((entries) => heldBy(field, entries))
+        Effect.map((entries) => ({
+          ...heldBy(field, entries),
+          places: placesOf(entries),
+        }))
       )
     )
   );
@@ -84,13 +99,13 @@ const replacedIn = Effect.fnUntraced(function* replacedIn(
   }
   const { etag: _, resource_name: __, ...fields } = change;
   const given = yield* Effect.succeed(fields).pipe(service.as(Words));
-  const laid = held.map(({ name, value }) => {
-    const next = keeping(name, value, given[name] ?? null);
+  const laid = held.map(({ name, places, value }) => {
+    const next = keeping(name, value, given[name] ?? null, places);
     return { ...next, before: undoing(name, value, next.value), name };
   });
   const open = laid.flatMap((each) => each.open);
   if (open.length > 0) {
-    return yield* new PartsNotNamed({ parts: open, resource_name });
+    return yield* new PartsNotNamed({ entries: open, resource_name });
   }
   const fieldsOf = (which: "before" | "value") =>
     Effect.succeed(

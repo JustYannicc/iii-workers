@@ -86,21 +86,41 @@ export class PartNotKept extends Schema.TaggedError<PartNotKept>()(
 }
 
 /**
- * An entry would go and another come in its place without a word on a part that few contacts have,
- * and nobody can tell whether it is the same entry. Nothing was changed.
+ * A change leaves open what becomes of parts that entries held have: other entries come in their
+ * place, or a part that says the same changes. Nothing was changed. It names parts, never what they
+ * say.
  */
 export class PartsNotNamed extends Schema.TaggedError<PartsNotNamed>()(
   "PartsNotNamed",
   {
-    parts: Schema.Array(Schema.String).annotate({
-      description:
-        "Each field, and the part of it to give: as it is, changed, or null to take it away.",
-    }),
+    entries: Schema.Array(
+      Schema.Struct({
+        entry: Schema.NullOr(Schema.Int).annotate({
+          description:
+            "Which of the field's entries it is, from 1, in the order google-contacts::people::get shows them; null for the name and the birthday.",
+        }),
+        field: Schema.String.annotate({
+          description: "The field, as this function takes it.",
+        }),
+        known_by: Schema.NullOr(Schema.String).annotate({
+          description:
+            "The part that tells the entry from others, such as name for a job; look it up with google-contacts::people::get.",
+        }),
+        parts: Schema.Array(Schema.String).annotate({
+          description:
+            "The parts to give in every entry that takes its place: as they are, changed, or null to take them away.",
+        }),
+      })
+    ),
     resource_name: Schema.String,
   }
 ) {
   override get message() {
-    return `Nothing was changed: the call does not say what becomes of parts that ${this.resource_name} has now (${this.parts.join(", ")}). Read the contact, then give each as it is, changed, or as null to take it away.`;
+    const said = this.entries.map(({ entry, field, known_by, parts }) => {
+      const which = entry === null ? field : `${field}, entry ${entry}`;
+      return `${which}${known_by === null ? "" : `, known by its ${known_by}`}: ${parts.join(", ")}`;
+    });
+    return `Nothing was changed: the call does not say what becomes of parts ${this.resource_name} has now (${said.join("; ")}). Read the contact, then give each part as it is, changed, or as null to take it away.`;
   }
 }
 

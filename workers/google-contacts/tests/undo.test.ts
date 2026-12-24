@@ -47,7 +47,7 @@ test("the main number is the main one again, though Google turns the order round
   );
   const changed = await run(
     call(updatePerson, {
-      phones: [{ value: "+1 555 0199" }],
+      phones: [{ main: false, type: null, value: "+1 555 0199" }],
       resource_name: "people/c7",
     })
   );
