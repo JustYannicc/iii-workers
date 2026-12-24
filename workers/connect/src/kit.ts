@@ -138,12 +138,14 @@ export interface ServiceCall {
    */
   readonly media?: { readonly origin: string } | undefined;
   /**
-   * `none`: no redirect is followed, neither within the service nor out of it. The answer is then a
-   * `ServiceRefused` with the redirect's status, naming another host it leads to when that has a name
-   * on the internet; for a write it says that nobody can tell whether the change was made. Left out,
-   * connect follows both, as a file at another host needs.
+   * Left out, a redirect within the service is followed, and for a GET one out of it too, as a file at
+   * another host needs; a write follows none out of the service. `none`: none is followed at all.
+   * `result`: for a service that keeps the result of a write at another host, a 301, 302 or 303 that
+   * leaves the service is read there, without the credential or anything the write carried. One that is
+   * not followed is a `ServiceRefused` with its status, naming another host it leads to when that has a
+   * name on the internet; for a write it says that nobody can tell whether the change was made.
    */
-  readonly redirects?: "none" | undefined;
+  readonly redirects?: "none" | "result" | undefined;
 }
 
 /**
@@ -393,22 +395,30 @@ export const defineService = (service: Service) => {
   });
 
   /**
-   * Fails with a redirect that was not followed: every one, for a call with `redirects: "none"`. A
-   * write answered with any other 3xx was neither done nor refused, and fails so too.
+   * Fails with a redirect that was not followed: any that comes back for a write or for a call with
+   * `redirects: "none"`. A write answered with any other 3xx says as little of whether it was done, and
+   * fails so too.
    */
   const stopped = Effect.fnUntraced(function* stopped(
-    { method, account }: AccountCall,
+    { account, method, redirects }: AccountCall,
     response: Pick<
       typeof request.output.Type,
       "body" | "redirect" | "redirect_host" | "status"
     >
   ) {
+    const isRead = method === "GET";
+    if (isRead && redirects !== "none") {
+      return;
+    }
     // An exact account's request follows none, and says nothing of one.
-    if (response.redirect === undefined && !Predicate.isObject(account)) {
+    if (
+      redirects === "none" &&
+      response.redirect === undefined &&
+      !Predicate.isObject(account)
+    ) {
       return yield* unavailable(service.id, say("kit.redirect-unknown"));
     }
     const isRedirect = REDIRECTS.has(response.status);
-    const isRead = method === "GET";
     const isUndecided = response.status >= 300 && response.status < 400;
     if (isRead ? !isRedirect : !isUndecided) {
       return;
@@ -436,9 +446,7 @@ export const defineService = (service: Service) => {
     const response = yield* Predicate.isObject(account)
       ? exactly(input, account, answer)
       : asNamed(input, account, answer, reportLimits);
-    if (input.redirects === "none") {
-      yield* stopped(input, response);
-    }
+    yield* stopped(input, response);
     return yield* accepted(response, answer);
   });
 
@@ -446,14 +454,14 @@ export const defineService = (service: Service) => {
    * Send a request for a path the caller chose, and return the answer's body. `held` is the
    * worker's own rule for reading a path: a redirect within the service goes through it too, and
    * is followed only where it answers how to send that one; otherwise the redirect is the answer.
-   * What follows is always a read: no write goes to an address the caller did not name. With
-   * `redirects: "none"` one that leaves the service is not followed either.
+   * What follows is always a read: no write goes to an address the caller did not name. One that
+   * leaves the service is not followed for a write, nor for a read with `redirects: "none"`.
    */
   const sendHeld = Effect.fn(`${service.id}.sendHeld`)(function* sendHeld(
     input: Pick<
       ServiceCall,
-      "account" | "body" | "method" | "params" | "path" | "query" | "redirects"
-    >,
+      "account" | "body" | "method" | "params" | "path" | "query"
+    > & { readonly redirects?: "none" | undefined },
     held: (to: RedirectedTo) => Pick<ServiceCall, "params" | "path"> | undefined
   ) {
     let asked = input;
@@ -475,9 +483,7 @@ export const defineService = (service: Service) => {
           : redirectedTo(redirect, response.status, asked.method);
       const where = to === undefined ? undefined : held(to);
       if (to === undefined || where === undefined) {
-        if (input.redirects === "none") {
-          yield* stopped(input, response);
-        }
+        yield* stopped(input, response);
         const { body } = yield* accepted(response, "json");
         return body;
       }
@@ -488,7 +494,8 @@ export const defineService = (service: Service) => {
         account: response.account,
         method: "GET",
         query: to.query,
-        redirects: input.redirects,
+        // What a write led to stays with the service as the write does.
+        redirects: input.method === "GET" ? input.redirects : "none",
         ...where,
       };
     }

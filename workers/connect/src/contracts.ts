@@ -5080,9 +5080,9 @@ export const request = defineFunction({
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     redirects: Schema.optionalKey(
-      Schema.Literals(["away", "none"]).annotate({
+      Schema.Literals(["away", "none", "result"]).annotate({
         description:
-          "Which redirects to follow, for a caller that has its own rules. away: only one that leaves the service, where nothing of the credential goes, and never with what a write carries; one within the service is the answer, which names it in redirect. Not with media, sign or target, nor for a service that lists discovered origins. none: none at all, so that any redirect is the answer; redirect names one within the service, redirect_host the host of one that leaves it. Without it, connect follows both.",
+          "Which redirects to follow, for a caller that has its own rules. Without it, connect follows one within the service, and for a GET also one that leaves it, where nothing of the credential goes; for a request that changes something (any other method) one that leaves the service is the answer, and redirect_host its host. away: one within the service is the answer too, which names it in redirect. Not with media, sign or target, nor for a service that lists discovered origins. none: none at all, so that any redirect is the answer; redirect names one within the service, redirect_host the host of one that leaves it. result: for a service that keeps the result of a write at another host; a 301, 302 or 303 that leaves the service is followed there, as a GET without the credential or anything the write carried.",
       })
     ),
     service: ServiceId,
@@ -5165,13 +5165,13 @@ export const request = defineFunction({
     redirect: Schema.optionalKey(
       Schema.NullOr(Schema.String).annotate({
         description:
-          "For a request with redirects: the path and query within the service that this answer redirects to, which was not followed, or null when there is none. Absent when connect did not hold to redirects: such an answer may come from another path than the one asked for.",
+          "For a request with redirects away or none: the path and query within the service that this answer redirects to, which was not followed, or null when there is none. Absent when connect did not hold to redirects: such an answer may come from another path than the one asked for.",
       })
     ),
     redirect_host: Schema.optionalKey(
       Schema.NullOr(RedirectHost).annotate({
         description:
-          "For a request with redirects none: the other host that this answer redirects to, which was not followed, or null when it redirects to no other host or to none with a name on the internet.",
+          "For a request with redirects none, and for one that changes something whose redirect out of the service was not followed: the other host that this answer redirects to, or null when it redirects to no other host or to none with a name on the internet.",
       })
     ),
     status: Schema.Int,

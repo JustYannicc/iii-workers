@@ -2,83 +2,23 @@
 // worker's kit fails with it. Against connect's own request code and a service on this machine, then
 // against the stand-in workers test with.
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
 
-import { Effect, Exit, Layer, Result, Schema } from "effect";
+import { Exit, Result, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
-import { onTestFinished, test } from "vitest";
+import { test } from "vitest";
 
 import { redirectTold } from "../src/api.ts";
 import { request } from "../src/contracts.ts";
-import { requestLive } from "../src/functions.ts";
 import { defineService, ServiceRefused } from "../src/kit.ts";
 import { ServiceUnavailable } from "../src/service-contract.ts";
 import { withConnect } from "../src/testing.ts";
-import { connect, makeWorld } from "./harness.ts";
-import { startProvider } from "./provider.ts";
-
-const provider = await startProvider();
-const STATUSES = [301, 302, 303, 307, 308];
-const UNSURE = /Nobody can tell whether the change was made/u;
-
-/** A server here: `/to/<status>` redirects to `leads`, anything else answers 200 as a page. */
-const serverHere = async (leads: () => string) => {
-  const seen: string[] = [];
-  const server = createServer(({ method = "", url = "" }, response) => {
-    seen.push(`${method} ${url}`);
-    response.setHeader("content-type", "application/json");
-    const status = /^\/to\/(?<status>\d+)/u.exec(url)?.groups?.status;
-    if (status === undefined) {
-      response.end(JSON.stringify({ email: "ada@example.com", id: "u-1" }));
-    } else {
-      response.writeHead(Number(status), { location: leads() }).end();
-    }
-  }).listen(0, "127.0.0.1");
-  onTestFinished(() => {
-    server.close();
-  });
-  await once(server, "listening");
-  const { port } = Schema.decodeUnknownSync(
-    Schema.Struct({ port: Schema.Int })
-  )(server.address());
-  return { origin: `http://127.0.0.1:${port}`, seen };
-};
-
-/** Connect itself, with the account main at a service here, and another host with a sign-in page. */
-const signedIn = async () => {
-  let leads = "";
-  const abroad = await serverHere(() => "");
-  const home = await serverHere(() => leads);
-  const service = {
-    ...provider.service,
-    api: { ...provider.service.api, base_url: home.origin },
-  };
-  const live = serve(requestLive).pipe(Layer.provideMerge(makeWorld().layer));
-  const run = async <A, E>(
-    effect: Effect.Effect<A, E, Layer.Success<typeof live>>
-  ) => await Effect.runPromiseExit(effect.pipe(Effect.provide(live)));
-  const ready = await run(connect(provider, "main", service));
-  assert.ok(Exit.isSuccess(ready), String(ready));
-  home.seen.length = 0;
-  return {
-    abroad,
-    home,
-    kit: defineService(service),
-    leadsTo: (to: string) => {
-      leads = to;
-    },
-    run,
-  };
-};
-
-const refusalOf = <A, E>(exit: Exit.Exit<A, E>) => {
-  assert.ok(Exit.isFailure(exit), "expected a failure");
-  const [reason] = exit.cause.reasons;
-  assert.ok(reason?._tag === "Fail", String(exit));
-  assert.ok(reason.error instanceof ServiceRefused, String(reason.error));
-  return reason.error;
-};
+import {
+  provider,
+  refusalOf,
+  signedIn,
+  STATUSES,
+  UNSURE,
+} from "./redirecting.ts";
 
 /** What the message of a refused call may never hold: where within the other host it led. */
 const LED = /sign-in|made-up/u;
@@ -192,7 +132,9 @@ test("the service's own host is no other host to name, whatever its scheme and p
     "https://tasks.example.com:8443/sign-in",
     "https://login.example.com/sign-in",
     ...NEAR.map((host) => `https://${host}/sign-in`),
-  ].map((to) => redirectTold(service, at, "none", 302, to));
+  ].map((to) =>
+    redirectTold(service, at, { method: "GET", redirects: "none" }, 302, to)
+  );
   assert.deepEqual(hosts, [
     { redirect: null, redirect_host: null },
     { redirect: null, redirect_host: null },
