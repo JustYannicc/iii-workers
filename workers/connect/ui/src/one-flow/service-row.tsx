@@ -45,7 +45,7 @@ export const ServiceRow = ({
   readonly onMenu: (account: Account, entry: MenuEntry) => void;
   readonly service: Service;
 }) => (
-  <section className="flex gap-3 border-t py-4 text-sm first:border-t-0">
+  <section className="flex gap-3 border-t py-4 text-sm wrap-anywhere first:border-t-0">
     {logo}
     <div className="flex min-w-0 flex-1 flex-col gap-2">
       <div className="flex min-h-9 flex-wrap items-center gap-2">

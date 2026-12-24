@@ -288,38 +288,41 @@ export const AccountLine = ({
   );
   return (
     <li className="flex items-center gap-3 border-t py-2 first:border-t-0">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 truncate font-medium">{account.name}</span>
-          {state !== undefined && <StateLabel state={state} />}
-          {showsDefault && (
-            <span className="text-muted-foreground text-sm">Default</span>
-          )}
-        </span>
-        {account.through !== undefined && (
-          <span className="text-muted-foreground text-sm">
-            {account.through.name}
+      {/* On a phone the button goes under what is said of the account, which keeps its width. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 truncate font-medium">{account.name}</span>
+            {state !== undefined && <StateLabel state={state} />}
+            {showsDefault && (
+              <span className="text-muted-foreground text-sm">Default</span>
+            )}
           </span>
-        )}
-        <AccountLines
+          {account.through !== undefined && (
+            <span className="text-muted-foreground text-sm">
+              {account.through.name}
+            </span>
+          )}
+          <AccountLines
+            account={account}
+            checkNow={
+              account.checks === true &&
+              fix?.does !== "check" &&
+              check !== undefined ? (
+                <CheckNow called={called} check={check} look="link" />
+              ) : null
+            }
+            now={now}
+          />
+        </div>
+        <LineFix
           account={account}
-          checkNow={
-            account.checks === true &&
-            fix?.does !== "check" &&
-            check !== undefined ? (
-              <CheckNow called={called} check={check} look="link" />
-            ) : null
-          }
-          now={now}
+          actsOn={actsOn}
+          called={called}
+          check={check}
+          onFix={onFix}
         />
       </div>
-      <LineFix
-        account={account}
-        actsOn={actsOn}
-        called={called}
-        check={check}
-        onFix={onFix}
-      />
       {actsOn && (
         <LineMenu
           called={called}

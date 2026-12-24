@@ -33,7 +33,7 @@ export const Dialog = ({
   >
     <Primitive.Portal>
       <Primitive.Backdrop className="fixed inset-0 z-50 bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-      <Primitive.Popup className="bg-popover text-popover-foreground ring-foreground/10 fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col rounded-t-xl text-sm shadow-lg ring-1 transition duration-150 outline-none data-ending-style:opacity-0 data-starting-style:opacity-0 sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl">
+      <Primitive.Popup className="bg-popover text-popover-foreground ring-foreground/10 fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col rounded-t-xl text-sm wrap-anywhere shadow-lg ring-1 transition duration-150 outline-none data-ending-style:opacity-0 data-starting-style:opacity-0 sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl">
         <div className="flex items-start gap-3 p-4 pb-0">
           {logo}
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-8">
