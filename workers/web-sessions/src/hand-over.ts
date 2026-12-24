@@ -32,7 +32,7 @@ import { NextStep } from "./hand-over-contracts.ts";
 import type { HandOverEvent, HandOverNext } from "./hand-over-contracts.ts";
 import { loginAllowed, vaultName } from "./logins.ts";
 import { callerName, isHandOverOrigin, Operator } from "./owners.ts";
-import { pathMatches, plainPath } from "./rules.ts";
+import { holdsControl, NO_CONTROL, pathMatches, plainPath } from "./rules.ts";
 import { settings } from "./settings.ts";
 import type { Site } from "./site-shape.ts";
 
@@ -844,6 +844,15 @@ export const startHandOver = (input: typeof handOverStart.input.Type) =>
       );
     }
     yield* safeOriginFor(caller, input.to.origin, site.id);
+    for (const [name, path] of [
+      ["to.path", input.to.path],
+      ["sign_in.url", siteUrl(site, input.sign_in.url)?.pathname ?? ""],
+      ["sign_in.done", siteUrl(site, input.sign_in.done)?.pathname ?? ""],
+    ] as const) {
+      if (holdsControl(path)) {
+        return yield* refuse(site.id, `${name} ${NO_CONTROL}`);
+      }
+    }
     const destination = destinationUrl(
       input.to.origin,
       input.to.path,
