@@ -5,7 +5,12 @@ import { CallFailed, defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
 import { DefinitionSchema } from "./definition.ts";
-import { ChangedMeanwhile, Id, NoSuchAutomation } from "./page-contracts.ts";
+import {
+  ChangedMeanwhile,
+  GET_SAYS_TOO,
+  Id,
+  NoSuchAutomation,
+} from "./page-contracts.ts";
 
 export {
   ChangedMeanwhile,
@@ -85,8 +90,6 @@ export const saveAutomation = defineFunction({
   // It belongs in the deployment's always_ask: a saved mistake goes on by itself, long after the chat.
   approvalDescribe: describeId({ id: "apps::automations::save" }),
   id: "apps::automations::save",
-  takesMore:
-    "What apps::automations::get answers can be changed and saved again, with all it says of it.",
   input: Schema.Struct({
     ...DefinitionSchema.fields,
     id: Schema.optionalKey(Id),
@@ -102,6 +105,7 @@ export const saveAutomation = defineFunction({
           "The revision apps::automations::get answered: the save is refused when somebody changed or switched it since.",
       })
     ),
+    ...GET_SAYS_TOO,
   }).annotate({ examples: [EXAMPLE] }),
   onBehalf: "nobody_else",
   output: Schema.Struct({

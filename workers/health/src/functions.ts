@@ -2,6 +2,7 @@
 // kinds, counts and providers, never a value.
 import { Effect, Schema } from "effect";
 import { CurrentInvocation, implement } from "iii-effect";
+import { strayIn } from "iii-effect/taking";
 
 import {
   coverage,
@@ -328,6 +329,9 @@ const callerProvider = Effect.gen(function* callerProviderRun() {
     : named;
 });
 
+/** A source that pushes may be newer than this worker, so what it does not take is said, not refused. */
+const strayIngest = strayIn(ingest.json.input);
+
 export const ingestLive = implement(ingest, ({ account, complete, records }) =>
   Effect.gen(function* ingesting() {
     const provider = yield* callerProvider;
@@ -338,12 +342,14 @@ export const ingestLive = implement(ingest, ({ account, complete, records }) =>
       records,
     });
     yield* noteBatch("ingest", provider, kept);
-    return {
+    const answer = {
       changed: kept.changed,
       cursor: kept.cursor,
       received: kept.received,
       refused: kept.refused,
     };
+    const left_out = strayIngest((yield* CurrentInvocation)?.payload);
+    return left_out === undefined ? answer : { ...answer, left_out };
   })
 );
 

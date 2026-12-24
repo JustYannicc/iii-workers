@@ -1,7 +1,7 @@
 // Saving an automation: everything that keeps it from working is said at once, before it is stored.
 import { randomUUID } from "node:crypto";
 
-import { Clock, Cron, Effect, Equal, Option, Result, Schema } from "effect";
+import { Clock, Cron, Effect, Equal, Option, Schema, Struct } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 import { defineFunction } from "iii-effect/contract";
@@ -23,6 +23,7 @@ import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import { describeSaving } from "./describe-save.ts";
 import { thinkingModel } from "./model.ts";
+import { GET_SAYS_TOO } from "./page-contracts.ts";
 import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
 
@@ -159,42 +160,6 @@ const tooOften = (definition: Definition, most: number) =>
 
 const HOUR = 60 * 60 * 1000;
 
-const NOT_ITS_OWN = new Set([
-  "_caller_worker_id",
-  "changedAt",
-  "createdAt",
-  "removed",
-  "savedIn",
-  "since",
-  "stoppedAt",
-  "stoppedBecause",
-  "watchedAs",
-]);
-
-/**
- * Fields the definition does not have. The contract would drop them, and an automation with a
- * misspelled condition would do something else than it says.
- */
-const misspelled = Effect.gen(function* findMisspelled() {
-  const sent = Schema.decodeUnknownOption(
-    Schema.Record(Schema.String, Schema.Json)
-  )((yield* CurrentInvocation)?.payload);
-  if (Option.isNone(sent)) {
-    return [];
-  }
-  // The engine's own stamp aside, and what `get` shows beside the definition it is asked for.
-  const input = Object.fromEntries(
-    Object.entries(sent.value).filter(([name]) => !NOT_ITS_OWN.has(name))
-  );
-  const read = Schema.decodeUnknownResult(
-    Schema.toCodecJson(saveAutomation.input),
-    { errors: "all", onExcessProperty: "error" }
-  )(input);
-  return Result.isSuccess(read)
-    ? []
-    : [`It has fields there are none of: ${String(read.failure)}`];
-});
-
 /** What only the engine can say of a definition: its functions, its rules, its models. */
 const inspect = (definition: Definition) =>
   Effect.gen(function* inspectOne() {
@@ -202,7 +167,6 @@ const inspect = (definition: Definition) =>
     const gate = yield* askGate(definition);
     const { trigger } = definition;
     const problems = [
-      ...(yield* misspelled),
       ...problemsOf(definition, facts),
       ...gate.refused,
       ...(yield* tooOften(
@@ -285,9 +249,10 @@ const changedOf = (
 
 export const saveLive = implement(
   saveAutomation,
-  ({ id, on: wanted, revision, ...definition }) =>
+  ({ id, on: wanted, revision, ...given }) =>
     Effect.gen(function* save() {
       const log = yield* EvlogLogger;
+      const definition = Struct.omit(given, Struct.keys(GET_SAYS_TOO));
       const was = id === undefined ? undefined : yield* existing(id);
       if (was !== undefined && (revision ?? was.revision) !== was.revision) {
         return yield* new ChangedMeanwhile({ id: was.id });

@@ -11,6 +11,7 @@ import { accountsOf } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   checkAccountsLive,
+  checkDueLive,
   removeAccountLive,
   renameAccountLive,
 } from "../src/functions.ts";
@@ -135,7 +136,27 @@ test("a key the store would not delete goes at a later check, and is connected n
   );
   assert.ok(Exit.isFailure(again), "a key that is to go is linked by nobody");
   made.refuseRemoves.clear();
-  await run(checkAccountsLive.handler({}));
+  // The later check is the schedule's: its target takes a tick as the engine delivers it, whole.
+  await run(
+    checkDueLive.run(
+      {
+        activation_id: "a-1",
+        duration_ms: 1,
+        function_id: "cron::on-tick",
+        input: {
+          actual_time: "2026-12-24T09:00:00Z",
+          expression: "0 */10 * * * *",
+          scheduled_time: "2026-12-24T09:00:00Z",
+        },
+        invocation_id: "i-1",
+        namespace: "default",
+        observer_id: "o-1",
+        started_at_ms: 1,
+        status: "success",
+      },
+      () => Effect.undefined
+    )
+  );
   assert.equal(made.secrets.has(name), false);
   assert.deepEqual(await records(), []);
 });

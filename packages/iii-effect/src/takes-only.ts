@@ -74,9 +74,9 @@ const refusal = (
   call: Handed,
   untaken: readonly Path[]
 ): string | undefined => {
-  // The call itself, where the function takes no field: a text or a list, which holds none by name.
+  // The call itself, where the function takes no field: a text, a number or a list has none by name.
   if (untaken.some((path) => path.length === 0)) {
-    return "it takes no text and no list, only an object without fields";
+    return "it takes an object without fields, and nothing else";
   }
   const named = untaken.slice(0, MOST_NAMED).map((path) => {
     const meant = meantBy(ast, call, path);

@@ -266,7 +266,7 @@ test("a text where a nested input without fields stands is refused", () => {
   assert.deepEqual(read({ none: {} }), Result.succeed({ none: {} }));
   assert.match(
     String(read({ none: "a text" })),
-    /takes no text and no list.*at \["none"\]/su
+    /takes an object without fields.*at \["none"\]/su
   );
 });
 

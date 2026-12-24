@@ -6,7 +6,11 @@ import { test } from "vitest";
 
 import { defineFunction } from "../packages/iii-effect/src/contract.ts";
 import { isCalledByStock } from "./stock-workers.ts";
-import { strayFieldProblems } from "./stray-fields.ts";
+import {
+  listedProblems,
+  readListed,
+  strayFieldProblems,
+} from "./stray-fields.ts";
 
 const about = {
   description: "x",
@@ -99,6 +103,62 @@ test("a target that cannot be followed is named, and another observe is none of 
   assert.match(circle ?? "", /cannot be followed/u);
   const other = `import { observe } from "./own.ts"; observe(x, y); new ResizeObserver(f).observe(x, y);`;
   assert.deepEqual(saysOf(["src/a.ts", other]), []);
+});
+
+test("the whole module and the worker service observe as well", () => {
+  for (const [head, observes] of [
+    [`import * as iii from "iii-effect";`, "iii.observe"],
+    [
+      `import { IIIWorker, defineFunction } from "iii-effect";`,
+      "worker.observe",
+    ],
+  ]) {
+    const body = `const one = defineFunction({ id: name, input }); const go = function* () { const worker = yield* IIIWorker; ${observes}(x, one); };`;
+    const [problem] = saysOf(["src/a.ts", `${head} ${body}`]);
+    assert.match(problem ?? "", /the target of observe\(…\) refuses a field/u);
+  }
+});
+
+test("a private target is named: the engine refuses one", () => {
+  const text = `${OBSERVE} const one = defineFunction({ id: "a::b", private: true }); observe(x, one);`;
+  assert.match(
+    saysOf(["src/a.ts", text])[0] ?? "",
+    /the target of observe\(…\), a::b, is private/u
+  );
+  const spec = defineFunction({
+    ...about,
+    id: "shop::on-added",
+    private: true,
+  });
+  const [problem] = strayFieldProblems(
+    [{ exported: "onAdded", spec }],
+    file(`${IMPORTS} observe("a::on-b", onAdded);`)
+  );
+  assert.match(problem ?? "", /shop::on-added, is private/u);
+});
+
+test("what says takesMore stands in the list as it is written, and the list holds nothing else", () => {
+  const sources = file(
+    `const a = defineFunction({ id: "a::b", takesMore: "The engine." }); const b = defineFunction({ id: NAME, takesMore: WHY }); const c = defineFunction({ id: "a::d" });`
+  );
+  const listed = [
+    { file: "src/index.ts", id: "a::b", why: "The engine." },
+    { file: "src/index.ts", id: "NAME", why: "WHY" },
+  ];
+  assert.deepEqual(listedProblems(listed, sources), []);
+  const [missing, ...more] = listedProblems(listed.slice(1), sources);
+  assert.match(
+    missing ?? "",
+    /a::b says takesMore.*\{"file":"src\/index\.ts"/u
+  );
+  assert.deepEqual(more, []);
+  const [other, gone] = listedProblems(
+    [{ file: "src/index.ts", id: "a::b", why: "Another." }, ...listed.slice(1)],
+    sources
+  );
+  assert.match(other ?? "", /a::b says takesMore/u);
+  assert.match(gone ?? "", /lists a::b in src\/index\.ts, which does not/u);
+  assert.equal(readListed(`[{ "id": "a::b" }]`)._tag, "None");
 });
 
 test("what iii's own workers call says so too", () => {

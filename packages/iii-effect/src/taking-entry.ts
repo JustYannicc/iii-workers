@@ -2,7 +2,7 @@
 // the line its person reads as well. It needs no Node, so a contract can import it. `strayOf`: why a
 // function will refuse a call it is not asked to run yet.
 export { strayOf } from "./stray.ts";
-export { takesOnly } from "./takes-only.ts";
+export { strayIn, takesOnly } from "./takes-only.ts";
 export { partsAt } from "./taking-loses.ts";
 export { DESCRIBES, written } from "./taking-schema.ts";
 export { taking } from "./taking.ts";

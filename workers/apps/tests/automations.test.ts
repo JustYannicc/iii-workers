@@ -482,6 +482,35 @@ test("what get answers can be changed and saved again", async () => {
   );
 });
 
+test("a save says that it removes nothing, and refuses a field that no automation has", async () => {
+  const asAgent = defineFunction({ ...saveAutomation, input: Schema.Json });
+  const said = Schema.encodeSync(Schema.toCodecJson(saveAutomation.input))(
+    invoices
+  );
+  const json = Schema.decodeUnknownSync(
+    Schema.Record(Schema.String, Schema.Json)
+  )(said);
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* refusals() {
+      for (const [more, why] of [
+        [{ removed: true }, /apps::automations::switch does/u],
+        [{ changedat: 1, createdAt: 1 }, /unknown field changedat \(did you/u],
+      ] as const) {
+        const failed = yield* Effect.flip(call(asAgent, { ...json, ...more }));
+        assert.match(JSON.stringify(failed), why);
+      }
+      // What only get says changes nothing, whatever it holds.
+      yield* call(asAgent, { ...json, createdAt: 1, removed: false, since: 1 });
+      const { automations } = yield* call(listAutomations, {});
+      const { automation } = yield* call(getAutomation, {
+        id: automations[0]?.id ?? "",
+      });
+      assert.ok(automation.createdAt > 1 && (automation.since ?? 0) > 1);
+    })
+  );
+});
+
 /** The chat an automation is kept with when `caller` saves it for one. */
 const savedIn = async (caller: string) => {
   const world = makeWorld();

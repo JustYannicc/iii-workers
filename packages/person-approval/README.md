@@ -342,7 +342,7 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `askedWithTotals(struct, lineOf, wrong?)`, `elseTotals(full, { always, parts, actsFor? })`, `named(names, one, others?)` (`person-approval/line`) | The same for a function whose calls can name more than fits, the line with its totals, and what a call names of one kind |
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
-| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation. A call with a field the function does not take has the line "This will be refused: unknown field …" in place of `describe`'s |
+| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation. A call with a field the function does not take has the line "This will be refused: unknown field …" in place of `describe`'s; the line of an `asked` says "This will be refused: it takes no field …" by itself |
 
 ## Deployment
 

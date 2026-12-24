@@ -226,7 +226,7 @@ test("a write without fields takes none, and is published as an object without a
   for (const message of refusals) {
     assert.match(
       message,
-      /it takes no text and no list, only an object without fields$/u
+      /it takes an object without fields, and nothing else$/u
     );
   }
   const taken = await Promise.all(

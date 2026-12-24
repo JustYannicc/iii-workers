@@ -101,7 +101,7 @@ A source is a worker that serves `pullContract("<provider>")` from `health/backe
 
 `health/testing` has `drainPull(provider)` for a source's own tests: it follows the source's cursor to the end on a test worker and returns every answer, every record, every window declared whole, and the records the layer would refuse, with why.
 
-A source that pushes, such as a phone app, calls `health::ingest` with the same shapes. The provider is the calling worker as the engine names it, so a worker cannot hand records in, or declare days whole, under another's name; a call from no worker is refused. It is a plain function with a JSON Schema, so a client in any language that registers as a worker calls it; records are matched by `key` per provider and account, so a client that sends a record twice, or retries a batch whose answer it lost, changes nothing.
+A source that pushes, such as a phone app, calls `health::ingest` with the same shapes. The provider is the calling worker as the engine names it, so a worker cannot hand records in, or declare days whole, under another's name; a call from no worker is refused. It is a plain function with a JSON Schema, so a client in any language that registers as a worker calls it; records are matched by `key` per provider and account, so a client that sends a record twice, or retries a batch whose answer it lost, changes nothing. A client may be newer than the worker, so a field `health::ingest` does not take is left out and named in the answer (`left_out`: `unknown field completed (did you mean complete?)`): read it, since `complete` under another name deletes nothing.
 
 ### What a phone client hands in
 

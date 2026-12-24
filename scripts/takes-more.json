@@ -1,0 +1,202 @@
+[
+  {
+    "file": "packages/iii-effect-adapters/src/http-api.ts",
+    "id": "route.id",
+    "why": "iii's http worker calls it with a whole request, and a new one may send more."
+  },
+  {
+    "file": "packages/iii-effect-adapters/src/queue.ts",
+    "id": "options.id",
+    "why": "A stored message may be from an earlier version, which had other fields."
+  },
+  {
+    "file": "packages/iii-effect-adapters/src/schedule.ts",
+    "id": "options.id",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "packages/iii-effect-flow/src/index.ts",
+    "id": "id",
+    "why": "It is called with whatever the source it observes delivers."
+  },
+  {
+    "file": "packages/iii-effect-workflow/src/sweep.ts",
+    "id": "`${worker}::workflow::sweep`",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "packages/iii-effect/src/settings.ts",
+    "id": "configChangeId(worker.name)",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/agent-guard/src/contracts.ts",
+    "id": "agent-guard::registry::refresh",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/anki/src/contract/sync.ts",
+    "id": "anki::tick",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/apps/src/automations/contracts.ts",
+    "id": "apps::on-trigger",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/apps/src/automations/provider-contracts.ts",
+    "id": "`provider::${PROVIDER}::on_router_ready`",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/apps/src/automations/provider-contracts.ts",
+    "id": "`provider::${PROVIDER}::stream`",
+    "why": "iii's llm-router calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/audiobook-feed/src/contracts.ts",
+    "id": "audiobook-feed::on-new-book",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/chat-history-chatgpt/src/contracts.ts",
+    "id": "chat-history-chatgpt::on-export-uploaded",
+    "why": "iii's storage worker sends the whole event, and would send it again were it refused."
+  },
+  {
+    "file": "workers/cloakbrowser/src/contracts.ts",
+    "id": "cloakbrowser::browser::launch",
+    "why": "iii's browser worker calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/connect/src/contracts.ts",
+    "id": "auth::get_token",
+    "why": "iii's own workers ask through it, and a new one may send more."
+  },
+  {
+    "file": "workers/connect/src/contracts.ts",
+    "id": "connect::accounts::on-check-due",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/connect/src/contracts.ts",
+    "id": "connect::mcp-accounts::on-login",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/connect/src/contracts.ts",
+    "id": "connect::tokens::on-store-changed",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/connect/src/contracts.ts",
+    "id": "connect::web-sessions::on-changed",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/connect/src/contracts.ts",
+    "id": "id",
+    "why": "iii's http worker calls it with a whole request, and a new one may send more."
+  },
+  {
+    "file": "workers/events/src/recorder.ts",
+    "id": "id",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/google-cloud/src/apis.contracts.ts",
+    "id": "google-cloud::apis::look-again",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/health/src/contracts.ts",
+    "id": "health::ingest",
+    "why": "The clients that push are released apart from the worker, and a newer one may send more."
+  },
+  {
+    "file": "workers/inbox/src/contracts.ts",
+    "id": "inbox::refresh",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/luma/src/contracts/watch.ts",
+    "id": "luma::alert",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/mcp-apps/src/contracts.ts",
+    "id": "mcp-apps::mcp",
+    "why": "iii's http worker calls it with a whole request, and a new one may send more."
+  },
+  {
+    "file": "workers/obsidian/src/contract/sync.ts",
+    "id": "obsidian::sync::hello",
+    "why": "Its plugin is released apart from the worker, and a newer one may send more."
+  },
+  {
+    "file": "workers/obsidian/src/contract/sync.ts",
+    "id": "obsidian::sync::push",
+    "why": "Its plugin is released apart from the worker, and a newer one may send more."
+  },
+  {
+    "file": "workers/onepassword/src/contracts.ts",
+    "id": "onepassword::secrets::delete",
+    "why": "iii's secrets worker calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/onepassword/src/contracts.ts",
+    "id": "onepassword::secrets::put",
+    "why": "iii's secrets worker calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/plex/src/contracts.ts",
+    "id": "plex::on-account-changed",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/plex/src/contracts.ts",
+    "id": "plex::webhook",
+    "why": "iii's http worker calls it with a whole request, and a new one may send more."
+  },
+  {
+    "file": "workers/provider-edge/src/contracts.ts",
+    "id": "provider::edge::on_router_ready",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/provider-edge/src/contracts.ts",
+    "id": "provider::edge::refresh_models",
+    "why": "iii's llm-router calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/provider-edge/src/contracts.ts",
+    "id": "provider::edge::speak",
+    "why": "iii's llm-router calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/provider-nemo/src/contracts.ts",
+    "id": "provider::nemo::on_router_ready",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/provider-nemo/src/contracts.ts",
+    "id": "provider::nemo::transcribe",
+    "why": "iii's llm-router calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/provider-sherpa/src/contracts.ts",
+    "id": "provider::sherpa::on_router_ready",
+    "why": "The engine adds its own fields to what an observer gets."
+  },
+  {
+    "file": "workers/provider-sherpa/src/contracts.ts",
+    "id": "provider::sherpa::refresh_models",
+    "why": "iii's llm-router calls it, and a new one may send more."
+  },
+  {
+    "file": "workers/reader/src/contracts.ts",
+    "id": "reader::web::fetch",
+    "why": "iii's web worker calls it, and a new one may send more."
+  }
+]

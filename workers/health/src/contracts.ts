@@ -825,7 +825,13 @@ export const ingest = defineFunction({
     complete,
     records: Schema.Array(HealthRecord).check(Schema.isMaxLength(5000)),
   }),
-  output: Ingested,
+  output: Schema.Struct({
+    ...Ingested.fields,
+    left_out: optional(
+      Schema.String,
+      "Only when the call had fields this does not take: which, and what was meant where only one is close. They changed nothing; complete under another name deletes nothing at all."
+    ),
+  }),
 });
 
 export const Forgotten = Schema.Struct({

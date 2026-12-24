@@ -3,10 +3,12 @@
 // contract: the engine adds its own fields to every delivery of an observer, whatever it observes (an
 // event, a route, a tick, a hook), and iii's own workers call some functions by a name they know. So
 // every target of `observe(…)` in a worker's source is followed to its contract, wherever that stands,
-// and one that cannot be followed is named too. `schedule` and the other adapters observe with targets
+// and one that cannot be followed is named too. Which functions take more stands in a list as well,
+// scripts/takes-more.json, so that a new one is seen for what it is: a call it misreads goes on. `schedule` and the other adapters observe with targets
 // of their own, which say it. The engine's own SDK client is not looked at. Pure, so the rule is tested
 // without a worker on disk; check-worker.ts reads the worker.
 import type { Node, ObjectExpression } from "@babel/types";
+import { Schema } from "effect";
 
 import { isClosed } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
@@ -36,7 +38,7 @@ interface Source {
 /** One file as the targets in it are followed: what its names stand for, and where they come from. */
 interface Unit {
   readonly imported: ReadonlyMap<string, string>;
-  /** The names that `iii-effect`'s `observe` goes by here. */
+  /** What `iii-effect`'s `observe` is called by here: `observe`, or `iii.observe` of the whole module. */
   readonly observes: ReadonlySet<string>;
   readonly path: string;
   readonly program: Node;
@@ -55,6 +57,12 @@ const unitOf = ({ path, text }: Source): Unit[] => {
   for (const node of nodesWithin(file.program)) {
     if (node.type === "ImportDeclaration") {
       for (const one of node.specifiers) {
+        if (
+          one.type === "ImportNamespaceSpecifier" &&
+          node.source.value === "iii-effect"
+        ) {
+          observes.add(`${one.local.name}.observe`);
+        }
         if (one.type === "ImportSpecifier") {
           const name = stringOf(one.imported) ?? nameOf(one.imported) ?? "";
           imported.set(one.local.name, name);
@@ -70,6 +78,13 @@ const unitOf = ({ path, text }: Source): Unit[] => {
       node.init
     ) {
       values.set(node.id.name, node.init);
+      // `const worker = yield* IIIWorker;`: the service observes too.
+      if (
+        node.init.type === "YieldExpression" &&
+        nameOf(node.init.argument) === "IIIWorker"
+      ) {
+        observes.add(`${node.id.name}.observe`);
+      }
     }
   }
   return [{ imported, observes, path, program: file.program, values }];
@@ -81,22 +96,40 @@ const propertyOf = (object: ObjectExpression, name: string) =>
     .flatMap((one) => (one.type === "ObjectProperty" ? [one] : []))
     .find(({ key }) => (nameOf(key) ?? stringOf(key)) === name)?.value;
 
-/** Whether the contract that `defineFunction({ … })` makes leaves out what it is sent too much. */
-const isLiteralOpen = (object: ObjectExpression) =>
-  propertyOf(object, "takesMore") !== undefined ||
-  ["private", "readOnly"].some((name) => {
-    const value = propertyOf(object, name);
-    return value?.type === "BooleanLiteral" && value.value;
-  });
+const isTrue = (object: ObjectExpression, name: string) => {
+  const value = propertyOf(object, name);
+  return value?.type === "BooleanLiteral" && value.value;
+};
 
-/** A contract that a target stands for: whether it is closed, and its id where that is written. */
+/** What makes a contract no target: it refuses the engine's fields, or the engine refuses it. */
+type Wrong = "closed" | "private";
+
+/** A contract that a target stands for: what is wrong with it, and its id where that is written. */
 interface Found {
-  readonly closed: boolean;
   readonly id: string | undefined;
+  readonly wrong: Wrong | undefined;
 }
 
+/** What is wrong with the contract that `defineFunction({ … })` makes. */
+const wrongIn = (object: ObjectExpression): Wrong | undefined => {
+  if (isTrue(object, "private")) {
+    return "private";
+  }
+  return propertyOf(object, "takesMore") !== undefined ||
+    isTrue(object, "readOnly")
+    ? undefined
+    : "closed";
+};
+
+const wrongWith = (spec: AnySpec): Wrong | undefined => {
+  if (spec.private) {
+    return "private";
+  }
+  return isClosed(spec) ? "closed" : undefined;
+};
+
 const known = (spec: AnySpec | undefined): readonly Found[] =>
-  spec === undefined ? [] : [{ closed: isClosed(spec), id: spec.id }];
+  spec === undefined ? [] : [{ id: spec.id, wrong: wrongWith(spec) }];
 
 /** The contracts a piece of source makes. */
 const written = (node: Node): readonly Found[] =>
@@ -104,8 +137,8 @@ const written = (node: Node): readonly Found[] =>
     callee === "defineFunction" && object?.type === "ObjectExpression"
       ? [
           {
-            closed: !isLiteralOpen(object),
             id: stringOf(propertyOf(object, "id")),
+            wrong: wrongIn(object),
           },
         ]
       : []
@@ -229,8 +262,13 @@ const follower = (contracts: readonly Contract[], units: readonly Unit[]) => {
   return follow;
 };
 
-const FIX =
-  'Fix: takesMore: "The engine adds its own fields to what an observer gets." in its contract, or readOnly: true when it changes nothing';
+/** What to say of a target, by what is wrong with it. */
+const WRONG = {
+  closed:
+    'refuses a field it does not take, and the engine adds its own (observer_id, function_id, …) to every delivery, so each would fail. Fix: takesMore: "The engine adds its own fields to what an observer gets." in its contract, or readOnly: true when it changes nothing',
+  private:
+    "is private, and the engine refuses a private function as an observer's target (docs/upstream.md), so the observer would never start. Fix: internal: true in place of private, and takesMore or readOnly: true",
+} as const;
 
 /** The targets of a worker's observers that refuse what the engine adds, and those nobody can tell of. */
 const targetProblems = (
@@ -241,9 +279,7 @@ const targetProblems = (
   const follow = follower(contracts, units);
   return units.flatMap((unit) =>
     callsWithin(unit.program)
-      .filter(
-        ({ path }) => path.length === 1 && unit.observes.has(path[0] ?? "")
-      )
+      .filter(({ path }) => unit.observes.has(path.join(".")))
       .flatMap(({ args: [, target], line }) => {
         const where = `${unit.path}:${line}`;
         const found = follow(target, unit);
@@ -251,12 +287,12 @@ const targetProblems = (
           ? [
               `${where}: the target of observe(…) cannot be followed to its contract, so nothing tells whether it takes the fields the engine adds. Fix: give observe the contract by its name, or a name set to defineFunction(…) in the worker's source`,
             ]
-          : found.flatMap(({ closed, id }) =>
-              closed
-                ? [
-                    `${where}: the target of observe(…)${id === undefined ? "" : `, ${id},`} refuses a field it does not take, and the engine adds its own (observer_id, function_id, …) to every delivery, so each would fail. ${FIX}`,
+          : found.flatMap(({ id, wrong }) =>
+              wrong === undefined
+                ? []
+                : [
+                    `${where}: the target of observe(…)${id === undefined ? "" : `, ${id},`} ${WRONG[wrong]}`,
                   ]
-                : []
             );
       })
   );
@@ -289,3 +325,74 @@ export const strayFieldProblems = (
     ...contracts.flatMap(contractProblems),
   ]),
 ];
+
+export const OPEN_FILE = "scripts/takes-more.json";
+
+/** One contract that says `takesMore`: its file, its id as written there, and why. */
+const ListedEntry = Schema.Struct({
+  file: Schema.String,
+  id: Schema.String,
+  why: Schema.String.check(Schema.isNonEmpty()),
+});
+type Listed = typeof ListedEntry.Type;
+
+/** The list as the file holds it; none when it is no such list. */
+export const readListed = (json: string) =>
+  Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(ListedEntry)), {
+    onExcessProperty: "error",
+  })(json);
+
+/** The contracts in a file that say `takesMore`, each as an entry of the list. */
+const openIn = ({ path, text }: Source): Listed[] => {
+  const file = parseFile(path, text);
+  const asWritten = (node: Node) =>
+    stringOf(node) ?? text.slice(node.start ?? 0, node.end ?? 0);
+  return file instanceof UnparsedError
+    ? []
+    : callsWithin(file.program).flatMap(({ args: [object], callee }) => {
+        const why =
+          callee === "defineFunction" && object?.type === "ObjectExpression"
+            ? propertyOf(object, "takesMore")
+            : undefined;
+        const id =
+          object?.type === "ObjectExpression"
+            ? propertyOf(object, "id")
+            : undefined;
+        return why === undefined
+          ? []
+          : [
+              {
+                file: path,
+                id: id === undefined ? "id" : asWritten(id),
+                why: asWritten(why),
+              },
+            ];
+      });
+};
+
+/** Where the list and the contracts of the repository's source say different things. */
+export const listedProblems = (
+  listed: readonly Listed[],
+  sources: readonly Source[]
+): string[] => {
+  const keyOf = (one: Listed) => JSON.stringify(one);
+  const open = sources.flatMap(openIn);
+  const inList = new Set(listed.map(keyOf));
+  const inSource = new Set(open.map(keyOf));
+  return [
+    ...open.flatMap((one) =>
+      inList.has(keyOf(one))
+        ? []
+        : [
+            `${one.file}: ${one.id} says takesMore, so a mistyped field of a call is left out without a word, and ${OPEN_FILE} does not list it so. Fix: close it where nobody but people and agents calls it, or list it: ${keyOf(one)}`,
+          ]
+    ),
+    ...listed.flatMap((one) =>
+      inSource.has(keyOf(one))
+        ? []
+        : [
+            `${OPEN_FILE} lists ${one.id} in ${one.file}, which does not say so there. Fix: take it off the list, or list what its contract says now`,
+          ]
+    ),
+  ];
+};

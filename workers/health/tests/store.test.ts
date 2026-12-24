@@ -101,6 +101,26 @@ const pushAsLive = implement(pushAs, ({ batch, provider }) =>
 const ingestAs = (provider: string, batch: IngestInput) =>
   call(pushAs, { batch, provider });
 
+/** The same with a call as a client writes it, which may be newer than the worker. */
+const pushAnything = defineFunction({
+  ...pushAs,
+  id: "test::push-anything",
+  input: Schema.Struct({ batch: Schema.Json, provider: Schema.String }),
+});
+const pushAnythingLive = implement(pushAnything, ({ batch, provider }) =>
+  Schema.decodeUnknownEffect(ingest.json.input)(batch).pipe(
+    Effect.orDie,
+    Effect.flatMap(ingestLive.handler),
+    Effect.provideService(CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker: provider },
+      functionId: "health::ingest",
+      invocationId: "test",
+      payload: batch,
+      within: undefined,
+    })
+  )
+);
+
 interface Setup {
   /** Functions the engine lists beside the pulls served, such as one whose worker is gone. */
   readonly listed?: readonly string[];
@@ -140,6 +160,7 @@ const setup = (options: Setup = {}) => {
     sleepStatsLive,
     ingestLive,
     pushAsLive,
+    pushAnythingLive,
     forgetSourceLive,
     forgetEverythingLive,
     syncLive,
@@ -981,6 +1002,44 @@ test("bed and wake come from the moments of the spans, whatever their offsets", 
   assert.equal(sessions[0]?.asleep_at, "2026-10-25T02:20:00+02:00");
   assert.equal(sessions[0]?.woke_at, "2026-10-25T06:30:00+01:00");
   assert.equal(sessions[0]?.interruptions, 0);
+});
+
+test("records of a newer client are kept, and the answer names what was left out and what it meant", async () => {
+  const { value } = setup();
+  const record = {
+    end: "2026-12-01T09:00:00Z",
+    key: "a",
+    kind: "steps",
+    start: "2026-12-01T08:00:00Z",
+    type: "sample",
+    unit: "count",
+    value: 100,
+  };
+  const days = [
+    { from: "2026-12-01", kind: "steps", of: "sample", to: "2026-12-02" },
+  ];
+  const answer = await value(
+    call(pushAnything, {
+      batch: {
+        _caller_worker_id: "w1",
+        completed: days,
+        records: [{ ...record, mood: "good" }],
+      },
+      provider: "google-health",
+    })
+  );
+  assert.equal(answer.changed, 1);
+  assert.equal(
+    answer.left_out,
+    "unknown field completed (did you mean complete?), records[0].mood"
+  );
+  const again = await value(
+    call(pushAnything, {
+      batch: { complete: days, records: [record] },
+      provider: "google-health",
+    })
+  );
+  assert.equal(again.left_out, undefined);
 });
 
 test("a call from no worker cannot hand records in: the provider is the caller", async () => {

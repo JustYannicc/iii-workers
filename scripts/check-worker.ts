@@ -80,7 +80,7 @@ import {
 } from "./layers.ts";
 import { askedOf, leftMain } from "./left-main.ts";
 import { lineHeldProblems } from "./line-held.ts";
-import { lintDirectiveProblems } from "./lint-directives.ts";
+import { lintDirectiveProblems, trackedTypeScript } from "./lint-directives.ts";
 import { readBaseline } from "./on-behalf-baseline.ts";
 import {
   ON_BEHALF_DIR,
@@ -102,7 +102,12 @@ import pendingSettings from "./settings-pending.json" with { type: "json" };
 import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
 import { isOwnId, ownerOf, ownPrefixes } from "./stock-workers.ts";
-import { strayFieldProblems } from "./stray-fields.ts";
+import {
+  listedProblems,
+  OPEN_FILE,
+  readListed,
+  strayFieldProblems,
+} from "./stray-fields.ts";
 import {
   goneUnits,
   packageProblems,
@@ -823,6 +828,24 @@ const grownLists = (): string[] =>
       ),
     ],
   });
+/** Where the list of what takes more than it names and the contracts say different things. */
+const takesMoreProblems = (): string[] =>
+  Option.match(readListed(readFileSync(path.join(root, OPEN_FILE), "utf-8")), {
+    onNone: () => [
+      `${OPEN_FILE} is not a list of { "file", "id", "why" }. Fix: write it in that shape`,
+    ],
+    onSome: (listed) =>
+      listedProblems(
+        listed,
+        trackedTypeScript(root, ["packages", "workers"]).flatMap((file) => {
+          if (!/^(?:packages|workers)\/[^/]+\/src\//u.test(file)) {
+            return [];
+          }
+          const code = readFileSync(path.join(root, file), "utf-8");
+          return code.includes("takesMore") ? [{ path: file, text: code }] : [];
+        })
+      ),
+  });
 // Across the repository, not one worker: lint directives a formatter may have pushed down, and
 // baseline entries for workers that are gone, and names on the list of layers without a backend
 // that are no layer.
@@ -835,6 +858,7 @@ const problems = [
         ...malformedModes(KEY_GUARD_MODES),
         ...goneWorkers(baseline, folders),
         ...grownLists(),
+        ...takesMoreProblems(),
         ...Object.keys(pendingSettings).flatMap((worker) =>
           folders.includes(worker) &&
           existsSync(path.join(root, "workers", worker, "src/settings.ts"))

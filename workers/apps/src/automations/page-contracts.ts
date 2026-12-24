@@ -62,6 +62,36 @@ export const StoredAutomation = Schema.Struct({
 });
 export type Automation = typeof StoredAutomation.Type;
 
+const notRead = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(
+    schema.annotate({
+      description:
+        "Only what apps::automations::get says of it: it can be left in, and changes nothing.",
+    })
+  );
+/** What `get` says beside the definition, so that a save takes it back as it came, and reads none of it. */
+export const GET_SAYS_TOO = {
+  changedAt: notRead(Schema.Finite),
+  createdAt: notRead(Schema.Finite),
+  removed: Schema.optionalKey(
+    Schema.Boolean.check(
+      Schema.makeFilter(
+        (removed) =>
+          !removed ||
+          "a save neither removes an automation nor brings one back: apps::automations::switch does"
+      )
+    ).annotate({
+      description:
+        "Only what apps::automations::get says of it, and never true: apps::automations::switch removes an automation and brings it back.",
+    })
+  ),
+  savedIn: notRead(Schema.String),
+  since: notRead(Schema.Finite),
+  stoppedAt: notRead(Schema.Finite),
+  stoppedBecause: notRead(Schema.String),
+  watchedAs: notRead(Schema.Int),
+};
+
 const RowFields = {
   description: Schema.String,
   id: Schema.String,
