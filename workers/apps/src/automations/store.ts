@@ -253,13 +253,16 @@ export const storeLayer: Layer.Layer<Store, never, IIIWorker> = Layer.effect(
               Option.isSome(found) ? Effect.succeed(true) : isOver(key)
             )
           ),
-      keepRetried: ({ retried: _was, ...started }, retried) =>
-        journal.swap(
+      keepRetried: (started, retried) => {
+        // What it waited for before belongs to the turn that failed.
+        const { retried: _was, waitsForNothing: _waits, ...rest } = started;
+        return journal.swap(
           live,
           liveSlot(started),
-          _was === undefined ? started : { ...started, retried: _was },
-          retried === undefined ? started : { ...started, retried }
-        ),
+          started,
+          retried === undefined ? rest : { ...rest, retried }
+        );
+      },
       keepWaiting: (started, waits) => {
         const { waitsForNothing: _was, ...rest } = started;
         return journal.swap(

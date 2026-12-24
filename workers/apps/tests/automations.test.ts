@@ -1039,3 +1039,80 @@ test("the list says whether an agent may save one, by what the engine's rules an
     })
   );
 });
+
+const tells: Definition = {
+  ...invoices,
+  steps: [
+    ...invoices.steps,
+    {
+      function: "notify::send",
+      id: "tell",
+      kind: "call",
+      title: "Tell me",
+      with: { body: "{{mail.subject}}", title: "An invoice" },
+    },
+  ],
+};
+const READS = { read_only: true };
+
+test("where automations only read and tell the person, save takes nothing else", async () => {
+  const world = makeWorld();
+  world.onlyReads = true;
+  await onWorld(
+    world,
+    Effect.gen(function* savingNarrow() {
+      const unmarked = yield* Effect.flip(call(saveAutomation, tells));
+      assert.match(
+        unmarked.message,
+        /Read it: mail::read does more than read/u
+      );
+      world.marks = { on_behalf: "nobody_else" };
+      const changes = yield* Effect.flip(call(saveAutomation, tells));
+      assert.match(changes.message, /does more than read/u);
+      world.marks = READS;
+      for (const given of [
+        { url: "{{event.message_id}}" },
+        { options: { feedUrl: "x" } },
+        { id: "https://example.com/" },
+        { id: "//example.com" },
+      ]) {
+        const steps = invoices.steps.map((step) => ({ ...step, with: given }));
+        const opens = yield* Effect.flip(
+          call(saveAutomation, { ...invoices, steps })
+        );
+        assert.match(
+          opens.message,
+          /would open an address/u,
+          JSON.stringify(given)
+        );
+      }
+      assert.equal((yield* call(saveAutomation, tells)).on, true);
+    })
+  );
+});
+
+test("a function that says something else of itself since is not called, started or switched on", async () => {
+  const world = makeWorld();
+  world.onlyReads = true;
+  world.marks = READS;
+  await onWorld(
+    world,
+    Effect.gen(function* changingMarks() {
+      const { id } = yield* call(saveAutomation, tells);
+      const { chat } = yield* call(runAutomation, { event: arrived, id });
+      const first = yield* nextMessage(chat);
+      assert.match(JSON.stringify(first.written), /mail::read/u);
+      world.marks = {};
+      const next = yield* nextMessage(chat);
+      assert.match(JSON.stringify(next.written), /may here/u);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.state, "failed");
+      assert.match(runs[0]?.why ?? "", /only read, and tell the person/u);
+      const started = yield* Effect.flip(call(runAutomation, { id }));
+      assert.equal(started._tag, "NotAllowedHere");
+      yield* call(switchAutomation, { id, to: "off" });
+      const on = yield* Effect.flip(call(switchAutomation, { id, to: "on" }));
+      assert.equal(on._tag, "NotAllowedHere");
+    })
+  );
+});

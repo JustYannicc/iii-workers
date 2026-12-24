@@ -12,6 +12,7 @@ export {
   getAutomation,
   listAutomations,
   NoSuchAutomation,
+  NotAllowedHere,
   NotStarted,
   runAutomation,
   RunRow,

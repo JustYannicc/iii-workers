@@ -39,6 +39,7 @@ A person changes these in iii, entry `apps`.
 | Setting | Default |  |
 | --- | --- | --- |
 | `mostRunsPerHour` | 20 | An automation that starts more often than this within an hour is paused and the person told, through `notify`; one saved with a `mostRunsPerHour` of its own goes by that |
+| `onlyReads` | `true` | An automation may only read, and tell the person: every step calls a function that is marked `readOnly` or `sends_to_person`, and none opens an address it is given. Checked when it is saved, switched on and started, and before each call of a run, by what the function says of itself then. Off, it may do whatever the engine's rules let agents do |
 | `model` | empty | The model for `think` steps; empty takes the default model of the first provider that is set up, as iii's own workers do |
 | `keepDays` | 30 | How long finished runs stay listed |
 

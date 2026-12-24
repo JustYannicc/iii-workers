@@ -26,6 +26,16 @@ export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
   }
 }
 
+/** It does more than automations may on this engine, so it is not switched on or started. */
+export class NotAllowedHere extends Schema.TaggedError<NotAllowedHere>()(
+  "NotAllowedHere",
+  { id: Schema.String, problems: Schema.Array(Schema.String) }
+) {
+  override get message() {
+    return this.problems.join("\n");
+  }
+}
+
 /** Asked for by hand or by another automation, and no run was made. */
 export class NotStarted extends Schema.TaggedError<NotStarted>()("NotStarted", {
   id: Schema.String,
@@ -156,10 +166,12 @@ export const listAutomations = defineFunction({
   }),
   output: Schema.Struct({
     automations: Schema.Array(Row),
-    canSave: Schema.Boolean.annotate({
-      description:
-        "Whether an agent may save one here, at once or once the person allows it. false: this engine's rules refuse apps::automations::save, so offer none.",
-    }),
+    canSave: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Whether an agent may save one here, at once or once the person allows it. false: this engine's rules refuse apps::automations::save, so offer none. Absent: they did not answer in time.",
+      })
+    ),
   }),
   readOnly: true,
 });
@@ -181,7 +193,12 @@ export const getAutomation = defineFunction({
 export const switchAutomation = defineFunction({
   description:
     "Switches an automation on or off, or takes it out of the list (remove). One that was taken out comes back when it is switched on or off. Off and remove also stop its runs under way, those that wait for the person included; a call already made is not taken back.",
-  error: Schema.Union([NoSuchAutomation, ChangedMeanwhile, CallFailed]),
+  error: Schema.Union([
+    NoSuchAutomation,
+    ChangedMeanwhile,
+    NotAllowedHere,
+    CallFailed,
+  ]),
   id: "apps::automations::switch",
   input: Schema.Struct({
     id: Id,
@@ -194,7 +211,12 @@ export const switchAutomation = defineFunction({
 export const runAutomation = defineFunction({
   description:
     "Starts an automation now, switched on or not, and answers at once with the run. Its steps still ask the person where they would.",
-  error: Schema.Union([NoSuchAutomation, NotStarted, CallFailed]),
+  error: Schema.Union([
+    NoSuchAutomation,
+    NotAllowedHere,
+    NotStarted,
+    CallFailed,
+  ]),
   id: "apps::automations::run",
   input: Schema.Struct({
     event: Schema.optionalKey(

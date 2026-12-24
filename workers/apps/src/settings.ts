@@ -16,6 +16,11 @@ export const settings = defineSettings({
         title: "Keep finished runs (days)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
+    onlyReads: Schema.Boolean.annotate({
+      description:
+        "Automations may only read, and tell you something: nothing that changes, sends to somebody else or opens a web address. Turn it off once the engine's rules ask you about each address an automation opens.",
+      title: "Automations only read and tell you",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     model: Schema.String.annotate({
       description:
         "The model for the steps of an automation that need a judgment or a text, or empty for the default model of the first account that is set up.",

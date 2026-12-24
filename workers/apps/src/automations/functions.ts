@@ -13,6 +13,7 @@ import {
   listAutomations,
   NoAnswer,
   NoSuchAutomation,
+  NotAllowedHere,
   NotStarted,
   runAutomation,
   saveAutomation,
@@ -23,6 +24,7 @@ import type { Automation } from "./contracts.ts";
 import { scheduledAt } from "./cron.ts";
 import { diagramOf } from "./diagram.ts";
 import { thinkingModel } from "./model.ts";
+import { refusedNow } from "./only-reads.ts";
 import { chatOf, lastRunShown, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
 import { describeSaveLive, saveLive } from "./save.ts";
 import { sessionOf } from "./session.ts";
@@ -50,7 +52,11 @@ const rowFor = (automation: Automation) =>
 const agentsMaySave = runPreCallChain(
   { sessionId: "automation-check" },
   { arguments: {}, functionId: saveAutomation.id, id: "may-save" }
-).pipe(Effect.map(({ decision }) => decision !== "deny"));
+).pipe(
+  Effect.map(({ decision }) => decision !== "deny"),
+  // The list does not wait for a rule that hangs, and says nothing it does not know.
+  Effect.timeoutOption("2 seconds")
+);
 
 const listLive = implement(listAutomations, ({ removed = false }) =>
   Effect.gen(function* list() {
@@ -61,7 +67,9 @@ const listLive = implement(listAutomations, ({ removed = false }) =>
       [Effect.forEach(all, rowFor, { concurrency: 50 }), agentsMaySave],
       { concurrency: "unbounded" }
     );
-    return { automations, canSave };
+    return Option.isSome(canSave)
+      ? { automations, canSave: canSave.value }
+      : { automations };
   })
 );
 
@@ -89,10 +97,21 @@ const getLive = implement(getAutomation, ({ id }) =>
   })
 );
 
+const allowed = (id: string, steps: Automation["steps"]) =>
+  Effect.gen(function* checkAllowed() {
+    const problems = yield* refusedNow(steps);
+    if (problems.length > 0) {
+      return yield* new NotAllowedHere({ id, problems });
+    }
+  });
+
 const switchLive = implement(switchAutomation, ({ id, to }) =>
   Effect.gen(function* switchOne() {
     (yield* EvlogLogger).set({ automation: { id, to } });
     const was = yield* existing(id);
+    if (to === "on") {
+      yield* allowed(id, was.steps);
+    }
     // Whoever switches it has seen why it was stopped.
     const { stoppedBecause: _seen, ...kept } = was;
     const at = yield* Clock.currentTimeMillis;
@@ -123,6 +142,7 @@ const runLive = implement(runAutomation, ({ event = null, id }) =>
     if (automation.removed) {
       return yield* new NoSuchAutomation({ id });
     }
+    yield* allowed(id, automation.steps);
     // What a scheduled one reads is the time it runs, and that is now.
     const read =
       event === null && automation.trigger.kind === "schedule"

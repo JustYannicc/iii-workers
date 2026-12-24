@@ -16,6 +16,7 @@ import type { CallFailed } from "iii-effect/contract";
 
 import { MODEL, PROVIDER } from "./harness.ts";
 import { nextOf } from "./next.ts";
+import { refusedNow } from "./only-reads.ts";
 import { onRouterReady, stream } from "./provider-contracts.ts";
 import type { Frame } from "./provider-contracts.ts";
 import { finish, messagesOf, runOfChat, wasStopped } from "./runs.ts";
@@ -114,6 +115,16 @@ const stepOf = (run: Run, chat: string) =>
       } satisfies Said;
     }
     const next = nextOf(run.steps, run.event, results);
+    // Before the first call and every later one: a function may say something else of itself by now.
+    const [refused] = next.kind === "call" ? yield* refusedNow(run.steps) : [];
+    if (refused !== undefined) {
+      yield* finish(run, refused);
+      return {
+        again: false,
+        kind: "error",
+        text: "This run stopped: a step does more than automations may here.",
+      } satisfies Said;
+    }
     if (next.kind === "call") {
       return {
         function: next.function,
