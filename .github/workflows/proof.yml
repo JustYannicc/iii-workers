@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: efe824133527a11cc887bb8902f48948090020bd
+      COMMIT: 0366f16825dceea002384507294720701edc4f4c
       BEFORE: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
       FOLDER: tmux
       SKIP_UI_BUILD: "1"
@@ -78,8 +78,8 @@ jobs:
           cargo test --locked --all-features --test starting_process 2>&1 | tee out.txt || true
           grep -q 'claude_code_seen_too_early_is_still_found_on_its_account ... FAILED' out.txt
           grep -q 'a_worker_seen_too_early_still_gets_its_name_and_folder ... FAILED' out.txt
-          cargo test --locked --all-features --test live_accounts a_folder_is_kept 2>&1 | tee kept.txt || true
-          grep -q 'a_folder_is_kept_when_a_claude_code_cannot_be_told ... FAILED' kept.txt
+          cargo test --locked --all-features --test live_accounts a_folder_is_deleted_only 2>&1 | tee kept.txt || true
+          grep -q 'a_folder_is_deleted_only_when_no_claude_code_uses_it ... FAILED' kept.txt
       - name: The live account tests in a loop, noting every first read that was wrong
         if: startsWith(matrix.part, 'loop')
         working-directory: tmux
@@ -121,7 +121,7 @@ jobs:
           cargo test --locked --all-features --no-run --test live_accounts 2>&1 | tee build.txt
           bin=$(sed -n 's/.*(\(target[^)]*live_accounts-[^)]*\)).*/\1/p' build.txt | tail -1); [ -x "$bin" ]
           mkdir -p runs; until=$(( $(date +%s) + 1500 ))
-          lane() { n=0; while [ "$(date +%s)" -lt "$until" ]; do n=$((n+1)); r=runs/$1-$n; code=0; DIAG="$PWD/$r.diag" timeout 300 "$bin" --skip a_folder_is_kept > "$r.out" 2>&1 || code=$?; echo $code > "$r.code"; done; }
+          lane() { n=0; while [ "$(date +%s)" -lt "$until" ]; do n=$((n+1)); r=runs/$1-$n; code=0; DIAG="$PWD/$r.diag" timeout 300 "$bin" --skip a_folder_is_deleted_only > "$r.out" 2>&1 || code=$?; echo $code > "$r.code"; done; }
           lane a & lane b & wait
           ran=$(ls runs/*.code | wc -l); failed=$(grep -Lx 0 runs/*.code | sed 's/.code$//')
           echo "=== runs $ran, failed $(echo $failed | wc -w)"
