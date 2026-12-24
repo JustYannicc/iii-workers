@@ -23,6 +23,7 @@ export { atlassian } from "./suite.ts";
 export type { Product } from "./suite.ts";
 export { listAt, textAt, textsAt, valueAt } from "./given.ts";
 export type { Given } from "./given.ts";
+export { bodyOver, laidOver } from "./laid.ts";
 export { markedFunctions } from "./marked.ts";
 export { asking } from "./marks.ts";
 export type { Asks, LineOf, Mark, Marks } from "./marks.ts";
