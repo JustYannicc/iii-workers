@@ -13,7 +13,7 @@ import {
   McpManualAuth,
   STOCK_READ_TIMEOUT_MS,
 } from "./contracts.ts";
-import type { McpManualAction } from "./contracts.ts";
+import type { McpAccountState, McpManualAction } from "./contracts.ts";
 import { mcpAccounts } from "./mcp-account-records.ts";
 import { guardAnswer, managedSnapshot } from "./mcp-client-calls.ts";
 import { stateOf } from "./mcp-names.ts";
@@ -194,8 +194,7 @@ const partition = (
   view: typeof mcpServersList.output.Type | undefined,
   guard: Guard,
   fixed: ReadonlySet<string>,
-  reserved: ReadonlySet<string>,
-  at: number
+  reserved: ReadonlySet<string>
 ) => {
   const states = new Map<string, string>();
   const conflicts = new Set<string>();
@@ -229,14 +228,11 @@ const partition = (
       manual.set(name, account);
     }
   }
-  // A name listed twice says nothing certain of either, nor does a time still to come: the clock was
-  // set back since.
+  // A name listed twice says nothing certain of either.
   const since = new Map(
     [...grouped].flatMap(([name, entries]) => {
       const [first] = entries;
-      return entries.length === 1 &&
-        first?.since !== undefined &&
-        first.since <= at
+      return entries.length === 1 && first?.since !== undefined
         ? [[name, first.since] as const]
         : [];
     })
@@ -244,7 +240,44 @@ const partition = (
   return { states, conflicts, manual, since };
 };
 
+/** An entry as mcp-client lists it now: its state, and since when. */
+export interface Seen {
+  /** When it was read. */
+  readonly at: number;
+  /** Which read of the list saw it: a later one has a higher number. */
+  readonly read: number;
+  readonly server: string;
+  readonly since: number | undefined;
+  readonly state: McpAccountState;
+}
+
+let reads = 0;
+
+/** One entry as mcp-client lists it now, and whether a sign-in to it is open; nothing when the list was not read. */
+export const seenNow = Effect.fn("connect.mcpSeenNow")(function* seenNow(
+  server: string
+) {
+  reads += 1;
+  const read = reads;
+  const { view } = yield* serverInventory;
+  if (view === undefined) {
+    return;
+  }
+  const [entry, another] = view.servers.filter(({ name }) => name === server);
+  const seen: Seen = {
+    at: yield* Clock.currentTimeMillis,
+    read,
+    server,
+    // A name listed twice says nothing certain of either.
+    since: another === undefined ? entry?.since : undefined,
+    state: stateOf(entry?.state),
+  };
+  return { pending: entry?.login?.pending === true, seen };
+});
+
 export const inventory = Effect.gen(function* inventory() {
+  reads += 1;
+  const read = reads;
   const [listed, managed, guard, records, registered] = yield* Effect.all(
     [
       serverInventory,
@@ -269,10 +302,11 @@ export const inventory = Effect.gen(function* inventory() {
     view,
     guard,
     fixed,
-    reserved,
-    yield* Clock.currentTimeMillis
+    reserved
   );
+  const at = yield* Clock.currentTimeMillis;
   return {
+    at,
     redirect: view?.callback_url,
     conflicts,
     guard,
@@ -289,7 +323,17 @@ export const inventory = Effect.gen(function* inventory() {
     manual,
     reach: view === undefined ? ("cant_check" as const) : managed.reach,
     records,
-    since,
+    /** An entry in a state, as this read of the list saw it. */
+    seen: (server: string, state: McpAccountState): Seen => ({
+      at,
+      read,
+      server,
+      since: since.get(server),
+      state,
+    }),
     snapshot: managed.value,
+    /** The state an entry is listed in, set up by hand or not. */
+    stateNow: (server: string) =>
+      manual.get(server)?.row.state ?? stateOf(states.get(server)),
   };
 });

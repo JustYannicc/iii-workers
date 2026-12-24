@@ -62,7 +62,7 @@ test("an account is put, approved by name and its checked fingerprint, and its s
   assert.equal(record.value.url, MCP_URL);
   assert.equal(record.value.label, "work");
   // The order: what is there, check the entry, the guard, put, check it is still kept, approve,
-  // then the sign-in.
+  // then the sign-in, and since when the entry is as it is.
   assert.deepEqual(
     mcp.calls.filter((id) => !id.startsWith("engine::")),
     [
@@ -74,6 +74,7 @@ test("an account is put, approved by name and its checked fingerprint, and its s
       "mcp-client::managed::list",
       "mcp-client::servers::approve",
       "mcp-client::login::start",
+      "mcp-client::servers::list",
     ]
   );
   assertNothingElse(mcp);

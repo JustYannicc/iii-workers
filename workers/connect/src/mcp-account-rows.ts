@@ -135,6 +135,10 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
   Effect.gen(function* listMcpAccounts() {
     const declared = yield* mcpServices;
     const ids = yield* serviceIds;
+    // Before the list, so what is kept is never of a later session than the one listed.
+    const checks = new Map(
+      (yield* mcpChecks.list).map((check) => [check.server, check] as const)
+    );
     const {
       absent,
       listed,
@@ -144,11 +148,8 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       reach,
       manual,
       conflicts,
-      since,
+      seen,
     } = yield* inventory;
-    const checks = new Map(
-      (yield* mcpChecks.list).map((check) => [check.server, check] as const)
-    );
     const rows = [];
     const blocked = [];
     for (const service of declared) {
@@ -173,7 +174,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
               ...(row.by === "connect" &&
                 proofFields(
                   checks.get(row.server),
-                  { since: since.get(row.server), state: row.state },
+                  seen(row.server, row.state),
                   whyAt(service)
                 )),
             }
@@ -231,7 +232,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
           ...row,
           ...proofFields(
             checks.get(row.server),
-            { since: since.get(row.server), state: row.state },
+            seen(row.server, row.state),
             whyByHand
           ),
         }))

@@ -41,6 +41,7 @@ import {
   engineWorkersChanged,
   keeperSettingsChanged,
   mcpAccountsChanged,
+  mcpLoginChanged,
   webAccountChanged,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
@@ -113,8 +114,12 @@ import {
   mcpAccountsSignInLive,
   mcpAccountsSignOutLive,
 } from "./mcp-accounts.ts";
-import { checkMcpAccounts, mcpAccountsCheckLive } from "./mcp-checks.ts";
-import { mcpServersChanged } from "./mcp-client-calls.ts";
+import {
+  checkMcpAccounts,
+  mcpAccountsCheckLive,
+  mcpLoginChangedLive,
+} from "./mcp-checks.ts";
+import { mcpLoginsChanged, mcpServersChanged } from "./mcp-client-calls.ts";
 import {
   mcpClientsListLive,
   mcpClientsRevokeLive,
@@ -302,6 +307,7 @@ const functions = serve(
   mcpAccountsListLive,
   mcpAccountsManageLive,
   mcpAccountsCheckLive,
+  mcpLoginChangedLive,
   mcpAccountsAddLive,
   mcpAccountsSignInLive,
   mcpAccountsSignOutLive,
@@ -443,7 +449,13 @@ const observers = Layer.effectDiscard(
       Effect.forkScoped
     );
     // mcp-client keeps the accounts of MCP servers, and says when one of them changed.
-    yield* observe(mcpServersChanged, mcpAccountsChanged).pipe(
+    yield* Effect.all(
+      [
+        observe(mcpServersChanged, mcpAccountsChanged),
+        observe(mcpLoginsChanged, mcpLoginChanged),
+      ],
+      { concurrency: "unbounded", discard: true }
+    ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("mcp-client's changes are not observed", cause)
       ),

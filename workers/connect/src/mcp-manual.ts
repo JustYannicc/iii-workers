@@ -11,7 +11,7 @@ import {
 } from "./callees.ts";
 import { mcpAccountsManage } from "./contracts.ts";
 import { mcpAccounts } from "./mcp-account-records.ts";
-import { mcpChecks, mcpSigningIn } from "./mcp-checks.ts";
+import { mcpForget, mcpSigningIn } from "./mcp-checks.ts";
 import { refused } from "./mcp-client-calls.ts";
 import { inventory } from "./mcp-inventory.ts";
 import { servedBy } from "./redirects.ts";
@@ -118,7 +118,7 @@ export const mcpAccountsManageLive = implement(
         if (result.state !== "needs_login") {
           return yield* refused("cant_check");
         }
-        yield* mcpChecks.remove(server);
+        yield* mcpForget(server);
       }
       return {};
     })

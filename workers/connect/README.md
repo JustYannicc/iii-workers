@@ -225,6 +225,7 @@ A service worker named for its service can use `sendForLimits` on a request it a
 | `connect::accounts::on-changed` | Event: connected, needs a person, removed. An account already connected may be announced as connected again, for instance once a sign-in of several pages is over. Private: only connect calls it, others observe it |
 | `connect::clients::on-changed` | Event: an OAuth client was added or changed on the Connections page, `{ suite }`. Private: only connect raises it, since the functions that save one take a secret and cannot be observed |
 | `connect::mcp-accounts::on-changed` | Told by connect's observer of `mcp-client::on-servers-changed`: the page reads the MCP accounts again. It changes nothing and says nothing of what changed |
+| `connect::mcp-accounts::on-login` | Told by connect's observer of `mcp-client::on-servers-changed` that a sign-in to a server began or ended, on mcp-client's own page too: what a check said of that account before no longer counts once the sign-in changed it |
 | `connect::inputs::on-changed` | Event: an input of an account was asked for (a request was refused because it is not given), given, or let go, `{ service, account, input, status }` with `status` `asked`, `given` or `not_given`. Never its value. Private: only connect raises it; the Connections page observes it to ask the person |
 | `connect::accounts::on-attempt-ended` | Event: the tab of a sign-in started on Connections came back, connected or not, `{ attempt }`. Only connect calls it; the Connections page observes it to ask how its sign-in ended |
 | `connect::accounts::on-sign-in-ended` | Event: a sign-in started in iii's browser ended at its callback without connecting, `{ service, account, outcome, tab }` with `outcome` `declined` or `failed`, `tab` the browser's tab it was in (which attempt), and nothing in words. Its tab is closed. Private: only connect raises it; the Connections page observes it to stop waiting and offer a new tab. When `redirect_mismatch` is true, it reads the attempt for the exact callback. `not_completed` is true when the service sent the person back without completing the sign-in, as it does when it refuses what was asked for |
@@ -518,7 +519,7 @@ Tests use `import { mcpClientStandIn } from "connect/testing"`. Pass `{ deny: ["
 | answers 402 | `unpaid` |
 | gives no usable answer: a timeout, 429, 5xx, a 403 that says nothing more | `unreachable`, with the last proof kept; asked again after 1, 5, 15 and then every 60 minutes, or later if it names a longer wait |
 
-A refusal stands until something works, and a refused account is asked again every hour. Once a new sign-in has changed an account, nothing known before that sign-in began counts any more.
+A refusal stands until something works, and a refused account is asked again every hour. Once a new sign-in has changed an account, nothing known before that sign-in began counts any more. When the machine's clock is set back, these times move back with it, and a working account is asked once more, since nobody knows how long ago it last worked.
 
 An mcp-client without that function leaves accounts at the proof of their last connect. Such a client may also connect to a server that lists its tools to anyone after a sign-in ran out, and that reads as connected.
 
@@ -914,7 +915,7 @@ The account becomes `needs_sign_in` with a reason, `connect::accounts::on-change
 | What the person was told of each account that ends or needs them | iii's `state` worker, scope `connect.told`: what, and when |
 | Their sign-ins in progress | Memory, as ids only, for 30 minutes from their start at most. A restart forgets them, and the page says to start again |
 | MCP accounts connect added (`mcp_client`) | iii's `state` worker, scope `connect.mcp-accounts`, by the entry's name: the service, the label, the name the person gave it, the entry's address, public OAuth settings and fingerprint, any pending replacement fingerprint, when it was added, the step a removal stopped at and any agent grant with its decision revision. No credential: mcp-client keeps the session |
-| Checks of MCP accounts | iii's `state` worker, scope `connect.mcp-checks`, by the entry's name: when its server last listed its tools for this sign-in, when it was last asked, when it is asked again, and what refuses the account. Forgotten on sign-out and removal |
+| Checks of MCP accounts | iii's `state` worker, scope `connect.mcp-checks`, by the entry's name: when its server last listed its tools for this sign-in, when it was last asked, when it is asked again, what refuses the account, and mcp-client's time of its last change. Forgotten on sign-out and removal |
 
 Connect keeps everything secret in iii's own `secrets` worker, through these of its functions; [`src/token-store.ts`](src/token-store.ts) is that and nothing more (its interface exists so tests can stand in for the worker):
 

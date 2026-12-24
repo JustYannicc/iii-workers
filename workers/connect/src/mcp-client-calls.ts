@@ -195,3 +195,10 @@ export const mcpServersChanged = {
   filters: { "input.kind": { $in: ["login", "process", "state", "tools"] } },
   function_id: "mcp-client::on-servers-changed",
 };
+
+/** That a sign-in began or ended there, on mcp-client's own page too. */
+export const mcpLoginsChanged = {
+  capture: ["input"],
+  filters: { "input.kind": "login" },
+  function_id: "mcp-client::on-servers-changed",
+} as const;
