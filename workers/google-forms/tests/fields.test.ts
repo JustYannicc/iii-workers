@@ -524,6 +524,72 @@ test("a call too long for its line is refused", () => {
   );
 });
 
+const NOBODY = { anyone: false, domains: [], named: 0 };
+const three = {
+  anyone: false,
+  domains: ["montgomery.example.com", "example.org", "feedback.example.com"],
+  named: 3,
+};
+
+test("a form nobody was given access to is not said to be taken from its editors", async () => {
+  const line = await lineOf(contracts.describePublish, {
+    id: "f1",
+    may_answer_now: NOBODY,
+    published: false,
+    title_now: "Party",
+  });
+  assert.equal(
+    line,
+    'Unpublish the Google Form "Party" (…f1): nobody but its editors could answer it, and now nobody can. As default account'
+  );
+});
+
+test("two domains and people fit closed or unpublished too, and too many say how to go on", async () => {
+  const calling = {
+    account: "consulting",
+    id: "1FAIpQL_guests",
+    title_now: "Guest feedback, summer season 2026",
+  };
+  const may_answer_now = { ...three, domains: three.domains.slice(0, 2) };
+  const lines = await linesOf(contracts.describePublish, [
+    {
+      ...calling,
+      accepting_responses: false,
+      may_answer_now,
+      published: true,
+    },
+    { ...calling, may_answer_now, published: false },
+  ]);
+  assert.equal(lines.length, 2);
+  assert.throws(
+    () =>
+      Schema.decodeUnknownSync(contracts.setPublishSettings.input)({
+        ...calling,
+        may_answer_now: three,
+        published: true,
+      }),
+    /publish it while fewer domains have responder access/u
+  );
+});
+
+test("only a question loses answers when an item is deleted", async () => {
+  const kinds = [
+    "question",
+    "question_group",
+    "image",
+    "text",
+    "video",
+  ] as const;
+  const lines = await linesOf(
+    contracts.describeDeleteItem,
+    kinds.map((item_kind) => ({ ...item, item_kind }))
+  );
+  assert.deepEqual(
+    lines.map((line) => line.includes("answers to it")),
+    [true, true, false, false, false]
+  );
+});
+
 test("the lines say what Google's pages say follows", async () => {
   const form = { account: "consulting", id: "1FAIpQL_guests" };
   const feedback = "Guest feedback, summer season 2026";
@@ -540,7 +606,10 @@ test("the lines say what Google's pages say follows", async () => {
     { ...publishing, accepting_responses: false, may_answer_now: ANYONE_NOW },
   ]);
   assert.match(open, /they see all answers if its results summary is on/u);
-  assert.match(closed, /can open it, but it says that it takes no answers/u);
+  assert.match(
+    closed,
+    /no(?:t| answers).*they may see (?:all|everybody's) answers/u
+  );
 
   const binned = { ...form, name_now: feedback };
   const [published = "", draft = ""] = await linesOf(
@@ -552,7 +621,7 @@ test("the lines say what Google's pages say follows", async () => {
   );
   assert.match(
     published,
-    /until then others can still open and maybe answer it/u
+    /until then others can maybe still open and answer it/u
   );
   assert.match(draft, /until then others can still open it/u);
 
@@ -575,13 +644,16 @@ test("the lines say what Google's pages say follows", async () => {
         ...changing,
         ...settings({ emailCollectionType: "RESPONDER_INPUT" }, COLLECTION),
       },
-      { ...changing, ...info({}, "title") },
+      { ...changing, ...info({}, "title,description") },
     ]);
   assert.match(quiz, /people see their grade at once/u);
-  assert.match(noQuiz, /deleted for good.*grades given by hand/u);
+  assert.match(noQuiz, /deleted for good, grades by hand leave the form\./u);
   assert.match(signedIn, /has to be signed in and agree/u);
   assert.match(asked, /nobody can answer without giving an email address/u);
-  assert.match(untitled, /no title, so that people may see its name in Drive/u);
+  assert.match(
+    untitled,
+    /no title: people may see its name in Drive; no description\./u
+  );
 });
 
 test("the lines say what a person would ask", async () => {

@@ -186,11 +186,14 @@ export const HANDS_BACK =
 export const ON_A_DRAFT = `Only on a form that is not published: on a published one it fails with AsksFirst, changing nothing, and ${ASKING.change} does it once the person approved it.`;
 
 /** Refuses a call whose line would not show whole whom or what it must. */
-export const showsWhole = <I>(line: (input: I) => Line) =>
+export const showsWhole = <I>(
+  line: (input: I) => Line,
+  instead = "everything this names: change less in one call, say it shorter, or let them do it in Google Forms"
+) =>
   Schema.makeFilter((input: I) =>
     isWhole(line(input))
       ? true
-      : "the person could not read whole, in the 256 characters they are shown, everything this names: change less in one call, say it shorter, or let them do it in Google Forms"
+      : `the person could not read whole, in the 256 characters they are shown, ${instead}`
   );
 
 const READ =
