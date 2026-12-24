@@ -67,6 +67,7 @@ export const restoreTrash = defineFunction({
     "Restores contacts from Google Contacts' Trash. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
   error,
   id: "google-contacts::trash::restore",
+  keeps: "It takes contacts out of the bin, and deletes none.",
   input: Schema.Struct({ account, resource_names: Names(ContactName) }),
   output: Schema.Struct({ restored: Schema.Array(ContactName) }),
   onBehalf: "nobody_else",
