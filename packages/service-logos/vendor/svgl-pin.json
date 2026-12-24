@@ -368,6 +368,17 @@
       },
       "redistribution": "repository-license"
     },
+    "telegram": {
+      "title": "Telegram",
+      "url": "https://web.telegram.org/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "telegram.svg",
+        "blob": "2800caab7680b3d3ad0664588a184ce54fb04066"
+      },
+      "redistribution": "repository-license"
+    },
     "todoist": {
       "title": "Todoist",
       "url": "https://todoist.com/",

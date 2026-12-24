@@ -6,7 +6,7 @@ import { readInput } from "./blob.ts";
 // Change them only after comparing the manifest with the upstream commit.
 const digests = {
   logos: "b0d87f24fe1fb8930c7dd537b64ddbf52a53682154158f5105ec3ad763caaeab",
-  svgl: "e2dbffaed57288918885dc02a7747823b7a59a23b06db3391018a486e9ec190b",
+  svgl: "11710e8f051a1c06388f9e1960285cb542ac62ecd26f05c120e3554b98bbf62e",
 };
 
 export const verifyPin = (name: keyof typeof digests, bytes: Uint8Array) => {

@@ -1,6 +1,6 @@
 # messages-bridges
 
-A backend of [`messages`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages) that reaches a person's own chats on WhatsApp, Signal and X, through the bridges running on the same machine. Callers use `messages::*`; this worker answers behind it, and a person sees only the networks' names (a row "WhatsApp" on connect's page, accounts `bridges:whatsapp:…`). The bridges keep each network's session in their own database. How it works, for whoever runs it: the bridges are [mautrix](https://docs.mau.fi/bridges/) bridges beside a private [Matrix](https://spec.matrix.org) homeserver, and this worker reaches the homeserver as one Matrix account of its own and each bridge's provisioning API, on loopback only, with tokens it reads from iii's secrets for each request.
+A backend of [`messages`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages) that reaches a person's own chats on WhatsApp, Signal, Telegram and X, through the bridges running on the same machine. Callers use `messages::*`; this worker answers behind it, and a person sees only the networks' names (a row "WhatsApp" on connect's page, accounts `bridges:whatsapp:…`). The bridges keep each network's session in their own database. How it works, for whoever runs it: the bridges are [mautrix](https://docs.mau.fi/bridges/) bridges beside a private [Matrix](https://spec.matrix.org) homeserver, and this worker reaches the homeserver as one Matrix account of its own and each bridge's provisioning API, on loopback only, with tokens it reads from iii's secrets for each request.
 
 ## Install
 
@@ -76,7 +76,7 @@ Each network whose bridge `MESSAGES_BRIDGES_NETWORKS` names and a module in `src
 
 Connect alone calls the steps (`connect/worker-steps`; any other caller is `NotConnect`), each internal, never observable, denied to agents. Each names its row's `service`, which picks the network's bridge; a service with no bridge here is refused, and a sign-in answers only the row that started it:
 
-- `messages-bridges::sign-in::step { service, account }` starts the bridge's login and answers `{ show: "qr", data, expires_at, sign_in_id }`, with `instead: { label, input: { use: "code" } }` when the network signs in with a pairing code too, which connect's page offers as a button. The same call with `sign_in_id` answers what is shown now, or the next QR code once the bridge rotates it (WhatsApp: the first lasts a minute, each next one 20 seconds), and `{ done: { id, name } }` once it is scanned: the login's id, and the person's own name for it, which connect shows beside the account: the number for WhatsApp (`+41…`), the @handle for X. Where the bridge does not say, `name` is the login's id.
+- `messages-bridges::sign-in::step { service, account }` starts the bridge's login and answers `{ show: "qr", data, expires_at, sign_in_id }`, with `instead: { label, input: { use: "code" } }` when the network signs in with a pairing code too, which connect's page offers as a button. The same call with `sign_in_id` answers what is shown now, or the next QR code once the bridge rotates it (WhatsApp: the first lasts a minute, each next one 20 seconds), and `{ done: { id, name } }` once it is scanned: the login's id, and the person's own name for it, which connect shows beside the account: the number for WhatsApp (`+41…`), the @handle for X and Telegram. Where the bridge does not say, `name` is the login's id.
 - With `input: { use: "code" }`, the login is by pairing code instead: `{ ask: [{ name: "phone-number", kind: "phone" }] }`, then, with the number in `input`, `{ show: "code", code, expires_at }` to type into the phone.
 - For a network that signs in in a browser (X), the first step answers `{ browser: { tab }, sign_in_id }`, a tab of iii's browser on the network's own sign-in page, which connect's page opens in iii's Browser panel. The same call with `sign_in_id` answers it again while the person signs in there, then the bridge's next step once the tab's cookies reached the bridge (X's PIN, as `ask`).
 - A bridge that gives up, or refuses, is `{ refused: { why } }` in plain words; a bridge that does not answer is `StepUnavailable`.
@@ -123,6 +123,26 @@ Linking the same Signal account under a second name keeps the original name and 
 - Signal can require a CAPTCHA when starting a chat ([mautrix/signal#619](https://github.com/mautrix/signal/issues/619)). Use the Signal app for that step. Connect has no CAPTCHA prompt.
 - A search of [upstream issue reports](https://github.com/mautrix/signal/issues?q=is%3Aissue%20banned) found no pattern of account bans for linking this bridge. That gives no guarantee against restrictions.
 - The homeserver stores readable history. Signal’s end-to-end encryption ends at the linked device. Polls and stories use the Signal app.
+
+### Telegram
+
+Add `telegram|http://127.0.0.1:29317|secret://MAUTRIX_TELEGRAM_PROVISIONING` to `MESSAGES_BRIDGES_NETWORKS` with the local provisioning address and secret reference. The [mautrix-telegram v0.2612.0](https://github.com/mautrix/telegram/tree/v0.2612.0) image is `dock.mau.dev/mautrix/telegram:v26.12@sha256:04784a073e0acc32b2a166a402a8ff98c98223a3e25f3f1404151d6f79d0f295` (multi-platform manifest).
+
+Two things before the first start:
+
+- **An app id of your own.** The bridge [refuses to start](https://github.com/mautrix/telegram/blob/v0.2612.0/pkg/connector/config.go#L230-L240) with the sample `api_id` and `api_hash`. Get a pair at [my.telegram.org](https://core.telegram.org/api/obtaining_api_id) under “API development tools”. Telegram gives one per phone number. The hash is a secret of the bridge: this worker never needs it.
+- **`bridge.split_portals: true`,** so that [every chat names its account](https://github.com/mautrix/telegram/blob/v0.2612.0/pkg/connector/ids.go#L25-L40). A room without a receiver blocks a second account.
+
+Connect shows **Telegram** (`messages-bridges-telegram`) and accepts several accounts. In Telegram on the phone, open **Settings → Devices → Link Desktop Device** and scan the QR code. Telegram changes it about every 30 seconds; the sign-in [ends after ten minutes](https://github.com/mautrix/telegram/blob/v0.2612.0/pkg/connector/loginqr.go#L46). **Use a code instead** asks for the phone number and then for the code Telegram sends, mostly to the Telegram app. With two-step verification on, both ask for that password next. It goes to the bridge once and is kept nowhere. The bridge's other two sign-ins, a bot token and a pasted session, are not offered.
+
+The hub names each account `bridges:telegram:<user id>`. Connect shows the @username, else the phone number, else the name. Signing the same account in under a second name keeps the original name and goes on with the new session. The older one stays under **Devices** in Telegram until the person ends it there. Removing the account in Connect [signs its session out at Telegram](https://github.com/mautrix/telegram/blob/v0.2612.0/pkg/connector/client.go#L722-L747).
+
+#### Telegram constraints
+
+- Telegram puts every account that uses an unofficial client [under observation](https://core.telegram.org/api/obtaining_api_id). People report being signed out everywhere or banned right after signing in, mostly with [new or little-used accounts](https://github.com/mautrix/telegram/issues/733), rarely with [old ones](https://github.com/gotd/td/issues/1138). Use an account that is in daily use, and sign in once instead of trying again and again. The same Telegram page says where to write after a ban without a reason.
+- Telegram's [API terms](https://core.telegram.org/api/terms) (1.5) forbid using its data for the “deployment” of AI, and its [licensing terms](https://telegram.org/tos/content-licensing) except only chats in which everyone agreed. Decide whether agents may read these chats before you connect an account.
+- An account Telegram closed shows that Telegram is holding it back. A new sign-in is refused, since it would not help.
+- Channels and the topics of a forum are chats too. The homeserver stores readable history. Secret chats never reach the bridge.
 
 ### WhatsApp pairing
 

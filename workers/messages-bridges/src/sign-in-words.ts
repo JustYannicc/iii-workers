@@ -21,6 +21,11 @@ export const WHATSAPP_LOGIN = {
 export const SIGNAL_RELINKED =
   "It now uses the device you just linked. In Signal on your phone, open Linked devices and remove the older entry for this server to free a slot.";
 
+// The bridge puts the new session on the same login and leaves the one before at Telegram
+// (mautrix-telegram v0.2612.0 pkg/connector/login.go L357-L364).
+export const TELEGRAM_RELINKED =
+  "It now uses the sign-in you just made. In Telegram, open Devices in the settings and end the older session for this server.";
+
 // The bridge's one way to drop a login asks X to sign its session out (mautrix-go v0.34.0
 // bridgev2/userlogin.go L315-L340, mautrix-twitter's LogoutRemote), shared with a browser or not,
 // and does not say whether X did.
@@ -75,6 +80,16 @@ export const ENDS = {
     `${label} is limiting linking attempts. Wait a few minutes and try again.`,
   linkRejected: (label: string) =>
     `${label} refused to link this device. Check Linked devices on your phone.`,
+  signInsLimited: (label: string) =>
+    `${label} is limiting sign-ins. Wait before trying again.`,
+  accountClosed: (label: string) =>
+    `${label} has blocked this account. Open ${label} to see why; signing in here again does not help.`,
+  noAccount: (label: string) =>
+    `There is no ${label} account for that number. Create it in the ${label} app first.`,
+  codeExpired: (label: string) =>
+    `That ${label} code ran out. Start again for a new one.`,
+  onlyQr: (label: string) =>
+    `${label} does not send this account a code. Start again and scan the QR code.`,
   chatLocked: () => "X Chat is locked. Check X Chat in X first.",
   unexpectedPin: () =>
     "X asked for an unexpected sign-in step. Start again in the browser.",

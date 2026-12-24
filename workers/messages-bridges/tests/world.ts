@@ -99,6 +99,8 @@ export const world = async (
   given: {
     /** A second bridge: true refuses connections, stalled never answers, or serve a handler. */
     readonly secondBridge?: boolean | "stalled" | Parameters<typeof serving>[0];
+    /** The network the second bridge carries; Signal when not given. */
+    readonly secondNetwork?: string;
     readonly raiseAttempts?: number;
     readonly hub?: "takes" | "refuses";
     /** How the homeserver's held syncs run out; its own timer when not given. */
@@ -128,7 +130,7 @@ export const world = async (
   const handler =
     given.secondBridge === "stalled" ? keepWaiting : given.secondBridge;
   const second = {
-    network: "signal",
+    network: given.secondNetwork ?? "signal",
     secret: "secret://SIGNAL",
     url:
       handler === undefined || handler === false || handler === true
