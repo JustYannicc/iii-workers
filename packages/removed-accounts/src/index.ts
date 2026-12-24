@@ -2,7 +2,7 @@
 // connect no longer has it. connect's event is not enough, since a rename says "removed" of the old
 // name too; nor is an account missing from connect's answers, since connect leaves out a record it
 // cannot read. Both together delete at once. An account only missing (its event was missed, or it
-// was renamed before) is deleted once it has been missing for a day.
+// was renamed before) is deleted once a day of answers has said so.
 import {
   accountChanged,
   getAccountById,
@@ -35,7 +35,13 @@ import type { IIIWorker } from "iii-effect";
 import { Owner } from "iii-effect-adapters/owner";
 import type { Kept } from "iii-effect-adapters/owner";
 import type { CallFailed } from "iii-effect/contract";
-import { stateGet, stateKeys, stateSet, stateTake } from "iii-effect/state";
+import {
+  stateGet,
+  stateKeys,
+  stateSet,
+  stateSwap,
+  stateTake,
+} from "iii-effect/state";
 
 import type { accountRemoved } from "./contract.ts";
 
@@ -45,8 +51,14 @@ export type { Kept, Owner } from "iii-effect-adapters/owner";
 const EVERY = Duration.hours(1);
 /** The first wait before asking again about what is left; it doubles up to EVERY. */
 const SOON = Duration.minutes(1);
-/** How long an account is missing before that alone counts as removed. */
+/**
+ * How long an account is missing before that alone counts as removed, and how many answers must
+ * have said so, each half an hour or more after the one before: a clock that jumps ahead makes a
+ * day pass, never the answers.
+ */
 const MISSING = Duration.days(1);
+const ANSWERS = 12;
+const APART = Duration.minutes(30);
 /** After the start, so connect and this worker's own functions are there. */
 const FIRST = Duration.seconds(5);
 
@@ -104,30 +116,57 @@ export interface ForgetsRemoved<R> {
   readonly service: Service;
   /** Everything the worker keeps about accounts: `changes(…).kept`, and its own. */
   readonly kept: readonly Kept<R>[];
-  /** What else goes with time, whatever connect says: run with every look, before it. */
+  /** What else goes with time, whatever connect says: run with every look, after it. */
   readonly expire?: Effect.Effect<void, CallFailed, R>;
 }
 
 /**
- * Since when connect has not had an account, by the account's id: one record per worker, there only
- * while an account is missing. `removed` for one connect said it removed.
+ * What is known of an account connect does not have: `removed` once connect said it removed it, else
+ * since when, and how many answers said so, the last one when.
  */
-const Missing = Schema.Record(
-  Schema.String,
-  Schema.Union([Schema.Finite, Schema.Literal("removed")])
-);
-type MissingSince = typeof Missing.Type;
-const readMissing = Schema.decodeUnknownOption(Missing);
+const KnownAbsence = Schema.Union([
+  Schema.Literal("removed"),
+  Schema.Struct({
+    answers: Schema.Int,
+    last: Schema.Finite,
+    since: Schema.Finite,
+  }),
+]);
+type Absence = typeof KnownAbsence.Type;
+
+/** By the account's id: one record per worker, there only while an account is missing. */
+const MissingRecord = Schema.Record(Schema.String, KnownAbsence);
+type Missing = typeof MissingRecord.Type;
+const readMissing = Schema.decodeUnknownOption(MissingRecord);
+
+/** An absence after one more answer that connect does not have the account. */
+const oneMore = (known: Absence | undefined, now: number): Absence => {
+  if (known === "removed") {
+    return known;
+  }
+  // A clock set back since makes what it counted worthless: a new day begins.
+  if (known === undefined || known.last > now) {
+    return { answers: 1, last: now, since: now };
+  }
+  return now - known.last < Duration.toMillis(APART)
+    ? known
+    : { ...known, answers: known.answers + 1, last: now };
+};
+
+const isRemoved = (absence: Absence) =>
+  absence === "removed" ||
+  (absence.answers >= ANSWERS &&
+    absence.last - absence.since >= Duration.toMillis(MISSING));
 
 const missingIn = (key: string) => {
   const slot = { key, scope: "removed-accounts" };
   return {
     read: call(stateGet, slot).pipe(
       Effect.map((stored) =>
-        Option.getOrElse(readMissing(stored), (): MissingSince => ({}))
+        Option.getOrElse(readMissing(stored), (): Missing => ({}))
       )
     ),
-    write: (before: MissingSince, next: MissingSince) => {
+    write: (before: Missing, next: Missing) => {
       if (JSON.stringify(before) === JSON.stringify(next)) {
         return Effect.void;
       }
@@ -145,12 +184,30 @@ const missingIn = (key: string) => {
 export const forgetsRemoved = <R = never>(options: ForgetsRemoved<R>) => {
   const { contract, expire = Effect.void, kept, service } = options;
 
-  const ownersNow = Effect.all(kept.map(({ owners }) => owners)).pipe(
-    Effect.map(
-      (each) =>
-        new Map(each.flat().map((owner) => [owner.account_id, owner] as const))
-    )
-  );
+  /**
+   * Whose records there are now, by the account's id, under every name they give it, and whether
+   * every kind could be read. One kind that cannot does not hide the others.
+   */
+  const ownersNow = Effect.gen(function* readOwners() {
+    const owners = new Map<string, Owner[]>();
+    let unread = 0;
+    for (const [at, { owners: read }] of kept.entries()) {
+      const found = yield* read.pipe(
+        saidOnce(`${contract.id}: reading whose the records ${at + 1} are`)
+      );
+      if (Option.isNone(found)) {
+        unread += 1;
+        continue;
+      }
+      for (const owner of found.value) {
+        owners.set(owner.account_id, [
+          ...(owners.get(owner.account_id) ?? []),
+          owner,
+        ]);
+      }
+    }
+    return { owners, unread };
+  });
 
   const suite = service.suite?.id ?? service.id;
   const ledger = missingIn(contract.id);
@@ -158,25 +215,35 @@ export const forgetsRemoved = <R = never>(options: ForgetsRemoved<R>) => {
   const look = Effect.fnUntraced(function* lookOnce(
     event: typeof contract.input.Type.input
   ) {
-    yield* expire;
     const now = yield* Clock.currentTimeMillis;
     const before = yield* ledger.read;
-    const said = (owner: Owner) =>
+    const said = (owners: readonly Owner[]) =>
       event?.status === "removed" &&
       event.service === suite &&
-      event.account === owner.account;
+      owners.some(({ account }) => account === event.account);
 
-    const missing: Record<string, MissingSince[string]> = {};
+    const { owners: found, unread } = yield* ownersNow;
+    // What could not be read may be about these: they are judged when it can.
+    const missing: Record<string, Absence> =
+      unread === 0
+        ? {}
+        : Object.fromEntries(
+            Object.entries(before).filter(([id]) => !found.has(id))
+          );
     const removed: Owner[] = [];
     let counting = 0;
     let unsaid = 0;
-    for (const owner of (yield* ownersNow).values()) {
-      const id = owner.account_id;
+    for (const [id, owners] of found) {
+      const [owner] = owners;
+      if (owner === undefined) {
+        continue;
+      }
       const answer = yield* askConnect(service.id, owner);
+      // connect has it: whatever was counted, or said of a name it had, is forgotten.
       if (answer === "there") {
         continue;
       }
-      const known = said(owner) ? "removed" : before[id];
+      const known = said(owners) ? "removed" : before[id];
       if (answer === "unsaid") {
         unsaid += 1;
         // Nothing learned: what is known so far is judged once connect answers.
@@ -185,9 +252,9 @@ export const forgetsRemoved = <R = never>(options: ForgetsRemoved<R>) => {
         }
         continue;
       }
-      const since = known ?? now;
-      missing[id] = since;
-      if (since === "removed" || now - since >= Duration.toMillis(MISSING)) {
+      const absence = oneMore(known, now);
+      missing[id] = absence;
+      if (isRemoved(absence)) {
         removed.push(owner);
       } else {
         counting += 1;
@@ -196,14 +263,22 @@ export const forgetsRemoved = <R = never>(options: ForgetsRemoved<R>) => {
     // Written before anything goes, so a look cut short goes on without connect's event.
     yield* ledger.write(before, missing);
 
+    // Each account's records of each kind by themselves: one that fails keeps no other.
     for (const owner of removed) {
-      for (const { forget } of kept) {
-        yield* forget(owner);
+      for (const [at, { forget }] of kept.entries()) {
+        yield* forget(owner).pipe(
+          saidOnce(
+            `${contract.id}: deleting the records ${at + 1} of account ${owner.account_id}`
+          )
+        );
       }
     }
-    const left = removed.length === 0 ? new Map() : yield* ownersNow;
+    const left =
+      removed.length === 0 ? { owners: found, unread } : yield* ownersNow;
     const forgotten = new Set(
-      removed.flatMap(({ account_id: id }) => (left.has(id) ? [] : [id]))
+      removed.flatMap(({ account_id: id }) =>
+        left.unread > 0 || left.owners.has(id) ? [] : [id]
+      )
     );
     yield* ledger.write(
       missing,
@@ -211,13 +286,15 @@ export const forgetsRemoved = <R = never>(options: ForgetsRemoved<R>) => {
         Object.entries(missing).filter((each) => !forgotten.has(each[0]))
       )
     );
-    const found = {
+    // Last and by itself, so nothing old holds up a removal.
+    yield* expire.pipe(saidOnce(`${contract.id}: deleting what is old`));
+    const result = {
       forgotten: forgotten.size,
       missing: counting,
-      waiting: removed.length - forgotten.size + unsaid,
+      waiting: removed.length - forgotten.size + unsaid + left.unread,
     };
-    (yield* EvlogLogger).set({ accounts: found });
-    return found;
+    (yield* EvlogLogger).set({ accounts: result });
+    return result;
   });
 
   // Until connect serves its event, asked again ever less often, up to EVERY.
@@ -235,7 +312,10 @@ export const forgetsRemoved = <R = never>(options: ForgetsRemoved<R>) => {
       const soon = yield* Latch.make(false);
       const live = implement(contract, ({ input }) =>
         look(input).pipe(
-          Effect.tap(({ waiting }) => (waiting > 0 ? soon.open : Effect.void)),
+          // Only a look somebody else asked for: the clock knows of its own what is left.
+          Effect.tap(({ waiting }) =>
+            waiting > 0 && input !== undefined ? soon.open : Effect.void
+          ),
           oneAtATime.withPermits(1)
         )
       );
@@ -260,14 +340,20 @@ export const forgetsRemoved = <R = never>(options: ForgetsRemoved<R>) => {
           const done = yield* call(contract, {}, { dispatch: "remote" }).pipe(
             saidOnce("looking for removed accounts")
           );
-          if (done._tag === "Some" && done.value.waiting === 0) {
+          const settled = done._tag === "Some" && done.value.waiting === 0;
+          if (settled) {
             wait = SOON;
-            yield* Effect.raceFirst(
-              Effect.sleep(EVERY),
-              soon.await.pipe(Effect.andThen(Effect.sleep(SOON)))
-            );
-          } else {
-            yield* Effect.sleep(wait);
+          }
+          const woken = yield* Effect.raceFirst(
+            Effect.sleep(settled ? EVERY : wait).pipe(Effect.as(false)),
+            soon.await.pipe(Effect.as(true))
+          );
+          if (woken) {
+            // The engine is back, or an event left something: a minute from now, whatever the
+            // wait had grown to.
+            wait = SOON;
+            yield* Effect.sleep(SOON);
+          } else if (!settled) {
             wait = Duration.min(Duration.times(wait, 2), EVERY);
           }
         }
@@ -295,21 +381,31 @@ export const ownedIn = (scope: string): Kept<IIIWorker> => {
         call(stateGet, { key, scope }).pipe(
           Effect.map((stored) => ({
             key,
+            stored,
             owner: Option.getOrUndefined(readOwned(stored))?.owner,
           }))
         )
       )
     );
-    return found.flatMap(({ key, owner }) =>
-      owner === undefined ? [] : [{ key, owner }]
+    return found.flatMap(({ key, owner, stored }) =>
+      owner === undefined ? [] : [{ key, owner, stored }]
     );
   });
   return {
     forget: ({ account_id }) =>
       Effect.gen(function* forgetOwned() {
-        for (const { key, owner } of yield* owned) {
+        for (const { key, owner, stored } of yield* owned) {
           if (owner.account_id === account_id) {
-            yield* call(stateTake, { key, scope });
+            // Only what was read: the name may be another account's since, with a record of its own.
+            const { swapped } = yield* call(stateSwap, {
+              expected: stored,
+              key,
+              scope,
+              value: null,
+            });
+            if (swapped) {
+              yield* call(stateTake, { key, scope });
+            }
           }
         }
       }),
