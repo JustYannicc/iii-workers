@@ -413,8 +413,17 @@ export const importLive = implement(importAccount, (input) =>
           on: Object.fromEntries(
             on.map((member) => [member.id, boundOf(member)])
           ),
-          // What the person left out before stays so, unless the import turned it on.
-          ...keptChoice(current, { asked: [], on: on.map(({ id }) => id) }),
+          // What the person left out before stays so, unless the import turned it on. What was on and
+          // is not granted to it was withheld: nobody took it out. One not registered now was not
+          // refused: nobody could ask for it.
+          ...keptChoice(current, {
+            asked: members.flatMap(({ id }) =>
+              current !== undefined && Object.hasOwn(onOf(current), id)
+                ? [id]
+                : []
+            ),
+            on: on.map(({ id }) => id),
+          }),
           renewed_at: at,
           scopes: granted ?? first.auth.scopes,
           service: suite,

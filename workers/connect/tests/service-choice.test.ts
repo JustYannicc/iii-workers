@@ -20,6 +20,7 @@ import type { AccountRecord } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { listAccountsLive, removeAccountLive } from "../src/functions.ts";
+import { importLive } from "../src/importer.ts";
 import { leaveOutServicesLive } from "../src/leave-out.ts";
 import { addClientLive } from "../src/oauth-client-functions.ts";
 import { say } from "../src/said.ts";
@@ -27,6 +28,7 @@ import { choiceAfter, sendsTo as sentTo } from "../src/service-choice.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { tokenName } from "../src/token-store.ts";
 import { AccountRecord as OldAccountRecord } from "./fixtures/stored-333cef97.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
@@ -1011,6 +1013,65 @@ test("a choice about one service says nothing new of another that was left out b
       const kept = yield* account();
       assert.deepEqual(kept.services.toSorted(), ["files", "mail"]);
       assert.deepEqual(kept.left_out, ["photos"]);
+    })
+  );
+});
+
+test("a sign-in still open turns on again what an import with less access dropped, which is called withheld", async () => {
+  const made = makeWorld();
+  await world(
+    undefined,
+    made
+  )(
+    Effect.gen(function* importedLess() {
+      yield* signIn({ service: "mail", services: ["mail"] });
+      const { refresh_token: less } = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Struct({ refresh_token: Schema.String }))
+      )(made.secrets.get(tokenName("office", "main")));
+      yield* signIn({ account: "main", service: "files", services: ["files"] });
+      const signIns = yield* SignIns;
+      const late = yield* signIns.begin(photos, "main", []);
+      made.secrets.set("IMPORT_OFFICE", less);
+      yield* importLive.handler({
+        account: "main",
+        client_id: "office",
+        refresh_token: "secret://IMPORT_OFFICE",
+        service: "mail",
+      });
+      const imported = yield* account();
+      assert.deepEqual(imported.services, ["mail"]);
+      assert.deepEqual(imported.withheld, ["files"]);
+      yield* signIns.finish(provider.consent(late));
+      const kept = yield* account();
+      assert.deepEqual(kept.services.toSorted(), ["files", "mail", "photos"]);
+      assert.equal(kept.withheld, undefined);
+    })
+  );
+});
+
+test("an import says nothing was withheld of a service that is not registered now", async () => {
+  const made = makeWorld();
+  await world(
+    undefined,
+    made
+  )(
+    Effect.gen(function* notRegistered() {
+      yield* signIn({ service: "mail", services: ["mail", "files"] });
+      const { refresh_token: token } = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Struct({ refresh_token: Schema.String }))
+      )(made.secrets.get(tokenName("office", "main")));
+      made.secrets.set("IMPORT_OFFICE", token);
+      yield* services.remove("files");
+      yield* importLive.handler({
+        account: "main",
+        client_id: "office",
+        refresh_token: "secret://IMPORT_OFFICE",
+        service: "mail",
+      });
+      yield* services.set("files", files);
+      const back = yield* account();
+      assert.deepEqual(back.services, ["mail"]);
+      assert.equal(back.withheld, undefined);
     })
   );
 });
