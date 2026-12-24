@@ -11,11 +11,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { build } from "esbuild";
-import type { Plugin } from "esbuild";
+import { build } from "rolldown";
+import type { Plugin } from "rolldown";
 
 import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
 import {
@@ -26,6 +27,7 @@ import {
   uiContentId,
 } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { licencesOnly, refuseUnresolved } from "./bundle.ts";
 import { gatewayBundle } from "./gateway-bundle.ts";
 import { settingsAsset } from "./settings-asset.ts";
 import { isOwnId } from "./stock-workers.ts";
@@ -241,63 +243,75 @@ const WASM_NAME = /["'`](?<file>[\w.-]+\.wasm)["'`]/gu;
 const wasmFiles = new Map<string, string>();
 const wasmBeside: Plugin = {
   name: "wasm-beside",
-  setup: (plugin) => {
-    // esbuild runs the filter in Go, which has no `u` flag.
-    // oxlint-disable-next-line require-unicode-regexp
-    plugin.onLoad({ filter: /\.c?js$/ }, (args) => {
-      const source = readFileSync(args.path, "utf-8");
-      if (!source.includes("__dirname")) {
-        return null;
-      }
+  transform: {
+    filter: { code: "__dirname", id: /\.c?js$/u },
+    handler: (source, id) => {
       const beside = [...source.matchAll(WASM_NAME)].flatMap((match) => {
         const file = match.groups?.file ?? "";
-        return existsSync(path.join(path.dirname(args.path), file))
-          ? [file]
-          : [];
+        return existsSync(path.join(path.dirname(id), file)) ? [file] : [];
       });
       if (beside.length === 0) {
         return null;
       }
       for (const file of beside) {
-        const from = path.join(path.dirname(args.path), file);
+        const from = path.join(path.dirname(id), file);
         const known = wasmFiles.get(file);
         if (known !== undefined && known !== from) {
           fail(`two bundled modules load a WebAssembly file named ${file}`);
         }
         wasmFiles.set(file, from);
       }
-      return {
-        contents: `var __dirname = __iiiBundleDir;\n${source}`,
-        loader: "js",
-      };
-    });
+      return { code: `var __dirname = __iiiBundleDir;\n${source}`, map: null };
+    },
   },
 };
 
 const guards = name === "gateway" ? [gatewayBundle] : [];
 
 // One self-contained file, so the bundle needs no install step.
-await build({
-  banner: {
-    js: "import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __iiiPathOf } from 'node:url'; const require = __cr(import.meta.url); const __iiiBundleDir = __iiiPathOf(new URL('.', import.meta.url));",
+const {
+  output: [script],
+} = await build({
+  // Says how long plugins took, which is no problem of the worker's.
+  checks: { bundlerTimings: false },
+  // Paths in the bundle's comments are from the repository, wherever this runs.
+  cwd: root,
+  external: [
+    // Optional native speed-ups of the WebSocket library; it runs without them.
+    "bufferutil",
+    "utf-8-validate",
+    // The settings form's builder, for a worker run from its source: the packed script stands in.
+    /\/scripts\/settings-asset\.ts$/u,
+  ],
+  input: path.join(dir, "src/index.ts"),
+  onLog: refuseUnresolved,
+  output: {
+    banner:
+      "import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __iiiPathOf } from 'node:url'; const require = __cr(import.meta.url); const __iiiBundleDir = __iiiPathOf(new URL('.', import.meta.url));",
+    codeSplitting: false,
+    comments: licencesOnly,
+    file: path.join(out, "dist/index.js"),
+    format: "esm",
   },
-  bundle: true,
-  // The views, read above: iii-effect serves them from here instead of from views/.
-  define: {
-    __IIIEFFECT_VIEWS__: JSON.stringify(views),
-    "import.meta.settingsScript": JSON.stringify(
-      configurable ? await settingsAsset(guards) : ""
-    ),
-  },
-  entryPoints: [path.join(dir, "src/index.ts")],
-  // Optional native speed-ups of the WebSocket library; it runs without them.
-  external: ["bufferutil", "utf-8-validate"],
-  format: "esm",
-  outfile: path.join(out, "dist/index.js"),
   platform: "node",
   plugins: [wasmBeside, ...guards],
-  target: "node24",
+  transform: {
+    // The views, read above: iii-effect serves them from here instead of from views/.
+    define: {
+      __IIIEFFECT_VIEWS__: JSON.stringify(views),
+      "import.meta.settingsScript": JSON.stringify(
+        configurable ? await settingsAsset(guards) : ""
+      ),
+    },
+    target: "node24",
+  },
 });
+const left = [...script.imports, ...script.dynamicImports].filter(
+  (module) => !isBuiltin(module)
+);
+if (left.length > 0) {
+  fail(`workers/${folder}'s bundle still imports ${left.join(", ")}`);
+}
 for (const [file, from] of wasmFiles) {
   cpSync(from, path.join(out, "dist", file));
 }

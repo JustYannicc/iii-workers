@@ -247,6 +247,9 @@ importers:
       playwright:
         specifier: 1.66.1
         version: 1.66.1
+      rolldown:
+        specifier: 1.4.0
+        version: 1.4.0
       tsrs:
         specifier: 7.1.0-rc.2
         version: 7.1.0-rc.2
@@ -701,9 +704,9 @@ importers:
       '@iii-workers/pools-tools':
         specifier: workspace:*
         version: link:../pools-tools
-      esbuild:
-        specifier: ^0.27.0
-        version: 0.27.7
+      rolldown:
+        specifier: 1.4.0
+        version: 1.4.0
 
   packages/pools-tools:
     dependencies:

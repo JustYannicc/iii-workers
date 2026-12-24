@@ -2,8 +2,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { build } from "esbuild";
-import type { Plugin } from "esbuild";
+import { build } from "rolldown";
+import type { Plugin } from "rolldown";
+
+import { licencesOnly, refuseUnresolved } from "./bundle.ts";
 
 // A worker adds its own mark to the script, and most marks are svgl's: its notice goes with them.
 const notice = readFileSync(
@@ -13,30 +15,26 @@ const notice = readFileSync(
 
 export const settingsAsset = async (plugins: Plugin[] = []) => {
   const result = await build({
-    bundle: true,
-    entryPoints: [
-      fileURLToPath(
-        new URL(
-          "../packages/iii-effect-ui/src/settings-form.tsx",
-          import.meta.url
-        )
-      ),
-    ],
     external: ["@iii-dev/console-ui", "react", "react/jsx-runtime"],
-    footer: { js: `/*!\n${notice}*/` },
-    format: "esm",
-    jsx: "automatic",
-    // Names stay: the worker's own script calls `registerSettings` by its name.
-    minifySyntax: true,
-    minifyWhitespace: true,
+    input: fileURLToPath(
+      new URL(
+        "../packages/iii-effect-ui/src/settings-form.tsx",
+        import.meta.url
+      )
+    ),
+    onLog: refuseUnresolved,
+    output: {
+      codeSplitting: false,
+      comments: licencesOnly,
+      format: "esm",
+      // Names stay: the worker's own script calls `registerSettings` by its name.
+      minify: { codegen: true, compress: true, mangle: false },
+      postFooter: `/*!\n${notice}*/`,
+    },
     platform: "browser",
     plugins,
-    target: "es2022",
+    transform: { jsx: "react-jsx", target: "es2022" },
     write: false,
   });
-  const [script] = result.outputFiles;
-  if (!script) {
-    throw new Error("The console settings form produced no script");
-  }
-  return script.text;
+  return result.output[0].code;
 };

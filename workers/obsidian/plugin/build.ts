@@ -12,8 +12,10 @@ import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 
-import { build } from "esbuild";
-import type { BuildResult } from "esbuild";
+import { build } from "rolldown";
+import type { BuildOptions, Plugin } from "rolldown";
+
+import { licencesOnly, refuseUnresolved } from "../../../scripts/bundle.ts";
 
 const here = import.meta.dirname;
 const out = path.join(here, "dist");
@@ -35,21 +37,59 @@ const SOCKET_MODULES = [
 ];
 
 await mkdir(out, { recursive: true });
-const plugin = await build({
-  // For a browser `ws` is a stub that throws; the desktop app takes the real one.
-  alias: { ws: createRequire(import.meta.url).resolve("ws") },
-  bundle: true,
-  entryPoints: [path.join(here, "src", "main.ts")],
+const options = {
+  // A Node module is one nothing answers in a browser, so importing one fails the build.
+  onLog: refuseUnresolved,
+  platform: "browser",
+  transform: { target: "es2022" },
+  // Its `paths` are for the type check: they would put the types of `ws` where `ws` belongs.
+  tsconfig: false,
+} satisfies BuildOptions;
+
+/** The Node modules the plugin asks for: those of `ws`, and any other file's with its name. */
+const askedBySocket: string[] = [];
+const asking: string[] = [];
+const whoAsks: Plugin = {
+  buildEnd() {
+    for (const file of this.getModuleIds()) {
+      const module = this.getModuleInfo(file);
+      const asked = [
+        ...(module?.importedIds ?? []),
+        ...(module?.dynamicallyImportedIds ?? []),
+      ].filter((id) => builtinModules.includes(id.replace(/^node:/u, "")));
+      if (file.includes("/node_modules/ws/")) {
+        askedBySocket.push(...asked);
+      } else {
+        asking.push(...asked.map((id) => `${id} in ${file}`));
+      }
+    }
+  },
+  name: "who-asks",
+};
+
+await build({
+  ...options,
   // `ws` tries the last two, native speed-ups, and goes on without them.
   external: ["obsidian", ...SOCKET_MODULES, "bufferutil", "utf-8-validate"],
-  format: "cjs",
-  // The SDK's `WebSocket` is the one src/socket.ts chooses.
-  inject: [path.join(here, "src", "socket.ts")],
-  logLevel: "warning",
-  metafile: true,
-  outfile: path.join(out, "main.js"),
-  platform: "browser",
-  target: "es2022",
+  input: path.join(here, "src", "main.ts"),
+  output: {
+    codeSplitting: false,
+    comments: licencesOnly,
+    // Obsidian reads the plugin's class at `exports.default`.
+    exports: "named",
+    file: path.join(out, "main.js"),
+    format: "cjs",
+    // The sources are ES modules, which are strict; CommonJS is only when it says so.
+    strict: true,
+  },
+  plugins: [whoAsks],
+  // For a browser `ws` is a stub that throws; the desktop app takes the real one.
+  resolve: { alias: { ws: createRequire(import.meta.url).resolve("ws") } },
+  transform: {
+    ...options.transform,
+    // The SDK's `WebSocket` is the one src/socket.ts chooses.
+    inject: { WebSocket: [path.join(here, "src", "socket.ts"), "WebSocket"] },
+  },
 });
 await copyFile(
   path.join(here, "manifest.json"),
@@ -68,15 +108,11 @@ if (named.length > 0) {
   );
 }
 // And those of `ws` only from `ws`, so no code a phone runs can ask for one.
-const asking = Object.entries(plugin.metafile.inputs)
-  .filter(([file]) => !file.includes("/node_modules/ws/"))
-  .flatMap(([file, { imports }]) =>
-    imports
-      .filter((asked) => builtinModules.includes(asked.path))
-      .map((asked) => `${asked.path} in ${file}`)
-  );
 if (asking.length > 0) {
   throw new Error(`the plugin asks for Node modules: ${asking.join(", ")}`);
+}
+if (!askedBySocket.includes("http")) {
+  throw new Error("the plugin bundle lacks `ws`, the desktop app's socket");
 }
 /** Obsidian's classes, as far as loading the bundle needs them: something to extend. */
 class Stand {
@@ -168,16 +204,21 @@ globalThis.selfCheck = async () => {
   return JSON.stringify({ edits: pushed.flatMap((push) => push.edits), files: saved.files, pushed: report.pushed });
 };
 `;
-const checked: BuildResult = await build({
-  bundle: true,
-  format: "iife",
-  logLevel: "warning",
-  platform: "browser",
-  stdin: { contents: SELF_CHECK, loader: "ts", resolveDir: here },
-  target: "es2022",
+const checkFile = path.join(here, "self-check.ts");
+const checked = await build({
+  ...options,
+  input: checkFile,
+  output: { codeSplitting: false, format: "iife" },
+  plugins: [
+    {
+      load: (id) => (id === checkFile ? SELF_CHECK : null),
+      name: "self-check",
+      resolveId: (id) => (id === checkFile ? id : null),
+    },
+  ],
   write: false,
 });
-const checkBundle = checked.outputFiles?.[0]?.text ?? "";
+const checkBundle = checked.output[0].code;
 /** The check's context: a browser's globals, and the function the check bundle leaves there. */
 interface CheckContext {
   selfCheck?: () => Promise<string>;
