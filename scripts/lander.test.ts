@@ -420,6 +420,18 @@ const landJobs = () =>
     })
   )(parse(readFileSync(".github/workflows/land.yml", "utf-8")));
 
+// A job after finish waits for a runner of its own while no other train can start.
+test("nothing runs after finish on every landing, the README included", () => {
+  const { jobs } = Schema.decodeUnknownSync(
+    Schema.Struct({ jobs: Schema.Record(Schema.String, CiJob) })
+  )(parse(readFileSync(".github/workflows/land.yml", "utf-8")));
+  assert.deepEqual(Object.keys(jobs), ["pick", "prove", "finish", "unsaid"]);
+  assert.match(
+    jobs.finish?.steps?.at(-1)?.if ?? "",
+    /steps\.finish\.outputs\.landed == 'true'/u
+  );
+});
+
 // Reproduction: finish read a pull request's checks again before its verdict without the
 // permission to, so the read failed and a failed prefix's verdict was never said.
 test("finish may read checks and statuses, read only, as pick may", () => {
@@ -482,7 +494,7 @@ test("finish's timeout covers two merges at every call's limit, and it stops mer
   assert.equal(mayMergeAnother(deadline, deadline), false);
 });
 
-test("only a merge GitHub confirmed says landed; an uncertain one does not start the README job", () => {
+test("only a merge GitHub confirmed says landed; an uncertain one writes no README", () => {
   assert.equal(confirmsLanding({ kind: "merged", sha: HEAD }), true);
   assert.equal(confirmsLanding({ kind: "uncertain" }), false);
   assert.equal(
@@ -490,7 +502,7 @@ test("only a merge GitHub confirmed says landed; an uncertain one does not start
     false
   );
   const land = readFileSync(".github/workflows/land.yml", "utf-8");
-  assert.match(land, /needs\.finish\.outputs\.landed == 'true'/u);
+  assert.match(land, /steps\.finish\.outputs\.landed == 'true'/u);
 });
 
 test("the lander documents when old landing notes can be seen", () => {

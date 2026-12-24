@@ -62,7 +62,7 @@ import {
   SMALL_TRAIN,
   SPLIT_SIZE,
   SPLIT_TRAIN,
-  HALF_BATCH_TITLE,
+  UNPROVED_MAIN_TITLE,
   takeTrain,
   toProve,
   trainBranch,
@@ -1758,6 +1758,69 @@ const freeOfStack = (
   return inTime;
 };
 
+/** Fails the run and says that main may hold what CI never ran on, when CI could not be started. */
+const mainUnproved = (why: string): void => {
+  unsaidNote(
+    UNPROVED_MAIN_TITLE,
+    `${why}, and CI could not be started on main as it is now: gh workflow run ci.yml --ref main`
+  );
+};
+
+/** GitHub answered neither the merge nor whether it happened: CI is started on main, and it is said. */
+const uncertainMerge = (one: InTrain): void => {
+  const { number } = one.pull;
+  const pauseOnEntry = currentRateLimitPause();
+  let started: CiStarted;
+  try {
+    started = startCiOnMain(pauseOnEntry !== undefined);
+  } catch (error) {
+    const pause = currentRateLimitPause();
+    if (pause === undefined) {
+      throw error;
+    }
+    mainUnproved(`GitHub did not say whether #${number} merged`);
+    pause.addContext(
+      `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`
+    );
+    return;
+  }
+  const pause = currentRateLimitPause();
+  if (pause !== undefined) {
+    if (!started.taken) {
+      mainUnproved(`GitHub did not say whether #${number} merged`);
+    }
+    let context: string;
+    if (started.taken) {
+      const runUrlSuffix = started.url === "" ? "" : `: ${started.url}`;
+      context = `The merge outcome for #${number} is unresolved. CI was dispatched on main's tip${runUrlSuffix}. Check the pull request's merge state and the CI run.`;
+    } else if (started.rateLimited) {
+      context = `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
+    } else {
+      context = `The merge outcome for #${number} is unresolved, and CI could not be dispatched. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
+    }
+    pause.addContext(context);
+    return;
+  }
+  process.exitCode = 1;
+  console.log(
+    `::error::GitHub did not answer whether #${number} merged; the train stops here`
+  );
+  let ci: string;
+  if (started.taken) {
+    ci =
+      started.url === ""
+        ? "GitHub took a CI run on main's tip"
+        : `CI runs on main's tip: ${started.url}`;
+  } else {
+    ci =
+      "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main";
+  }
+  comment(
+    number,
+    `GitHub did not answer whether this merged (${quoted(prefixLabel(one.prefix))} of ${one.runUrl}); ${ci}. If it is still open, it stays queued and the next run tries again.`
+  );
+};
+
 /**
  * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
  * once it has, or undefined when the train stops here.
@@ -1785,52 +1848,7 @@ const landOne = (
   }
   const answer = merge(number, head);
   if (answer.kind === "uncertain") {
-    const pauseOnEntry = currentRateLimitPause();
-    let started: CiStarted;
-    try {
-      started = startCiOnMain(pauseOnEntry !== undefined);
-    } catch (error) {
-      const pause = currentRateLimitPause();
-      if (pause === undefined) {
-        throw error;
-      }
-      pause.addContext(
-        `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`
-      );
-      return undefined;
-    }
-    const pause = currentRateLimitPause();
-    if (pause !== undefined) {
-      let context: string;
-      if (started.taken) {
-        const runUrlSuffix = started.url === "" ? "" : `: ${started.url}`;
-        context = `The merge outcome for #${number} is unresolved. CI was dispatched on main's tip${runUrlSuffix}. Check the pull request's merge state and the CI run.`;
-      } else if (started.rateLimited) {
-        context = `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
-      } else {
-        context = `The merge outcome for #${number} is unresolved, and CI could not be dispatched. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
-      }
-      pause.addContext(context);
-      return undefined;
-    }
-    process.exitCode = 1;
-    console.log(
-      `::error::GitHub did not answer whether #${number} merged; the train stops here`
-    );
-    let ci: string;
-    if (started.taken) {
-      ci =
-        started.url === ""
-          ? "GitHub took a CI run on main's tip"
-          : `CI runs on main's tip: ${started.url}`;
-    } else {
-      ci =
-        "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main";
-    }
-    comment(
-      number,
-      `GitHub did not answer whether this merged (${quoted(prefixLabel(one.prefix))} of ${one.runUrl}); ${ci}. If it is still open, it stays queued and the next run tries again.`
-    );
+    uncertainMerge(one);
     return undefined;
   }
   if (currentRateLimitPause() !== undefined) {
@@ -1842,6 +1860,7 @@ const landOne = (
         return answer.sha;
       }
       output({ landed: "false" });
+      mainUnproved(`#${number} merged as ${answer.sha}`);
       const landing: LandingNote = {
         base: expected,
         number,
@@ -2097,9 +2116,8 @@ const settleHalfBatch = (merges: number): void => {
     // The limit was reached on this very call.
   }
   if (!taken) {
-    unsaidNote(
-      HALF_BATCH_TITLE,
-      `Only ${landed} of the ${merges} proved together landed (${landedPulls.map((each) => `#${each.number}`).join(", ")}), and CI could not be started on main as it is now: gh workflow run ci.yml --ref main`
+    mainUnproved(
+      `Only ${landed} of the ${merges} proved together landed (${landedPulls.map((each) => `#${each.number}`).join(", ")})`
     );
   }
 };

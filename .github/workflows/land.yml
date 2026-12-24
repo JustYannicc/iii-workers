@@ -133,11 +133,11 @@ jobs:
     if: ${{ !cancelled() && needs.pick.outputs.train != '' }}
     runs-on: ubuntu-latest
     # Every call is bounded too; a stuck job must not hold the queue. finish calls GitHub's API only,
-    # each call ended after 60 s. 45 minutes: 5 for setup, 38 calls at their limit (4 before the
-    # merges, 12 for each of two merges, 10 after them), 1 to spare; FINISH_TIMEOUT_MINUTES in
+    # each call ended after 60 s. 50 minutes: 5 for setup, 38 calls at their limit (4 before the
+    # merges, 12 for each of two merges, 10 after them), 6 to spare for the README; FINISH_TIMEOUT_MINUTES in
     # scripts/lander-decision.ts counts them, a test holds the two equal, and finish merges another
     # only while the time left since the clock step covers it.
-    timeout-minutes: 45
+    timeout-minutes: 50
     cache-mode: none
     permissions:
       # Merge, and delete the queue branches.
@@ -179,6 +179,24 @@ jobs:
           LAND_PROVED: ${{ needs.prove.result }}
           LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/lander.ts finish
+      # Main's code, once merged: the README's tables. Here, on the runner this job has, since a job of
+      # its own waits for one while no other train can start. After a merge GitHub confirmed, also when
+      # finish failed after one. What landed is in either way, so a failure only warns; the next landing
+      # writes the tables again.
+      - if: ${{ !cancelled() && steps.finish.outputs.landed == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+          git switch --quiet --detach origin/main
+          node scripts/readme.ts
+          if ! git diff --quiet README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Regenerate the README's tables" README.md
+            git pull --quiet --rebase origin main
+            git push --quiet origin HEAD:main
+          fi
 
   # A verdict, or a note that what landed is not what CI passed, that could not be posted is an
   # annotation of pick or finish: this fails the run, so it shows, and so the next runs, which read
@@ -193,15 +211,3 @@ jobs:
       - run: |
           echo "::error::Something the lander had to say could not be posted on its pull request; it is an annotation of this run's pick or finish."
           exit 1
-
-  # Main's code, once merged: the README's tables. Only after a merge GitHub confirmed, also when
-  # finish failed after one, since it says `landed` the moment GitHub confirms.
-  readme:
-    needs: finish
-    if: ${{ !cancelled() && needs.finish.outputs.landed == 'true' }}
-    permissions:
-      contents: write
-    cache-mode: none
-    uses: ./.github/workflows/readme.yml
-    with:
-      landed: true

@@ -1,25 +1,18 @@
 name: README
 # The README's tables come from the workers' manifests: write them and commit what changed. It runs
-# main's code only: once CI has passed on a push to main, and from the lander (land.yml) once it has
-# merged, which pushes with a token that starts no run. It installs without scripts and uses no
-# cache, since it holds a token that can write. A push with that token starts no new run.
+# main's code only, once CI has passed on a push to main; after a landing the lander (land.yml) does
+# the same itself. It installs without scripts and uses no cache, since it holds a token that can
+# write. A push with that token starts no new run.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
-  workflow_call:
-    inputs:
-      landed:
-        description: Called by the lander after a merge.
-        type: boolean
-        required: true
 permissions:
   contents: read
 jobs:
   readme:
-    if: >-
-      inputs.landed || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     # Every call is bounded too; a stuck job must not hold the queue.
     timeout-minutes: 10

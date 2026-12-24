@@ -223,7 +223,7 @@ export type MergeAnswer =
   | { readonly kind: "uncertain" };
 
 /**
- * Whether the run says `landed`, which starts the README job: only for a merge GitHub confirmed.
+ * Whether the run says `landed`, which has the README written: only for a merge GitHub confirmed.
  * An uncertain one is said on the pull request, and CI is started on main instead.
  */
 export const confirmsLanding = (answer: MergeAnswer): boolean =>
@@ -449,8 +449,8 @@ export const trainSize = (
  */
 export const SMALL_TRAIN = "Lander next train of one";
 
-/** The title of the annotation that says a batch stopped halfway and CI on main was not started. */
-export const HALF_BATCH_TITLE = "Lander batch landed in part";
+/** The title of the annotation that says main may hold what CI never ran on, and none was started. */
+export const UNPROVED_MAIN_TITLE = "Lander left main unproved";
 
 /** The title of the annotation a finish leaves when its batch was red: the next run splits. */
 export const SPLIT_TRAIN = "Lander next train split";
@@ -591,16 +591,16 @@ export const breaker = (
 // comes last and only while the time left covers it. A batch is read whole before its first merge, up
 // to four calls each; when calls hang, the check before each merge still stops it in time, and CI is
 // started on main when that is halfway.
-// The job's timeout is 45 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
-// limit, so two merges even when every call hangs, and 1 to spare for the job's own end; when
+// The job's timeout is 50 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
+// limit, so two merges even when every call hangs, and 6 to spare for the README and the job's end; when
 // calls answer as they do, in seconds, the whole train fits. The time is measured from the job's
 // start: before each merge, one starts only when it and what comes after the merges still fit.
 // Those it does not reach are not landed this run, with no verdict: the next run takes them.
 /** finish's `timeout-minutes` in land.yml (a test holds them equal). */
-export const FINISH_TIMEOUT_MINUTES = 45;
+export const FINISH_TIMEOUT_MINUTES = 50;
 /** What checkout, pnpm and install before the script may take, and what the job's end needs. */
 export const SETUP_MINUTES = 5;
-export const SPARE_MINUTES = 1;
+export const SPARE_MINUTES = 6;
 export const GH_TIMEOUT_MS = 60 * 1000;
 export const CALLS_BEFORE_MERGES = 4;
 export const CALLS_PER_MERGE = 12;

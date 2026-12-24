@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, test } from "vitest";
 
-import { HALF_BATCH_TITLE, SPLIT_TRAIN } from "./lander-decision.ts";
+import { UNPROVED_MAIN_TITLE, SPLIT_TRAIN } from "./lander-decision.ts";
 
 const sha = (digit: string): string => digit.repeat(40);
 const BASE = sha("0");
@@ -34,6 +34,12 @@ const limit = () => {
   process.exitCode = 1;
 };
 const n = Number((call.match(/(?:pulls|issues)\/(\d)/) || [])[1]);
+// LAST_CALL: the first merge goes through with the budget's last call, and its answer is lost.
+if (process.env.LAST_CALL && call.includes("pulls/1/merge ")) {
+  fs.appendFileSync("calls", "MERGED " + sha(4) + "\nLIMITED\n");
+  limit();
+  return;
+}
 // The hourly budget runs out at the first call LIMITED names once something merged.
 const spent = before.includes("LIMITED");
 if (process.env.LIMITED && merged.length > 0 && !spent && call.includes(process.env.LIMITED)) {
@@ -138,6 +144,7 @@ let pushed: Finished;
 let refused: Finished;
 let limited: readonly Finished[];
 let unstarted: Finished;
+let unanswered: Finished;
 beforeAll(() => {
   green = finish({});
   red = finish({ PROVED: "failure" });
@@ -150,6 +157,7 @@ beforeAll(() => {
     (LIMITED) => finish({ DISPATCH: "taken", LIMITED })
   );
   unstarted = finish({ LIMITED: "git/commits/4" });
+  unanswered = finish({ LAST_CALL: "yes" });
 });
 
 const verdicts = (run: Finished): readonly string[] =>
@@ -196,6 +204,14 @@ test("a rate limit halfway through a batch still has CI run on main", () => {
 
 test("when GitHub does not take that either, the run says so", () => {
   assert.deepEqual(unstarted.merged, [1], unstarted.output);
-  assert.ok(unstarted.output.includes(`::error title=${HALF_BATCH_TITLE}::`));
+  assert.ok(
+    unstarted.output.includes(`::error title=${UNPROVED_MAIN_TITLE}::`)
+  );
   assert.match(unstarted.output, /unsaid=true/u);
+  // Nor is a merge silent whose answer never came back.
+  assert.deepEqual(unanswered.merged, [1], unanswered.output);
+  assert.ok(
+    unanswered.output.includes(`::error title=${UNPROVED_MAIN_TITLE}::`)
+  );
+  assert.match(unanswered.output, /unsaid=true/u);
 });
