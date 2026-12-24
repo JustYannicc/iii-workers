@@ -3,7 +3,7 @@
 import { Clock, Duration, Effect, Option, Random, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
-import { stateGet, stateSwap } from "iii-effect/state";
+import { stateGet, stateSwap, stateTake } from "iii-effect/state";
 
 /** The lock was still held by another worker when `timeout` ran out. */
 export class LockTimeout extends Schema.TaggedError<LockTimeout>()(
@@ -136,9 +136,20 @@ const abandon = (at: Target, holder: string) =>
     Effect.ignore
   );
 
-/** Deletes the lock `key` when nobody holds it: a free lock and no lock are the same to a waiter. */
+/**
+ * Deletes the lock `key` when nobody holds it: a free lock and no lock are the same to a waiter. One
+ * taken in the moment between the two calls is deleted with it, so only for a lock that saves work.
+ */
 export const dropLock = (key: string, scope: string) =>
-  swap({ key, scope }, null, FREE).pipe(Effect.asVoid);
+  swap({ key, scope }, null, FREE).pipe(
+    Effect.flatMap(({ swapped }) =>
+      swapped
+        ? Effect.asVoid(
+            call(stateTake, { key, scope }, { timeout: CALL_TIMEOUT })
+          )
+        : Effect.void
+    )
+  );
 
 /**
  * Run `self` while holding the lock `key` in `options.scope`, then give it back. Waiters poll and

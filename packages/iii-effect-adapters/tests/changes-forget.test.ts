@@ -8,7 +8,7 @@ import { call, defineFunction, memoryState } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { changes } from "../src/changes.ts";
+import { changes, PollFailed } from "../src/changes.ts";
 import { testWorker } from "./support/test-worker.ts";
 
 const Change = Schema.Struct({ event_id: Schema.String });
@@ -33,16 +33,19 @@ const world = () => {
     ["home", "home"],
     ["work", "work"],
   ]);
+  const refusing = new Set<string>();
   const { kept, layer, spec } = changes({
     event: onChanged,
     every: Effect.succeed("30 seconds"),
     keys: Effect.sync(() => [...owners.keys()]),
     poll: (cursor, key) =>
-      Effect.succeed({
-        changes: [],
-        cursor: String(Number(cursor ?? 0) + 1),
-        owner: ownerOf(owners.get(key) ?? key),
-      }),
+      refusing.has(key)
+        ? Effect.fail(new PollFailed({ reason: `no account ${key}` }))
+        : Effect.succeed({
+            changes: [],
+            cursor: String(Number(cursor ?? 0) + 1),
+            owner: ownerOf(owners.get(key) ?? key),
+          }),
   });
   return {
     keysIn: (scope: string) =>
@@ -64,6 +67,7 @@ const world = () => {
           )
         )
       ),
+    refusing,
     watched: owners,
     state,
   };
@@ -138,4 +142,23 @@ test("a record from before owners were kept is nobody's until its next look", as
   await at.run(at.look);
   const looked = await at.run(at.kept.owners);
   assert.equal(looked.length, 2);
+});
+
+test("a key that goes on being looked at after its account went leaves no lock behind", async () => {
+  const at = world();
+  await at.run(at.look);
+  at.refusing.add("work");
+  await at.run(at.kept.forget(ownerOf("work")));
+  await at.run(at.look);
+  assert.deepEqual(at.keysIn("changes"), HOME);
+  assert.deepEqual(at.keysIn("changes-looking"), [`${onChanged.id}/home`]);
+});
+
+test("a refused look at a key with records keeps its lock and records", async () => {
+  const at = world();
+  await at.run(at.look);
+  at.refusing.add("work");
+  await at.run(at.look);
+  assert.equal(at.keysIn("changes").length, 4);
+  assert.equal(at.keysIn("changes-looking").length, 2);
 });

@@ -1,7 +1,7 @@
 // Deleting what changes() keeps for a key: by hand (the poll's reset), or for every key whose
 // cursor belongs to an account the person removed.
 import { Effect, Option } from "effect";
-import { call } from "iii-effect";
+import { call, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateKeys, stateTake } from "iii-effect/state";
 
@@ -30,6 +30,20 @@ export const clearRecords = (scope: string, placeKey: string) =>
       )
     )
   ).pipe(Effect.map((taken) => taken.flat()));
+
+/**
+ * Deletes a key's lock when the key has no records, as after a look at an account that is gone: the
+ * key may be that account's name, which would else come back with every look.
+ */
+export const dropLockWithoutRecords = (scope: string, placeKey: string) =>
+  call(stateGet, { key: placeKey, scope }).pipe(
+    Effect.flatMap((stored) =>
+      stored === null || stored === undefined
+        ? dropLock(placeKey, lockScopeOf(scope))
+        : Effect.void
+    ),
+    saidOnce(`deleting the lock of ${scope}/${placeKey}`)
+  );
 
 /**
  * What the records under `key` keep about accounts. They are found by their keys in state, not by
