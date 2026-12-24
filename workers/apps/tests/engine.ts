@@ -80,6 +80,8 @@ export interface World {
   guardSays: Schema.Json | undefined;
   /** Whether automations may only read and tell the person. */
   onlyReads: boolean;
+  /** Whether the worker's settings could not be read yet, so that it goes by the ones it ships. */
+  settingsUnread: boolean;
   /** What a model answers a thinking step. */
   modelSays: Readonly<Record<string, string>>;
   /** Functions whose worker is away. */
@@ -94,6 +96,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   guardSays: undefined,
   gone: [],
   modelSays: {},
+  settingsUnread: false,
   marks: {},
   onlyReads: false,
   held: [],
@@ -282,7 +285,11 @@ export const onWorld = async <A, E>(
   ).pipe(
     Layer.provideMerge(triggersLayer),
     Layer.provideMerge(storeLayer),
-    Layer.provide(settings.of({ ...SETTINGS, onlyReads: world.onlyReads })),
+    Layer.provide(
+      world.settingsUnread
+        ? settings.layer
+        : settings.of({ ...SETTINGS, onlyReads: world.onlyReads })
+    ),
     Layer.provideMerge(standIns(world)),
     Layer.provideMerge(
       testLayer({

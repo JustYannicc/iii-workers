@@ -13,7 +13,7 @@ import type {
   ThinkStep,
 } from "./definition.ts";
 import { apart } from "./links.ts";
-import { asText, fill, isList, judge } from "./values.ts";
+import { asText, fill, isList, isObject, judge } from "./values.ts";
 import type { Known } from "./values.ts";
 
 /** One finished call of a run, by the id `next` gave it. */
@@ -95,9 +95,18 @@ const argumentsOf = (step: CallingStep): Schema.Json => {
   if (step.kind === "think") {
     return { answer: step.answer, prompt: step.prompt };
   }
-  const options = step.options.map((label) => ({ label }));
+  return { options: step.options, question: step.question };
+};
+
+/** What a call is sent. The title of a question is no text a run fills. */
+const payloadOf = (step: CallingStep, filled: Schema.Json): Schema.Json => {
+  if (step.kind !== "ask" || !isObject(filled)) {
+    return filled;
+  }
+  const { options, question = "" } = filled;
+  const labels = isList(options) ? options.map((label) => ({ label })) : [];
   return {
-    questions: [{ header: headerOf(step), options, question: step.question }],
+    questions: [{ header: headerOf(step), options: labels, question }],
   };
 };
 
@@ -117,13 +126,19 @@ const request = (
   }
   const filled = fill(argumentsOf(step), known);
   const shown = fill(argumentsOf(step), known, apart);
+  if (!shown.ok) {
+    return lacks(step, shown.missing);
+  }
   return filled.ok
     ? ended({
         callId,
         function: functionOf(step),
         kind: "call",
-        payload: step.kind === "ask" && shown.ok ? shown.value : filled.value,
-        shown: shown.ok ? shown.value : filled.value,
+        payload: payloadOf(
+          step,
+          step.kind === "ask" ? shown.value : filled.value
+        ),
+        shown: payloadOf(step, shown.value),
         step: step.id,
         title: step.title,
       })
