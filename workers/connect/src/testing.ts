@@ -82,7 +82,8 @@ export interface Answer {
   readonly content_type?: string | null;
   /**
    * The answer's paging, redirect and rate-limit headers; none unless given. A redirect is one with
-   * its status and `location`: the stand-in follows none, and tells a request with `redirects` of it.
+   * its status and `location`: the stand-in follows none, and tells a write and a
+   * request with `redirects` of it.
    */
   readonly headers?: Readonly<Record<string, string>>;
 }
@@ -338,15 +339,19 @@ export const withConnect = (
                 )
               ),
       };
-      // Without a service there is no address to be within.
-      if (input.redirects === undefined || at === undefined) {
+      // Without a service there is no address to be within. Only a write is told of a redirect it did
+      // not ask about.
+      const isTold =
+        input.redirects !== undefined ||
+        (input.method !== "GET" && headers.location !== undefined);
+      if (at === undefined || !isTold) {
         return answered;
       }
       const url = yield* sendsTo(at, input);
       const { location } = headers;
       return {
         ...answered,
-        ...redirectTold(at, url, input.redirects, reply.status, location),
+        ...redirectTold(at, url, input, reply.status, location),
       };
     });
   // Key material goes only to the service's own worker, refused before anything is recorded, and
