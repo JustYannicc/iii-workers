@@ -21,7 +21,7 @@ import type { Guests } from "./event-guests.ts";
 import {
   isTheirOwnWhole,
   isWholeAsRead,
-  readThere,
+  readToChange,
   sendIfStillAs,
 } from "./event-now.ts";
 import { remindersOf } from "./events.ts";
@@ -83,7 +83,7 @@ const movesIt = (input: Input) =>
 const changesTimes = (input: Input) =>
   movesIt(input) || input.recurrence !== undefined;
 
-const WHICH = ["account", "calendar_id", "id"];
+const WHICH = ["account", "calendar_id", "id", "version"];
 /** What Google keeps for each account by itself. */
 const OWN_VIEW = new Set([...WHICH, "reminders"]);
 /** That, and what guests do not see: the event's look in this calendar. */
@@ -249,7 +249,7 @@ export const updateEventLive = implement(updateEvent, (asked) =>
     if (!changesOnly(input, OWN_VIEW)) {
       yield* notAnothersPrimary(input.account, calendarId, updateAnyEvent);
     }
-    const current = yield* readThere(input);
+    const current = yield* readToChange(input);
     if (!changesOnly(input, NOT_SEEN)) {
       yield* reachesNobody(input, current);
     }
@@ -270,7 +270,7 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
     log.set({ event_id: input.id });
     const calendarId = input.calendar_id ?? PRIMARY;
     yield* isCalled(input.account, calendarId, input.calendar_name);
-    const current = yield* readThere(input);
+    const current = yield* readToChange(input);
     yield* isWholeAsRead(input, current, input);
     yield* isPublicAs(input.account, calendarId, input.public_calendar);
     yield* heldTo(

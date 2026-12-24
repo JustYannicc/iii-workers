@@ -24,6 +24,7 @@ const series = {
     { email: "bo@example.com", responseStatus: "declined" },
   ],
   end: { dateTime: "2026-12-09T18:00:00-06:00", timeZone: "America/Chicago" },
+  etag: '"1"',
   iCalUID: "yoga1@example.com",
   id: "yoga1",
   organizer: { email: "ada@example.com", self: true },

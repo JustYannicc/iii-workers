@@ -3,7 +3,11 @@
 import { Effect } from "effect";
 
 import { AsksFirst, heldTo, leftTo } from "./asks.ts";
-import { ChangedMeanwhile, EventCancelled } from "./common.ts";
+import {
+  CannotTellVersion,
+  ChangedMeanwhile,
+  EventCancelled,
+} from "./common.ts";
 import { EventList, eventsAt, GoogleEvent, PRIMARY } from "./google.ts";
 import { service } from "./service.ts";
 
@@ -30,18 +34,28 @@ export const readThere = (which: Which) =>
   );
 
 /**
- * Looks at the event once more, the last thing before a change of it, and fails with
- * ChangedMeanwhile when it is no longer the version `seen` that was judged.
+ * Fails unless the event is the version `said`: with CannotTellVersion when Google does not say
+ * which it is, also when the call names none.
  */
-export const stillAs = Effect.fnUntraced(function* stillAs(
-  which: Which,
-  seen: GoogleEvent
+export const isVersion = Effect.fnUntraced(function* isVersion(
+  { etag, id }: GoogleEvent,
+  said: string | undefined = etag
 ) {
-  const now = yield* readThere(which);
-  if (now.etag !== seen.etag) {
-    return yield* new ChangedMeanwhile({ event_id: which.id });
+  if (etag === undefined) {
+    return yield* new CannotTellVersion({ event_id: id });
+  }
+  if (etag !== said) {
+    return yield* new ChangedMeanwhile({ event_id: id });
   }
 });
+
+/** The event to change, which is there and the version the call names, when it names one. */
+export const readToChange = (which: Which & { readonly version?: string }) =>
+  readThere(which).pipe(Effect.tap((event) => isVersion(event, which.version)));
+
+/** Looks at the event once more, the last thing before a change of it: is it as it was `seen`? */
+export const stillAs = (which: Which, seen: GoogleEvent) =>
+  readThere(which).pipe(Effect.flatMap((event) => isVersion(event, seen.etag)));
 
 /** What Google answers a change meant for another version of the event than it has. */
 const OTHER_VERSION = 412;

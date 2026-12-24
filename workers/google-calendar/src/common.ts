@@ -37,7 +37,7 @@ export class EventCancelled extends Schema.TaggedError<EventCancelled>()(
   }
 }
 
-/** Somebody changed the event between the look at it and the change. Nothing was done. */
+/** The event has another version than the call names, or than it had at the first look. */
 export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
   "ChangedMeanwhile",
   {
@@ -50,6 +50,36 @@ export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
     return `Event ${this.event_id} was changed meanwhile. ${this.how}`;
   }
 }
+
+/** The version of an event a change that runs is meant for, when the caller read it. */
+export const version = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "The version of the event that was read, as google-calendar::events::get gives it: with it nothing is done once somebody changed the event since. Without it only a change after this call's own look is seen.",
+  })
+);
+
+/** Google did not say which version of the event it has, so nobody could tell a change of it. */
+export class CannotTellVersion extends Schema.TaggedError<CannotTellVersion>()(
+  "CannotTellVersion",
+  {
+    event_id: Schema.String,
+    how: Schema.tag(
+      "Nothing was done. The person does it in Google Calendar, or try again later."
+    ),
+  }
+) {
+  override get message() {
+    return `Google did not say which version of event ${this.event_id} it has. ${this.how}`;
+  }
+}
+
+/** What a change of an event fails with when it is gone, or not the one the call is about. */
+export const NotThatEvent = Schema.Union([
+  CannotTellVersion,
+  ChangedMeanwhile,
+  EventCancelled,
+]);
 
 /** The calendar has an event with this UID already, which importing it again would replace. */
 export class AlreadyThere extends Schema.TaggedError<AlreadyThere>()(
