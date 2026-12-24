@@ -27,6 +27,8 @@ export { markedFunctions } from "./marked.ts";
 export { asking } from "./marks.ts";
 export type { Asks, LineOf, Mark, Marks } from "./marks.ts";
 export { NotWhatWasApproved, one, several } from "./names.ts";
+export { peopleWithin } from "./people.ts";
+export { shownText } from "./shown-adf.ts";
 export type { Name, Names } from "./names.ts";
 export {
   calledAs,

@@ -44,7 +44,9 @@ export type Line = { readonly says: string } | { readonly cannotShow: string };
 /**
  * How a function asks, for a worker's own site, failures and services:
  * `const asks = asking<Site, Failure, R>({ people })`, then `asks({ … })` per function. `people`
- * reads what the people of a call are called, in the order of the ids it is given.
+ * reads what the people of a call are called, in the order of the ids it is given. `mentions`
+ * answers the account ids of those a call mentions in texts only the worker can read; the call
+ * comes without its names, account and site.
  */
 export const asking =
   <S, F, R>(reads: {
@@ -52,6 +54,7 @@ export const asking =
       ids: readonly string[],
       at: S
     ) => Effect.Effect<readonly string[] | undefined, F, R>;
+    readonly mentions?: (call: Given) => readonly string[];
   }) =>
   <K extends string = never>(how: {
     /** What the things it names by id are called; people are looked up by themselves. */
@@ -67,7 +70,8 @@ export const asking =
   }): Asking<S, F, R> => {
     const also = Object.entries(how.also ?? {});
     const named: Names<S, F, R> = how.names ?? {};
-    const everyone = (given: Given) => peopleIn(given, how.people ?? []);
+    const everyone = (given: Given) =>
+      peopleIn(given, how.people ?? [], reads.mentions);
     return {
       line: (given, most) => {
         const ids = everyone(given);
