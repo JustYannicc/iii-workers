@@ -96,6 +96,8 @@ export const deleteWatch = defineFunction({
   error: WriteFailure,
   id: "google-forms::watches::delete",
   input: Schema.Struct({ account, form_id: formId, watch_id: watchId }),
+  keeps:
+    "Nothing of the form goes, and google-forms::watches::create makes such a watch again.",
   onBehalf: "nobody_else",
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });

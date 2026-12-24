@@ -62,6 +62,8 @@ export const trashForm = defineFunction({
   error: RunFailure,
   id: "google-forms::forms::trash",
   input: on({ restore }),
+  keeps:
+    "Drive's bin gives the form back for 30 days, and restore takes it out again.",
   onBehalf: "nobody_else",
   output: Trashed,
 });
