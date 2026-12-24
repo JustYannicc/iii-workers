@@ -76,7 +76,7 @@ export const EXAMPLE = {
 
 export const saveAutomation = defineFunction({
   description:
-    "Saves an automation the person described: what starts it and the steps it takes. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. Give an id to change one that exists.",
+    "Saves an automation the person described: what starts it and the steps it takes. The person may be asked to confirm it first. Then it works at once, with no deployment, and stays after a restart. Unless this worker's settings allow more, its steps only read, and tell the person with notify::send; a call that sends, spends, deletes for good or changes something at home, where allowed, waits for the person's yes on every run. To change one that exists, give its id and revision and all of it, as apps::automations::get answers it: what is left out is gone.",
   error: Schema.Union([
     NotSaved,
     NoSuchAutomation,
@@ -98,7 +98,7 @@ export const saveAutomation = defineFunction({
     revision: Schema.optionalKey(
       Schema.Int.annotate({
         description:
-          "The revision apps::automations::get answered: the save is refused when somebody changed or switched it since.",
+          "The revision apps::automations::get answered. A change needs it, and is refused when somebody changed or switched the automation since.",
       })
     ),
   }).annotate({ examples: [EXAMPLE] }),

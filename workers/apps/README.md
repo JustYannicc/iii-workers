@@ -94,7 +94,7 @@ What it does not do: catch up on a schedule missed while the engine was off, or 
 | --- | --- | --- |
 | `apps::list` | Every app, automations first and iii's own parts last: a title, one sentence, since when it is connected, and how many tools, events, schedules, web addresses and reactions it has | `CallFailed` |
 | `apps::get` | Everything about one app, by the name `apps::list` gives | `AppNotFound`, `CallFailed` |
-| `apps::automations::save` | Stores an automation, or changes one by its `id`; answers which functions ask the person first | `NotSaved`, `NoSuchAutomation`, `ChangedMeanwhile`, `CallFailed` |
+| `apps::automations::save` | Stores an automation, or changes one by its `id` and the `revision` it was read at. A change replaces the whole automation; the question for the person's yes says what is different, as far as the line has room, and counts the rest, or that it could not be compared. Answers which functions ask the person first | `NotSaved`, `NoSuchAutomation`, `ChangedMeanwhile`, `CallFailed` |
 | `apps::automations::list` | The automations, whether each is on, and why one was stopped | `CallFailed` |
 | `apps::automations::get` | One whole: definition, diagram and latest runs | `NoSuchAutomation`, `CallFailed` |
 | `apps::automations::switch` | On, off, or out of the list; nothing is deleted for good | `NoSuchAutomation`, `ChangedMeanwhile`, `NotAllowedHere`, `CallFailed` |
@@ -138,7 +138,7 @@ It says that something changed and not what: read `apps::list` again. It is rais
 
 `apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::automations::list`, `get`, `switch` and `run` need none either: they reach nothing the person did not see saved.
 
-**Put `apps::automations::save` in approval-gate's `always_ask`.** A run is asked for call by call, but a call that needs no approval, such as fetching a page, can carry what the run read to an address, and a saved mistake does so every time, long after the chat. The approval shows one line: what starts the automation, the addresses and recipients written in it, and what it calls, with a count of what did not fit in the 256 characters the gate shows. A run has the deployment's own rules for agents, not those of the chat that saved it; the automation keeps that chat's id (`savedIn`).
+**Put `apps::automations::save` in approval-gate's `always_ask`.** A run is asked for call by call, but a call that needs no approval, such as fetching a page, can carry what the run read to an address, and a saved mistake does so every time, long after the chat. The approval shows one line: what starts the automation, the addresses and recipients written in it, what it calls and, for a change, what is different, with a count of what did not fit in the 256 characters the gate shows. A run has the deployment's own rules for agents, not those of the chat that saved it; the automation keeps that chat's id (`savedIn`).
 
 `apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
 

@@ -19,8 +19,6 @@ import type { CallFailed } from "iii-effect/contract";
 import { changed } from "../contracts.ts";
 import { announce } from "./announce.ts";
 import type { Automation, RunRow } from "./contracts.ts";
-import { everyStep } from "./definition.ts";
-import type { Step } from "./definition.ts";
 import {
   approvalsPending,
   GO_ON,
@@ -33,7 +31,7 @@ import {
   sessionMessages,
 } from "./harness.ts";
 import type { Message } from "./message.ts";
-import { functionOf } from "./next.ts";
+import { calledBy } from "./next.ts";
 import { awayNow } from "./only-reads.ts";
 import { Store } from "./store.ts";
 import type { Ended, Run } from "./store.ts";
@@ -89,17 +87,6 @@ const runIdOf = (
         .slice(0, 32);
 };
 
-/** All a run may call: what its steps name, nothing else on the engine. */
-export const allowedFor = (steps: readonly Step[]): readonly string[] => [
-  ...new Set(
-    everyStep(steps).flatMap((step) =>
-      step.kind === "ask" || step.kind === "call" || step.kind === "think"
-        ? [functionOf(step)]
-        : []
-    )
-  ),
-];
-
 const send = (run: Run, message: string, key: string) => {
   const chat = chatOf(run);
   return call(
@@ -109,7 +96,8 @@ const send = (run: Run, message: string, key: string) => {
       message,
       model: MODEL,
       options: {
-        functions: { allow: allowedFor(run.steps), deny: [] },
+        // What its steps name, and nothing else on the engine.
+        functions: { allow: calledBy(run.steps), deny: [] },
         max_turns: MOST_CALLS,
         system_prompt: "A saved automation runs here. No model reads this.",
         system_prompt_strategy: "override",

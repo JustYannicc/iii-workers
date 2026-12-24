@@ -2,9 +2,13 @@
 import { randomUUID } from "node:crypto";
 
 import { Clock, Cron, Effect, Equal, Option, Result, Schema } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import {
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+  saidOnce,
+} from "iii-effect";
 import { runPreCallChain } from "iii-effect-adapters/tool-gate";
-import { implementDescription } from "person-approval";
 
 import { settings } from "../settings.ts";
 import { change, existing, follow } from "./changing.ts";
@@ -20,8 +24,10 @@ import { cronOf } from "./cron.ts";
 import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import { describeSaving } from "./describe-save.ts";
+import { differences } from "./differences.ts";
 import { readFacts } from "./facts.ts";
 import { thinkingModel } from "./model.ts";
+import { calledBy } from "./next.ts";
 import { notOnlyReads } from "./only-reads.ts";
 import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
@@ -215,14 +221,24 @@ const changedOf = (
   return stoppedAt === undefined ? noted : { ...noted, stoppedAt };
 };
 
+const READ_FIRST =
+  "A change replaces the whole automation, and what is left out is gone. Read it with apps::automations::get, change that, and send all of it back with its revision.";
+
 export const saveLive = implement(
   saveAutomation,
   ({ id, on: wanted, revision, ...definition }) =>
     Effect.gen(function* save() {
       const log = yield* EvlogLogger;
       const was = id === undefined ? undefined : yield* existing(id);
-      if (was !== undefined && (revision ?? was.revision) !== was.revision) {
+      if (
+        was !== undefined &&
+        revision !== undefined &&
+        revision !== was.revision
+      ) {
         return yield* new ChangedMeanwhile({ id: was.id });
+      }
+      if (was !== undefined && revision === undefined) {
+        return yield* new NotSaved({ problems: [READ_FIRST] });
       }
       const { asks, older, problems } = yield* inspect(definition);
       if (problems.length > 0) {
@@ -257,7 +273,39 @@ export const saveLive = implement(
     })
 );
 
-export const describeSaveLive = implementDescription(
+/** The gate waits half a second for the line, for what it asks before it too. */
+const LOOK = "150 millis";
+
+/** What the person is asked: for a change, also what it makes different of the one that is there. */
+export const describeSaveLive = implement(
   describeSave,
-  describeSaving
+  ({ arguments: input }) =>
+    Effect.gen(function* describeOne() {
+      const { id, revision } = input;
+      if (id === undefined) {
+        return { summary: describeSaving(input) };
+      }
+      const was = yield* existing(id).pipe(
+        Effect.timeout(LOOK),
+        saidOnce("reading what a change is made to"),
+        Effect.map(Option.getOrUndefined)
+      );
+      // Compared with another one than it was made from, the line would not be about this change.
+      const changes =
+        was === undefined || was.revision !== revision
+          ? "unread"
+          : differences(was, input);
+      const calledBefore = new Set(
+        was === undefined ? [] : calledBy(was.steps)
+      );
+      // On as it was, it is not switched. Off again still ends a run that somebody started by hand.
+      const { on, ...unswitched } = input;
+      return {
+        summary: describeSaving(
+          on === true && was?.on === true ? unswitched : input,
+          changes,
+          calledBefore
+        ),
+      };
+    })
 );

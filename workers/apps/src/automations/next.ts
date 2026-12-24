@@ -3,6 +3,7 @@
 // after any restart from what the harness kept, and no step is made twice.
 import type * as Schema from "effect/Schema";
 
+import { everyStep } from "./definition.ts";
 import type {
   AskStep,
   CallStep,
@@ -86,6 +87,17 @@ export const functionOf = (step: CallingStep): string => {
   }
   return step.kind === "think" ? THINK : ASK;
 };
+
+/** Every function the steps call, each once. */
+export const calledBy = (steps: readonly Step[]): readonly string[] => [
+  ...new Set(
+    everyStep(steps).flatMap((step) =>
+      step.kind === "ask" || step.kind === "call" || step.kind === "think"
+        ? [functionOf(step)]
+        : []
+    )
+  ),
+];
 
 /** Its arguments, not filled yet. */
 const argumentsOf = (step: CallingStep): Schema.Json => {
