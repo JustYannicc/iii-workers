@@ -129,6 +129,7 @@ const assignee = {
 const PEOPLE = (...ids: readonly number[]) =>
   `GET /api/v2/users/show_many.json?ids=${ids.join("%2C")}`;
 const TICKET = ["GET /api/v2/tickets/7.json", PEOPLE(901)];
+const TOKENS = "GET /api/v2/api_tokens.json?include_users=true";
 const OTHER = [
   { subject: "Another jam" },
   { address: "grace@example.com" },
@@ -392,9 +393,10 @@ export const changes: readonly Change[] = [
         target_comment: "Same jam",
         target_comment_is_public: true,
       },
-      line: 'Zendesk: Merge "Again" (8) of "agent905@example.com" with "agent77@example.com" into "Printer jam" (7) of "ada@example.com": merged private, no text; other PUBLIC "Same jam". Its people can then read both; no undo. As account "work"',
+      line: 'Zendesk: Merge "Again" (8) of "agent905@example.com" with "agent77@example.com", files "jam.png, prices.pdf (internal)" into "Printer jam" (7) of "ada@example.com": merged private; other PUBLIC "Same jam". Its people see both; no undo. As account "work"',
       paths: [
         ...TICKET,
+        "GET /api/v2/tickets/8/comments.json?include_inline_images=true&page%5Bsize%5D=100&sort=created_at",
         "GET /api/v2/tickets/8.json",
         PEOPLE(905, 77, 42),
         "POST /api/v2/tickets/7/merge",
@@ -424,7 +426,9 @@ export const changes: readonly Change[] = [
       },
       method: "POST",
       now: {
+        "copied in": "nobody",
         "merged copied in": "agent77@example.com",
+        "merged files": "jam.png, prices.pdf (internal)",
         "merged requester": "agent905@example.com",
         "merged ticket": "Again",
         requester: "ada@example.com",
@@ -446,26 +450,34 @@ export const changes: readonly Change[] = [
     expected: {
       // Zendesk removes only a token that is off.
       body: { api_token: { active: false } },
-      line: `Delete FOR GOOD the Zendesk API token "Support" (4), made "2026-01-01": everything signing in with it stops at once. Zendesk doesn't say who uses it. As account "work"`,
+      line: `Delete FOR GOOD the Zendesk API token "Support" (4), made "2026-01-01" by "ada@example.com" for "agent42@example.com", last used 2026-12-20: everything signing in with it stops at once. As account "work"`,
       paths: [
-        "GET /api/v2/api_tokens.json",
+        TOKENS,
+        PEOPLE(42),
         "PUT /api/v2/api_tokens/4.json",
         "DELETE /api/v2/api_tokens/4.json",
       ],
     },
     fields: {
       account,
+      assigned_to_now: [{ assigned_to_now: "di@example.com" }],
       created_now: [{ created_now: "2026-02-02" }],
       description_now: [{ description_now: "Else" }],
       id: [{ id: 55 }],
+      last_used_now: [{ last_used_now: "2026-12-01" }],
+      made_by_now: [{ made_by_now: "di@example.com" }],
     },
     input: {
       account: "work",
+      assigned_to_now: "agent42@example.com",
       created_now: "2026-01-01",
       description_now: "Support",
       id: 4,
+      // Used again since: the day alone is compared.
+      last_used_now: "2026-12-20T01:00:00Z",
+      made_by_now: "ada@example.com",
     },
-    otherwise: [{ name: "Sales" }],
+    otherwise: [{ name: "Sales" }, { address: "grace@example.com" }],
   }),
   change({
     contract: contracts.deleteOAuthClient,
@@ -503,7 +515,7 @@ export const changes: readonly Change[] = [
     expected: {
       body: { api_token: { active: false } },
       line: 'Change the Zendesk API token "Support" (4): turn it OFF, so whatever uses it is cut off. As account "work"',
-      paths: ["GET /api/v2/api_tokens.json", "PUT /api/v2/api_tokens/4.json"],
+      paths: [TOKENS, "PUT /api/v2/api_tokens/4.json"],
     },
     fields: {
       account,

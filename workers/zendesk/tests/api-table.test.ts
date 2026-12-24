@@ -12,8 +12,8 @@ import type { Entry } from "../src/api-table.ts";
 import { asksOf } from "../src/api-writes.ts";
 import { apiWrite, describeApiWrite } from "../src/contracts.ts";
 import { allowed, lineOf, linesOf } from "./gate.ts";
-import { ok } from "./harness.ts";
-import { SIDE, world } from "./there.ts";
+import { ok, rawTicket } from "./harness.ts";
+import { comment, SIDE, world } from "./there.ts";
 
 type Call = typeof apiWrite.input.Type;
 
@@ -29,6 +29,7 @@ const IDS = new Map([
   ["view_id", "50"],
 ]);
 const CALLED = new Map([
+  ["copied in", "nobody"],
   ["merged copied in", "agent77@example.com"],
   ["merged requester", "agent905@example.com"],
   ["merged ticket", "Again"],
@@ -86,7 +87,7 @@ for (const entry of TABLE) {
       }
     }
     for (const [thing, called] of Object.entries(call.now ?? {})) {
-      for (const one of called.split(", ")) {
+      for (const one of called === "nobody" ? [] : called.split(", ")) {
         assert.ok(line.includes(`"${one}"`), `${thing} is not in: ${line}`);
       }
     }
@@ -155,12 +156,21 @@ test("each comment of a merge is said with whether it is public, whatever order 
 });
 
 test("a merge changes nothing when somebody else would be let in", async () => {
-  const call = callOf(MERGE);
+  // Without words of its own: with somebody copied in on both, they leave no room.
+  const call = {
+    ...callOf(MERGE),
+    fields: {
+      merged_ticket_id: 8,
+      source_comment_is_public: false,
+      target_comment_is_public: false,
+    },
+  };
   const others = [
     { "merged requester": "bo@example.com" },
     { "merged copied in": "nobody" },
     { "merged copied in": "agent42@example.com" },
     { requester: "bo@example.com" },
+    { "copied in": "agent77@example.com" },
   ];
   const all = await Promise.all(
     others.map(
@@ -171,6 +181,100 @@ test("a merge changes nothing when somebody else would be let in", async () => {
   for (const ran of all) {
     assert.deepEqual([ran.failure, ran.changes], ["reads_otherwise", []]);
   }
+});
+
+const PUBLIC_MERGE = {
+  ...callOf(MERGE),
+  fields: {
+    merged_ticket_id: 8,
+    source_comment_is_public: false,
+    target_comment_is_public: true,
+  },
+  now: {
+    ...callOf(MERGE).now,
+    "merged files": "jam.png, prices.pdf (internal)",
+  },
+};
+const COMMENTS = "/api/v2/tickets/8/comments.json";
+
+test("the CCs of the ticket that stays are named, and one who is not stops the merge", async () => {
+  const there = world();
+  const ran = await allowed(apiWrite, PUBLIC_MERGE, (sent) =>
+    sent.path === "/api/v2/tickets/7.json"
+      ? ok({ ticket: rawTicket(7, "acme", { email_cc_ids: [77] }) })
+      : there(sent)
+  );
+  assert.deepEqual([ran.failure, ran.changes], ["reads_otherwise", []]);
+  const line = await lineOf(describeApiWrite, {
+    ...PUBLIC_MERGE,
+    now: {
+      ...PUBLIC_MERGE.now,
+      "copied in": "cy@example.com",
+      "merged files": "none",
+    },
+  });
+  assert.match(line, /\(7\) of "ada@example\.com" with "cy@example\.com": /u);
+});
+
+test("a merge whose comment is public names every file of the merged ticket, or is refused", async () => {
+  const { "merged files": _files, ...without } = PUBLIC_MERGE.now;
+  assert.match(
+    await lineOf(describeApiWrite, { ...PUBLIC_MERGE, now: without }),
+    /^This will be refused: give now\["merged files"\]/u
+  );
+  const there = world();
+  /** The merge as approved, with these pages of comments on the merged ticket. */
+  const merged = async (...pages: readonly ReturnType<typeof comment>[][]) =>
+    await allowed(apiWrite, PUBLIC_MERGE, (sent) => {
+      if (sent.path !== COMMENTS) {
+        return sent.method === "GET" ? there(sent) : ok({ done: true });
+      }
+      const at = Number(sent.query?.["page[after]"] ?? 0);
+      return ok({
+        comments: pages[at],
+        meta: { after_cursor: `${at + 1}`, has_more: at + 1 < pages.length },
+      });
+    });
+  const known = [
+    comment(1, true, [{ file_name: "jam.png", id: 31 }]),
+    comment(2, false, [{ file_name: "prices.pdf", id: 32 }]),
+  ];
+  const right = await merged(known.slice(0, 1), known.slice(1));
+  assert.equal(right.failure, undefined, right.said);
+  const more = await merged(known, [
+    comment(3, true, [{ file_name: "contract.pdf", id: 33 }]),
+  ]);
+  assert.deepEqual([more.failure, more.changes], ["reads_otherwise", []]);
+  const unnamed = await merged(known, [
+    comment(3, true, [{ file_name: null, id: 33 }]),
+  ]);
+  assert.deepEqual([unnamed.failure, unnamed.changes], ["not_found", []]);
+});
+
+test("a merge of ordinary length has a line that fits", async () => {
+  const line = await lineOf(describeApiWrite, {
+    ...PUBLIC_MERGE,
+    now: {
+      "copied in": "bo.brown@example.com",
+      "merged copied in": "cy.clark@example.com",
+      "merged files": "none",
+      "merged requester": "di.davis@example.com",
+      "merged ticket": "The printer on the third floor jams again",
+      requester: "ada.adams@example.com",
+      ticket: "Printer jam on the third floor since Monday",
+    },
+  });
+  assert.doesNotMatch(line, /refused/u, line);
+  assert.ok(line.length <= 256, line);
+});
+
+test("fields are told in the table's order, whatever the caller's", async () => {
+  const entry = entryAt("PUT", "/organizations/{organization_id}");
+  const [one, other] = await linesOf(describeApiWrite, [
+    { ...callOf(entry), fields: { details: "Paris", notes: "New" } },
+    { ...callOf(entry), fields: { notes: "New", details: "Paris" } },
+  ]);
+  assert.equal(one, other);
 });
 
 test("a deleted ticket is found past the first page, the newest deletion first", async () => {

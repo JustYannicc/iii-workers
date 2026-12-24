@@ -1,9 +1,9 @@
 // A write through zendesk::api::write: which entry of the table it is, what is wrong with it, and
 // what the person approving it reads. Pure.
 import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
-import type { Entry, Fields } from "./api-table.ts";
+import type { Entry, Fields, Named } from "./api-table.ts";
 import { PLACEHOLDER } from "./on-ticket.ts";
-import { fieldName, fitted, listing, quoted, whole } from "./words.ts";
+import { cut, fieldName, fitted, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
   readonly account?: string | undefined;
@@ -101,30 +101,45 @@ const wrongFields = (
     : undefined;
 };
 
-/** What `now` has to say of each thing an entry names, and what of it that is. */
-export const asksOf = ({ named }: Entry) =>
-  named.flatMap(({ by, people, thing }) => [
-    { its: by, thing },
-    ...(people === undefined
-      ? []
-      : [
-          {
-            its: "requester, by email address, or by name when Zendesk has none",
-            thing: people.requester,
-          },
-        ]),
-    ...(people?.others === undefined
-      ? []
-      : [
-          {
-            its: 'CCs, by email address with ", " between them, or nobody',
-            thing: people.others,
-          },
-        ]),
-  ]);
+const FILES =
+  'files, the oldest first, as "a.png, b.pdf (internal)" with (internal) after one on an internal note, or none (zendesk::api::read of its /comments with include_inline_images true gives them)';
 
-const wrongNames = (entry: Entry, now: Readonly<Record<string, string>>) => {
-  const asks = asksOf(entry);
+/** What `now` calls a ticket's files, when this call shows them to others. */
+export const filesOf = ({ files }: Named, fields: Fields) =>
+  files !== undefined && fields[files.when] === true ? files.thing : undefined;
+
+/** What `now` has to say of each thing a call names, and what of it that is. */
+export const asksOf = ({ named }: Entry, fields: Fields = {}) =>
+  named.flatMap((one) => {
+    const { by, people, thing } = one;
+    const files = filesOf(one, fields);
+    return [
+      { its: by, thing },
+      ...(people === undefined
+        ? []
+        : [
+            {
+              its: "requester, by email address, or by name when Zendesk has none",
+              thing: people.requester,
+            },
+          ]),
+      ...(people?.others === undefined
+        ? []
+        : [
+            {
+              its: 'CCs, by email address with ", " between them, or nobody',
+              thing: people.others,
+            },
+          ]),
+      ...(files === undefined ? [] : [{ its: FILES, thing: files }]),
+    ];
+  });
+
+const wrongNames = (
+  entry: Entry,
+  { fields, now = {} }: Pick<ApiWrite, "fields" | "now">
+) => {
+  const asks = asksOf(entry, fields);
   const missing = asks.find(({ thing }) => (now[thing] ?? "") === "");
   if (missing !== undefined) {
     return `give now["${missing.thing}"]: its ${missing.its}, as Zendesk has it now, which the person reads when approving`;
@@ -144,11 +159,45 @@ export const wrongWrite = (call: ApiWrite): string | undefined => {
   const entry = matched(call)?.entry;
   return entry === undefined
     ? unknown(call)
-    : (wrongFields(entry, call.fields ?? {}) ??
-        wrongNames(entry, call.now ?? {}));
+    : (wrongFields(entry, call.fields ?? {}) ?? wrongNames(entry, call));
 };
 
 const NOW = /\{now:(?<thing>[^}]+)\}/gu;
+
+/** A ticket's requester, its CCs and, where the call shows them to others, its files. */
+const onIt = (one: Named, { fields = {}, now = {} }: ApiWrite) => {
+  if (one.people === undefined) {
+    return "";
+  }
+  const others = peopleIn(now[one.people.others ?? ""]);
+  const files = now[filesOf(one, fields) ?? ""] ?? "none";
+  return [
+    ` of ${whole(now[one.people.requester] ?? "")}`,
+    others.length === 0 ? "" : ` with ${others.map(whole).join(", ")}`,
+    files === "none" ? "" : `, files ${whole(files)}`,
+  ].join("");
+};
+
+/** What a thing is called and its number, once when it has two names; a ticket with what is on it. */
+const calledIn = (
+  call: ApiWrite,
+  { entry, params }: Matched,
+  thing: string,
+  most: number
+) => {
+  const one = entry.named.find((each) => each.thing === thing);
+  if (one === undefined) {
+    return "";
+  }
+  const name = call.now?.[thing] ?? "";
+  const isFirst = entry.named.find((each) => each.id === one.id) === one;
+  return [
+    // A subject is a text: its number and its people say which ticket it is.
+    one.people === undefined ? whole(name) : cut(name, most),
+    isFirst ? ` (${params[one.id] ?? plain(call.fields?.[one.id] ?? "")})` : "",
+    onIt(one, call),
+  ].join("");
+};
 
 /** What the person approving the write reads. */
 export const writeLine = (call: ApiWrite) => {
@@ -156,34 +205,21 @@ export const writeLine = (call: ApiWrite) => {
   if (found === undefined) {
     return unknown(call);
   }
-  const { entry, params } = found;
-  // What a thing is called and its number, once when it has two names; a ticket with its people.
-  const called = (thing: string, most: number) => {
-    const one = entry.named.find((each) => each.thing === thing);
-    const id = one?.id ?? "";
-    const name = call.now?.[thing] ?? "";
-    const isFirst = entry.named.find((each) => each.id === id) === one;
-    const people = one?.people;
-    const others = peopleIn(call.now?.[people?.others ?? ""]);
-    return [
-      // A subject is a text: its number and its people say which ticket it is.
-      people === undefined ? whole(name) : quoted(name, most),
-      isFirst ? ` (${params[id] ?? plain(call.fields?.[id] ?? "")})` : "",
-      people === undefined
-        ? ""
-        : ` of ${whole(call.now?.[people.requester] ?? "")}`,
-      others.length === 0 ? "" : ` with ${others.map(whole).join(", ")}`,
-    ].join("");
-  };
+  const { entry } = found;
+  const called = (thing: string, most: number) =>
+    calledIn(call, found, thing, most);
   return fitted((most) => {
     const fields = call.fields ?? {};
     const given =
       entry.told?.(fields, most) ??
       listing(
-        ...Object.entries(fields).map(
-          ([name, value]) =>
-            `${name.replaceAll("_", " ")} ${entry.fields[name]?.shown(value, most) ?? ""}`
-        )
+        // In the table's order, whatever the caller's.
+        ...Object.entries(entry.fields)
+          .filter(([name]) => Object.hasOwn(fields, name))
+          .map(
+            ([name, kind]) =>
+              `${name.replaceAll("_", " ")} ${kind.shown(fields[name] ?? null, most)}`
+          )
       );
     const does = entry.says.replaceAll(NOW, (_, thing: string) =>
       called(thing, most)

@@ -35,6 +35,8 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
           created_at: "2026-01-01T00:00:00Z",
           description: "Reporting",
           id: 4,
+          last_used: null,
+          user_name: "Ada",
           visible_token: "…a1b2",
         },
       ],
@@ -70,9 +72,12 @@ test("API tokens, OAuth clients and their sign-ins are listed without a token or
   assert.deepEqual(tokens.tokens, [
     {
       active: true,
+      assigned_user_id: null,
       created_at: "2026-01-01T00:00:00Z",
       description: "Reporting",
       id: 4,
+      last_used_at: null,
+      made_by: "Ada",
     },
   ]);
   const clients = success(await run(call(listOAuthClients, {})));
