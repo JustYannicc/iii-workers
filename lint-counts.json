@@ -514,7 +514,6 @@
     "scripts/readme.ts": 2,
     "scripts/rename-plain.ts": 3,
     "scripts/worker-shape.ts": 5,
-    "scripts/worker-ui.ts": 1,
     "workers/anki/src/bridge.ts": 1,
     "workers/anki/src/bridged.ts": 3,
     "workers/anki/tests/suites/collection.ts": 2,

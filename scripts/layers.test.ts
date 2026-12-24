@@ -198,7 +198,7 @@ test("a layer that names nothing for its backend fails the backend, saying why",
   }
 });
 
-test("a comment or a string naming <layer>/backend is no import; an import is", async () => {
+test("a comment or a string naming <layer>/backend is no import; an import is", () => {
   const worker = folder({
     "src/index.ts": [
       '// import { backendContracts } from "chat/backend";',
@@ -209,7 +209,7 @@ test("a comment or a string naming <layer>/backend is no import; an import is", 
     ].join("\n"),
     "src/nested/more.ts": 'export { Refused } from "mail/backend";\n',
   });
-  const imports = await runtimeImports(path.join(worker, "src"));
+  const imports = runtimeImports(path.join(worker, "src"));
   assert.equal(servesLayer(imports, "messages"), true);
   assert.equal(servesLayer(imports, "mail"), true);
   assert.equal(servesLayer(imports, "chat"), false);
@@ -217,7 +217,7 @@ test("a comment or a string naming <layer>/backend is no import; an import is", 
   // A type is erased before the code runs: it serves nothing.
   assert.equal(servesLayer(imports, "notes"), false);
   assert.equal(servesLayer(imports, "messages/backend"), false);
-  const none = await runtimeImports(path.join(worker, "none"));
+  const none = runtimeImports(path.join(worker, "none"));
   assert.equal(none.size, 0);
 });
 
@@ -342,7 +342,7 @@ test("the messages layer names what messages-bridges serves, and bridges imports
   assert.ok(ids.every((id) => id.startsWith("messages-bridges::")));
   assert.equal(
     servesLayer(
-      await runtimeImports(path.join(root, "workers/messages-bridges/src")),
+      runtimeImports(path.join(root, "workers/messages-bridges/src")),
       "messages"
     ),
     true
