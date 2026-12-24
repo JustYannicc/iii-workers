@@ -15,7 +15,7 @@ import { listBooksLive, mintTokenLive, revokeTokenLive } from "../src/books.ts";
 import { listBooks, mintToken, revokeToken } from "../src/contracts.ts";
 import type { ListedEntry } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
-import { save, SCOPE } from "../src/store.ts";
+import { change, SCOPE } from "../src/store.ts";
 import { arranged, detailsOf } from "../ui/src/books.ts";
 import {
   books,
@@ -87,7 +87,7 @@ test("the list says which feeds have an address, and never a token or its hash",
   const { afterAgain, answers, ids, minted } = await Effect.runPromise(
     Effect.gen(function* listing() {
       const { has_token: _said, ...entry } = HARBOUR;
-      yield* save(entry);
+      yield* change(ASIN, () => entry);
       const before = yield* call(listBooks, {});
       const own = yield* call(mintToken, { asin: ASIN });
       const withOwn = yield* call(listBooks, {});

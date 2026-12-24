@@ -1,7 +1,10 @@
 // What the feeds had of a book, kept while it is out of them: on its own record when it was taken
 // out, beside the record's own account (`kept`) while another copy is tried, so a copy that fails or
 // never ends loses nothing. It goes only when another copy or an import takes its place.
-import type { Entry, Kept } from "./contracts.ts";
+import { Schema } from "effect";
+
+import { Kept } from "./contracts.ts";
+import type { Entry } from "./contracts.ts";
 
 /** The book the feeds have, or had last, with whose copy it is. */
 export const hadOf = (record: Entry | undefined): Kept | undefined => {
@@ -27,4 +30,14 @@ export const hadOf = (record: Entry | undefined): Kept | undefined => {
 export const keeping = (record: Entry | undefined) => {
   const kept = hadOf(record);
   return kept === undefined ? {} : { kept };
+};
+
+const isSame = Schema.toEquivalence(Kept);
+
+/** Whether two records have the same book of the feeds, or both none. */
+export const haveSame = (one: Entry | undefined, other: Entry | undefined) => {
+  const [had, has] = [hadOf(one), hadOf(other)];
+  return had === undefined || has === undefined
+    ? had === has
+    : isSame(had, has);
 };

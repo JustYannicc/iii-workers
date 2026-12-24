@@ -253,7 +253,7 @@ export const listBooks = defineFunction({
 
 export const addBook = defineFunction({
   description:
-    "Copies one book the person owns on Audible into storage and puts it in the feeds. One that was taken out comes back as it was, without a new copy, while its files are in storage and no other copy or import has replaced it; naming another account copies it from there instead. Takes minutes for a long book: it answers status copying after wait_seconds, and the same call again joins the copy under way.",
+    "Copies one book the person owns on Audible into storage and puts it in the feeds. One that was taken out comes back as it was, without a new copy, while its files are in storage and no other copy or import has replaced it; naming another account copies it from there instead. Takes minutes for a long book: it answers status copying after wait_seconds, and the same call again joins the copy under way. An imported book that is in the feeds is copied from Audible by it, and the copy replaces it.",
   error: Schema.Union([CopyFailed, CallFailed]),
   id: "audiobook-feed::books::add",
   // Copies the person's own book into their own storage and feeds: it costs nothing and reaches
