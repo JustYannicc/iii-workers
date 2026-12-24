@@ -345,6 +345,8 @@
       "sha256": "06af2acc09b67d96dbfa1aeb2b92422d8c183cb6d511cb5f250c05e399d80231",
       "base": "",
       "queries": [
+        "asyncConvertContentBodyRequest",
+        "bulkAsyncConvertContentBodyRequest",
         "checkContentPermission"
       ],
       "excluded": [
