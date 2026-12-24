@@ -686,7 +686,7 @@ test("an address is pointed at a key pair once approved, and only when the keys 
   });
   assert.equal(
     await lineOf(describeCreateCseIdentity, input),
-    'Have "bo@example.com" sign and encrypt with the key pair "k1", kept at "https://keys.example.com". Whoever holds the key can read that mail. As default account'
+    'Have "bo@example.com" sign and encrypt with the key pair "k1", kept at "https://keys.example.com". Whoever holds the key can read that mail. Google shows its certificate to the whole organization. As default account'
   );
   const moved = await allowed(
     updateCseIdentity,

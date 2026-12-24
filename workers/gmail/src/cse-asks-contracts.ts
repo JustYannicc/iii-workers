@@ -50,11 +50,17 @@ export const pairsOf = ({
 
 const several = (all: readonly string[]) => all.map(whole).join(" and ");
 
-const keysSaid = ({ primaryKeyPairId, signAndEncryptKeyPairs }: Pointed) =>
+const keysSaid = (
+  { primaryKeyPairId, signAndEncryptKeyPairs }: Pointed,
+  pair: string
+) =>
   signAndEncryptKeyPairs === undefined
-    ? `sign and encrypt with the key pair ${whole(primaryKeyPairId ?? "")}`
-    : `sign with the key pair ${whole(signAndEncryptKeyPairs.signingKeyPairId)} and encrypt with ${whole(signAndEncryptKeyPairs.encryptionKeyPairId)}`;
+    ? `sign and encrypt with ${pair} ${whole(primaryKeyPairId ?? "")}`
+    : `sign with ${pair} ${whole(signAndEncryptKeyPairs.signingKeyPairId)} and encrypt with ${whole(signAndEncryptKeyPairs.encryptionKeyPairId)}`;
 
+// Google "publishes the S/MIME certificate to a shared domain-wide directory so that people within a
+// Google Workspace organization can encrypt and send mail to the identity", when one is made:
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.cse.identities/create
 export const identityLine = (input: Pointed): Line => ({
   account: input.account,
   refused:
@@ -62,8 +68,17 @@ export const identityLine = (input: Pointed): Line => ({
     (input.signAndEncryptKeyPairs === undefined)
       ? "give either primaryKeyPairId or signAndEncryptKeyPairs"
       : undefined,
-  says: () =>
-    `Have ${addressed(input.emailAddress)} ${keysSaid(input)}, kept at ${several(input.kept_at)}${input.key_pairs_now === undefined ? "" : `, instead of ${several(input.key_pairs_now)}`}. Whoever holds the key can read that mail`,
+  says: ({ isAmple }) => {
+    const isNew = input.key_pairs_now === undefined;
+    const instead = isNew ? "" : `, instead of ${several(input.key_pairs_now)}`;
+    const reads = isAmple
+      ? "Whoever holds the key can read that mail"
+      : "Its holder reads that mail";
+    const shown = isAmple
+      ? ". Google shows its certificate to the whole organization"
+      : "; colleagues see its certificate";
+    return `Have ${addressed(input.emailAddress)} ${keysSaid(input, isAmple ? "the key pair" : "key pair")}, kept at ${several(input.kept_at)}${instead}. ${reads}${isNew ? shown : ""}`;
+  },
 });
 
 const CREATE = { id: "gmail::cse::identities::create" };
@@ -72,7 +87,7 @@ export const createCseIdentity = defineFunction({
   ...writes,
   ...CREATE,
   approvalDescribe: describeId(CREATE),
-  description: `Lets an address of a Gmail account send client-side encrypted mail with a key pair already uploaded. ${ASKS}`,
+  description: `Lets the main address of a Workspace account send client-side encrypted mail with a key pair already uploaded. Google shows its certificate to the whole organization, so that they can encrypt mail to it. ${ASKS}`,
   error: SendFailure,
   input: CreateInput.check(showsWhole(identityLine)),
   onBehalf: "sends",

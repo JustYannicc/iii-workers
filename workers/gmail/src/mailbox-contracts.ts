@@ -132,14 +132,17 @@ export const listThreads = defineFunction({
   }),
 });
 
+// The default of each is in Google's own description of the API:
+// https://gmail.googleapis.com/$discovery/rest?version=v1
+const dated = (unless: "dateHeader" | "receivedTime") =>
+  opt(
+    Schema.Literals(["receivedTime", "dateHeader"]).annotate({
+      description: `Date the message by when Gmail took it (receivedTime) or by its Date header (dateHeader); ${unless} unless given.`,
+    })
+  );
+
 const Placed = {
   account,
-  internal_date_source: opt(
-    Schema.Literals(["receivedTime", "dateHeader"]).annotate({
-      description:
-        "Date the message by when Gmail took it (receivedTime, the default) or by its Date header.",
-    })
-  ),
   raw: Schema.String.annotate({
     description:
       "The whole message as RFC 5322 text, base64 (standard or URL-safe). At most 25 MB; one over 5 MiB encoded travels by Gmail's upload endpoint.",
@@ -161,6 +164,7 @@ const Names = (what: string) =>
 const IMPORT = { id: "gmail::messages::import" };
 const ImportInput = Schema.Struct({
   ...Placed,
+  internal_date_source: dated("dateHeader"),
   labels: Names("Labels it gets"),
   never_mark_spam: opt(Schema.Boolean),
   process_for_calendar: opt(
@@ -192,6 +196,7 @@ export const insertMessage = defineFunction({
   id: "gmail::messages::insert",
   input: Schema.Struct({
     ...Placed,
+    internal_date_source: dated("receivedTime"),
     label_ids: opt(
       Schema.Array(Id).annotate({ description: "Such as INBOX and UNREAD." })
     ),

@@ -80,13 +80,18 @@ const UpdateInput = Schema.Struct({
   ),
   replyToAddress: opt(Schema.String),
   signature: opt(Schema.String),
-  treatAsAlias: opt(Schema.Boolean),
+  treatAsAlias: opt(
+    Schema.Boolean.annotate({
+      description:
+        "Google heeds it only for an added address, never for the account's own.",
+    })
+  ),
 });
 export const updateSendAs = defineFunction({
   ...writes,
   ...UPDATE,
   approvalDescribe: describeId(UPDATE),
-  description: `Changes the account's own address in Gmail's send-as settings: its name, reply-to address (where other people's answers go), signature (HTML), whether it is the default. Only the fields given change; what it was comes back as before. ${ASKS} Google lets only an administrator's service account change other send-as addresses: for those it refuses with NotOffered.`,
+  description: `Changes the account's own address in Gmail's send-as settings: its name, reply-to address (where other people's answers go), signature (HTML), whether it is the default, which vacation replies come from too. Google puts the signature under new mail written in Gmail itself. Where an administrator keeps people from changing their name, Google leaves it as it is without saying so. Only the fields given change; what it was comes back as before. ${ASKS} Google lets only an administrator's service account change other send-as addresses: for those it refuses with NotOffered.`,
   error: Schema.Union([SendFailure, NotOffered]),
   input: UpdateInput.check(showsWhole(sendAsLine)),
   onBehalf: "sends",
