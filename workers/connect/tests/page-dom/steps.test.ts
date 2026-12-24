@@ -166,6 +166,22 @@ test("what its worker says of the row stands on it without any account, read aga
   assert.equal(page.adds(), true);
 });
 
+test.each<[string, StepShown]>([
+  ["ends", { ended: { why: "This sign-in ended." } }],
+  ["is refused", { refused: { why: "Chat refused it." } }],
+])(
+  "what its worker says of the row is read as a sign-in %s by itself, and why it stopped stays",
+  async (_how, stopped) => {
+    const note = "A recent Chat sign-in did not finish.";
+    const page = await drawStep(ROW, { steps: [stopped] });
+    page.listNext({ ...ROW, note });
+    await page.add();
+    assert.equal(page.lists(), 2);
+    assert.equal(page.text().includes(note), true);
+    assert.match(dialog().textContent, /This sign-in ended|Chat refused it/u);
+  }
+);
+
 test("a QR code that cannot be drawn is said in words, and its other way stays", () => {
   // Connect sends none that large, so this one is given to the step itself.
   const container = document.createElement("div");
