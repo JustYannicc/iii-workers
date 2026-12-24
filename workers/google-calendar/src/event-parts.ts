@@ -90,6 +90,18 @@ export interface Rights {
   readonly guests_can_see_other_guests?: boolean;
 }
 
+/** What the guests of an event that is there may do before the call. */
+export interface RightsNow {
+  readonly guests_can_invite_others_now?: boolean;
+  readonly guests_can_modify_now?: boolean;
+}
+
+/** Whether a call refuses one of the two rights that come with the right to change the event. */
+const refusesOne = (input: Rights) =>
+  [input.guests_can_invite_others, input.guests_can_see_other_guests].includes(
+    false
+  );
+
 /** Rights in a row, the last after `word`: "invite others, change it or see each other". */
 const listed = (rights: readonly string[], word: "and" | "or") =>
   rights.length < 2
@@ -99,10 +111,15 @@ const listed = (rights: readonly string[], word: "and" | "or") =>
 /**
  * What guests may do, and what they may not. With the right to change it given, those to invite others
  * and to see the guests "are automatically enabled and cannot be turned off"
- * (https://support.google.com/calendar/answer/72143).
+ * (https://support.google.com/calendar/answer/72143): so too when guests may change it already and the
+ * call refuses them one of those.
  */
-export const rightsSaid = (input: Rights, { isAmple }: Room) => {
-  const isOpen = input.guests_can_modify === true;
+export const rightsSaid = (input: Rights & RightsNow, { isAmple }: Room) => {
+  const isOpenNow =
+    input.guests_can_modify === undefined &&
+    input.guests_can_modify_now === true;
+  const isOpen =
+    input.guests_can_modify === true || (isOpenNow && refusesOne(input));
   const rights = [
     [
       isOpen && !isAmple ? "invite" : "invite others",
@@ -118,12 +135,11 @@ export const rightsSaid = (input: Rights, { isAmple }: Room) => {
     rights.flatMap(([right, may]) => (may === given ? [right] : []));
   const [may, mayNot] = [those(true), those(false)];
   if (isOpen) {
-    const all = isAmple
-      ? "guests may change it, invite others and see each other"
-      : "guests may change it, invite, see each other";
+    const whoMay = `guests may ${isOpenNow ? "already " : ""}change it, `;
+    const all = `${whoMay}${isAmple ? "invite others and see each other" : "invite, see each other"}`;
     return mayNot.length === 0
       ? all
-      : `${all}, ${isAmple ? "although " : ""}set NOT to ${listed(mayNot, "or")}`;
+      : `${all}, ${isAmple ? "although" : "though"} set NOT to ${listed(mayNot, "or")}`;
   }
   const said = [
     may.length > 0 && `guests may ${listed(may, "and")}`,
@@ -137,3 +153,31 @@ export const rightsSaid = (input: Rights, { isAmple }: Room) => {
  * are not cut to a few letters for it, nor the call refused: the README lists what is left out then.
  */
 export const hasSpare = ({ isAmple, most }: Room) => isAmple || most >= 20;
+
+/**
+ * What the guests a call invites may do that nothing else in its line says: Google lets them invite
+ * others unless told not to
+ * (https://developers.google.com/workspace/calendar/api/v3/reference/events#guestsCanInviteOthers).
+ */
+export const spreads = (input: Rights & RightsNow, room: Room) => {
+  const {
+    guests_can_invite_others,
+    guests_can_invite_others_now = true,
+    guests_can_modify,
+    guests_can_modify_now,
+  } = input;
+  if (!hasSpare(room) || guests_can_modify === true) {
+    return;
+  }
+  if (guests_can_modify === undefined && guests_can_modify_now === true) {
+    // A right the call refuses them all the same is said with the others.
+    const said = room.isAmple
+      ? "change it and invite others"
+      : "change it and invite";
+    return refusesOne(input) ? undefined : said;
+  }
+  const isLeft =
+    guests_can_invite_others === undefined && guests_can_invite_others_now;
+  const said = room.isAmple ? "invite others" : "invite";
+  return isLeft ? said : undefined;
+};
