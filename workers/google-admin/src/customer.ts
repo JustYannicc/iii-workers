@@ -60,7 +60,7 @@ export const getCustomer = defineFunction({
 export const updateCustomer = defineFunction({
   ...asks(
     "google-admin::customer::update",
-    `Changes the Workspace account's own details: its secondary contact address, where Google writes about the account, its language, phone number or postal address. ${HANDS_BACK} The person reads every field whole, so change few in one call.`
+    `Changes the Workspace account's own details: its secondary contact address, where bills and Support's messages go and which Google may ask for to prove who runs the organization, its language, phone number or postal address. ${HANDS_BACK} The person reads every field whole, so change few in one call.`
   ),
   input: Schema.Struct({
     account,
@@ -86,11 +86,21 @@ export const updateCustomer = defineFunction({
         })
       ),
     }),
+    contact_now: Schema.optionalKey(
+      now(
+        "The contact address, given when it changes: alternateEmail in google-admin::customer::get,"
+      )
+    ),
     domain_now: now(
       "The Workspace's primary domain: customerDomain in google-admin::customer::get,"
     ),
   }).check(
     showsWhole(updateCustomerLine),
+    Schema.makeFilter(({ changes, contact_now }) =>
+      (changes.alternateEmail === undefined) === (contact_now === undefined)
+        ? true
+        : "contact_now goes with changes.alternateEmail, and only with it"
+    ),
     changesSomething(({ changes }) => changes)
   ),
   output: Schema.Struct({ ...Customer.fields, before: Before }),
@@ -111,7 +121,10 @@ export const customer = serve(
         "organization",
         { account: input.account, path: PATH },
         Customer,
-        ({ customerDomain }) => (customerDomain ?? null) === input.domain_now
+        ({ alternateEmail, customerDomain }) =>
+          (customerDomain ?? null) === input.domain_now &&
+          (input.contact_now === undefined ||
+            (alternateEmail ?? null) === input.contact_now)
       );
       const updated = yield* ask(
         {

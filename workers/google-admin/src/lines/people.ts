@@ -70,7 +70,7 @@ const nameSaid = ({ familyName, givenName }: Name) =>
   `name ${whole(givenName)} ${whole(familyName)}`;
 
 const COSTS = "may cost a licence every month; Google names no price";
-const MAY_COST = "may cost a licence monthly, no price known";
+const MAY_COST = "may cost money monthly, no price known";
 
 /** Where Google puts a new account that names no org unit. */
 const TOP = "/";
@@ -91,31 +91,38 @@ export const createUserLine = lineOf(
     most,
     isAmple
   ) => {
-    const fields = said(
-      {
+    const given = { ...user, orgUnitPath: user.orgUnitPath ?? TOP };
+    if (isAmple) {
+      const fields = {
         primaryEmail: whole,
-        name: isAmple
-          ? nameSaid
-          : ({ familyName, givenName }: Name) =>
-              `${whole(givenName)} ${whole(familyName)}`,
-        recoveryEmail: exact(isAmple ? "recovery address" : "recovery"),
-        recoveryPhone: isAmple
-          ? exact("recovery phone")
-          : (phone: string) => whole(phone),
+        name: nameSaid,
+        recoveryEmail: exact("recovery address"),
+        recoveryPhone: exact("recovery phone"),
         ...fieldsSaid(isAmple),
-        ...(!isAmple && {
-          changePasswordAtNextLogin: either(
-            "must change the password given on Connections",
-            "need not change the password given on Connections"
-          ),
-        }),
-      },
-      { ...user, orgUnitPath: user.orgUnitPath ?? TOP },
-      most
-    );
-    return isAmple
-      ? `Create the account ${fields}; its password is the one given on the Connections page. It ${COSTS}`
-      : `Create ${fields}${user.changePasswordAtNextLogin === undefined ? "; password as given on Connections" : ""}; ${MAY_COST}`;
+      };
+      return `Create the account ${said(fields, given, most)}; its password is the one given on the Connections page. It ${COSTS}`;
+    }
+    const fields = {
+      primaryEmail: whole,
+      name: ({ familyName, givenName }: Name) =>
+        `${whole(givenName)} ${whole(familyName)}`,
+      recoveryEmail: exact("recovery"),
+      recoveryPhone:
+        user.recoveryEmail === undefined
+          ? exact("recovery")
+          : (phone: string) => whole(phone),
+      ...fieldsSaid(isAmple),
+      changePasswordAtNextLogin: either("to be changed", "need not change"),
+      orgUnitPath: (path: string) => `in ${whole(path)}`,
+    };
+    const { changePasswordAtNextLogin, ...others } = given;
+    const password = joined([
+      "password from Connections",
+      changePasswordAtNextLogin === undefined
+        ? undefined
+        : fields.changePasswordAtNextLogin(changePasswordAtNextLogin),
+    ]);
+    return `Create ${said<typeof given>(fields, others, most)}; ${password}; ${MAY_COST}`;
   }
 );
 
@@ -166,8 +173,8 @@ export const setArchivedLine = lineOf(
         : `ARCHIVE ${whose}: no sign-in, no new mail. Takes an archive licence: on a flexible plan it COSTS MONEY every month`;
     }
     return isAmple
-      ? `Bring ${whose} back from the archive, with all its access. It needs a free licence of their edition: without one Google refuses`
-      : `Unarchive ${whose}, with all its access. Needs a free licence of their edition`;
+      ? `Bring ${whose} back from the archive, as it was before, suspended if it was. It needs a free licence of their edition, or Google refuses, and ${COSTS}`
+      : `Unarchive ${whose}, as it was before. Needs a free licence of their edition; ${MAY_COST}`;
   }
 );
 
@@ -190,8 +197,13 @@ export const undeleteUserLine = lineOf(
     },
     _most,
     isAmple
-  ) =>
-    `Bring back the deleted account of ${person(user, admin_now ?? "no")}, no. ${ending(id)}, in ${org_unit === undefined ? "an org unit Google picks" : `the org unit ${whole(org_unit)}`}, with all its access${admin_now === null ? "; Google does not say if they were an ADMIN" : ""}. It ${isAmple ? COSTS : MAY_COST}`
+  ) => {
+    const who = `${person(user, admin_now ?? "no")}, no. ${ending(id)}, in ${org_unit === undefined ? "an org unit Google picks" : `the org unit ${whole(org_unit)}`}, with all its access`;
+    const isUntold = admin_now === null;
+    return isAmple
+      ? `Bring back the deleted account of ${who}${isUntold ? "; Google does not say if they were an ADMIN" : ""}. It ${COSTS}`
+      : `Restore the deleted account of ${who}${isUntold ? "; if an ADMIN, Google does not say" : ""}; ${MAY_COST}`;
+  }
 );
 
 export const signOutLine = lineOf(
@@ -268,5 +280,5 @@ export const deleteAspLine = lineOf(
 
 export const invalidateCodesLine = lineOf(
   (user: OnUser) =>
-    `Make every backup code of ${person(user)} stop working: whoever holds one can no longer sign in with it, they themselves included`
+    `Make every backup code of ${person(user)} stop working FOR GOOD: nobody can sign in with one again, and they need new ones`
 );

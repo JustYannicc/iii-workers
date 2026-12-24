@@ -153,7 +153,7 @@ export const describeGenerateVerificationCodes = describeContract(
 export const invalidateVerificationCodes = defineFunction({
   ...asks(
     "google-admin::verification-codes::invalidate",
-    "Makes every backup verification code of a user stop working, such as when somebody else may have seen them. The user can no longer sign in with one either, until they have new ones."
+    "Makes every backup verification code of a user stop working for good, such as when somebody else may have seen them. The user can no longer sign in with one either, and needs new ones."
   ),
   input: Schema.Struct({ account, ...onUser }).check(
     showsWhole(invalidateCodesLine)

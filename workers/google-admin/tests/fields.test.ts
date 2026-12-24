@@ -3,7 +3,7 @@
 // until the line says it.
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
@@ -69,6 +69,37 @@ type Describe<I> = FunctionSpec<
 
 const asked = new Set<string>();
 
+/** What the samples name, as long as people's own names, addresses and devices often are. */
+const ORDINARY = new Map<string, string>([
+  ["1001", "115236789012345678901"],
+  ["1002", "115236789012345678902"],
+  ["123", `115236789012-${"a1b2c3d4".repeat(4)}.apps.googleusercontent.com`],
+  ["Ada", "Alexandra Montgomery"],
+  ["Bo", "Benjamin Montgomery"],
+  ["Pixel 9", "Samsung Galaxy S25 U"],
+  ["Sales", "Marketing Switzerland"],
+  ["a@example.com", "a.montgomery@example.com"],
+  ["ada@example.com", "alexandra.montgomery@example.com"],
+  ["ada@example.org", "alexandra.montgomery@example.org"],
+  ["bo@example.com", "benjamin.montgomery@example.com"],
+  ["example.com", "montgomery.example.com"],
+  ["hq@example.org", "headquarters.office@example.org"],
+  ["it@example.org", "information.technology@example.org"],
+  ["m1", "AFiQxQ8Qgd-rouSmcd2UnuvhYV__WXdacTgJhPEA"],
+  ["sales@example.com", "marketing.switzerland@example.com"],
+]);
+const ordinary = (value: Json): Json => {
+  if (isList(value)) {
+    return value.map(ordinary);
+  }
+  if (isObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([name, each]) => [name, ordinary(each)])
+    );
+  }
+  return isText(value) ? (ORDINARY.get(value) ?? value) : value;
+};
+
 /**
  * Tests that each sample, a change of `plain`, has a line of its own that the gate shows whole, and
  * that `plain` and the samples give every field there is.
@@ -85,6 +116,16 @@ const fields = <I extends object, O, E>(
     { ...plain, account: "work" },
     ...samples.map((each) => ({ ...plain, ...each })),
   ];
+  test(`${contract.id}: is not refused for names of an ordinary length`, () => {
+    const taken = Schema.decodeUnknownResult(contract.input);
+    assert.deepEqual(
+      inputs.flatMap((input) => {
+        const longer = ordinary(jsonOf({ ...input, account: "consulting" }));
+        return Result.isFailure(taken(longer)) ? [longer] : [];
+      }),
+      []
+    );
+  });
   test(`${contract.id}: every field is given, and changes the line`, async () => {
     const { definitions, schema } = Schema.toJsonSchemaDocument(contract.input);
     const given = new Set(pathsOf(jsonOf(inputs)));
@@ -189,9 +230,13 @@ fields(
   [
     { domain_now: "example.org" },
     { domain_now: null },
+    ...["hq@example.org", "old@example.org", null].map((contact_now) => ({
+      changes: { alternateEmail: "it@example.org" },
+      contact_now,
+    })),
+    { changes: { alternateEmail: "hr@example.org" }, contact_now: null },
     ...[
       { language: "de" },
-      { alternateEmail: "it@example.org" },
       { phoneNumber: "+15555550100" },
       ...[
         { addressLine1: "x" },
@@ -675,7 +720,7 @@ fields(
 );
 
 test("an ordinary first day fits in the line, with all that can only be set then", async () => {
-  const ordinary = {
+  const first = {
     changePasswordAtNextLogin: true,
     name: NAME,
     orgUnitPath: "/Sales",
@@ -684,27 +729,48 @@ test("an ordinary first day fits in the line, with all that can only be set then
     recoveryPhone: "+15555550100",
   };
   const longer = {
-    ...ordinary,
-    name: { familyName: "Oberholzer", givenName: "Maximilian" },
-    orgUnitPath: "/Sales/Switzerland",
-    primaryEmail: "m.oberholzer@example.com",
-    recoveryEmail: "max.oberholzer@example.org",
+    ...first,
+    name: { familyName: "Montgomery", givenName: "Alexandra" },
+    primaryEmail: "alexandra.montgomery@example.com",
+    recoveryEmail: "alexandra.montgomery@example.org",
   };
-  const [line = "", other = ""] = await linesOf(admin.describeCreateUser, [
-    { account: "work", user: ordinary },
-    { account: "work", user: longer },
+  const { recoveryEmail: _none, ...phoneOnly } = longer;
+  const [line = "", , labelled = ""] = await linesOf(admin.describeCreateUser, [
+    { account: "work", user: first },
+    { account: "consulting", user: longer },
+    {
+      account: "consulting",
+      user: { ...phoneOnly, orgUnitPath: "/Sales/Switzerland and Austria" },
+    },
   ]);
   assert.equal(
     line,
-    'Create "ada.lovelace@example.com", "Ada" "Lovelace", recovery "ada.lovelace@example.org", "+15555550100", org unit "/Sales", must change the password given on Connections; may cost a licence monthly, no price known. As account "work"'
+    'Create "ada.lovelace@example.com", "Ada" "Lovelace", recovery "ada.lovelace@example.org", "+15555550100", in "/Sales"; password from Connections, to be changed; may cost money monthly, no price known. As account "work"'
   );
-  assert.doesNotMatch(other, /refused/u);
+  assert.match(labelled, /recovery "\+15555550100"/u);
 });
 
 const changing = (manager: string) => ({
   ...user,
   admin_now: "no" as const,
   changes: { customSchemas: { Staff: { manager } } },
+});
+
+test("the work account comes off an ordinary phone, with what that may erase", async () => {
+  const [line = ""] = await linesOf(admin.describeWipeMobile, [
+    {
+      account: "consulting",
+      device: "AFiQxQ8Qgd-rouSmcd2UnuvhYV__WXdacTgJhPEA",
+      last_sync_now: "2026-12-20T17:30:04.325Z",
+      model_now: "Samsung Galaxy S25 U",
+      users_now: ["alexandra.montgomery@example.com"],
+      what: "work_account",
+    },
+  ]);
+  assert.equal(
+    line,
+    'Wipe the work account off the mobile device "Samsung Galaxy S25 U" ("…cTgJhPEA") of "alexandra.montgomery@example.com", last seen "2026-12-20T17:30:04.325Z": if company-owned or work-only, it ERASES ALL, PERSONAL TOO, for good. As account "consulting"'
+  );
 });
 
 test("a value of the Workspace's own is said whole, or the call is refused", async () => {
