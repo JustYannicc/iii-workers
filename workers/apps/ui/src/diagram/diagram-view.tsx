@@ -72,6 +72,7 @@ const Lines = ({
 }) => {
   const id = useId();
   return (
+    // lint-allow no-inline-svg — the lines between the diagram's nodes, no icon.
     <svg aria-hidden className="absolute inset-0" height={height} width={width}>
       <defs>
         <marker

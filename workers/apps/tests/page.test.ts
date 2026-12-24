@@ -112,6 +112,7 @@ const row = {
   id: "calendar-1a2b",
   name: "Calendar for the day",
   on: true,
+  needsEvent: false,
   removed: false,
   startedBy: "by hand",
 };

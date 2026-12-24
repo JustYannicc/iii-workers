@@ -18,13 +18,13 @@ import {
   saveAutomation,
 } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
+import { cronOf } from "./cron.ts";
 import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import { describeSaving } from "./describe-save.ts";
 import { thinkingModel } from "./model.ts";
 import { sessionOf } from "./session.ts";
 import { Store } from "./store.ts";
-import { cronOf } from "./triggers.ts";
 
 const Arguments = Schema.Struct({
   additionalProperties: Schema.optionalKey(Schema.Unknown),

@@ -5,10 +5,10 @@ import { saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { Automation as Saved } from "./automations/contracts.ts";
+import { cronOf } from "./automations/cron.ts";
 import { diagramOf } from "./automations/diagram.ts";
 import { lastRunShown } from "./automations/runs.ts";
 import { Store } from "./automations/store.ts";
-import { cronOf } from "./automations/triggers.ts";
 import type { App, Starts } from "./shapes.ts";
 import { nextOf, whenOf } from "./when.ts";
 import { appTitle, eventTitle } from "./words.ts";

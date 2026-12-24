@@ -6,10 +6,18 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { Clock, Effect, Option, Predicate, Schedule } from "effect";
 import type { Schema } from "effect";
-import { call, EvlogLogger, saidOnce, sayingChanges } from "iii-effect";
+import {
+  call,
+  EvlogLogger,
+  isObserved,
+  saidOnce,
+  sayingChanges,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
+import { changed } from "../contracts.ts";
+import { announce } from "./announce.ts";
 import type { Automation, RunRow } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
@@ -113,6 +121,11 @@ export const handOver = (run: Run) =>
     if (Option.isSome(found) && found.value.stopping === undefined) {
       yield* send(run, `Run ${run.name}`, chatOf(run));
       yield* store.taken(run);
+      if (yield* isObserved(changed)) {
+        // By then it did its first steps, or waits for the person, and the page can say so.
+        yield* Effect.sleep("2 seconds");
+        yield* announce;
+      }
     }
   }).pipe(
     Effect.tapError((failed) =>
@@ -187,6 +200,7 @@ export const finish = (run: Run, why?: string) =>
   Effect.gen(function* finishRun() {
     const at = yield* Clock.currentTimeMillis;
     yield* (yield* Store).end(run, at, why);
+    yield* announce;
   });
 
 export const SWITCHED_OFF = "It was switched off.";
@@ -291,6 +305,10 @@ export const rowOfEnded = (run: Ended): Row => {
     startedAt: run.startedAt,
     state: run.state,
   };
+  if (run.why === SWITCHED_OFF) {
+    // The person's own doing, not a failure.
+    return { ...row, state: "stopped", why: run.why };
+  }
   return run.why === undefined ? row : { ...row, why: run.why };
 };
 
@@ -306,7 +324,7 @@ export const rowOf = (run: Run) =>
       state: run.state,
     };
     if (run.stopping !== undefined) {
-      return { ...row, state: "failed" as const, why: run.stopping };
+      return { ...row, state: "stopped" as const, why: run.stopping };
     }
     if (run.state === "starting") {
       return row;

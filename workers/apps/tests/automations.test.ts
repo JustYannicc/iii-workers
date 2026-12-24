@@ -15,11 +15,12 @@ import {
   switchAutomation,
   think,
 } from "../src/automations/contracts.ts";
+import { scheduledAt } from "../src/automations/cron.ts";
 import type { Definition } from "../src/automations/definition.ts";
 import { GO_ON } from "../src/automations/harness.ts";
 import { lookAfter, runOfChat } from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
-import { scheduledAt, Triggers } from "../src/automations/triggers.ts";
+import { Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
 import { deliver, makeWorld, nextMessage, onWorld } from "./engine.ts";
 import type { World } from "./engine.ts";
@@ -470,13 +471,13 @@ const stopsRuns = async (to: "off" | "remove") => {
       const { chat, id, seen } = yield* running(world);
       yield* call(switchAutomation, { id, to });
       assert.deepEqual(world.stopped, [chat]);
-      assert.deepEqual(yield* seen, ["failed", "It was switched off."]);
+      assert.deepEqual(yield* seen, ["stopped", "It was switched off."]);
       const asked = yield* nextMessage(chat);
       assert.match(JSON.stringify(asked.written), /This run is over/u);
       const { automations } = yield* call(listAutomations, {
         removed: to === "remove",
       });
-      assert.equal(automations[0]?.lastRun?.state, "failed");
+      assert.equal(automations[0]?.lastRun?.state, "stopped");
     })
   );
 };
@@ -497,7 +498,7 @@ test("saved as off, it stops its runs just the same", async () => {
       const { chat, id, seen } = yield* running(world);
       yield* call(saveAutomation, { ...invoices, id, on: false });
       assert.deepEqual(world.stopped, [chat]);
-      assert.deepEqual(yield* seen, ["failed", "It was switched off."]);
+      assert.deepEqual(yield* seen, ["stopped", "It was switched off."]);
       // One started by hand while it is off is the person's own, and a correction leaves it alone.
       yield* call(runAutomation, { event: { event_id: "own" }, id });
       yield* call(saveAutomation, { ...invoices, id, name: "Bills" });
@@ -514,7 +515,7 @@ test("a run the harness could not stop makes no call, and is stopped once it is 
       const { chat, id, seen } = yield* running(world);
       world.stopAway = true;
       yield* call(switchAutomation, { id, to: "off" });
-      assert.deepEqual(yield* seen, ["failed", "It was switched off."]);
+      assert.deepEqual(yield* seen, ["stopped", "It was switched off."]);
       const asked = yield* nextMessage(chat);
       assert.match(JSON.stringify(asked.written), /This run is over/u);
       assert.deepEqual(world.stopped, []);
@@ -781,4 +782,34 @@ test("a chat that is no run gets an error, and nobody but the router an answer",
   world.caller = "some-worker";
   const other = await onWorld(world, nextMessage("s_someone"));
   assert.deepEqual([other.ok, other.written], [false, []]);
+});
+
+test("started by hand, a scheduled one reads today, and one that needs its event says so", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* startingByHand() {
+      const today = yield* call(saveAutomation, {
+        ...invoices,
+        name: "Today",
+        steps: invoices.steps.map((step) => ({
+          ...step,
+          with: { id: "{{event.date}}" },
+        })),
+        trigger: { at: "0 8 * * *", kind: "schedule", timezone: "UTC" },
+      });
+      yield* call(saveAutomation, invoices);
+      const { automations } = yield* call(listAutomations, {});
+      assert.deepEqual(
+        automations.map(({ name, needsEvent }) => [name, needsEvent]),
+        [
+          ["Invoices, please!", true],
+          ["Today", false],
+        ]
+      );
+      const { chat } = yield* call(runAutomation, { id: today.id });
+      const { written } = yield* nextMessage(chat);
+      assert.match(JSON.stringify(written), /"id":"\d{4}-\d{2}-\d{2}"/u);
+    })
+  );
 });

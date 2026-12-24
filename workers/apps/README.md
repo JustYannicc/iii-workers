@@ -121,7 +121,7 @@ A cron or directory worker that takes longer than 600 ms, or answers something e
 
 An **Apps** page in iii's console. The list has automations first, then apps, then **Part of iii** folded away, and a search over names and sentences. An automation's row says when it last ran and what came of it, and whether it is off or was paused. A row opens the app in the same page: its diagrams, what starts it with the next time, what it can do and what that does in the person's name, what it announces and who reacts, a way to its settings form, and its instructions for agents. A part the app has nothing of is not shown. The page follows `apps::on-changed` and asks for nothing on a timer; what it shows stays while it reads again. The open app and the search are not kept over a reload.
 
-An automation saved with `apps::automations::save` also has a switch, **Run now**, **Remove** (which asks first, and says how to have it back), why it was switched off when the worker did that, and its latest runs: how each stands, when it started, why it failed, and a way to its chat where the console can open one. No event tells how a run goes on, so the runs are read again when an automation changes or is started, and on **Refresh**.
+An automation saved with `apps::automations::save` also has a switch, **Run now** (where its steps need nothing of the event that starts it; a scheduled one reads the present day), **Remove** (which asks first, and says how to have it back), why it was switched off when the worker did that, and its latest runs: how each stands, when it started, why it failed, and a way to its chat where the console can open one. It shows a run that began or ended by itself; what happens in between, such as your answer in a chat, on **Refresh**.
 
 A diagram runs left to right where it fits and top to bottom on a phone. Lines that return to an earlier step are dashed. Its boxes are a list of buttons in reading order, and each says where it leads, so it works from the keyboard and a screen reader. `ui/src/diagram` draws any `Diagram` and knows nothing of iii.
 
@@ -129,7 +129,7 @@ A diagram runs left to right where it fits and top to bottom on a phone. Lines t
 
 | Event | Reports |
 | --- | --- |
-| `apps::on-changed` | An app came, went, or changed what it offers or reacts to: `apps`, how many there are now |
+| `apps::on-changed` | An app came, went, or changed what it offers or reacts to, or an automation ran: `apps`, how many there are now |
 
 It says that something changed and not what: read `apps::list` again. It is raised at most twice a second, only while something observes it, and once after the first observer arrives. The next time a schedule runs is no change.
 

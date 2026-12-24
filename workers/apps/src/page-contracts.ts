@@ -49,10 +49,10 @@ export const get = defineFunction({
   readOnly: true,
 });
 
-/** `apps::on-changed`: an app came, went or changed. It says only that: read the apps again. */
+/** `apps::on-changed`: an app came, went or changed, or an automation ran. It says only that: read the apps again. */
 export const changed = defineFunction({
   description:
-    "Called by apps when an app came, went, or changed what it offers or reacts to. Observe it, then read apps::list again; only apps calls it.",
+    "Called by apps when an app came, went, or changed what it offers or reacts to, and when an automation ran. Observe it, then read apps::list again; only apps calls it.",
   id: "apps::on-changed",
   input: Schema.Struct({
     apps: Schema.Int.annotate({ description: "How many apps there are now." }),
