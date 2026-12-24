@@ -14,6 +14,8 @@ export interface Example {
   readonly call: Given;
   /** Another value for a field that takes only some (`body.state`), by its path. */
   readonly others?: Readonly<Record<string, Schema.Json>>;
+  /** Another whole call, for a field that cannot change alone (whom a share is for), by its path. */
+  readonly instead?: Readonly<Record<string, Given>>;
 }
 
 const REFUSED = "This will be refused";
@@ -125,10 +127,25 @@ const isPerson = (call: Schema.Json, path: Path) => {
   );
 };
 
-/** What is wrong with one function's line, on its example. */
+/** The fields of a call, by their paths. */
+const fieldsIn = (call: Given) =>
+  placesIn(call).leaves.map((leaf) =>
+    leaf.filter((step) => Predicate.isString(step)).join(".")
+  );
+
+/** The fields a function takes that none of its examples has. */
+const lackedBy = (examples: readonly Example[], taken: readonly string[]) => {
+  const fields = examples.flatMap(({ call }) => fieldsIn(call));
+  return taken.flatMap((field) =>
+    fields.some((each) => each === field || each.startsWith(`${field}.`))
+      ? []
+      : [`no example has ${field}`]
+  );
+};
+
+/** What is wrong with one function's line, on one example. */
 const problemsOf = (
-  { call, others = {} }: Example,
-  taken: readonly string[],
+  { call, instead = {}, others = {} }: Example,
   ids: readonly string[],
   line: (given: Given) => string
 ): string[] => {
@@ -138,25 +155,18 @@ const problemsOf = (
   }
   const asLine = (value: Schema.Json) => (isRecord(value) ? line(value) : "");
   const { leaves, objects } = placesIn(call);
-  const lacks = taken.filter(
-    (field) =>
-      !leaves.some((leaf) => {
-        const path = leaf.filter((step) => Predicate.isString(step)).join(".");
-        return path === field || path.startsWith(`${field}.`);
-      })
-  );
   return [
-    ...lacks.map((field) => `its example has no ${field}`),
     ...leaves.flatMap((leaf) => {
       const path = leaf.join(".");
       const field = leaf.filter((step) => Predicate.isString(step)).join(".");
       // An id's place in the line is its name's, which is tried under `names`.
-      if (ids.includes(field) || isPerson(call, leaf)) {
+      if (field === "names" || ids.includes(field) || isPerson(call, leaf)) {
         return [];
       }
       const other = others[path];
+      const whole = instead[path];
       const changed = asLine(
-        changedAt(call, leaf, (old) => other ?? another(old))
+        whole ?? changedAt(call, leaf, (old) => other ?? another(old))
       );
       if (changed === shown) {
         return [`${path} does not show`];
@@ -184,8 +194,8 @@ const problemsOf = (
 };
 
 /**
- * What the lines of `functions` leave out, tried on one example per function that asks; empty when
- * everything shows.
+ * What the lines of `functions` leave out, tried on the examples of every function that asks; empty
+ * when everything shows. Give several where one call with every field does not fit a line.
  */
 export const unshownFields = <S, F, R>(
   functions: {
@@ -193,7 +203,7 @@ export const unshownFields = <S, F, R>(
     readonly marks: Marks<S, F, R>;
     readonly lineOf: (id: string, given: Given) => string | undefined;
   },
-  examples: Readonly<Record<string, Example>>
+  examples: Readonly<Record<string, Example | readonly Example[]>>
 ): string[] => {
   const asking = Object.entries(functions.marks).flatMap(([key, mark]) =>
     "asks" in mark ? [{ key, mark }] : []
@@ -204,18 +214,21 @@ export const unshownFields = <S, F, R>(
       keys.has(key) ? [] : [`${key} does not ask, and has an example`]
     ),
     ...asking.flatMap(({ key, mark }) => {
-      const example = examples[key];
+      const found = examples[key];
+      const all: readonly Example[] = [found ?? []].flat();
       const id = functions.contracts.find((contract) =>
         contract.id.endsWith(`::${key}`)
       )?.id;
-      return example === undefined || id === undefined
-        ? [`${key} has no example`]
-        : problemsOf(
-            example,
-            takenBy(mark),
-            Object.values(mark.asks.names).flatMap((name) => name.of),
-            (given) => functions.lineOf(id, given) ?? ""
-          ).map((problem) => `${key}: ${problem}`);
+      if (all.length === 0 || id === undefined) {
+        return [`${key} has no example`];
+      }
+      const ids = Object.values(mark.asks.names).flatMap((name) => name.of);
+      return [
+        ...lackedBy(all, takenBy(mark)),
+        ...all.flatMap((example) =>
+          problemsOf(example, ids, (given) => functions.lineOf(id, given) ?? "")
+        ),
+      ].map((problem) => `${key}: ${problem}`);
     }),
   ];
 };

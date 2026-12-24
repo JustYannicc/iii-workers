@@ -1,13 +1,11 @@
 // What the person asked about a call reads, and why a call is refused before anyone is asked: it
 // has a field the function does not take, lacks a name, or its line would not show all of it. The
 // person may be asked about such a call before it is refused, so its line says that it will be.
-import type { Operation } from "./api.ts";
 import type { Given } from "./given.ts";
 import { takenBy } from "./marks.ts";
-import type { Asking, Mark } from "./marks.ts";
+import type { Asking, Asks, Mark } from "./marks.ts";
 import { namesProblem } from "./names.ts";
 import { strangersIn } from "./narrow.ts";
-import { dotSegment } from "./request.ts";
 import { fitted, isShown, quoted, SHOWN } from "./words.ts";
 
 const TOO_LONG = `the person could not read all of it in the ${SHOWN} characters they are shown; do less at once`;
@@ -45,16 +43,17 @@ const strangerProblem = <S, F, R>(mark: Acting<S, F, R>, given: Given) => {
     .at(0);
 };
 
-/** Why a call that acts is refused before anyone is asked; undefined when it is not. */
+/**
+ * Why a call that acts is refused before anyone is asked; undefined when it is not. `unsendable` is
+ * why it could not be sent, when the caller knows.
+ */
 export const problemOf = <S, F, R>(
   mark: Acting<S, F, R>,
-  operation: Operation,
-  given: Given
+  given: Given,
+  unsendable?: string
 ): string | undefined => {
   const early =
-    strangerProblem(mark, given) ??
-    mark.refusedFor?.(given) ??
-    dotSegment(operation, given)?.reason;
+    strangerProblem(mark, given) ?? mark.refusedFor?.(given) ?? unsendable;
   return early !== undefined || !("asks" in mark)
     ? early
     : (namesProblem(mark.asks.names, given) ??
@@ -66,11 +65,11 @@ export const refusedBecause = (why: string) => `This will be refused: ${why}`;
 
 /** The line the person is shown: what the call does, or that it will be refused and why. */
 export const shownFor = <S, F, R>(
-  mark: Extract<Mark<S, F, R>, { readonly asks: unknown }>,
-  operation: Operation,
-  given: Given
+  mark: Asks<S, F, R>,
+  given: Given,
+  unsendable?: string
 ) => {
-  const problem = problemOf(mark, operation, given);
+  const problem = problemOf(mark, given, unsendable);
   return problem === undefined
     ? (lineOf(mark.asks, given).says ?? "")
     : refusedBecause(problem);

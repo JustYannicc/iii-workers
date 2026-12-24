@@ -24,7 +24,7 @@ export interface LineOf<K extends string> {
   readonly names: (key: K) => readonly string[];
   /** The name of somebody the call names by account id. */
   readonly person: (id: string) => string;
-  /** The text or number at a path of the call (`body.name`); empty when it has none. */
+  /** What stands at a path of the call (`body.name`), as text; empty when it has none. */
   readonly text: (path: string) => string;
 }
 
@@ -138,7 +138,7 @@ interface Runs<S, F, R> extends Acts<S, F, R>, Marked {
   readonly takes: readonly string[];
 }
 /** It asks, by its line. */
-interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
+export interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
   readonly mark: "sends";
   readonly asks: Asking<S, F, R>;
 }
