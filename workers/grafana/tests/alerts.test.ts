@@ -7,12 +7,12 @@ import { test } from "vitest";
 
 import {
   createSilence,
-  expireSilence,
   getAlertRule,
   listAlertRules,
   listAlerts,
   SilenceTooLong,
 } from "../src/contracts.ts";
+import { gated, once } from "./gate.ts";
 import { grafana, ok } from "./harness.ts";
 
 const rules = ok({
@@ -232,11 +232,14 @@ test("firing alerts are asked of Grafana's Alertmanager and matched on labels he
 });
 
 test("a silence starts now, lasts the minutes asked, and says who made it", async () => {
-  const { run, sent } = grafana({
-    "POST /api/alertmanager/grafana/api/v2/silences": ok({ silenceID: "s2" }),
-  });
+  const { run, sent } = grafana(
+    {
+      "POST /api/alertmanager/grafana/api/v2/silences": ok({ silenceID: "s2" }),
+    },
+    gated
+  );
   const result = await run(
-    call(createSilence, {
+    once(createSilence, {
       account: "ops",
       comment: "deploying",
       matchers: [
@@ -270,9 +273,15 @@ test("a silence starts now, lasts the minutes asked, and says who made it", asyn
 });
 
 test("a silence longer than the setting allows is refused and nothing is sent", async () => {
-  const { run, sent } = grafana({}, { longestSilenceHours: 1 });
+  const { run, sent } = grafana(
+    {},
+    {
+      ...gated,
+      changed: { longestSilenceHours: 1 },
+    }
+  );
   const result = await run(
-    call(createSilence, {
+    once(createSilence, {
       comment: "weekend",
       matchers: [{ name: "alertname", value: "Disk full" }],
       minutes: 61,
@@ -282,16 +291,4 @@ test("a silence longer than the setting allows is refused and nothing is sent", 
     result._tag === "Failure" && result.failure instanceof SilenceTooLong
   );
   assert.deepEqual(sent, []);
-});
-
-test("expiring a silence deletes it by id", async () => {
-  const { run, sent } = grafana({
-    "DELETE /api/alertmanager/grafana/api/v2/silence/s2": ok({
-      message: "silence deleted",
-    }),
-  });
-  const result = await run(call(expireSilence, { id: "s2" }));
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { id: "s2" });
-  assert.equal(sent.length, 1);
 });

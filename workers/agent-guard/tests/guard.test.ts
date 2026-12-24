@@ -337,6 +337,7 @@ test("the default list covers every known way around step A", () => {
     "connect::steps::step",
     "connect::steps::list",
     "aws::script::run",
+    "grafana::plugins::install",
     "home::backups::restore",
     "home::users::manage",
     "gateway::caps::list",

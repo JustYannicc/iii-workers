@@ -3,6 +3,7 @@
 // silences on them (Grafana's built-in Alertmanager).
 import { Clock, Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import {
   createSilence,
@@ -13,9 +14,11 @@ import {
   SilenceTooLong,
 } from "./contracts.ts";
 import { exprOf, text } from "./fields.ts";
+import { heldTo } from "./held.ts";
 import { grafana } from "./service.ts";
 import { settings } from "./settings.ts";
 import { Labels } from "./shapes.ts";
+import type { Matcher } from "./shapes.ts";
 
 const maybeLabels = Schema.optionalKey(Schema.NullOr(Labels));
 const ALERTMANAGER = "/api/alertmanager/grafana/api/v2";
@@ -213,6 +216,7 @@ export const listAlertsLive = implement(
 
 export const createSilenceLive = implement(createSilence, (input) =>
   Effect.gen(function* createSilenceHandler() {
+    yield* requirePersonApproval(createSilence);
     const log = yield* EvlogLogger;
     const { longestSilenceHours, silenceAuthor } = yield* settings.get;
     if (input.minutes > longestSilenceHours * 60) {
@@ -248,9 +252,55 @@ export const createSilenceLive = implement(createSilence, (input) =>
   })
 );
 
-export const expireSilenceLive = implement(expireSilence, ({ account, id }) =>
+const RawSilence = Schema.Struct({
+  comment: Schema.optionalKey(Schema.String),
+  endsAt: Schema.String,
+  id: Schema.String,
+  matchers: Schema.Array(
+    Schema.Struct({
+      isEqual: Schema.optionalKey(Schema.Boolean),
+      isRegex: Schema.Boolean,
+      name: Schema.String,
+      value: Schema.String,
+    })
+  ),
+});
+
+const inOrder = (matchers: readonly (typeof Matcher.Type)[]) =>
+  matchers
+    .map(({ equal = true, name, regex = false, value }) =>
+      JSON.stringify([name, equal, regex, value])
+    )
+    .toSorted();
+
+export const expireSilenceLive = implement(expireSilence, (input) =>
   Effect.gen(function* expireSilenceHandler() {
+    yield* requirePersonApproval(expireSilence);
     const log = yield* EvlogLogger;
+    const { account, id } = input;
+    const now = yield* grafana
+      .send({
+        account,
+        method: "GET",
+        params: { id },
+        path: `${ALERTMANAGER}/silence/{id}`,
+      })
+      .pipe(grafana.as(RawSilence));
+    const before = {
+      comment: now.comment ?? "",
+      endsAt: now.endsAt,
+      matchers: now.matchers.map(({ isEqual, isRegex, name, value }) => ({
+        // Older Alertmanagers know only equal ones, and leave this out.
+        equal: isEqual ?? true,
+        name,
+        regex: isRegex,
+        value,
+      })),
+    };
+    const isSame =
+      JSON.stringify(inOrder(before.matchers)) ===
+      JSON.stringify(inOrder(input.matchers_now));
+    yield* heldTo("silence", before.comment === input.comment_now && isSame);
     yield* grafana.send({
       account,
       method: "DELETE",
@@ -258,6 +308,6 @@ export const expireSilenceLive = implement(expireSilence, ({ account, id }) =>
       path: `${ALERTMANAGER}/silence/{id}`,
     });
     log.set({ grafana: { silence: id } });
-    return { id };
+    return { before, id };
   })
 );
