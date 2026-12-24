@@ -2,6 +2,7 @@
 // so every one asks the person first.
 import { Schema } from "effect";
 
+import { letsRead, reminds, replacesLabels, who } from "../follows.ts";
 import {
   after,
   ending,
@@ -58,15 +59,14 @@ const assignees = optional(
   Usernames,
   "Who it is assigned to, by username without the @; replaces the ones it has, empty for nobody."
 );
+const OPEN_TO_ALL: Phrase = {
+  brief: "NOT CONFIDENTIAL",
+  full: "not confidential: all who see the project read it",
+};
 /** Who can read it, said both ways: false opens it to more people. */
 const readBy = (say: Say, confidential: boolean | undefined) =>
   confidential !== undefined &&
-  (confidential
-    ? "confidential"
-    : say({
-        brief: "NOT CONFIDENTIAL",
-        full: "not confidential: all who see the project read it",
-      }));
+  (confidential ? "confidential" : say(OPEN_TO_ALL));
 
 /** Ruby's blanks, which are not JavaScript's: GitLab takes a description of nothing else for none. */
 const BLANK = /^\p{White_Space}*$/u;
@@ -76,6 +76,7 @@ const isBlank = (text: string | undefined): text is undefined =>
 const TEMPLATE: Phrase = {
   brief: "ADDS PROJECT'S TEMPLATE, MAY TELL PEOPLE, RUN COMMANDS",
   full: "Adds the project's own template, if any, which may tell people and run /commands",
+  spare: "Adds the project's template, may tell people, run /commands",
 };
 
 export const { contract: createIssue, describe: describeCreateIssue } = asking({
@@ -119,12 +120,17 @@ export const { contract: createIssue, describe: describeCreateIssue } = asking({
   }) => {
     const follows = [
       isBlank(description) && TEMPLATE,
-      told(WATCHERS, title, description),
+      letsRead(whom, confidential),
+      reminds(due_date),
+      told(who(WATCHERS, { labels: put, people: whom }), title, description),
     ];
     return fitted(
       (most, say) =>
         `Open ${say(GITLAB)}issue ${quoted(title, most)} in ${project}${after(
-          readBy(say, confidential),
+          // Any new issue is open unless a call says otherwise: short of room, without who reads it.
+          confidential
+            ? "confidential"
+            : say({ ...OPEN_TO_ALL, spare: "not confidential" }),
           whom !== undefined && `assignees ${people(whom)}`,
           !isBlank(description) && `description ${quoted(description, most)}`,
           put !== undefined && `labels ${putOn(put)}`,
@@ -185,7 +191,20 @@ export const { contract: editIssue, describe: describeEditIssue } = asking({
     title,
     ...which
   }) => {
-    const follows = [told(FOLLOWERS, title, description)];
+    const follows = [
+      replacesLabels(add_labels),
+      letsRead(whom, confidential),
+      state !== "close" && reminds(due_date),
+      told(
+        who(FOLLOWERS, {
+          changes: whom !== undefined,
+          labels: add_labels,
+          people: whom,
+        }),
+        title,
+        description
+      ),
+    ];
     return fitted(
       (most, say) =>
         `Change ${issueOf(which, most, say)}: ${listing(

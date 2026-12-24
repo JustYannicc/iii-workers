@@ -122,24 +122,30 @@ The line names every field a call sends, with its value, what GitLab takes for o
 
 Names and issues are looked for in the first 10,000 characters of a call's texts; of a longer one the line says that it may tell or close more.
 
-Where that has no room, the line says it in fewer words, still plain ones: it no longer says that GitLab tells those who follow the thing, names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, with a commit as `@` and its first seven characters, and a merge request being opened as `team/engine: fix to main`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
+Where that has no room, the line says it in fewer words, still plain ones: it no longer says whom GitLab tells beside the people a text names, that a new pipeline may cancel older ones, or that a merge may also cancel other set merges into its target, names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, with a commit as `@` and its first seven characters, and a merge request being opened as `team/engine: fix to main`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
 
 Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`. What still does not fit is refused.
 
 | In a short line | Means |
 | --- | --- |
-| `MAY DEPLOY, PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for |
+| `MAY DEPLOY, PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for. A new one of a branch may cancel what older ones still have to do |
 | `MAY MERGE` | A merge set to wait for a pipeline, an approval or a thread may go by itself |
 | `FORK GETS SECRETS` | A pipeline runs the merge request's code with the project's secrets, a fork's code too |
 | `DELETES BRANCH`, `KEEPS BRANCH` | What a merge does with the branch it comes from; for one being opened, once it is merged |
 | `HALTS A DEPLOY` | A deploy the job or pipeline is doing may stop halfway |
 | `GONE FOR GOOD`, `DELETES JOBS+LOGS+ARTIFACTS` | Nobody gets it back |
+| `INSTALLS FAIL OR GET A PUBLIC ONE OF THAT NAME` | What installs a deleted package finds none, or one of a public registry where GitLab passes such requests on |
 | `RUNS ITS STOP JOBS`, `STOP JOBS DO NOT RUN`, `MAY DELETE CLUSTER RESOURCES` | What stopping an environment does; with `force` what the jobs would take down stays up |
 | `RUNS AS ITS OWNER` | While it is active, a pipeline schedule starts pipelines by itself, as whoever owns it |
 | `NOT CONFIDENTIAL` | All who see the project read the issue |
 | `FOR EVERY BRANCH`, `PROTECTED BRANCHES ONLY` | Which branches' pipelines get a CI/CD variable |
 | `EXPANDS $`, `KEEPS $`, `SHOWN IN LOGS` | What becomes of a `$` in its value, and that job logs show it |
 | `REPLACES A VALUE FOR GOOD`, `ALL NEXT PIPELINES USE IT` | What setting it does to the old value and to everybody's pipelines |
+| `TAKES OFF OTHER "workflow::" LABELS` | A label `workflow::done` takes the place of any other of that beginning |
+| `MAILS PEOPLE BEFORE IT IS DUE` | GitLab mails everybody who takes part in an open issue the day before |
+| `ASSIGNED CAN READ IT` | Who is assigned to a confidential issue can read it, member of the project or not |
+| `NO LONGER A DRAFT`, `A DRAFT THEN`, `MAKES ITS MRS DRAFTS` | A draft cannot merge. A title makes one or ends it, and a commit whose message begins with `Draft:` or `fixup!` makes the merge requests from its branch drafts |
+| `NEXT PIPELINES TAKE ANOTHER OF THAT NAME, OR NONE` | Without this variable a job gets one of the same name for all environments, the group's or the instance's |
 | `NO SQUASH` | Its commits stay as they are |
 | `MAY CLOSE ISSUES`, `MAY TELL PEOPLE`, `MAYBE OTHERS` | A text longer than is searched may close issues, or name people |
 | `SQUASH?`, `SQUASH ON?`, `SQUASH OFF?` | The project, the target branch or the merge request decides whether the commits become one; on or off unless a rule says otherwise |
@@ -149,7 +155,7 @@ Last, a commit leaves out how its files begin and says `TEXT OF FILES NOT SHOWN`
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
 | `MAY MERGE/CANCEL`, `UNAPPROVE` | After a commit: a set merge into the branch may go. One from it is cancelled, and approvals go where the project takes them back |
-| `MAY MERGE OTHERS` | A merge pushes to its target, so other set merges into that branch may go too |
+| `MAY MERGE OTHERS` | A merge pushes to its target, so other set merges into that branch may go too, or be cancelled where the project only fast-forwards |
 | `REMOVES APPROVALS` | Reopening takes back every approval |
 | `REWRITES BRANCH`, `MAY UNDO REVIEWS` | A rebase replaces the branch's commits, and reviews may have to be given again |
 | `LEAVES A MERGE TRAIN`, `ITS PIPELINE STOPS`, `THOSE BEHIND RESTART` | If it is in one: its pipeline there is cancelled, and those behind it start new ones |

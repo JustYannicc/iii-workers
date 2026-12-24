@@ -12,7 +12,7 @@ import * as Predicate from "effect/Predicate";
 
 import type { Json } from "./json.ts";
 import { isNamedProject, isPlainBranch, plainBranch } from "./paths.ts";
-import { FOLLOWS, MAY_RUN, MERGES, SECRETS } from "./said.ts";
+import { FOLLOWS, MAY_RUN, MAY_START, MERGES, SECRETS } from "./said.ts";
 import { quoted, whole } from "./words.ts";
 import type { Phrase } from "./words.ts";
 
@@ -575,7 +575,11 @@ const packages = [
     "packages/",
     "/packages/{package_id}",
     "Delete the package {now:package} ({package_id}) of {place}",
-    "It is gone for good with its files; whatever installs it no longer finds it",
+    // https://docs.gitlab.com/user/packages/package_registry/supported_functionality/#deleting-packages
+    {
+      brief: "GONE FOR GOOD, INSTALLS FAIL OR GET A PUBLIC ONE OF THAT NAME",
+      full: "It is gone for good with its files; whatever installs it no longer finds it, or gets a public one of that name",
+    },
     called("package", "/packages/{package_id}", "name", "version")
   ),
 ];
@@ -597,7 +601,7 @@ const BY_ITSELF = [
     full: "While active it starts pipelines by itself, as its owner",
   },
   FOLLOWS,
-  MAY_RUN,
+  MAY_START,
 ];
 const schedules = [
   entry(
@@ -633,7 +637,7 @@ const schedules = [
     "pipeline_schedules/",
     "/pipeline_schedules/{schedule_id}/play",
     "Run the pipeline schedule {now:schedule} ({schedule_id}) of {place} now, on {now:schedule's branch}",
-    [FOLLOWS, MAY_RUN],
+    [FOLLOWS, MAY_START],
     {
       named: [
         ...theSchedule.named,
@@ -979,7 +983,7 @@ const more = [
     "merge_requests/",
     "/merge_requests/{iid}/rebase",
     `Rebase ${MR}`,
-    [REWRITES, SECRETS, TELLS, FOLLOWS, MAY_RUN],
+    [REWRITES, SECRETS, TELLS, FOLLOWS, MAY_START],
     {
       before: "/merge_requests/{iid}",
       fields: { skip_ci: flag },
@@ -1008,7 +1012,7 @@ const more = [
     "merge_requests/",
     "/merge_requests/{iid}/pipelines",
     `Start a pipeline for ${MR}`,
-    [SECRETS, MERGES, MAY_RUN],
+    [SECRETS, MERGES, MAY_START],
     { named: [theMr] }
   ),
   entry(

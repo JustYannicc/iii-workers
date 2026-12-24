@@ -101,7 +101,7 @@ export const changes: readonly Change[] = [
           title: "Broken",
         },
       ],
-      line: 'Open GitLab issue "Broken" in team/engine, confidential, assignees @ada, description "It breaks. cc @grace.hopper", labels "bug", "p1" (made if missing), milestone "Q3 plan", due 2026-12-31. Tells @grace.hopper, watchers. As account "work"',
+      line: 'Open issue "Broken" in team/engine, confidential, assignees @ada, description "It breaks. cc @gr…", labels "bug", "p1" (made if missing), milestone "Q3 plan", due 2026-12-31. ASSIGNED CAN READ IT, MAILS PEOPLE BEFORE IT IS DUE, TELLS @grace.hopper. As work',
       paths: [`${USERS}ada`, MILESTONE, `POST ${P}/issues`],
     },
     has: there,
@@ -133,7 +133,7 @@ export const changes: readonly Change[] = [
           title: "Still broken",
         },
       ],
-      line: 'Change GitLab issue #3 "Broken" of team/engine: reopen, title "Still broken", not confidential: all who see the project read it, assignees now nobody, label "bug" (made if missing), no milestone, no due date. Tells followers. As account "work"',
+      line: 'Change GitLab issue #3 "Broken" of team/engine: reopen, title "Still broken", not confidential: all who see the project read it, assignees now nobody, label "bug" (made if missing), no milestone, no due date. As "work"',
       paths: [`GET ${P}/issues/3`, `PUT ${P}/issues/3`],
     },
     has: there,
@@ -390,7 +390,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeRunPipeline,
     expected: {
       bodies: [{ ref: "main", variables: [{ key: "DEPLOY", value: "1" }] }],
-      line: 'Start a GitLab pipeline of team/engine on "main" with DEPLOY="1". A set merge may follow. May deploy, use paid CI. As account "work"',
+      line: 'Start a GitLab pipeline of team/engine on "main" with DEPLOY="1". A set merge may follow. May deploy, use paid CI, stop older pipelines. As account "work"',
       paths: [`POST ${P}/pipeline`],
     },
     input: { ...at, ref: "main", variables: { DEPLOY: "1" } },
@@ -590,7 +590,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeDeleteVariable,
     expected: {
       bodies: [undefined],
-      line: 'Delete the CI/CD variable RELEASE of GitLab team/engine, for all environments, for good, its value with it. Everyone\'s next pipelines do without it. As account "work"',
+      line: 'Delete the CI/CD variable RELEASE of GitLab team/engine, for all environments, for good, its value with it. Everyone\'s next pipelines do without it, or take another of that name. As account "work"',
       paths: [
         `GET ${P}/variables/RELEASE?filter%5Benvironment_scope%5D=*`,
         `DELETE ${P}/variables/RELEASE?filter%5Benvironment_scope%5D=*`,

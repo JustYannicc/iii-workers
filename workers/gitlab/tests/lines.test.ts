@@ -122,7 +122,7 @@ test("a commit message is no place GitLab runs commands from, so one there passe
   };
   assert.equal(
     await lineOf(describeCommitFiles, input),
-    'Commit "Release\\n\\n/tag v1" to "main" of GitLab team/engine: delete "src/a.ts". A set merge into it may go, one from it is cancelled, approvals may go. May deploy, use paid CI. Tells who is in its MRs. As default account'
+    'Commit "Release\\n\\n/tag v1" to "main" of GitLab team/engine: delete "src/a.ts". A set merge into it may go or stop, one from it stops, approvals may go. May deploy, use paid CI, stop older pipelines. Tells who is in its MRs. As default account'
   );
   gate.allow(commitFiles, input, SESSION);
   const { run, sent } = gitlab(
@@ -184,7 +184,7 @@ for (const [action, said] of FILES) {
   test(`a commit says what becomes of each file: ${said}`, async () => {
     assert.equal(
       await lineOf(describeCommitFiles, commitOf(action)),
-      `Commit "Tidy" to "main" of GitLab team/engine: ${said}. A set merge into it may go, one from it is cancelled, approvals may go. May deploy, use paid CI. Tells who is in its MRs. As default account`
+      `Commit "Tidy" to "main" of GitLab team/engine: ${said}. A set merge into it may go or stop, one from it stops, approvals may go. May deploy, use paid CI, stop older pipelines. Tells who is in its MRs. As default account`
     );
   });
 }
@@ -268,7 +268,7 @@ for (const [what, there] of [
   test(`a merge that keeps the branch is refused when the merge request ${what}`, async () => {
     assert.match(
       await lineOf(describeMergeMr, KEEPS),
-      /, keeps its branch, may squash\. /u
+      /, keeps its branch\. .* May squash, /u
     );
     gate.allow(mergeMr, KEEPS, SESSION);
     const { run, sent } = gitlab(ok(there));
@@ -792,7 +792,7 @@ test("a commit to a branch that is there tells who takes part in its merge reque
   } as const;
   assert.match(
     await lineOf(describeCommitFiles, commit),
-    /\. A set merge into it may go, one from it is cancelled, approvals may go\. May deploy, use paid CI\. Tells who is in its MRs\. /u
+    /\. A set merge into it may go or stop, one from it stops, approvals may go\. May deploy, use paid CI, stop older pipelines\. Tells who is in its MRs\. /u
   );
   assert.doesNotMatch(
     await lineOf(describeCommitFiles, { ...commit, start_branch: "main" }),
