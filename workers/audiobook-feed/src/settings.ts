@@ -42,7 +42,7 @@ export const settings = defineSettings({
     privateAddress: withDefault(
       Schema.String.annotate({
         description:
-          "The address podcast apps reach the engine's http worker at on a private network: an HTTPS tailnet name (one ending in .ts.net), a local name or a private address. A public name is refused: the feeds are never published. Empty: the http worker's own address, which works only on its machine.",
+          "The address podcast apps reach the engine's http worker at on a private network: an HTTPS tailnet name (one ending in .ts.net), a local name or a private address, or a name of your own domain that the worker's environment says is private. Any other public name is refused: the feeds are never published. Empty: the http worker's own address, which works only on its machine.",
       }),
       ""
     ),
