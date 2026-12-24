@@ -628,7 +628,7 @@ const routed = (
   }
   if (discovered === undefined) {
     return sendAs(service, record, input, store).pipe(
-      Effect.tap((answer) => heedApi(service, record, answer))
+      Effect.tap((answer) => heedApi(service, record, input, answer))
     );
   }
   // A service that lists discovered items may hand their tokens back anywhere, not only in the

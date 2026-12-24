@@ -2,19 +2,16 @@
 // description registered with connect, the `account` field and failures its functions share, and
 // one call that sends a request as an account. A service worker never sees a token or a key.
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
 import { pipe } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
-import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { EvlogLogger } from "evlog/effect";
 import { call, sayOnChange } from "iii-effect/client";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
-import { readAnswerJson } from "./answer-json.ts";
 import { saysApiOff } from "./api-off.ts";
 import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import {
@@ -25,7 +22,7 @@ import {
   requestSecret,
 } from "./contracts.ts";
 import type { ExactAccount, Service, Withheld } from "./contracts.ts";
-import { codeIn } from "./error-code.ts";
+import { codeIn, refusalBody } from "./error-code.ts";
 import type { Refusal } from "./error-code.ts";
 import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
 import { GOOGLE_APIS_PAGE, googleApiOf } from "./google-apis.ts";
@@ -76,10 +73,6 @@ export {
   UnexpectedAnswer,
 } from "./service-contract.ts";
 
-/** Base64 as text; text that is not Base64 as it is. Works without Node, so a page can load the kit. */
-const textOf = (base64: string) =>
-  Result.getOrElse(Base64.decodeString(base64), () => base64);
-
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 type Params = Readonly<Record<string, string | number | undefined>>;
 
@@ -94,16 +87,6 @@ export const queryOf = (query: Query): Record<string, string> =>
 /** A copy without the keys whose value is undefined, so only given fields are sent. */
 export const given = (fields: Readonly<Record<string, unknown>>) =>
   pipe(fields, Record.filter(Predicate.isNotUndefined));
-
-// A refusal fetched as bytes is usually JSON all the same; one that cannot be read with
-// certainty says nothing.
-const readRefusal = (text: string): unknown => {
-  const answer = readAnswerJson(text);
-  if ("json" in answer) {
-    return answer.json;
-  }
-  return answer.unread === "not_json" ? text : "";
-};
 
 /** One request to the service's API, as one of its accounts. */
 export interface ServiceCall {
@@ -355,10 +338,7 @@ export const defineService = (service: Service) => {
       // declares it: the service's message may echo what the request carried. The body is still
       // the caller's to read, through the answer itself.
       const { code, reason } = refusalIn(service, {
-        body:
-          answer === "base64" && typeof response.body === "string"
-            ? readRefusal(textOf(response.body))
-            : response.body,
+        body: refusalBody(response.body, answer),
         status: response.status,
       });
       return yield* serviceRefused(

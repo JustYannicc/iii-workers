@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { SignInRequired } from "connect/contracts";
+import { ServiceRefused } from "connect/service";
 import { Effect, Predicate, Schema } from "effect";
 import { GOOGLE_HEALTH_SET_UP_URL, PullRefused } from "health/contracts";
 import { call, eventText, waitFor } from "iii-effect";
@@ -150,6 +151,25 @@ const limited = {
   headers: { "retry-after": "30" },
   status: 429,
 };
+
+test("a refusal by Google Health's API while it is switched off says so, with Google's code", async () => {
+  const { run } = standIn(data, {}, () => ({
+    body: {
+      error: {
+        code: 403,
+        details: [{ reason: "SERVICE_DISABLED" }],
+        status: "PERMISSION_DENIED",
+      },
+    },
+    status: 403,
+  }));
+  const asked = await run(call(identity, {}));
+  assert.ok(
+    asked._tag === "Failure" && asked.failure instanceof ServiceRefused
+  );
+  assert.equal(asked.failure.code, "SERVICE_DISABLED");
+  assert.match(asked.failure.reason, /API this needs switched off/u);
+});
 
 test("Google's rate limit before anything was read refuses the pull and says how long to wait", async () => {
   const { run } = standIn(data, {}, () => limited);

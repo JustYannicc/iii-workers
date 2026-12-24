@@ -1,6 +1,9 @@
 // The machine code of a service's refusal, read the same by its worker's kit and by connect.
+import * as Base64 from "effect/encoding/Base64";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { readAnswerJson } from "./answer-json.ts";
 import type { Service } from "./contracts.ts";
 import { at as pointerAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
@@ -14,6 +17,29 @@ export interface Refusal {
 const isJson = Schema.is(Schema.Json);
 const isCode = Schema.is(Schema.String);
 const isWholeNumber = Schema.is(Schema.Int);
+
+/** Base64 as text; text that is not Base64 as it is. Works without Node, so a page can load the kit. */
+const textOf = (base64: string) =>
+  Result.getOrElse(Base64.decodeString(base64), () => base64);
+
+/**
+ * A refusal's body, whose codes are read. One fetched as bytes is usually JSON all the same; one that
+ * cannot be read with certainty says nothing.
+ */
+export const refusalBody = (
+  body: Refusal["body"],
+  answer: "base64" | "json" | undefined
+): Refusal["body"] => {
+  if (answer !== "base64" || !isCode(body)) {
+    return body;
+  }
+  const text = textOf(body);
+  const read = readAnswerJson(text);
+  if ("json" in read) {
+    return read.json;
+  }
+  return read.unread === "not_json" ? text : "";
+};
 
 /** A code where a pointer says: text as it is, a whole number as its digits; nothing else is one. */
 const codeAt = (body: Json, pointer: string): string | undefined => {

@@ -135,6 +135,10 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
     return { ...status, state: "error" };
   }
   if (row.apisOff !== undefined) {
+    // Without its app's secret the whole sign-in ends soon: that comes first.
+    if (fix?.does === "app") {
+      return { ...status, state: "error" };
+    }
     return { ...switchedOff(row.apisOff), state: "error" };
   }
   if (proven(row)) {

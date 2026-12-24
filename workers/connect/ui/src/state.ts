@@ -2707,6 +2707,9 @@ export const checkNow = Atom.family(
     )
 );
 
+/** Each check asks every API its account needs. */
+const ACCOUNTS_AT_ONCE = 4;
+
 /**
  * The same for several accounts of a suite, while a person switches something on for them elsewhere:
  * asked again and again, so nothing is said aloud, and one that fails is asked again. Their rows show
@@ -2729,7 +2732,7 @@ export const checkQuietly = consoleRuntime.fn<{
             Effect.ignore
           )
         ),
-        { concurrency: "unbounded", discard: true }
+        { concurrency: ACCOUNTS_AT_ONCE, discard: true }
       )
     ),
   { concurrent: true }

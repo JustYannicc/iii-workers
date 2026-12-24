@@ -13,12 +13,14 @@ import * as contacts from "../../google-contacts/src/service.ts";
 import * as docs from "../../google-docs/src/service.ts";
 import * as drive from "../../google-drive/src/service.ts";
 import { findAccount, services } from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
 import { askApisOf, askDueApis } from "../src/api-states.ts";
 import { signsIn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { nextFirstCheck } from "../src/first-checks.ts";
 import {
   checkAccountLive,
+  getAccountLive,
   listAccountsLive,
   requestLive,
 } from "../src/functions.ts";
@@ -77,16 +79,28 @@ const who = (name: string): Reply => ({
 });
 const FOUND: Reply = { body: {} };
 
-const google = (api: (url: URL) => Reply = () => DISABLED) => {
-  const world = stage();
+type Answering = (url: URL) => Promise<Reply> | Reply;
+
+const google = (
+  api: Answering = () => DISABLED,
+  intercept?: Parameters<typeof stage>[0]
+) => {
+  const base = stage(intercept);
   // Google's own ID token would name Google: who signed in is asked of userinfo.
-  world.answers.idToken = false;
-  const say = (next: (url: URL) => Reply, person = "ada") => {
-    world.answers.at = (url) =>
-      url.pathname === "/v1/userinfo" ? who(person) : next(url);
+  base.answers.idToken = false;
+  const say = (next: Answering, person = "ada") => {
+    base.answers.at = async (url) =>
+      url.pathname === "/v1/userinfo" ? who(person) : await next(url);
   };
   say(api);
-  return { ...world, say };
+  /** Changes the account as it is stored, as another write at that moment would. */
+  const change = (
+    how: (stored: AccountRecord) => AccountRecord,
+    account = "main"
+  ) => {
+    base.world.changeAccount("google", account, how);
+  };
+  return { ...base, change, say };
 };
 
 /** Signs in for these services, and asks what a sign-in's end has asked. */
@@ -114,10 +128,8 @@ const signIn = (
   });
 
 const offNow = row.pipe(Effect.map(({ apis_off: off }) => off));
-const checkNow = checkAccountLive.handler({
-  account: "main",
-  service: "google",
-});
+const MAIN = { account: "main", service: "google" };
+const checkNow = checkAccountLive.handler(MAIN);
 const pageFor = (ids: readonly string[], project = PROJECT) => {
   const names = new Set(ids.flatMap((id) => API_OF.get(id) ?? []));
   return `https://console.cloud.google.com/flows/enableapi?apiid=${[...names].toSorted((a, b) => a.localeCompare(b)).join(",")}&project=${project}`;
@@ -165,8 +177,8 @@ test("Check now asks every API again: the page names those still off, and nothin
 });
 
 test.for<readonly [string, Reply]>([
-  ["403 without that code", NOT_ALLOWED],
   ["401", { status: 401 }],
+  ["500 with that very code", { ...DISABLED, status: 500 }],
   ["429", { status: 429 }],
   ["500", { status: 500 }],
   ["nothing", { thrown: "silent" }],
@@ -258,20 +270,216 @@ test("by itself, one that is off is asked again within a quarter of an hour, and
   );
 });
 
-test("an answer for the sign-in before, or a service turned off since, says nothing of the account", async () => {
+test("a 403 for another cause, as an account that may not read there gets, no longer says that the API is off", async () => {
+  const { asked, run, say } = google();
+  await run(
+    Effect.gen(function* mayNotRead() {
+      yield* signIn();
+      say(() => NOT_ALLOWED);
+      yield* checkNow;
+      assert.equal(yield* offNow, undefined);
+      // Nor that it is on: it is asked again as soon as one that is off, and not before.
+      asked.length = 0;
+      yield* askDueApis;
+      assert.deepEqual(asked, []);
+      say(() => DISABLED);
+      yield* TestClock.adjust("15 minutes");
+      assert.equal(yield* askDueApis, true);
+      assert.deepEqual((yield* offNow)?.services, IDS);
+    })
+  );
+});
+
+test("a clock set back since freezes nothing", async () => {
+  const { asked, run, say } = google();
+  await run(
+    Effect.gen(function* setBack() {
+      yield* TestClock.adjust("2 days");
+      yield* signIn();
+      yield* TestClock.setTime(0);
+      say(() => FOUND);
+      assert.equal(yield* askDueApis, true);
+      assert.equal(yield* offNow, undefined);
+      asked.length = 0;
+      yield* askDueApis;
+      assert.deepEqual(asked, []);
+    })
+  );
+});
+
+test("what a request finds is never worth its answer: a state store that fails then loses only that", async () => {
+  let fails = false;
+  const { run, say } = google(undefined, ({ functionId }, proceed) =>
+    fails && functionId === "state::compare-and-set"
+      ? Effect.die(new Error("down"))
+      : proceed
+  );
+  await run(
+    Effect.gen(function* storeDown() {
+      yield* signIn();
+      say(() => FOUND);
+      fails = true;
+      const sent = yield* requestLive.handler({
+        body: { raw: "made-up" },
+        method: "POST",
+        path: "/gmail/v1/users/me/messages/send",
+        service: "gmail",
+      });
+      assert.equal(sent.status, 200);
+      assert.equal(yield* askApisOf(MAIN, "all"), false);
+      yield* TestClock.adjust("15 minutes");
+      assert.equal(yield* askDueApis, false);
+      fails = false;
+      assert.deepEqual((yield* offNow)?.services, IDS);
+      yield* checkNow;
+      assert.equal(yield* offNow, undefined);
+    })
+  );
+});
+
+test("a path the service does not know says nothing of its API, and a refused download says it as any request", async () => {
+  const { run, say } = google();
+  await run(
+    Effect.gen(function* byUse() {
+      yield* signIn();
+      const download = {
+        answer: "base64",
+        method: "GET",
+        path: "/drive/v3/files/made-up",
+        service: "google-drive",
+      } as const;
+      say(() => ({ status: 404 }));
+      yield* requestLive.handler(download);
+      assert.deepEqual((yield* offNow)?.services, IDS);
+      say(() => FOUND);
+      yield* checkNow;
+      assert.equal(yield* offNow, undefined);
+      say(() => DISABLED);
+      yield* requestLive.handler(download);
+      assert.deepEqual((yield* offNow)?.services, ["google-drive"]);
+    })
+  );
+});
+
+test("a new sign-in starts without what the one before was told, and so does signing in again", async () => {
   const { run } = google();
   await run(
-    Effect.gen(function* since() {
+    Effect.gen(function* anew() {
       yield* signIn();
-      const before = yield* findAccount("google", "main");
-      assert.notEqual(before.api_states, undefined);
-      // Signed in anew: another app's project may have them on.
-      const sign = yield* SignIns;
-      assert.ok(signsIn(gmail.service.service));
-      const url = yield* sign.begin(gmail.service.service, "main");
-      const state = new URL(url).searchParams.get("state") ?? "";
-      yield* sign.finish({ code: "example", state });
-      assert.equal(yield* offNow, undefined);
+      for (const again of [false, true]) {
+        assert.notEqual(
+          (yield* findAccount("google", "main")).api_states,
+          undefined
+        );
+        const sign = yield* SignIns;
+        assert.ok(signsIn(gmail.service.service));
+        const url = yield* sign.begin(
+          gmail.service.service,
+          "main",
+          undefined,
+          undefined,
+          undefined,
+          again
+        );
+        const state = new URL(url).searchParams.get("state") ?? "";
+        yield* sign.finish({ code: "example", state });
+        // Another app's project may have them on.
+        assert.equal(
+          (yield* findAccount("google", "main")).api_states,
+          undefined
+        );
+        yield* askApisOf(yield* nextFirstCheck, "due");
+      }
+    })
+  );
+});
+
+test("an answer that comes after the account was signed in anew, or after a later answer, writes nothing", async () => {
+  // By another round a moment later, before this one's answer is kept.
+  const later = new Date(1000).toISOString();
+  const name = API_OF.get("gmail") ?? assert.fail();
+  const meanwhile: readonly ((stored: AccountRecord) => AccountRecord)[] = [
+    (stored) => ({
+      ...stored,
+      api_states: {},
+      grant_generation: "another-sign-in",
+    }),
+    (stored) => ({ ...stored, api_states: { [name]: { at: later } } }),
+  ];
+  const tries = meanwhile.map(async (how) => {
+    const { change, run, say } = google(() => FOUND);
+    await run(
+      Effect.gen(function* tooLate() {
+        yield* signIn([gmail.service.service]);
+        const context = yield* Effect.context();
+        say(async () => {
+          change(how);
+          // The clock goes on while Google answers, so what was kept later is not from the future.
+          await Effect.runPromiseWith(context)(TestClock.setTime(2000));
+          return DISABLED;
+        });
+        yield* askApisOf(MAIN, "all");
+        assert.equal(yield* offNow, undefined);
+      })
+    );
+  });
+  await Promise.all(tries);
+});
+
+test("a service turned off, or at another address since, is neither shown nor asked", async () => {
+  const { asked, change, run } = google();
+  await run(
+    Effect.gen(function* since() {
+      yield* signIn([gmail.service.service, drive.service.service]);
+      change((stored) => {
+        const { gmail: _off, ...on } = stored.on ?? {};
+        return { ...stored, on };
+      });
+      assert.deepEqual((yield* offNow)?.services, ["google-drive"]);
+      change((stored) => ({
+        ...stored,
+        on: { "google-drive": "https://elsewhere.example.com" },
+      }));
+      asked.length = 0;
+      yield* askApisOf(MAIN, "all");
+      assert.deepEqual(asked, []);
+    })
+  );
+});
+
+test("the page names nothing of an account of another app, nor of one that waits for its person", async () => {
+  const { change, run, say } = google();
+  await run(
+    Effect.gen(function* others() {
+      yield* signIn([gmail.service.service]);
+      say(() => DISABLED, "grace");
+      yield* signIn([drive.service.service], undefined, "work");
+      const alone = { services: ["gmail"], url: pageFor(["gmail"]) };
+      const ofMain = getAccountLive
+        .handler({ account: "main", service: "gmail" })
+        .pipe(Effect.map((each) => "apis_off" in each && each.apis_off));
+      assert.notDeepEqual(yield* ofMain, alone);
+      change((stored) => ({ ...stored, status: "needs_sign_in" }), "work");
+      assert.deepEqual(yield* ofMain, alone);
+      change(
+        (stored) => ({
+          ...stored,
+          client_id: "2-other.apps.googleusercontent.com",
+          status: "connected",
+        }),
+        "work"
+      );
+      assert.deepEqual(yield* ofMain, alone);
+    })
+  );
+});
+
+test("when each API was asked is connect's own: no answer names it", async () => {
+  const { run } = google();
+  await run(
+    Effect.gen(function* hidden() {
+      yield* signIn();
+      assert.equal(JSON.stringify(yield* row).includes("api_states"), false);
     })
   );
 });
