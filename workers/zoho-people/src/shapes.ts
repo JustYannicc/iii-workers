@@ -39,8 +39,6 @@ export class NotTheirTime extends Schema.TaggedError<NotTheirTime>()(
   }
 }
 
-/** What a function fails with that reads whose a time log is before it changes it. */
-export const OwnedFailure = Schema.Union([Failure, NotTheirTime]);
 export const optional = <S extends Schema.Top>(
   schema: S,
   description: string

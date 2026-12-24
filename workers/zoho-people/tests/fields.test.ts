@@ -20,7 +20,7 @@ test("every function that asks the person is gone through here", () => {
     changes.map(({ id }) => id).toSorted(),
     asking.map(({ id }) => id).toSorted()
   );
-  assert.equal(asking.length, 21);
+  assert.equal(asking.length, 23);
 });
 
 for (const one of changes) {

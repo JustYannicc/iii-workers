@@ -6,15 +6,12 @@
 #
 # The worker itself holds what reaches an approver or a colleague, or changes the employer's record,
 # to the person's approval of exactly that call (package person-approval), and refuses without it:
-# checking in and out, adding and changing attendance entries, regularizing, applying for and
-# cancelling every kind of request, timesheets, and another employee's time.
+# checking in and out, adding, changing and deleting attendance entries, regularizing, applying for
+# and cancelling every kind of request, timesheets, another employee's time, and deleting time logs.
 #
 # What touches only the person's own time runs without asking: zoho-people::time-logs::create and
 # ::update, zoho-people::timers::start, ::pause and ::resume. Each refuses anybody else's, and all
 # but the first refuse time that is submitted or approved.
-#
-# Keep zoho-people::time-logs::delete and zoho-people::attendance-entries::delete in approval-gate's
-# always_ask: the worker does not hold them to an approval yet, and Zoho documents no way back.
 #
 # The ::describe functions are what the person reads there; they change nothing.
 #
@@ -54,6 +51,7 @@ rules:
   - zoho-people::admin-settings::update::describe
   - zoho-people::approvals::decide::describe
   - zoho-people::attendance-entries::create::describe
+  - zoho-people::attendance-entries::delete::describe
   - zoho-people::attendance-entries::update::describe
   - zoho-people::attendance::break-end::describe
   - zoho-people::attendance::break-start::describe
@@ -74,6 +72,7 @@ rules:
   - zoho-people::remote-work::cancel::describe
   - zoho-people::remote-work::create::describe
   - zoho-people::time-logs::create-for::describe
+  - zoho-people::time-logs::delete::describe
   - zoho-people::time-logs::update-for::describe
   - zoho-people::timesheets::create::describe
   - zoho-people::timesheets::decide::describe

@@ -106,7 +106,7 @@ Of the 27 things below, 20 go through Zoho's API, 7 through another route (2 bui
 
 ## Functions
 
-Every function takes `account`; most take `employee`, another employee's email, and are about the person the account signed in as without it. Reads are marked read-only and open to agents. The person's own time and timers run without asking; every other write runs only once the person approved exactly that call, but for the two deletes ([Permissions](#permissions)).
+Every function takes `account`; most take `employee`, another employee's email, and are about the person the account signed in as without it. Reads are marked read-only and open to agents. The person's own time and timers run without asking; every other write runs only once the person approved exactly that call, but for `pages::sign-in` ([Permissions](#permissions)).
 
 | Function | Does |
 | --- | --- |
@@ -114,13 +114,13 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `zoho-people::attendance::list` | Day by day over a range, with overtime, shortfall and shift |
 | `zoho-people::attendance-entries::list` | Entries over a range, with their ids |
 | `zoho-people::attendance-entries::create` | Add a punch pair for any day (attendance admins) |
-| `zoho-people::attendance-entries::update`, `::delete` | Change one entry, handing back the times it had in `before`, or remove one of the person's own for good, once Zoho said it is theirs and of that day |
+| `zoho-people::attendance-entries::update`, `::delete` | Change one entry, handing back the times it had in `before`, or remove one for good, handing back the same |
 | `zoho-people::attendance::check-in`, `::check-out` | Punch now; through the web app's button when the API refuses the role (permission denied), once the browser is signed in; that button takes no note, and `note_left_out` says when one was not sent |
 | `zoho-people::attendance::regularize` | Ask for a past day to be corrected |
 | `zoho-people::attendance::break-start`, `::break-end` | Start or end a break (refuses until its route is built) |
 | `zoho-people::time-logs::list` | Time logged over at most 31 days |
 | `zoho-people::time-logs::create` | Log the person's own time |
-| `zoho-people::time-logs::update`, `::delete` | Change a time log of the person's own, handing back what it was in `before`, or remove up to 50 for good. Whether Zoho refuses the id of somebody else's log is not documented, so the worker reads whose each one is first and refuses any other with `NotTheirTime`. `::update` also refuses one that is waiting for approval or approved, with `AlreadySubmitted` |
+| `zoho-people::time-logs::update`, `::delete` | Change a time log of the person's own, handing back what it was in `before`, or remove some for good, handing back the same (two or three at a time: the person reads each one's day, job and hours). Whether Zoho refuses the id of somebody else's log is not documented, so the worker reads whose each one is first and refuses any other with `NotTheirTime`. `::update` also refuses one that is waiting for approval or approved, with `AlreadySubmitted` |
 | `zoho-people::time-logs::create-for`, `::update-for` | Log or change another employee's time, where the account may; each call runs only once the person approved exactly it, and `::update-for` only on a time log that is that employee's. The person's own time that is already submitted is changed here too, with their own address as `employee` |
 | `zoho-people::timers::get`, `::start`, `::pause`, `::resume` | The running timer, and running one; Zoho's stop is a pause. `::pause` and `::resume` read whose the timer is first and refuse any but the person's own with `NotTheirTime`, and one whose time is waiting for approval or approved with `AlreadySubmitted`; `::resume` runs only one that is not running. `::start` reads the person's timesheets around the day first and refuses one in a submitted or approved timesheet the same way |
 | `zoho-people::jobs::list`, `zoho-people::projects::list`, `zoho-people::clients::list` | What time is logged against |
@@ -169,7 +169,7 @@ Every other write goes to an approver or a colleague, or changes the employer's 
 
 The line names every field the call sends, with its value. A long text is cut where that shows, with its length; people, jobs, projects, leave types and accounts never are. A call that does not fit in the 256 characters the gate shows is refused, and so is a field the function does not take. An id says nothing to a person, so a call also carries what it stands for: the leave type's name, the request's days, the job's name, and `employee_name` when a request is another employee's. The worker reads those from Zoho after the approval and fails with `NotWhatWasApproved`, changing nothing, when Zoho has it otherwise or does not say.
 
-`time-logs::delete` and `attendance-entries::delete` delete for good and are not held to an approval by the worker yet: keep both in the deployment's `always_ask`. Both read first that what they delete is the person's own, and refuse a field they do not take. `admin-settings::update` would change the rules for everybody in the organisation, which no approval of one call bounds: it is never offered to agents, and refuses. `zoho-people::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+`time-logs::delete` and `attendance-entries::delete` cannot be undone, and the employer reads both records: their lines say FOR GOOD. `admin-settings::update` would change the rules for everybody in the organisation, which no approval of one call bounds: it is never offered to agents, and refuses. `zoho-people::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 

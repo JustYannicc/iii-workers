@@ -11,7 +11,6 @@ import {
   Hours,
   Id,
   Named,
-  OwnedFailure,
   account,
   employee,
   limit,
@@ -19,7 +18,6 @@ import {
   optional,
   reads,
   text,
-  writes,
 } from "../shapes.ts";
 import { closed } from "./asking.ts";
 import { CREATE_FOR, OwnOpenFailure, UPDATE_FOR } from "./submitted.ts";
@@ -214,28 +212,6 @@ export const updateTimeLog = defineFunction({
     }),
     id: Id,
   }),
-});
-
-// Each is read first, and Zoho locks that read for five minutes after 100 in a minute.
-const MOST_DELETED = 50;
-
-export const deleteTimeLogs = defineFunction({
-  ...writes,
-  description:
-    "Deletes time logs of the person's own, for good. The worker first reads whose each one is, and deletes none when one is anybody else's (NotTheirTime).",
-  error: OwnedFailure,
-  id: "zoho-people::time-logs::delete",
-  input: closed(
-    Schema.Struct({
-      account,
-      ids: Schema.NonEmptyArray(Id)
-        .check(Schema.isMaxLength(MOST_DELETED))
-        .annotate({
-          description: `The time logs to delete, at most ${MOST_DELETED} at a time.`,
-        }),
-    })
-  ),
-  output: Schema.Struct({ deleted: Schema.Int }),
 });
 
 export const Job = Schema.Struct({

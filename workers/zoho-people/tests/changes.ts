@@ -12,6 +12,7 @@ import {
   JOB,
   LOG,
   OTHER_LOG,
+  OWN_LOG,
   PROJECT,
   TYPE,
   world,
@@ -144,6 +145,13 @@ const OK = { ok: true };
 const MY_RECORD =
   "GET /people/api/forms/employee/getRecords?searchColumn=EMPLOYEEMAILALIAS&searchValue=ada%40example.com";
 
+const ownLog = {
+  date: "2026-03-05",
+  hours: 1.5,
+  id: OWN_LOG,
+  job_name: "Vacation",
+};
+
 export const changes: readonly Change[] = [
   change({
     contract: contracts.checkIn,
@@ -235,6 +243,74 @@ export const changes: readonly Change[] = [
       date: "2026-03-05",
     },
     otherwise: [OTHER_DAY, THEIRS],
+  }),
+  change({
+    contract: contracts.deleteAttendance,
+    describe: contracts.describeDeleteAttendance,
+    expected: {
+      answer: { before: { check_in: "2026-03-05T05:15" }, ok: true },
+      line: `Delete FOR GOOD your attendance entry of 2026-03-05 in Zoho People (${ID}): in 2026-03-05T05:15, out none, and its notes. Payroll may read it. As account "work"`,
+      paths: [
+        `GET /api/v3/attendance/entries/${ID}?date=05-Mar-2026`,
+        `DELETE /api/v3/attendance/entries/${ID}?date=05-Mar-2026`,
+      ],
+      sent: { date: "05-Mar-2026" },
+    },
+    fields: {
+      account,
+      check_in_now: [{ check_in_now: "2026-03-05T05:16" }],
+      check_out_now: [{ check_out_now: "2026-03-05T16:00" }],
+      date: [{ date: "2026-03-04" }],
+      employee: [{ employee: "grace@example.com" }],
+      id: byIds.id,
+    },
+    input: {
+      ...byId,
+      check_in_now: "2026-03-05T05:15",
+      date: "2026-03-05",
+    },
+    otherwise: [OTHER_DAY, THEIRS],
+  }),
+  change({
+    contract: contracts.deleteTimeLogs,
+    describe: contracts.describeDeleteTimeLogs,
+    expected: {
+      answer: {
+        before: [OWN_LOG, OTHER_LOG].map((id) => ({
+          approval: "notsubmitted",
+          billable: true,
+          date: "2026-03-05",
+          employee: "ada@example.com",
+          hours: 1.5,
+          id,
+          job: { id: JOB, name: "Vacation" },
+          running: false,
+        })),
+        deleted: 2,
+      },
+      line: `Delete FOR GOOD from your time in Zoho People, with all it says: 2026-03-05 1.5 hours "Vacation" (${OWN_LOG}), 2026-03-05 1.5 hours "Vacation" (${OTHER_LOG}). As account "work"`,
+      paths: [
+        `GET /people/api/timetracker/gettimelogdetails?timelogId=${OWN_LOG}`,
+        `GET /people/api/timetracker/gettimelogdetails?timelogId=${OTHER_LOG}`,
+        `POST /people/api/timetracker/deletetimelog?timeLogId=${OWN_LOG}%2C${OTHER_LOG}`,
+      ],
+      sent: { timeLogId: `${OWN_LOG},${OTHER_LOG}` },
+    },
+    fields: {
+      account,
+      time_logs: [
+        { time_logs: [ownLog] },
+        { time_logs: [{ ...ownLog, date: "2026-03-04" }] },
+        { time_logs: [{ ...ownLog, hours: 2 }] },
+        { time_logs: [{ ...ownLog, id: "55" }] },
+        { time_logs: [{ ...ownLog, job_name: "Else" }] },
+      ],
+    },
+    input: {
+      account: "work",
+      time_logs: [ownLog, { ...ownLog, id: OTHER_LOG }],
+    },
+    otherwise: [OTHER_DAY, OTHER_NAME],
   }),
   change({
     contract: contracts.regularize,

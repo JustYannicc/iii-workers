@@ -27,11 +27,11 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 ## Boundaries
 
 - It cannot connect an account or sign in for anyone. The browser tab that `zoho-people::pages::sign-in` opens is only for an existing connection. Never ask for a password or token in a chat.
-- The person's own time runs without asking: `zoho-people::time-logs::create` and `::update`, and the timers. Three more run without the worker asking: `zoho-people::pages::sign-in`, which only the person can finish, and the two deletes, `zoho-people::time-logs::delete` and `zoho-people::attendance-entries::delete`, which are for good as soon as they are called, so ask the person first. Every other write goes to an approver, a colleague or the employer's record, and runs only once the person approved exactly that call; without it, it fails with `NeedsPersonApproval`.
+- The person's own time runs without asking: `zoho-people::time-logs::create` and `::update`, and the timers. `zoho-people::pages::sign-in` does too, since only the person can finish it. Every other write goes to an approver, a colleague or the employer's record, and runs only once the person approved exactly that call; without it, it fails with `NeedsPersonApproval`.
 - What the person approves is read out by name, so those calls take the names and days that go with an id (`type_name`, `job_name`, `from`, `to`, `employee_name` when it is not the person's own), as the lists give them; a permission's `type_name` comes from `zoho-people::permissions::types`, by the `type_id` in the list. When Zoho has it otherwise they fail with `NotWhatWasApproved` and change nothing: list again and ask anew. A call too long for the 256 characters the person is shown is refused: name less at once.
 - Zoho applies its own rules: future days, weekends, holidays, more than the attendance hours, a role without the right to edit entries. Its refusal comes back as `ServiceRefused` with its status and code, not Zoho's words; do not retry it unchanged.
 - Time logs are read at most 31 days at a time.
-- Changing or deleting a time log, and pausing or resuming a timer, act only on the person's own: another's id fails with `NotTheirTime` and changes nothing. `::update` hands back what the log was in `before`. Time that is waiting for approval or approved is left alone (`AlreadySubmitted`), and no timer starts on a day in such a timesheet. For both, and for another employee's time, use `zoho-people::time-logs::update-for` and `::create-for`, which the person approves; for the person's own, give their address as `employee`.
+- Changing or deleting time logs, and pausing or resuming a timer, act only on the person's own: another's id fails with `NotTheirTime` and changes nothing. `::update` hands back what the log was in `before`. Time that is waiting for approval or approved is left alone (`AlreadySubmitted`), and no timer starts on a day in such a timesheet. For both, and for another employee's time, use `zoho-people::time-logs::update-for` and `::create-for`, which the person approves; for the person's own, give their address as `employee`.
 - Some things Zoho's API cannot do have functions that fail with `NeedsAnotherRoute`, naming the route that will do them: breaks, approving leave or regularization, withdrawing a timesheet, cancelling some days of a leave, organisation settings. On that failure, tell the person to do it in Zoho People's web app; `zoho-people::pages::read` shows what waits on the approvals page.
 - Only Zoho People: other Zoho products (Mail, CRM, Projects) are not reached by it.
 
@@ -42,7 +42,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - `zoho-people::attendance-entries::list` — the entries over a range, with the ids the entry functions take.
 - `zoho-people::attendance-entries::create` — add a punch pair for any day, past days included (attendance admins).
 - `zoho-people::attendance-entries::update` — change one entry's check-in, check-out or notes.
-- `zoho-people::attendance-entries::delete` — remove one entry of the person's own, for good.
+- `zoho-people::attendance-entries::delete` — remove one entry, for good; give its times as the list has them.
 - `zoho-people::attendance::check-in`, `zoho-people::attendance::check-out` — punch now; through the web app's button when Zoho refuses the person's role through its API.
 - `zoho-people::attendance::regularize` — ask for a past day to be corrected to given times.
 - `zoho-people::attendance::break-start` — start a break now (refuses until its route is built).
@@ -51,7 +51,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - `zoho-people::time-logs::create` — log time against a job, as hours or a range of the day.
 - `zoho-people::time-logs::update` — change a time log of the person's own that is not submitted.
 - `zoho-people::time-logs::create-for`, `zoho-people::time-logs::update-for` — the same for another employee, or for submitted time, once the person approves the call.
-- `zoho-people::time-logs::delete` — remove up to 50 of the person's own time logs, for good.
+- `zoho-people::time-logs::delete` — remove the person's own time logs, for good, two or three at a time; give each one's day, job name and hours.
 - `zoho-people::timers::get` — the timer running now, if any.
 - `zoho-people::timers::start` — start a timer on a job.
 - `zoho-people::timers::pause` — pause a running timer, which is how Zoho stops one.

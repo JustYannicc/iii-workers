@@ -30,7 +30,6 @@ const changesTo = (id: string) => [
   Effect.asVoid(call(pauseTimer, { time_log_id: id })),
   Effect.asVoid(call(resumeTimer, { time_log_id: id })),
   Effect.asVoid(call(updateTimeLog, { hours: 2, id })),
-  Effect.asVoid(call(deleteTimeLogs, { ids: [id] })),
 ];
 
 const details = (answer: (sent: Sent) => Answer) =>
@@ -56,7 +55,7 @@ const allRefused = async (
   );
 };
 
-test("a colleague's time log is not paused, resumed, changed or deleted, and the failure does not name them", async () => {
+test("a colleague's time log is not paused, resumed or changed, and the failure does not name them", async () => {
   const zohoPeople = details((sent) =>
     timeLogDetails(sent, "grace@example.com")
   );
@@ -153,19 +152,33 @@ test("the person's own time log is changed", async () => {
   });
 });
 
-test("one colleague's time log among the person's own deletes none", async () => {
-  const { run, sent } = details((request) =>
-    timeLogDetails(
-      request,
-      request.query?.timelogId === THEIRS
-        ? "grace@example.com"
-        : "ada@example.com"
-    )
+const logged = (id: string) => ({
+  date: "2026-03-05",
+  hours: 1.5,
+  id,
+  job_name: "Release",
+});
+
+test("one colleague's time log among the person's own deletes none, though approved", async () => {
+  const { run, sent } = standIn(
+    (request) =>
+      request.path === DETAILS
+        ? timeLogDetails(
+            request,
+            request.query?.timelogId === THEIRS
+              ? "grace@example.com"
+              : "ada@example.com"
+          )
+        : DONE,
+    gated
   );
-  const result = await run(call(deleteTimeLogs, { ids: [MINE, THEIRS] }));
+  const result = await run(
+    once(deleteTimeLogs, { time_logs: [logged(MINE), logged(THEIRS)] })
+  );
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotTheirTime
   );
+  assert.equal(sent.length, 2);
   assert.ok(sent.every((each) => each.path === DETAILS));
 });
 
