@@ -282,19 +282,21 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 
 | Feature | Through the API | Another route | Not possible |
 | --- | --- | --- | --- |
-| Find a board, see its issues | `jira::agile::get-all-boards`, `jira::agile::get-issues-for-board` |  |  |
+| Find a board, see its issues | `jira::agile::get-all-boards`, `jira::agile::get-issues-for-board-jsis` |  |  |
 | Create or delete a board | `jira::agile::create-board`, `jira::agile::delete-board` |  |  |
 | Board features: sprints, backlog, estimation | `jira::agile::get-features-for-board`, `jira::agile::toggle-features` |  |  |
 | Read a board's settings and quick filters | `jira::agile::get-configuration`, `jira::agile::get-all-quick-filters` |  |  |
 | Change columns, swimlanes, card layout, quick filters, working days |  | `jira::boards::set-columns`, browser worker (Board settings) |  |
-| Backlog | `jira::agile::get-issues-for-backlog`, `jira::agile::move-issues-to-backlog` |  |  |
+| Backlog | `jira::agile::get-issues-for-backlog-jsis`, `jira::agile::move-issues-to-backlog` |  |  |
 | Rank | `jira::agile::rank-issues` |  |  |
-| Create, edit, start, complete, delete a sprint; move issues into one | `jira::agile::create-sprint`, `jira::agile::partially-update-sprint` (`state`), `jira::agile::delete-sprint`, `jira::agile::move-issues-to-sprint-and-rank`, `jira::agile::get-issues-for-sprint` |  |  |
-| Epics: their issues, move issues to one | `jira::agile::get-epics`, `jira::agile::get-issues-for-epic`, `jira::agile::move-issues-to-epic` |  |  |
+| Create, edit, start, complete, delete a sprint; move issues into one | `jira::agile::create-sprint`, `jira::agile::partially-update-sprint` (`state`), `jira::agile::delete-sprint`, `jira::agile::move-issues-to-sprint-and-rank`, `jira::agile::get-issues-for-sprint-jsis` |  |  |
+| Epics: their issues, move issues to one | `jira::agile::get-epics`, `jira::agile::get-issues-for-epic-jsis`, `jira::agile::move-issues-to-epic` |  |  |
 | Estimate on a board | `jira::agile::estimate-issue-for-board` |  |  |
 | Timeline: dates and dependencies | `jira::api::edit-issue` (start and due dates), `jira::api::link-issues` |  |  |
 | Plans (Premium) | `jira::api::get-plans`, `jira::api::create-plan`, `jira::api::duplicate-plan`, `jira::api::archive-plan`; changing one is done in Jira |  |  |
 | Reports: sprint, burndown, burnup, velocity, cumulative flow, control chart |  | `jira::reports::get`, browser worker; `jira::agile::get-reports-for-board` lists them |  |
+
+The lists of issues whose names lack `-jsis` (`jira::agile::get-issues-for-board` and seven more) stop working on 30 January 2027, by Atlassian's documentation.
 
 ### Dashboards and gadgets
 
