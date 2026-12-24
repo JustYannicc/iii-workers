@@ -21,6 +21,8 @@ export const servicesPhrases = {
   "services.identity-url": "identity.url is not an HTTPS address",
   "services.api-check":
     "api.check needs a whole path under api.base_url with no query in it, a body only with POST, and a path no secret answer comes from",
+  "services.api-switch":
+    "api.switch needs a plain API name, codes api.errors declares, a whole path under api.base_url with no query in it, and an HTTPS page with {apis} in it",
   "services.basic-no-name":
     "a key sent as basic auth goes in Authorization; leave name out",
   "services.key-needs-name":

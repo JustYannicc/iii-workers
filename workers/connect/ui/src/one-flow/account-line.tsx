@@ -27,6 +27,7 @@ import type { MenuEntry } from "./flow.ts";
 import type { Account, Service } from "./service.ts";
 import { FIX_WORDS, STATE_WORDS, workedWords } from "./status.ts";
 import type { Fix, State } from "./status.ts";
+import { SwitchOn } from "./switch-on.tsx";
 
 const LOOKS: Readonly<
   Record<State, { readonly icon: ReactNode; readonly tone: StatusTone }>
@@ -232,6 +233,15 @@ const LineFix = ({
   const { fix } = status;
   if (fix?.does === "check" && check !== undefined) {
     return <CheckNow called={called} check={check} look="button" />;
+  }
+  if (fix?.does === "switch-on") {
+    return (
+      <SwitchOn
+        account={check !== undefined && "suite" in check ? check : undefined}
+        called={called}
+        url={fix.url}
+      />
+    );
   }
   return fix !== undefined && (actsOn || fix.does === "allow") ? (
     <FixButton

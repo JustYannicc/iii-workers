@@ -15,6 +15,7 @@ import { call, sayOnChange } from "iii-effect/client";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { readAnswerJson } from "./answer-json.ts";
+import { saysApiOff } from "./api-off.ts";
 import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import {
   getAccount,
@@ -24,20 +25,43 @@ import {
   requestSecret,
 } from "./contracts.ts";
 import type { ExactAccount, Service, Withheld } from "./contracts.ts";
+import { codeIn } from "./error-code.ts";
+import type { Refusal } from "./error-code.ts";
 import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
-import { at as pointerAt } from "./json-pointer.ts";
-import type { Json } from "./json-pointer.ts";
+import { GOOGLE_APIS_PAGE, googleApiOf } from "./google-apis.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
 import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
 import { wordsOf } from "./service-choice.ts";
 import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
+
 /**
  * What a status means, in connect's words (`has nothing there`): the reason the kit gives a
  * refusal, for a worker that builds a `ServiceRefused` from an answer it read itself.
  */
 export const statusMeant = (status: number): string => meantBy(status).text;
+
+/**
+ * A refusal's machine code as the service's description declares it, and why it was refused: by the
+ * status, or that the API is switched off for the app, which no sign-in changes.
+ */
+const refusalIn = (service: Service, refusal: Refusal) => {
+  const code = codeIn(service, refusal);
+  return {
+    code,
+    reason: saysApiOff(service, refusal.status, code)
+      ? say("kit.api-off")
+      : meantBy(refusal.status),
+  };
+};
+
+/** The same for a worker that builds a `ServiceRefused` from an answer it read itself. */
+export const refusalMeant = (service: Service, refusal: Refusal) => {
+  const { code = "other", reason } = refusalIn(service, refusal);
+  return { code, reason: reason.text };
+};
+
 export {
   AccountLabel,
   AccountNotFound,
@@ -79,43 +103,6 @@ const readRefusal = (text: string): unknown => {
     return answer.json;
   }
   return answer.unread === "not_json" ? text : "";
-};
-
-const isJson = Schema.is(Schema.Json);
-const isCode = Schema.is(Schema.String);
-const isWholeNumber = Schema.is(Schema.Int);
-
-/** A code where a pointer says: text as it is, a whole number as its digits; nothing else is one. */
-const codeAt = (body: Json, pointer: string): string | undefined => {
-  const found = pointerAt(body, pointer);
-  if (isCode(found) && found !== "") {
-    return found;
-  }
-  return isWholeNumber(found) ? String(found) : undefined;
-};
-
-/**
- * A refusal's machine code, as the service's description declares its errors: the first of its
- * places, in order, that holds one of its codes, else `other`. A place holding a code the
- * description does not declare is passed over, so a specific code (Google's reason) wins over a
- * general one (its status) only when both are declared. Nothing else of the answer is read, so
- * its words never reach the failure.
- */
-const codeIn = (service: Service, body: unknown): string | undefined => {
-  if (service.errors === undefined) {
-    return undefined;
-  }
-  const { at, codes } = service.errors;
-  const pointers = isCode(at) ? [at] : at;
-  // Only an answer that is JSON holds a code.
-  const json = isJson(body) ? body : undefined;
-  for (const pointer of pointers) {
-    const found = json === undefined ? undefined : codeAt(json, pointer);
-    if (found !== undefined && codes.includes(found)) {
-      return found;
-    }
-  }
-  return "other";
 };
 
 /** One request to the service's API, as one of its accounts. */
@@ -367,16 +354,18 @@ export const defineService = (service: Service) => {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
       // the caller's to read, through the answer itself.
+      const { code, reason } = refusalIn(service, {
+        body:
+          answer === "base64" && typeof response.body === "string"
+            ? readRefusal(textOf(response.body))
+            : response.body,
+        status: response.status,
+      });
       return yield* serviceRefused(
         service.name,
         response.status,
-        meantBy(response.status),
-        codeIn(
-          service,
-          answer === "base64" && typeof response.body === "string"
-            ? readRefusal(textOf(response.body))
-            : response.body
-        ),
+        reason,
+        code,
         secondsIn(response.headers?.["retry-after"])
       );
     }
@@ -512,6 +501,17 @@ const GOOGLE_IDENTITY_SCOPES = [
   "https://www.googleapis.com/auth/userinfo.email",
 ];
 
+/** What Google calls an API nobody switched on in the project of the app that asks. */
+const API_OFF = ["SERVICE_DISABLED", "accessNotConfigured"];
+
+/** The API a Google service needs switched on (google-apis.ts), as its description says it. */
+const googleSwitch = (id: string): Pick<Service["api"], "switch"> => {
+  const needed = googleApiOf(id);
+  return needed === undefined
+    ? {}
+    : { switch: { ...needed, off: API_OFF, page: GOOGLE_APIS_PAGE } };
+};
+
 /**
  * Google's refusals, as every Google API answers one (https://google.aip.dev/193):
  * `{ error: { code, message, status, details } }`, `status` one of Google's canonical codes
@@ -548,6 +548,8 @@ export const googleErrors: NonNullable<Service["errors"]> = {
     "UNAVAILABLE",
     "UNIMPLEMENTED",
     "UNKNOWN",
+    // The API is switched off in the OAuth app's project: every Google API's reason, and the older one.
+    ...API_OFF,
     // The reasons a Google worker acts on: a sign-in without the scope, and a spent quota.
     "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
     "insufficientPermissions",
@@ -619,6 +621,7 @@ export const suites = {
   }): Service => ({
     api: {
       base_url: service.base_url,
+      ...googleSwitch(service.id),
       ...(service.withhold === undefined ? {} : { withhold: service.withhold }),
     },
     auth: {

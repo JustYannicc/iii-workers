@@ -162,6 +162,38 @@ test("an account is in one of four states, what only the person can do first", (
   );
 });
 
+test("an account whose services' APIs are switched off is no working one, and has one button that opens their page", () => {
+  const google = suite("google");
+  const row = { ...accountOf("google"), needsPerson: false };
+  const url = "https://console.cloud.google.com/flows/enableapi?apiid=a,b";
+  const statusOf = (names: readonly string[], more: Partial<AccountRow> = {}) =>
+    statusFrom(google, {
+      ...row,
+      apisOff: { names, url },
+      proof: "proved",
+      ...more,
+    });
+  assert.deepEqual(statusOf(["Gmail"]), {
+    fix: { does: "switch-on", url },
+    said: "Gmail can't work yet: its API is switched off in the Google project of the app iii signs in with. Switch it on with the account that owns that project. It can take a few minutes.",
+    state: "error",
+  });
+  const said = (names: readonly string[]) => statusOf(names).said ?? "";
+  assert.match(said(["Gmail", "Drive"]), /^Gmail and Drive can't .* their/u);
+  assert.match(said(["A", "B", "C"]), /^A, B and C can't/u);
+  assert.match(said(["A", "B", "C", "D", "E"]), /^A, B and 3 more can't/u);
+  // Without the project's page there is nothing to press.
+  assert.equal(
+    statusOf(["Gmail"], { apisOff: { names: ["Gmail"] } }).fix,
+    undefined
+  );
+  // What only the person can do for the account itself comes first.
+  assert.equal(
+    statusOf(["Gmail"], { needsPerson: true }).state,
+    "needs_sign_in"
+  );
+});
+
 test("a check that got no answer leaves a working account connected, and says so", () => {
   const google = suite("google");
   const {

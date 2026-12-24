@@ -54,6 +54,8 @@ export interface Answers {
   checks?: Reply | undefined;
   /** How long the tokens the service gives last, in seconds, and the status it gives them with. */
   tokenLasts: number;
+  /** What it answers one request with, by its address; undefined where the rest here says. */
+  at?: (url: URL) => Reply | undefined;
   /** A service that is asked who is signed in, and gives no ID token. */
   idToken: boolean;
   tokenStatus: number;
@@ -84,7 +86,7 @@ export const stage = (
       "/v1/check": answers.checks,
       "/v1/me": answers.checks,
     }[url.pathname];
-    const reply = special ?? answers.reply;
+    const reply = answers.at?.(url) ?? special ?? answers.reply;
     if (reply.thrown === "offline") {
       throw new TypeError("fetch failed", {
         cause: Object.assign(new Error("no route"), { code: "ENETUNREACH" }),

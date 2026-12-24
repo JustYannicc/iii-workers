@@ -14,7 +14,12 @@ import { test } from "vitest";
 
 import { request, SignInRequired } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
-import { defineService, googleErrors, ServiceRefused } from "../src/kit.ts";
+import {
+  defineService,
+  googleErrors,
+  ServiceRefused,
+  suites,
+} from "../src/kit.ts";
 import { wentTo, withConnect, refusedWith } from "../src/testing.ts";
 import type { Sent } from "../src/testing.ts";
 
@@ -429,6 +434,50 @@ const googleRefused = async (body: Schema.Json) => {
   return result._tag === "Success" ? refusedWith(result.success) : undefined;
 };
 
+/** One of Google's services, whose API somebody has to switch on for the app. */
+const mail = defineService(
+  suites.google({
+    base_url: "https://gmail.googleapis.com",
+    id: "gmail",
+    name: "Gmail",
+    scopes: ["https://mail.google.com/"],
+  })
+);
+const mailRead = defineFunction({
+  description: "Reads mail.",
+  error: mail.Failure,
+  id: "mail::read",
+  input: Schema.Struct({}),
+  output: Schema.Unknown,
+});
+
+test.for([
+  ["SERVICE_DISABLED", { details: [{ reason: "SERVICE_DISABLED" }] }],
+  ["accessNotConfigured", { errors: [{ reason: "accessNotConfigured" }] }],
+] as const)(
+  "a worker told %s says that the API is switched off, not that the account may not",
+  async ([code, error]) => {
+    const { run } = withConnect(
+      serve(
+        implement(mailRead, () =>
+          mail.send({ method: "GET", path: "/gmail/v1/x" })
+        )
+      ),
+      {
+        body: { error: { ...error, status: "PERMISSION_DENIED" } },
+        status: 403,
+      },
+      { service: mail.service }
+    );
+    const result = await run(call(mailRead, {}).pipe(Effect.flip));
+    assert.ok(result._tag === "Success");
+    const { success: failed } = result;
+    assert.deepEqual(refusedWith(failed), { code, status: 403 });
+    assert.ok(failed instanceof ServiceRefused);
+    assert.match(failed.reason, /API this needs switched off/u);
+  }
+);
+
 test("Google's reason wins over its status when it is one a worker acts on, and its message is never read", async () => {
   // A token without the scope, as AIP-193's ErrorInfo says it
   // (https://docs.cloud.google.com/docs/authentication/troubleshoot-adc).
@@ -458,7 +507,7 @@ test("Google's reason wins over its status when it is one a worker acts on, and 
           { "@type": "type.googleapis.com/google.rpc.Help" },
           {
             "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-            reason: "SERVICE_DISABLED",
+            reason: "BILLING_DISABLED",
           },
         ],
         message: "Googly API has not been used in project 1 before.",

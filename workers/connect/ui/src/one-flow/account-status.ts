@@ -85,6 +85,38 @@ const fixOf = (suite: SuiteRow, row: AccountRow): Fix | undefined => {
   return helps && signsInAgain(suite, row) ? SIGN_IN : undefined;
 };
 
+/** The most services named in the line; from one more on, it counts the rest. */
+const NAMED = 3;
+
+const listed = (names: readonly string[]): string => {
+  const shown = names.length > NAMED ? names.slice(0, NAMED - 1) : names;
+  const rest = names.length - shown.length;
+  const parts = rest === 0 ? shown : [...shown, `${rest} more`];
+  const last = parts.at(-1) ?? "";
+  return parts.length < 2
+    ? last
+    : `${parts.slice(0, -1).join(", ")} and ${last}`;
+};
+
+/**
+ * An account that is signed in, with services that cannot work: their APIs are switched off at the
+ * provider, which only who owns the project of the app iii signs in with can change.
+ */
+const switchedOff = (
+  suite: SuiteRow,
+  { names, url }: NonNullable<AccountRow["apisOff"]>
+): Status => {
+  const one = names.length === 1;
+  const off = `${listed(names)} can't work yet: ${one ? "its API is" : "their APIs are"} switched off in the ${suite.name} project of the app iii signs in with.`;
+  const it = one ? "it" : "them";
+  return url === undefined
+    ? errorOf(`${off} Whoever owns that project can switch ${it} on there.`)
+    : errorOf(
+        `${off} Switch ${it} on with the account that owns that project. It can take a few minutes.`,
+        { does: "switch-on", url }
+      );
+};
+
 /** What a real request to the service last showed. */
 const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
   const said = noteOf(suite, row);
@@ -101,6 +133,9 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
   }
   if (failsUntilFixed(row)) {
     return { ...status, state: "error" };
+  }
+  if (row.apisOff !== undefined) {
+    return switchedOff(suite, row.apisOff);
   }
   if (proven(row)) {
     status.state = "connected";

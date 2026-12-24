@@ -8,7 +8,11 @@
 // by that code, whatever its words. Google's words are never passed on: they may echo what the
 // request carried.
 import { request, ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused, statusMeant, UnexpectedAnswer } from "connect/service";
+import {
+  refusalMeant,
+  ServiceRefused,
+  UnexpectedAnswer,
+} from "connect/service";
 import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
@@ -39,6 +43,9 @@ const QUOTA_REASONS = new Set([
 const KEPT_REASONS: ReadonlySet<string> = new Set([
   "insufficientPermissions",
   "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+  // The API is switched off in the OAuth app's project.
+  "SERVICE_DISABLED",
+  "accessNotConfigured",
 ]);
 
 const errorOf = (body: unknown) =>
@@ -117,7 +124,7 @@ const send = (
         }
         return yield* new ServiceRefused({
           code: reasons.find((reason) => KEPT_REASONS.has(reason)) ?? "other",
-          reason: statusMeant(response.status),
+          reason: refusalMeant(through.service, response).reason,
           service: through.service.name,
           status: response.status,
         });

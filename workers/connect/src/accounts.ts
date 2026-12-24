@@ -29,6 +29,7 @@ import {
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
 import { apartOf, appSuite } from "./apart.ts";
+import { switchOnAt } from "./api-off.ts";
 import { CheckRetry, missedRead } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import {
@@ -108,6 +109,7 @@ export const tailnetUrl = PublicUrl.use(
  */
 const RecordFields = {
   ...Struct.omit(Account.fields, [
+    "apis_off",
     "default",
     "sign_in_url",
     "services",
@@ -243,6 +245,18 @@ const RecordFields = {
   // For a key several services share: when a request to each last went through, noted once a day. One
   // of them refusing its check then says nothing of the key. An older connect ignores it.
   used_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  // For services whose API is switched on at the provider (api.switch): what each API, by its name,
+  // last answered, and when it was asked. A new sign-in may be another app's, and starts without it.
+  // An older connect ignores it, and drops it when it writes the record: they are asked again.
+  api_states: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        at: Schema.String,
+        off: Schema.optionalKey(Schema.Literal(true)),
+      })
+    )
+  ),
   // When a worker's request last went through after a check had not (accounts.ts's keyWorked): for a
   // day such a check's refusal says nothing of the account. An older connect ignores it.
   overruled_at: Schema.optionalKey(Schema.String),
@@ -1196,6 +1210,7 @@ export const renewalInto = (
   renewed: Renewed
 ): AccountRecord => {
   const {
+    api_states: _states,
     began_at: _began,
     begun_on_page: _mark,
     checked_at: _checked,
@@ -1950,6 +1965,26 @@ const askedShown = (
   return known.length === 0 ? {} : { inputs_asked: known };
 };
 
+/** Which of an account's services have their API switched off, and the page that switches it on. */
+const apisOffShown = (
+  record: AccountRecord,
+  registered: readonly Service[]
+): Pick<Account, "apis_off"> => {
+  const on = onOf(record);
+  const off = registered.filter(
+    ({ api, id }) =>
+      on[id] !== undefined &&
+      api.switch !== undefined &&
+      record.api_states?.[api.switch.name]?.off === true
+  );
+  if (off.length === 0) {
+    return {};
+  }
+  const named = { services: off.map(({ id }) => id).toSorted() };
+  const url = switchOnAt(off, record.client_id);
+  return { apis_off: url === undefined ? named : { ...named, url } };
+};
+
 const shown = (
   record: AccountRecord,
   base: string,
@@ -2006,6 +2041,7 @@ const shown = (
       // A worker's own key for the account: connect::accounts::get and the kit answer it, never
       // a listing or the page.
       "account_id",
+      "api_states",
       "began_at",
       "key_ends_at",
       "key_renewal",
@@ -2052,6 +2088,7 @@ const shown = (
     ...keyShown({ ...record, status }),
     ...proofShown(record, status, registered),
     ...askedShown(record, registered),
+    ...apisOffShown(record, registered),
     ...unconfirmedShown(record),
     ...(ends === undefined ? undefined : { ends }),
     status,
@@ -2216,8 +2253,7 @@ export const announceConnected = Effect.fnUntraced(function* announceConnected(
     sign_in_url: yield* linkOf(record),
     status: "connected",
   });
-  // Connecting may not have asked the service anything: it is asked now, not at the next round.
-  if (record.proved_at === undefined) {
-    yield* checkSoon(record);
-  }
+  // Connecting may not have asked the service anything, nor whether its APIs are switched on: that is
+  // asked now, not at the next round.
+  yield* checkSoon(record);
 });

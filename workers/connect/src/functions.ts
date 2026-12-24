@@ -35,6 +35,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
 import { sharesApp } from "./apart.ts";
+import { heedApi } from "./api-states.ts";
 import { sendAs, whyNotList } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
@@ -626,7 +627,9 @@ const routed = (
     return sendToTarget(service, discovered, record, input, input.target);
   }
   if (discovered === undefined) {
-    return sendAs(service, record, input, store);
+    return sendAs(service, record, input, store).pipe(
+      Effect.tap((answer) => heedApi(service, record, answer))
+    );
   }
   // A service that lists discovered items may hand their tokens back anywhere, not only in the
   // list: every answer of it has each item's token blanked, whatever its path or form, an answer

@@ -2,6 +2,8 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const kitPhrases = {
+  "kit.api-off":
+    "has the API this needs switched off for the app iii signs in with. Signing in again doesn't help: the account on the Connections page has the button that switches it on",
   "kit.connect-silent": "connect did not answer",
   "kit.exact-refused": "the exact account could not be used",
   "kit.not-a-file": "the answer to a download was not a file",

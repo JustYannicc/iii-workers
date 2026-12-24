@@ -22,7 +22,9 @@ export type Fix =
   /** Opens what the service needs from the person, such as a password. */
   | { readonly does: "give" }
   /** Opens a page of connect's own, where the person allows its use. */
-  | { readonly does: "allow"; readonly url: string };
+  | { readonly does: "allow"; readonly url: string }
+  /** Opens the provider's page that switches on the APIs the account's services need. */
+  | { readonly does: "switch-on"; readonly url: string };
 
 export const FIX_WORDS: Readonly<Record<Fix["does"], string>> = {
   allow: "Allow",
@@ -33,6 +35,7 @@ export const FIX_WORDS: Readonly<Record<Fix["does"], string>> = {
   remove: "Remove",
   retry: "Try again",
   "sign-in": "Sign in again",
+  "switch-on": "Switch on",
 };
 
 export interface Status {

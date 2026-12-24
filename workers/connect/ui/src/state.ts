@@ -2707,6 +2707,20 @@ export const checkNow = Atom.family(
     )
 );
 
+/**
+ * The same, while a person switches something on elsewhere: asked again and again, so nothing is said
+ * aloud and one that fails is asked again. The row shows what came of it.
+ */
+export const checkQuietly = consoleRuntime.fn<{
+  readonly account: string;
+  readonly service: string;
+}>()((at) =>
+  thenRead(call(checkAccount, at, { timeout: CHECK_TIMEOUT })).pipe(
+    // Swallowed on purpose: the next one, seconds later, says it.
+    Effect.ignore
+  )
+);
+
 /** Check again on a web account's row (connect::accounts::web-check). */
 export const checkAgain = consoleRuntime.fn<UnconfirmedAt>()(
   ({ account, service, suite, who }) =>
