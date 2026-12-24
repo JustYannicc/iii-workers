@@ -1,0 +1,21 @@
+# The two workers from their own builds, on an engine of their own.
+namespace: default
+startup_timeout: 120s
+stop_timeout: 10s
+engine:
+  url: ws://127.0.0.1:49390
+containers:
+  secrets:
+    worker: path://./workers/secrets
+    working_dir: .
+    scripts:
+      run: workers/secrets/secrets
+    environment:
+      RUST_LOG: trace
+  ide:
+    worker: path://./workers/ide
+    working_dir: .
+    scripts:
+      run: workers/ide/ide
+    environment:
+      RUST_LOG: trace
