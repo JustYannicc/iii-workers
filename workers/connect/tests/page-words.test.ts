@@ -106,6 +106,10 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
     "web-accounts",
     "Account reason and last_error text of web accounts, shown as text in the list.",
   ],
+  [
+    "vault-keys",
+    "Said only by connect::vault-keys::find and use, which agents call and the page never does.",
+  ],
 ]);
 
 /** Phrases of tables that do reach the page, which never do themselves, grouped by why. */
