@@ -88,40 +88,6 @@ export const listing = (...parts: readonly (string | false | undefined)[]) =>
     .filter((part) => part !== undefined && part !== false && part !== "")
     .join(", ");
 
-/** What a list taking another's place adds and takes off: `add tags "vip"`, `take off tags "new"`. */
-export const moves = (
-  what: string,
-  had: readonly string[],
-  then: readonly string[]
-) => {
-  const added = then.filter((one) => !had.includes(one));
-  const gone = had.filter((one) => !then.includes(one));
-  return [
-    ...(added.length === 0
-      ? []
-      : [`add ${what}${added.map(whole).join(", ")}`]),
-    ...(gone.length === 0
-      ? []
-      : [`take off ${what}${gone.map(whole).join(", ")}`]),
-  ];
-};
-
-/**
- * What a field that held several values is set to: what that adds and takes off, or, for a value that is
- * no list, what goes for it.
- */
-export const inPlaceOf = (
-  had: readonly string[],
-  then: readonly string[] | null | undefined,
-  shown: string
-) => {
-  if (then === undefined) {
-    return `${shown} in place of ${had.map(whole).join(", ")}`;
-  }
-  const told = moves("", had, then ?? []);
-  return told.length === 0 ? "as it is" : told.join(", ");
-};
-
 /** A field's name for a message, when it is one: anything else a caller wrote is not repeated. */
 export const fieldName = (name: string) =>
   /^[a-z][a-z0-9_]{0,40}$/iu.test(name) ? name : "of that name";

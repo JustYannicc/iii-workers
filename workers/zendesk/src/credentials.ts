@@ -221,13 +221,15 @@ const OneClient = Schema.Struct({
     name: Schema.String,
     redirect_uri: maybe(Schema.Array(Schema.String)),
     scope: maybe(Schema.String),
+    scopes: maybe(Schema.Array(Schema.String)),
     user_id: maybe(Schema.Int),
   }),
 });
 
 /**
  * What a client is, but for its name and addresses, as a change sends it again: Zendesk does not say
- * that it keeps what is left out, and one without `scope` may ask for every right.
+ * that it keeps what is left out, and one without `scope` or `scopes`, which its pages name both, may ask
+ * for every right. Nor does it say what a change of `kind` does, so that is not sent.
  * https://developer.zendesk.com/api-reference/ticketing/oauth/oauth_clients/
  */
 const restOf = ({
@@ -235,12 +237,15 @@ const restOf = ({
   description,
   enforce_token_expiration: expires,
   scope,
+  scopes,
 }: (typeof OneClient.Type)["client"]) =>
   given({
     company: company ?? undefined,
     description: description ?? undefined,
     enforce_token_expiration: expires ?? undefined,
     scope: scope === "" ? undefined : (scope ?? undefined),
+    // None is a client that is not limited.
+    scopes: (scopes ?? []).length === 0 ? undefined : (scopes ?? undefined),
   });
 
 const clientNow = (account: string | undefined, id: number) =>

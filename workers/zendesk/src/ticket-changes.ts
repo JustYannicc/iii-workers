@@ -97,8 +97,10 @@ const areTheirOptions = (
       if (isTexts(there)) {
         return heldTo("ticket field", sameSet(now, there));
       }
-      // Left out, or a list of something else: nobody can say what a new list takes the place of.
-      return Array.isArray(there) || (there === undefined && isTexts(value))
+      // Left out, or a list of something else: nobody can say what is cleared, or what a new list takes
+      // the place of.
+      return Array.isArray(there) ||
+        (there === undefined && (value === null || isTexts(value)))
         ? notFound("ticket field")
         : heldTo("ticket field", now.length === 0);
     },

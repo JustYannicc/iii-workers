@@ -2,12 +2,13 @@
 // whose effect stands in api-table.ts, once the person approved exactly that one. Neither carries a
 // credential: paths of Zendesk's own credentials refuse to be read, no entry of the table takes one,
 // and connect blanks credentials in every answer (see service.ts).
+import { ServiceRefused } from "connect/service";
 import type { RedirectedTo } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
-import type { Entry, Named } from "./api-table.ts";
+import type { Entry, Fields, Named } from "./api-table.ts";
 import { plain } from "./api-table.ts";
 import { filesOf, matched, peopleIn } from "./api-writes.ts";
 import { apiRead, apiWrite } from "./contracts.ts";
@@ -22,6 +23,7 @@ import {
 } from "./held.ts";
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
+import { afterwards, whomIn, WhoMayUseIt } from "./who-may-use.ts";
 
 // Path segments of Zendesk's own credentials; each has typed functions that never return one.
 const CREDENTIAL_PATHS = new Set(["api_tokens", "oauth", "signing_secret"]);
@@ -179,25 +181,29 @@ const isNamed = Effect.fnUntraced(function* isNamed(
     : heldTo(what, name === now[thing]);
 });
 
-/** What a change sends again as it is there; one Zendesk does not say changes nothing. */
-const keptOf = Effect.fnUntraced(function* keptOf(
-  { keeps = [], named }: Entry,
-  before: typeof Schema.Json.Type | undefined
+const NOTHING: Fields = {};
+
+/** Who may use the view or the macro an answer is about, as Zendesk writes it. */
+const restrictionIn = (
+  { named }: Entry,
+  answer: typeof Schema.Json.Type | undefined
+) => {
+  const row = isRow(answer) ? answer[named[0]?.in ?? ""] : undefined;
+  return isRow(row) ? row.restriction : undefined;
+};
+
+/** Who may use a macro, as a change sends it again: nothing for everybody. */
+const sentAgain = Effect.fnUntraced(function* sentAgain(
+  restriction: typeof Schema.Json.Type | undefined
 ) {
-  const kept: Record<string, typeof Schema.Json.Type> = {};
-  const row = isRow(before) ? before[named[0]?.in ?? ""] : undefined;
-  for (const name of keeps) {
-    const value = isRow(row) ? row[name] : undefined;
-    if (value === undefined) {
-      return yield* notFound("thing its path names");
-    }
-    // Nothing there, or an empty object, is a view or a macro for everybody already.
-    if (isRow(value) && Object.keys(value).length > 0) {
-      kept[name] = value;
-    }
+  if (restriction === undefined || whomIn(restriction) === undefined) {
+    return yield* new WhoMayUseIt({ reason: "not_said" });
   }
-  return kept;
+  return restriction === null ? {} : { restriction };
 });
+
+/** How Zendesk answers a value it will not take. */
+const NOT_TAKEN: ReadonlySet<number> = new Set([400, 422]);
 
 export const apiWriteLive = implement(apiWrite, (input) =>
   Effect.gen(function* apiWriteHandler() {
@@ -233,14 +239,33 @@ export const apiWriteLive = implement(apiWrite, (input) =>
             ...asRaw(at(entry.path, params)),
           }).pipe(service.as(Schema.Json))
         : undefined;
+    const whom = restrictionIn(entry, before);
+    const again: Fields =
+      entry.whom === "sent" ? yield* sentAgain(whom) : NOTHING;
     const body = yield* exactly({
       account,
-      body: entry.body?.({ ...(yield* keptOf(entry, before)), ...fields }),
+      body: entry.body?.({ ...again, ...fields }),
       method: entry.method,
       ...asRaw(at(entry.path, params)),
-    });
-    return before === undefined
-      ? { body: body ?? null }
-      : { before, body: body ?? null };
+    }).pipe(
+      service.as(Schema.UndefinedOr(Schema.Json)),
+      Effect.mapError((failure) =>
+        failure instanceof ServiceRefused &&
+        Object.hasOwn(again, "restriction") &&
+        NOT_TAKEN.has(failure.status)
+          ? new WhoMayUseIt({ reason: "refused" })
+          : failure
+      )
+    );
+    const answer =
+      before === undefined
+        ? { body: body ?? null }
+        : { before, body: body ?? null };
+    return entry.whom === undefined
+      ? answer
+      : {
+          ...answer,
+          who_may_use_it: afterwards(whom, restrictionIn(entry, body)),
+        };
   })
 );

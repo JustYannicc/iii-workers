@@ -108,10 +108,10 @@ export interface Entry {
     isBrief: boolean
   ) => string;
   /**
-   * Fields a change sends again as they are now, such as who may use a view. Nothing is changed when
-   * Zendesk does not say them.
+   * For a view or a macro, how who may use it goes along with a change: left out where Zendesk says
+   * that it then stays, else sent again as it is.
    */
-  readonly keeps?: readonly string[];
+  readonly whom?: "left_out" | "sent";
   /** The request's body, from the fields given; left out when it sends none. */
   readonly body?: (fields: Fields) => Json;
 }
@@ -208,11 +208,6 @@ const SUSPENDED: readonly Named[] = [
 
 const organization = { details: text, external_id: name, name, notes: text };
 const listed = { active: flag, description: text, title: name };
-/**
- * Who may use a view or a macro goes along with every change of it, as Zendesk asks:
- * https://developer.zendesk.com/api-reference/ticketing/business-rules/views/#update-view
- */
-const FOR_WHOM = { keeps: ["restriction"] };
 
 export const TABLE: readonly Entry[] = [
   {
@@ -377,7 +372,8 @@ export const TABLE: readonly Entry[] = [
       "It changes for every agent who has it; active false takes it from them",
       listed
     ),
-    ...FOR_WHOM,
+    // Zendesk's API file, https://developer.zendesk.com/zendesk/oas.yaml, says nothing of one left out.
+    whom: "sent",
   },
   deleted("macro", "macros", "title", "business-rules/macros/#delete-macro"),
   {
@@ -389,7 +385,9 @@ export const TABLE: readonly Entry[] = [
       "It changes for every agent who has it; active false takes it from them",
       { active: flag, title: name }
     ),
-    ...FOR_WHOM,
+    // "Omitting the property on an update leaves the current restriction untouched" (ViewRestrictionInput
+    // in https://developer.zendesk.com/zendesk/oas.yaml).
+    whom: "left_out",
   },
   deleted("view", "views", "title", "business-rules/views/#delete-view"),
   {

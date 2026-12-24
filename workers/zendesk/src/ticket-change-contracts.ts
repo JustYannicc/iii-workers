@@ -4,6 +4,7 @@
 import { Schema } from "effect";
 
 import { AskFailure, asking, changesNothing } from "./asking.ts";
+import { inPlaceOf } from "./changed.ts";
 import {
   READS,
   about,
@@ -18,14 +19,7 @@ import {
 } from "./on-ticket.ts";
 import { service } from "./service.ts";
 import { Ticket, ZendeskId } from "./shapes.ts";
-import {
-  fitted,
-  fittedOrBrief,
-  inPlaceOf,
-  listing,
-  quoted,
-  whole,
-} from "./words.ts";
+import { fitted, fittedOrBrief, listing, quoted, whole } from "./words.ts";
 
 const { account } = service;
 const optional = <S extends Schema.Top>(schema: S, description: string) =>

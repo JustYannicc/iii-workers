@@ -45,7 +45,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::tickets::list` — the tickets the person can see, newest change first, by cursor; archived ones only through search.
 - `zendesk::tickets::get` — one ticket with every field a person sees on it.
 - `zendesk::tickets::create` — open a ticket, for the person or a requester by user id or email. A write.
-- `zendesk::tickets::update` — change status, priority, type, assignee, group, tags, subject, due date or custom fields. A write.
+- `zendesk::tickets::update` — change status, priority, type, assignee, group, tags, subject, due date or custom fields; one of several options that holds any needs them all in `value_now`, as `zendesk::tickets::get` gives them. A write.
 - `zendesk::comments::list` — a ticket's conversation, replies and internal notes, with their files.
 - `zendesk::comments::create` — reply to the requester or add an internal note, optionally with a status and files. A write.
 - `zendesk::attachments::download` — one file from a comment, as base64.
@@ -59,7 +59,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::macros::preview` — what a macro would do to a ticket, changing nothing.
 - `zendesk::macros::apply` — do what the preview said, and save the ticket. A write.
 - `zendesk::api::read` — any other GET of Zendesk's Support API v2.
-- `zendesk::api::write` — one of the writes the README lists. A write.
+- `zendesk::api::write` — one of the writes the README lists. After a view or a macro, `who_may_use_it` other than `as_before` is something to tell the person. A write.
 - `zendesk::api-tokens::list` — the account's API tokens, who made each and when it was last used, never their values.
 - `zendesk::api-tokens::create` — refuses with `NotOffered`: Zendesk stopped creating API tokens; use `zendesk::oauth-clients::create`.
 - `zendesk::api-tokens::update` — describe an API token, or turn it off or on. A write.

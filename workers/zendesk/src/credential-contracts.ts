@@ -239,7 +239,7 @@ export const {
   describe: describeUpdateOAuthClient,
 } = asking({
   description:
-    "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. The rest of it stays, its limit on scopes too. Never shows its secret.",
+    "Changes a Zendesk OAuth client's name or the addresses it may send people back to, which decide who receives a sign-in made through it. The rest is sent again as it was, its limit on scopes too. Never shows its secret.",
   error: AskFailure,
   id: "zendesk::oauth-clients::update",
   input: Schema.Struct({

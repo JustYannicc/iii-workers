@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { AskFailure, asking } from "./asking.ts";
+import { isWorded } from "./changed.ts";
 import {
   about,
   copied,
@@ -18,13 +19,6 @@ import { fittedOrBrief, listing, whole } from "./words.ts";
 
 const { account } = service;
 const Said = Schema.String.check(Schema.isMinLength(1));
-
-/** What zendesk::macros::preview says of a change outside of quotes: a label, numbers, and nothing. */
-const LABELS =
-  /^(?:add tags|assignee(?: id)?|brand(?: id)?|collaborator ids|copied in|custom fields|custom status(?: id)?|due at|email cc ids|fields|follower ids|followers|form|group(?: id)?|priority|status|subject|tags|take off tags|ticket form id|type)?(?:[\s,:[\]{}()\d.-]|false|nobody|nothing|null|true)*$/u;
-/** A change in the preview's own words, so nobody's words but its stand in the line without quotes. */
-const isWorded = (change: string) =>
-  LABELS.test(change.replaceAll(/"(?:[^"\\]|\\.)*"/gu, ""));
 
 /** What a macro would do to a ticket, as a person reads it. */
 const planned = {
