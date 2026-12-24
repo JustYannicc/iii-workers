@@ -51,6 +51,7 @@ Layers and tools beside iii's own workers.
 | [disk-warning](workers/disk-warning) | Warns the person when a volume is running out of space and reports which folders grew. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
+| [github-runner](workers/github-runner) | Runs the GitHub Actions jobs of your private repositories on your own machine, each in a fresh virtual machine. |
 | [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
 | [home](workers/home) | One place for a home whatever runs it (areas, devices, states, actions, history, change events, scenes, media, vacuums, appliances), with backends such as home-assistant behind it. |
 | [inbox](workers/inbox) | Questions for a person and what waits across agent sessions. |
