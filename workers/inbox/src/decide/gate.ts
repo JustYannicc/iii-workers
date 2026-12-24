@@ -333,6 +333,10 @@ export const heldNamed = (key: KeyObject, id: string) =>
       (held) => heldId(held.session_id, held.function_call_id) === id
     );
     if (found === undefined) {
+      // A row without its ids may be this one, so nobody can say that it is gone.
+      if (unreadable.includes("")) {
+        return yield* new NotReadable();
+      }
       return Option.none<Found>();
     }
     const request = {

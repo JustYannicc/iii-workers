@@ -92,7 +92,7 @@ interface GateState {
   /** The calls it holds now. */
   calls: readonly HeldCall[];
   /** Rows of its list that this page does not know. */
-  strange?: readonly Readonly<Record<string, string>>[];
+  strange?: readonly Readonly<Record<string, boolean | string>>[];
   /** What it lets through for the rest of a chat. */
   always: readonly Omit<Always, "chat">[];
   /** Whether this page's Allow may cover the function's later calls. */
@@ -121,6 +121,8 @@ interface GateState {
       string,
       | CallFailed
       | typeof waitingOutcome.output.Type
+      /** No answer at all. */
+      | "never"
       /** An answer the page can't read. */
       | { readonly state: number }
     >
@@ -345,6 +347,9 @@ export const decideWorld = async (
                   waitingOutcome.input
                 )(payload);
                 const outcome = gate.outcomes?.[id];
+                if (outcome === "never") {
+                  return Effect.never;
+                }
                 if (outcome instanceof CallFailed) {
                   return Effect.fail(outcome);
                 }
