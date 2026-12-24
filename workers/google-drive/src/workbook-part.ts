@@ -17,7 +17,7 @@ const FORMULA_ELEMENT = /^f$|formula(?!s$)|^fmla|^definedname$/iu;
  * Attributes that hold one: a picture's `macro`, a text box's `textlink`, a form control's cells.
  */
 const FORMULA_ATTRIBUTE =
-  /^(?:formula|linkedcell|listfillrange|macro|textlink)$|^fmla/iu;
+  /^(?:formula|link|linkedcell|listfillrange|macro|textlink)$|^fmla/iu;
 /** Excel's mark before a function newer than the file format; the function is the same. */
 const NEWER = /_xlfn\.|_xlws\./giu;
 /** A sign written by its number, which some readers turn back into the sign. */
@@ -25,9 +25,9 @@ const ESCAPED = /_x[0-9a-f]{4}_/iu;
 /** Text, or the name of a tab in its quotes. */
 const QUOTED = /"(?:[^"]|"")*"|'(?:[^']|'')*'/gu;
 /** Signs no tab's name may have: it is another workbook's, or an address. */
-const NO_TAB = /[[\]\\/]/u;
-/** A cell of another workbook by its number, `[1]Sheet1!A1`. */
-const OTHER_BOOK = /\[[^[\]]+\][\p{L}\p{N}_.']*!/u;
+const NO_TAB = /[[\]\\/:]/u;
+/** A cell of another workbook by its number, `[1]Sheet1!A1`, or by its name. */
+const OTHER_BOOK = /\][^[\](){},;+\-*/^&=<>\s]*!/u;
 
 /** Whether it names another workbook, or another program: `cmd|'/c calc'!A0`. */
 const namesOthers = (formula: string) => {
@@ -111,7 +111,8 @@ const attributeIsPlain = (
     (!ADDRESS_ATTRIBUTE.test(own) || INSIDE.test(value)) &&
     // Where every other address in the part would start from.
     key !== "xml:base" &&
-    (own !== "style" || !/url\s*\(/iu.test(value)) &&
+    // In a style's text a sign can be written by its number, or a word be cut by a note.
+    (own !== "style" || !/url\s*\(|\\|\/\*/iu.test(value)) &&
     // Only what is clicked may use a hyperlink's id: a picture that does is fetched.
     (element === "relationship" ||
       /^(?:hyperlink|hlink.*)$/u.test(element) ||
@@ -149,6 +150,16 @@ interface Formula {
   holds: boolean;
 }
 
+/**
+ * Deeper, or with more attributes, than any workbook's elements are. Each costs memory and time
+ * before anything can be said of it, so the reading stops there.
+ */
+const DEEPEST = 100;
+const MOST_ATTRIBUTES = 100;
+class TooMuchError extends Error {
+  override readonly name = "TooMuchError";
+}
+
 /** Read at once: some 25 milliseconds' worth, so that the worker's other calls go on in between. */
 const AT_ONCE = 256 * 1024;
 
@@ -166,7 +177,8 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
     }: { links?: ReadonlySet<string> | undefined; root: string | undefined }
   ) {
     const found = { plain: true };
-    let isFirst = true;
+    let depth = 0;
+    let attributesHere = 0;
     const hyperlinks = new Set<string>();
     const formulas: Formula[] = [];
     const parser = new SaxesParser();
@@ -186,11 +198,29 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
       // SharePoint's note of what kind of document its properties are of.
       found.plain &&= target === "mso-contentType";
     });
+    parser.on("opentagstart", () => {
+      attributesHere = 0;
+      depth += 1;
+      if (depth > DEEPEST) {
+        throw new TooMuchError("elements within elements");
+      }
+    });
+    parser.on("attribute", () => {
+      attributesHere += 1;
+      if (attributesHere > MOST_ATTRIBUTES) {
+        throw new TooMuchError("attributes on one element");
+      }
+    });
+    // Whether the text around a comment is one text is each reader's own.
+    parser.on("comment", () => {
+      found.plain &&= formulas.length === 0;
+    });
     parser.on("opentag", ({ attributes, name }) => {
       found.plain &&=
         elementIsPlain(name, attributes, links) &&
-        (!isFirst || root === undefined || localName(name) === root);
-      isFirst = false;
+        (depth > 1 || root === undefined || localName(name) === root) &&
+        // An old drawing is a page of its own, and its styles can fetch.
+        (root !== "xml" || localName(name) !== "style");
       if (
         localName(name) === "relationship" &&
         HYPERLINKS.has(attributes.Type ?? "")
@@ -221,6 +251,7 @@ export const readPart = Effect.fn("google-drive.readWorkbookPart")(
     parser.on("text", text);
     parser.on("cdata", text);
     parser.on("closetag", ({ name }) => {
+      depth -= 1;
       const formula = formulas.at(-1);
       if (formula?.name === name) {
         formulas.pop();

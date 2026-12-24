@@ -168,6 +168,26 @@ test.each([
     },
   ],
   [
+    "what LibreOffice writes in every file",
+    {
+      "[Content_Types].xml": xml(
+        '<Types><Default Extension="fntdata" ContentType="application/x-fontdata"/></Types>'
+      ),
+      "_rels/.rels": relationship(
+        'Type="http://schemas.openxmlformats.org/officedocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"'
+      ),
+    },
+  ],
+  [
+    "a shape's style, and a comment beside formulas",
+    {
+      [DRAWING]: drawing("<xdr:style/>"),
+      [SHEET]: xml(
+        "<worksheet><!-- made by hand --><c><f>A1</f></c></worksheet>"
+      ),
+    },
+  ],
+  [
     "SharePoint's note on its properties",
     {
       "customXml/item1.xml": xml(
@@ -349,6 +369,73 @@ test.each([
   [
     "another workbook's name",
     { [SHEET]: cell("'https://example.com/b.xlsx'!n") },
+  ],
+  [
+    "a formula in a name with two prefixes",
+    { [SHEET]: xml(`<worksheet><a:b:f>${FETCH}</a:b:f></worksheet>`) },
+  ],
+  [
+    "an attribute with two prefixes",
+    { [DRAWING]: drawing('<a:x a:b:src="https://example.com/"/>') },
+  ],
+  [
+    "another version of XML",
+    { [SHEET]: cell("A1").replace('version="1.0"', 'version="1.1"') },
+  ],
+  [
+    "a note's macro",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        "<xml><x:FmlaMacro>SENDIT()</x:FmlaMacro></xml>",
+    },
+  ],
+  [
+    "a control's cell by its other name",
+    { [DRAWING]: drawing(`<x:control fmlaLink="${FETCH}"/>`) },
+  ],
+  ["another workbook's tabs", { [SHEET]: cell("SUM([1]Sheet1:Sheet3!A1)") }],
+  [
+    "another workbook's tab in other letters",
+    { [SHEET]: cell("[1]\u0939\u093F\u0928\u094D\u0926\u0940!A1") },
+  ],
+  [
+    "another workbook by its address",
+    { [SHEET]: cell("[https://example.com/b.xlsx]S:T!A1") },
+  ],
+  ["another workbook on a drive", { [SHEET]: cell("'C:b.xlsx'!n") }],
+  [
+    "an object linked from another workbook",
+    { [SHEET]: xml('<worksheet><oleObject link="[1]!QQ"/></worksheet>') },
+  ],
+  [
+    "a comment inside a formula",
+    { [SHEET]: cell('T("<!-- -->IMAGE(B1)<!-- -->")') },
+  ],
+  [
+    "a background cut by a note",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        '<xml><v:shape style="background:url/**/(//example.com)"/></xml>',
+    },
+  ],
+  [
+    "a background spelled by numbers",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        '<xml><v:shape style="background:u\\72l(//example.com)"/></xml>',
+    },
+  ],
+  [
+    "a style sheet in an old drawing",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        "<xml><style>v{background:url(https://example.com/)}</style></xml>",
+    },
+  ],
+  ["a font", { "xl/fonts/font1.fntdata": "x" }],
+  [
+    "letters that are no UTF-8",
+    { [SHEET]: Buffer.from("<worksheet>\u00FF</worksheet>", "latin1") },
   ],
   ["a name with two prefixes", { [SHEET]: cell("A1<a:b:f>A2</a:b:f>") }],
   [
@@ -587,6 +674,46 @@ test("a part that unpacks to more, or to less, than the list says is not read", 
       assert.equal((await plainOf(lying)) === undefined, true, String(claimed));
     })
   );
+});
+
+test.each([
+  ["elements within elements", `<worksheet>${"<a>".repeat(3_000_000)}`],
+  [
+    "attributes on one element",
+    `<worksheet><a ${Array.from({ length: 700_000 }, (_, n) => `a${n}=""`).join(" ")}/></worksheet>`,
+  ],
+])("far too many %s are refused at once", async (_, body) => {
+  const huge = workbook({ [SHEET]: xml(body) });
+  const started = performance.now();
+  const before = process.memoryUsage().heapUsed;
+  assert.equal((await plainOf(huge)) === undefined, true);
+  assert.ok(performance.now() - started < 2000);
+  assert.ok(process.memoryUsage().heapUsed - before < 200 * 1024 * 1024);
+});
+
+test("a damaged part is not read, nor a zip that breaks off or has no workbook", async () => {
+  const damaged = relisted({}, (view, line, n) => {
+    if (n === 0) {
+      view.setUint32(line + 16, 1, true);
+    }
+  });
+  assert.equal(await plainOf(damaged), undefined);
+  // Only the last part, so that nothing follows it: the list says it is longer than the file.
+  const last = { "xl/theme/theme1.xml": xml("<a:theme/>") };
+  const broken = relisted(last, (view, line, n) => {
+    if (n === 5) {
+      view.setUint32(line + 20, view.byteLength, true);
+    }
+  });
+  assert.equal(await plainOf(broken), undefined);
+  // One part fewer in the count at its end than there are lines in the list.
+  const whole = Buffer.from(workbook(last), "base64");
+  const end = whole.length - 22;
+  assert.equal(whole.readUInt16LE(end + 10), 6);
+  whole.writeUInt16LE(5, end + 10);
+  assert.equal(await plainOf(whole.toString("base64")), undefined);
+  const other = zipSync({ [SHEET]: strToU8(cell("A1")) });
+  assert.equal(await plainOf(Buffer.from(other).toString("base64")), undefined);
 });
 
 /** So many pictures, each of ten bytes. */
