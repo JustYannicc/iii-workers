@@ -2,8 +2,8 @@
 // again after a crash in the middle.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
-import { DurableDeferred } from "effect/workflow";
+import { Effect, Schema } from "effect";
+import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { CallFailed, memoryState } from "iii-effect";
 import { stateTake } from "iii-effect/state";
 import { test } from "vitest";
@@ -13,6 +13,7 @@ import type { StepNames } from "../src/index.ts";
 import {
   attention,
   boot,
+  bump,
   count,
   execution,
   keysIn,
@@ -41,6 +42,37 @@ const ORDER = {
 };
 const SLEEPER = { activities: ["after nap"], clocks: ["nap"] };
 
+const Held = Workflow.make("Held", {
+  idempotencyKey: ({ id }) => id,
+  payload: { id: Schema.String },
+});
+/** Does one thing, which lasts until `over`. */
+const heldUntil = (over: Effect.Effect<void>) =>
+  Held.toLayer(() =>
+    Activity.make({
+      execute: bump("held").pipe(Effect.andThen(over)),
+      name: "held",
+    })
+  );
+const running = (id: string) => History.use((history) => history.isRunning(id));
+
+test("an execution runs until it has settled, a process that died in between included", async () => {
+  ran.clear();
+  const state = memoryState();
+  const first = await boot(heldUntil(Effect.never), { state });
+  const id = await first.run(Held.execute({ id: "r1" }, { discard: true }));
+  await until("it to begin", () => count("held") === 1);
+  assert.equal(await first.run(running(id)), true);
+  await first.close();
+  // Its run row says a sweep will start it again.
+  const second = await boot(heldUntil(Effect.void), { state });
+  assert.equal(await second.run(running(id)), true);
+  await second.sweep();
+  await until("it to finish", () => keysIn(state, attention).length === 0);
+  assert.equal(await second.run(running(id)), false);
+  await second.close();
+});
+
 test("a finished execution leaves nothing; one still waiting is left whole", async () => {
   ran.clear();
   const state = memoryState();
@@ -53,7 +85,7 @@ test("a finished execution leaves nothing; one still waiting is left whole", asy
       keysIn(state, execution(id)).includes("def/DurableClock/cool-off")
   );
   const before = keysIn(state, execution(id));
-  assert.equal(await worker.run(forget(id, ORDER)), false);
+  assert.equal(await worker.run(forget(id, ORDER)), "not_ended");
   assert.deepEqual(keysIn(state, execution(id)), before);
 
   await worker.run(
@@ -67,10 +99,10 @@ test("a finished execution leaves nothing; one still waiting is left whole", asy
   );
   await worker.run(Order.execute({ id: "h1" }));
   await until("no rows left", () => keysIn(state, attention).length === 0);
-  assert.equal(await worker.run(forget(id, ORDER)), true);
+  assert.equal(await worker.run(forget(id, ORDER)), "gone");
   assert.deepEqual(keysIn(state, execution(id)), []);
   // Nothing there any more is as good as gone.
-  assert.equal(await worker.run(forget(id, ORDER)), true);
+  assert.equal(await worker.run(forget(id, ORDER)), "gone");
   await worker.close();
 });
 
@@ -92,7 +124,7 @@ test("a cancelled sleep's clock goes too, so nothing of it is written when it wo
     "the interrupt to settle",
     () => !keysIn(state, attention).some(isRun)
   );
-  assert.equal(await worker.run(forget(id, SLEEPER)), true);
+  assert.equal(await worker.run(forget(id, SLEEPER)), "gone");
   // Past the time it would have rung: the timer's own sweep, and one more.
   await Effect.runPromise(Effect.sleep("500 millis"));
   await worker.sweep();
@@ -135,7 +167,7 @@ test("a delete cut short is finished by asking again", async () => {
   assert.equal(cut._tag, "Failure");
   assert.ok(keysIn(state, execution(id)).includes("exec"));
   failing = false;
-  assert.equal(await worker.run(forget(id, SLEEPER)), true);
+  assert.equal(await worker.run(forget(id, SLEEPER)), "gone");
   assert.deepEqual(keysIn(state, execution(id)), []);
   await worker.close();
 });
@@ -146,7 +178,7 @@ test("an execution's history cannot go while it waits for its deferred", async (
   const id = await worker.run(Child.execute({ id: "h4" }, { discard: true }));
   assert.equal(
     await worker.run(forget(id, { deferreds: ["approval"] })),
-    false
+    "not_ended"
   );
   assert.ok(keysIn(state, execution(id)).includes("exec"));
   await worker.close();
@@ -163,12 +195,12 @@ test("with a step's name left out nothing is said to be gone, and the right name
     "the sleeper to finish",
     () => count("after nap") === 1 && keysIn(state, attention).length === 0
   );
-  assert.equal(await worker.run(forget(id, { clocks: ["nap"] })), false);
+  assert.equal(await worker.run(forget(id, { clocks: ["nap"] })), "steps_left");
   assert.deepEqual(keysIn(state, execution(id)).toSorted(), [
     "act/after nap/1",
     "exec",
   ]);
-  assert.equal(await worker.run(forget(id, SLEEPER)), true);
+  assert.equal(await worker.run(forget(id, SLEEPER)), "gone");
   assert.deepEqual(keysIn(state, execution(id)), []);
   await worker.close();
 });
