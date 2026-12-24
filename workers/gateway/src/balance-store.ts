@@ -42,14 +42,17 @@ export const Applied = Schema.Struct({
   /** What the proxy had before; absent when there is nothing (more) to put back. */
   affinity: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   strategy: Schema.optionalKey(Schema.String),
-  /** What a person should know: something changed outside the gateway and was left alone. */
+  /** What a person should know of the latest run: something changed outside and was left alone. */
   notes: Schema.Array(Schema.String),
+  /** The same of what was put back since the switch; no later run says it again. */
+  left: Schema.Array(Schema.String),
   providers: Schema.Array(Schema.String),
   /** leaving: putting back is under way, and the next run goes on with it. off: only notes left. */
   state: Schema.Literals(["on", "leaving", "off"]),
   /**
    * By account index: the weight before the gateway's first write, the last one it wrote, and the
-   * one it is writing. Until the proxy's list has shown which it is, both are the gateway's.
+   * one it is writing, since when. Until the proxy's list has shown which it is, both are the
+   * gateway's.
    */
   weights: Schema.Record(
     Schema.String,
@@ -57,6 +60,7 @@ export const Applied = Schema.Struct({
       before: Schema.NullOr(Schema.Int),
       kind: Schema.String,
       next: Schema.optionalKey(Schema.Int),
+      since: Schema.optionalKey(Schema.Int),
       written: Schema.optionalKey(Schema.Int),
     })
   ),

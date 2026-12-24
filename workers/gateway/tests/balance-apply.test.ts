@@ -47,7 +47,9 @@ const proxy = (weights: readonly (number | undefined)[] = []) => {
   );
   const has: ProxyRouting = { affinity: undefined, strategy: "round-robin" };
   const writes: string[] = [];
-  const fail = { on: "", lost: false };
+  /** Refuse what holds `on`, or the write number `nth`; `lost`: it lands, only its answer is lost. */
+  const fail = { on: "", lost: false, nth: 0 };
+  let count = 0;
   const answer = (request: Seen): Answer | undefined => {
     const path = request.url.pathname.replace(PREFIX, "");
     if (request.method === "GET") {
@@ -62,7 +64,10 @@ const proxy = (weights: readonly (number | undefined)[] = []) => {
         : { body: has.affinity };
     }
     const said = `${path} ${JSON.stringify(request.body) ?? "removed"}`;
-    if (fail.on !== "" && said.includes(fail.on) && !fail.lost) {
+    count += 1;
+    const fails =
+      count === fail.nth || (fail.on !== "" && said.includes(fail.on));
+    if (fails && !fail.lost) {
       return "unreachable";
     }
     if (path === "routing/strategy") {
@@ -88,9 +93,7 @@ const proxy = (weights: readonly (number | undefined)[] = []) => {
       has.affinity = request.body === true;
     }
     writes.push(said);
-    return fail.on !== "" && said.includes(fail.on)
-      ? "unreachable"
-      : { body: { status: "ok" } };
+    return fails ? "unreachable" : { body: { status: "ok" } };
   };
   const set = (index: string, weight: number | undefined) => {
     const file = files.find(({ auth_index }) => auth_index === index);
@@ -132,6 +135,7 @@ const run = () => call(balanceRun, { trigger: ["turn"] });
 const on = () => call(balanceApply, { providers: ["claude"] });
 const off = () => call(balanceApply, { providers: [] });
 const both = () => call(balanceApply, { providers: ["claude", "codex"] });
+const codex = () => call(balanceApply, { providers: ["codex"] });
 const later = (seconds: number) => ({
   now: () => FIXTURE_NOW + seconds * 1000,
 });
@@ -412,12 +416,16 @@ test("a provider taken off the switch is put back, also when that is cut the fir
   await gateway(stub, state, settings).run(both());
   await gateway(stub, state, settings).run(run());
   assert.deepEqual(stub.weights(), [100, 100]);
-  stub.fail.on = '"weight":null';
-  const only = call(balanceApply, { providers: ["codex"] });
   assert.equal(
-    await tagOf(gateway(stub, state, settings).run(only)),
+    await tagOf(gateway(stub, state, settings).run(codex())),
+    "Success"
+  );
+  stub.fail.on = '"weight":null';
+  assert.equal(
+    await tagOf(gateway(stub, state, settings).run(run())),
     "Failure"
   );
+  assert.deepEqual(stub.weights(), [100, 100]);
   stub.fail.on = "";
   await gateway(stub, state, { ...settings, ...later(90) }).run(run());
   assert.deepEqual(stub.weights(), [undefined, 100]);
@@ -578,4 +586,159 @@ test("settings stored before applying existed read back unchanged", () => {
   };
   assert.deepEqual(balanceDefaults, stored);
   assert.deepEqual(Schema.decodeUnknownSync(BalanceSettings)(stored), stored);
+});
+
+/** The second account as codex's, so each provider has one. */
+const twoProviders = (weights: readonly (number | undefined)[]) => {
+  const stub = proxy(weights);
+  const [, second] = stub.files;
+  assert.ok(second !== undefined);
+  second.provider = "codex";
+  return stub;
+};
+
+test("a 0 from before does nothing while other providers stay on, and is back at the end", async () => {
+  const stub = twoProviders([0, undefined]);
+  const state = memoryState();
+  await gateway(stub, state).run(both());
+  await gateway(stub, state).run(run());
+  assert.deepEqual(stub.weights(), [100, 100]);
+  await gateway(stub, state).run(codex());
+  await gateway(stub, state).run(run());
+  assert.deepEqual(stub.weights(), [1, 100]);
+  // The same for a provider a person turns off in the settings.
+  const turnedOff = { balance: { mode: { codex: "off" as const } } };
+  await gateway(stub, state, { ...turnedOff, ...later(90) }).run(run());
+  assert.deepEqual(stub.weights(), [1, undefined]);
+  assert.equal(
+    await tagOf(gateway(stub, state, turnedOff).run(codex())),
+    "Failure"
+  );
+  await gateway(stub, state).run(off());
+  assert.deepEqual(stub.weights(), [0, undefined]);
+  assert.equal(stub.has.strategy, "round-robin");
+});
+
+test("a skip's own 0 does not stand in the way of switching on another provider", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  const pins = { balance: { pins: { [FIRST]: "skip" as const } } };
+  await gateway(stub, state, pins).run(on());
+  await gateway(stub, state, pins).run(run());
+  assert.deepEqual(stub.weights(), [0, undefined]);
+  stub.has.strategy = "round-robin";
+  assert.equal(await tagOf(gateway(stub, state, pins).run(codex())), "Success");
+  await gateway(stub, state, pins).run(run());
+  assert.deepEqual(stub.weights(), [undefined, 100]);
+});
+
+test("notes come and go with what they are about, also in runs that write nothing", async () => {
+  const stub = proxy();
+  const state = memoryState();
+  await gateway(stub, state).run(on());
+  await gateway(stub, state).run(run());
+  const next = gateway(stub, state, later(90));
+  stub.has.affinity = false;
+  await next.run(run());
+  assert.deepEqual(await notesOf(next), [AFFINITY]);
+  stub.has.affinity = true;
+  stub.has.strategy = "fill-first";
+  await next.run(run());
+  const said = await notesOf(next);
+  assert.equal(said?.length, 1);
+  assert.match(said?.[0] ?? "", /strategy was changed outside/u);
+  stub.has.strategy = "weighted-round-robin";
+  await next.run(run());
+  assert.deepEqual(await notesOf(next), []);
+});
+
+test("a changed weight is named when its provider is taken off, and stays named", async () => {
+  const stub = twoProviders([]);
+  const state = memoryState();
+  await gateway(stub, state).run(both());
+  await gateway(stub, state).run(run());
+  stub.set(FIRST, 50);
+  await gateway(stub, state).run(codex());
+  await gateway(stub, state).run(run());
+  const next = gateway(stub, state, later(90));
+  await next.run(run());
+  assert.deepEqual(stub.weights(), [50, 100]);
+  assert.deepEqual(await notesOf(next), [changed("claude-aaaaaa")]);
+});
+
+test("an account missing while it is switched on again keeps its way back", async () => {
+  const stub = proxy();
+  const state = memoryState();
+  await gateway(stub, state).run(on());
+  await gateway(stub, state).run(run());
+  const gone = stub.files.pop();
+  assert.ok(gone !== undefined);
+  await gateway(stub, state).run(on());
+  stub.files.push(gone);
+  await gateway(stub, state).run(off());
+  assert.deepEqual(stub.weights(), [undefined, undefined]);
+});
+
+test("a write that lands after its answer was given up on is still the gateway's", async () => {
+  const stub = proxy();
+  const state = memoryState();
+  await gateway(stub, state).run(on());
+  stub.fail.on = '"weight":86';
+  await gateway(stub, state).run(run());
+  stub.fail.on = "";
+  await gateway(stub, state, later(5)).run(run());
+  stub.set(FIRST, 86);
+  await gateway(stub, state, later(90)).run(run());
+  await gateway(stub, state, later(90)).run(off());
+  assert.deepEqual(stub.weights(), [undefined, undefined]);
+});
+
+test("whichever write fails or loses its answer, a run that went through leaves no account at 0, and off restores all", async () => {
+  const start = [0, 7];
+  const steps = [
+    "both",
+    "run",
+    "codex",
+    "run",
+    "both",
+    "run",
+    "off",
+    "run",
+    "run",
+  ] as const;
+  const switchTo = { both, codex, off };
+  const attempt = async (nth: number, lost: boolean) => {
+    const stub = twoProviders(start);
+    const state = memoryState();
+    Object.assign(stub.fail, { lost, nth });
+    for (const [at, step] of steps.entries()) {
+      // Each step is a gateway started anew, a minute and a half after the one before.
+      const gate = gateway(stub, state, later(at * 90));
+      // oxlint-disable-next-line no-await-in-loop -- the steps follow each other
+      const tag = await tagOf(
+        step === "run" ? gate.run(run()) : gate.run(switchTo[step]())
+      );
+      if (
+        step === "run" &&
+        tag === "Success" &&
+        stub.has.strategy === "weighted-round-robin"
+      ) {
+        assert.ok(!stub.weights().includes(0), `step ${at}, write ${nth}`);
+      }
+    }
+    assert.deepEqual(
+      { ...stub.has, weights: stub.weights() },
+      { affinity: undefined, strategy: "round-robin", weights: start },
+      `write ${nth}, ${lost ? "answer lost" : "refused"}`
+    );
+    return stub.writes.length;
+  };
+  const writes = await attempt(0, false);
+  assert.ok(writes > 8);
+  await Promise.all(
+    Array.from({ length: writes + 2 }, (_, at) => at + 1).flatMap((nth) => [
+      attempt(nth, false),
+      attempt(nth, true),
+    ])
+  );
 });
