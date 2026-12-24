@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { requireInstallSpace } from "./free-space.ts";
 import { LAYERS_WITHOUT_BACKEND, layersWithoutBackend } from "./layers.ts";
 import { isPublished, LAYER_NOUNS, STOCK, TEMPLATES } from "./templates.ts";
 import { withoutOptOut } from "./trace-payloads.ts";
@@ -161,6 +162,12 @@ export const scaffold = (options: {
   const target = path.join(root, "workers", name);
   if (existsSync(target)) {
     stop(`workers/${name} already exists`, 1);
+  }
+  // Its install, at the end, would refuse and leave half a worker behind.
+  try {
+    requireInstallSpace(`the install for workers/${name}`);
+  } catch {
+    process.exit(1);
   }
   // The description goes in through a placeholder, after the template's renames, so they never
   // touch what the person wrote.
