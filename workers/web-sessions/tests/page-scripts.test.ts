@@ -11,6 +11,7 @@ import { onTestFinished, test, vi } from "vitest";
 import {
   fetchJson,
   hasCheckStorage,
+  locate,
   removeCheckStorage,
   probe,
   read,
@@ -512,3 +513,121 @@ test("a refused check can clear only the header it sent, even across documents",
   // Dropped by the app itself: nothing replaced it, so the app is opened again.
   assert.equal(await runOn(page, clear, globals), true);
 });
+
+/** An element of the page below, with the box its `data-box="top height"` gives it. */
+interface Boxed {
+  readonly dataset: Readonly<Record<string, string | undefined>>;
+  readonly id: string;
+}
+
+interface BoxedPage {
+  readonly body: object;
+  readonly querySelectorAll: (css: string) => Iterable<Boxed>;
+}
+
+// Linkedom has no layout and so no elementFromPoint. This stands in for it: a window 100 pixels
+// high onto a page of full-width boxes, where a later element is painted over an earlier one and
+// `data-through` lets a click through (pointer-events: none), as Chromium's hit test answers.
+const locatedOn = async (
+  html: string,
+  target: Parameters<typeof locate>[0]
+) => {
+  const parsed = parseHTML(`<html><body>${html}</body></html>`);
+  const { document }: { document: BoxedPage } = parsed;
+  const boxes = [...document.querySelectorAll("[data-box]")];
+  let scrolled = 0;
+  const boxOf = (el: Boxed) => {
+    const [top = 0, height = 0] = (el.dataset.box ?? "").split(" ").map(Number);
+    return { height, left: 0, top: top - scrolled, width: 100 };
+  };
+  const scrollTo = (el: Boxed) => {
+    const { height, top } = boxOf(el);
+    scrolled += el.dataset.stays === undefined ? top + height / 2 - 50 : 0;
+  };
+  const layOut = (el: Boxed) => {
+    Object.defineProperties(el, {
+      getBoundingClientRect: { value: () => boxOf(el) },
+      labels: {
+        value: [...document.querySelectorAll(`label[for="${el.id}"]`)],
+      },
+      scrollIntoView: {
+        value: () => {
+          scrollTo(el);
+        },
+      },
+    });
+  };
+  for (const el of boxes) {
+    layOut(el);
+  }
+  const painted = (y: number) =>
+    boxes.findLast((el) => {
+      const { height, top } = boxOf(el);
+      return el.dataset.through === undefined && y >= top && y < top + height;
+    }) ?? document.body;
+  Object.defineProperty(document, "elementFromPoint", {
+    value: (_x: number, y: number) => (y < 0 || y >= 100 ? null : painted(y)),
+  });
+  return await runOn("", locate(target, false), {
+    document,
+    getComputedStyle: () => ({}),
+  });
+};
+
+const buy = { text: "Buy" };
+const middle = { x: 50, y: 50 };
+
+for (const [what, html, target] of [
+  ["itself", '<button data-box="500 20">Buy</button>', buy],
+  [
+    "something inside it",
+    '<button data-box="500 20"><b data-box="500 20">Buy</b></button>',
+    buy,
+  ],
+  [
+    "what is around it",
+    '<div data-box="500 20"><button data-box="500 20" data-through>Buy</button></div>',
+    buy,
+  ],
+  [
+    "its label",
+    '<input id="terms" data-box="500 20"><label for="terms" data-box="500 20">I agree</label>',
+    { css: "#terms" },
+  ],
+] as const) {
+  test(`a target the page answers for with ${what} is where a click goes, once scrolled to`, async () => {
+    assert.deepEqual(await locatedOn(html, target), middle);
+  });
+}
+
+for (const [blocked, html] of [
+  [
+    "covered by div#cookies.banner",
+    '<button data-box="500 20">Buy</button><div id="cookies" class="banner wide" data-box="400 300">Ada, we use cookies</div>',
+  ],
+  [
+    "covered by svg.shade",
+    '<button data-box="500 20">Buy</button><svg class="shade" data-box="400 300"></svg>',
+  ],
+  [
+    "covered by dialog",
+    '<button data-box="500 20">Buy</button><dialog data-box="400 300">Ada</dialog>',
+  ],
+  ["disabled", '<button data-box="500 20" disabled>Buy</button>'],
+  [
+    "disabled",
+    '<div aria-disabled="true"><a href="/buy" data-box="500 20">Buy</a></div>',
+  ],
+  ["disabled", '<div inert><button data-box="500 20">Buy</button></div>'],
+  [
+    "outside the visible page",
+    '<button data-box="500 20" data-stays>Buy</button>',
+  ],
+] as const) {
+  test(`a click would not reach a target that is ${blocked}: ${html}`, async () => {
+    const { blocked: why } = Schema.decodeUnknownSync(
+      Schema.Struct({ blocked: Schema.String })
+    )(await locatedOn(html, buy));
+    assert.equal(why, blocked);
+  });
+}

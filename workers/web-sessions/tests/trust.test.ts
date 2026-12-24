@@ -18,6 +18,7 @@ import {
 import { withholdMinted } from "../src/credentials.ts";
 import { findAccount, saveAccount } from "../src/records.ts";
 import { putSite, siteEntry } from "../src/registry.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { approvalFrom, harness, sweepNow } from "./harness.ts";
 import {
   describeStandIn,
@@ -301,7 +302,15 @@ test("a JSON call that gets a page is refused and returns none of it; a guard li
 });
 
 test("a write stops at its preview, then goes on only while the page shows what was approved", async () => {
-  const h = harness({ vault });
+  // A banner over the checkout for this many looks at it; the page script says what covers it.
+  const banner = { looks: 0 };
+  const browser = fakeBrowser({
+    covers: () => {
+      banner.looks -= 1;
+      return banner.looks >= 0 ? "div#cookies" : undefined;
+    },
+  });
+  const h = harness({ browser, vault });
   const login = {
     password: "secret://SHOP_PW",
     username: "secret://SHOP_USER",
@@ -352,8 +361,22 @@ test("a write stops at its preview, then goes on only while the page shows what 
         })
       );
       const afterChange = checkouts() - before;
-      // Back to what was approved: the run goes on to the checkout.
       site.mode.pricier = false;
+      // A banner that stays over the button: nothing is clicked, and the approval is not used up.
+      banner.looks = Number.POSITIVE_INFINITY;
+      const covered = yield* Effect.flip(
+        call(run, {
+          intent: {
+            approval: approved,
+            write: "Order milk and bread",
+          },
+          site: "stand-in",
+          steps,
+        })
+      );
+      const afterCovered = checkouts() - before;
+      // Back to what was approved, under a banner that goes: the run goes on to the checkout.
+      banner.looks = 2;
       const goneOn = yield* Effect.flip(
         call(run, {
           intent: {
@@ -366,8 +389,13 @@ test("a write stops at its preview, then goes on only while the page shows what 
       );
       return {
         afterChange,
+        afterCovered,
         afterPreview,
         changed: changed._tag,
+        covered:
+          covered._tag === "PageChanged"
+            ? [covered.step, covered.expected, covered.acted]
+            : covered._tag,
         goneOn: goneOn._tag === "NeedsPerson" ? goneOn.why : goneOn._tag,
         order: shown.results.order,
         stopped: shown.stopped,
@@ -379,8 +407,14 @@ test("a write stops at its preview, then goes on only while the page shows what 
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
     afterChange: 0,
+    afterCovered: 0,
     afterPreview: 0,
     changed: "NotAsAgreed",
+    covered: [
+      4,
+      'something reading "Checkout" to click, but it is covered by div#cookies',
+      undefined,
+    ],
     clickedAtLast: 1,
     goneOn: "payment_confirmation",
     order: [

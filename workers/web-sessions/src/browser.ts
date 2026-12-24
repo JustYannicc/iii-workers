@@ -1,8 +1,8 @@
 /* oxlint-disable max-classes-per-file -- the browser, its tab and the way they fail. */
 // One private tab of iii's stock browser, as web-sessions needs it. The interface exists so
 // tests can stand in for the browser; the only implementation (browser-stock.ts) drives `browser::*`.
-import { Context, Schema } from "effect";
-import type { Effect, Option, Scope } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
+import type { Scope } from "effect";
 
 import type { Cookie } from "./browser-contracts.ts";
 import type { Field, Target } from "./contracts.ts";
@@ -19,6 +19,8 @@ export class BrowserFailed extends Schema.TaggedError<BrowserFailed>()(
 export interface Point {
   readonly x: number;
   readonly y: number;
+  /** Why a click there would not reach the target: "disabled", "covered by div#cookies". */
+  readonly blocked?: string;
 }
 
 export type CheckStorage = readonly Extract<Auth, { storage: string }>[];
@@ -159,6 +161,12 @@ export interface Tab {
   /** Presses continue on the tab's waiting handoff, as its banner does; false when none waits. */
   readonly confirm: Run<boolean>;
 }
+
+/** Where a click reaches the target; none while it is absent, disabled or covered. */
+export const clickable = (tab: Tab, target: Target) =>
+  tab
+    .locate(target, false)
+    .pipe(Effect.map(Option.filter((at) => at.blocked === undefined)));
 
 export interface BrowserShape {
   /** Whether the browser answers and has a Chromium to run: a sign-in could start now. */
