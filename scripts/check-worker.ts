@@ -18,7 +18,6 @@ import { Option, Result, Schema } from "effect";
 import { parse as parseJsonc } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 
-import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
 import {
   jsonFormat,
   registration,
@@ -70,6 +69,7 @@ import { doorOfferProblems } from "./door-offer.ts";
 import { engineFieldFindings } from "./engine-field.ts";
 import { exitCleanUpProblems } from "./exit-clean-up.ts";
 import { forgetsRemovedProblems } from "./forgets-removed.ts";
+import { generatedRegistrations } from "./generated-registrations.ts";
 import { keepsProblems } from "./keeps.ts";
 import {
   keyGuardProblems,
@@ -640,7 +640,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     );
   }
   // A worker offering events with changes() serves `<event>::poll` and `<event>::poll::reset`
-  // behind each of them.
+  // behind the event of each.
   const usesChanges = sources.some((file) =>
     /from ["']iii-effect-adapters\/changes["']/u.test(file.text)
   );
@@ -662,10 +662,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     // layer() serves what the worker needs to be connected, from package.json.
     connectionsId(name),
     ...(usesChanges
-      ? specs.flatMap((spec) =>
-          spec.private && isEventId(spec.id)
-            ? [pollId(spec.id), `${pollId(spec.id)}::reset`]
-            : []
+      ? generatedRegistrations(name, dir, named).filter((id) =>
+          /::poll(?:::reset)?$/u.test(id)
         )
       : []),
     ...(specs.some((spec) => spec.view !== undefined)
