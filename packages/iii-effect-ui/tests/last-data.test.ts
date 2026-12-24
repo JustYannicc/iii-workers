@@ -658,3 +658,22 @@ test("what depends on something typed is kept only where the page says so", asyn
   engine.answers(waits);
   assert.deepEqual(visit(engine, Page).first, NOTHING);
 });
+
+for (const [keepOutdated, left] of [
+  [true, "one"],
+  [false, "nothing"],
+] as const) {
+  test(`after a change heard on the page, a read without an answer leaves ${left} (keepOutdated: ${keepOutdated})`, async () => {
+    const engine = tab(says("one"));
+    const open = visit(engine, page(query(list, {}, [add], { keepOutdated })));
+    await open.until({ ...FRESH, words: "one" });
+    engine.answers(fails("TIMEOUT"));
+    open.press("#again");
+    // Nothing changed yet: the answer stands, dated.
+    await open.until({ locked: true, words: "one" });
+    await act(async () => {
+      await engine.host.fire(add.id);
+    });
+    await open.until({ locked: true, words: left });
+  });
+}
