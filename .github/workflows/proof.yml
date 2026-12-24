@@ -8,15 +8,17 @@ jobs:
   test:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
+          - cd ../ade/web && node node_modules/typescript/bin/tsc -b --noEmit
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 158379d0b1bf38471f4713c4f17a62eeb4edf773
+      COMMIT: 6feca2b1738a6bae61cf78c422d2b04a34206e8e
       FOLDER: acp-client
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
