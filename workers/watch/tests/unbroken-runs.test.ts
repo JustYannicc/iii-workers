@@ -202,11 +202,13 @@ const answer = (input: Evidence, teamSizes: readonly number[] = []) => {
   };
   const [dial] = gaugeView(prepareCapacity(input, [], true)).providers;
   assert.ok(dial);
+  const warning = alerts(signals).find((signal) => signal.kind === "reserve");
   return {
     dial,
     paused: pausedRecoveries(signals).get(provider)?.has("reserve"),
     plans: stages.map((stage) => stage.providers[0]),
-    warns: alerts(signals).some((signal) => signal.kind === "reserve"),
+    warning: warning?.details,
+    warns: warning !== undefined,
   };
 };
 type Answer = ReturnType<typeof answer>;
@@ -310,6 +312,45 @@ test("only a run through the last calendar week can send a warning", () => {
   const late = bound(answer(restarted(input, 3)));
   assert.equal(late.required, 2);
   assert.equal(late.warns, false);
+});
+
+test("a warning names the limit that runs short", () => {
+  // Forty-five of 100 a week, but of 50 in one session.
+  const together = pool({ uses: weekly([40, 40, 45, 45], [2, 3]) });
+  assert.equal(
+    answer(restarted(together, 1)).warning,
+    "Demand within one limit period exceeds that limit at the configured reserve."
+  );
+  const busy = pool({ uses: weekly([40, 90, 90, 90]) });
+  assert.equal(
+    answer(restarted(busy, 0)).warning,
+    "Weekly demand exceeds capacity at the configured reserve."
+  );
+});
+
+test("a failed first reading this week sends no new warning", () => {
+  const uses = weekly([40, 90, 90, 90]);
+  const input = restarted(pool({ uses }), 0);
+  assert.equal(bound(answer(input)).warns, true);
+  const later: Evidence = {
+    ...input,
+    history: [
+      ...input.history.slice(0, -1),
+      { at: end, regular: true, routes: [], unavailable: true },
+      reading(end + minute, uses, start, true),
+    ],
+    now: end + minute,
+  };
+  const stopped = bound(answer(later));
+  assert.equal(stopped.required, 2);
+  assert.equal(stopped.warns, false);
+});
+
+test("a missed minute between two complete weeks leaves two runs", () => {
+  const input = pool({ uses: weekly([90, 90, 40, 40]) });
+  const at = start + 2 * week;
+  const stopped = bound(answer(without(input, at - minute, 2)));
+  assert.deepEqual(stopped, { more: 1, required: 2, spare: 10, warns: false });
 });
 
 test("a run forgets the balance a larger team left behind", () => {

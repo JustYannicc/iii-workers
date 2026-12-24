@@ -181,7 +181,8 @@ const closingEstimate = (
   frame: Frame,
   window: Counter,
   through: number,
-  cutoff: number
+  cutoff: number,
+  readOn: boolean
 ) => {
   const end = valueAt(frame.values, window.offset + 3);
   if (end === noReset) {
@@ -192,8 +193,10 @@ const closingEstimate = (
     return;
   }
   const observed = valueAt(frame.values, window.offset);
+  // Never estimate past training if real readings follow it. They belong
+  // to a week that proves nothing here.
   const extra =
-    observed === boundary - 1
+    observed === boundary - 1 || (readOn && end > cutoff)
       ? 0
       : closingDebit(
           limit - valueAt(frame.values, window.offset + 1),
@@ -211,7 +214,8 @@ const closingEstimate = (
 export const measureUsage = (
   frames: readonly Frame[],
   ranges: readonly EpochRange[],
-  enrolledAt: (at: number) => number
+  enrolledAt: (at: number) => number,
+  readOn = false
 ) => {
   const [first] = frames;
   const [opening] = ranges;
@@ -254,7 +258,7 @@ export const measureUsage = (
     let closing: Map<number, Uint16Array> | undefined;
     for (const s of frame.slots) {
       for (const w of s.counters) {
-        const estimate = closingEstimate(frame, w, through, cutoff);
+        const estimate = closingEstimate(frame, w, through, cutoff, readOn);
         if (estimate === undefined) {
           index += 1;
           continue;

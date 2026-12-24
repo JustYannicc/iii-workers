@@ -102,6 +102,15 @@ const poolAlerts = (
   return signals;
 };
 
+const shortage = {
+  past: "Demand exceeded the configured reserve in each of the last two weeks.",
+  period:
+    "Demand within one limit period exceeds that limit at the configured reserve.",
+  refused:
+    "Measured weekly demand alone exceeds capacity at the configured reserve.",
+  week: "Weekly demand exceeds capacity at the configured reserve.",
+} as const;
+
 export const pausedRecoveries = ({
   status,
   projection,
@@ -205,8 +214,7 @@ export const alerts = ({
       signals.push({
         ...common,
         kind: "reserve",
-        details:
-          "Measured weekly demand alone exceeds capacity at the configured reserve.",
+        details: shortage[plan.shortLimit ?? "refused"],
       });
     }
     if (breaches.has(provider) && plan?.quality === "ready") {
