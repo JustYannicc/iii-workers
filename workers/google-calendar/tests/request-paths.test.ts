@@ -264,6 +264,7 @@ const cases: readonly Case[] = [
       OWNER,
       `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${MINE_AT}/${ACL}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
       `PATCH ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
     ],
   ],
@@ -279,6 +280,7 @@ const cases: readonly Case[] = [
       `GET ${GROUP_AT}`,
       `GET ${GROUP_AT}/events/evt_1-a`,
       `GET ${GROUP_AT}/${ACL}`,
+      `GET ${GROUP_AT}/events/evt_1-a`,
       `PATCH ${GROUP_AT}/events/evt_1-a?sendUpdates=externalOnly`,
     ],
   ],
@@ -295,6 +297,7 @@ const cases: readonly Case[] = [
       `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${MINE_AT}/events?iCalUID=a.b%2Bc%40example.com&maxResults=250&showDeleted=true`,
       `GET ${MINE_AT}/${ACL}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
       `PATCH ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
     ],
     (sent) =>
@@ -334,6 +337,7 @@ const cases: readonly Case[] = [
     [
       `GET ${MINE_AT}`,
       `GET ${MINE_AT}/events/evt_1-a`,
+      `GET ${MINE_AT}/events/evt_1-a`,
       `PATCH ${MINE_AT}/events/evt_1-a?sendUpdates=externalOnly`,
     ],
   ],
@@ -343,6 +347,7 @@ const cases: readonly Case[] = [
     call(deleteEvent, { account: "work", calendar_id: MINE, id: EVENT }),
     [
       OWNER,
+      `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${MINE_AT}/events/evt_1-a`,
       `DELETE ${MINE_AT}/events/evt_1-a?sendUpdates=none`,
     ],
@@ -357,6 +362,7 @@ const cases: readonly Case[] = [
     }),
     [
       `GET ${MINE_AT}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${MINE_AT}/events/evt_1-a`,
       `DELETE ${MINE_AT}/events/evt_1-a?sendUpdates=all`,
     ],
@@ -375,6 +381,7 @@ const cases: readonly Case[] = [
       OWNER,
       `GET ${MINE_AT}/${ACL}`,
       `GET ${GROUP_AT}/${ACL}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
       `POST ${MINE_AT}/events/evt_1-a/move?destination=${encodeURIComponent(GROUP)}&sendUpdates=none`,
     ],
     alone,
@@ -394,6 +401,7 @@ const cases: readonly Case[] = [
       `GET ${GROUP_AT}`,
       `GET ${MINE_AT}/events/evt_1-a`,
       `GET ${GROUP_AT}/${ACL}`,
+      `GET ${MINE_AT}/events/evt_1-a`,
       `POST ${MINE_AT}/events/evt_1-a/move?destination=${encodeURIComponent(GROUP)}&sendUpdates=externalOnly`,
     ],
   ],
@@ -591,7 +599,11 @@ const cases: readonly Case[] = [
   [
     "deleting a calendar",
     once(deleteCalendar, { ...onTeam, calendar_id: GROUP }),
-    [`GET ${GROUP_AT}`, `DELETE ${GROUP_AT}`],
+    [
+      `GET ${GROUP_AT}`,
+      `GET ${V3}/users/me/calendarList?maxResults=250&showHidden=true`,
+      `DELETE ${GROUP_AT}`,
+    ],
   ],
 
   [
@@ -610,6 +622,7 @@ const cases: readonly Case[] = [
     }),
     [
       `GET ${GROUP_AT}`,
+      `GET ${V3}/users/me/calendarList?maxResults=250&showHidden=true`,
       `POST ${GROUP_AT}/transferOwnership?newDataOwner=a.b%2Bc%40example.com&useAdminAccess=true`,
     ],
   ],

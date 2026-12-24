@@ -78,6 +78,14 @@ const label = {
   ),
 };
 
+/** Two entries for one label: nobody could say which of them holds. */
+const eachOnce = Schema.makeFilter(
+  (labels: readonly { readonly id?: string }[]) => {
+    const ids = labels.flatMap(({ id }) => id ?? []);
+    return new Set(ids).size === ids.length ? true : "name each label id once";
+  }
+);
+
 /** A label is kept by its id alone, or given whole. */
 const isKeptOrWhole = Schema.makeFilter(
   ({
@@ -94,9 +102,11 @@ const isKeptOrWhole = Schema.makeFilter(
       : "give a label's id alone to keep it, or its color, and its name if it has one"
 );
 
-const labels = <S extends Schema.Codec<unknown, unknown>>(each: S) =>
+const labels = <S extends Schema.Codec<{ readonly id?: string }, unknown>>(
+  each: S
+) =>
   Schema.optionalKey(
-    Schema.Array(each).check(Schema.isMaxLength(200)).annotate({
+    Schema.Array(each).check(Schema.isMaxLength(200), eachOnce).annotate({
       description:
         "The calendar's event labels, in place of the ones it has; a label left out is taken off every event that has it.",
     })
@@ -149,7 +159,7 @@ export const updateCalendar = defineFunction({
         time_zone: Schema.optionalKey(Schema.NullOr(Schema.String)),
       }).annotate({
         description:
-          "What this call replaced, as it was just before: give it back to google-calendar::calendars::update to undo it. To take off a label this call added, give event_labels back to google-calendar::calendars::update-any, which asks the person.",
+          "What this call replaced, as it was just before: give it back to google-calendar::calendars::update to undo it. To take off a label this call added, google-calendar::calendars::update-any, which asks the person, takes event_labels back as their ids alone, each { id }: a color and name there need name_now, so give those only for a label this call changed.",
       })
     ),
   }),
@@ -212,11 +222,19 @@ export const updateAnyCalendar = defineFunction({
   output: CalendarInfo,
 });
 
+const called_so_now = Schema.optionalKey(
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(2)).annotate({
+    description:
+      "How many calendars of the account's list are called that, this one counted: those of google-calendar::calendars::list, hidden ones too, whose calendar_name or summary is this name, capitals aside. Left out when no other is. The person reads it when approving, and nothing changes when it is otherwise.",
+  })
+);
+
 const DELETE = { id: "google-calendar::calendars::delete" };
 const DeleteInput = Schema.Struct({
   account,
   calendar_id: which,
   calendar_name: nameNow,
+  called_so_now,
 });
 export const deleteCalendar = defineFunction({
   ...writes,
@@ -254,6 +272,7 @@ const TransferInput = Schema.Struct({
   account,
   calendar_id: which,
   calendar_name: nameNow,
+  called_so_now,
   new_owner: Email.annotate({ description: "The new owner's address." }),
   owner_now: Email.annotate({
     description:

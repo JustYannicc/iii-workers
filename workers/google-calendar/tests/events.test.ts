@@ -330,6 +330,7 @@ test("answering an invitation patches only the account's own entry and keeps the
         ],
         attendeesOmitted: true,
       },
+      headers: { "if-match": '"3"' },
       method: "PATCH",
       path: "/calendar/v3/calendars/primary/events/e1",
       query: { sendUpdates: "all" },

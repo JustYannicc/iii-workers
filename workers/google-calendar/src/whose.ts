@@ -13,6 +13,10 @@ const MADE = "@group.calendar.google.com";
 /** Whether the address is that of a calendar made beside people's own, which is no person's day. */
 export const isMade = (calendarId: string) => calendarId.endsWith(MADE);
 
+/** Whether a person would take two names for one. */
+export const isSameName = (one: string, other: string) =>
+  one.trim().toLowerCase() === other.trim().toLowerCase();
+
 /** How much of a made calendar's address tells it from another: the end, since many begin alike. */
 const TELLING = 8;
 
@@ -20,13 +24,21 @@ const TELLING = 8;
  * A calendar by its name, whole. Two may have one name, so a made one comes with the end of its id,
  * as its settings in Google Calendar show it, and any other with its address: a person's, or one
  * nobody can tell from a person's. The account's own, when the call names no calendar, comes alone.
+ * Without `withId` a made one comes by its name alone, where another name beside it tells it apart.
  */
-export const calendarCalled = (name: string, id: string = PRIMARY) => {
+export const calendarCalled = (
+  name: string,
+  id: string = PRIMARY,
+  withId = true
+) => {
   if (id === PRIMARY || id === name) {
     return whole(name);
   }
   if (!isMade(id)) {
     return `${whole(name)} of ${whole(id)}`;
+  }
+  if (!withId) {
+    return whole(name);
   }
   const own = id.slice(0, -MADE.length);
   return `${whole(name)} (id ${own.length > TELLING ? `…${own.slice(-TELLING)}` : own})`;

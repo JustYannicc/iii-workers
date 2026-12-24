@@ -10,6 +10,7 @@ import {
   account,
   BadTimes,
   calendarId,
+  ChangedMeanwhile,
   EventCancelled,
   WriteFailure,
 } from "./common.ts";
@@ -89,6 +90,8 @@ const NOT_SO = {
     "declines invitations and gets a new time, or does not, otherwise than this call says",
   other_guests:
     "has another number of guests than this call says, hides some of them, or does not have, or has already, a guest it changes",
+  same_name:
+    "shares its name with another number of calendars in the account's list than this call says, names given to them there counted, or Google does not say (called_so_now)",
   status_or_not:
     "tells others that the person is away or where they work, or does not, otherwise than this call says",
   label_or_not: "has a label, or has none, otherwise than this call says",
@@ -126,6 +129,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       "public_details",
       "public_or_not",
       "repeats_or_not",
+      "same_name",
       "status_or_not",
     ]),
     what: Schema.Literals(["calendar", "event", "sharing rule"]),
@@ -158,6 +162,7 @@ export const SendFailure = Schema.Union([
 export const EventSendFailure = Schema.Union([
   SendFailure,
   BadTimes,
+  ChangedMeanwhile,
   EventCancelled,
 ]);
 

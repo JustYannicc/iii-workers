@@ -37,6 +37,20 @@ export class EventCancelled extends Schema.TaggedError<EventCancelled>()(
   }
 }
 
+/** Somebody changed the event between the look at it and the change. Nothing was done. */
+export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
+  "ChangedMeanwhile",
+  {
+    event_id: Schema.String,
+    // A caller gets a failure's fields and not its message, so what to do is a field.
+    how: Schema.tag("Nothing was done. Read the event again, then ask again."),
+  }
+) {
+  override get message() {
+    return `Event ${this.event_id} was changed meanwhile. ${this.how}`;
+  }
+}
+
 /** The calendar has an event with this UID already, which importing it again would replace. */
 export class AlreadyThere extends Schema.TaggedError<AlreadyThere>()(
   "AlreadyThere",
