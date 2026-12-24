@@ -526,6 +526,13 @@ test("the worker registers the site on a fresh engine with no route", async () =
     endpoint: "/tn-api/api/MemberPerson",
     signed_out: "app-login-provider-selector app-switch-edu-button button",
   });
+  // A check ends at the first of these pages that does not load: the one a renewal needs is first.
+  assert.deepEqual(
+    site?.apis?.flatMap(({ cookie_path: path, origin }) =>
+      path === undefined ? [] : [origin + path]
+    ),
+    ["https://api.id.asvz.ch/api/sso/status", "https://idp.asvz.ch/robots.txt"]
+  );
   // From the first sign-in started until every account is forgotten, web-sessions refuses another
   // list of hosts: a change here costs every member a new sign-in, so it is made on purpose or not
   // at all. Registration compares the set of hosts.

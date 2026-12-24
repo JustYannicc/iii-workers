@@ -30,7 +30,7 @@ import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
-import { asksToSignIn } from "./turned-away.ts";
+import { asksToSignIn, maySave, noteNotSaved } from "./turned-away.ts";
 
 export const TAB_MS = 10 * 60_000;
 
@@ -58,6 +58,12 @@ const needsSomeone = <A, E>(result: Exit.Exit<A, E>) =>
         e.needs !== undefined)
   );
 
+/** Whether what came back says that the site turned the account away. */
+const isRefused = <A, E>(
+  result: Exit.Exit<A, E>,
+  { turnedAway }: Partial<Kept<A>>
+) => Exit.isSuccess(result) && turnedAway?.(result.value) === true;
+
 /**
  * The session to save of what the work left in the tab, `after`: none when the page is one for a
  * visitor, and the one before the answer when that turned the account away.
@@ -68,24 +74,26 @@ const toSave = <A, E>(
   rec: Account,
   result: Exit.Exit<A, E>,
   after: Option.Option<Saved>,
-  { before, turnedAway }: Partial<Kept<A>>
+  options: Partial<Kept<A>>
 ) => {
   // A visitor is signed out by design.
   if (rec.account === GUEST) {
     return Effect.succeed(after);
   }
-  const left =
-    Exit.isSuccess(result) && turnedAway?.(result.value) === true
-      ? Option.fromUndefinedOr(before?.())
-      : after;
+  const refused = isRefused(result, options);
+  const left = refused ? Option.fromUndefinedOr(options.before?.()) : after;
+  // A refused call may be sent again on the same event, and saved then: nothing is said of this one.
+  const saves = refused
+    ? asksToSignIn(tab, site).pipe(
+        Effect.map((away) => !away),
+        Effect.orElseSucceed(() => false)
+      )
+    : maySave(tab, site);
   // Looked at after the read, which leaves the tab where it is: a page can move to its form while
   // it is read. A tab that cannot be looked at any more may have.
   return Option.isNone(left)
     ? Effect.succeed(left)
-    : asksToSignIn(tab, site).pipe(
-        Effect.map((away) => (away ? Option.none<Saved>() : left)),
-        Effect.orElseSucceed(() => Option.none<Saved>())
-      );
+    : saves.pipe(Effect.map((may) => (may ? left : Option.none<Saved>())));
 };
 
 /**
@@ -133,6 +141,13 @@ const inTab = <A, E, R>(
         );
         // A renewed call must never retry with the session that was just refused.
         const optional = read.pipe(
+          Effect.tapError(() =>
+            // A check's event lists what it could not read by itself, and a refused call may be
+            // sent again.
+            checking || rec.account === GUEST || isRefused(result, options)
+              ? Effect.void
+              : noteNotSaved({ why: "not_looked_at" })
+          ),
           // Swallowed on purpose: a normal run returns its own result even when capture fails.
           Effect.option
         );

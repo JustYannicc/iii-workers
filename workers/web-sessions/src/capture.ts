@@ -311,6 +311,21 @@ export const visitOthers = (
     return { counts, held, next, unread };
   });
 
+/** The event of a check that read nothing: its own page, seen on `here` if at all, and every other. */
+const noteUnread = (site: Site, saved: Saved, here?: string) => {
+  const left = placesFor(site, here ?? "");
+  return noteCapture(site, {
+    counts: left.flatMap(({ cookiesOnly, url }) =>
+      cookiesOnly ? [{ count: 0, host: url.host }] : []
+    ),
+    next: saved,
+    unread: new Set([
+      ...(here === undefined ? [] : [here]),
+      ...left.map(({ url }) => url.origin),
+    ]),
+  });
+};
+
 /** What a tab holds, and for a new sign-in whether the site's login pages say they hold it. */
 export const captureLogin = (
   tab: Tab,
@@ -324,11 +339,20 @@ export const captureLogin = (
     const now = new Date(yield* Clock.currentTimeMillis).toISOString();
     let next = saved;
     let here = site.origins[0] ?? "";
+    const noted =
+      mode === "check"
+        ? Effect.suspend(() => noteUnread(site, saved))
+        : Effect.void;
     if (mode === "sign-in" || renewal !== undefined) {
       const base = mode === "sign-in" ? withoutOldLogins(site, saved) : saved;
-      ({ here, next } = yield* readApp(tab, base, site, take, renewal));
+      ({ here, next } = yield* readApp(tab, base, site, take, renewal).pipe(
+        Effect.tapError(() => noted)
+      ));
     } else {
-      const seen = yield* tab.probe({});
+      const look = tab.probe({});
+      const seen = yield* mode === "check"
+        ? lookedAgain(look).pipe(Effect.tapError(() => noted))
+        : look;
       here = seen.origin;
       if (site.origins.includes(here)) {
         const snapshot = yield* readInPlace(tab, saved, seen);
@@ -340,18 +364,19 @@ export const captureLogin = (
             Effect.orElseSucceed(() => true)
           ));
         if (snapshot === undefined || away) {
-          const left = mode === "check" ? placesFor(site, here) : [];
-          yield* noteCapture(site, {
-            counts: left.flatMap(({ cookiesOnly, url }) =>
-              cookiesOnly ? [{ count: 0, host: url.host }] : []
-            ),
-            next: saved,
-            unread: new Set([here, ...left.map(({ url }) => url.origin)]),
-          });
+          yield* mode === "check"
+            ? noteUnread(site, saved, here)
+            : noteCapture(site, {
+                counts: [],
+                next: saved,
+                unread: new Set([here]),
+              });
           return { saved };
         }
         ({ next } = snapshot);
       } else if (mode === "check") {
+        // Not where it went: only the site's own origins are listed.
+        yield* noteUnread(site, saved);
         return { saved };
       }
     }

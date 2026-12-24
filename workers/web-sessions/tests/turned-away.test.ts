@@ -3,22 +3,30 @@
 // account, is kept. scripts/signed-out-answer.test.ts asks the same of every site there is.
 import assert from "node:assert/strict";
 
+import { Effect, Predicate } from "effect";
+import type { WideEvent } from "evlog";
 import { call } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import { Browser } from "../src/browser.ts";
 import {
   check,
+  CONTRACT,
   discover,
   discoveries,
   download,
   json,
+  register,
   run,
   signIn,
 } from "../src/contracts.ts";
 import type { Site } from "../src/contracts.ts";
+import { saveAccount } from "../src/records.ts";
 import { withWebSessions } from "../src/testing.ts";
 import type { Answer, Pages } from "../src/testing.ts";
-import { until } from "./harness.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
+import { showsSignIn } from "../src/turned-away.ts";
+import { harness, until } from "./harness.ts";
 
 const SHOP = "https://shop.example.com";
 const LOGIN = "https://login.example.com";
@@ -225,6 +233,26 @@ test("a refused call from a page that asks to sign in keeps nothing of the page"
   const result = await kit.run(cart);
   assert.equal(result._tag, "Failure");
   assert.deepEqual(cookies(kit), { session: "personal" });
+});
+
+test("a refused call from a page says nothing of a session not saved: it may be sent again", async () => {
+  const kit = await opened(
+    {
+      "/": { headers: visitor, html: '<p class="visitor">Welcome</p>' },
+      "/api/cart": { headers: visitor, json: {}, status: 401 },
+    },
+    {},
+    {
+      ...inPage,
+      signed_in: { css: ".account", path: "/", signed_out: ".visitor" },
+    }
+  );
+  const result = await kit.run(cart);
+  assert.equal(result._tag, "Failure");
+  assert.deepEqual(cookies(kit), { session: "personal" });
+  const said = kit.events.filter((event) => event.action === json.id);
+  assert.ok(said.length > 0);
+  assert.doesNotMatch(JSON.stringify(said), /not_saved/u);
 });
 
 test("a download from a page that redirects to its file is no sign-out", async () => {
@@ -536,6 +564,146 @@ test("a check whose own page turns the account away lists every page it left out
   assert.equal(unread?.groups?.origins?.split(",").length, 4, web);
 });
 
+for (const [what, moved, fails] of [
+  ["left the site's origins", "/gone", 0],
+  ["cannot be looked at", undefined, Number.POSITIVE_INFINITY],
+] as const) {
+  test(`a check whose own page ${what} lists every page it left out`, async () => {
+    let looks = 0;
+    const kit = await opened(
+      {
+        ...widePages("<p>Account</p>"),
+        "/gone": { redirect: "https://id.example.com/robots.txt" },
+      },
+      {
+        // The check's own look comes first, then the first one of the read.
+        beforeProbe: async () => {
+          looks += 1;
+          if (looks > 1 && looks <= 1 + fails) {
+            throw new Error("cut off");
+          }
+          return await Promise.resolve(looks === 2 ? moved : undefined);
+        },
+      },
+      wide
+    );
+    await kit.run(aCheck);
+    assert.deepEqual(cookies(kit), { session: "personal" });
+    const said = kit.events.find((event) => event.action === check.id);
+    const web = JSON.stringify(said?.web);
+    assert.equal(web.match(/"count":0/gu)?.length, 2, web);
+    const unread = /"unread_origins":\[(?<origins>[^\]]*)\]/u.exec(web);
+    // The shop itself, the account's host, the sign-in and the one with the cookie page.
+    assert.equal(unread?.groups?.origins?.split(",").length, 4, web);
+  });
+}
+
+test("a check whose first look at its own page is cut off once goes on", async () => {
+  let looks = 0;
+  const kit = await opened(
+    widePages("<p>Account</p>"),
+    {
+      beforeProbe: async () => {
+        looks += 1;
+        return looks === 2
+          ? await Promise.reject(new Error("cut off"))
+          : undefined;
+      },
+    },
+    wide
+  );
+  await kit.run(aCheck);
+  assert.ok(looks > 2);
+  assert.equal(kit.seen.filter(({ path }) => path === "/robots.txt").length, 2);
+});
+
+const notSaved = (events: readonly WideEvent[]) => {
+  const web = events.find((event) => event.action === run.id)?.web;
+  return Predicate.hasProperty(web, "not_saved") ? web.not_saved : undefined;
+};
+
+test("a run says that its last page turned the account away, and on which of the site's origins", async () => {
+  const kit = await opened({ "/cart": { headers: visitor, html: form } });
+  await kit.run(visit("/cart"));
+  assert.deepEqual(notSaved(kit.events), {
+    origin: kit.savedOf("personal")?.hosts?.[0],
+    why: "turned_away",
+  });
+});
+
+test("a run that ended on another site does not say which", async () => {
+  const elsewhere = "https://ada.example.org";
+  let looks = 0;
+  const h = harness({
+    browser: fakeBrowser({
+      // The page leaves by itself before the session is read.
+      beforeProbe: async ({ pathname }) => {
+        looks += pathname === "/cart" ? 1 : 0;
+        return await Promise.resolve(looks === 2 ? `${elsewhere}/` : undefined);
+      },
+      send: async () => await Promise.resolve(new Response("<p>Milk</p>")),
+    }),
+  });
+  const site = { ...shop, contract: CONTRACT, id: "stand-in" };
+  const result = await h.run(
+    Effect.gen(function* away() {
+      yield* call(register, site);
+      yield* saveAccount({
+        account: "personal",
+        site: site.id,
+        state: "connected",
+      });
+      h.kept.set("stand-in/personal", {
+        cookies: [],
+        hosts: [SHOP, LOGIN],
+        saved_at: "",
+        signed_in_on: [SHOP],
+        storage: {},
+      });
+      return yield* call(run, {
+        account: "personal",
+        intent: "read",
+        site: site.id,
+        steps: [{ do: "go", path: "/cart" }],
+      });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(notSaved(h.events), { why: "turned_away" });
+  assert.doesNotMatch(JSON.stringify(h.events), /ada\.example/u);
+});
+
+for (const [when, readable] of [
+  ["at all", 1],
+  ["any more once it is read", 3],
+] as const) {
+  test(`a run whose last page cannot be looked at ${when} says so`, async () => {
+    let looks = 0;
+    const kit = await opened(
+      { "/cart": { headers: turned, html: "<p>Milk</p>" } },
+      {
+        beforeProbe: async () => {
+          looks += 1;
+          return looks > readable
+            ? await Promise.reject(new Error("cut off"))
+            : undefined;
+        },
+      }
+    );
+    await kit.run(visit("/cart"));
+    assert.deepEqual(notSaved(kit.events), { why: "not_looked_at" });
+    assert.deepEqual(cookies(kit), { session: "personal" });
+  });
+}
+
+test("a run whose session is saved says nothing of it", async () => {
+  const kit = await opened({
+    "/cart": { headers: turned, html: "<p>Milk</p>" },
+  });
+  await kit.run(visit("/cart"));
+  assert.equal(notSaved(kit.events), undefined);
+});
+
 test("a run on another store ending on its page that shows who is signed in, showing no one, replaces nothing", async () => {
   const other = "https://shop.example.org";
   const kit = await opened(
@@ -718,4 +886,60 @@ test("a discovery that ends signed out is kept, and replaces nothing", async () 
   );
   assert.ok(over._tag === "Success", JSON.stringify(over));
   assert.deepEqual(cookies(kit), { session: "personal" });
+});
+
+const isPart = (event: WideEvent) => event.action === `${discover.id}#person`;
+
+test("a discovery whose last page cannot be looked at says so, and replaces nothing", async () => {
+  let isDone = false;
+  const kit = await opened(
+    { "/": { headers: turned, html: home } },
+    {
+      beforeProbe: async (): Promise<undefined> => {
+        await Promise.resolve();
+        if (isDone) {
+          throw new Error("cut off");
+        }
+      },
+      person: async () => {
+        isDone = true;
+        return await Promise.resolve(true);
+      },
+    }
+  );
+  const asked = { account: "personal", site: "shop" };
+  const result = await kit.run(call(discover, asked));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const over = await kit.run(
+    until("the person's part to end", call(discoveries, asked), () =>
+      kit.events.some(isPart)
+    )
+  );
+  assert.ok(over._tag === "Success", JSON.stringify(over));
+  assert.partialDeepStrictEqual(kit.events.find(isPart), {
+    web: { not_saved: { why: "not_looked_at" } },
+  });
+  assert.deepEqual(cookies(kit), { session: "personal" });
+});
+
+const look = async (readable: boolean) => {
+  const { layer } = fakeBrowser({
+    beforeProbe: async (): Promise<undefined> => {
+      await Promise.resolve();
+      if (!readable) {
+        throw new Error("the page went away");
+      }
+    },
+  });
+  return await Effect.gen(function* looking() {
+    const tab = yield* (yield* Browser).open({ ttlMs: 10_000, visible: false });
+    return yield* Effect.result(showsSignIn(tab, shop));
+  }).pipe(Effect.scoped, Effect.provide(layer), Effect.runPromise);
+};
+
+test("a page that cannot be read is no page without a form: the look fails", async () => {
+  const [read, unread] = [await look(true), await look(false)];
+  assert.ok(read._tag === "Success" && !read.success, JSON.stringify(read));
+  assert.ok(unread._tag === "Failure", JSON.stringify(unread));
+  assert.equal(unread.failure._tag, "BrowserFailed");
 });
