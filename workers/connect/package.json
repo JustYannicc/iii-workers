@@ -15,7 +15,9 @@
     "./worker-steps": "./src/worker-steps.ts",
     "./removal-costs": "./src/removal-costs.ts",
     "./worker-tools": "./src/worker-tools.ts",
-    "./answer-kept": "./src/answer-kept.ts"
+    "./answer-kept": "./src/answer-kept.ts",
+    "./tools": "./src/tool-kit.ts",
+    "./tool-contract": "./src/tool-failures.ts"
   },
   "scripts": {
     "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",

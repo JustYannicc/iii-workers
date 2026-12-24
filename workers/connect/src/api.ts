@@ -1355,7 +1355,7 @@ const traceTemplated = <A extends ApiResponse, E, R>(
  * the same.
  */
 export const readCapped = Effect.fnUntraced(function* readCapped(
-  response: HttpClientResponse.HttpClientResponse,
+  response: Pick<HttpClientResponse.HttpClientResponse, "stream">,
   most: number,
   tooLarge: (bytes: number) => AnswerTooLarge
 ) {
