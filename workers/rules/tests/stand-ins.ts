@@ -12,14 +12,16 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 
 import { checkLive } from "../src/check.ts";
-import { check } from "../src/contracts.ts";
+import { check, countAnswer, counts } from "../src/contracts.ts";
 import {
   conversations,
   sessionGet,
   sessionMessages,
 } from "../src/conversations.ts";
+import { countAnswerLive, countsKept, countsLive } from "../src/counts.ts";
 import { rulesLive } from "../src/decide.ts";
 import { functionInfo, readOnlyMarks } from "../src/marks.ts";
 import { settings } from "../src/settings.ts";
@@ -100,6 +102,31 @@ export const READ = "google-docs::documents::read";
 /** What the chats in these tests read with. Never web::fetch: it carries no such mark. */
 const READERS = [SEARCH, MAIL, READ, "notes::search"];
 
+/** The gate's event as iii delivers it to an observer's target, with `capture: ["input"]`. */
+const delivered = <A>(observer: string, input: A) => ({
+  activation_id: "act_1",
+  duration_ms: 0,
+  function_id: "approval::on-pending-resolved",
+  input,
+  invocation_id: "inv_1",
+  namespace: "default",
+  observer_id: observer,
+  started_at_ms: 0,
+  status: "success",
+});
+
+/** The numbers a rules worker keeps, and how it hears of a person's answer. */
+interface Counting {
+  readonly answer: (
+    outcome: string,
+    observer: string,
+    function_id?: string
+  ) => Effect.Effect<unknown>;
+  readonly days: Effect.Effect<(typeof counts.output.Type)["days"]>;
+  /** Puts something else beside the numbers, or in their place. */
+  readonly store: (key: string, value: Schema.Json) => Effect.Effect<unknown>;
+}
+
 /** One rules worker, kept while `use` asks it any number of questions. */
 export const withRules = async <A>(
   world: World,
@@ -107,13 +134,16 @@ export const withRules = async <A>(
     ask: (
       function_id: string,
       args: Schema.Json,
-      session?: string
-    ) => Effect.Effect<typeof check.output.Type>
+      session?: string,
+      as?: Pick<World, "caller" | "judged">
+    ) => Effect.Effect<typeof check.output.Type>,
+    counting: Counting
   ) => Effect.Effect<A>
 ) => {
   const events: WideEvent[] = [];
   const asked: string[] = [];
   const reached: string[] = [];
+  let caller = "";
   const session = implement(
     defineFunction({ ...sessionGet, ...standIn }),
     ({ session_id }) => {
@@ -179,6 +209,8 @@ export const withRules = async <A>(
   };
   const live = serve(
     checkLive,
+    countAnswerLive,
+    countsLive,
     ...rulesLive,
     session,
     messages,
@@ -186,11 +218,20 @@ export const withRules = async <A>(
     engine
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(settings.of(current), readOnlyMarks, conversations)
+      Layer.mergeAll(
+        settings.of(current),
+        readOnlyMarks,
+        conversations,
+        countsKept
+      )
     ),
     Layer.provideMerge(
       testLayer({
-        caller: { worker: world.caller ?? "approval-gate" },
+        caller: {
+          get worker() {
+            return caller;
+          },
+        },
         intercept: ({ functionId }, proceed) => {
           reached.push(functionId);
           return functionId === world.away
@@ -209,13 +250,35 @@ export const withRules = async <A>(
   const value = await Effect.runPromise(
     Effect.gen(function* asking() {
       const context = yield* Effect.context<Layer.Success<typeof live>>();
-      return yield* use((function_id, args, session_id = "s1") =>
-        call(check, {
-          args,
-          function_id,
-          judged: world.judged ?? true,
-          session_id,
-        }).pipe(Effect.orDie, Effect.provideContext(context))
+      return yield* use(
+        (function_id, args, session_id = "s1", as = {}) =>
+          Effect.suspend(() => {
+            caller = as.caller ?? world.caller ?? "approval-gate";
+            return call(check, {
+              args,
+              function_id,
+              judged: as.judged ?? world.judged ?? true,
+              session_id,
+            });
+          }).pipe(Effect.orDie, Effect.provideContext(context)),
+        {
+          answer: (outcome, observer, function_id = "web::fetch") =>
+            call(
+              countAnswer,
+              delivered(observer, { function_id, outcome, session_id: "s1" }),
+              { metadata: { __test_observer: observer } }
+            ).pipe(Effect.orDie, Effect.provideContext(context)),
+          days: call(counts, {}).pipe(
+            Effect.map(({ days }) => days),
+            Effect.orDie,
+            Effect.provideContext(context)
+          ),
+          store: (key, held) =>
+            call(stateSet, { key, scope: "rules-counts", value: held }).pipe(
+              Effect.orDie,
+              Effect.provideContext(context)
+            ),
+        }
       );
     }).pipe(Effect.provide(live))
   );

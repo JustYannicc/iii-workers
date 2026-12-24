@@ -121,6 +121,14 @@ It reads the conversation with `session::messages`, asks the engine which of the
 
 Reads are not its business. The reason the person reads names the document; events do not.
 
+### How often they stop a call
+
+Per day (UTC) and for each of the two rules, `rules::counts` answers how many judged calls it looked at, how many it had something against and why, and how many of those a person let run or refused (counted on the day of the call), so that one can see whether the limits fit. The answers come from `approval::on-pending-resolved`. A restart forgets which calls were waiting, so their answers are not counted.
+
+The numbers are a guide, not an exact count. A question asked before there is a call counts too: `approval::evaluate` for a coding agent outside iii's chats, or `agent-guard`'s before each call of a function it classifies as `asks`, when that function opens addresses. So whoever may ask `approval::evaluate` can raise the numbers, and with a thousand questions make the worker forget which calls wait. An answer goes to the newest call of that function in that chat that these rules stopped and nobody answered yet. When several wait at once, or another list held a later call, it can count for the wrong one. A no counts as the person's also when the gate itself refused the held call, such as one put in its `never` list meanwhile.
+
+The numbers are kept in iii's `state` (scope `rules-counts`) for the last 60 days with entries; nothing else is: no address, document, chat or function. Counting never holds up a call, and a number that cannot be written is lost.
+
 ### Nothing found is no permission
 
 Both rules only ever stop a call; "nothing found" says nothing about the rest of it, such as sharing the document. The gate asks about a function in mode `full` only when its `always_judge` list names it, and says so with `judged: true`. Then `rules::check` answers `allow` when something was looked up and nothing was found, and the gate goes on as if the function were not on that list. For any other question the default for an agent decides, as before.
@@ -153,6 +161,7 @@ A rule protects something without asking who calls: every write to a held accoun
 | Function | Input | Returns |
 | --- | --- | --- |
 | `rules::check` | `{ function_id, namespace?, session_id, args, judged? }`, as approval-gate sends it, arguments redacted | `{ decision: allow \| deny \| needs_approval, reason?, rule_id? }` |
+| `rules::counts` (internal) | `{}` | `{ days: [{ day, counts: { addresses, documents } }] }`, each `{ looked, stopped, allowed, denied }`: see [How often they stop a call](#how-often-they-stop-a-call) |
 | `rules::decide` | `{ function, input, caller: { worker?, function?, observer? }, facts: { effect?, account? }, metadata? }` | `{ decision, reason, rule?, sentence?, evaluated }` |
 | `rules::list` | `{}` | `{ mode, rules: [{ id, sentence, examples, function, functions, mode }], whenNoRuleApplies, runWhenRulesAway }` |
 | `rules::never-run`, `rules::held-account-writes`, `rules::reads-go-ahead`, `rules::plays-from-own-storage`, `rules::made-up-addresses`, `rules::outside-documents` | the call as the rules saw it, with its caller's kind | `{ answer, reason }` |

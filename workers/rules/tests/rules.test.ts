@@ -19,6 +19,7 @@ import { test } from "vitest";
 import { checkLive } from "../src/check.ts";
 import { check, list } from "../src/contracts.ts";
 import { conversations } from "../src/conversations.ts";
+import { countsKept } from "../src/counts.ts";
 import { decideLive, listLive, rulesLive } from "../src/decide.ts";
 import { kindOf, RULES } from "../src/evaluate.ts";
 import { functionInfo, readOnlyMarks } from "../src/marks.ts";
@@ -513,7 +514,12 @@ const gateAsks = async (
 ) => {
   const live = serve(checkLive, ...rulesLive, engineSays(readOnly)).pipe(
     Layer.provide(
-      Layer.mergeAll(settings.of(current), readOnlyMarks, conversations)
+      Layer.mergeAll(
+        settings.of(current),
+        readOnlyMarks,
+        conversations,
+        countsKept
+      )
     ),
     Layer.provideMerge(testLayer({ name: "rules" }))
   );
@@ -554,7 +560,9 @@ test("rules::check: a write from a held account needs approval; an unmarked func
 
 test("rules::check before the settings are read fails, so the gate denies", async () => {
   const live = serve(checkLive, ...rulesLive, engineSays([])).pipe(
-    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks, conversations)),
+    Layer.provide(
+      Layer.mergeAll(settings.layer, readOnlyMarks, conversations, countsKept)
+    ),
     Layer.provideMerge(testLayer({ name: "rules" }))
   );
   const answer = await Effect.runPromise(

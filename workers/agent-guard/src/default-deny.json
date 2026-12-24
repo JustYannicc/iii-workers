@@ -420,6 +420,10 @@
     "why": "Questions, outcomes and session details are private. Agents ask through the harness."
   },
   {
+    "glob": "rules::counts",
+    "why": "How often the rules stopped an agent and what the person answered: it tells an agent how close it may go."
+  },
+  {
     "glob": "agent-activity::list",
     "why": "Activity across sessions includes other sessions' pending approvals."
   },

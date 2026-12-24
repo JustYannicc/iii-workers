@@ -33,6 +33,7 @@ export const ADDRESS_OPENERS = [
   "reader::read",
   "trello::attachments::create*",
   "web::fetch",
+  "web::page::watch",
 ] as const;
 
 /**
