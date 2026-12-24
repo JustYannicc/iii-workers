@@ -16,7 +16,8 @@ import {
   respond,
   ServiceRefused,
 } from "../src/contracts.ts";
-import { allowed } from "./approvals.ts";
+import { fingerprintOf } from "../src/fingerprint.ts";
+import { AS_IT_IS, allowed } from "./approvals.ts";
 import type { Route } from "./approvals.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
 
@@ -106,7 +107,7 @@ test("reading an event shapes it, with the account's own answer and the video li
     recurring_event_id: null,
     status: "confirmed",
     summary: "Plants",
-    version: '"3"',
+    version: fingerprintOf(meeting),
     visibility: "default",
     when: {
       all_day: false,
@@ -287,7 +288,7 @@ const answering = {
   organizer_now: "ada@example.com",
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
-  version: '"3"',
+  version: AS_IT_IS,
   summary_now: "Plants",
 };
 /** Bo's calendar, with this event in it. */

@@ -73,7 +73,7 @@ for (const [kind, long] of TEXTS) {
     repeats_now: true,
     start_now: "2026-12-09T10:00:00.000-06:00",
     summary_now: long,
-    version: '"1"',
+    version: "0123456789abcdef0123456789abcdef",
   };
   const when = {
     end: "2026-12-10T12:00:00-06:00",
@@ -229,7 +229,7 @@ const event = {
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
   summary_now: "Plants",
-  version: '"1"',
+  version: "0123456789abcdef0123456789abcdef",
 };
 
 test("guests who do not fit are counted in the line, which says the call is refused, and it is", async () => {
@@ -336,7 +336,7 @@ for (const [input, said] of [
       start: "2026-12-10T11:00",
       time_zone: "Asia/Tokyo",
     },
-    /ALL dates of "Plants", first .*move it: start 2026-12-10 11:00 \(Asia\/Tokyo\)\. What was changed on single dates may be LOST/u,
+    /ALL dates of "Plants", first .*move(?: it)?: start 2026-12-10 11:00 \(Asia\/Tokyo\)\. (?:What was changed on single dates|Changed dates) may be LOST\..*(?:answer again|Answers may go)/u,
   ],
   [{ end: "2026-12-12" }, /: move it: last day 2026-12-11\. Google/u],
   [
@@ -353,7 +353,7 @@ for (const [input, said] of [
       end_time_zone: null,
       time_zone: "Asia/Tokyo",
     },
-    /: move it: end 2026-12-09 12:00 UTC-6 \(no time zone\), its start in Asia\/Tokyo\. Google/u,
+    /: move(?: it)?: end 2026-12-09 12:00 UTC-6 \(no time zone\), its start in Asia\/Tokyo\. (?:Google|Mails)/u,
   ],
   [
     { end: "2026-12-26", start: "2026-12-24" },
@@ -361,7 +361,7 @@ for (const [input, said] of [
   ],
   [
     { may_decline: true, time_zone: "Asia/Tokyo" },
-    /time zone \(Asia\/Tokyo\)\. Google may DECLINE invitations at its new time/u,
+    /time zone \(Asia\/Tokyo\)\. (?:Google may|May) DECLINE invitations/u,
   ],
   [
     { public_calendar: true, visibility: "public" as const },

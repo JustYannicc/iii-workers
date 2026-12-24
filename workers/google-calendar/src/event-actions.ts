@@ -28,7 +28,7 @@ import {
   isTheirOwnWhole,
   isWholeAsRead,
   readToChange,
-  sendIfStillAs,
+  sendFor,
   stillAs,
 } from "./event-now.ts";
 import type { Which } from "./event-now.ts";
@@ -68,13 +68,18 @@ const isGooglesOwn = ({ birthdayProperties, eventType }: GoogleEvent) =>
       (birthdayProperties.type ?? "birthday") !== "birthday"));
 
 const remove = (which: Which, seen: GoogleEvent, sendUpdates: string) =>
-  // Google answers 204 with nothing in it.
-  sendIfStillAs(which, seen, {
-    account: which.account,
-    method: "DELETE",
-    ...eventsAt(which.calendar_id ?? PRIMARY, which.id),
-    query: { sendUpdates },
-  }).pipe(Effect.as({ deleted: which.id }));
+  stillAs(which, seen).pipe(
+    Effect.flatMap((now) =>
+      sendFor(now, {
+        account: which.account,
+        method: "DELETE",
+        ...eventsAt(which.calendar_id ?? PRIMARY, which.id),
+        query: { sendUpdates },
+      })
+    ),
+    // Google answers 204 with nothing in it.
+    Effect.as({ deleted: which.id })
+  );
 
 export const deleteEventLive = implement(deleteEvent, (input) =>
   Effect.gen(function* deleting() {
@@ -179,15 +184,17 @@ export const respondLive = implement(respond, (input) =>
     log.set({ responded: { event_id: input.id, response: input.response } });
     yield* isCalled(input.account, calendarId, input.calendar_name);
     const event = yield* readToChange(input);
-    const me = selfOf(event);
-    if (me === undefined) {
+    if (selfOf(event) === undefined) {
       return yield* new NotInvited({ event_id: input.id });
     }
     yield* isAsRead(event, input);
+    const now = yield* stillAs(input, event);
+    // Who is invited is the same by then; what the account said itself is what it says now.
+    const me = selfOf(now) ?? {};
     // Only the account's own entry, with attendeesOmitted: Google then changes that guest's answer
     // and keeps every other guest as they are
     // (https://developers.google.com/workspace/calendar/api/v3/reference/events#attendeesOmitted).
-    const updated = yield* sendIfStillAs(input, event, {
+    const updated = yield* sendFor(now, {
       account: input.account,
       body: {
         attendees: [

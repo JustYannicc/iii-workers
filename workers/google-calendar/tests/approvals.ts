@@ -10,6 +10,7 @@ import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 
+import { fingerprintOf } from "../src/fingerprint.ts";
 import { service } from "../src/service.ts";
 import { functions, google } from "./harness.ts";
 
@@ -33,6 +34,32 @@ export const untyped = <I, O, E>({
     input: Schema.Record(Schema.String, Schema.Json),
     output,
   });
+
+/** In a call's `version`: the one the event has at Google when the person approves. */
+export const AS_IT_IS = "00000000000000000000000000000000";
+
+const isVersioned = Schema.is(
+  Schema.Struct({
+    calendar_id: Schema.optionalKey(Schema.String),
+    id: Schema.String,
+    version: Schema.Literal(AS_IT_IS),
+  })
+);
+const isEvent = Schema.is(Schema.Record(Schema.String, Schema.Json));
+
+/** The call with the version `events::get` would have answered just before. */
+const versioned = <I>(input: I, route: Route): I => {
+  if (!isVersioned(input)) {
+    return input;
+  }
+  const event = route({
+    account: "work",
+    method: "GET",
+    path: `/calendar/v3/calendars/${encodeURIComponent(input.calendar_id ?? "primary")}/events/${input.id}`,
+    service: "google-calendar",
+  });
+  return isEvent(event) ? { ...input, version: fingerprintOf(event) } : input;
+};
 
 interface Failed extends Error {
   readonly _tag: string;
@@ -68,7 +95,7 @@ export const allowed = async <I, O, E extends Failed>(
   route: Route
 ) => {
   const { run, sent } = worker(route);
-  const result = await run(once(contract, input));
+  const result = await run(once(contract, versioned(input, route)));
   return {
     changes: sent.filter(({ method }) => method !== "GET"),
     failure: result._tag === "Failure" ? result.failure : undefined,

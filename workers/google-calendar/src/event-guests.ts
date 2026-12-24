@@ -5,7 +5,7 @@ import type { GoogleEvent } from "./google.ts";
 
 export type Guests = NonNullable<GoogleEvent["attendees"]>;
 
-interface GuestChanges {
+export interface GuestChanges {
   readonly add_guests?: readonly string[];
   readonly add_optional_guests?: readonly string[];
   readonly make_optional?: readonly string[];

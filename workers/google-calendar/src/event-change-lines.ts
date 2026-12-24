@@ -127,7 +127,9 @@ const changesSaid = (input: Changes, room: Room) => {
     input.summary === undefined
       ? undefined
       : `call it ${quoted(input.summary, most)}`,
-    times === undefined ? undefined : `move it: ${times}`,
+    times === undefined
+      ? undefined
+      : `${room.isAmple ? "move it" : "move"}: ${times}`,
     repeatSaid(input.recurrence),
     textSaid("place", input.location, most),
     textSaid("description", input.description, most),
@@ -181,7 +183,12 @@ export const updateLine = (
         named.length > 0 ||
         input.guests_now !== 0 ||
         input.organizer_now !== null;
-      return `Change ${eventOf(input, room)}: ${changes.join(", ")}${losesDates(input.repeats_now && isMoved, room)}${declines}${mails(input.send_updates, hasGuests, room)}${seenByAll(input.public_calendar)}`;
+      // Google does not say whether new times keep the answers guests gave.
+      const answers =
+        isMoved && input.guests_now !== 0
+          ? `. ${room.isAmple ? "Guests may have to answer again" : "Answers may go"}`
+          : "";
+      return `Change ${eventOf(input, room)}: ${changes.join(", ")}${losesDates(input.repeats_now && isMoved, room)}${declines}${mails(input.send_updates, hasGuests, room)}${answers}${seenByAll(input.public_calendar)}`;
     },
   };
 };

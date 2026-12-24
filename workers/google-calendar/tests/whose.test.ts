@@ -27,7 +27,7 @@ import {
   updateEvent,
   updateListEntry,
 } from "../src/contracts.ts";
-import { allowed, lineOf, runs, untyped } from "./approvals.ts";
+import { AS_IT_IS, allowed, lineOf, runs, untyped } from "./approvals.ts";
 import type { Route } from "./approvals.ts";
 import { at } from "./harness.ts";
 import {
@@ -443,7 +443,7 @@ const known = {
   organizer_now: null,
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
-  version: '"1"',
+  version: AS_IT_IS,
   summary_now: "Plants",
 };
 
