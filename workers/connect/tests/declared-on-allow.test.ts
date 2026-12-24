@@ -187,6 +187,8 @@ test("nothing is copied before the Allow, which writes exactly the named secret 
   // A Review is no sign-in, and without an address there is nothing to press for it either.
   assert.deepEqual(statusFrom(suite, work), {
     said: declaredAccountLine(suite, work),
+    // Its key was taken: only the Allow is missing.
+    saved: true,
     state: "error",
   });
   assert.match(
