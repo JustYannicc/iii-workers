@@ -11,9 +11,10 @@ import {
   updateTimeLogFor,
 } from "./contracts/timesheets.ts";
 import { heldTo, isNamed, isTimesheet } from "./held.ts";
+import { timeLogOwnedBy } from "./owner.ts";
 import { ask, emailOf } from "./people.ts";
 import { service } from "./service.ts";
-import { Result, change, create, logToChange } from "./time.ts";
+import { Result, asItWas, change, create } from "./time.ts";
 
 const ISO = "yyyy-MM-dd";
 
@@ -32,7 +33,9 @@ export const updateTimeLogForLive = implement(
   ({ date_now, employee, job_name, job_name_now, ...input }) =>
     Effect.gen(function* changeTheirs() {
       yield* requirePersonApproval(updateTimeLogFor);
-      const before = yield* logToChange(input, employee);
+      const { account, id } = input;
+      const row = yield* timeLogOwnedBy({ account, employee, id });
+      const before = yield* asItWas(input, row);
       yield* heldTo(
         "time log",
         before.date === date_now && before.job.name === job_name_now

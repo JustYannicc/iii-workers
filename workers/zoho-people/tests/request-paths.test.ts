@@ -13,12 +13,24 @@ import { standIn, zoho } from "./stand-in.ts";
 // Zoho People's ids are digits (Id), so nothing in them needs encoding.
 const ID = "412762000001234567";
 
-test("deleting an attendance entry sends its id in the path", async () => {
-  const { run, sent } = standIn(zoho({ status: "success" }));
+test("deleting an attendance entry reads it and sends its id in the path", async () => {
+  const { run, sent } = standIn((request) =>
+    request.method === "GET"
+      ? zoho({
+          data: {
+            employee: { mail_id: "ada@example.com" },
+            entry_id: ID,
+            origin_day: "05-Mar-2026",
+          },
+          status: "success",
+        })
+      : zoho({ status: "success" })
+  );
   await run(
     call(deleteAttendance, { account: "work", date: "2026-03-05", id: ID })
   );
   assert.deepEqual(sent.map(wentTo), [
+    "GET /api/v3/attendance/entries/412762000001234567?date=05-Mar-2026",
     "DELETE /api/v3/attendance/entries/412762000001234567?date=05-Mar-2026",
   ]);
 });

@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 
 import { Row, at, given, idOf, string, unexpected } from "./answers.ts";
 import type { Employee, LeaveType } from "./contracts/leave.ts";
-import { ask, emailOf } from "./people.ts";
+import { ask, emailOf, sameEmail } from "./people.ts";
 import { service } from "./service.ts";
 
 /** A leave type, from either of the ways Zoho writes one. */
@@ -23,7 +23,10 @@ export const typeOf = (value: unknown): LeaveType | undefined => {
   };
 };
 
-/** One employee's record, found by email in the employee form. */
+/**
+ * One employee's record, found by email in the employee form: the only one Zoho found, and under
+ * that very address, since whose a request is gets decided by it.
+ */
 export const employeeOf = Effect.fn("zoho-people.employeeOf")(
   function* employeeOf(account: string | undefined, email: string) {
     const body = yield* ask({
@@ -42,17 +45,26 @@ export const employeeOf = Effect.fn("zoho-people.employeeOf")(
         })
       )
     );
-    const [first] = body.response.result ?? [];
-    const [[key, records] = []] = Object.entries(first ?? {});
-    const record = records?.[0];
-    const id = idOf(record?.Zoho_ID) ?? key;
-    if (record === undefined || id === undefined) {
+    const hits = (body.response.result ?? []).flatMap((each) =>
+      Object.entries(each).flatMap(([key, records]) =>
+        records.map((record) => ({ id: idOf(record.Zoho_ID) ?? key, record }))
+      )
+    );
+    const [hit] = hits;
+    const address = string(hit?.record.EmailID);
+    if (
+      hit === undefined ||
+      hits.length > 1 ||
+      address === undefined ||
+      !sameEmail(address, email)
+    ) {
       return yield* unexpected(
-        `Zoho People has no employee with the email ${email}`
+        "it did not give exactly one employee under the address asked for"
       );
     }
+    const { id, record } = hit;
     const employee: Employee = {
-      email: string(record.EmailID) ?? email,
+      email: address,
       id,
       ...given({
         department: string(record.Department),

@@ -1,13 +1,13 @@
 // What every change goes through once the person approved it: that the id in the call still names
 // what they read. An id says nothing to a person, so a call carries names, days and whose it is too,
 // and nothing is changed when Zoho has it otherwise, or does not say.
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import { Row, at, idOf, numberOf, string } from "./answers.ts";
 import { NotWhatWasApproved } from "./contracts/asking.ts";
-import { dayOf, timeOf } from "./dates.ts";
+import { clockOfMinutes, dayOf, formatDate, timeOf } from "./dates.ts";
 import { myRecord, recordIdOf, typeOf } from "./employees.ts";
-import { ask, emailOf, formatFor } from "./people.ts";
+import { ask, emailOf, formatFor, sameEmail } from "./people.ts";
 import { service } from "./service.ts";
 
 type What = NotWhatWasApproved["what"];
@@ -218,7 +218,7 @@ export const isOnDuty = Effect.fnUntraced(function* isOnDuty(
 
 /** https://www.zoho.com/people/api/attendance/get-permission-details.html */
 export const isPermission = Effect.fnUntraced(function* isPermission(
-  request: OnForm & { readonly date: string }
+  request: OnForm & Range & { readonly date: string }
 ) {
   const { there, used } = yield* detailsOf(
     request,
@@ -227,6 +227,8 @@ export const isPermission = Effect.fnUntraced(function* isPermission(
   yield* reads("request", [
     [request.id, idOf(at(there, "recordId"))],
     [request.date, dayOf(at(there, "date"), used)],
+    [request.from, clockOfMinutes(numberOf(at(there, "fromTime")))],
+    [request.to, clockOfMinutes(numberOf(at(there, "toTime")))],
     [request.type_name, string(at(there, "permissionName"))],
   ]);
   yield* isWhose(request, {
@@ -235,48 +237,66 @@ export const isPermission = Effect.fnUntraced(function* isPermission(
   });
 });
 
-/** A time without its seconds: a call and Zoho may give them or not. */
-const toMinute = (time: string | undefined) => time?.slice(0, 16);
+interface Entry extends Pick<Approved, "account" | "id"> {
+  readonly date: string;
+  readonly employee?: string | undefined;
+}
 
 /**
- * The attendance entry is the employee's, with the times the person read; hands those on. A time
- * the call leaves out has to be missing at Zoho too.
+ * The attendance entry of that id, once Zoho said it is of that day and the employee's, or without
+ * one the person's own.
  * https://www.zoho.com/people/api/v3/attendance/entries/get-specific.html
  */
-export const isEntry = Effect.fnUntraced(function* isEntry(
-  entry: Pick<Approved, "account" | "id"> & {
-    readonly check_in_now?: string | undefined;
-    readonly check_out_now?: string | undefined;
-    readonly date: string;
-    readonly employee?: string | undefined;
-  },
-  dateAsked: string
-) {
-  const { account, id } = entry;
+export const entryOf = Effect.fnUntraced(function* entryOf(entry: Entry) {
+  const { account, date, employee, id } = entry;
   const format = yield* formatFor(account);
-  const email = yield* emailOf(account, entry.employee);
+  const email = yield* emailOf(account, employee);
   const { data } = yield* ask({
     account,
     method: "GET",
     params: { id },
     path: "/api/v3/attendance/entries/{id}",
-    query: { date: dateAsked },
+    query: { date: formatDate(date, format) },
   }).pipe(service.as(Data));
-  const punched = (side: "punch_in" | "punch_out") => {
-    const text = string(at(data[side], "punch"));
-    const time = timeOf(text, format);
-    // Something is there, and it cannot be read: that is not "no time".
-    return { isUnread: text !== undefined && time === undefined, time };
-  };
-  const [came, left] = [punched("punch_in"), punched("punch_out")];
   yield* reads("attendance entry", [
     [id, idOf(data.entry_id)],
-    [entry.date, dayOf(data.origin_day, format)],
-    [
-      email.toLowerCase(),
-      string(at(data.employee, "mail_id"))?.trim().toLowerCase(),
-    ],
+    [date, dayOf(data.origin_day, format)],
   ]);
+  const owner = string(at(data.employee, "mail_id"));
+  yield* heldTo("attendance entry", owner !== undefined, "not_found");
+  yield* heldTo(
+    "attendance entry",
+    sameEmail(owner ?? "", email),
+    employee === undefined ? "somebody_elses" : "reads_otherwise"
+  );
+  return { data, format };
+});
+
+/** A time without its seconds: a call and Zoho may give them or not. */
+const toMinute = (time: string | undefined) => time?.slice(0, 16);
+
+/** What Zoho gives where there is nothing: null, empty, or the "-" it writes for it. */
+const NOTHING: ReadonlySet<unknown> = new Set([undefined, null, "", "-"]);
+
+/**
+ * The attendance entry is the employee's, with the times the person read; hands those on. A time
+ * the call leaves out has to be missing at Zoho too.
+ */
+export const isEntry = Effect.fnUntraced(function* isEntry(
+  entry: Entry & {
+    readonly check_in_now?: string | undefined;
+    readonly check_out_now?: string | undefined;
+  }
+) {
+  const { data, format } = yield* entryOf(entry);
+  const punched = (side: "punch_in" | "punch_out") => {
+    const there = data[side];
+    // Whatever is there and is no punch cannot be read: that is not "no time".
+    const punch = Predicate.isObject(there) ? at(there, "punch") : there;
+    const time = timeOf(at(there, "punch"), format);
+    return { isUnread: !NOTHING.has(punch) && time === undefined, time };
+  };
+  const [came, left] = [punched("punch_in"), punched("punch_out")];
   yield* heldTo(
     "attendance entry",
     !came.isUnread && !left.isUnread,

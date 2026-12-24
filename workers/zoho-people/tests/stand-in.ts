@@ -56,6 +56,11 @@ export const timeLogDetails = (
   sent: Sent,
   owner: string | undefined,
   more: {
+    /** Undefined for a time log Zoho says no state of. */
+    readonly approvalStatus?: string | undefined;
+    readonly billingStatus?: string | undefined;
+    readonly hours?: string | undefined;
+    readonly isCurrentlyRunning?: boolean;
     readonly jobName?: string;
     readonly timelogId?: string;
     readonly timerLog?: boolean;
@@ -69,8 +74,10 @@ export const timeLogDetails = (
       result: [
         {
           approvalStatus: "notsubmitted",
+          billingStatus: "billable",
           employeeMailId: owner,
           erecno: "900000000000000001",
+          hours: "01:30",
           isEditAllowed: true,
           jobId: "900000000000000002",
           jobName: "Release",
@@ -87,6 +94,7 @@ export const timeLogDetails = (
   });
 
 export const DETAILS = "/people/api/timetracker/gettimelogdetails";
+export const TIMESHEETS = "/people/api/timetracker/gettimesheet";
 
 /** What a request sent as a form. */
 export const formOf = (sent: Sent | undefined): Record<string, string> =>
