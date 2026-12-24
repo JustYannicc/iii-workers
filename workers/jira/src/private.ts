@@ -163,10 +163,14 @@ const mailedTo = (
     : "group_subscribed";
 };
 
-const unless = (reason: Reason | undefined, function_id: string) =>
+const unless = (
+  reason: Reason | undefined,
+  function_id: string,
+  thing?: Pick<MadeNotPrivate, "id" | "what">
+) =>
   reason === undefined
     ? Effect.void
-    : Effect.fail(new AsksFirst({ function_id, reason }));
+    : Effect.fail(new AsksFirst({ function_id, reason, ...thing }));
 
 /** The filter, once Jira said that it is the person's alone; `asks` is what does it otherwise. */
 export const ownFilter = Effect.fn("jira.ownFilter")(function* ownFilter(
@@ -188,7 +192,8 @@ export const ownFilter = Effect.fn("jira.ownFilter")(function* ownFilter(
     ownedBy(listed?.owner, person) ??
       openTo(listed ?? {}) ??
       mailedTo(found.subscriptions, person),
-    asks
+    asks,
+    { id, what: "filter" }
   );
   return found;
 });
@@ -196,6 +201,7 @@ export const ownFilter = Effect.fn("jira.ownFilter")(function* ownFilter(
 /** The dashboard, once Jira said that it is the person's alone. */
 export const ownDashboard = Effect.fn("jira.ownDashboard")(
   function* ownDashboard(at: Site, id: string, asks: string) {
+    const thing = { id, what: "dashboard" } as const;
     const person = yield* me(at);
     const found = yield* at
       .send({
@@ -208,13 +214,14 @@ export const ownDashboard = Effect.fn("jira.ownDashboard")(
     yield* unless(
       ownedBy(found.owner, person) ??
         (found.systemDashboard === true ? "shared" : undefined),
-      asks
+      asks,
+      thing
     );
     const shared =
       openTo(found) === "cannot_tell"
         ? either(found, yield* listedDashboard(at, id, person))
         : found;
-    yield* unless(openTo(shared), asks);
+    yield* unless(openTo(shared), asks, thing);
     return found;
   }
 );

@@ -24,12 +24,20 @@ const WHY = {
     "what the person makes new is shared with others by their own default (jira::api::get-default-share-scope)",
 } as const;
 
+const Kind = Schema.Literals(["dashboard", "filter"]);
+
 /** What a call names is not the person's alone: the function that asks them first does it. */
 export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   function_id: Schema.String.annotate({
     description:
       "The function that does it, once the person approved exactly that call.",
   }),
+  id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Which dashboard or filter it is about; two can have one name. Left out for something new.",
+    })
+  ),
   reason: Schema.Literals([
     "cannot_tell",
     "group_subscribed",
@@ -37,19 +45,24 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
     "shared",
     "shared_by_default",
   ]),
+  what: Schema.optionalKey(Kind),
 }) {
   override get message() {
-    return `Nothing was changed: ${WHY[this.reason]}. ${this.function_id} does it, once the person approved exactly that call.`;
+    const which =
+      this.id === undefined || this.what === undefined
+        ? ""
+        : ` The ${this.what} (id ${this.id}):`;
+    return `Nothing was changed.${which} ${WHY[this.reason]}. ${this.function_id} does it, once the person approved exactly that call.`;
   }
 }
 
 /** It was made, and Jira says that others have it all the same. */
 export class MadeNotPrivate extends Schema.TaggedError<MadeNotPrivate>()(
   "MadeNotPrivate",
-  { id: Schema.String, what: Schema.Literals(["dashboard", "filter"]) }
+  { id: Schema.String, what: Kind }
 ) {
   override get message() {
-    return `The ${this.what} ${this.id} was made and exists now, but Jira says that others can see or edit it. Do not make it again: tell the person, who looks at its sharing in Jira.`;
+    return `The ${this.what} (id ${this.id}) was made and exists now, but Jira says that others can see or edit it. Do not make it again: tell the person, who looks at its sharing in Jira.`;
   }
 }
 
