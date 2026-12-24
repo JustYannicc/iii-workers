@@ -1,6 +1,7 @@
-// What the person asked about a call reads, and why a call is refused before anyone is asked: it
+// What the person asked about a call reads, and why a call is refused whatever they say: it
 // has a field the function does not take, lacks a name, or its line would not show all of it. The
-// person may be asked about such a call before it is refused, so its line says that it will be.
+// gate asks about such a call all the same, so its line says that it will be refused; a yes then
+// changes nothing.
 import type { Given } from "./given.ts";
 import { takenBy } from "./marks.ts";
 import type { Asking, Asks, Mark } from "./marks.ts";
@@ -44,7 +45,7 @@ const strangerProblem = <S, F, R>(mark: Acting<S, F, R>, given: Given) => {
 };
 
 /**
- * Why a call that acts is refused before anyone is asked; undefined when it is not. `unsendable` is
+ * Why a call that acts is refused, and nothing changes; undefined when it is not. `unsendable` is
  * why it could not be sent, when the caller knows.
  */
 export const problemOf = <S, F, R>(

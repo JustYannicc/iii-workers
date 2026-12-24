@@ -31,7 +31,7 @@ export const handlersFile = async <S, F, R>(
         `implement(${contract}, refusing(${contract}, refusalOf(${contract})))`,
       ];
     }
-    return mark?.mark === "sends"
+    return mark !== undefined && "asks" in mark
       ? [
           `implement(${contract}, () => requirePersonApproval(${contract}).pipe(Effect.flatMap(act)))`,
         ]

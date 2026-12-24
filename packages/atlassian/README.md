@@ -61,13 +61,15 @@ export const marks: Marks<Site, typeof Failure.Type, SiteServices> = {
 | --- | --- |
 | `mark: "nobody_else"` with `takes` | Runs |
 | `mark: "sends"` with `asks` | Asks the person, by its line |
+| `mark: "deletes_for_good"` with `asks` | Asks the same way. It reaches nobody else, but takes from the person what no bin, archive or `before` gives back. What takes from others stays `sends` |
 | Any mark with `refuses` and `route` | Always refuses. `administers` needs them |
 
 Beside the first two:
 
 - **`before`** reads what the call replaces, just before it is sent. The function then answers `{ answer, before }`. An old value goes nowhere else: failures end up in traces.
 - **`without`** names fields left out on purpose, each with why. The contract's description says it, and so does the refusal.
-- **`refusedFor`** refuses a call for what it says, before anyone is asked.
+- **`keeps`** says in one sentence why nothing is lost for good, for a `nobody_else` write whose name sounds like a deletion (`remove-preference`). It goes into the contract, and `pnpm check:worker` asks for it.
+- **`refusedFor`** refuses a call for what it says, and nothing changes. The gate may ask about it first: the line then says that it will be refused, and why.
 
 ### Fields
 

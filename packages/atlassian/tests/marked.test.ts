@@ -17,6 +17,7 @@ import { onTestFinished, test } from "vitest";
 import type { Operation, OperationTable, Refusal } from "../src/api.ts";
 import { textAt, textsAt } from "../src/given.ts";
 import type { Given } from "../src/given.ts";
+import { handlersFile } from "../src/handlers.ts";
 import { markedFunctions } from "../src/marked.ts";
 import { asking } from "../src/marks.ts";
 import type { Marks } from "../src/marks.ts";
@@ -129,6 +130,21 @@ const marks: Marks<At, NotOffered, never> = {
     route: "A Jira admin, in Jira's settings.",
     why: "Shared by many projects.",
   },
+  "api::delete-filter": {
+    asks: asks({
+      said: ["id"],
+      says: ({ text }) => `Delete for good the filter ${text("id")}`,
+    }),
+    mark: "deletes_for_good",
+    why: "Jira has no bin for a filter.",
+  },
+  "api::remove-preference": {
+    before: () => Effect.succeed(now.preference),
+    keeps: "The answer has the old value, and api::set-preference takes it.",
+    mark: "nobody_else",
+    takes: ["key"],
+    why: "The person's own setting.",
+  },
   "api::set-actors": {
     asks: asks({
       names: {
@@ -207,6 +223,7 @@ const examples = {
       names: { people: ["Ada Lovelace"] },
     },
   },
+  "api::delete-filter": { call: { id: 10_000 } },
   "api::set-actors": {
     call: {
       body: { categorisedActors: { u: ["u-1"] } },
@@ -267,7 +284,9 @@ const actors = named("jira::api::set-actors");
 const screen = named("jira::api::create-screen");
 const builds = named("jira::agile::delete-build-by-key");
 
-const asked = [comment, project, actors].map((contract) =>
+const deletion = named("jira::api::delete-filter");
+
+const asked = [comment, project, actors, deletion].map((contract) =>
   implement(contract, () =>
     requirePersonApproval(contract).pipe(Effect.flatMap(functions.act))
   )
@@ -391,6 +410,70 @@ test("each contract says what its entry says", () => {
   }
 });
 
+test("a deletion for good asks as a send does, and what is only put back says why nothing is lost", async () => {
+  assert.equal(deletion.onBehalf, "deletes_for_good");
+  assert.equal(deletion.approvalDescribe, "jira::api::delete-filter::describe");
+  const back = named("jira::api::remove-preference");
+  assert.equal(back.onBehalf, "nobody_else");
+  assert.equal(
+    back.keeps,
+    "The answer has the old value, and api::set-preference takes it."
+  );
+  assert.equal(named("jira::api::set-preference").keeps, undefined);
+  assert.throws(
+    () =>
+      build({
+        ...marks,
+        "api::remove-preference": {
+          keeps: " ",
+          mark: "nobody_else",
+          takes: ["key"],
+          why: "",
+        },
+      }),
+    /remove-preference: keeps needs why nothing is lost for good/u
+  );
+  // Of one that always refuses too, since check:worker asks for it by the name.
+  const later = build({
+    ...marks,
+    "api::remove-preference": {
+      keeps: "It can be set again.",
+      mark: "nobody_else",
+      refuses: "nobody built it",
+      route: "Later.",
+      why: "",
+    },
+  });
+  assert.equal(
+    later.contracts.find(({ id }) => id === back.id)?.keeps,
+    "It can be set again."
+  );
+
+  fresh();
+  const input = { id: 10_000 };
+  assert.equal(
+    await lineOf(deletion.id, input),
+    "Delete for good the filter 10000. As default account"
+  );
+  const unasked = await run(call(deletion, input, fromSession));
+  assert.ok(
+    unasked._tag === "Failure" && unasked.failure instanceof NeedsPersonApproval
+  );
+  assert.deepEqual(sent, []);
+  const result = await approved(deletion, input);
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  assert.deepEqual(
+    sent.map(({ method, path }) => [method, path]),
+    [["DELETE", "/ex/jira/cloud-1/rest/api/3/filter/{id}"]]
+  );
+  const text = await handlersFile(small, marks);
+  assert.match(
+    text,
+    /requirePersonApproval\(\s*contracts\.apiDeleteFilter\s*\)/u
+  );
+  assert.doesNotMatch(text, /apiRemovePreference/u);
+});
+
 test("an approved call is sent as approved, once its names are what Atlassian says now", async () => {
   fresh();
   const result = await approved(comment, COMMENT);
@@ -439,7 +522,7 @@ for (const [why, key, reason] of [
   });
 }
 
-test("a call that lacks a name is refused before anyone is asked, and its line says so", async () => {
+test("a call that lacks a name is refused, and its line says so", async () => {
   fresh();
   const { names: _names, ...nameless } = COMMENT;
   const result = await run(call(comment, nameless, fromSession));

@@ -144,23 +144,31 @@ export interface Acts<S, F, R> {
   readonly refusedFor?: (given: Given) => string | undefined;
 }
 
-/** It runs: the person's own things. */
-interface Runs<S, F, R> extends Acts<S, F, R>, Marked {
+/** The person's own things, which nobody else is told of. */
+interface Keeps {
   readonly mark: "nobody_else";
+  /**
+   * Why nothing is lost for good, in one sentence, for a write whose name sounds as if something
+   * were (`…::remove-preference`). One that has no such sentence is `deletes_for_good`.
+   */
+  readonly keeps?: string;
+}
+
+/** It runs: the person's own things. */
+interface Runs<S, F, R> extends Acts<S, F, R>, Marked, Keeps {
   /** Every field it takes; anything else is refused. */
   readonly takes: readonly string[];
 }
-/** It asks, by its line. */
+/** It asks, by its line: it reaches others, or takes from the person what they cannot get back. */
 export interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
-  readonly mark: "sends";
+  readonly mark: "deletes_for_good" | "sends";
   readonly asks: Asking<S, F, R>;
 }
 /** It always refuses: `mark` is what it would be, `refuses` why, `route` what would let it. */
-interface Refuses extends Marked {
-  readonly mark: "administers" | "nobody_else" | "sends";
+type Refuses = Marked & {
   readonly refuses: string;
   readonly route: string;
-}
+} & (Keeps | { readonly mark: "administers" | "deletes_for_good" | "sends" });
 
 export type Mark<S, F, R> = Asks<S, F, R> | Refuses | Runs<S, F, R>;
 

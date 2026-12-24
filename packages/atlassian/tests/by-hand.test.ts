@@ -109,7 +109,7 @@ test("an approved call runs once its names hold, and one that was not approved d
   assert.deepEqual(done, []);
 });
 
-test("a field it does not take is refused by its name, before anyone is asked", async () => {
+test("a field it does not take is refused by its name, and nothing is sent", async () => {
   gate.clear();
   const result = await run({ ...CALL, visibility: "public" });
   assert.equal(result._tag, "Failure");
