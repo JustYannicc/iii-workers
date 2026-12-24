@@ -17,7 +17,7 @@ import {
 
 const WHY = {
   cannot_tell: "Jira does not say who else can see or change it",
-  group_subscribed: "somebody else gets its issues by mail",
+  group_subscribed: "somebody else gets its issues by mail, or may",
   not_theirs: "it belongs to somebody else",
   shared: "others can see or change it",
   shared_by_default:
@@ -43,24 +43,30 @@ export class AsksFirst extends Schema.TaggedError<AsksFirst>()("AsksFirst", {
   }
 }
 
-/** It was made, and Jira's answer does not show that it is private. */
+/** It was made, and Jira's answer does not show that nobody else has it. */
 export class MadeNotPrivate extends Schema.TaggedError<MadeNotPrivate>()(
   "MadeNotPrivate",
   { id: Schema.String, what: Schema.Literals(["dashboard", "filter"]) }
 ) {
   override get message() {
-    return `The ${this.what} ${this.id} was made and exists now, but Jira's answer does not say that only the person sees it. Do not make it again: tell the person, who looks at its sharing in Jira.`;
+    return `The ${this.what} ${this.id} was made and exists now, but Jira's answer does not say that it is shared with nobody. Do not make it again: tell the person, who looks at its sharing in Jira.`;
   }
 }
 
-/** An input that refuses any other field by its name. */
-const only = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
+/** An input that refuses any other field by its name; `elsewhere` says what takes one. */
+const only = <Fields extends Schema.Struct.Fields>(
+  fields: Fields,
+  elsewhere: ReadonlyMap<string, string> = new Map()
+) =>
   openInput(fields).check(
     Schema.makeFilter((call) => {
-      const others = Object.keys(call).filter((name) => !(name in fields));
+      const others = Object.keys(call).filter(
+        (name) => !Object.hasOwn(fields, name)
+      );
+      const why = others.flatMap((name) => elsewhere.get(name) ?? []);
       return (
         others.length === 0 ||
-        `${others.join(", ")}: not taken here. Nothing was changed.`
+        `${others.join(", ")}: not taken here. ${[...why, "Nothing was changed."].join(" ")}`
       );
     })
   );
@@ -76,7 +82,27 @@ const changing = (fields: readonly string[]) =>
 const Alone = Schema.Union([Failure, AsksFirst]);
 const Made = Schema.Union([Failure, AsksFirst, MadeNotPrivate]);
 const RUNS =
-  "Runs without asking while only the person can see it; otherwise it fails with AsksFirst, which names the function that asks them.";
+  "Runs without asking while it is theirs and shared with nobody (a Jira admin can see it all the same); otherwise it fails with AsksFirst, which names the function that asks them.";
+const MAKES =
+  "Runs without asking while the person's own default sharing is private; otherwise it fails with AsksFirst, which names the function that asks them. A Jira admin can see it all the same.";
+
+/** Why a filter's query is not changed here. */
+const QUERY = new Map([
+  [
+    "jql",
+    "An automation rule may run on the filter and act on what it finds, and Jira does not say so: jira::api::update-filter changes the query, once the person approved it.",
+  ],
+]);
+
+/** A new filter or dashboard. */
+const New = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  note: Schema.NullOr(Schema.String).annotate({
+    description:
+      "What Jira left open about it, to tell the person; null when it said that nobody else has it.",
+  }),
+});
 
 const name = Schema.String.check(
   Schema.isMinLength(1),
@@ -135,29 +161,31 @@ export const unwatchIssue = defineFunction({
 });
 
 export const createOwnFilter = defineFunction({
-  description: `Saves a Jira filter only the person sees. ${RUNS}`,
+  description: `Saves a Jira filter shared with nobody. ${MAKES}`,
   error: Made,
   id: "jira::filters::create",
   input: only({ account, description: optional(description), jql, name, site }),
   onBehalf: "nobody_else",
-  output: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  output: New,
 });
 
 export const updateOwnFilter = defineFunction({
-  description: `Changes the name, description or query of the person's own private Jira filter; what is left out stays. ${RUNS}`,
+  description: `Changes the name or description of the person's own private Jira filter; what is left out stays. Its query is changed by jira::api::update-filter, which asks: an automation rule may run on it. ${RUNS}`,
   error: Alone,
   id: "jira::filters::update",
-  input: only({
-    account,
-    description: optional(description),
-    id: filter,
-    jql: optional(jql),
-    name: optional(name),
-    site,
-  }).check(changing(["name", "description", "jql"])),
+  input: only(
+    {
+      account,
+      description: optional(description),
+      id: filter,
+      name: optional(name),
+      site,
+    },
+    QUERY
+  ).check(changing(["name", "description"])),
   onBehalf: "nobody_else",
   output: Schema.Struct({
-    before: Schema.Struct({ description: text, jql: Schema.String, name }),
+    before: Schema.Struct({ description: text, name }),
     id: Schema.String,
   }),
 });
@@ -187,16 +215,16 @@ export const setOwnFilterColumns = defineFunction({
 });
 
 export const createOwnDashboard = defineFunction({
-  description: `Makes a Jira dashboard only the person sees. ${RUNS}`,
+  description: `Makes a Jira dashboard shared with nobody. ${MAKES}`,
   error: Made,
   id: "jira::dashboards::create",
   input: only({ account, description: optional(description), name, site }),
   onBehalf: "nobody_else",
-  output: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  output: New,
 });
 
 export const copyToOwnDashboard = defineFunction({
-  description: `Copies a Jira dashboard the person can see into a new one only they see; the one copied stays as it is. ${RUNS}`,
+  description: `Copies a Jira dashboard the person can see, also one others share with them, into a new one shared with nobody; the one copied stays as it is. ${MAKES}`,
   error: Made,
   id: "jira::dashboards::copy",
   input: only({
@@ -207,7 +235,7 @@ export const copyToOwnDashboard = defineFunction({
     site,
   }),
   onBehalf: "nobody_else",
-  output: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  output: New,
 });
 
 export const updateOwnDashboard = defineFunction({

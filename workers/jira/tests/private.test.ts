@@ -87,7 +87,7 @@ const RUNS: readonly Run[] = [
     contract: taking(unwatchIssue),
   },
   {
-    answer: { id: "7", name: "Mine" },
+    answer: { id: "7", name: "Mine", note: null },
     asks: "jira::api::create-filter",
     body: { ...NOBODY, jql: "project = WEB", name: "Mine" },
     call: { jql: "project = WEB", name: "Mine" },
@@ -98,17 +98,17 @@ const RUNS: readonly Run[] = [
   },
   {
     answer: {
-      before: { description: "Drips", jql: "project = WEB", name: "Ours" },
+      before: { description: "Drips", name: "Ours" },
       id: "10001",
     },
     asks: "jira::api::update-filter",
     body: {
       ...NOBODY,
       description: "Drips",
-      jql: "project = APP",
-      name: "Ours",
+      jql: "project = WEB",
+      name: "Slates",
     },
-    call: { id: "10001", jql: "project = APP" },
+    call: { id: "10001", name: "Slates" },
     change: `PUT ${FILTER}`,
     contract: taking(updateOwnFilter),
     looks: FILTER,
@@ -123,7 +123,7 @@ const RUNS: readonly Run[] = [
     looks: FILTER,
   },
   {
-    answer: { id: "8", name: "Mine" },
+    answer: { id: "8", name: "Mine", note: null },
     asks: "jira::api::create-dashboard",
     body: { ...NOBODY, description: "For me", name: "Mine" },
     call: { description: "For me", name: "Mine" },
@@ -133,7 +133,7 @@ const RUNS: readonly Run[] = [
     made: { ...NOBODY, id: "8", name: "Mine" },
   },
   {
-    answer: { id: "9", name: "Copy" },
+    answer: { id: "9", name: "Copy", note: null },
     asks: "jira::api::copy-dashboard",
     body: { ...NOBODY, name: "Copy" },
     call: { id: "10000", name: "Copy" },
@@ -168,7 +168,7 @@ const RUNS: readonly Run[] = [
       id: "10000",
     },
     asks: "jira::api::update-gadget",
-    body: { title: "Ours" },
+    body: { color: "red", title: "Ours" },
     call: { gadget_id: "6", id: "10000", title: "Ours" },
     change: `PUT ${DASHBOARD}/gadget/6`,
     contract: taking(updateOwnGadget),
@@ -222,6 +222,15 @@ const ONLY_FILTERS: typeof NOT_ALONE = [
   ["cannot_tell", { subscriptions: null }],
   ["cannot_tell", { subscriptions: { items: [], size: 3 } }],
   ["cannot_tell", { subscriptions: { items: [] } }],
+  [
+    "cannot_tell",
+    {
+      subscriptions: {
+        items: Array.from({ length: 1000 }, () => ({ user: MINE })),
+        size: 1000,
+      },
+    },
+  ],
 ];
 const SCOPES: typeof NOT_ALONE = [
   ["shared_by_default", { scope: "AUTHENTICATED" }],
@@ -251,7 +260,7 @@ test("what is not the person's alone is left as it is, naming the function that 
     }));
   });
   const made = await make(calls.map(({ run }) => run));
-  assert.equal(made.length, 3 * SCOPES.length + 2 * 12 + 3 * 8);
+  assert.equal(made.length, 3 * SCOPES.length + 2 * 13 + 3 * 8);
   for (const [at, { asks, reason, run }] of calls.entries()) {
     const { result, sent } = made[at] ?? assert.fail(run.contract.id);
     const what = `${run.contract.id} ${JSON.stringify(run.there)}`;
@@ -287,7 +296,13 @@ test("something made that Jira does not call private is said, not passed over", 
       name: "Mine",
       sharePermissions: [{ type: "global" }],
     },
-    { id: "7", name: "Mine" },
+    { editPermissions: [], id: "7", name: "Mine" },
+    {
+      editPermissions: [{ type: "user", user: { accountId: "u-2" } }],
+      id: "7",
+      name: "Mine",
+      sharePermissions: [],
+    },
   ];
   const made = await make(
     making.flatMap((each) => open.map((as) => calling({ ...each, made: as })))
@@ -298,8 +313,51 @@ test("something made that Jira does not call private is said, not passed over", 
   }
 });
 
+test("something made is handed back though Jira leaves out who may edit it, with that said", async () => {
+  const making = RUNS.filter(({ looks }) => looks === SCOPE);
+  const made = await make(
+    making.map((each) =>
+      calling({
+        ...each,
+        made: { id: "7", name: "Mine", sharePermissions: [] },
+      })
+    )
+  );
+  assert.equal(made.length, 3);
+  for (const { result } of made) {
+    assert.ok(result._tag === "Success", String(result));
+    assert.match(
+      JSON.stringify(result.success),
+      /"id":"7".*did not say whether somebody else may edit it/u
+    );
+  }
+});
+
+test("a filter's query is not changed here, and the refusal says what changes it", async () => {
+  const [made] = await make([
+    {
+      allowed: false,
+      contract: taking(updateOwnFilter),
+      input: { id: "10001", jql: "project = APP", name: "Ours" },
+      there: HOME,
+    },
+  ]);
+  assert.equal(made?.result._tag, "Failure");
+  assert.match(
+    JSON.stringify(made?.result),
+    /jql: not taken here\. An automation rule may run on the filter.*jira::api::update-filter/u
+  );
+  assert.deepEqual(made?.sent, []);
+});
+
 test("a field for somebody else, or for sharing, is refused by its name and nothing is sent", async () => {
-  const fields = ["accountId", "sharePermissions", "names"];
+  const fields = [
+    "accountId",
+    "sharePermissions",
+    "names",
+    "toString",
+    "constructor",
+  ];
   const made = await make(
     RUNS.flatMap((each) =>
       fields.map((field) =>
@@ -309,7 +367,11 @@ test("a field for somebody else, or for sharing, is refused by its name and noth
   );
   for (const [at, { result, sent }] of made.entries()) {
     assert.equal(result._tag, "Failure");
-    assert.ok(JSON.stringify(result).includes(`${fields[at % 3]}: not taken`));
+    assert.ok(
+      JSON.stringify(result).includes(
+        `${fields[at % fields.length]}: not taken`
+      )
+    );
     assert.deepEqual(sent, []);
   }
 });

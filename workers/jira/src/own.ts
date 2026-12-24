@@ -5,6 +5,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { orNone } from "./before.ts";
 import {
   addOwnGadget,
   copyToOwnDashboard,
@@ -114,7 +115,8 @@ export const updateOwnFilterLive = implement(updateOwnFilter, (input) =>
       body: given({
         ...NOBODY,
         description: input.description ?? now.description ?? undefined,
-        jql: input.jql ?? now.jql,
+        // Jira replaces the whole filter; its query goes back as it is.
+        jql: now.jql,
         name: input.name ?? now.name,
       }),
       method: "PUT",
@@ -122,35 +124,26 @@ export const updateOwnFilterLive = implement(updateOwnFilter, (input) =>
       path: `${API}/filter/{filter}`,
     });
     return {
-      before: {
-        description: now.description ?? null,
-        jql: now.jql,
-        name: now.name,
-      },
+      before: { description: now.description ?? null, name: now.name },
       id: input.id,
     };
   })
 );
 
-const NOT_FOUND = 404;
-
 /** The columns a filter has of its own; Jira answers 404 when it has none. */
 const columnsOf = (at: Site, id: string) =>
-  at
-    .send({
-      method: "GET",
-      params: { filter: id },
-      path: `${API}/filter/{filter}/columns`,
-    })
-    .pipe(
-      service.as(Schema.Array(Schema.Struct({ value: Schema.String }))),
-      Effect.map((columns) => columns.map(({ value }) => value)),
-      Effect.catchTag("ServiceRefused", (refused) =>
-        refused.status === NOT_FOUND
-          ? Effect.succeed(null)
-          : Effect.fail(refused)
+  orNone(
+    at
+      .send({
+        method: "GET",
+        params: { filter: id },
+        path: `${API}/filter/{filter}/columns`,
+      })
+      .pipe(
+        service.as(Schema.Array(Schema.Struct({ value: Schema.String }))),
+        Effect.map((columns) => columns.map(({ value }) => value))
       )
-    );
+  );
 
 export const setOwnFilterColumnsLive = implement(setOwnFilterColumns, (input) =>
   Effect.gen(function* setOwnFilterColumnsHandler() {
@@ -287,7 +280,11 @@ export const updateOwnGadgetLive = implement(updateOwnGadget, (input) =>
       });
     }
     yield* at.send({
-      body: given({ color: input.color, title: input.title }),
+      // Atlassian does not say that what is left out stays, so it goes along as it is.
+      body: given({
+        color: input.color ?? now.color ?? undefined,
+        title: input.title ?? now.title ?? undefined,
+      }),
       method: "PUT",
       params: { dashboard: input.id, gadget: input.gadget_id },
       path: `${API}/dashboard/{dashboard}/gadget/{gadget}`,
