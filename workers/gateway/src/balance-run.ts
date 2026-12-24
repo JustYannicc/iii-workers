@@ -4,7 +4,7 @@ import type { Mutable } from "effect/Types";
 import { implement } from "iii-effect";
 
 import { readAccounts, toAccount } from "./accounts.ts";
-import { followShares, putBack } from "./balance-apply.ts";
+import { followShares, settleSwitch } from "./balance-apply.ts";
 import type { Followed } from "./balance-apply.ts";
 import { BalanceFailed, balanceRun } from "./balance-contract.ts";
 import type { VendorOutcome } from "./balance-contract.ts";
@@ -53,11 +53,13 @@ export const balanceRunLive = implement(
           const store = yield* balanceStore(instance);
           log.set({ balance: { trigger } });
           const switched = yield* appliedStore(connection.instance);
-          const applied = yield* switched.read;
-          // An undo that was cut comes before anything the rule or a reading can hold up.
-          if (applied?.state === "leaving") {
-            yield* putBack(connection, switched, applied);
-          }
+          const applied = yield* settleSwitch(
+            connection,
+            switched,
+            yield* switched.read,
+            balance,
+            yield* Clock.currentTimeMillis
+          );
           const { entries } = yield* readAccounts(connection).pipe(
             Effect.mapError((failure) => {
               const details = {

@@ -47,6 +47,8 @@ export const Applied = Schema.Struct({
   /** The same of what was put back since the switch; no later run says it again. */
   left: Schema.Array(Schema.String),
   providers: Schema.Array(Schema.String),
+  /** A switch-on that was not confirmed: one of its writes may still land. */
+  cut: Schema.optionalKey(Schema.Boolean),
   /** leaving: putting back is under way, and the next run goes on with it. off: only notes left. */
   state: Schema.Literals(["on", "leaving", "off"]),
   /**

@@ -3,7 +3,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { canSeeAccountEmails } from "./account-email-access.ts";
 import { AccountEmails, directoryKey } from "./accounts.ts";
-import { putBack, switchOn } from "./balance-apply.ts";
+import { putBack } from "./balance-apply.ts";
 import {
   balanceApply,
   BalanceFailed,
@@ -13,6 +13,7 @@ import {
 import { shares } from "./balance-rule.ts";
 import { modeOf } from "./balance-settings.ts";
 import { appliedStore, balanceLock, balanceStore } from "./balance-store.ts";
+import { switchOn } from "./balance-switch.ts";
 import { nudgeBalance } from "./balance-triggers.ts";
 import { UnknownInstance } from "./failures.ts";
 import { present } from "./fields.ts";
