@@ -85,13 +85,20 @@ export const cut = (words: string): Said =>
 
 const thousands = new Intl.NumberFormat("en");
 
-/** The same, with how long all of it is when it was cut: `"See you at lu…" (1,204 characters)`. */
-export const cutSized = (words: string): Said =>
-  said(({ most }) => {
+/**
+ * The same, with how long all of it is when it was cut: `"See you at lu…" (1,204 characters)`. `unit`
+ * is what follows the number: `shorter(own(" characters"), nothing)` leaves it out where room is short.
+ */
+export const cutSized = (
+  words: string,
+  unit: Said = verbatim(" characters")
+): Said =>
+  said((room) => {
+    const { most } = room;
     const shown = started(words, most);
     return words.length <= most && shown === whole(words)
       ? shown
-      : `${shown} (${thousands.format(words.match(/./gsu)?.length ?? 0)} characters)`;
+      : `${shown} (${thousands.format(words.match(/./gsu)?.length ?? 0)}${unit[SAYS](room)})`;
   });
 
 /** Every blank but the plain one (U+2800 is drawn as one): two names may differ only in that. */
@@ -348,6 +355,12 @@ export interface ActsFor {
 
 /** An id as services write them; any other is in quotes, or it could pass for the line's words. */
 const PLAIN_ID = /^[\w-]+$/u;
+/**
+ * An id without quotes, or its end, where the line's own words before it say that it is one:
+ * `` line`(id …${plainId(end)})` ``. One with any other character is in quotes.
+ */
+export const plainId = (id: string): Said =>
+  PLAIN_ID.test(id) && id.length <= SHOWN ? verbatim(id) : exact(id);
 
 /**
  * The line a person approves: what the call does, then, for one that acts for a connected account,
@@ -362,10 +375,9 @@ export const approvalLine = (what: Said, actsFor?: ActsFor): Said => {
   const whose =
     account === undefined ? "default account" : `account ${whole(account)}`;
   const named = String(id ?? "");
-  const which = PLAIN_ID.test(named) ? named : whole(named);
   return said(
     (room) =>
-      `${what[SAYS](room)}. As ${whose}${room.id && id !== undefined ? ` (${which})` : ""}`
+      `${what[SAYS](room)}. As ${whose}${room.id && id !== undefined ? ` (${plainId(named)[SAYS](room)})` : ""}`
   );
 };
 
@@ -389,6 +401,15 @@ export const fitting = (says: Said, more?: string): string | undefined => {
   }
   return undefined;
 };
+
+/**
+ * What a piece says with texts of at most `most` characters and its words that short, for a line that a
+ * worker still puts together itself. It holds the piece to nothing: no line of this module takes it.
+ */
+export const inRoom = (
+  piece: Said,
+  { most, words }: Pick<Room, "most" | "words">
+): string => piece[SAYS]({ gone: 0, id: true, most, words });
 
 /** What the person reads of a line, or undefined when it cannot show them all of it. */
 export const shown = (says: Said): string | undefined => fitting(says);
