@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 8235f8dc9485c5af3cba890654dc19b8ce92882d
+      COMMIT: cf91a3a40d4bcc3695388bc6e9c29d03c1e0f5e0
       BEFORE: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
       FOLDER: tmux
       SKIP_UI_BUILD: "1"
