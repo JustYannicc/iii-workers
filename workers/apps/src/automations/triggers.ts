@@ -240,7 +240,7 @@ const brake = (automation: Automation, times: number) =>
       changedAt: yield* Clock.currentTimeMillis,
       on: false,
       revision: automation.revision + 1,
-      stoppedBecause: `It started ${times} times within an hour, so it was paused. Check whether it sets itself off, then switch it on again.`,
+      stoppedBecause: `It started ${times} times within an hour, so it was paused. Either a lot happened at once, or it sets itself off. Look at its runs, then switch it on again.`,
     };
     // Of many starts at the same moment one gets to pause it, and tells the person once.
     if (yield* store.replace(automation, off)) {
