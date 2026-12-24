@@ -2502,7 +2502,7 @@ export const OpenSignIn = Schema.Struct({
   first: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "The account never had a session: connect::accounts::web-cancel ends this sign-in with it, and nothing is lost.",
+        "This sign-in made the account, which never had a session: connect::accounts::web-cancel ends both, and nothing is lost.",
     })
   ),
   id: Schema.optionalKey(
@@ -4646,7 +4646,7 @@ export const webDiscardFn = defineFunction({
 export const webCancelFn = defineFunction({
   callers: "app",
   description:
-    "Ends the open first sign-in of a web account, and the account with it. Only while the account never had a session and sign_in is still the one that is open: an account that connected meanwhile, or whose sign-in is being saved, stays as it is. For connect's own page.",
+    "Ends the open first sign-in of a web account, and the account with it. Only while sign_in is still open, made the account, and no session was ever placed: an account that was there before, connected meanwhile, or whose sign-in is being saved, stays as it is. For connect's own page.",
   error: UnknownService,
   id: "connect::accounts::web-cancel",
   input: Schema.Struct({

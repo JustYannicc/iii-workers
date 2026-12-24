@@ -111,8 +111,8 @@ export interface OpenSignInRow {
   readonly service: string;
   readonly tab?: string;
   /**
-   * The account never had a session: the id of this sign-in, which Cancel has connect end with the
-   * account. A connect from before such ids says none, and then nothing here ends it.
+   * This sign-in made the account: its id, by which Cancel has connect end both. None for an account
+   * that was here before, and from a connect from before such ids: then nothing here ends it.
    */
   readonly first?: string;
   /** This page's person said they are signed in, and the site is being asked. */

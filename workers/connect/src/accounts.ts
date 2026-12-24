@@ -191,7 +191,8 @@ const RecordFields = {
       account_id: Schema.String,
     })
   ),
-  // Only the opening that created this row can take it back, until a keeper claims it.
+  // The opening that created this row, for as long as no other was started for it: only that one can
+  // take the row back, and only while it is the open one does Cancel end the account (web-open.ts).
   web_start: Schema.optionalKey(Schema.String),
   // Keep the keeper's sign-in id until the reconnect ends. Older keepers give no id.
   web_pending: Schema.optionalKey(

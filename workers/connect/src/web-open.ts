@@ -114,11 +114,31 @@ export const keepOpen = (
     return opened || ended ? stored.web_open : open;
   });
 
-/** Whether an account never had a session, nor a place for one: nothing is lost with it. */
-export const neverSignedIn = ({
+/**
+ * Whether the sign-in open now is the one that made this account: no other was started for it since
+ * (startedAgain), and no session was ever placed. Only then does Cancel end the account too. One
+ * that never had a session, but was here before, is the person's: they remove it themselves.
+ */
+export const madeByOpen = ({
   status,
   web_session_at: placed,
-}: AccountRecord): boolean => placed === undefined && status !== "connected";
+  web_start: maker,
+}: AccountRecord): boolean =>
+  maker !== undefined && placed === undefined && status !== "connected";
+
+/** An account once another sign-in is started for it: the one that made it is not the open one. */
+export const startedAgain = (record: AccountRecord) =>
+  record.web_start === undefined
+    ? Effect.succeed(record)
+    : modifyAccount(record, ({ web_start: _maker, ...current }) =>
+        current.account_id === record.account_id
+          ? Option.some(current)
+          : Option.none()
+      ).pipe(
+        Effect.map((change) =>
+          Option.isSome(change) ? change.value.after : record
+        )
+      );
 
 /** The sign-ins open now, by `service/account`, for connect's own page. */
 export const openSignIns = Effect.fnUntraced(function* openSignIns(
@@ -134,7 +154,7 @@ export const openSignIns = Effect.fnUntraced(function* openSignIns(
       ) {
         return [];
       }
-      const shown: typeof OpenSignIn.Type = neverSignedIn(record)
+      const shown: typeof OpenSignIn.Type = madeByOpen(record)
         ? { ...open, first: true }
         : open;
       return [[`${suite}/${account}`, shown] as const];
