@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 9afbc83c35555f1126a0c9ff761ed5c77553480c
+      COMMIT: 8235f8dc9485c5af3cba890654dc19b8ce92882d
       BEFORE: 45095a78dcace19cdbee12a8b0370c3cc9208e7d
       FOLDER: tmux
       SKIP_UI_BUILD: "1"
@@ -64,7 +64,15 @@ jobs:
           }
           RS
           cargo test --locked --all-features --test diag_scan_time -- --nocapture | grep SCAN
-          git checkout -q FETCH_HEAD -- src/activity.rs src/procs/mod.rs
+          python3 - <<'PY'
+          p = "src/procs/linux.rs"
+          s = open(p).read()
+          assert s.count(".contains(inode)\n    });") == 1
+          open(p, "w").write(s.replace(".contains(inode)\n    });", ".contains(inode)\n            || live.contains(inode)\n    });"))
+          PY
+          cargo test --locked --all-features --lib finds_a_socket 2>&1 | tee socket.txt || true
+          grep -q 'finds_a_socket_this_test_listens_on ... FAILED' socket.txt
+          git checkout -q FETCH_HEAD -- src
           cargo test --locked --all-features --no-run --test diag_scan_time --test starting_process
           cargo test --locked --all-features --test diag_scan_time -- --nocapture | grep SCAN
           cargo test --locked --all-features --test starting_process 2>&1 | tee out.txt || true
@@ -74,7 +82,7 @@ jobs:
         if: startsWith(matrix.part, 'loop')
         working-directory: tmux
         run: |
-          [ "${{ matrix.part }}" = loop-fixed ] || git checkout -q FETCH_HEAD -- src/activity.rs src/procs/mod.rs
+          [ "${{ matrix.part }}" = loop-fixed ] || git checkout -q FETCH_HEAD -- src
           python3 - <<'PY'
           p = "src/activity.rs"
           s = open(p).read()
