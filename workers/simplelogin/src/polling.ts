@@ -4,15 +4,11 @@
 // not the worker's clock.
 import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
-import { PollFailed } from "iii-effect-adapters/changes";
+import { refusedPoll } from "iii-effect-adapters/changes";
 import type { RestartReason } from "iii-effect-adapters/changes";
 
 import { note, service } from "./service.ts";
 import { settings } from "./settings.ts";
-
-// Why a poll could not read SimpleLogin, as the loop needs it: a refusal backs off.
-export const refused = (error: { readonly message: string }) =>
-  new PollFailed({ reason: error.message });
 
 // Where a poll left off: whose account, the newest SimpleLogin time (or notification id) it read,
 // and the events already sent at exactly that second; null when every one there counts as sent,
@@ -96,7 +92,7 @@ export const begin = (stored: string | undefined) =>
     const { events_account } = yield* settings.get;
     const { account } = yield* service
       .find(events_account === "" ? undefined : events_account)
-      .pipe(Effect.mapError(refused));
+      .pipe(Effect.mapError(refusedPoll));
     const decoded =
       stored === undefined
         ? undefined

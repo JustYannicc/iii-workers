@@ -3,7 +3,7 @@
 // which SimpleLogin orders pinned first, then by the later of an alias's creation and its latest
 // mail; the notification event reads the notifications, unread first, newest first.
 import { Effect } from "effect";
-import { changes } from "iii-effect-adapters/changes";
+import { changes, refusedPoll } from "iii-effect-adapters/changes";
 
 import {
   onAliasActivity,
@@ -12,7 +12,7 @@ import {
   onNotification,
 } from "./contracts.ts";
 import type { AliasActivity } from "./contracts.ts";
-import { advance, answer, begin, iso, readBack, refused } from "./polling.ts";
+import { advance, answer, begin, iso, readBack } from "./polling.ts";
 import type { Found, Page } from "./polling.ts";
 import {
   activitiesPage,
@@ -61,14 +61,14 @@ const aliasPoll =
         page,
         (alias) =>
           !alias.pinned && (mark === undefined || recency(alias) < mark.at)
-      ).pipe(Effect.mapError(refused));
+      ).pipe(Effect.mapError(refusedPoll));
       const read = aliases.map(recency);
       if (mark === undefined) {
         const now = { account, at: Math.max(0, ...read), seen: null };
         return yield* answer<C>(event, now, [], true, restarted);
       }
       const found = yield* collect(account, mark.at, aliases).pipe(
-        Effect.mapError(refused)
+        Effect.mapError(refusedPoll)
       );
       const next = advance(mark, found, read);
       return yield* answer(event, next.mark, next.changes, false);
@@ -184,7 +184,7 @@ export const pollNotifications = (stored: string | undefined) =>
       page,
       (notification) =>
         notification.read && (mark === undefined || notification.id < mark.at)
-    ).pipe(Effect.mapError(refused));
+    ).pipe(Effect.mapError(refusedPoll));
     const found = read.map((notification) => ({
       change: {
         account,

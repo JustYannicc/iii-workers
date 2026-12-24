@@ -9,13 +9,15 @@ import * as Record from "effect/Record";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { EvlogLogger } from "evlog/effect";
-import { call, sayOnChange } from "iii-effect/client";
+import { call, sayingChanges, sayOnChange } from "iii-effect/client";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { saysApiOff } from "./api-off.ts";
 import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import {
   getAccount,
+  isServiceAccount,
+  listAccounts,
   registerService,
   request,
   requestExact,
@@ -545,6 +547,28 @@ export const defineService = (service: Service) => {
           () => unavailable(service.id, say("kit.not-expected"))
         )
       ),
+    /**
+     * The names of the accounts connected with this service on, for a worker that looks at each of
+     * them again and again (the `keys` of changes()). One that waits for a person to sign in is
+     * left out until it is back. None when connect does not answer, which is said once per change:
+     * the next look asks again.
+     */
+    // Connect lists accounts by the suite they belong to, each with the services it has on.
+    connected: call(listAccounts, {
+      service: service.suite?.id ?? service.id,
+    }).pipe(
+      Effect.map(({ accounts }) =>
+        accounts
+          .filter(isServiceAccount)
+          .filter(
+            (each) =>
+              each.status === "connected" && each.services.includes(service.id)
+          )
+          .map(({ account }) => account)
+      ),
+      sayingChanges(`Listing the ${service.name} accounts`, { say: "kind" }),
+      Effect.orElseSucceed((): readonly string[] => [])
+    ),
     download,
     send,
     sendHeld,

@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
-import { changes, PollFailed } from "iii-effect-adapters/changes";
+import { changes, refusedPoll } from "iii-effect-adapters/changes";
 import type { RestartReason } from "iii-effect-adapters/changes";
 
 import { taskChanged } from "./contracts.ts";
@@ -138,10 +138,6 @@ const restartReason = (
     : "token_dropped";
 };
 
-// Why a poll could not read Todoist, as the loop needs it: a refusal backs off.
-const refused = (error: { readonly message: string }) =>
-  new PollFailed({ reason: error.message });
-
 /** One poll: one sync request for the account the settings name, from the stored token. */
 export const pollTasks = (stored: string | undefined) =>
   Effect.gen(function* syncTodoist() {
@@ -150,7 +146,7 @@ export const pollTasks = (stored: string | undefined) =>
     const name = events_account === "" ? undefined : events_account;
     const { account } = yield* todoist
       .find(name)
-      .pipe(Effect.mapError(refused));
+      .pipe(Effect.mapError(refusedPoll));
     const decoded =
       stored === undefined
         ? undefined
@@ -167,7 +163,7 @@ export const pollTasks = (stored: string | undefined) =>
         method: "POST",
         path: "/api/v1/sync",
       })
-      .pipe(todoist.as(SyncAnswer), Effect.mapError(refused));
+      .pipe(todoist.as(SyncAnswer), Effect.mapError(refusedPoll));
     const items = answer.items ?? [];
     // A full answer holds every task, not what changed: like the first sync, it says where now is.
     const fresh = cursor === undefined || answer.full_sync === true;

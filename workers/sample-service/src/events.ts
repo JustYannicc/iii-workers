@@ -3,7 +3,7 @@
 // once a tick, while something observes the event: `changes()` does the rest.
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
-import { changes, PollFailed } from "iii-effect-adapters/changes";
+import { changes, refusedPoll } from "iii-effect-adapters/changes";
 
 import { itemChanged } from "./contracts.ts";
 import { service } from "./service.ts";
@@ -28,10 +28,7 @@ export const pollItems = (cursor: string | undefined) =>
     const log = yield* EvlogLogger;
     const feed = yield* service
       .send({ method: "GET", path: "/v1/items/changes", query: { cursor } })
-      .pipe(
-        service.as(Feed),
-        Effect.mapError((error) => new PollFailed({ reason: error.message }))
-      );
+      .pipe(service.as(Feed), Effect.mapError(refusedPoll));
     // Ids on the wide event, never what the items say.
     log.set({ items: { changed: feed.changes.map(({ id }) => id) } });
     return {

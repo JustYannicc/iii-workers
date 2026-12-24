@@ -3,7 +3,7 @@
 // `<worker>::on-<thing>` function that only its worker calls and anyone observes. Behind it, for a
 // service whose webhooks cannot reach the engine, a poll: one upstream call per tick, from a
 // cursor kept in iii's `state`, and only while something observes the event.
-import { Duration, Effect, Layer, Schema, Semaphore } from "effect";
+import { Clock, Duration, Effect, Layer, Schema, Semaphore } from "effect";
 import {
   CallFailed,
   call,
@@ -33,6 +33,7 @@ export {
   PollOutput,
   pollId,
   ProblemCode,
+  refusedPoll,
   RestartReason,
 } from "./changes-shapes.ts";
 export type { Change, ChangesOptions, Poll } from "./changes-shapes.ts";
@@ -49,6 +50,20 @@ const RAISES_PER_LOOK = 25;
 // one, gives up, and lets the next tick look. A setting per use (`lookLimit`), this unless given.
 const LOOK_LIMIT: Duration.Input = "2 minutes";
 const LEASE_MARGIN = Duration.seconds(30);
+
+/** How long to wait after `failures` refusals in a row: doubling, never sooner than asked. */
+const waitAfter = (
+  every: Duration.Duration,
+  failures: number,
+  { retry_after_ms }: PollFailed
+) =>
+  Duration.max(
+    Duration.min(
+      Duration.times(every, 2 ** Math.min(failures, 8)),
+      MAX_BACKOFF
+    ),
+    Duration.millis(retry_after_ms ?? 0)
+  );
 
 /**
  * Serves `event`, and a poll behind it: `<event>::poll`, internal, one invocation (with its wide
@@ -172,14 +187,57 @@ export const changes = <C extends Change, R = never, RE = never>(
             )
           );
 
+      const interval = options.every.pipe(
+        Effect.map((every) =>
+          Duration.max(Duration.fromInputUnsafe(every), MIN_EVERY)
+        )
+      );
+
+      // The keys whose last look failed, and when each may be asked again. In memory: a restart
+      // asks once more. The clock's own wait covers a poll whose every key failed; this one covers
+      // the key that is refused while others answer, or page a second apart.
+      const refusals = new Map<
+        string,
+        { readonly failures: number; readonly until: number }
+      >();
+      const lookUnlessWaiting = (at: string) =>
+        Effect.gen(function* lookOrWait() {
+          const before = refusals.get(at);
+          if (
+            before !== undefined &&
+            (yield* Clock.currentTimeMillis) < before.until
+          ) {
+            return {
+              emitted: 0,
+              more: false,
+              skipped: "waiting after a refusal",
+            } satisfies LookOutput;
+          }
+          const look = yield* guarded(at).pipe(
+            Effect.tapError((failure) =>
+              Effect.gen(function* holdKey() {
+                const failures = (before?.failures ?? 0) + 1;
+                const wait = waitAfter(yield* interval, failures, failure);
+                const now = yield* Clock.currentTimeMillis;
+                refusals.set(at, {
+                  failures,
+                  until: now + Duration.toMillis(wait),
+                });
+              })
+            )
+          );
+          refusals.delete(at);
+          return look;
+        });
+
       // Every key's look, one after the other; one key failing does not hold the others, and the
       // poll fails (for the clock to back off) only when every key failed.
       const lookAtEach = (keys: readonly string[]) =>
         Effect.gen(function* everyKey() {
           const looks = yield* Effect.all(
             keys.map((at) =>
-              guarded(at).pipe(
-                Effect.map((one) => ({ ...one, key: at })),
+              lookUnlessWaiting(at).pipe(
+                Effect.map((one): KeyLook => ({ ...one, key: at })),
                 Effect.result
               )
             )
@@ -241,12 +299,6 @@ export const changes = <C extends Change, R = never, RE = never>(
           return yield* skipWith("already polling");
         });
 
-      const interval = options.every.pipe(
-        Effect.map((every) =>
-          Duration.max(Duration.fromInputUnsafe(every), MIN_EVERY)
-        )
-      );
-
       // The clock: waits a tick, polls when observed, waits longer after a refusal. It starts with
       // the shortest wait, so a worker that restarts does not poll the moment it is back, nor
       // waits a whole interval read before its settings have loaded.
@@ -282,14 +334,7 @@ export const changes = <C extends Change, R = never, RE = never>(
           if (error._tag === "PollFailed") {
             // The service said no: back off, doubling, never sooner than it asked.
             failures += 1;
-            const doubled = Duration.min(
-              Duration.times(every, 2 ** Math.min(failures, 8)),
-              MAX_BACKOFF
-            );
-            wait = Duration.max(
-              doubled,
-              Duration.millis(error.retry_after_ms ?? 0)
-            );
+            wait = waitAfter(every, failures, error);
           }
           // Otherwise the call itself failed (the engine away, an answer refused): said once
           // while it repeats, then tried again at the next tick.
