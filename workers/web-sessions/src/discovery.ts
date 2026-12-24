@@ -25,7 +25,7 @@ import { boundTo } from "./saved.ts";
 import { capture, restore } from "./session.ts";
 import { settings } from "./settings.ts";
 import type { Saved } from "./store.ts";
-import { asksToSignIn } from "./turned-away.ts";
+import { maySave, noteNotSaved } from "./turned-away.ts";
 
 const SCOPE = "web-sessions.discoveries";
 
@@ -145,11 +145,14 @@ const browse = (
       );
       const { dropped, entries } = yield* tab.requests;
       // What the pages called is kept even when the session is not.
-      const after = yield* capture(tab, saved, site);
-      const away = asksToSignIn(tab, site).pipe(
-        Effect.orElseSucceed(() => true)
+      const after = yield* capture(tab, saved, site).pipe(
+        Effect.tapError(() =>
+          account === GUEST
+            ? Effect.void
+            : noteNotSaved({ why: "not_looked_at" })
+        )
       );
-      if (account === GUEST || !(yield* away)) {
+      if (account === GUEST || (yield* maySave(tab, site))) {
         yield* savedOrLogged(saveChanges(site, account, saved, after));
       }
       const at = new Date(yield* Clock.currentTimeMillis).toISOString();

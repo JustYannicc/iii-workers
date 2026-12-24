@@ -25,16 +25,17 @@ const description = {
     },
     { origin: "https://www.asvz.ch" },
     // Of the login hosts, web-sessions opens only these cookie pages after a check
-    // or sign-in. The provider's root leads to its admin console. Its robots.txt
-    // sees root cookies. The login API's status page sees / and /api and /api/sso, where the
-    // login page's own calls go, and says whether the browser holds a login there.
-    { cookie_path: "/robots.txt", origin: "https://idp.asvz.ch" },
-    { origin: "https://id.asvz.ch" },
+    // or sign-in, in this order. A check ends at the first that does not load, so the login API
+    // comes first: a renewal needs its cookie. Its status page sees / and /api and /api/sso, where
+    // the login page's own calls go, and says whether the browser holds a login there.
     {
       cookie_path: "/api/sso/status",
       login_field: "hasSession",
       origin: "https://api.id.asvz.ch",
     },
+    { origin: "https://id.asvz.ch" },
+    // The provider's root leads to its admin console. Its robots.txt sees root cookies.
+    { cookie_path: "/robots.txt", origin: "https://idp.asvz.ch" },
   ],
   transport: "http",
   endpoints: [
