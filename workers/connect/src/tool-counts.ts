@@ -4,7 +4,16 @@
 // kept in iii's state worker, one record a service, so a restart loses nothing; the next day's
 // first call replaces the record. The count is connect's own: calls made with the same app
 // elsewhere are not in it.
-import { Clock, Context, DateTime, Effect, Layer, Queue, Schema } from "effect";
+import {
+  Clock,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+} from "effect";
 import { saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -105,11 +114,14 @@ const NO_ID = "unknown";
 
 /** How long a call waits for what was counted before a restart. */
 const READ_WITHIN = "2 seconds";
+/** How long after a write that failed it is tried again. */
+const WRITE_AGAIN = "30 seconds";
 
 export const toolCountsLive = Layer.effect(
   ToolCounts,
   Effect.gen(function* toolCounts() {
     const context = yield* Effect.context<IIIWorker>();
+    const scope = yield* Effect.scope;
     // What this process counted, joined with what was stored once that was read.
     const counted = new Map<string, Kept>();
     const read = new Set<string>();
@@ -132,8 +144,10 @@ export const toolCountsLive = Layer.effect(
         return;
       }
       read.add(id);
-      if (stored._tag === "Some" && stored.value.day === date) {
-        counted.set(id, joined(stored.value, current(id, date)));
+      // The read may have taken until after midnight: what was counted since has the newer day.
+      const day = counted.get(id)?.day ?? date;
+      if (stored._tag === "Some" && stored.value.day === day) {
+        counted.set(id, joined(stored.value, current(id, day)));
       }
     });
 
@@ -157,8 +171,33 @@ export const toolCountsLive = Layer.effect(
       });
 
     // Written behind the calls, so a slow store holds none of them up.
+    // One that failed is tried again, once at a time a service, with whatever was counted by then.
+    const waiting = new Set<string>();
+    const tryAgain = (id: string) =>
+      Effect.suspend(() => {
+        if (waiting.has(id)) {
+          return Effect.void;
+        }
+        waiting.add(id);
+        return Effect.sleep(WRITE_AGAIN).pipe(
+          Effect.andThen(
+            Effect.suspend(() => {
+              waiting.delete(id);
+              return Queue.offer(changed, id);
+            })
+          ),
+          Effect.forkIn(scope),
+          Effect.asVoid
+        );
+      });
     yield* Queue.take(changed).pipe(
-      Effect.flatMap((id) => quietly(save(id))),
+      Effect.flatMap((id) =>
+        quietly(save(id)).pipe(
+          Effect.flatMap((saved) =>
+            Option.isNone(saved) ? tryAgain(id) : Effect.void
+          )
+        )
+      ),
       Effect.forever,
       Effect.forkScoped
     );

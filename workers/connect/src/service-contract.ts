@@ -97,7 +97,12 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
 /** The service's answer is larger than connect hands on (the most_answer_megabytes setting). */
 export class AnswerTooLarge extends Schema.TaggedError<AnswerTooLarge>()(
   "AnswerTooLarge",
-  { bytes: Schema.Int, most: Schema.Int, service: Schema.String }
+  {
+    bytes: Schema.Int,
+    may_have_run: MayHaveRun,
+    most: Schema.Int,
+    service: Schema.String,
+  }
 ) {
   override get message() {
     return `${this.service}'s answer is ${this.bytes} bytes, more than the ${this.most} connect hands on. The request was sent and may have taken effect.`;

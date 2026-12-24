@@ -4,15 +4,16 @@ import "iii-effect/private";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
-import { Effect, Exit, Layer, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { memoryState, testLayer, waitFor } from "iii-effect";
+import { CallFailed, memoryState, testLayer, waitFor } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { toolReply } from "../src/testing/tool-server.ts";
 import { dayAt, ToolCounts, toolCountsLive } from "../src/tool-counts.ts";
+import type { Intercept } from "./harness.ts";
 import { ACCOUNT, notes, PRIVATE, world } from "./tool-world.ts";
 
 const SLOT = { key: "notes", scope: "connect.tool-calls" };
@@ -151,4 +152,89 @@ test("a connect that runs past the service's midnight counts the new day from no
     { date: "2026-12-25", total: 0 },
     { date: "2026-12-25", total: 1 },
   ]);
+});
+
+/** Counts on a test clock, in front of a state worker the test holds up. */
+const onClock = async <A>(
+  body: Effect.Effect<A, never, ToolCounts>,
+  intercept: Intercept,
+  state = memoryState()
+) =>
+  await Effect.runPromise(
+    body.pipe(
+      Effect.provide(
+        toolCountsLive.pipe(
+          Layer.provideMerge(testLayer({ intercept, state })),
+          Layer.provideMerge(TestClock.layer())
+        )
+      )
+    )
+  );
+
+test("a read of the store that hangs over midnight does not lose the new day's first count", async () => {
+  const state = memoryState();
+  state(stateSet.id, {
+    ...SLOT,
+    value: { accounts: { [ID]: { send: 30 } }, day: "2026-12-24" },
+  });
+  const held = Deferred.makeUnsafe<boolean>();
+  const after = await onClock(
+    Effect.gen(function* overMidnight() {
+      yield* TestClock.setTime(Date.parse("2026-12-25T07:59:59.500Z"));
+      const counts = yield* ToolCounts;
+      const reading = yield* counts.today(notes).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      yield* counts.add(notes, { account_id: ID }, "send");
+      yield* Deferred.succeed(held, true);
+      yield* Fiber.join(reading);
+      return yield* counts.today(notes);
+    }),
+    ({ functionId }, invoke) =>
+      functionId === stateGet.id
+        ? Deferred.await(held).pipe(Effect.andThen(invoke))
+        : invoke,
+    state
+  );
+  assert.deepEqual(
+    { date: after.date, total: after.total },
+    { date: "2026-12-25", total: 1 }
+  );
+});
+
+test("a count the store did not take holds no call up and is written later", async () => {
+  const state = memoryState();
+  let down = true;
+  let refused = 0;
+  const total = await onClock(
+    Effect.gen(function* throughOutage() {
+      yield* TestClock.setTime(Date.parse("2026-12-24T12:00:00Z"));
+      const counts = yield* ToolCounts;
+      yield* counts.add(notes, { account_id: ID }, "send");
+      const counted = yield* counts.today(notes);
+      // The read above, and the write behind the call.
+      yield* waitFor("the write to fail too", () => refused === 2);
+      assert.equal(keptIn(state), undefined);
+      down = false;
+      yield* TestClock.adjust("30 seconds");
+      yield* waitFor("the count to be kept", () => keptIn(state) !== undefined);
+      return counted.total;
+    }),
+    (_, invoke) =>
+      Effect.suspend(() => {
+        if (!down) {
+          return invoke;
+        }
+        refused += 1;
+        return Effect.fail(
+          new CallFailed({
+            code: "TIMEOUT",
+            functionId: stateGet.id,
+            message: "the state worker is away",
+          })
+        );
+      }),
+    state
+  );
+  assert.equal(total, 1);
+  assert.deepEqual(keptIn(state)?.accounts, { [ID]: { send: 1 } });
 });

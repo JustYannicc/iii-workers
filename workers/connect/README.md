@@ -1402,11 +1402,12 @@ api: {
 
 ```ts
 const tools = defineTools(service.service, { search: "reads", send: "once" }); // connect/tools
-tools.callTool("send", { account, arguments: { id } }); // { structured?, content }
+tools.callTool("send", { account, arguments: { id } }, Sent); // the answer's data, read by the schema Sent
 ```
 
-- **Where it goes.** Stateless MCP over HTTP (protocol 2026-07-28), one request a call, to `url` alone: an HTTPS address without a query. No redirect is followed, within the service either, which is stricter than `connect::request`. A tool `names` does not hold is refused before any account is read.
-- **As whom.** A sign-in for tools of its own, beside the account's (`src/tool-sign-in.ts`), since such a server may take only an app marked for agents. Connect cannot make one yet, so no account has it and nothing is sent. The account's ordinary sign-in is never used instead.
+- **Where it goes.** Stateless MCP over HTTP (protocol 2026-07-28), one request a call, to `url` alone: an HTTPS address without a query, or plain HTTP on this machine, as `base_url` may be. No redirect is followed, within the service either, which is stricter than `connect::request`. A tool `names` does not hold is refused before any account is read.
+- **As whom.** A sign-in for tools of its own, beside the account's (`src/tool-sign-in.ts`), since such a server may take only an app marked for agents. Connect cannot make one yet, so no account has it and nothing is sent. The account's ordinary sign-in is never used instead. A sign-in says which service and which origin of `url` it was made for. Before each send connect checks that, and that the service is on for the account at the address it was turned on for; otherwise the call ends in `SignInRequired` and nothing goes out. So an address that moved gets no sign-in until the person agrees.
+- **What it leaves out.** `api.headers` and `api.client_id_header` belong to the API and are not sent, and a 429 is not recorded as the account's rate limit there.
 - **What a failure says.** Each says whether anything can have been done. `may_have_run: true` means that it went out and may have been done: look before trying again. Connect never sends such a call again, and neither does the kit.
 
 | What happened | Failure | `may_have_run` |
@@ -1418,8 +1419,10 @@ tools.callTool("send", { account, arguments: { id } }); // { structured?, conten
 | Connect's own count says that the day's calls are spent | `ToolRefused`, `by: "limit"`, with `renews_at` |  |
 | The service says that a limit is reached (HTTP 429, or a code `errors.limit` names) | `ToolRefused`, `by: "limit"`, `renews_at` when it says it | yes |
 | Any other refusal with a 4xx | `ServiceRefused` with its `status` and declared `code` |  |
-| A refusal nobody can classify, a redirect | `ServiceRefused` | yes |
-| No clear answer: the connection broke, a 5xx, the deadline | `ServiceUnavailable` | yes |
+| A refusal nobody can classify, a redirect, a JSON-RPC error whose code does not say that nothing ran | `ServiceRefused` | yes |
+| No clear answer: the connection broke, a 5xx, the deadline, a result and an error in one | `ServiceUnavailable` | yes |
+| An answer without data, or not the data the worker expects | `ServiceUnavailable`; for a tool that only reads, `UnexpectedAnswer` | yes |
+| An answer larger than `most_answer_megabytes` | `AnswerTooLarge` | yes |
 | No connection was made | `ServiceUnavailable` |  |
 
 A tool that only `reads` changes nothing, so the kit leaves `may_have_run` off its failures.
@@ -1427,12 +1430,12 @@ A tool that only `reads` changes nothing, so the kit leaves `may_have_run` off i
 - **A 401** says that nothing was done, so the sign-in is renewed and the call sent once more, only as the very sign-in it began with: if another one took its place meanwhile the call fails and nothing is sent. One deadline of 22 seconds holds everything a call does, shorter than its caller waits.
 - **Never the API instead.** No failure leads there. `byRoute({ api, tools })` chooses a function's way before anything is asked. It is the API everywhere, and nothing but a test changes that.
 - **How a refusal is read.** `errors.at` names where a failed result holds the server's machine code, `errors.codes` which count, `errors.person`, `administrator` and `limit` which of them mean what, `errors.status_at` the HTTP status it stands for. For a server that may leave its code out, `texts` holds its whole English sentence, compared exactly. None of its words are passed on.
-- **Counting.** Calls are counted per service, account (by id) and tool, for the day of `day.time_zone`, a tool in `day.counts` as so many, and kept in iii's state worker under `connect.tool-calls`. Past `day.most`, all accounts together, nothing more is sent. The count is connect's own: it does not know what the same app was used for elsewhere.
-- **What a description may not say.** Tools are for a service people sign in to with OAuth. A field `api.withhold` removes from every answer cannot be found in the text a tool answers, so such a service declares no tools; `withhold` entries for a path do not reach tool answers.
+- **Counting.** Calls are counted per service, account (by id) and tool, for the day of `day.time_zone`, a tool in `day.counts` as so many, and kept in iii's state worker under `connect.tool-calls`. Past `day.most`, all accounts together, nothing more is sent. The count is connect's own: it does not know what the same app was used for elsewhere. When the state worker is away calls still go out, counted in memory: what was counted before a restart is then unknown, so the day's limit may be passed, and the service's own limit still holds. The count is written once the state worker is back.
+- **What a description may not say.** Tools are for a service people sign in to with OAuth. A field `api.withhold` removes from every answer cannot be found in the text a tool answers, so such a service declares no tools. Neither does one with `api.secret_answers` or `api.discovered`, whose secrets are kept from callers by path; `withhold` entries for a path do not reach tool answers.
 
 **A function may run twice.** A service can ask the person in the middle of a function, and the function then runs again from its start. So each tool is marked by what doing it again means: `reads`, `repeatable` (a second time changes nothing more, such as setting a label) or `once` (sending, creating). Within one invocation nothing is sent after a `once` tool went out, unless its failure says that nothing was done, and a `once` tool never runs beside another call. Anything else is a fault of the worker: it is said in its log and dies before it is sent.
 
-**Testing it.** `toolStandIn({ tools, published, answer })` from `connect/testing` serves `connect::call-tool` with connect's own code against a stand-in of the server, which holds every call to the service's published schemas and its headers; assert that `faults` is empty. `toolReply` has its answers: a result, an event stream, a question, a refusal, a broken connection. `await askedAtEveryStep(contract, input, { answer, published, tools, world })` runs the function once for each of its tool calls with the service asking before that call, runs it again, and throws when a `once` tool is done twice. `pnpm check:worker` wants it for every function that calls tools. The schemas are a snapshot of what the server lists without a sign-in: `pnpm tool-schemas` writes it, `pnpm tool-schemas --check` says where the live list differs. `workers/gmail/tests/tools.test.ts` shows all of it.
+**Testing it.** `toolStandIn({ tools, published, answer })` from `connect/testing` serves `connect::call-tool` with connect's own code against a stand-in of the server, which holds every call to the service's published schemas and its headers; assert that `faults` is empty. `toolReply` has its answers: a result, an event stream, a question, a refusal, a broken connection. `await askedAtEveryStep(contract, input, { answer, published, tools, world })` runs the function once for each of its tool calls with the service asking before that call, and runs it again. It throws when a `once` tool is done twice, when the function does not fail with the question itself, when the second run does not make the call that was agreed to, and when the function asks the service's API at all, a read included. `pnpm check:worker` wants a test that runs it for every function whose handler reaches `callTool` by name. Neither sees everything: not an id put together from parts, not a module loaded by a dynamic import, and not a call that the test's input does not lead to. The schemas are a snapshot of what the server lists without a sign-in: `pnpm tool-schemas` writes it, `pnpm tool-schemas --check` says where the live list differs. `workers/gmail/tests/tools.test.ts` shows all of it.
 
 ## A person's secret in a request, and an answer's secret kept
 

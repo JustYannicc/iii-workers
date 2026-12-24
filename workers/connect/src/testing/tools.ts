@@ -4,16 +4,21 @@
 // the person first.
 import { isDeepStrictEqual } from "node:util";
 
-import { Effect, Redacted, Result } from "effect";
-import type { Layer } from "effect";
+import { Effect, Layer, Redacted, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { call, CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { PublicUrl } from "../accounts.ts";
+import { boundOf, PublicUrl, suiteOf } from "../accounts.ts";
 import type { AccountRecord } from "../accounts.ts";
-import { callTool } from "../contracts.ts";
+import {
+  callTool,
+  request,
+  requestExact,
+  requestSecret,
+} from "../contracts.ts";
+import type { Service } from "../contracts.ts";
 import { notOwner, requestRefused, signInRequired } from "../failures.ts";
 import { knowService, nameOf, say } from "../said.ts";
 import { defaults, settings } from "../settings.ts";
@@ -22,6 +27,7 @@ import { ToolCounts } from "../tool-counts.ts";
 import { QuestionOpen } from "../tool-failures.ts";
 import type { Tools } from "../tool-kit.ts";
 import { ToolSignIns } from "../tool-sign-in.ts";
+import type { ToolSignIn } from "../tool-sign-in.ts";
 import type { PublishedTools } from "./tool-schemas.ts";
 import { toolServer } from "./tool-server.ts";
 import type { ToolReply } from "./tool-server.ts";
@@ -60,12 +66,13 @@ const COUNTS_NOTHING = ToolCounts.of({
     }),
 });
 
-const recordOf = (account: string): AccountRecord => ({
+const recordOf = (service: Service, account: string): AccountRecord => ({
   account,
   connected_at: "2026-01-01T00:00:00.000Z",
   identity: { id: "1", name: "someone@example.com" },
+  on: { [service.id]: boundOf(service) },
   scopes: [],
-  service: "stand-in",
+  service: suiteOf(service),
   status: "connected",
 });
 
@@ -84,7 +91,6 @@ export const toolStandIn = ({
   knowService(service);
   const sent: ToolSent[] = [];
   const faults: string[] = [];
-  const signIn = { id: "one", token: Redacted.make(TOKEN) };
   const again = (record: AccountRecord) =>
     signInRequired({
       account: record.account,
@@ -113,17 +119,28 @@ export const toolStandIn = ({
         return yield* new QuestionOpen({ number: 1, service: service.name });
       }
       sent.push(one);
+      const record = recordOf(service, input.account ?? "work");
+      const signIn: ToolSignIn = {
+        id: "one",
+        madeFor: { origin: new URL(tools.url).origin, service: service.id },
+        token: Redacted.make(TOKEN),
+      };
       const nth = sent.length;
       const server = toolServer({ answer: () => answer(one, nth), published });
       const answered = yield* callAs(
         service,
         tools,
-        recordOf(input.account ?? "work"),
+        { again: Effect.succeed(record), record },
         input,
         { out: false }
       ).pipe(
         Effect.provide(FetchHttpClient.layer),
         Effect.provideService(FetchHttpClient.Fetch, server.fetch),
+        Effect.provideService(ToolSignIns, {
+          current: () => Effect.succeed(signIn),
+          ended: (_service, ended) => Effect.succeed(again(ended)),
+          renewed: (_service, refused) => Effect.fail(again(refused)),
+        }),
         Effect.result
       );
       faults.push(...server.faults);
@@ -136,12 +153,7 @@ export const toolStandIn = ({
         get: Effect.succeed(IIIS_ADDRESS),
         tailnet: Effect.succeed(IIIS_ADDRESS),
       }),
-      Effect.provideService(ToolCounts, COUNTS_NOTHING),
-      Effect.provideService(ToolSignIns, {
-        current: () => Effect.succeed(signIn),
-        ended: (_service, record) => Effect.succeed(again(record)),
-        renewed: (_service, record) => Effect.fail(again(record)),
-      })
+      Effect.provideService(ToolCounts, COUNTS_NOTHING)
     );
   return { door: serve(implement(callTool, handler)), faults, sent };
 };
@@ -154,12 +166,57 @@ export interface ToolWorld {
 }
 
 export interface EveryStep extends Omit<ToolStandInOptions, "asks"> {
-  /** The worker's functions with this door, its switch on: made anew for each step. */
+  /**
+   * The worker's functions with this door, its switch on: made anew for each step. The door serves
+   * connect::request and its kin too, so the world leaves those to it.
+   */
   readonly world: (door: Layer.Layer<never, never, IIIWorker>) => ToolWorld;
 }
 
 /** Whether a repeat is the call it repeats: its tool, its account and its arguments. */
 const isSame = (a: ToolSent, b: ToolSent): boolean => isDeepStrictEqual(a, b);
+
+/** A path no worker asks for, by which the run finds out who serves connect::request. */
+const ASKS_WHO = "/who-serves-connect-request";
+
+/** A stand-in with connect's ways to the API beside it: each refuses, and is written down. */
+const withoutApi = (options: ToolStandInOptions) => {
+  const stand = toolStandIn(options);
+  const toApi: string[] = [];
+  const refuse = (path: string) => {
+    toApi.push(path);
+    return Effect.fail(requestRefused(say("testing.no-api")));
+  };
+  const door = Layer.mergeAll(
+    stand.door,
+    serve(
+      implement(request, ({ path }) => refuse(path)),
+      implement(requestExact, ({ path }) => refuse(path)),
+      implement(requestSecret, ({ path }) => refuse(path))
+    )
+  );
+  /** What the run did past the tools, or that it cannot be told: asked after the run. */
+  const problems = async ({ run }: ToolWorld): Promise<readonly string[]> => {
+    const asked = [...new Set(toApi)];
+    const service = options.tools.service.id;
+    await run(call(request, { method: "GET", path: ASKS_WHO, service }));
+    if (toApi.at(-1) !== ASKS_WHO) {
+      return [
+        "runs in a world that serves connect::request itself, so its use of the API is not seen: leave it to the door",
+      ];
+    }
+    return [
+      ...stand.faults,
+      ...asked.map(
+        (path) =>
+          `asks the service's API (${path}) on its way through the tools, which replace it, a read included`
+      ),
+    ];
+  };
+  return { ...stand, door, problems };
+};
+
+const isQuestion = Schema.is(QuestionOpen);
 
 /** Runs the function with a question before its call number `step`, and again once it is answered. */
 const askedAt = async <I, O, E extends { readonly message: string }>(
@@ -170,7 +227,7 @@ const askedAt = async <I, O, E extends { readonly message: string }>(
 ): Promise<readonly string[]> => {
   let calls = 0;
   let asked: ToolSent | undefined;
-  const stand = toolStandIn({
+  const stand = withoutApi({
     ...options,
     asks: (each) => {
       calls += 1;
@@ -181,25 +238,29 @@ const askedAt = async <I, O, E extends { readonly message: string }>(
       return true;
     },
   });
-  const { run } = world(stand.door);
+  const made = world(stand.door);
   const found: string[] = [];
-  // A function that went on without the call has ended, so nobody runs it again.
-  if (Result.isFailure(await run(call(contract, input)))) {
-    const before = stand.sent.length;
-    const again = await run(call(contract, input));
-    if (Result.isFailure(again)) {
-      found.push(
-        `fails when it is run again after question ${step}: ${again.failure.message}`
-      );
-    } else if (
-      !stand.sent
-        .slice(before)
-        .some((each) => asked !== undefined && isSame(each, asked))
-    ) {
-      found.push(
-        `does not make the call of step ${step} again as it was, so the person's yes is for nothing`
-      );
-    }
+  const stopped = await made.run(call(contract, input));
+  // Only the question itself, as the function's failure, lets the call wait for its person.
+  if (!Result.isFailure(stopped) || !isQuestion(stopped.failure)) {
+    found.push(
+      `keeps the question of step ${step} to itself, so nobody is asked: let QuestionOpen be the function's failure`
+    );
+  }
+  const before = stand.sent.length;
+  const again = await made.run(call(contract, input));
+  if (Result.isFailure(again)) {
+    found.push(
+      `fails when it is run again after question ${step}: ${again.failure.message}`
+    );
+  } else if (
+    !stand.sent
+      .slice(before)
+      .some((each) => asked !== undefined && isSame(each, asked))
+  ) {
+    found.push(
+      `does not make the call of step ${step} again as it was, so the person's yes is for nothing`
+    );
   }
   const { marks } = options.tools;
   if (stand.sent.filter(({ tool }) => marks[tool] === "once").length > 1) {
@@ -207,15 +268,16 @@ const askedAt = async <I, O, E extends { readonly message: string }>(
       `does a once tool twice when the service asks at step ${step}: make it the last call, and alone`
     );
   }
-  return [...stand.faults, ...found];
+  return [...(await stand.problems(made)), ...found];
 };
 
 /**
  * Runs a function once as it is, then once for every tool call it made with the service asking the
  * person before that call, and the function run again from its start once they agreed, as it is on
- * an engine. Throws when a tool marked `once` is done twice, when the second run does not make the
- * call the person agreed to, or when the function calls no tool. `pnpm check:worker` wants it for
- * every function that calls tools. Answers how many steps there were.
+ * an engine. Throws when a tool marked `once` is done twice, when the function keeps a question to
+ * itself, when the second run does not make the call the person agreed to, when it asks the
+ * service's API at all, or when it calls no tool. It sees what this input makes the function do.
+ * `pnpm check:worker` wants it for every function that calls tools. Answers how many steps there were.
  */
 export const askedAtEveryStep = async <
   I,
@@ -227,9 +289,10 @@ export const askedAtEveryStep = async <
   options: EveryStep
 ): Promise<number> => {
   const { world, ...standIn } = options;
-  const plain = toolStandIn(standIn);
-  const first = await world(plain.door).run(call(contract, input));
-  const problems = [...plain.faults];
+  const plain = withoutApi(standIn);
+  const made = world(plain.door);
+  const first = await made.run(call(contract, input));
+  const problems = [...(await plain.problems(made))];
   if (Result.isFailure(first)) {
     problems.push(
       `fails before any question (its log says why): ${first.failure.message}`

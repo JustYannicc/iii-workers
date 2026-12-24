@@ -11,4 +11,6 @@ export const testingPhrases = {
     "{{service}} sends every request to its own address; it takes no site",
   "testing.not-a-store":
     "{{service}} sends requests only to the stores its auth.sites lists; the site named is not one of them",
+  "testing.no-api":
+    "a function that goes through the service's tools does not ask its API",
 } as const satisfies Phrases<"testing">;

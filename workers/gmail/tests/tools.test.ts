@@ -36,23 +36,32 @@ const defaults = {
 
 /** The worker with its switch on, or as it is, and every request it made to the API. */
 const worldOf =
-  (toApi: string[], names: readonly string[] = [], route?: "tools") =>
+  (toApi: string[] | "door", names: readonly string[] = [], route?: "tools") =>
   (door: Layer.Layer<never, never, IIIWorker>) => {
-    const connect = serve(
-      implement(request, ({ method, path }) =>
-        Effect.sync(() => {
-          toApi.push(`${method} ${path}`);
-          return {
-            account: "work",
-            body: { id: "m1", threadId: "t1" },
-            status: 200,
-          };
-        })
-      ),
+    const accounts = serve(
       implement(listAccounts, () =>
         Effect.succeed({ accounts: names.map((name) => account(name)) })
       )
     );
+    // At every step the door has connect's ways to the API, and sees whoever uses them.
+    const connect =
+      toApi === "door"
+        ? accounts
+        : Layer.mergeAll(
+            accounts,
+            serve(
+              implement(request, ({ method, path }) =>
+                Effect.sync(() => {
+                  toApi.push(`${method} ${path}`);
+                  return {
+                    account: "work",
+                    body: { id: "m1", threadId: "t1" },
+                    status: 200,
+                  };
+                })
+              )
+            )
+          );
     const worker = functions.pipe(
       Layer.provide(settings.of(defaults)),
       Layer.provide(workflowLayer({ sweep: false, worker: "gmail" })),
@@ -210,7 +219,12 @@ test("a draft is sent as it is, once, and answers as through the API", async () 
 });
 
 test("each function may be asked at every step without doing anything twice", async () => {
-  const options = { answer, published, tools, world: worldOf([], [], "tools") };
+  const options = {
+    answer,
+    published,
+    tools,
+    world: worldOf("door", ["personal", "work"], "tools"),
+  };
   assert.equal(
     await askedAtEveryStep(
       searchMessages,
@@ -218,6 +232,11 @@ test("each function may be asked at every step without doing anything twice", as
       options
     ),
     2
+  );
+  // Of every account, two of them with two pages each.
+  assert.equal(
+    await askedAtEveryStep(searchMessages, { limit: 3, query: "x" }, options),
+    4
   );
   assert.equal(
     await askedAtEveryStep(sendDraft, { account: "work", id: "r1" }, options),
@@ -243,6 +262,8 @@ const REFUSALS: readonly (readonly [ToolReply, string, boolean])[] = [
   [toolReply.fails("Something else."), "ServiceRefused", true],
   [toolReply.http(401), "SignInRequired", false],
   [toolReply.breaks, "ServiceUnavailable", true],
+  [toolReply.result({ content: [] }), "ServiceUnavailable", true],
+  [toolReply.answers({ id: "m9" }), "ServiceUnavailable", true],
 ];
 
 const Said = Schema.Struct({

@@ -115,15 +115,14 @@ export const searchByTools = (
         query,
         view: "THREAD_VIEW_MINIMAL",
       };
-      const { nextPageToken = "", threads = [] } = yield* tools
-        .callTool("search_threads", {
+      const { nextPageToken = "", threads = [] } = yield* tools.callTool(
+        "search_threads",
+        {
           account,
           arguments: pageToken === "" ? asked : { ...asked, pageToken },
-        })
-        .pipe(
-          Effect.map(({ structured }) => structured),
-          service.as(Threads)
-        );
+        },
+        Threads
+      );
       found.push(
         ...threads.flatMap(({ id, messages = [] }) =>
           messages.map((message) => summaryOf(id, message))
@@ -141,7 +140,4 @@ export const searchByTools = (
 
 /** Sends a draft as it is. */
 export const sendDraftByTools = (account: string | undefined, id: string) =>
-  tools.callTool("send_message", { account, arguments: { draftId: id } }).pipe(
-    Effect.map(({ structured }) => structured),
-    service.as(Sent)
-  );
+  tools.callTool("send_message", { account, arguments: { draftId: id } }, Sent);

@@ -132,10 +132,16 @@ const INTERNAL_ERROR = -32_603;
 const UNKNOWN_TOOL = new Set([-32_601, -32_602]);
 const NOT_RUN = new Set([-32_700, -32_600, -32_020, -32_022, ...UNKNOWN_TOOL]);
 
+/** A JSON-RPC error's code. An API's own error has one too, which is an HTTP status. */
 const errorCode = (message: JsonObject | undefined): number | undefined => {
-  const code = message === undefined ? undefined : at(message, "/error/code");
+  const code =
+    message?.jsonrpc === "2.0" ? at(message, "/error/code") : undefined;
   return isNumber(code) ? code : undefined;
 };
+
+/** Whether a JSON-RPC error leaves open that the tool ran: every code but those that say it did not. */
+const mayHaveRunAt = (rpc: number | undefined): boolean =>
+  rpc !== undefined && !NOT_RUN.has(rpc);
 
 /** Whether a message holds a tool's result, whatever status it came with. */
 const holdsResult = (message: JsonObject | undefined): boolean =>
@@ -192,10 +198,12 @@ const judgeRefusal = (
     ? {
         _tag: "failed",
         code,
-        // The server says that it broke, whatever status it chose for that.
-        mayHaveRun: rpc === INTERNAL_ERROR,
+        // What the server says in JSON-RPC counts, whatever status it chose for that.
+        mayHaveRun: mayHaveRunAt(rpc),
         maybeGone:
-          status === NOT_FOUND || (rpc !== undefined && UNKNOWN_TOOL.has(rpc)),
+          !mayHaveRunAt(rpc) &&
+          (status === NOT_FOUND ||
+            (rpc !== undefined && UNKNOWN_TOOL.has(rpc))),
         status,
       }
     : refused(by);
@@ -279,7 +287,8 @@ export const judge = (
     if (holdsResult(message)) {
       return UNCLEAR;
     }
-    if (status === UNAUTHORIZED) {
+    // A 401 says that the request was not applied, unless the server adds that it broke.
+    if (status === UNAUTHORIZED && rpc !== INTERNAL_ERROR) {
       return { _tag: "unauthorized" };
     }
     return rpc === NO_FORMS
@@ -289,11 +298,15 @@ export const judge = (
   if (status !== 200 || message === undefined) {
     return UNCLEAR;
   }
+  // Never both: what holds a result beside an error is neither.
+  if (message.result !== undefined && message.error !== undefined) {
+    return UNCLEAR;
+  }
   if (rpc === NO_FORMS) {
     return QUESTION;
   }
   if (Predicate.isNotUndefined(message.error)) {
-    const ran = rpc === undefined || !NOT_RUN.has(rpc);
+    const ran = rpc === undefined || mayHaveRunAt(rpc);
     return {
       _tag: "failed",
       code: "other",
