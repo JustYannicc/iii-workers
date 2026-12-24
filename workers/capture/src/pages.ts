@@ -1,7 +1,7 @@
 // Every capture, newest first, a page at a time, for the apps and for agents that search. With words to find, a page looks
 // through a bounded number of captures and says where to go on, so one request never reads all.
 import { Effect } from "effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import { CaptureError } from "./contracts.ts";
 import type { Preview, TranscriptionStatus } from "./contracts.ts";
