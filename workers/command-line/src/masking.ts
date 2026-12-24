@@ -8,7 +8,7 @@ const MASKED = "[withheld]";
 
 /** How the name of a field that holds a credential ends, once written as snake_case. */
 const CREDENTIAL =
-  /(?:^|_)(?:token|secret|password|passphrase|credentials?|jwt|private_key|api_key|access_key|signing_key|secret_key|client_key|connection_strings?|connection_url|database_url|plain_text)$/u;
+  /(?:^|_)(?:tokens?|token_value|secrets?|passwords?|passphrase|credentials?|authorization|auth_code|pin|jwt|(?:private|api|access|signing|secret|client|sdk)_keys?|key_string|key_value|connection_strings?|connection_url|database_url|plain_text)$/u;
 /** Where the next page starts, which only looks like one. */
 const PAGING = /(?:^|_)(?:page|next|continuation|cursor|sync)_token$/u;
 
@@ -58,11 +58,11 @@ const blanked = (value: Schema.Json): Schema.Json => {
   );
 };
 
-/** An answer's bytes with its credentials blanked when it is JSON, else as they came. */
-export const maskedBody = (base64: string): string => {
-  const given = readJson(Buffer.from(base64, "base64").toString("utf-8"));
+/** A JSON text with its credentials blanked; undefined when it is none, or has none. */
+const maskedJson = (text: string): string | undefined => {
+  const given = readJson(text);
   if (Option.isNone(given)) {
-    return base64;
+    return undefined;
   }
   let found = false;
   const shown = JSON.stringify(given.value, (name, inner: Schema.Json) => {
@@ -73,5 +73,24 @@ export const maskedBody = (base64: string): string => {
     return blanked(inner);
   });
   // Written anew only when something was blanked: a long number would come back rounded.
-  return found ? Buffer.from(shown).toString("base64") : base64;
+  return found ? shown : undefined;
+};
+
+/** An answer's bytes with its credentials blanked, in JSON and in lines of it; else as they came. */
+export const maskedBody = (base64: string): string => {
+  const text = Buffer.from(base64, "base64")
+    .toString("utf-8")
+    .replace(/^\uFEFF/u, "");
+  const whole = maskedJson(text);
+  if (whole !== undefined) {
+    return Buffer.from(whole).toString("base64");
+  }
+  if (!/^\s*\{.*\}\s*\n\s*\{/u.test(text)) {
+    return base64;
+  }
+  const lines = text.split("\n");
+  const shown = lines.map((line) => maskedJson(line) ?? line);
+  return shown.some((line, at) => line !== lines[at])
+    ? Buffer.from(shown.join("\n")).toString("base64")
+    : base64;
 };

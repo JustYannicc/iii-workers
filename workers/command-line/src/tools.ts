@@ -1,5 +1,5 @@
 // Each tool as this worker runs it: whose account it uses, how it is pointed at the way out inside
-// its container, the read that shows it works, and the addresses whose answers are a credential.
+// its container, and the read that shows it works. What it may ask for is in open.ts.
 import type { ToolName } from "./contracts.ts";
 
 /** Where a tool finds its service: container/inside.ts puts the host and port it listens at here. */
@@ -19,6 +19,8 @@ export const TEMPLATES = {
 } as const;
 
 export interface Place {
+  /** The address under the service's API, each part decoded: what src/open.ts lists. */
+  readonly parts: readonly string[];
   readonly params: Readonly<Record<string, string>>;
   readonly template: keyof typeof TEMPLATES;
 }
@@ -38,6 +40,8 @@ export const decoded = (part: string) => {
   }
 };
 
+const partsOf = (path: string) => path.split("/").map(decoded);
+
 export interface Tool {
   /** Arguments before the caller's. */
   readonly before: readonly string[];
@@ -48,8 +52,6 @@ export interface Tool {
   readonly env: Readonly<Record<string, string>>;
   /** Files it reads, by name under its home folder. */
   readonly files: Readonly<Record<string, string>>;
-  /** Whether a path's answer is, or may hold, a credential. Judged on its decoded segments. */
-  readonly holdsCredentials: (segments: readonly string[]) => boolean;
   /**
    * Where a request of the tool goes at its service: a template and its
    * values. None for an address outside the part of the service the tool may reach.
@@ -59,53 +61,6 @@ export interface Tool {
   readonly service: string;
   readonly serviceName: string;
 }
-
-/**
- * GitLab's paths name a project or group by its own path, whose first part may be called anything.
- * What follows an encoded slash is still judged: GitLab may read it as a part of the address, and a
- * project that is called like a closed address is then refused too.
- */
-const withoutNames = (segments: readonly string[]) =>
-  // What lies in a repository is its files and branches, by names that are the person's too.
-  segments[5] === "repository" && segments[4]?.includes("/") === false
-    ? []
-    : segments.map((segment, at) =>
-        ["groups", "projects", "users"].includes(segments[at - 1] ?? "")
-          ? segment.split("/").slice(1).join("/")
-          : segment
-      );
-
-const anyOf = (names: readonly string[]) => {
-  const closed = new Set(names);
-  return (segments: readonly string[]) =>
-    segments.some((segment) =>
-      // A service may read an encoded slash as a real one, and drop an ending such as .json.
-      segment
-        .toLowerCase()
-        .split("/")
-        .some((piece) => closed.has(piece.replace(/\.[a-z]+$/u, "")))
-    );
-};
-
-const gitlabCredentials = anyOf([
-  "access_tokens",
-  "applications",
-  "cluster_agents",
-  "deploy_tokens",
-  "direct_access",
-  "feature_flags_client",
-  "impersonation_tokens",
-  "integrations",
-  "personal_access_tokens",
-  "runners",
-  "secure_files",
-  "service_accounts",
-  "services",
-  "settings",
-  "state",
-  "triggers",
-  "variables",
-]);
 
 export const TOOLS: Readonly<Record<ToolName, Tool>> = {
   glab: {
@@ -120,14 +75,11 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
       GLAB_SEND_TELEMETRY: "false",
     },
     files: {},
-    // GraphQL is not under what it may reach: it can rename any field, so a credential in its
-    // answer could not be told by its name.
-    holdsCredentials: (segments) => gitlabCredentials(withoutNames(segments)),
     at: (pathname) => {
       const raw = after("/api/v4/", pathname);
       return raw === undefined
         ? undefined
-        : { params: { raw }, template: "gitlab" };
+        : { params: { raw }, parts: partsOf(raw), template: "gitlab" };
     },
     service: "gitlab",
     serviceName: "GitLab",
@@ -145,7 +97,6 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
       "dist-tag",
       "org",
       "outdated",
-      "owner",
       "ping",
       "profile",
       "search",
@@ -154,17 +105,24 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
       "view",
       "whoami",
     ],
-    holdsCredentials: anyOf(["login", "token", "tokens"]),
     at: (pathname) => {
       const raw = after("/-/", pathname);
       if (raw !== undefined) {
-        return { params: { raw }, template: "npm" };
+        return {
+          params: { raw },
+          parts: ["-", ...partsOf(raw)],
+          template: "npm",
+        };
       }
       // Anything else is a package by its name, whose own slash npm sends encoded.
       const name = after("/", pathname);
       return name === undefined || name.includes("/")
         ? undefined
-        : { params: { name: decoded(name) }, template: "package" };
+        : {
+            params: { name: decoded(name) },
+            parts: [decoded(name)],
+            template: "package",
+          };
     },
     service: "npm",
     serviceName: "npm",
@@ -178,21 +136,11 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
       PLANETSCALE_SERVICE_TOKEN_ID: PLACEHOLDER,
     },
     files: {},
-    holdsCredentials: anyOf([
-      "credentials",
-      "oauth-applications",
-      "passwords",
-      "roles",
-      "service-tokens",
-      "token",
-      "tokens",
-      "webhooks",
-    ]),
     at: (pathname) => {
       const raw = after("/v1/", pathname);
       return raw === undefined
         ? undefined
-        : { params: { raw }, template: "planetscale" };
+        : { params: { raw }, parts: partsOf(raw), template: "planetscale" };
     },
     service: "planetscale",
     serviceName: "PlanetScale",
@@ -202,22 +150,16 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
     check: ["whoami"],
     env: { VERCEL_TELEMETRY_DISABLED: "1", VERCEL_TOKEN: PLACEHOLDER },
     files: { ".vercel-global/config.json": JSON.stringify({ api: ADDRESS }) },
-    holdsCredentials: anyOf([
-      "credentials",
-      "oauth",
-      "pull",
-      "secrets",
-      "sso",
-      "token",
-      "tokens",
-      "webhooks",
-    ]),
     // Vercel numbers each address by itself, so no part of it is the same everywhere.
     at: (pathname) => {
       const all = after("/", pathname);
       return all === undefined || /%2f/iu.test(all)
         ? undefined
-        : { params: { all: decoded(all) }, template: "vercel" };
+        : {
+            params: { all: decoded(all) },
+            parts: partsOf(all.replace(/^v\d+\//u, "")),
+            template: "vercel",
+          };
     },
     service: "vercel",
     serviceName: "Vercel",

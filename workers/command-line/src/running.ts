@@ -58,22 +58,39 @@ const accountFor = (tool: ToolName, account: string | undefined) => {
   );
 };
 
+/** Requests of one run sent at the same time, and the most that may wait: no tool asks for so many. */
+const SENT_AT_ONCE = 8;
+const MOST_OPEN = 100;
+const READS = new Set(["GET", "HEAD"]);
+
 /** Answers the tool's requests until it ended. */
 const served = (run: Run, line: Line) =>
   Effect.gen(function* serving() {
     const broken = yield* Deferred.make<never, Broken>();
     const stopped: { method: string; why: Stopped }[] = [];
     let answered = 0;
+    let open = 0;
+    let changed = false;
+    const sending = yield* Semaphore.make(SENT_AT_ONCE);
     const answer = (ask: Ask) =>
-      passOn(run, ask).pipe(
+      sending.withPermit(passOn(run, ask)).pipe(
         Effect.flatMap((passed) => {
           if (passed.stopped !== undefined) {
             stopped.push({ method: ask.method, why: passed.stopped });
           } else if (passed.reply.status < 300) {
             answered += 1;
           }
+          open -= 1;
+          changed ||= passed.stopped === undefined && !READS.has(ask.method);
           return line.tell({ answer: { ...passed.reply, id: ask.id } });
         }),
+        Effect.tapError((failure) =>
+          Effect.sync(() => {
+            // No answer to a change is no proof that it was not made.
+            changed ||=
+              failure._tag === "ServiceUnavailable" && !READS.has(ask.method);
+          })
+        ),
         Effect.catchCause((cause) => Deferred.failCause(broken, cause))
       );
     const requests = yield* FiberSet.make();
@@ -86,10 +103,21 @@ const served = (run: Run, line: Line) =>
         if ("done" in said) {
           return said.done;
         }
+        open += 1;
+        if (open > MOST_OPEN) {
+          return yield* new ToolNotRun({ reason: "broke_off", tool: run.tool });
+        }
         yield* FiberSet.run(requests, answer(said.ask));
       }
     });
-    const done = yield* Effect.raceFirst(ended, Deferred.await(broken));
+    const done = yield* Effect.raceFirst(ended, Deferred.await(broken)).pipe(
+      // Something was changed before it broke: that is what has to be said first.
+      Effect.mapError((failure) =>
+        changed
+          ? new ToolNotRun({ reason: "broke_off", tool: run.tool })
+          : failure
+      )
+    );
     return { ...done, account: run.account, answered, stopped } satisfies Ran;
   });
 

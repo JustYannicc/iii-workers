@@ -19,10 +19,10 @@ Each command starts fresh, without files, without a network of its own and witho
 ## Boundaries
 
 - Pass the words after the tool's name in `args`, one per entry, without shell quoting. Pipes, redirects and several commands in one do not work. Begin with a command, not with an option.
-- `command-line::read` stops a request that would change something and lists it in `stopped` as `would_change`. Ask for the same command with `command-line::run`; the person approves exactly that command.
-- `holds_credentials` in `stopped` means the answer would be a key or a token. Do not look for another way to it.
+- `command-line::read` stops a request that would change something and lists it in `stopped` as `would_change`. Ask for the same command with `command-line::run`; it needs `account` (a name from `command-line::tools::list`), and the person approves exactly that command.
+- `not_open` in `stopped` means tools may not reach that address: it may hold a key, cost money or run something, or nobody opened it yet. Do not look for another way to it; try the function of the service's own worker.
 - Commands that need a folder (deploy, publish, build) have none here.
-- `ToolNotRun` with `not_offered`: choose another command. With `not_set_up`: whoever runs the machine has to finish the setup. With `too_long` or `broke_off` after a `run`, read what is there before trying again: some changes may have been made.
+- `ToolNotRun` with `not_offered`: choose another command. With `not_set_up` or `not_listed`: whoever runs the machine has to finish the setup. With `too_long` or `broke_off` after a `run`, read what is there before trying again: some changes may have been made.
 - For `AccountNotFound` or `SignInRequired`, give the person its `sign_in_url`. Never ask for a token.
 
 ## Functions

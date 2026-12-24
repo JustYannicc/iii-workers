@@ -75,7 +75,9 @@ const answers = (tool: ToolName, account: string) =>
       ServiceUnavailable: () => Effect.succeed(undefined),
       SignInRequired: () => Effect.succeed(false),
       ToolNotRun: ({ reason }) =>
-        Effect.succeed(reason === "not_set_up" ? undefined : false),
+        Effect.succeed(
+          reason === "not_set_up" || reason === "not_listed" ? undefined : false
+        ),
     })
   );
 
@@ -141,7 +143,14 @@ const tryTools = (service?: string) =>
     const mine = RUNNABLE.filter(
       (tool) => service === undefined || TOOLS[tool].service === service
     );
-    if (mine.length === 0 || !(yield* Boxes.use(({ ready }) => ready))) {
+    if (mine.length === 0) {
+      return tried;
+    }
+    if (!(yield* Boxes.use(({ ready }) => ready))) {
+      // Nothing runs here now, so no account's line may name one of these.
+      for (const tool of mine) {
+        yield* forgetOthers(tool, []);
+      }
       return tried;
     }
     for (const tool of mine) {
