@@ -38,7 +38,8 @@ export const doorBeside = (
   port: number | undefined,
   proxyPort: number,
   caps: readonly KeyCap[] = [],
-  worker = testLayer()
+  worker = testLayer(),
+  dictationCleanup = false
 ) =>
   Layer.mergeAll(
     Layer.succeed(AllowedDestinations)(
@@ -54,6 +55,7 @@ export const doorBeside = (
       caps,
       balance: balanceDefaults,
       connectSeconds: 5,
+      dictationCleanup,
       instances: [
         {
           labels: {},

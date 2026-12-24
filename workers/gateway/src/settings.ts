@@ -114,6 +114,15 @@ const GatewaySettings = Schema.Struct({
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
   ...capacitySettings,
+  // Optional, so that managed settings round-trip without it.
+  dictationCleanup: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      title: "Dictation clean-up",
+      description:
+        "Dictation apps that choose the model voice-cleanup get their text cleaned up by the Voice worker with its settings.",
+      default: false,
+    })
+  ),
 });
 
 const StoredSettings = Schema.StructWithRest(GatewaySettings, [
@@ -143,6 +152,7 @@ export const settings = defineSettings({
   },
   sections: [
     { title: "Proxies", fields: ["instances", "listen"] },
+    { title: "Dictation", fields: ["dictationCleanup"] },
     {
       title: "Usage history",
       fields: [

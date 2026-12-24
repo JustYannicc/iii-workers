@@ -10,6 +10,7 @@ import type { IIIWorker } from "iii-effect";
 
 import { BalanceTriggers } from "./balance-triggers.ts";
 import { capDoor } from "./cap-door.ts";
+import { cleanupDoor } from "./cleanup-door.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
 import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
 import { listenUnix } from "./door-listener.ts";
@@ -114,7 +115,6 @@ export const frontDoorWith = (
       const records = yield* turnDrain("turn records");
       const sendRecord = yield* FiberSet.runtime(records)<IIIWorker>();
       const history = responseHistory();
-      const lists = modelLists();
       const prepare = (facts: TurnFacts) => {
         sendRecord(recordPreparation(facts));
       };
@@ -153,6 +153,8 @@ export const frontDoorWith = (
       };
       const capped = yield* capDoor(record);
       const poolLimits = yield* limitsDoor(timing, capped.caps);
+      const cleanup = yield* cleanupDoor(timing, capped);
+      const lists = modelLists(undefined, cleanup.isOn);
       // A request after a quiet spell: stale shares are worked out again, without holding it up.
       const arrived = (instance: string) => {
         if (balancer !== undefined) {
@@ -190,9 +192,11 @@ export const frontDoorWith = (
             return;
           }
           const live = target;
-          capped.relay(req, res, (done, body) => {
-            arrived(live.instance);
-            relayHttp(req, res, live, framing, done, body, lists);
+          cleanup.route(req, res, live, () => {
+            capped.relay(req, res, (done, body) => {
+              arrived(live.instance);
+              relayHttp(req, res, live, framing, done, body, lists);
+            });
           });
         });
         next.on("upgrade", (req, socket, head) => {
@@ -236,6 +240,7 @@ export const frontDoorWith = (
       if (unix !== undefined && unix !== "") {
         // The Unix listener can accept requests before the settings stream starts.
         capped.configure(initial.caps);
+        cleanup.configure(initial.dictationCleanup === true);
         yield* listenUnix(unix, limits, shutdownGraceMs, attach).pipe(
           Scope.provide(listeners)
         );
@@ -246,6 +251,7 @@ export const frontDoorWith = (
         (next) => {
           target = targetOf(next, allowed);
           capped.configure(next.caps);
+          cleanup.configure(next.dictationCleanup === true);
         },
         attach
       ).pipe(Scope.provide(tcp));
