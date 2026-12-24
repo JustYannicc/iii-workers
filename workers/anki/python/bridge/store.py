@@ -19,6 +19,7 @@ from typing import Any, TypeVar
 
 from anki.collection import Collection
 
+from . import backup
 from .core import Fail
 
 T = TypeVar("T")
@@ -32,6 +33,7 @@ class Store:
         self.folder = ""
         self.sync_configured = False
         self.backed_up = False
+        self.backed_up_mod = 0
 
     # Opening and closing
 
@@ -159,11 +161,13 @@ class Store:
         return not col.schema_changed()
 
     def backup(self) -> bool:
-        """A backup in Anki's own format and rotation; True when one was written."""
-        col = self.need()
-        created = col.create_backup(backup_folder=self.backups, force=True, wait_for_completion=True)
-        self.backed_up = True
-        return bool(created)
+        """A backup in Anki's own format and rotation; False when nothing changed since the last one."""
+        mod = self.need().mod
+        if self.backed_up and mod == self.backed_up_mod:
+            return False
+        backup.make(self.path, self.backups, os.path.join(self.folder, ".scratch"))
+        self.backed_up, self.backed_up_mod = True, mod
+        return True
 
 
 STORE = Store()
