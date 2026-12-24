@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { Agent, request } from "node:http";
 
 import { Effect, Schema } from "effect";
 import type { WideEvent } from "evlog";
@@ -22,7 +24,7 @@ import {
   withCleanup,
 } from "./cleanup-door-fixture.ts";
 import { bearer, KEYS, raw } from "./limits-door-fixture.ts";
-import { until } from "./relay-fixtures.ts";
+import { responseOf, until } from "./relay-fixtures.ts";
 
 const Completion = Schema.fromJsonString(
   Schema.Struct({
@@ -251,6 +253,49 @@ test("a clean-up that is too large hears so, and reaches nobody", async () => {
     }
     assert.deepEqual(asked, []);
     assert.deepEqual(reached(), []);
+  });
+});
+
+test("after a clean-up that is too large, the same connection takes the next request", async () => {
+  await withCleanup({}, async ({ port }) => {
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    // Everything is sent before the answer is read, as many clients do.
+    const send = async (body: string) => {
+      const req = request({
+        agent,
+        headers: {
+          authorization: `Bearer ${KEYS.narrow}`,
+          "content-length": Buffer.byteLength(body),
+          "content-type": "application/json",
+        },
+        host: "127.0.0.1",
+        method: "POST",
+        path: PATH,
+        port,
+      });
+      const sent = once(req, "finish");
+      const answered = responseOf(req);
+      req.end(body);
+      await sent;
+      const res = await answered;
+      res.resume();
+      await once(res, "end");
+      return { socket: req.socket, status: res.statusCode };
+    };
+    try {
+      const large = await send(
+        JSON.stringify({
+          model: "voice-cleanup",
+          messages: "x".repeat(20 * 1024 * 1024),
+        })
+      );
+      assert.equal(large.status, 413);
+      const next = await send(JSON.stringify(voiceInk("")));
+      assert.equal(next.status, 200);
+      assert.equal(next.socket, large.socket);
+    } finally {
+      agent.destroy();
+    }
   });
 });
 
