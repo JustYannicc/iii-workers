@@ -145,6 +145,7 @@ test("the person's own time log is changed", async () => {
     running: false,
   });
   assert.deepEqual(sent.at(-1)?.query, {
+    billingStatus: "billable",
     dateFormat: "yyyy-MM-dd",
     hours: "2:00",
     timeLogId: MINE,
@@ -212,6 +213,7 @@ for (const [which, more] of [
   // Taken for 0 hours and not billable, either would be set back wrong.
   ["Zoho does not say how long it is", { hours: undefined }],
   ["Zoho does not say whether it is billable", { billingStatus: undefined }],
+  ["its description is no text", { description: { text: "Audit" } }],
   ["it is a range without its times", { type: "1" }],
   // Read as a number, either would be midnight.
   ["a time of its range is empty", { fromTime: "", toTime: 600, type: "1" }],

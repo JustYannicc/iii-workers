@@ -121,19 +121,18 @@ export const updateAttendanceLive = implement(updateAttendance, (input) =>
     yield* requirePersonApproval(updateAttendance);
     const format = yield* formatFor(input.account);
     const before = yield* isEntry(input);
+    // Both times go out, one the call leaves out as it was: Zoho's page does not say that it keeps it.
+    // The notes cannot, since Zoho gives none back.
+    // https://www.zoho.com/people/api/v3/attendance/entries-edit.html
+    const sent = (time: string | undefined) =>
+      time === undefined ? undefined : orgStamp(time, format);
     yield* ask({
       account: input.account,
       form: {
         date: formatDate(input.date, format),
-        punch_in:
-          input.check_in === undefined
-            ? undefined
-            : orgStamp(input.check_in, format),
+        punch_in: sent(input.check_in ?? before.check_in),
         punch_in_note: input.check_in_note,
-        punch_out:
-          input.check_out === undefined
-            ? undefined
-            : orgStamp(input.check_out, format),
+        punch_out: sent(input.check_out ?? before.check_out),
         punch_out_note: input.check_out_note,
       },
       method: "PUT",
