@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { planFor, shardsOf, touchesEverything } from "./affected.ts";
+import {
+  onlyLinks,
+  planFor,
+  readByNoPackage,
+  shardsOf,
+  touchesEverything,
+} from "./affected.ts";
 
 test("a change inside workers/*/ or packages/*/ alone does not select everything", () => {
   assert.equal(
@@ -33,6 +39,67 @@ test("a change anywhere else selects everything", () => {
       file
     );
   }
+});
+
+test("what only scripts/ reads selects no package; what a package can read does", () => {
+  for (const file of [
+    "AGENTS.md",
+    "docs/iii-way.md",
+    "lint-counts.json",
+    "scripts/on-behalf/gitlab.json",
+    "scripts/settings-pending.json",
+    "scripts/lander.test.ts",
+  ]) {
+    assert.equal(readByNoPackage(file), true, file);
+  }
+  for (const file of [
+    "package.json",
+    "pnpm-lock.yaml",
+    "tsconfig.base.json",
+    "vitest.config.ts",
+    "scripts/pack-worker.ts",
+    "scripts/iii-release.json",
+    "scripts/test-weights.json",
+    ".github/workflows/ci.yml",
+    "workers/README.md",
+  ]) {
+    assert.equal(readByNoPackage(file), false, file);
+  }
+});
+
+const lock = (gmail: string, packages = "effect@4.2.1: {}") =>
+  `---
+lockfileVersion: '9.0'
+importers:
+  .: { configDependencies: {} }
+---
+lockfileVersion: '9.0'
+importers:
+  .: { devDependencies: { vitest: 5.1.2 } }
+  workers/gmail: { dependencies: { ${gmail} } }
+packages:
+  ${packages}
+`;
+
+test("a lockfile that only links a changed package reaches nothing else", () => {
+  const before = lock("effect: 4.2.1");
+  const linked = lock("effect: 4.2.1, connect: 'link:../connect'");
+  const gmail = new Set(["workers/gmail"]);
+  assert.equal(onlyLinks(before, linked, gmail), true);
+  // An entry of a package the change does not touch, a new version, and the root's own.
+  assert.equal(onlyLinks(before, linked, new Set(["workers/slack"])), false);
+  assert.equal(
+    onlyLinks(before, lock("effect: 4.2.2", "effect@4.2.2: {}"), gmail),
+    false
+  );
+  assert.equal(
+    onlyLinks(before, before.replace("5.1.2", "5.1.3"), gmail),
+    false
+  );
+  assert.equal(
+    onlyLinks(before, before.replace("configDependencies", "other"), gmail),
+    false
+  );
 });
 
 test("no package selected is one shard that runs the scripts' tests only", () => {
