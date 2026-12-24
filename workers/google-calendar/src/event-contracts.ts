@@ -13,6 +13,7 @@ import {
   BadTimes,
   calendarId,
   CannotTellUid,
+  ChangedMeanwhile,
   EventCancelled,
   SomebodyElsesPrimary,
 } from "./common.ts";
@@ -153,7 +154,7 @@ const addMeet = Schema.optionalKey(
 export const updateEvent = defineFunction({
   ...writes,
   description: `Changes an event without guests in a Google Calendar that is not somebody else's primary one: only the fields given change; recurrence and attachments replace the whole list. On a repeating event it changes every occurrence; on an occurrence's id, that occurrence only. ${HANDS_BACK} Colour and label alone change on an event with guests too, since they do not see them, and reminders alone on any event, since Google keeps them for each account by itself. AsksFirst says what it leaves to google-calendar::events::update-any, changing nothing: guests, an event with guests or one another calendar organizes, somebody else's primary calendar, details shown to more people, or to fewer where somebody else has access, a calendar everyone on the internet can see, new times for a repeating event with dates changed one by one or for one that declines invitations, and anything but its reminders, colour and label of out of office or a working location.`,
-  error: Schema.Union([RunFailure, BadTimes, EventCancelled]),
+  error: Schema.Union([RunFailure, BadTimes, ChangedMeanwhile, EventCancelled]),
   id: "google-calendar::events::update",
   input: Schema.Struct({
     account,

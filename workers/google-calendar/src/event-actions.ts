@@ -28,6 +28,8 @@ import {
   isTheirOwnWhole,
   isWholeAsRead,
   readThere,
+  sendIfStillAs,
+  stillAs,
 } from "./event-now.ts";
 import type { Which } from "./event-now.ts";
 import {
@@ -65,16 +67,14 @@ const isGooglesOwn = ({ birthdayProperties, eventType }: GoogleEvent) =>
       birthdayProperties.contact !== undefined ||
       (birthdayProperties.type ?? "birthday") !== "birthday"));
 
-const remove = ({ account, calendar_id, id }: Which, sendUpdates: string) =>
+const remove = (which: Which, seen: GoogleEvent, sendUpdates: string) =>
   // Google answers 204 with nothing in it.
-  service
-    .send({
-      account,
-      method: "DELETE",
-      ...eventsAt(calendar_id ?? PRIMARY, id),
-      query: { sendUpdates },
-    })
-    .pipe(Effect.as({ deleted: id }));
+  sendIfStillAs(which, seen, {
+    account: which.account,
+    method: "DELETE",
+    ...eventsAt(which.calendar_id ?? PRIMARY, which.id),
+    query: { sendUpdates },
+  }).pipe(Effect.as({ deleted: which.id }));
 
 export const deleteEventLive = implement(deleteEvent, (input) =>
   Effect.gen(function* deleting() {
@@ -86,7 +86,7 @@ export const deleteEventLive = implement(deleteEvent, (input) =>
     yield* leftTo(deleteAnyEvent, "not_made_again", isGooglesOwn(event));
     yield* leftTo(deleteAnyEvent, "status", statusOf(event) !== null);
     yield* isTheirOwnWhole(input, event, deleteAnyEvent, true);
-    return yield* remove(input, "none");
+    return yield* remove(input, event, "none");
   })
 );
 
@@ -103,26 +103,29 @@ export const deleteAnyEventLive = implement(deleteAnyEvent, (input) =>
       "status_or_not",
       statusOf(event) === input.status_now
     );
-    return yield* remove(input, input.send_updates ?? SENT_TO);
+    return yield* remove(input, event, input.send_updates ?? SENT_TO);
   })
 );
 
+/** Moves the event after a last look at it; Google documents no guard of its own for a move. */
 const moveTo = (
-  { account, calendar_id, id }: Which,
+  which: Which,
+  seen: GoogleEvent,
   destination: string,
   sendUpdates: string
 ) =>
-  service
-    .send({
-      account,
-      method: "POST",
-      ...under(eventsAt(calendar_id ?? PRIMARY, id), "move"),
-      query: { destination, sendUpdates },
-    })
-    .pipe(
-      service.as(GoogleEvent),
-      Effect.map((event) => toEvent(destination, event))
-    );
+  stillAs(which, seen).pipe(
+    Effect.andThen(
+      service.send({
+        account: which.account,
+        method: "POST",
+        ...under(eventsAt(which.calendar_id ?? PRIMARY, which.id), "move"),
+        query: { destination, sendUpdates },
+      })
+    ),
+    service.as(GoogleEvent),
+    Effect.map((event) => toEvent(destination, event))
+  );
 
 export const moveEventLive = implement(moveEvent, (input) =>
   Effect.gen(function* moving() {
@@ -136,7 +139,7 @@ export const moveEventLive = implement(moveEvent, (input) =>
       yield* notAnothersPrimary(account, each, moveAnyEvent);
       yield* onlyTheirs(account, each, moveAnyEvent);
     }
-    const moved = yield* moveTo(input, destination, "none");
+    const moved = yield* moveTo(input, event, destination, "none");
     const { label_id } = toEvent(calendar_id, event);
     return label_id === null ? moved : { ...moved, before: { label_id } };
   })
@@ -158,7 +161,12 @@ export const moveAnyEventLive = implement(moveAnyEvent, (input) =>
       (toEvent(destination, event).label_id !== null) === input.has_label_now
     );
     yield* isPublicAs(account, destination, input.public_destination);
-    return yield* moveTo(input, destination, input.send_updates ?? SENT_TO);
+    return yield* moveTo(
+      input,
+      event,
+      destination,
+      input.send_updates ?? SENT_TO
+    );
   })
 );
 
@@ -179,27 +187,25 @@ export const respondLive = implement(respond, (input) =>
     // Only the account's own entry, with attendeesOmitted: Google then changes that guest's answer
     // and keeps every other guest as they are
     // (https://developers.google.com/workspace/calendar/api/v3/reference/events#attendeesOmitted).
-    const updated = yield* service
-      .send({
-        account: input.account,
-        body: {
-          attendees: [
-            given({
-              additionalGuests: me.additionalGuests,
-              comment: input.comment ?? me.comment,
-              displayName: me.displayName,
-              email: me.email,
-              optional: me.optional,
-              responseStatus: input.response,
-            }),
-          ],
-          attendeesOmitted: true,
-        },
-        method: "PATCH",
-        ...eventsAt(calendarId, input.id),
-        query: { sendUpdates: input.send_updates ?? SENT_TO },
-      })
-      .pipe(service.as(GoogleEvent));
+    const updated = yield* sendIfStillAs(input, event, {
+      account: input.account,
+      body: {
+        attendees: [
+          given({
+            additionalGuests: me.additionalGuests,
+            comment: input.comment ?? me.comment,
+            displayName: me.displayName,
+            email: me.email,
+            optional: me.optional,
+            responseStatus: input.response,
+          }),
+        ],
+        attendeesOmitted: true,
+      },
+      method: "PATCH",
+      ...eventsAt(calendarId, input.id),
+      query: { sendUpdates: input.send_updates ?? SENT_TO },
+    }).pipe(service.as(GoogleEvent));
     return toEvent(calendarId, updated);
   })
 );

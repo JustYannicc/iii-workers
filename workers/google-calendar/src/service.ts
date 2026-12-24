@@ -3,17 +3,22 @@
 // person turns on.
 import { defineService, suites } from "connect/service";
 
-export const service = defineService(
-  suites.google({
-    // Calendar v3 lives under /calendar/v3 on this origin.
-    about: "See and change events and calendars",
-    base_url: "https://www.googleapis.com",
-    id: "google-calendar",
-    name: "Google Calendar",
-    // Google's one scope for all of Calendar: events, busy times, the list of calendars, calendars
-    // themselves, who they are shared with, and the settings. One line on Google's page, and nobody
-    // signs in again for a function added later.
-    // https://developers.google.com/workspace/calendar/api/auth
-    scopes: ["https://www.googleapis.com/auth/calendar"],
-  })
-);
+const google = suites.google({
+  // Calendar v3 lives under /calendar/v3 on this origin.
+  about: "See and change events and calendars",
+  base_url: "https://www.googleapis.com",
+  id: "google-calendar",
+  name: "Google Calendar",
+  // Google's one scope for all of Calendar: events, busy times, the list of calendars, calendars
+  // themselves, who they are shared with, and the settings. One line on Google's page, and nobody
+  // signs in again for a function added later.
+  // https://developers.google.com/workspace/calendar/api/auth
+  scopes: ["https://www.googleapis.com/auth/calendar"],
+});
+
+export const service = defineService({
+  ...google,
+  // The version of an event a change is meant for: Google refuses it once the event has another.
+  // https://developers.google.com/workspace/calendar/api/guides/version-resources
+  api: { ...google.api, send_headers: ["if-match"] },
+});

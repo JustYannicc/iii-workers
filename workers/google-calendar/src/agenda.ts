@@ -6,42 +6,18 @@ import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
-import { CalendarList, entryOf } from "./google-resources.ts";
+import { entryOf } from "./google-resources.ts";
 import type { CalendarEntry } from "./google-resources.ts";
 import { EventList, eventsAt, FreeBusyAnswer, toEvent, V3 } from "./google.ts";
 import type { GoogleEvent } from "./google.ts";
+import { listed } from "./listed.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import type { AgendaEvent } from "./shapes.ts";
 import { merged, rangeOf, startsAt } from "./time-math.ts";
 
-// Google pages a calendar list 250 at a time; nobody has ten pages of calendars.
-const MOST_LIST_PAGES = 10;
 // The most events Google gives in one page.
 const PAGE = 2500;
-
-/** Every calendar in the account's list, following pages. */
-const calendarsOf = (account: string | undefined, showHidden: boolean) =>
-  Effect.gen(function* calendars() {
-    const entries: CalendarEntry[] = [];
-    let pageToken: string | undefined;
-    for (let page = 0; page < MOST_LIST_PAGES; page += 1) {
-      const list: typeof CalendarList.Type = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: `${V3}/users/me/calendarList`,
-          query: { maxResults: 250, pageToken, showHidden },
-        })
-        .pipe(service.as(CalendarList));
-      entries.push(...(list.items ?? []));
-      pageToken = list.nextPageToken;
-      if (pageToken === undefined) {
-        break;
-      }
-    }
-    return entries;
-  });
 
 interface Window {
   readonly from: string;
@@ -121,7 +97,7 @@ export const agendaLive = implement(agenda, (input) =>
         Effect.gen(function* readAccount() {
           const ids =
             input.calendar_ids ??
-            (yield* calendarsOf(account, false))
+            (yield* listed(account, false)).entries
               .filter(shown)
               .map((each) => each.id);
           const read = yield* Effect.forEach(
@@ -205,7 +181,8 @@ export const listCalendarsLive = implement(listCalendars, (input) =>
     const { missed, results } = yield* everyAccount(
       service.id,
       input.account,
-      (account) => calendarsOf(account, true),
+      (account) =>
+        listed(account, true).pipe(Effect.map(({ entries }) => entries)),
       { concurrency: current.concurrency }
     );
     const calendars = results.flatMap(({ account, value }) =>

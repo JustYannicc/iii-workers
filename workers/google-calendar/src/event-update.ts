@@ -16,7 +16,14 @@ import { updateLine } from "./event-change-lines.ts";
 import { updateEvent } from "./event-contracts.ts";
 import { extrasBody, extrasQuery } from "./event-extras.ts";
 import type { guestsElsewhere } from "./event-extras.ts";
-import { isTheirOwnWhole, isWholeAsRead, readThere } from "./event-now.ts";
+import { guestsThen, lostBy } from "./event-guests.ts";
+import type { Guests } from "./event-guests.ts";
+import {
+  isTheirOwnWhole,
+  isWholeAsRead,
+  readThere,
+  sendIfStillAs,
+} from "./event-now.ts";
 import { remindersOf } from "./events.ts";
 import {
   declinesOf,
@@ -138,8 +145,6 @@ const addsMeet = (input: Input, current: GoogleEvent) =>
   current.hangoutLink === undefined &&
   (current.conferenceData?.entryPoints ?? []).length === 0;
 
-type Guests = NonNullable<GoogleEvent["attendees"]>;
-
 /** Sends the change, `attendees` in place of the event's when given. */
 const patch = Effect.fnUntraced(function* patch(
   input: Input,
@@ -165,33 +170,30 @@ const patch = Effect.fnUntraced(function* patch(
   );
   const zones = yield* zonesAlone(input, current, isNamed);
   const meet = addsMeet(input, current);
-  const event = yield* service
-    .send({
-      account: input.account,
-      body: given({
-        ...extrasBody(input),
-        attendees,
-        conferenceData: meet ? meetRequest(randomUUID()) : undefined,
-        description: input.description,
-        end: times.end ?? zones.end,
-        location: input.location,
-        recurrence: input.recurrence,
-        reminders: remindersOf(input.reminders),
-        start: times.start ?? zones.start,
-        summary: input.summary,
-        transparency:
-          input.busy === undefined ? undefined : transparencyOf(input.busy),
-      }),
-      method: "PATCH",
-      ...eventsAt(calendarId, input.id),
-      query: {
-        ...extrasQuery(input),
-        conferenceDataVersion: meet ? 1 : undefined,
-        sendUpdates,
-      },
-    })
-    .pipe(service.as(GoogleEvent));
-  return toEvent(calendarId, event);
+  return yield* sendIfStillAs(input, current, {
+    account: input.account,
+    body: given({
+      ...extrasBody(input),
+      attendees,
+      conferenceData: meet ? meetRequest(randomUUID()) : undefined,
+      description: input.description,
+      end: times.end ?? zones.end,
+      location: input.location,
+      recurrence: input.recurrence,
+      reminders: remindersOf(input.reminders),
+      start: times.start ?? zones.start,
+      summary: input.summary,
+      transparency:
+        input.busy === undefined ? undefined : transparencyOf(input.busy),
+    }),
+    method: "PATCH",
+    ...eventsAt(calendarId, input.id),
+    query: {
+      ...extrasQuery(input),
+      conferenceDataVersion: meet ? 1 : undefined,
+      sendUpdates,
+    },
+  }).pipe(service.as(GoogleEvent));
 });
 
 const OPENNESS = { default: 1, private: 0, public: 2 } as const;
@@ -251,62 +253,14 @@ export const updateEventLive = implement(updateEvent, (asked) =>
     if (!changesOnly(input, NOT_SEEN)) {
       yield* reachesNobody(input, current);
     }
-    const changed = yield* patch(input, current, "none", false);
+    const changed = toEvent(
+      calendarId,
+      yield* patch(input, current, "none", false)
+    );
     const before = replaced(current, input, needsZone(input, current));
     return Object.keys(before).length === 0 ? changed : { ...changed, before };
   })
 );
-
-interface GuestChanges {
-  readonly add_guests?: readonly string[];
-  readonly add_optional_guests?: readonly string[];
-  readonly make_optional?: readonly string[];
-  readonly make_required?: readonly string[];
-  readonly remove_guests?: readonly string[];
-}
-
-const lowercased = (emails: readonly string[] | undefined) =>
-  new Set((emails ?? []).map((email) => email.toLowerCase()));
-
-/**
- * The guests from then on, those kept with their answers; undefined when the call changes none, and
- * null when it adds one who is there or changes one who is not, or Google hides some: sending the
- * list back would take those off.
- */
-const guestsThen = (current: GoogleEvent, changes: GuestChanges) => {
-  const added = [
-    ...(changes.add_guests ?? []).map((email) => ({ email })),
-    ...(changes.add_optional_guests ?? []).map((email) => ({
-      email,
-      optional: true,
-    })),
-  ];
-  const optional = lowercased(changes.make_optional);
-  const required = lowercased(changes.make_required);
-  const removed = lowercased(changes.remove_guests);
-  const touched = [...optional, ...required, ...removed];
-  if (added.length + touched.length === 0) {
-    return;
-  }
-  const now = current.attendees ?? [];
-  const there = lowercased(now.flatMap(({ email }) => email ?? []));
-  const isSo =
-    current.attendeesOmitted !== true &&
-    touched.every((email) => there.has(email)) &&
-    !added.some(({ email }) => there.has(email.toLowerCase()));
-  if (!isSo) {
-    return null;
-  }
-  const kept = now.flatMap((guest) => {
-    const email = guest.email?.toLowerCase() ?? "";
-    if (removed.has(email)) {
-      return [];
-    }
-    const changes_it = optional.has(email) || required.has(email);
-    return [changes_it ? { ...guest, optional: optional.has(email) } : guest];
-  });
-  return [...kept, ...added];
-};
 
 export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
   Effect.gen(function* update() {
@@ -334,13 +288,18 @@ export const updateAnyEventLive = implement(updateAnyEvent, (input) =>
     );
     const attendees = guestsThen(current, input);
     yield* heldTo("event", "other_guests", attendees !== null);
-    return yield* patch(
+    const changed = yield* patch(
       input,
       current,
       input.send_updates ?? SENT_TO,
       true,
       attendees ?? undefined
     );
+    const event = toEvent(calendarId, changed);
+    // Google replaces the whole list, so what it answers is held against who was to stay.
+    return attendees === undefined || attendees === null
+      ? event
+      : { ...event, lost: lostBy(current, attendees, changed) };
   })
 );
 
