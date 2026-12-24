@@ -3,144 +3,32 @@
 // and every field a call can give is in the line they read.
 import assert from "node:assert/strict";
 
-import { given, UnexpectedAnswer } from "connect/service";
+import { UnexpectedAnswer } from "connect/service";
 import { withConnect } from "connect/testing";
-import { Schema } from "effect";
+import type { Schema } from "effect";
 import { NotWhatWasApproved } from "google-suite/asking";
+import {
+  casesOf,
+  KNOWN_BY_ITS_NAME,
+  thatAsk,
+  untyped,
+} from "google-suite/testing";
+import type { Case } from "google-suite/testing";
 import { call } from "iii-effect";
-import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import { allHandlers } from "../src/functions.ts";
-import { asked, linesOf, THERE, untyped } from "./approvals.ts";
+import { asked, asking, linesOf, THERE } from "./approvals.ts";
 import { functions } from "./fixture.ts";
 
 /** What the gate shows of a line. */
 const SHOWN = 256;
 const LONG = "Road trip ".repeat(20);
 
-type Json = typeof Schema.Json.Type;
-const isList = Schema.is(Schema.Array(Schema.Json));
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
-const jsonOf = Schema.decodeUnknownSync(Schema.Json);
-
-/** Every property a JSON schema names, at any depth. */
-const propertiesOf = (schema: Json): readonly string[] => {
-  if (isList(schema)) {
-    return schema.flatMap(propertiesOf);
-  }
-  return isObject(schema)
-    ? Object.entries(schema).flatMap(([key, value]) => [
-        ...(key === "properties" && isObject(value) ? Object.keys(value) : []),
-        ...propertiesOf(value),
-      ])
-    : [];
-};
-
-interface Case {
-  readonly id: string;
-  /** How the call without approval ends, and all it sent. */
-  readonly denied: () => Promise<{ failure: unknown; sent: number }>;
-  /** The request of the approved call, and the revision it holds Google to. */
-  readonly approved: () => Promise<Json>;
-  /** The failure and the changes of a call that names something else than Google has. */
-  readonly elsewhere: () => Promise<
-    readonly { readonly changes: number; readonly failure: unknown }[]
-  >;
-  readonly body: Json | undefined;
-  readonly line: string;
-  /** The line of the call, crowded or not, and of each sample. */
-  readonly lines: (crowded: boolean) => Promise<{
-    readonly plain: string;
-    readonly samples: readonly (readonly [string, string])[];
-  }>;
-  /** The input's fields no sample gives. */
-  readonly missing: () => readonly string[];
-}
-
-/** A change of a call; undefined leaves a field out. */
-type Change<I> = { readonly [K in keyof I]?: I[K] | undefined };
-
-/** The call with a change, which its contract holds to be one. */
-const changed = <I, O, E>(
-  contract: FunctionSpec<I, O, E>,
-  input: I,
-  change: Change<I>
-): I =>
-  Schema.decodeUnknownSync(Schema.toType(contract.input))(
-    given({ ...input, ...change })
-  );
-
-/** An id says nothing to a person: what it names is in the line, and held against Google. */
-const KNOWN_BY_ITS_NAME: readonly never[] = [];
-
-const one = <I, O, E>(
-  contract: FunctionSpec<I, O, E>,
-  describe: FunctionSpec<
-    { readonly arguments: I },
-    { readonly summary: string },
-    never
-  >,
-  spec: {
-    readonly body?: Json;
-    readonly crowd: Change<I>;
-    readonly elsewhere: readonly Change<I>[];
-    readonly input: I;
-    readonly line: string;
-    readonly replies?: unknown[];
-    readonly samples: { readonly [K in keyof I]-?: readonly Change<I>[] };
-  }
-): Case => {
-  const { crowd, elsewhere, input, replies = [{}], samples } = spec;
-  const all = Object.values<readonly Change<I>[]>(samples).flat();
-  return {
-    approved: async () => {
-      const { changes, result } = await asked(contract, input, { replies });
-      assert.ok(result._tag === "Success", JSON.stringify(result));
-      assert.equal(changes.length, 1);
-      return jsonOf(changes[0]?.body);
-    },
-    body: spec.body,
-    denied: async () => {
-      const { failure, sent } = await asked(contract, input, {
-        allowed: false,
-      });
-      return { failure, sent: sent.length };
-    },
-    elsewhere: async () =>
-      await Promise.all(
-        elsewhere.map(async (other) => {
-          const { changes, failure } = await asked(
-            contract,
-            changed(contract, input, other)
-          );
-          return { changes: changes.length, failure };
-        })
-      ),
-    id: contract.id,
-    line: spec.line,
-    lines: async (crowded) => {
-      const start = crowded ? changed(contract, input, crowd) : input;
-      const [plain = "", ...rest] = await linesOf(describe, [
-        start,
-        ...all.map((sample) => changed(contract, start, sample)),
-      ]);
-      return {
-        plain,
-        samples: all.map(
-          (sample, at) => [JSON.stringify(sample), rest[at] ?? ""] as const
-        ),
-      };
-    },
-    missing: () => {
-      const sampled = new Set(Object.keys(samples));
-      return propertiesOf(
-        jsonOf(Schema.toJsonSchemaDocument(contract.input).schema)
-      ).filter((name) => !sampled.has(name));
-    },
-  };
-};
+const one = casesOf(asking);
+/** What every line has whole, however crowded it is. */
+const keeps = /"Garden plans"/u;
 
 const inDocument = { document_id: "doc1", document_title: "Garden plans" };
 const document = {
@@ -155,7 +43,7 @@ const authors = [
   { reply_authors: ["Bo", "Cy"] },
 ];
 const suggestion = { ...inDocument, suggestion_id: "s1" };
-const at = (body: Json) => ({
+const at = (body: typeof Schema.Json.Type) => ({
   requests: [body],
   writeControl: { requiredRevisionId: "rev1" },
 });
@@ -184,8 +72,11 @@ const cases: readonly Case[] = [
       on_text: "Hello",
       start_index: 1,
     },
+    keeps,
     line: 'Comment "Check this" on "Hello" in the Google Doc "Garden plans", assigned to "ada@example.com", who gets an email. People in the document may get an email. As default account',
-    replies: [{ insertComment: { commentThread: { commentId: "c9" } } }],
+    there: {
+      replies: [{ insertComment: { commentThread: { commentId: "c9" } } }],
+    },
     samples: {
       ...document,
       assignee_email: [{ assignee_email: "bo@example.com" }],
@@ -220,8 +111,9 @@ const cases: readonly Case[] = [
       thread_author: "Ada",
       thread_text: "Is this right?",
     },
+    keeps,
     line: 'Reply "Done" to and resolve the comment by "Ada", "Is this right?", in the Google Doc "Garden plans". People in the document may get an email. As default account',
-    replies: [{ addCommentReply: { post: { postId: "p9" } } }],
+    there: { replies: [{ addCommentReply: { post: { postId: "p9" } } }] },
     samples: {
       ...document,
       action: [{ action: "REOPEN" }, { action: undefined }],
@@ -252,6 +144,7 @@ const cases: readonly Case[] = [
       content_now: "Yes",
       post_id: "p2",
     },
+    keeps,
     line: 'Change the account\'s own comment "Yes" in the Google Doc "Garden plans" to say "Sure". People in the document may get an email. As default account',
     samples: {
       ...document,
@@ -277,6 +170,7 @@ const cases: readonly Case[] = [
       reply_authors: ["Bo", null],
       thread_text: "Is this right?",
     },
+    keeps,
     line: 'Delete for good, for everyone, the account\'s own comment "Is this right?" with its 2 replies by "Bo", someone anonymous in the Google Doc "Garden plans". As default account',
     samples: {
       ...document,
@@ -295,6 +189,7 @@ const cases: readonly Case[] = [
       content_now: "Yes",
       post_id: "p2",
     },
+    keeps,
     line: 'Delete for good, for everyone, the account\'s own reply "Yes" in the Google Doc "Garden plans". As default account',
     samples: {
       ...document,
@@ -330,6 +225,7 @@ const cases: readonly Case[] = [
         { suggestion_id: "s9" },
       ],
       input: { ...suggestion, suggested_by: "Ada", summary: "Add: tomatoes" },
+      keeps,
       line: `${verb} the suggestion by "Ada" in the Google Doc "Garden plans": "Add: tomatoes". They may be told. As default account`,
       samples: {
         ...document,
@@ -348,6 +244,7 @@ const cases: readonly Case[] = [
       { summary: "Add" },
     ],
     input: { ...suggestion, reply_authors: ["Bo"], summary: "Add: tomatoes" },
+    keeps,
     line: 'Withdraw for good the account\'s own suggestion with its reply by "Bo" in the Google Doc "Garden plans": "Add: tomatoes". As default account',
     samples: {
       ...document,
@@ -370,6 +267,7 @@ const cases: readonly Case[] = [
     crowd: { name: LONG },
     elsewhere: [{ document_title: "Garden" }],
     input: { ...inDocument, email: ADA, index: 4, name: "Ada" },
+    keeps,
     line: 'Mention "ada@example.com", shown as "Ada", in the Google Doc "Garden plans", at character 4. Google may tell them. As default account',
     samples: {
       ...document,
@@ -391,6 +289,7 @@ const cases: readonly Case[] = [
       ...inDocument,
       requests: [{ insertText: { location: { index: 1 }, text: "x" } }],
     },
+    keeps,
     line: `Suggest 1 edit in the Google Doc "Garden plans", whose owner Google may email: insertText "x" "{'location':{'index':1}}". As default account`,
     samples: {
       ...document,
@@ -408,55 +307,14 @@ const cases: readonly Case[] = [
   }),
 ];
 
-for (const each of cases) {
-  test(`${each.id} sends nothing the person did not approve`, async () => {
-    const { failure, sent } = await each.denied();
-    assert.ok(failure instanceof contracts.NeedsPersonApproval);
-    assert.equal(sent, 0);
-  });
-
-  test(`${each.id} approved is one request, at the revision that was read`, async () => {
-    assert.deepEqual(await each.approved(), each.body);
-  });
-
-  test(`${each.id} changes nothing when the document has something else than was approved`, async () => {
-    for (const { changes, failure } of await each.elsewhere()) {
-      assert.ok(failure instanceof NotWhatWasApproved, String(failure));
-      assert.equal(changes, 0);
-    }
-  });
-
-  test(`${each.id} says every field in its line`, async () => {
-    assert.deepEqual(each.missing(), []);
-    const { plain, samples } = await each.lines(false);
-    assert.equal(plain, each.line);
-    const seen = new Set([plain]);
-    for (const [sample, line] of samples) {
-      assert.ok(!seen.has(line), `${sample} changes nothing in: ${line}`);
-      seen.add(line);
-    }
-  });
-
-  test(`${each.id} fits what the person is shown, its texts cut where it can be seen`, async () => {
-    const { plain } = await each.lines(true);
-    assert.ok(plain.length <= SHOWN, `${plain.length}: ${plain}`);
-    assert.match(plain, /…"/u);
-    assert.match(plain, /"Garden plans"/u);
-  });
+for (const { holds } of cases) {
+  for (const [name, hold] of holds) {
+    test(name, hold);
+  }
 }
 
-const marks = allHandlers.map(({ spec }) => spec);
-
 test("every function that sends is in the table", () => {
-  assert.deepEqual(
-    marks
-      .filter(
-        ({ onBehalf, refuses }) => onBehalf === "sends" && refuses === undefined
-      )
-      .map(({ id }) => id)
-      .toSorted(),
-    cases.map(({ id }) => id).toSorted()
-  );
+  assert.deepEqual(thatAsk(allHandlers), cases.map(({ id }) => id).toSorted());
 });
 
 test("a call whose people do not fit the line is refused, and the line says so", async () => {
@@ -528,7 +386,7 @@ test("a comment's first words are enough to name a long one", async () => {
   const before = await asked(
     contracts.deleteComment,
     { ...long, thread_text: "x".repeat(199) },
-    { there }
+    { there: { document: there } }
   );
   assert.equal(before.changes.length, 1);
 });
@@ -538,7 +396,7 @@ test("a document that names no revision is changed at the one there is", async (
   const { changes } = await asked(
     contracts.deleteReply,
     { ...inDocument, comment_id: "c1", content_now: "Yes", post_id: "p2" },
-    { there: viewed }
+    { there: { document: viewed } }
   );
   assert.deepEqual(changes[0]?.body, {
     requests: [{ deleteCommentReply: { commentId: "c1", postId: "p2" } }],

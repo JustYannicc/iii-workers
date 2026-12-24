@@ -4,6 +4,8 @@ import { Id } from "connect/service";
 // checking the file is a Google Form.
 import { Schema } from "effect";
 import { writes } from "google-suite";
+import { refused } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, formId, NeedsAnotherRoute } from "./shared.ts";
@@ -61,10 +63,9 @@ export const renameForm = defineFunction({
   output: Schema.Struct({ id: Schema.String, name: Schema.String }),
 });
 
-export const shareForm = defineFunction({
-  ...writes,
+export const { contract: shareForm, describe: describeShareForm } = refused({
   description:
-    "Adds an editor to a Google Form: a person, group, domain or anyone with the link, through the google-drive worker. Letting people respond (role responder) is a Drive permission on the form's published view, which google-drive does not set yet: that fails with NeedsAnotherRoute.",
+    "Adds an editor to a Google Form, or lets people respond to it: a person, group, domain or anyone with the link. Letting people respond is a permission on its published view, which google-drive does not set yet. Not done here: google-drive::permissions::create does it, so that the person is asked in one place. Fails with NeedsAnotherRoute, naming it.",
   error: Schema.Union([Failure, NeedsAnotherRoute]),
   id: "google-forms::forms::share",
   input: on({
@@ -85,5 +86,13 @@ export const shareForm = defineFunction({
         : "domain goes with type domain, and only with it";
     })
   ),
+  line: (input) =>
+    fitted(
+      (most) =>
+        `Share the Google Form with the id ${whole(input.id)} with ${whole(input.email ?? input.domain ?? "anyone with the link")} (${input.type}) as ${input.role}${input.notify === false ? ", without an email" : ""}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
+      input.account
+    ),
+  onBehalf: "sends",
   output: Schema.Struct({ permission_id: Schema.String }),
+  refuses: "google-drive::permissions::create does it and asks the person.",
 });

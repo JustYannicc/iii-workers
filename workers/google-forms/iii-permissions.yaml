@@ -9,4 +9,6 @@
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules: []
+rules:
+  # What a person would read before a call of ::share, which always refuses. It changes nothing.
+  - google-forms::forms::share::describe

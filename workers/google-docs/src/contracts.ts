@@ -98,6 +98,9 @@ export {
 } from "./planned-files.ts";
 export {
   copyDocument,
+  describePublishDocument,
+  describeRequestApproval,
+  describeShareDocument,
   documentDetails,
   ExportFormat,
   exportDocument,

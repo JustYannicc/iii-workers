@@ -1,6 +1,8 @@
 // Shared drives.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { asking, change, closed } from "google-suite/asking";
+import { fitted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
 import {
@@ -73,10 +75,9 @@ export const getDrive = defineFunction({
   output: SharedDrive,
 });
 
-export const createDrive = defineFunction({
-  ...writes,
+export const createDrive = change({
   description:
-    "Creates a shared drive. Pass the same request_id when trying again, so a retry cannot make a second one.",
+    "Creates a shared drive, with the account as its only member. Pass the same request_id when trying again, so a retry cannot make a second one.",
   error: Failure,
   id: "google-drive::drives::create",
   input: Schema.Struct({
@@ -91,51 +92,156 @@ export const createDrive = defineFunction({
   output: SharedDrive,
 });
 
-export const updateDrive = defineFunction({
-  ...writes,
+const color = Schema.optionalKey(
+  Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u))
+);
+const name = Schema.optionalKey(Schema.NonEmptyString);
+
+export const updateDrive = change({
   description:
-    "Renames a shared drive, changes its color or theme, or changes its restrictions: who may be given access, whether viewers may download, who shares folders.",
+    "Renames a shared drive or changes its color, for everyone in it, and answers how it was in before. Its restrictions, a theme, and acting as an administrator are google-drive::drives::update-any, which asks the person.",
   error: Failure,
   id: "google-drive::drives::update",
-  input: Schema.Struct({
-    account,
-    as_admin: AsAdmin,
-    color: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u))
-    ),
-    id: DriveId,
-    name: Schema.optionalKey(Schema.NonEmptyString),
-    restrictions: Schema.optionalKey(
-      Schema.Struct({
-        admin_managed: Schema.optionalKey(Schema.Boolean),
-        copy_requires_writer: Schema.optionalKey(Schema.Boolean),
-        domain_users_only: Schema.optionalKey(Schema.Boolean),
-        members_only: Schema.optionalKey(Schema.Boolean),
-        sharing_folders_requires_organizer: Schema.optionalKey(Schema.Boolean),
-      })
-    ),
-    theme_id: Schema.optionalKey(Schema.String),
+  input: Schema.Struct({ account, color, id: DriveId, name }).check(
+    Schema.makeFilter(
+      (input) =>
+        input.color !== undefined ||
+        input.name !== undefined ||
+        "give name or color"
+    )
+  ),
+  output: Schema.Struct({
+    ...SharedDrive.fields,
+    before: Schema.Struct({
+      color: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      name,
+    }).annotate({
+      description: "What this call changed, as it was, to set it back with.",
+    }),
   }),
-  output: SharedDrive,
 });
 
-export const deleteDrive = defineFunction({
-  ...writes,
+const Restrictions = Schema.Struct({
+  admin_managed: Schema.optionalKey(Schema.Boolean),
+  copy_requires_writer: Schema.optionalKey(Schema.Boolean),
+  domain_users_only: Schema.optionalKey(Schema.Boolean),
+  members_only: Schema.optionalKey(Schema.Boolean),
+  sharing_folders_requires_organizer: Schema.optionalKey(Schema.Boolean),
+});
+
+const named = {
+  account,
+  as_admin: AsAdmin,
+  id: DriveId,
+  name_now: Schema.NonEmptyString.annotate({
+    description:
+      "The shared drive's name as google-drive::drives::get gives it, for the person approving the call. Another one is refused.",
+  }),
+};
+const asAdmin = (input: { readonly as_admin?: boolean }) =>
+  input.as_admin === true ? ", as an administrator of the organisation" : "";
+
+/** What each restriction means for the people in the drive, set and lifted. */
+const RULES = [
+  [
+    "admin_managed",
+    "only administrators may change its rules",
+    "its managers may change its rules",
+  ],
+  [
+    "copy_requires_writer",
+    "viewers may not download, print or copy",
+    "viewers may download, print and copy",
+  ],
+  [
+    "domain_users_only",
+    "nobody outside the organisation may have access",
+    "people outside the organisation may be given access",
+  ],
+  [
+    "members_only",
+    "only its members may open its files",
+    "people who are not members may be given its files",
+  ],
+  [
+    "sharing_folders_requires_organizer",
+    "only its managers may share folders",
+    "content managers may share folders",
+  ],
+] as const;
+
+export const { contract: updateAnyDrive, describe: describeUpdateAnyDrive } =
+  asking({
+    description:
+      "Changes a shared drive's restrictions (who may be given access, whether viewers may download, who shares folders) or its theme, or changes one as an administrator of the Workspace domain.",
+    error: Failure,
+    id: "google-drive::drives::update-any",
+    input: Schema.Struct({
+      ...named,
+      color,
+      name,
+      restrictions: Schema.optionalKey(closed(Restrictions)),
+      theme_id: Schema.optionalKey(Schema.String),
+    }).check(
+      Schema.makeFilter((input) => {
+        const rules = Object.keys(input.restrictions ?? {}).length;
+        if (input.color !== undefined && input.theme_id !== undefined) {
+          return "a theme brings its own color: give color or theme_id";
+        }
+        return rules > 0 ||
+          [input.color, input.name, input.theme_id].some(
+            (each) => each !== undefined
+          )
+          ? true
+          : "give restrictions, theme_id, name or color";
+      })
+    ),
+    line: (input) =>
+      fitted(() => {
+        const does = [
+          ...(input.name === undefined ? [] : [`call it ${whole(input.name)}`]),
+          ...(input.color === undefined ? [] : [`make it ${input.color}`]),
+          ...(input.theme_id === undefined
+            ? []
+            : [
+                `give it the theme ${whole(input.theme_id)}; its old look is lost`,
+              ]),
+          ...RULES.flatMap(([rule, on, off]) => {
+            const set = input.restrictions?.[rule];
+            return set === undefined ? [] : [set ? on : off];
+          }),
+        ];
+        return `Shared drive ${whole(input.name_now)}${asAdmin(input)}: ${does.join("; ")}`;
+      }, input.account),
+    output: SharedDrive,
+  });
+
+export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
   description:
-    "Deletes a shared drive for good. Drive refuses one that still holds files unless with_items is true, which deletes them too and needs as_admin.",
+    "Deletes a shared drive for good, for everyone in it. Drive refuses one that still holds files unless with_items is true, which deletes them too and needs as_admin.",
   error: Failure,
   id: "google-drive::drives::delete",
   input: Schema.Struct({
-    account,
-    as_admin: AsAdmin,
-    id: DriveId,
+    ...named,
     with_items: Schema.optionalKey(Schema.Boolean),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (input) =>
+        input.with_items !== true ||
+        input.as_admin === true ||
+        "with_items needs as_admin true"
+    )
+  ),
+  line: (input) =>
+    fitted(
+      () =>
+        `DELETE FOR GOOD the shared drive ${whole(input.name_now)}${input.with_items === true ? " with EVERY FILE in it" : ", which has to be empty"}, for everyone in it${asAdmin(input)}`,
+      input.account
+    ),
   output: Deleted,
 });
 
-export const hideDrive = defineFunction({
-  ...writes,
+export const hideDrive = change({
   description: "Hides a shared drive from the account's default view.",
   error: Failure,
   id: "google-drive::drives::hide",
@@ -143,8 +249,7 @@ export const hideDrive = defineFunction({
   output: SharedDrive,
 });
 
-export const unhideDrive = defineFunction({
-  ...writes,
+export const unhideDrive = change({
   description:
     "Shows a hidden shared drive in the account's default view again.",
   error: Failure,

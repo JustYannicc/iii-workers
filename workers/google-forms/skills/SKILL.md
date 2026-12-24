@@ -38,7 +38,7 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 - `google-forms::forms::create` — a new form with a title, published or as a draft.
 - `google-forms::forms::batch-update` — change a form with Google's batchUpdate requests.
 - `google-forms::forms::set-publish-settings` — publish or unpublish a form, and open or close it for answers.
-- `google-forms::forms::copy`, `google-forms::forms::rename`, `google-forms::forms::trash`, `google-forms::forms::share` — the form as a file in Drive, through the `google-drive` worker; sharing adds editors (letting people respond waits for another route).
+- `google-forms::forms::copy`, `google-forms::forms::rename`, `google-forms::forms::trash`, `google-forms::forms::share` — the form as a file in Drive, through the `google-drive` worker; sharing refuses and names `google-drive::permissions::create`, which asks the person.
 - `google-forms::forms::prefilled-link` — a link that opens the form with some answers filled in.
 - `google-forms::forms::update`, `google-forms::forms::set-settings` — its title and description; quiz and address collection.
 - `google-forms::questions::create`, `google-forms::items::move`, `google-forms::items::delete` — add a question; move or delete an item by its id.

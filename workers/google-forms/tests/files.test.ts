@@ -5,12 +5,7 @@ import assert from "node:assert/strict";
 import { ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
-import {
-  copyFile,
-  createPermission,
-  getFile,
-  updateFile,
-} from "google-drive/contracts";
+import { copyFile, getFile, updateFile } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -62,7 +57,10 @@ const drive = (mimeType = DETAILS.mime_type) => {
         asked.push({ id: updateFile.id, input });
         return {
           ...DETAILS,
+          before: {},
           name: input.name ?? DETAILS.name,
+          restorable_until:
+            input.trashed === true ? "2027-01-23T09:00:00.000Z" : null,
           trashed: input.trashed ?? false,
         };
       })
@@ -74,22 +72,6 @@ const drive = (mimeType = DETAILS.mime_type) => {
           ...DETAILS,
           id: "form2",
           web_link: "https://docs.google.com/forms/d/form2/edit",
-        };
-      })
-    ),
-    implement(createPermission, (input) =>
-      Effect.sync(() => {
-        asked.push({ id: createPermission.id, input });
-        return {
-          allow_discovery: null,
-          display_name: null,
-          domain: input.domain ?? null,
-          email: input.email ?? null,
-          expires_at: null,
-          id: "perm1",
-          pending_owner: false,
-          role: input.role,
-          type: input.type,
         };
       })
     )
@@ -152,39 +134,21 @@ test("copy, rename and trash go to Drive's copy and update with the form's id", 
   assert.equal(sent.length, 0);
 });
 
-test("an editor is added as a Drive writer; a responder waits for google-drive to set the published view", async () => {
-  const { changes, run } = drive();
-  const editor = await run(
-    call(shareForm, {
-      email: "ada@example.com",
-      id: "form1",
-      notify: false,
-      role: "editor",
-      type: "user",
-    })
-  );
-  const responder = await run(
-    call(shareForm, { id: "form1", role: "responder", type: "anyone" })
-  );
-  assert.ok(editor._tag === "Success");
-  assert.deepEqual(editor.success, { permission_id: "perm1" });
-  assert.ok(
-    responder._tag === "Failure" &&
-      responder.failure instanceof NeedsAnotherRoute
-  );
-  assert.deepEqual(changes(), [
-    {
-      id: createPermission.id,
-      input: {
-        account: "work",
-        email: "ada@example.com",
-        file_id: "form1",
-        notify: false,
-        role: "writer",
-        type: "user",
-      },
-    },
-  ]);
+test("sharing is left to google-drive's function, which asks the person, and nothing is sent", async () => {
+  const { asked, run, sent } = drive();
+  for (const input of [
+    { email: "ada@example.com", id: "form1", role: "editor", type: "user" },
+    { id: "form1", role: "responder", type: "anyone" },
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in, in order.
+    const refused = await run(call(shareForm, input));
+    assert.ok(
+      refused._tag === "Failure" && refused.failure instanceof NeedsAnotherRoute
+    );
+    assert.match(refused.failure.route, /^google-drive::permissions::create/u);
+  }
+  assert.deepEqual(asked, []);
+  assert.equal(sent.length, 0);
 });
 
 test("a file that is not a Google Form is refused before anything changes", async () => {

@@ -11,9 +11,8 @@ import { test } from "vitest";
 import {
   copyAnyFile,
   copyFile,
-  describeCopyAny,
-  describeReplace,
   NeedsPersonApproval,
+  NotWhatWasApproved,
   replaceFile,
   uploadFile,
 } from "../src/contracts.ts";
@@ -335,75 +334,6 @@ test.each([
   const { run, sent } = drive(["team", team]);
   const refused = await run(call(copyAnyFile, COPY, fromSession));
   assert.ok(refused._tag === "Failure");
-  assert.equal(refusedWith(refused.failure)?.status, 409);
+  assert.ok(refused.failure instanceof NotWhatWasApproved);
   assert.deepEqual(written(sent), []);
-});
-
-/** Where the gate cuts a line. */
-const GATE_CUTS = 256;
-const replaceLine = async (input: typeof replaceFile.input.Type) => {
-  const line = await drive().run(call(describeReplace, { arguments: input }));
-  assert.ok(line._tag === "Success");
-  return line.success.summary;
-};
-const copyLine = async (input: typeof copyAnyFile.input.Type) => {
-  const line = await drive().run(call(describeCopyAny, { arguments: input }));
-  assert.ok(line._tag === "Success");
-  return line.success.summary;
-};
-
-test("the person reads which file gets which content", async () => {
-  assert.equal(
-    await replaceLine({
-      ...REPLACE,
-      account: "work",
-      from: { ...FROM, size: "2400000" },
-    }),
-    'Google Drive (account "work"): replace the content of "report.pdf" with "report-new.pdf" ("application/pdf", 2.4 MB), for everyone who can open it'
-  );
-});
-
-test("the person reads what is copied where, and what comes along", async () => {
-  assert.equal(
-    await copyLine(COPY),
-    'Google Drive: copy "Budget" (a Google Sheet, with the form it collects answers from, if any) into "Team", for everyone in that folder'
-  );
-  assert.equal(
-    await copyLine({
-      convert_to: "spreadsheet",
-      file: { ...REPORT, mime_type: "text/csv", name: "table.csv", size: "12" },
-      folder: TEAM,
-      new_name: "Prices",
-    }),
-    'Google Drive: copy "table.csv" ("text/csv", 12 bytes, made a Google Sheet whose formulas may fetch addresses) as "Prices" into "Team", for everyone in that folder'
-  );
-});
-
-/** As long as an account may be named, about. */
-const ACCOUNT = "b".repeat(30);
-
-test("long and odd names keep both ends, and the line stays whole", async () => {
-  const name = `${"a".repeat(300)}\u202E\u3164.pdf`;
-  const long = { ...REPORT, mime_type: `x/${"y".repeat(200)}`, name };
-  const lines = [
-    await replaceLine({ account: ACCOUNT, file: long, from: long }),
-    await copyLine({
-      account: ACCOUNT,
-      convert_to: "spreadsheet",
-      file: long,
-      folder: { id: "team", name },
-      new_name: name,
-    }),
-  ];
-  for (const line of lines) {
-    assert.match(line, /"a+…\\u3164\.pdf"/u);
-    assert.doesNotMatch(line, /[\u202E\u3164]/u);
-  }
-  const [replaced = "", copied = ""] = lines.map((line) =>
-    line.slice(0, GATE_CUTS)
-  );
-  // Both names, whole, before the cut.
-  assert.match(replaced, /\.pdf" with "a+…\\u3164\.pdf"/u);
-  assert.match(copied, /formulas may fetch addresses\) as "a+…/u);
-  assert.match(copied, /\.pdf" into "a+…\\u3164\.pdf"/u);
 });

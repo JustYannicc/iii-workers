@@ -65,7 +65,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-forms::forms::copy` | Copies the form, without its responses (through `google-drive`) |
 | `google-forms::forms::rename` | Its name in Drive (through `google-drive`) |
 | `google-forms::forms::trash` | Moves it to the bin, or out (through `google-drive`) |
-| `google-forms::forms::share` | Adds an editor (through `google-drive`); a responder fails with `NeedsAnotherRoute` until `google-drive` sets a published-view permission |
+| `google-forms::forms::share` | Refuses with `NeedsAnotherRoute`: `google-drive::permissions::create` adds an editor, and asks the person; letting people respond waits until it can set `view: published` |
 | `google-forms::forms::prefilled-link` | A link that opens the form with some answers filled in |
 | `google-forms::forms::update` | Changes the title or description people see |
 | `google-forms::forms::set-settings` | Makes it a quiz or not; sets whether it collects addresses |

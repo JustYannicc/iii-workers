@@ -2,8 +2,11 @@ import { given } from "connect/service";
 // Sharing: permissions on a file or shared drive, and requests for access. Addresses go to
 // Google and back to the caller, never onto the wide event.
 import { Effect, Schema } from "effect";
+import { heldTo } from "google-suite/asking";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { theFileNow } from "./as-read.ts";
 import {
   createPermission,
   deletePermission,
@@ -103,73 +106,117 @@ export const getPermissionLive = implement(getPermission, (input) =>
   )
 );
 
+/** Whose a permission is, as the calls that ask name it. */
+const whose = (found: typeof GooglePermission.Type) =>
+  found.type === "anyone"
+    ? "anyone"
+    : (found.emailAddress ?? found.domain ?? "");
+
+/** The permission a call names, once it is whose, and what, the person read. */
+const thePermissionNow = Effect.fnUntraced(function* thePermissionNow(input: {
+  readonly account?: string;
+  readonly file_id: string;
+  readonly id: string;
+  readonly role_now: string;
+  readonly whom: string;
+}) {
+  const found = yield* ask(GooglePermission, {
+    account: input.account,
+    method: "GET",
+    ...at("files/{file_id}/permissions/{id}", {
+      file_id: input.file_id,
+      id: input.id,
+    }),
+    query: { fields: FIELDS, supportsAllDrives: true },
+  });
+  yield* heldTo(
+    "whose permission it is",
+    whose(found) !== "" && whose(found) === input.whom
+  );
+  yield* heldTo("what they may do now", found.role === input.role_now);
+});
+
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/create
 export const createPermissionLive = implement(createPermission, (input) =>
-  ask(GooglePermission, {
-    account: input.account,
-    body: given({
-      allowFileDiscovery: input.allow_discovery,
-      domain: input.domain,
-      emailAddress: input.email,
-      expirationTime: input.expires_at,
-      role: input.role,
-      type: input.type,
-    }),
-    method: "POST",
-    ...at("files/{file_id}/permissions", { file_id: input.file_id }),
-    query: {
-      emailMessage: input.message,
-      fields: FIELDS,
-      sendNotificationEmail: input.notify,
-      supportsAllDrives: true,
-      transferOwnership: input.transfer_ownership,
-    },
-  }).pipe(
-    Effect.tap((found) => noted(input.file_id, found)),
-    Effect.map(permission)
-  )
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(createPermission);
+    yield* theFileNow(input);
+    return yield* ask(GooglePermission, {
+      account: input.account,
+      body: given({
+        allowFileDiscovery: input.allow_discovery,
+        domain: input.domain,
+        emailAddress: input.email,
+        expirationTime: input.expires_at,
+        role: input.role,
+        type: input.type,
+      }),
+      method: "POST",
+      ...at("files/{file_id}/permissions", { file_id: input.file_id }),
+      query: {
+        emailMessage: input.message,
+        fields: FIELDS,
+        sendNotificationEmail: input.notify,
+        supportsAllDrives: true,
+        transferOwnership: input.transfer_ownership,
+      },
+    }).pipe(
+      Effect.tap((found) => noted(input.file_id, found)),
+      Effect.map(permission)
+    );
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/update
 export const updatePermissionLive = implement(updatePermission, (input) =>
-  ask(GooglePermission, {
-    account: input.account,
-    body: given({ expirationTime: input.expires_at, role: input.role }),
-    method: "PATCH",
-    ...at("files/{file_id}/permissions/{id}", {
-      file_id: input.file_id,
-      id: input.id,
-    }),
-    query: {
-      fields: FIELDS,
-      removeExpiration: input.remove_expiration,
-      supportsAllDrives: true,
-      transferOwnership: input.transfer_ownership,
-    },
-  }).pipe(
-    Effect.tap((found) => noted(input.file_id, found)),
-    Effect.map(permission)
-  )
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(updatePermission);
+    yield* theFileNow(input);
+    yield* thePermissionNow(input);
+    return yield* ask(GooglePermission, {
+      account: input.account,
+      body: given({ expirationTime: input.expires_at, role: input.role }),
+      method: "PATCH",
+      ...at("files/{file_id}/permissions/{id}", {
+        file_id: input.file_id,
+        id: input.id,
+      }),
+      query: {
+        fields: FIELDS,
+        removeExpiration: input.remove_expiration,
+        supportsAllDrives: true,
+        transferOwnership: input.transfer_ownership,
+      },
+    }).pipe(
+      Effect.tap((found) => noted(input.file_id, found)),
+      Effect.map(permission)
+    );
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/delete
 export const deletePermissionLive = implement(deletePermission, (input) =>
-  ask(Schema.Unknown, {
-    account: input.account,
-    method: "DELETE",
-    ...at("files/{file_id}/permissions/{id}", {
-      file_id: input.file_id,
-      id: input.id,
-    }),
-    query: { supportsAllDrives: true },
-  }).pipe(
-    Effect.tap(() =>
-      note({
-        permission: { deleted: true, file_id: input.file_id, id: input.id },
-      })
-    ),
-    Effect.as({ id: input.id })
-  )
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(deletePermission);
+    yield* theFileNow(input);
+    yield* thePermissionNow(input);
+    return yield* ask(Schema.Unknown, {
+      account: input.account,
+      method: "DELETE",
+      ...at("files/{file_id}/permissions/{id}", {
+        file_id: input.file_id,
+        id: input.id,
+      }),
+      query: { supportsAllDrives: true },
+    }).pipe(
+      Effect.tap(() =>
+        note({
+          permission: { deleted: true, file_id: input.file_id, id: input.id },
+        })
+      ),
+      Effect.as({ id: input.id })
+    );
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/accessproposals#AccessProposal
@@ -253,32 +300,49 @@ export const getAccessProposalLive = implement(getAccessProposal, (input) =>
 export const resolveAccessProposalLive = implement(
   resolveAccessProposal,
   (input) =>
-    ask(Schema.Unknown, {
-      account: input.account,
-      body: given({
-        action: input.action === "accept" ? "ACCEPT" : "DENY",
-        role: input.roles,
-        sendNotification: input.notify,
-        view: input.view,
-      }),
-      method: "POST",
-      ...below(
-        at("files/{file_id}/accessproposals/{id}", {
+    Effect.gen(function* asked() {
+      yield* requirePersonApproval(resolveAccessProposal);
+      yield* theFileNow(input);
+      const asks = yield* ask(GoogleProposal, {
+        account: input.account,
+        method: "GET",
+        ...at("files/{file_id}/accessproposals/{id}", {
           file_id: input.file_id,
           id: input.id,
         }),
-        ":resolve"
-      ),
-    }).pipe(
-      Effect.tap(() =>
-        note({
-          proposal: {
-            action: input.action,
+      });
+      yield* heldTo(
+        "who asks for access",
+        (asks.requesterEmailAddress ?? null) === input.requester &&
+          (asks.recipientEmailAddress ?? null) === input.recipient
+      );
+      return yield* ask(Schema.Unknown, {
+        account: input.account,
+        body: given({
+          action: input.action === "accept" ? "ACCEPT" : "DENY",
+          role: input.roles,
+          sendNotification: input.notify,
+          view: input.view,
+        }),
+        method: "POST",
+        ...below(
+          at("files/{file_id}/accessproposals/{id}", {
             file_id: input.file_id,
             id: input.id,
-          },
-        })
-      ),
-      Effect.as({ action: input.action, id: input.id })
-    )
+          }),
+          ":resolve"
+        ),
+      }).pipe(
+        Effect.tap(() =>
+          note({
+            proposal: {
+              action: input.action,
+              file_id: input.file_id,
+              id: input.id,
+            },
+          })
+        ),
+        Effect.as({ action: input.action, id: input.id })
+      );
+    })
 );

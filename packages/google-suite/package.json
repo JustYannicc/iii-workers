@@ -9,6 +9,7 @@
     "./asking": "./src/asking.ts",
     "./mentions": "./src/mentions.ts",
     "./fields": "./src/fields.ts",
+    "./testing": "./src/testing.ts",
     "./words": "./src/words.ts"
   },
   "scripts": {

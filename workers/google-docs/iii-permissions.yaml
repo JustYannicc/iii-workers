@@ -11,9 +11,9 @@
 # person-approval), and refuses without it, since they tell someone or take something away for good:
 # comments::create, ::reply, ::update, ::delete and ::delete-reply, suggestions::create, ::accept,
 # ::reject and ::delete, and person-chips::insert. Keep them in approval-gate's always_ask, where no
-# mode or grant lifts it. documents::share, ::publish, ::move and approvals::request reach others too
-# and do not hold themselves to it yet: a deployment has to. The ::describe functions are what the
-# person reads there; they change nothing.
+# mode or grant lifts it. documents::share, ::publish and approvals::request always refuse, naming the
+# google-drive function that asks. The ::describe functions are what the person reads there; they
+# change nothing.
 #
 # Every other write is an edit a person can take back in the document's version history, or answers
 # what it removed or replaced, and gives nobody access, so it runs without asking.
@@ -28,6 +28,7 @@ rules:
   # Runs a script with the account's rights: no line can tell the person what it will do. It refuses
   # for now, and an agent never reaches it.
   - "!google-docs::extensions::run"
+  - google-docs::approvals::request::describe
   - google-docs::building-blocks::insert::describe
   - google-docs::comments::create::describe
   - google-docs::comments::delete::describe
@@ -35,6 +36,8 @@ rules:
   - google-docs::comments::reply::describe
   - google-docs::comments::update::describe
   - google-docs::documents::email::describe
+  - google-docs::documents::publish::describe
+  - google-docs::documents::share::describe
   - google-docs::extensions::run::describe
   - google-docs::person-chips::insert::describe
   - google-docs::reactions::add::describe

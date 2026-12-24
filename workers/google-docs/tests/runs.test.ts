@@ -4,6 +4,12 @@ import assert from "node:assert/strict";
 
 import { ServiceRefused } from "connect/service";
 import { Schema } from "effect";
+import {
+  createPermission,
+  startApproval,
+  updateAnyRevision,
+} from "google-drive/contracts";
+import { untyped } from "google-suite/testing";
 import { test } from "vitest";
 
 import {
@@ -12,13 +18,16 @@ import {
   deleteNamedRange,
   insertBuildingBlock,
   NotOffered,
+  publishDocument,
+  requestApproval,
   runExtension,
   updateDropdownDefinition,
   updateTextStyle,
+  shareDocument,
 } from "../src/contracts.ts";
 import { EDITS } from "../src/edit-kinds.ts";
 import { allHandlers } from "../src/functions.ts";
-import { asked, untyped } from "./approvals.ts";
+import { asked } from "./approvals.ts";
 import { DOCUMENT } from "./fixture.ts";
 
 const [first] = DOCUMENT.tabs;
@@ -52,7 +61,7 @@ test("a removed name comes back in the answer with where it was", async () => {
   const removed = await asked(
     deleteNamedRange,
     { document_id: "doc1", name: "greeting" },
-    { there }
+    { there: { document: there } }
   );
   assert.deepEqual(removed.changes[0]?.body, {
     requests: [{ deleteNamedRange: { name: "greeting" } }],
@@ -71,7 +80,7 @@ test("a removed name comes back in the answer with where it was", async () => {
   const elsewhere = await asked(
     deleteNamedRange,
     { document_id: "doc1", name: "greeting", tab_ids: ["t.notes"] },
-    { there }
+    { there: { document: there } }
   );
   assert.ok(elsewhere.result._tag === "Success");
   assert.deepEqual(elsewhere.result.success.before, []);
@@ -81,7 +90,7 @@ test("a removed dropdown list comes back in the answer; one that is not there is
   const removed = await asked(
     deleteDropdownDefinition,
     { definition_id: "kix.dd1", document_id: "doc1" },
-    { there }
+    { there: { document: there } }
   );
   assert.deepEqual(removed.changes[0]?.body, {
     requests: [
@@ -109,7 +118,7 @@ test("a removed dropdown list comes back in the answer; one that is not there is
   const missing = await asked(
     deleteDropdownDefinition,
     { definition_id: "kix.dd1", document_id: "doc1", tab_id: "t.notes" },
-    { there }
+    { there: { document: there } }
   );
   assert.ok(missing.failure instanceof ServiceRefused);
   assert.equal(missing.changes.length, 0);
@@ -282,16 +291,45 @@ test("what cannot act yet refuses though the person allowed it, and sends nothin
   }
 });
 
-test("each function says whom it acts for; the four that only call Drive say it once Drive's do", () => {
-  const unmarked = allHandlers.flatMap(({ spec }) =>
-    spec.readOnly === true || spec.onBehalf !== undefined ? [] : [spec.id]
+test("what Drive asks for is left to Drive's own function, named in the refusal", async () => {
+  const people = ["bo@example.com"];
+  for (const { failure, sent, route } of [
+    {
+      ...(await asked(shareDocument, {
+        document_id: "doc1",
+        email: "bo@example.com",
+        role: "reader",
+      })),
+      route: createPermission.id,
+    },
+    {
+      ...(await asked(publishDocument, {
+        document_id: "doc1",
+        published: true,
+      })),
+      route: updateAnyRevision.id,
+    },
+    {
+      ...(await asked(requestApproval, {
+        document_id: "doc1",
+        reviewers: people,
+      })),
+      route: startApproval.id,
+    },
+  ]) {
+    assert.ok(failure instanceof NotOffered);
+    assert.equal(failure.planned_route, route);
+    assert.equal(sent.length, 0);
+  }
+});
+
+test("each function says whom it acts for", () => {
+  assert.deepEqual(
+    allHandlers.flatMap(({ spec }) =>
+      spec.readOnly === true || spec.onBehalf !== undefined ? [] : [spec.id]
+    ),
+    []
   );
-  assert.deepEqual(unmarked.toSorted(), [
-    "google-docs::approvals::request",
-    "google-docs::documents::move",
-    "google-docs::documents::publish",
-    "google-docs::documents::share",
-  ]);
 });
 
 test("every edit says that a published document shows it", () => {

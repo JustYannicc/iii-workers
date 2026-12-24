@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
+import { heldTo } from "google-suite/asking";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { driveName } from "./as-read.ts";
 import {
   createDrive,
   deleteDrive,
@@ -12,6 +15,7 @@ import {
   hideDrive,
   listDrives,
   unhideDrive,
+  updateAnyDrive,
   updateDrive,
 } from "./contracts.ts";
 import { ask, at, note } from "./drive.ts";
@@ -128,57 +132,114 @@ export const createDriveLive = implement(createDrive, (input) =>
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives/update
-export const updateDriveLive = implement(updateDrive, (input) =>
+const update = (
+  input: {
+    readonly account?: string;
+    readonly as_admin?: boolean;
+    readonly id: string;
+  },
+  body: {
+    readonly colorRgb?: string;
+    readonly name?: string;
+    readonly restrictions?: typeof Restrictions.Type;
+    readonly themeId?: string;
+  }
+) =>
   one(
     input.account,
     {
-      body: given({
-        colorRgb: input.color,
-        name: input.name,
-        restrictions:
-          input.restrictions === undefined
-            ? undefined
-            : given({
-                adminManagedRestrictions: input.restrictions.admin_managed,
-                copyRequiresWriterPermission:
-                  input.restrictions.copy_requires_writer,
-                domainUsersOnly: input.restrictions.domain_users_only,
-                driveMembersOnly: input.restrictions.members_only,
-                sharingFoldersRequiresOrganizerPermission:
-                  input.restrictions.sharing_folders_requires_organizer,
-              }),
-        themeId: input.theme_id,
-      }),
+      body,
       method: "PATCH",
       ...at("drives/{id}", { id: input.id }),
       query: { useDomainAdminAccess: input.as_admin },
     },
-    { renamed: input.name !== undefined }
-  )
+    { renamed: body.name !== undefined }
+  );
+
+export const updateDriveLive = implement(updateDrive, (input) =>
+  Effect.gen(function* updateHandler() {
+    const was = yield* one(input.account, {
+      method: "GET",
+      ...at("drives/{id}", { id: input.id }),
+    });
+    const now = yield* update(
+      input,
+      given({ colorRgb: input.color, name: input.name })
+    );
+    return {
+      ...now,
+      before: given({
+        color: input.color === undefined ? undefined : was.color,
+        name: input.name === undefined ? undefined : was.name,
+      }),
+    };
+  })
+);
+
+/** The shared drive a call names, once it is called what the person read. */
+const theDriveNow = Effect.fnUntraced(function* theDriveNow(input: {
+  readonly account?: string;
+  readonly as_admin?: boolean;
+  readonly id: string;
+  readonly name_now: string;
+}) {
+  const name = yield* driveName(input.account, input.id, input.as_admin);
+  yield* heldTo("the shared drive's name", name === input.name_now);
+});
+
+export const updateAnyDriveLive = implement(updateAnyDrive, (input) =>
+  Effect.gen(function* updateAny() {
+    yield* requirePersonApproval(updateAnyDrive);
+    yield* theDriveNow(input);
+    const { restrictions } = input;
+    return yield* update(
+      input,
+      given({
+        colorRgb: input.color,
+        name: input.name,
+        restrictions:
+          restrictions === undefined
+            ? undefined
+            : given({
+                adminManagedRestrictions: restrictions.admin_managed,
+                copyRequiresWriterPermission: restrictions.copy_requires_writer,
+                domainUsersOnly: restrictions.domain_users_only,
+                driveMembersOnly: restrictions.members_only,
+                sharingFoldersRequiresOrganizerPermission:
+                  restrictions.sharing_folders_requires_organizer,
+              }),
+        themeId: input.theme_id,
+      })
+    );
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives/delete
 export const deleteDriveLive = implement(deleteDrive, (input) =>
-  ask(Schema.Unknown, {
-    account: input.account,
-    method: "DELETE",
-    ...at("drives/{id}", { id: input.id }),
-    query: {
-      allowItemDeletion: input.with_items,
-      useDomainAdminAccess: input.as_admin,
-    },
-  }).pipe(
-    Effect.tap(() =>
-      note({
-        shared_drive: {
-          deleted: true,
-          id: input.id,
-          with_items: input.with_items ?? false,
-        },
-      })
-    ),
-    Effect.as({ id: input.id })
-  )
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(deleteDrive);
+    yield* theDriveNow(input);
+    return yield* ask(Schema.Unknown, {
+      account: input.account,
+      method: "DELETE",
+      ...at("drives/{id}", { id: input.id }),
+      query: {
+        allowItemDeletion: input.with_items,
+        useDomainAdminAccess: input.as_admin,
+      },
+    }).pipe(
+      Effect.tap(() =>
+        note({
+          shared_drive: {
+            deleted: true,
+            id: input.id,
+            with_items: input.with_items ?? false,
+          },
+        })
+      ),
+      Effect.as({ id: input.id })
+    );
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives/hide

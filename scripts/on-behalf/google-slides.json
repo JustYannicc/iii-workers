@@ -2,8 +2,7 @@
   "sendsOrSpends": {
     "google-slides::comments::create": "a comment collaborators are notified of",
     "google-slides::comments::resolve": "Unsure: the comment's people are told",
-    "google-slides::presentations::publish": "publishes the presentation to the web",
-    "google-slides::presentations::share": "shares the presentation"
+    "google-slides::presentations::publish": "publishes the presentation to the web"
   },
   "backlog": [
     "google-slides::charts::create",

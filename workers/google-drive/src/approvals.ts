@@ -2,8 +2,11 @@ import { given } from "connect/service";
 // Approvals on a file. Reviewers' addresses go to Google and back to the caller, never onto the
 // wide event.
 import { Effect, Schema } from "effect";
+import { heldTo } from "google-suite/asking";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { theFileNow } from "./as-read.ts";
 import {
   approveApproval,
   cancelApproval,
@@ -130,69 +133,112 @@ export const getApprovalLive = implement(getApproval, (input) =>
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/start
 export const startApprovalLive = implement(startApproval, (input) =>
-  one(input, {
-    body: given({
-      dueTime: input.due_at,
-      fileContentChangeBehavior:
-        input.on_change === undefined
-          ? undefined
-          : { keep: "NO_APPROVAL_ACTION", reset: "RESET_APPROVAL" }[
-              input.on_change
-            ],
-      lockFile: input.lock_file,
-      message: input.message,
-      reviewerEmails: input.reviewers,
-    }),
-    method: "POST",
-    ...below(
-      at("files/{file_id}/approvals", { file_id: input.file_id }),
-      ":start"
-    ),
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(startApproval);
+    yield* theFileNow(input);
+    return yield* one(input, {
+      body: given({
+        dueTime: input.due_at,
+        fileContentChangeBehavior:
+          input.on_change === undefined
+            ? undefined
+            : { keep: "NO_APPROVAL_ACTION", reset: "RESET_APPROVAL" }[
+                input.on_change
+              ],
+        lockFile: input.lock_file,
+        message: input.message,
+        reviewerEmails: input.reviewers,
+      }),
+      method: "POST",
+      ...below(
+        at("files/{file_id}/approvals", { file_id: input.file_id }),
+        ":start"
+      ),
+    });
   })
 );
 
+/** The approval a call names, once it is on that file and was asked for by whom the person read. */
+const theApprovalNow = Effect.fnUntraced(function* theApprovalNow(input: {
+  readonly account?: string;
+  readonly file_id: string;
+  readonly file_name: string;
+  readonly id: string;
+  readonly mime_type: string;
+  readonly started_by: string | null;
+}) {
+  yield* theFileNow(input);
+  const { initiator } = yield* one(input, { method: "GET", ...on(input) });
+  yield* heldTo(
+    "who asked for the approval",
+    (initiator?.email ?? initiator?.name ?? null) === input.started_by
+  );
+});
+
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/approve (and
 // decline, cancel, comment: the same request with another verb)
-const answered =
-  (verb: "approve" | "decline" | "cancel" | "comment") =>
-  (input: {
+const answered = (
+  verb: "approve" | "decline" | "cancel" | "comment",
+  input: {
     readonly account?: string;
     readonly file_id: string;
     readonly id: string;
     readonly message?: string;
-  }) =>
-    one(input, {
-      body: given({ message: input.message }),
-      method: "POST",
-      ...below(on(input), ":{verb}", { verb }),
-    });
+  }
+) =>
+  one(input, {
+    body: given({ message: input.message }),
+    method: "POST",
+    ...below(on(input), ":{verb}", { verb }),
+  });
 
-export const approveApprovalLive = implement(
-  approveApproval,
-  answered("approve")
+export const approveApprovalLive = implement(approveApproval, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(approveApproval);
+    yield* theApprovalNow(input);
+    return yield* answered("approve", input);
+  })
 );
-export const declineApprovalLive = implement(
-  declineApproval,
-  answered("decline")
+export const declineApprovalLive = implement(declineApproval, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(declineApproval);
+    yield* theApprovalNow(input);
+    return yield* answered("decline", input);
+  })
 );
-export const cancelApprovalLive = implement(cancelApproval, answered("cancel"));
-export const commentApprovalLive = implement(
-  commentApproval,
-  answered("comment")
+export const cancelApprovalLive = implement(cancelApproval, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(cancelApproval);
+    yield* theApprovalNow(input);
+    return yield* answered("cancel", input);
+  })
+);
+export const commentApprovalLive = implement(commentApproval, (input) =>
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(commentApproval);
+    yield* theApprovalNow(input);
+    return yield* answered("comment", input);
+  })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/reassign
 export const reassignApprovalLive = implement(reassignApproval, (input) =>
-  one(input, {
-    body: given({
-      addReviewers: input.add?.map((email) => ({ addedReviewerEmail: email })),
-      message: input.message,
-      replaceReviewers: input.replace?.map((each) => ({
-        addedReviewerEmail: each.to,
-        removedReviewerEmail: each.from,
-      })),
-    }),
-    method: "POST",
-    ...below(on(input), ":reassign"),
+  Effect.gen(function* asked() {
+    yield* requirePersonApproval(reassignApproval);
+    yield* theApprovalNow(input);
+    return yield* one(input, {
+      body: given({
+        addReviewers: input.add?.map((email) => ({
+          addedReviewerEmail: email,
+        })),
+        message: input.message,
+        replaceReviewers: input.replace?.map((each) => ({
+          addedReviewerEmail: each.to,
+          removedReviewerEmail: each.from,
+        })),
+      }),
+      method: "POST",
+      ...below(on(input), ":reassign"),
+    });
   })
 );

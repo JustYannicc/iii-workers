@@ -1,17 +1,12 @@
-// Making, changing and removing files, without their bytes, and the labels on them.
+// Making and copying files, without their bytes.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { asking, change, closed } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
-import {
-  account,
-  Deleted,
-  Failure,
-  FileId,
-  Id,
-  NextPage,
-  PageInput,
-} from "./common.ts";
+import { FileName, NamedFolder } from "./asks.ts";
+import { account, Failure, FileId, Id } from "./common.ts";
 import { FileDetails } from "./files.ts";
 
 export const NewType = Schema.Literals([
@@ -23,10 +18,19 @@ export const NewType = Schema.Literals([
   "shortcut",
 ]);
 
-export const createFile = defineFunction({
-  ...writes,
+const target_id = Schema.optionalKey(
+  Id.annotate({ description: "For a shortcut: the file it points to." })
+);
+const aShortcutHasATarget = Schema.makeFilter(
+  (file: { readonly target_id?: string; readonly type: string }) =>
+    (file.type === "shortcut") === (file.target_id !== undefined)
+      ? undefined
+      : "target_id goes with type shortcut, and only with it."
+);
+
+export const createFile = change({
   description:
-    "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder. Only the account can open it, and whoever the folder is shared with, even where an organisation has new files start open to everyone in it. A file with bytes is google-drive::files::upload.",
+    "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder that is not shared. Only the account can open it, even where an organisation has new files start open to everyone in it. A shared folder is refused: google-drive::files::create-any asks the person. A file with bytes is google-drive::files::upload.",
   error: Failure,
   id: "google-drive::files::create",
   input: Schema.Struct({
@@ -35,83 +39,63 @@ export const createFile = defineFunction({
     name: Schema.NonEmptyString,
     parent_id: Schema.optionalKey(
       Id.annotate({
-        description: "The folder to put it in; My Drive's root unless given.",
-      })
-    ),
-    target_id: Schema.optionalKey(
-      Id.annotate({ description: "For a shortcut: the file it points to." })
-    ),
-    type: NewType,
-  }).check(
-    Schema.makeFilter((file) =>
-      (file.type === "shortcut") === (file.target_id !== undefined)
-        ? undefined
-        : "target_id goes with type shortcut, and only with it."
-    )
-  ),
-  output: FileDetails,
-});
-
-export const updateFile = defineFunction({
-  ...writes,
-  description:
-    "Changes a file of a Google Drive account: renames, describes or stars it, colors a folder, moves it between folders, moves it to or out of the trash (which can be undone, unlike google-drive::files::delete), locks it against edits, or sets whether editors may share it and viewers may download, print or copy it. Its content is not touched.",
-  error: Failure,
-  id: "google-drive::files::update",
-  input: Schema.Struct({
-    account,
-    add_parents: Schema.optionalKey(
-      Schema.Array(Id).annotate({ description: "Folders to add it to." })
-    ),
-    description: Schema.optionalKey(Schema.String),
-    id: FileId,
-    name: Schema.optionalKey(Schema.NonEmptyString),
-    remove_parents: Schema.optionalKey(
-      Schema.Array(Id).annotate({
-        description: "Folders to take it out of; with add_parents, a move.",
-      })
-    ),
-    editors_can_share: Schema.optionalKey(
-      Schema.Boolean.annotate({
         description:
-          "Editors may change who it is shared with; true by default. Not for files in shared drives, whose restrictions decide it.",
+          "The folder to put it in, one that is not shared; My Drive's root unless given.",
       })
     ),
-    folder_color: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)).annotate({
-        description: "A folder's color as #RRGGBB; Drive picks its nearest.",
-      })
-    ),
-    locked: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Lock the content against edits, or unlock it.",
-      })
-    ),
-    lock_reason: Schema.optionalKey(Schema.String),
-    starred: Schema.optionalKey(Schema.Boolean),
-    trashed: Schema.optionalKey(Schema.Boolean),
-    viewers_can_copy: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Commenters and viewers may download, print and copy it.",
-      })
-    ),
-  }).check(
-    Schema.makeFilter((change) =>
-      change.lock_reason === undefined || change.locked === true
-        ? undefined
-        : "lock_reason goes with locked true: Drive keeps a reason only on a lock."
-    )
-  ),
+    target_id,
+    type: NewType,
+  }).check(aShortcutHasATarget),
   output: FileDetails,
 });
 
-export const copyFile = defineFunction({
-  ...writes,
+const NEW = {
+  document: "a Google Doc",
+  drawing: "a Google Drawing",
+  folder: "a folder",
+  presentation: "Google Slides",
+  shortcut: "a shortcut",
+  spreadsheet: "a Google Sheet",
+} as const;
+
+export const { contract: createAnyFile, describe: describeCreateAnyFile } =
+  asking({
+    description:
+      "Creates what google-drive::files::create does in a shared folder or a shared drive, where everyone who has the folder gets it. A shortcut's title is seen by all of them, whether or not they can open the file it points to.",
+    error: Failure,
+    id: "google-drive::files::create-any",
+    input: Schema.Struct({
+      account,
+      description: Schema.optionalKey(Schema.String),
+      folder: closed(NamedFolder).annotate({
+        description: "The folder to put it in.",
+      }),
+      name: Schema.NonEmptyString,
+      target_id,
+      target_name: Schema.optionalKey(FileName),
+      type: NewType,
+    }).check(
+      aShortcutHasATarget,
+      Schema.makeFilter(
+        (file) =>
+          (file.target_id === undefined) === (file.target_name === undefined) ||
+          "target_name goes with target_id"
+      )
+    ),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Put ${NEW[input.type]} called ${whole(input.name)}${input.target_name === undefined ? "" : `, to ${whole(input.target_name)},`} into the Drive folder ${whole(input.folder.name)}, for everyone who has that folder${input.description === undefined ? "" : `, described as ${quoted(input.description, most)}`}`,
+        input.account
+      ),
+    output: FileDetails,
+  });
+
+export const copyFile = change({
   description:
     "Copies a file of a Google Drive account, optionally under a new name or into another folder. The copy goes next to the original unless parent_id says where. A shared folder, a Google Sheet, a Google Form and a shortcut are refused: google-drive::files::copy-any copies the first three once the person approved it, and a shortcut's file is copied by its own id. Folders cannot be copied.",
   error: Failure,
   id: "google-drive::files::copy",
-  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     id: FileId,
@@ -124,31 +108,6 @@ export const copyFile = defineFunction({
     ),
   }),
   output: FileDetails,
-});
-
-export const deleteFile = defineFunction({
-  ...writes,
-  description:
-    "Deletes a file of a Google Drive account for good, without the trash; a folder takes everything in it along. To be able to undo it, use google-drive::files::update with trashed true instead.",
-  error: Failure,
-  id: "google-drive::files::delete",
-  input: Schema.Struct({ account, id: FileId }),
-  output: Deleted,
-});
-
-export const emptyTrash = defineFunction({
-  ...writes,
-  description:
-    "Deletes everything in the trash of a Google Drive account, or of one shared drive, for good.",
-  error: Failure,
-  id: "google-drive::files::empty-trash",
-  input: Schema.Struct({
-    account,
-    drive_id: Schema.optionalKey(
-      Id.annotate({ description: "A shared drive; My Drive unless given." })
-    ),
-  }),
-  output: Schema.Struct({ emptied: Schema.Boolean }),
 });
 
 export const generateIds = defineFunction({
@@ -184,79 +143,4 @@ export const cseKeyService = defineFunction({
     kacls_id: Schema.NullOr(Schema.String),
     kacls_name: Schema.NullOr(Schema.String),
   }),
-});
-
-/** A label on a file: its fields, each with its values as text. */
-export const Label = Schema.Struct({
-  fields: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      type: Schema.String.annotate({
-        description: "text, integer, dateString, selection or user.",
-      }),
-      values: Schema.Array(Schema.String).annotate({
-        description:
-          "The values as text: dates as YYYY-MM-DD, people as email addresses.",
-      }),
-    })
-  ),
-  id: Schema.String,
-  revision_id: Schema.NullOr(Schema.String),
-});
-
-export const listLabels = defineFunction({
-  ...reads,
-  description:
-    "Lists the labels on a file of a Google Drive account (Google Workspace labels), with their field values.",
-  error: Failure,
-  id: "google-drive::labels::list",
-  input: Schema.Struct({
-    account,
-    file_id: FileId,
-    ...PageInput(100, "100"),
-  }),
-  output: Schema.Struct({
-    labels: Schema.Array(Label),
-    next_page_token: NextPage,
-  }),
-});
-
-const Values = Schema.optionalKey(Schema.Array(Schema.String));
-
-export const modifyLabels = defineFunction({
-  ...writes,
-  description:
-    "Adds, changes or removes labels on a file of a Google Drive account, all or none. Answers the labels added or changed.",
-  error: Failure,
-  id: "google-drive::labels::modify",
-  input: Schema.Struct({
-    account,
-    changes: Schema.Array(
-      Schema.Struct({
-        fields: Schema.optionalKey(
-          Schema.Array(
-            Schema.Struct({
-              dates: Values.annotate({ description: "As YYYY-MM-DD." }),
-              field_id: Schema.String,
-              integers: Values.annotate({
-                description: "Whole numbers, as text.",
-              }),
-              selections: Values.annotate({ description: "Choice ids." }),
-              texts: Values,
-              unset: Schema.optionalKey(Schema.Boolean),
-              users: Values.annotate({ description: "Email addresses." }),
-            })
-          )
-        ),
-        label_id: Schema.String,
-        remove: Schema.optionalKey(
-          Schema.Boolean.annotate({
-            description: "Take the label off the file.",
-          })
-        ),
-      })
-    ).check(Schema.isMinLength(1)),
-    file_id: FileId,
-  }),
-  output: Schema.Struct({ labels: Schema.Array(Label) }),
 });

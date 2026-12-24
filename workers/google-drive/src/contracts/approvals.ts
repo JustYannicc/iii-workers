@@ -1,8 +1,11 @@
 // Approvals: asking named people to approve a file, and their answers.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { asking, closed } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
+import { fileOf, Moment, onFile, Who, who } from "./asks.ts";
 import {
   account,
   Email,
@@ -12,7 +15,6 @@ import {
   NextPage,
   PageInput,
   Person,
-  RFC3339,
 } from "./common.ts";
 
 export const Approval = Schema.Struct({
@@ -67,74 +69,139 @@ export const getApproval = defineFunction({
   output: Approval,
 });
 
-export const startApproval = defineFunction({
-  ...writes,
-  description:
-    "Asks people to approve a file of a Google Drive account. Drive emails them; lock_file stops edits while it runs.",
-  error: Failure,
-  id: "google-drive::approvals::start",
-  input: Schema.Struct({
-    account,
-    due_at: Schema.optionalKey(RFC3339),
-    file_id: FileId,
-    lock_file: Schema.optionalKey(Schema.Boolean),
-    message: Message,
-    on_change: Schema.optionalKey(
-      Schema.Literals(["reset", "keep"]).annotate({
-        description:
-          "When the file changes during the approval: reset the answers given (RESET_APPROVAL) or keep them.",
-      })
-    ),
-    reviewers: Schema.Array(Email).check(Schema.isMinLength(1)),
-  }),
-  output: Approval,
-});
+const saying = (message: string | undefined, most: number) =>
+  message === undefined ? "" : `, saying ${quoted(message, most)}`;
+const people = (emails: readonly string[]) => emails.map(whole).join(", ");
 
-const answer = (verb: "approve" | "decline" | "cancel", does: string) =>
-  defineFunction({
-    ...writes,
-    description: does,
+/** Every step of an approval is emailed. https://developers.google.com/workspace/drive/api/guides/approvals */
+const TOLD = "Who asked and every reviewer get an email";
+
+export const { contract: startApproval, describe: describeStartApproval } =
+  asking({
+    description:
+      "Asks people to approve a file of a Google Drive account. Drive emails them; lock_file stops edits while it runs, and the last approval locks the file unless on_change is keep.",
     error: Failure,
-    id: `google-drive::approvals::${verb}`,
-    input: Schema.Struct({ ...Target, message: Message }),
+    id: "google-drive::approvals::start",
+    input: Schema.Struct({
+      ...onFile,
+      due_at: Schema.optionalKey(Moment),
+      lock_file: Schema.optionalKey(Schema.Boolean),
+      message: Message,
+      on_change: Schema.optionalKey(
+        Schema.Literals(["reset", "keep"]).annotate({
+          description:
+            "When the file changes during the approval: reset the answers given (RESET_APPROVAL) or keep them.",
+        })
+      ),
+      reviewers: Schema.Array(Email).check(Schema.isMinLength(1)),
+    }),
+    line: (input) =>
+      fitted((most) => {
+        const rules = [
+          input.lock_file === undefined
+            ? ""
+            : `, ${input.lock_file ? "locked against edits from now on" : "not locked meanwhile"}`,
+          input.on_change === undefined
+            ? ""
+            : `, an edit ${input.on_change === "keep" ? "keeps" : "takes back"} answers given`,
+        ].join("");
+        return `Ask ${people(input.reviewers)} to approve ${fileOf(input)}${input.due_at === undefined ? "" : ` by ${input.due_at}`}${rules}${saying(input.message, most)}. They get an email`;
+      }, input.account),
     output: Approval,
   });
 
-export const approveApproval = answer(
-  "approve",
-  "Approves an approval on a file, as one of its reviewers."
-);
-export const declineApproval = answer(
-  "decline",
-  "Declines an approval on a file, as one of its reviewers."
-);
-export const cancelApproval = answer(
-  "cancel",
-  "Cancels an approval on a file, as the person who started it."
-);
+const onApproval = { ...onFile, id: Id, started_by: Who };
 
-export const commentApproval = defineFunction({
-  ...writes,
-  description: "Adds a comment to an approval on a file, without answering it.",
-  error: Failure,
-  id: "google-drive::approvals::comment",
-  input: Schema.Struct({ ...Target, message: Schema.NonEmptyString }),
-  output: Approval,
-});
+const answer = (
+  verb: "approve" | "decline" | "cancel",
+  does: string,
+  says: string,
+  then: string
+) =>
+  asking({
+    description: does,
+    error: Failure,
+    id: `google-drive::approvals::${verb}`,
+    input: Schema.Struct({ ...onApproval, message: Message }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `${says} ${who(input.started_by)} for ${fileOf(input)}${saying(input.message, most)}. ${then}${TOLD}`,
+        input.account
+      ),
+    output: Approval,
+  });
 
-export const reassignApproval = defineFunction({
-  ...writes,
+export const { contract: approveApproval, describe: describeApproveApproval } =
+  answer(
+    "approve",
+    "Approves an approval on a file, as one of its reviewers. The last one to approve locks the file, unless it was started otherwise.",
+    "Approve what was asked by",
+    "The last yes may lock the file. "
+  );
+export const { contract: declineApproval, describe: describeDeclineApproval } =
+  answer(
+    "decline",
+    "Declines an approval on a file, as one of its reviewers, which ends it.",
+    "Decline what was asked by",
+    "That ends it. "
+  );
+export const { contract: cancelApproval, describe: describeCancelApproval } =
+  answer(
+    "cancel",
+    "Cancels an approval on a file, as the person who started it.",
+    "Cancel the approval asked by",
+    ""
+  );
+
+export const { contract: commentApproval, describe: describeCommentApproval } =
+  asking({
+    description:
+      "Adds a comment to an approval on a file, without answering it.",
+    error: Failure,
+    id: "google-drive::approvals::comment",
+    input: Schema.Struct({ ...onApproval, message: Schema.NonEmptyString }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Comment ${quoted(input.message, most)} on the approval asked by ${who(input.started_by)} for ${fileOf(input)}. ${TOLD}`,
+        input.account
+      ),
+    output: Approval,
+  });
+
+export const {
+  contract: reassignApproval,
+  describe: describeReassignApproval,
+} = asking({
   description:
     "Adds reviewers to an approval in progress, or hands a reviewer's part to someone else; a reviewer who answered cannot be replaced.",
   error: Failure,
   id: "google-drive::approvals::reassign",
   input: Schema.Struct({
-    ...Target,
+    ...onApproval,
     add: Schema.optionalKey(Schema.Array(Email)),
     message: Message,
     replace: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ from: Email, to: Email }))
+      Schema.Array(closed(Schema.Struct({ from: Email, to: Email })))
     ),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (input) =>
+        (input.add ?? []).length + (input.replace ?? []).length > 0 ||
+        "give add or replace"
+    )
+  ),
+  line: (input) =>
+    fitted((most) => {
+      const { add = [], replace = [] } = input;
+      const does = [
+        ...(add.length === 0 ? [] : [`ask ${people(add)} too`]),
+        ...replace.map(
+          ({ from, to }) => `ask ${whole(to)} instead of ${whole(from)}`
+        ),
+      ].join(", ");
+      return `In the approval asked by ${who(input.started_by)} for ${fileOf(input)}: ${does}${saying(input.message, most)}. ${TOLD}`;
+    }, input.account),
   output: Approval,
 });

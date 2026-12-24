@@ -13,6 +13,7 @@ export {
 export {
   copyForm,
   renameForm,
+  describeShareForm,
   shareForm,
   trashForm,
 } from "./contracts/files.ts";

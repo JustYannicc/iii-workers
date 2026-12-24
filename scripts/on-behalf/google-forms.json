@@ -1,8 +1,7 @@
 {
   "sendsOrSpends": {
     "google-forms::forms::send": "sends the form to people",
-    "google-forms::forms::set-publish-settings": "Unsure: publishes the form to respondents",
-    "google-forms::forms::share": "shares the form"
+    "google-forms::forms::set-publish-settings": "Unsure: publishes the form to respondents"
   },
   "backlog": [
     "google-forms::forms::batch-update",

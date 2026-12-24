@@ -1,8 +1,11 @@
 // Who may do what with a file or shared drive, and the requests for access waiting on it.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { asking } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
+import { fileOf, isFolder, Moment, onFile, Who, who } from "./asks.ts";
 import {
   account,
   Deleted,
@@ -12,7 +15,6 @@ import {
   Id,
   NextPage,
   PageInput,
-  RFC3339,
 } from "./common.ts";
 
 export const Role = Schema.Literals([
@@ -64,14 +66,45 @@ export const getPermission = defineFunction({
   output: Permission,
 });
 
-export const createPermission = defineFunction({
-  ...writes,
+/** What each role may do, as the person approving reads it. */
+const MAY: ReadonlyMap<string, string> = new Map([
+  ["commenter", "read and comment"],
+  ["fileOrganizer", "read, edit, move and delete (content manager)"],
+  ["organizer", "do everything, sharing included (manager)"],
+  ["owner", "do everything, as its owner"],
+  ["reader", "read"],
+  ["writer", "edit"],
+]);
+const may = (role: string) => MAY.get(role) ?? whole(role);
+
+/** What sharing a folder or a shared drive takes along. */
+const withAll = (type: string) =>
+  isFolder(type) ? " with everything in it" : "";
+
+const until = (time: string | undefined) =>
+  time === undefined ? "" : `, until ${time}`;
+
+/** Who a permission is for. */
+const WHOM = {
+  anyone: () => "ANYONE who has the link",
+  domain: ({ domain = "" }) => `everyone at ${whole(domain)}`,
+  group: ({ email = "" }) => `the group ${whole(email)}`,
+  user: ({ email = "" }) => whole(email),
+} satisfies Record<
+  string,
+  (input: { domain?: string; email?: string }) => string
+>;
+
+export const {
+  contract: createPermission,
+  describe: describeCreatePermission,
+} = asking({
   description:
-    "Shares a file or shared drive of a Google Drive account: with a person or group by email, with a domain, or with anyone who has the link. Drive emails people and groups unless notify is false. Making someone owner needs transfer_ownership true.",
+    "Shares a file or shared drive of a Google Drive account: with a person or group by email, with a domain, or with anyone who has the link. Drive emails people and groups unless notify is false. Making someone owner needs transfer_ownership true, and only they can give it back.",
   error: Failure,
   id: "google-drive::permissions::create",
   input: Schema.Struct({
-    account,
+    ...onFile,
     allow_discovery: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
@@ -86,8 +119,7 @@ export const createPermission = defineFunction({
     email: Schema.optionalKey(
       Email.annotate({ description: "For type user or group." })
     ),
-    expires_at: Schema.optionalKey(RFC3339),
-    file_id: On,
+    expires_at: Schema.optionalKey(Moment),
     message: Schema.optionalKey(
       Schema.String.annotate({
         description: "Words for the notification email.",
@@ -101,35 +133,131 @@ export const createPermission = defineFunction({
     role: Role,
     transfer_ownership: Schema.optionalKey(Schema.Boolean),
     type: Schema.Literals(["user", "group", "domain", "anyone"]),
-  }),
+  }).check(
+    Schema.makeFilter((input) => {
+      const mailed = input.type === "user" || input.type === "group";
+      if (mailed !== (input.email !== undefined)) {
+        return "email goes with type user or group, and only with them";
+      }
+      if ((input.type === "domain") !== (input.domain !== undefined)) {
+        return "domain goes with type domain, and only with it";
+      }
+      if (mailed && input.allow_discovery !== undefined) {
+        return "allow_discovery goes with type domain or anyone";
+      }
+      if (
+        !mailed &&
+        (input.notify !== undefined || input.message !== undefined)
+      ) {
+        return "notify and message go with type user or group: a domain or anyone is not emailed";
+      }
+      if (input.message !== undefined && input.notify === false) {
+        return "message goes in the email that notify false does not send";
+      }
+      if ((input.role === "owner") !== (input.transfer_ownership === true)) {
+        return "role owner needs transfer_ownership true, and only it";
+      }
+      return input.role !== "owner" ||
+        (input.type === "user" && input.notify !== false)
+        ? true
+        : "only a person, type user, can be made owner, and Drive always emails them";
+    })
+  ),
+  line: (input) =>
+    fitted((most) => {
+      const whom = WHOM[input.type](input);
+      if (input.role === "owner") {
+        return `GIVE AWAY ${fileOf(input)}${withAll(input.mime_type)} to ${whom}, who then owns it: only they can give it back${until(input.expires_at)}. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
+      }
+      const found =
+        input.allow_discovery === undefined
+          ? ""
+          : `, ${input.allow_discovery ? "and find it by search" : "by its link only"}`;
+      const told =
+        input.notify === false
+          ? ". They are not emailed"
+          : `. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
+      return `Let ${whom} ${may(input.role)}${until(input.expires_at)}${found}: ${fileOf(input)}${withAll(input.mime_type)}${input.email === undefined ? "" : told}`;
+    }, input.account),
   output: Permission,
 });
 
-export const updatePermission = defineFunction({
-  ...writes,
+/** The permission a call names, as the person reads it. */
+const onPermission = {
+  ...onFile,
+  id: Id,
+  role_now: Schema.String.annotate({
+    description:
+      "Its role as google-drive::permissions::list gives it, for the person approving the call. Another one is refused.",
+  }),
+  whom: Schema.String.annotate({
+    description:
+      "Whose it is, for the person approving the call: the email, the domain, or anyone, as google-drive::permissions::list gives it. Another one is refused.",
+  }),
+};
+const holder = (whom: string) =>
+  whom === "anyone" ? "anyone who has the link" : whole(whom);
+
+export const {
+  contract: updatePermission,
+  describe: describeUpdatePermission,
+} = asking({
   description:
-    "Changes a permission of a file or shared drive: its role or when it ends. Making someone owner needs transfer_ownership true.",
+    "Changes a permission of a file or shared drive: its role or when it ends. Making someone owner needs transfer_ownership true, and only they can give it back.",
   error: Failure,
   id: "google-drive::permissions::update",
   input: Schema.Struct({
-    account,
-    expires_at: Schema.optionalKey(RFC3339),
-    file_id: On,
-    id: Id,
-    remove_expiration: Schema.optionalKey(Schema.Boolean),
+    ...onPermission,
+    expires_at: Schema.optionalKey(Moment),
+    remove_expiration: Schema.optionalKey(Schema.Literal(true)),
     role: Schema.optionalKey(Role),
     transfer_ownership: Schema.optionalKey(Schema.Boolean),
-  }),
+  }).check(
+    Schema.makeFilter((input) => {
+      if (
+        input.role === undefined &&
+        input.expires_at === undefined &&
+        input.remove_expiration === undefined
+      ) {
+        return "give role, expires_at or remove_expiration";
+      }
+      if (
+        input.expires_at !== undefined &&
+        input.remove_expiration !== undefined
+      ) {
+        return "give expires_at or remove_expiration, not both";
+      }
+      return (input.role === "owner") === (input.transfer_ownership === true)
+        ? true
+        : "role owner needs transfer_ownership true, and only it";
+    })
+  ),
+  line: (input) =>
+    fitted(() => {
+      const file = `${fileOf(input)}${withAll(input.mime_type)}`;
+      const ends = `${until(input.expires_at)}${input.remove_expiration === true ? ", with no end" : ""}`;
+      return input.role === "owner"
+        ? `GIVE AWAY ${file} to ${holder(input.whom)}, who may ${may(input.role_now)} now and then owns it: only they can give it back${ends}`
+        : `Change what ${holder(input.whom)} may do with ${file}: ${may(input.role_now)} now, ${input.role === undefined ? "the same" : may(input.role)} then${ends}`;
+    }, input.account),
   output: Permission,
 });
 
-export const deletePermission = defineFunction({
-  ...writes,
+export const {
+  contract: deletePermission,
+  describe: describeDeletePermission,
+} = asking({
   description:
     "Stops sharing a file or shared drive with one person, group, domain or link.",
   error: Failure,
   id: "google-drive::permissions::delete",
-  input: Schema.Struct({ account, file_id: On, id: Id }),
+  input: Schema.Struct(onPermission),
+  line: (input) =>
+    fitted(
+      () =>
+        `Stop sharing ${fileOf(input)}${withAll(input.mime_type)} with ${holder(input.whom)}, who may ${may(input.role_now)} now`,
+      input.account
+    ),
   output: Deleted,
 });
 
@@ -175,23 +303,24 @@ export const getAccessProposal = defineFunction({
   output: AccessProposal,
 });
 
-export const resolveAccessProposal = defineFunction({
-  ...writes,
+export const {
+  contract: resolveAccessProposal,
+  describe: describeResolveAccessProposal,
+} = asking({
   description:
     "Accepts or denies a request for access to a file. Accepting gives the roles named; Drive emails the requester unless notify is false.",
   error: Failure,
   id: "google-drive::access-proposals::resolve",
   input: Schema.Struct({
-    account,
+    ...onFile,
     action: Schema.Literals(["accept", "deny"]),
-    file_id: FileId,
     id: Id,
     notify: Schema.optionalKey(Schema.Boolean),
+    recipient: Who,
+    requester: Who,
     roles: Schema.optionalKey(
       Schema.Array(Schema.Literals(["reader", "commenter", "writer"])).annotate(
-        {
-          description: "What to give; needed to accept.",
-        }
+        { description: "What to give; needed to accept." }
       )
     ),
     view: Schema.optionalKey(
@@ -199,7 +328,28 @@ export const resolveAccessProposal = defineFunction({
         description: "Only for a request on a published view.",
       })
     ),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (input) =>
+        (input.action === "accept") === (input.roles ?? []).length > 0 ||
+        "roles are what accepting gives: name at least one, and none to deny"
+    )
+  ),
+  line: (input) =>
+    fitted(() => {
+      const asks =
+        input.requester === input.recipient
+          ? who(input.recipient)
+          : `${who(input.recipient)}, for whom ${who(input.requester)} asks,`;
+      const file = `${input.view === undefined ? "" : "the published view of "}${fileOf(input)}${withAll(input.mime_type)}`;
+      const told =
+        input.notify === false
+          ? "They are not emailed"
+          : `${who(input.requester)} gets an email`;
+      return input.action === "accept"
+        ? `Let ${asks} ${(input.roles ?? []).map(may).join(" and ")}: ${file}. ${told}`
+        : `Refuse ${asks} access to ${file}. ${told}`;
+    }, input.account),
   output: Schema.Struct({
     action: Schema.Literals(["accept", "deny"]),
     id: Schema.String,
