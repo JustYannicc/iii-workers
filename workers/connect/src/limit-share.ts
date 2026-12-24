@@ -12,6 +12,17 @@ export const renewsAt = (reading: Reading): number | undefined =>
     ? undefined
     : reading.observed_at + reading.every_seconds * 1000);
 
+/** Counts of requests, which renew by themselves. Money, credits and storage are gone once used. */
+const RENEWING: ReadonlySet<Reading["unit"]> = new Set([
+  "points",
+  "requests",
+  "units",
+]);
+
+/** A count of requests whose renewal the service does not say: most often one of a minute. */
+export const isUndated = (reading: Reading): boolean =>
+  renewsAt(reading) === undefined && RENEWING.has(reading.unit);
+
 export const isOver = (reading: Reading, now: number): boolean => {
   const at = renewsAt(reading);
   return at !== undefined && at <= now;

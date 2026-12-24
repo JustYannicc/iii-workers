@@ -40,7 +40,8 @@ A person opens the `url`; `connect::accounts::list` then shows the account as `c
 | `most_answer_megabytes` | `10` | The largest answer handed on, in MiB. Every answer travels through the engine as one message; a larger one fails with `AnswerTooLarge` |
 | `app_name` | `iii` | The name on a service's consent page when the worker registers itself there. After a change the next sign-in registers a new app under the new name; accounts already connected keep renewing with the app they signed in with |
 | `check_every_hours` | `6` | How often each account is checked against its service |
-| `tell_person` | `true` | Whether connect tells you, through `notify`, that a connection ends soon, needs you or could not be checked for long |
+| `limit_warning_percent` | `10` | From which share left, in percent, a limit is marked on the page and the person's device is told |
+| `tell_person` | `true` | Whether connect tells you, through `notify`, that a connection ends soon, needs you or could not be checked for long, or that a limit is nearly used up |
 | `tell_unchecked_hours` | `24` | How long the checks of a website account must have failed to finish before connect tells you, 1 to 720 |
 | `renew_ahead_seconds` | `120` | How long before a token runs out it is renewed |
 | `renew_again_seconds` | `10` | After a service could not be reached to renew, how long calls for that account fail at once before it is asked again |
@@ -957,7 +958,9 @@ When a connection ends soon, stopped working and only a person can renew it, or 
 - **Taken back:** once the account works again, has a new end or is removed, connect takes its notice back (`notify::withdraw`), and tries again at the next look when `notify` does not answer. Turning `tell_person` off takes back those that stand. Turned on again, connect tells once of each account that is still broken.
 - **Not delivered** is not told: when `notify` or `messages` is not there or the chat was written to too often, the next look tries again, and six hours later when there is no chat to write to. A notice the person's device did not take yet is `notify`'s to finish, and connect does not send it again. When `notify` could not write its records, the next look sends the same notice again, which `notify` knows by its `deliveryId`. Without an answer it goes again a day later under the same id: a device gets it once, a chat once a day until an answer comes. When `notify` cannot say whether the device got it, a new one goes a day later, and then no more: iii shows it. Without `notify` on the engine nothing is sent; the account still carries its `ends`.
 
-The setting `tell_person` turns it off. What the end of an account comes from: the service's own answer, its description's `lasts`, or, for an account a worker signs in, the `ends_at` of its report (WhatsApp unlinks a phone that stays away for about two weeks).
+**A limit nearly used up** goes to the person's device instead, through the queue of `notify`: once when no more than `limit_warning_percent` of a service's limit is left, and again only after the limit renewed or came back to 5 points above that (where a service has several limits and does not name which, only after it renewed). One that all accounts of an app share is told of once. The same look every ten minutes reads what connect already knows and asks no service. A limit that renews within the hour, or a count of requests whose renewal the service does not say, is left to the page. Without a device (`notify::status` is not there, or does not say `device: true`) nothing is sent, not even to the chat. A notice the queue did not take is handed over again at the next look under the same id, which the queue sends once at most.
+
+The setting `tell_person` turns all of it off. What the end of an account comes from: the service's own answer, its description's `lasts`, or, for an account a worker signs in, the `ends_at` of its report (WhatsApp unlinks a phone that stays away for about two weeks).
 
 ## What still needs a person
 

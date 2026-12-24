@@ -85,6 +85,7 @@ import { GitHubTokens } from "./github-tokens.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
 import { renewKeys, settleRenewals } from "./key-renewal.ts";
+import { tellLowLimits } from "./limit-notices.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
 import { moveTold, tellPerson } from "./notices.ts";
@@ -304,7 +305,16 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
         )
       )
     );
-    log.set({ connect: { ...result, told } });
+    const low = yield* tellLowLimits(
+      (id) => known.find((service) => service.id === id)?.name ?? id
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("limits running low were not looked at", cause).pipe(
+          Effect.as(0)
+        )
+      )
+    );
+    log.set({ connect: { ...result, told, told_limits: low } });
     return result;
   })
 );

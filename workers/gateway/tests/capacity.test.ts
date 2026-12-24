@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 
 import { call, memoryState } from "iii-effect";
+import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { runwayOf } from "../src/capacity.ts";
@@ -8,7 +10,7 @@ import type { CapacitySample, SampledAccount } from "../src/capacity.ts";
 import { capacityRunway, capacitySample } from "../src/contracts.ts";
 import { list } from "./balance-fixtures.ts";
 import { FIXTURE_NOW } from "./fixtures.ts";
-import { harness } from "./harness.ts";
+import { harness, instance } from "./harness.ts";
 
 const HOUR = 3_600_000;
 const NOW = Date.parse("2026-12-15T12:00:00.000Z");
@@ -170,4 +172,129 @@ test("the runway goes by a Codex account's own week, whatever order the headers 
   );
   // An account without a reading of its own counts as used up here, so the runway errs early.
   assert.equal(await leftOf(models), 0);
+});
+
+test("a sample leaves out who nobody can use, and says how many warnings it gave", async () => {
+  const memory = memoryState();
+  const written: string[] = [];
+  const state: typeof memory = (id, payload) => {
+    if (id === stateSet.id) {
+      written.push(JSON.stringify(payload));
+    }
+    return memory(id, payload);
+  };
+  const [entry] = list().files;
+  const stub = harness(
+    {
+      "auth-files": {
+        body: {
+          files: [
+            { ...entry, auth_index: "on" },
+            { ...entry, auth_index: "again" },
+            { ...entry, auth_index: "off", disabled: true },
+            {
+              ...entry,
+              auth_index: "signed-out",
+              unavailable: true,
+              cooldowns: [],
+            },
+          ],
+        },
+      },
+    },
+    { state }
+  );
+  const sampled = await stub.run(call(capacitySample, {}));
+  assert.ok(sampled._tag === "Success");
+  const [event] = await stub.eventsOf(capacitySample.id);
+  assert.deepEqual(event?.gateway, {
+    capacity: { accounts: 4, instances: 1, warned: 0 },
+  });
+  const said = (part: RegExp) =>
+    written.flatMap((text) => text.match(part) ?? []).length;
+  // The one turned off, the one signed out and the second one of one subscription.
+  assert.equal(said(/\\*"out\\*":true/gu), 3);
+  assert.equal(said(/\\*"long\\*":\{/gu), 4);
+});
+
+test("a sample tells of accounts that are used up, also where another instance cannot be read", async () => {
+  const { layer: notify, queue } = deviceQueue();
+  const [entry] = list().files;
+  assert.ok(entry);
+  const spent = {
+    ...entry,
+    quota: {
+      ...entry.quota,
+      signals: {
+        "Anthropic-Ratelimit-Unified-7d-Reset": String(
+          Math.floor(Date.now() / 1000) + 86_400
+        ),
+        "Anthropic-Ratelimit-Unified-7d-Status": "rejected",
+        "Anthropic-Ratelimit-Unified-7d-Utilization": "1",
+      },
+    },
+  };
+  const away = { ...instance, name: "away", url: "https://away.example.com" };
+  const stub = harness(
+    {},
+    {
+      instances: [instance, away],
+      notify,
+      respond: ({ url }) =>
+        url.origin === instance.url
+          ? { body: { files: [spent] } }
+          : "unreachable",
+      state: memoryState(),
+    }
+  );
+  const sampled = await stub.run(call(capacitySample, {}));
+  assert.equal(sampled._tag, "Failure");
+  assert.deepEqual(
+    queue.handed.map(({ title, urgency }) => [title, urgency]),
+    [["Claude on main: weekly limit used up", "urgent"]]
+  );
+});
+
+test("a proxy that started again with a hold alone is not told of under another name", async () => {
+  const { layer: notify, queue } = deviceQueue();
+  const [entry] = list().files;
+  assert.ok(entry);
+  const until = Math.floor(Date.now() / 1000) + 7200;
+  const held = {
+    ...entry,
+    cooldowns: [
+      {
+        reason: "credential_quota",
+        remaining_seconds: 7200,
+        retry_at: new Date(until * 1000).toISOString(),
+        scope: "credential",
+      },
+    ],
+    unavailable: true,
+  };
+  const signals = {
+    "Anthropic-Ratelimit-Unified-5h-Reset": String(until),
+    "Anthropic-Ratelimit-Unified-5h-Status": "rejected",
+    "Anthropic-Ratelimit-Unified-5h-Utilization": "1",
+    "Anthropic-Ratelimit-Unified-7d-Reset": String(until + 86_400),
+    "Anthropic-Ratelimit-Unified-7d-Status": "allowed",
+    "Anthropic-Ratelimit-Unified-7d-Utilization": "0.3",
+  };
+  const state = memoryState();
+  for (const quota of [
+    { ...entry.quota, signals },
+    { ...entry.quota, signals: {} },
+  ]) {
+    const stub = harness(
+      { "auth-files": { body: { files: [{ ...held, quota }] } } },
+      { notify, state }
+    );
+    // oxlint-disable-next-line no-await-in-loop -- the second reading follows on the first.
+    const sampled = await stub.run(call(capacitySample, {}));
+    assert.equal(sampled._tag, "Success");
+  }
+  assert.deepEqual(
+    queue.handed.map(({ title }) => title),
+    ["Claude: 5-hour limit used up"]
+  );
 });

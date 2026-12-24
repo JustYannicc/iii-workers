@@ -7,6 +7,7 @@
   "exports": {
     "./changes": "./src/changes.ts",
     "./config": "./src/config.ts",
+    "./device-notice": "./src/device-notice.ts",
     "./egress-contracts": "./src/egress-contracts.ts",
     "./front-door": "./src/front-door.ts",
     "./generation": "./src/generation.ts",
@@ -34,6 +35,7 @@
     "./storage-error": "./src/storage-error.ts",
     "./stream": "./src/stream.ts",
     "./testing/database": "./tests/support/database.ts",
+    "./testing/device-notice": "./tests/support/device-notice.ts",
     "./testing/schedule": "./tests/support/schedule.ts",
     "./tool-gate": "./src/tool-gate.ts",
     "./tools": "./src/tools.ts",

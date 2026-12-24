@@ -22,7 +22,7 @@ const unitMinutes = new Map([
 ]);
 
 /** A window's length: the vendor's minutes, else read from a name such as 7d or 5h. */
-const minutesOf = (window: Window): number | undefined => {
+export const minutesOf = (window: Window): number | undefined => {
   if (window.windowMinutes !== undefined) {
     return window.windowMinutes > 0 ? window.windowMinutes : undefined;
   }
@@ -35,7 +35,7 @@ const minutesOf = (window: Window): number | undefined => {
 const CODEX_OWN = new Set(["primary", "secondary"]);
 
 /** The limits of the account as a whole. One model's week says nothing of what the account has left. */
-const ownWindows = ({ kind, limits }: RuleAccountFacts) =>
+export const ownWindows = ({ kind, limits }: RuleAccountFacts) =>
   kind === "codex"
     ? limits.windows.filter(({ name }) => CODEX_OWN.has(name))
     : limits.windows;
