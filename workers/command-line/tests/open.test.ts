@@ -171,6 +171,10 @@ test("credentials are blanked in lines of JSON and after a byte order mark too",
   );
   assert.equal(masked('\uFEFF{"token":"x"}'), '{"token":"[withheld]"}');
   assert.equal(masked("token: x"), "token: x");
+  assert.equal(
+    masked(`[{"token":"x"}]\n{"token":"y"}${" ".repeat(20)}\r\n`),
+    '[{"token":"[withheld]"}]\n{"token":"[withheld]"}\n'
+  );
   // Megabytes of blank lines after what begins as JSON are read once, not again and again.
   const blank = `{}${"\n".repeat(4_000_000)}`;
   assert.equal(masked(blank), blank);

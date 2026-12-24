@@ -140,6 +140,8 @@ export const passOn = (
     query === undefined ||
     !at.parts.every(isPlain) ||
     !isEncoded(pathname) ||
+    // A log as lines: connect passes on whole answers, and the tool would show nothing for it.
+    searchParams.get("format") === "lines" ||
     // A form in parts is an upload, and there are no files here.
     /^multipart\//iu.test(ask.content_type) ||
     namesIn(searchParams, ask.body).some((name) =>
