@@ -443,6 +443,7 @@ const known = {
   organizer_now: null,
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
+  version: '"1"',
   summary_now: "Plants",
 };
 

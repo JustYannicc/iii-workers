@@ -73,6 +73,7 @@ for (const [kind, long] of TEXTS) {
     repeats_now: true,
     start_now: "2026-12-09T10:00:00.000-06:00",
     summary_now: long,
+    version: '"1"',
   };
   const when = {
     end: "2026-12-10T12:00:00-06:00",
@@ -228,6 +229,7 @@ const event = {
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
   summary_now: "Plants",
+  version: '"1"',
 };
 
 test("guests who do not fit are counted in the line, which says the call is refused, and it is", async () => {

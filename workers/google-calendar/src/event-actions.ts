@@ -27,7 +27,7 @@ import {
   isAsRead,
   isTheirOwnWhole,
   isWholeAsRead,
-  readThere,
+  readToChange,
   sendIfStillAs,
   stillAs,
 } from "./event-now.ts";
@@ -82,7 +82,7 @@ export const deleteEventLive = implement(deleteEvent, (input) =>
     yield* noted(input.id);
     const { account, calendar_id = PRIMARY } = input;
     yield* notAnothersPrimary(account, calendar_id, deleteAnyEvent);
-    const event = yield* readThere(input);
+    const event = yield* readToChange(input);
     yield* leftTo(deleteAnyEvent, "not_made_again", isGooglesOwn(event));
     yield* leftTo(deleteAnyEvent, "status", statusOf(event) !== null);
     yield* isTheirOwnWhole(input, event, deleteAnyEvent, true);
@@ -96,7 +96,7 @@ export const deleteAnyEventLive = implement(deleteAnyEvent, (input) =>
     yield* takesAll(deleteAnyEvent, input);
     yield* noted(input.id);
     yield* isCalled(input.account, input.calendar_id, input.calendar_name);
-    const event = yield* readThere(input);
+    const event = yield* readToChange(input);
     yield* isWholeAsRead(input, event, input);
     yield* heldTo(
       "event",
@@ -132,7 +132,7 @@ export const moveEventLive = implement(moveEvent, (input) =>
     yield* takesAll(moveEvent, input);
     yield* noted(input.id);
     const { account, calendar_id = PRIMARY, destination } = input;
-    const event = yield* readThere(input);
+    const event = yield* readToChange(input);
     yield* isTheirOwnWhole(input, event, moveAnyEvent, true);
     // Those who see it now would lose it, and moving it back shows it to them again, which asks.
     for (const each of [calendar_id, destination]) {
@@ -153,7 +153,7 @@ export const moveAnyEventLive = implement(moveAnyEvent, (input) =>
     const { account, destination } = input;
     yield* isCalled(account, input.calendar_id, input.calendar_name);
     yield* isCalled(account, destination, input.destination_name);
-    const event = yield* readThere(input);
+    const event = yield* readToChange(input);
     yield* isWholeAsRead(input, event, input);
     yield* heldTo(
       "event",
@@ -178,7 +178,7 @@ export const respondLive = implement(respond, (input) =>
     const calendarId = input.calendar_id ?? PRIMARY;
     log.set({ responded: { event_id: input.id, response: input.response } });
     yield* isCalled(input.account, calendarId, input.calendar_name);
-    const event = yield* readThere(input);
+    const event = yield* readToChange(input);
     const me = selfOf(event);
     if (me === undefined) {
       return yield* new NotInvited({ event_id: input.id });

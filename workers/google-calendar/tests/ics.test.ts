@@ -178,6 +178,7 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     colorId: "3",
     description: "Weekly",
     end: { dateTime: "2026-12-09T11:00:00Z" },
+    etag: '"1"',
     hangoutLink: "https://meet.google.com/abc-defg-hij",
     id: "e1",
     organizer: { email: "ada@example.com", self: true },
@@ -197,6 +198,7 @@ test("a copy of an event keeps what it is and gets its own times and a new Meet 
     start: "2026-12-10T10:00:00Z",
     start_now: "2026-12-09T10:00:00Z",
     summary_now: "Review",
+    version: '"1"',
   };
   const has: Route = ({ path }) => {
     if (path.endsWith("/acl")) {

@@ -244,7 +244,7 @@ export const duplicateAnyEvent = defineFunction({
   ...DUPLICATE,
   approvalDescribe: describeId(DUPLICATE),
   description: `Copies an event where google-calendar::events::duplicate refuses: with its guests, whom Google invites to the copy; one whose details everyone who sees the calendar reads; or into somebody else's primary calendar, one everyone on the internet can see, or another somebody else has access to. Dates of a repeating event changed one by one are copied as they were. ${ASKS}`,
-  error: Schema.Union([SendFailure, BadTimes]),
+  error: EventSendFailure,
   input: DuplicateInput.check(
     showsWhole(duplicateLine),
     Schema.makeFilter(({ repeats_now, start, time_zone }) =>

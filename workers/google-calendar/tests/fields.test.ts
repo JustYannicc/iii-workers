@@ -113,6 +113,8 @@ const onEvent = {
   repeats_now: [{ repeats_now: true }],
   start_now: [{ start_now: "2026-12-09T11:00:00-06:00" }],
   summary_now: [{ summary_now: "Pots" }, { summary_now: null }],
+  // Which version it is says nothing to a person; it holds the event to all they read of it.
+  version: KNOWN_BY_ITS_NAME,
 };
 const send_updates = [
   { send_updates: "all" as const },
@@ -128,6 +130,7 @@ const event = {
   organizer_now: null,
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
+  version: '"1"',
   summary_now: "Plants",
 };
 const when = {
