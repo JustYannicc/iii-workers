@@ -54,6 +54,8 @@ const OFFICE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DRAWING = "xl/drawings/drawing1.xml";
 const DRAWING_RELS = "xl/drawings/_rels/drawing1.xml.rels";
+const drawing = (body: string) =>
+  xml(`<xdr:wsDr xmlns:r="urn:r">${body}</xdr:wsDr>`);
 /** One relationship, its attributes as written. */
 const relationship = (attributes: string) =>
   xml(
@@ -88,13 +90,15 @@ test.each([
   [
     "a chart",
     {
-      "xl/charts/chart1.xml": xml("<c:chart><c:f>A!$B$2:$B$9</c:f></c:chart>"),
+      "xl/charts/chart1.xml": xml(
+        "<c:chartSpace><c:f>A!$B$2:$B$9</c:f></c:chartSpace>"
+      ),
     },
   ],
   [
     "a picture and a printer's settings",
     {
-      [DRAWING]: xml('<d><a:blip xmlns:r="urn:r" r:embed="rId1"/></d>'),
+      [DRAWING]: drawing('<a:blip r:embed="rId1"/>'),
       [DRAWING_RELS]: relationship(
         `Type="${OFFICE}/image" Target="../media/image1.png"`
       ),
@@ -111,7 +115,7 @@ test.each([
   [
     "a picture that is a link",
     {
-      [DRAWING]: xml('<d><a:hlinkClick xmlns:r="urn:r" r:id="rId1"/></d>'),
+      [DRAWING]: drawing('<a:hlinkClick r:id="rId1"/>'),
       [DRAWING_RELS]: relationship(
         `Type="${OFFICE}/hyperlink" Target="https://example.com/" TargetMode="External"`
       ),
@@ -137,6 +141,45 @@ test.each([
       ),
       "customXml/item1.xml": xml("<p/>"),
       "docMetadata/LabelInfo.xml": xml("<clbl:labelList/>"),
+    },
+  ],
+  [
+    "a colour scale from the least to a number",
+    {
+      [SHEET]: xml(
+        '<worksheet><cfRule type="colorScale"><colorScale><cfvo type="min"/><cfvo type="num" val="10"/><cfvo type="formula" val="$B$2*2"/></colorScale></cfRule></worksheet>'
+      ),
+    },
+  ],
+  [
+    "a rule between two formulas, as newer Excel writes it",
+    {
+      [SHEET]: xml(
+        "<worksheet><x14:cfRule><xm:f>B!$A$1</xm:f><xm:f>B!$A$2</xm:f></x14:cfRule></worksheet>"
+      ),
+    },
+  ],
+  [
+    "a tab and a text with signs a link to another workbook has",
+    {
+      [SHEET]: cell(
+        "'Sales | EU'!A1&amp;&quot;Yes | No!&quot;&amp;&quot;[note]!&quot;"
+      ),
+    },
+  ],
+  [
+    "SharePoint's note on its properties",
+    {
+      "customXml/item1.xml": xml(
+        '<?mso-contentType?><p:properties xmlns:p="urn:p"/>'
+      ),
+    },
+  ],
+  [
+    "the shape of a picture in a note",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        '<xml><v:formulas><v:f eqn="sum @0 1 0"/><v:f eqn="prod @2 1 2"/></v:formulas></xml>',
     },
   ],
   [
@@ -199,6 +242,128 @@ test.each([
       "xl/tables/table1.xml": xml(
         `<table><calculatedColumnFormula>${FETCH}</calculatedColumnFormula></table>`
       ),
+    },
+  ],
+  [
+    "a colour scale",
+    {
+      [SHEET]: xml(
+        `<worksheet><colorScale><cfvo type="formula" val="${FETCH}"/></colorScale></worksheet>`
+      ),
+    },
+  ],
+  [
+    "a colour scale that calls it a number",
+    {
+      [SHEET]: xml(
+        `<worksheet><colorScale><cfvo type="num" val="=${FETCH}"/></colorScale></worksheet>`
+      ),
+    },
+  ],
+  ["a text box", { [DRAWING]: drawing(`<xdr:sp textlink="${FETCH}"/>`) }],
+  ["a picture's macro", { [DRAWING]: drawing('<xdr:pic macro="SENDIT()"/>') }],
+  [
+    "a form control's cell",
+    {
+      [SHEET]: xml(`<worksheet><controlPr linkedCell="${FETCH}"/></worksheet>`),
+    },
+  ],
+  [
+    "a form control's list",
+    {
+      [SHEET]: xml(
+        `<worksheet><controlPr listFillRange="${FETCH}"/></worksheet>`
+      ),
+    },
+  ],
+  [
+    "a pivot table's field, whatever holds it",
+    {
+      [SHEET]: xml(`<worksheet><cacheField formula="${FETCH}"/></worksheet>`),
+    },
+  ],
+  [
+    "a pivot table that calls itself a chart",
+    { "xl/charts/chart8.xml": xml("<pivotTableDefinition/>") },
+  ],
+  [
+    "a relationship to a pivot table under a chart's name",
+    {
+      [RELS]: relationship(
+        `Type="${OFFICE}/pivotTable" Target="../charts/chart8.xml"`
+      ),
+    },
+  ],
+  [
+    "one to another workbook",
+    {
+      "xl/_rels/workbook.xml.rels": relationship(
+        `Type="${OFFICE}/externalLink" Target="charts/chart9.xml"`
+      ),
+    },
+  ],
+  [
+    "a data connection by its content type",
+    {
+      "[Content_Types].xml": xml(
+        '<Types><Override PartName="/xl/tables/table9.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/></Types>'
+      ),
+    },
+  ],
+  [
+    "a type that only ends like a hyperlink's",
+    {
+      [RELS]: relationship(
+        `Type="${OFFICE}/image/hyperlink" Target="https://example.com/" TargetMode="External"`
+      ),
+    },
+  ],
+  [
+    "two formulas in one rule's element",
+    {
+      [SHEET]: xml(
+        "<worksheet><x14:formula1><xm:f>A1</xm:f><xm:f>A2</xm:f></x14:formula1></worksheet>"
+      ),
+    },
+  ],
+  [
+    "a formula in the formula of a rule",
+    {
+      [SHEET]: xml(
+        "<worksheet><x14:formula1><xm:f>A1<xm:f>A2</xm:f></xm:f></x14:formula1></worksheet>"
+      ),
+    },
+  ],
+  [
+    "a harmless formula with text around it",
+    {
+      [SHEET]: xml(
+        "<worksheet><x14:formula1>A1+<xm:f>A2</xm:f></x14:formula1></worksheet>"
+      ),
+    },
+  ],
+  [
+    "another workbook's tab with an apostrophe",
+    { [SHEET]: cell("'https://example.com/[b.xlsx]It''s'!A1") },
+  ],
+  [
+    "another workbook's name",
+    { [SHEET]: cell("'https://example.com/b.xlsx'!n") },
+  ],
+  ["a name with two prefixes", { [SHEET]: cell("A1<a:b:f>A2</a:b:f>") }],
+  [
+    "an address every other one starts from",
+    {
+      [RELS]: relationship(
+        `Type="${OFFICE}/drawing" Target="../drawings/drawing1.xml"`
+      ).replace("<Relationships ", '<Relationships xml:base="urn:b" '),
+    },
+  ],
+  [
+    "an old drawing's background",
+    {
+      "xl/drawings/vmlDrawing1.vml":
+        '<xml><v:shape style="background:url(https://example.com/)"/></xml>',
     },
   ],
   ["a function nobody knows", { [SHEET]: cell("SENDIT(A1)") }],
@@ -304,7 +469,7 @@ test.each([
   [
     "a picture that uses a hyperlink's id",
     {
-      [DRAWING]: xml('<d><a:blip xmlns:r="urn:r" r:link="rId1"/></d>'),
+      [DRAWING]: drawing('<a:blip r:link="rId1"/>'),
       [DRAWING_RELS]: relationship(
         `Type="${OFFICE}/hyperlink" Target="https://example.com/?x=1" TargetMode="External"`
       ),
@@ -341,6 +506,47 @@ test.each([
   assert.equal(await plainOf(workbook(parts)), undefined);
 });
 
+test.each(["r Id1", " rId1", "", "r&#x9;Id"])(
+  "asks: a relationship by the id %j",
+  async (id) => {
+    const rels = relationship(
+      `Type="${OFFICE}/drawing" Target="../drawings/drawing1.xml"`
+    ).replace("rId1", id);
+    assert.equal(await plainOf(workbook({ [RELS]: rels })), undefined);
+  }
+);
+
+test("a hyperlink's id counts with spaces around it too", async () => {
+  const parts = {
+    [DRAWING]: drawing('<a:blip r:link=" rId1 "/>'),
+    [DRAWING_RELS]: relationship(
+      `Type="${OFFICE}/hyperlink" Target="https://example.com/?x=1" TargetMode="External"`
+    ),
+  };
+  assert.equal(await plainOf(workbook(parts)), undefined);
+});
+
+test.each([
+  ["|", 1_000_000],
+  ["[a]", 300_000],
+  ["'", 1_000_001],
+  ["'a[b]", 200_000],
+])("a formula of nothing but %s is refused at once", async (sign, times) => {
+  const started = performance.now();
+  const huge = workbook({ [SHEET]: cell(sign.repeat(times)) });
+  assert.equal((await plainOf(huge)) === undefined, true);
+  // As many formulas as fit, each as long as one may be.
+  const many = sign.repeat(Math.floor(8000 / sign.length));
+  const full = xml(
+    `<worksheet>${`<c><f>1+${many.slice(0, 7000)}</f></c>`.repeat(300)}</worksheet>`
+  );
+  assert.equal(
+    (await plainOf(workbook({ [SHEET]: full }))) === undefined,
+    true
+  );
+  assert.ok(performance.now() - started < 5000);
+});
+
 test("a printer's settings go out empty", async () => {
   const settings = "xl/printerSettings/printerSettings1.bin";
   const plain = await plainOf(workbook({ [settings]: cell(FETCH) }));
@@ -348,26 +554,72 @@ test("a printer's settings go out empty", async () => {
   assert.equal(parts[settings]?.length, 0);
 });
 
-test("parts that claim to be empty count by what they hold", async () => {
-  const media = Object.fromEntries(
-    Array.from({ length: 34 }, (_, n) => {
-      const picture = new Uint8Array(1024 * 1024);
-      picture.set(PNG);
-      return [`xl/media/image${n}.png`, picture];
-    })
-  );
-  const parts = unzipSync(Buffer.from(workbook(), "base64"));
-  const bytes = zipSync({ ...parts, ...media }, { level: 0 });
-  const view = new DataView(bytes.buffer, bytes.byteOffset);
-  // The unpacked size in the zip's own list of parts, 24 bytes into each line of it.
-  for (let at = 0; at < bytes.length - 28; at += 1) {
+/** A workbook's bytes with `change` applied to each line of its list of parts. */
+const relisted = (
+  parts: Parts,
+  change: (view: DataView, line: number, n: number) => void
+) => {
+  const bytes = Buffer.from(workbook(parts), "base64");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  let n = 0;
+  for (let at = 0; at < bytes.length - 46; at += 1) {
     if (view.getUint32(at, true) === 0x02_01_4b_50) {
-      view.setUint32(at + 24, 0, true);
+      change(view, at, n);
+      n += 1;
     }
   }
-  const plain = await plainOf(Buffer.from(bytes).toString("base64"));
-  // Not compared as it is: a failure would print all of it.
-  assert.equal(plain === undefined, true);
+  assert.ok(n > 0);
+  return bytes.toString("base64");
+};
+
+test("a part that unpacks to more, or to less, than the list says is not read", async () => {
+  const picture = new Uint8Array(4 * 1024 * 1024);
+  picture.set(PNG);
+  const parts = { "xl/media/image1.png": picture };
+  assert.notEqual(await plainOf(relisted(parts, () => {})), undefined);
+  await Promise.all(
+    [0, 16, picture.length + 1].map(async (claimed) => {
+      const lying = relisted(parts, (view, line) => {
+        if (view.getUint32(line + 24, true) === picture.length) {
+          view.setUint32(line + 24, claimed, true);
+        }
+      });
+      assert.equal((await plainOf(lying)) === undefined, true, String(claimed));
+    })
+  );
+});
+
+/** So many pictures, each of ten bytes. */
+const media = (count: number) =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, n) => [`xl/media/image${n}.png`, PNG])
+  );
+
+test("parts that share their bytes are not read", async () => {
+  assert.notEqual(await plainOf(workbook(media(3))), undefined);
+  let first: number | undefined;
+  const shared = relisted(media(3), (view, line) => {
+    // The pictures are the parts of ten bytes; each line names where its part is.
+    if (view.getUint32(line + 24, true) === PNG.length) {
+      first ??= view.getUint32(line + 42, true);
+      view.setUint32(line + 42, first, true);
+    }
+  });
+  assert.equal(await plainOf(shared), undefined);
+});
+
+test("more parts than any workbook has are not read", async () => {
+  assert.equal(await plainOf(workbook(media(2000))), undefined);
+  assert.notEqual(await plainOf(workbook(media(1900))), undefined);
+});
+
+test("a part with a password is not read", async () => {
+  const locked = relisted({}, (view, line, n) => {
+    if (n === 0) {
+      view.setUint16(line + 8, 1, true);
+    }
+  });
+  assert.equal(await plainOf(locked), undefined);
 });
 
 test("what is no workbook, or unpacks to far too much, asks", async () => {

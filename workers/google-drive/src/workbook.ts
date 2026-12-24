@@ -7,10 +7,11 @@
 // looked at. XML is read to its end, a picture has to begin as one, and a printer's settings, which
 // nobody here can read, go out empty.
 import { Effect, Option } from "effect";
-import { unzipSync, zipSync } from "fflate";
-import type { UnzipFileInfo } from "fflate";
 
+import { isKnownPart, rootOf, XML_NAME } from "./workbook-kinds.ts";
 import { readPart } from "./workbook-part.ts";
+import { unzip, zip } from "./zip.ts";
+import type { Part } from "./zip.ts";
 
 export const EXCEL =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -19,34 +20,11 @@ export const EXCEL =
 const MOST_UNPACKED = 32 * 1024 * 1024;
 const MOST_PARTS = 2000;
 
-/**
- * The parts of a workbook that hold cells, their looks, tables, charts, pictures and notes, and
- * what Office notes of the file itself. Left out, and so a no: macros, data connections and
- * queries, links to other workbooks, pictures from an address (richData), pivot tables' stored
- * sources, embedded files and add-ins.
- */
-const KNOWN_PARTS = [
-  /^\[content_types\]\.xml$/u,
-  /^_rels\/\.rels$/u,
-  /^docprops\/(?:(?:app|core|custom)\.xml|thumbnail\.jpeg)$/u,
-  /^docmetadata\/labelinfo\.xml$/u,
-  /^customxml\/(?:_rels\/)?item(?:props)?\d*\.xml(?:\.rels)?$/u,
-  /^xl\/featurepropertybag\/featurepropertybag\.xml$/u,
-  /^xl\/(?:workbook|styles|sharedstrings|calcchain|metadata)\.xml$/u,
-  /^xl\/_rels\/workbook\.xml\.rels$/u,
-  /^xl\/theme\/theme\d*\.xml$/u,
-  /^xl\/(?:worksheets|chartsheets)\/(?:_rels\/)?sheet\d*\.xml(?:\.rels)?$/u,
-  /^xl\/tables\/table\d*\.xml$/u,
-  /^xl\/drawings\/(?:_rels\/)?(?:drawing|vmldrawing|commentsdrawing)\d*\.(?:xml|vml)(?:\.rels)?$/u,
-  /^xl\/charts\/(?:_rels\/)?(?:chart|style|colors)\d*\.xml(?:\.rels)?$/u,
-  /^xl\/(?:comments\d*|comments\/comment\d*)\.xml$/u,
-  /^xl\/(?:threadedcomments|persons)\/[a-z]+\d*\.xml$/u,
-  /^xl\/media\/[a-z]+\d*\.(?:png|jpe?g|gif|bmp|emf|wmf|tiff?)$/u,
-  /^xl\/printersettings\/printersettings\d*\.bin$/u,
-];
-const XML = /\.(?:xml|rels|vml)$/u;
 /** `_rels/sheet1.xml.rels` holds the relationships of `sheet1.xml`. */
 const RELATIONS = /_rels\/(?<part>[^/]*)\.rels$/iu;
+
+const isFolder = (name: string, size: number) =>
+  name.endsWith("/") && size === 0;
 
 /** How each kind of picture begins, in hex: `.` stands for any digit. */
 const PICTURES: readonly (readonly [RegExp, RegExp])[] = [
@@ -65,35 +43,22 @@ const isPicture = (name: string, bytes: Uint8Array) => {
   );
 };
 
-/** The workbook's parts, or undefined when it holds one that is not known, or too much. */
-const partsOf = (bytes: Uint8Array) => {
-  const seen = new Set<string>();
+/** Whether every part is known, none is there twice, and all of them together are not too much. */
+const isWorkbook = (
+  list: readonly { readonly name: string; readonly size: number }[]
+) => {
+  const names = new Set(list.map(({ name }) => name.toLowerCase()));
   let size = 0;
-  let known = true;
-  const parts = unzipSync(bytes, {
-    filter: ({ name, originalSize, size: packed }: UnzipFileInfo) => {
-      if (name.endsWith("/")) {
-        return false;
-      }
-      const lower = name.toLowerCase();
-      // Each is only what the zip says of itself.
-      size += Math.max(originalSize, packed);
-      known &&=
-        !seen.has(lower) &&
-        seen.size < MOST_PARTS &&
-        size <= MOST_UNPACKED &&
-        KNOWN_PARTS.some((part) => part.test(lower));
-      seen.add(lower);
-      return known;
-    },
-  });
-  let unpacked = 0;
-  for (const { length } of Object.values(parts)) {
-    unpacked += length;
+  for (const each of list) {
+    size += each.size;
   }
-  return known && unpacked <= MOST_UNPACKED && seen.has("xl/workbook.xml")
-    ? parts
-    : undefined;
+  return (
+    names.size === list.length &&
+    list.length <= MOST_PARTS &&
+    size <= MOST_UNPACKED &&
+    names.has("xl/workbook.xml") &&
+    [...names].every(isKnownPart)
+  );
 };
 
 /**
@@ -102,36 +67,45 @@ const partsOf = (bytes: Uint8Array) => {
  */
 export const plainWorkbook = (base64: string) =>
   Effect.gen(function* plainWorkbookOf() {
-    const parts = yield* Effect.try(() =>
-      partsOf(Buffer.from(base64, "base64"))
+    // Folders have a line of their own in some zips, and nothing in them.
+    const parts = yield* unzip(Buffer.from(base64, "base64"), (list) =>
+      isWorkbook(list.filter(({ name, size }) => !isFolder(name, size)))
     );
     if (parts === undefined) {
       return;
     }
     const utf8 = new TextDecoder("utf-8", { fatal: true });
-    const names = Object.keys(parts);
     const links = new Map<string, ReadonlySet<string>>();
+    const read: Part[] = [];
     // Relationships first: they say which ids of the part beside them are hyperlinks.
-    for (const name of [
-      ...names.filter((each) => RELATIONS.test(each)),
-      ...names.filter((each) => !RELATIONS.test(each)),
+    for (const { bytes, name } of [
+      ...parts.filter((each) => RELATIONS.test(each.name)),
+      ...parts.filter((each) => !RELATIONS.test(each.name)),
     ]) {
       const lower = name.toLowerCase();
-      const bytes = parts[name] ?? new Uint8Array();
-      if (lower.endsWith(".bin")) {
-        parts[name] = new Uint8Array();
-      } else if (XML.test(lower)) {
+      if (isFolder(name, bytes.length)) {
+        continue;
+      }
+      if (XML_NAME.test(name)) {
         const xml = yield* Effect.try(() => utf8.decode(bytes));
-        const { hyperlinks, plain } = yield* readPart(xml, links.get(lower));
+        const { hyperlinks, plain } = yield* readPart(xml, {
+          links: links.get(lower),
+          root: rootOf(lower),
+        });
         if (!plain) {
           return;
         }
         links.set(lower.replace(RELATIONS, "$<part>"), hyperlinks);
-      } else if (!isPicture(lower, bytes)) {
+        read.push({ bytes, name });
+      } else if (lower.endsWith(".bin")) {
+        read.push({ bytes: new Uint8Array(), name });
+      } else if (isPicture(lower, bytes)) {
+        read.push({ bytes, name });
+      } else {
         return;
       }
     }
-    return Buffer.from(zipSync(parts, { level: 3 })).toString("base64");
+    return (yield* zip(read)).toString("base64");
   }).pipe(
     // Not a zip, not whole, or not XML: nobody has read it.
     Effect.option,
