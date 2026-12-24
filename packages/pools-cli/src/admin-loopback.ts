@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server } from "node:http";
+import { connect } from "node:net";
 
 import { Schema } from "effect";
 
@@ -19,7 +20,9 @@ interface Flow {
 const invalid = () =>
   new NoticeError("Invalid administrator sign-in callback.");
 const expired = () =>
-  new NoticeError("Administrator sign-in timed out. Start again.");
+  new NoticeError(
+    "Administrator sign-in timed out. Close its browser tab, then start again."
+  );
 
 export const callbackCode = (
   remote: string | undefined,
@@ -69,26 +72,46 @@ const occupied = (port: number) => {
   );
 };
 
-// Port 0 takes a free port from the OS.
+const unusable = (port: number) =>
+  new NoticeError(
+    `Cannot listen on port ${port} of 127.0.0.1, which this pool requires for administrator sign-in. No sign-in was opened.`
+  );
+const codeOf = (error: Error) => ("code" in error ? error.code : undefined);
+
+// macOS lets a listener on 127.0.0.1 start beside one on all addresses, which
+// would take over the port when this command ends. Only a refused connection
+// shows that nothing listens there.
+const requireUnused = async (port: number) => {
+  const socket = connect({ host: "127.0.0.1", port });
+  try {
+    await once(socket, "connect", { signal: AbortSignal.timeout(2000) });
+  } catch (error) {
+    if (error instanceof Error && codeOf(error) === "ECONNREFUSED") {
+      return;
+    }
+    throw unusable(port);
+  } finally {
+    socket.destroy();
+  }
+  throw occupied(port);
+};
+
 const listen = async (port: number) => {
   const server = createServer();
   server.maxRequestsPerSocket = 1;
   server.listen({ host: "127.0.0.1", port, exclusive: true });
-  try {
-    await once(server, "listening");
-  } catch (error) {
-    if (port === 0) {
-      throw error;
-    }
-    throw error instanceof Error &&
-      "code" in error &&
-      error.code === "EADDRINUSE"
-      ? occupied(port)
-      : new NoticeError(
-          `Cannot listen on port ${port} of 127.0.0.1, which this pool requires for administrator sign-in. No sign-in was opened.`
-        );
-  }
+  await once(server, "listening");
   return server;
+};
+const listenFixed = async (port: number) => {
+  await requireUnused(port);
+  try {
+    return await listen(port);
+  } catch (error) {
+    throw error instanceof Error && codeOf(error) === "EADDRINUSE"
+      ? occupied(port)
+      : unusable(port);
+  }
 };
 const release = (server: Server) => {
   server.close();
@@ -121,6 +144,7 @@ export const loopbackCode = async (
   now: () => number,
   start: (redirectUri: string) => Promise<Flow>
 ) => {
+  // Port 0 takes a free port from the OS.
   let server = await listen(0);
   try {
     const offered = portOf(server);
@@ -129,7 +153,7 @@ export const loopbackCode = async (
       // The pool fixed the callback port. Hold it before the browser learns the
       // sign-in address, or stop: another port would never match at the issuer.
       release(server);
-      server = await listen(flow.port);
+      server = await listenFixed(flow.port);
     }
     const host = `127.0.0.1:${flow.port}`;
     const origin = `http://${host}`;
