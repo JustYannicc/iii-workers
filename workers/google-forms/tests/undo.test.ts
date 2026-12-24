@@ -418,6 +418,9 @@ const PAIRS = Struct.keys(KINDS).flatMap((from) =>
     .filter((to) => to !== from)
     .map((to) => ({ from, to }))
 );
+/** What an update says of in `gone`. */
+const REPLACED_WHOLE =
+  /"(?:choiceQuestion|dateQuestion|grading|scaleQuestion)":/u;
 const LOST = { generalFeedback: { text: "Well" }, pointValue: 0 };
 
 for (const { from, to } of PAIRS) {
@@ -444,6 +447,9 @@ for (const { from, to } of PAIRS) {
         requests: [
           {
             ...asObject(change),
+            ...(REPLACED_WHOLE.test(JSON.stringify(change))
+              ? { gone: {} }
+              : undefined),
             asks_now,
             item_id: "a1",
             item_kind_now: "question",
@@ -496,6 +502,7 @@ test("a question of a kind nobody here knows is not half undone", async () => {
         ...asObject(givenBack(before, ["a1"])),
         ...change,
         asks_now: "short_answer",
+        gone: {},
       },
     ],
   });
@@ -511,6 +518,7 @@ test("a short answer becomes checkboxes in one line, with ordinary choices", asy
     requests: [
       {
         asks_now: "short_answer",
+        gone: {},
         item_id: "a1",
         item_kind_now: "question",
         item_title_now: "How was your stay with us this year?",
@@ -547,6 +555,9 @@ test("every change of kind says from what to what, and what may go", async () =>
       requests: [
         {
           asks_now: from,
+          ...(REPLACED_WHOLE.test(JSON.stringify(KINDS[to]))
+            ? { gone: {} }
+            : undefined),
           item_id: "a1",
           item_kind_now: "question" as const,
           item_title_now: "Capital?",

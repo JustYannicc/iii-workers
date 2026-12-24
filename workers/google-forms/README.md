@@ -58,7 +58,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 
 | Function | Does |
 | --- | --- |
-| `google-forms::forms::get` | Title, description, whether it is published and takes answers, its responder link, and its questions and sections by title |
+| `google-forms::forms::get` | Title, description, whether it is published and takes answers, its responder link, and its questions, sections and other items, each with what is in it (`content`): choices, points and right answers too |
 | `google-forms::forms::create` | A new form with a title and nothing else, as a draft |
 | `google-forms::forms::batch-update` | Google's own batchUpdate requests on a draft: add, change or move items, change the title, description or settings |
 | `google-forms::forms::batch-update-any` | **Asks.** The same on a published form, and what a draft's needs approval for |
@@ -117,6 +117,7 @@ Whatever people who answer a form see, whoever loses it, and whatever is lost fo
 
 - **What the person reads.** Every field of the call, with its value, in 256 characters. A long text is cut where it can be seen, with its length; addresses, links, account names and a file's name in Drive never are. A call that does not fit is refused: change less at once, such as a question's kind first, and its grading or the rest of its choices after; until then people see the question as the first call left it.
 - **What they read is held to.** The call carries the form's title or name, whether it is published, an item's id, kind and title, a question's own kind (`asks`), and the title of each section its choices lead to (`sections_now`), as they are now. The worker reads them again after the approval, and fails with `NotWhatWasApproved`, changing nothing, when one is otherwise.
+- **What an update leaves out goes.** Google replaces choices, a grading, a scale, a date and a video whole. So an `updateItem` that gives one says in `gone` exactly what of it goes, `{}` when nothing does: `choices` left out; `leads`, the choices that stay and no longer lead anywhere; `right_answers`; `links` in feedback; and `parts`, such as `other_choice`, `shuffle`, `feedback_when_wrong`, `high_label` or `video_width`. `content` in `google-forms::forms::get` shows what is there. The person reads what goes before what comes in its place, and when anything else would go by then, nothing changes. For example, `{"gone": {"choices": ["Zug"]}, "updateItem": {…}}` beside the item's id, kind and title. What goes because a question becomes one of another field, such as a text instead of choices, is not listed: the line says from which kind to which. On a draft nothing is named, and `before` hands all of it back.
 - **Sharing** gives rights and does not ask by itself yet: a deployment keeps `google-forms::forms::share` in `approval-gate`'s `always_ask`.
 - **Whose form it is** is not looked at when its contents change: an editor changes a draft of somebody else's without asking, and gets back what was replaced.
 - **What is left open.** A form published by someone else between the worker's look and its change is changed without asking: Google's revision says when a form's contents changed, not when it was published.

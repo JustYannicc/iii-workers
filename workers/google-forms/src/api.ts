@@ -7,8 +7,8 @@ import { KINDS } from "./contracts.ts";
 import type { Form } from "./contracts.ts";
 import { kindAsked, KindNow } from "./contracts/requests.ts";
 import type { Request } from "./contracts/requests.ts";
-import { BatchUpdateAnswer, FormNow, GoogleForm } from "./google.ts";
-import type { GoogleItem, ItemNow, PublishSettings } from "./google.ts";
+import { BatchUpdateAnswer, GoogleForm, GoogleItem } from "./google.ts";
+import type { ItemNow, PublishSettings } from "./google.ts";
 import { service } from "./service.ts";
 
 export const formPath = (id: string) => ({
@@ -33,7 +33,7 @@ const asksIn = Schema.decodeUnknownOption(
 );
 
 /** The kind of an item's question; null for what is no question. */
-export const asksOf = (item: GoogleItem | ItemNow) =>
+export const asksOf = (item: ItemNow) =>
   Option.match(asksIn(item), {
     onNone: () => null,
     onSome: ({ questionItem }) => kindAsked(questionItem.question),
@@ -61,6 +61,23 @@ const collectionOf = (type: string | undefined) =>
     ? COLLECTION[type]
     : null;
 
+const asItem = Schema.decodeUnknownOption(GoogleItem);
+
+/** An item as the worker answers it, with what is in it as Google has it. */
+const itemOf = (item: ItemNow): Form["items"][number] => {
+  const { itemId: _id, title: _title, ...content } = item;
+  // Every item was read as one of these: the other branch is for the types.
+  const known = Option.getOrElse(asItem(item), (): GoogleItem => ({}));
+  return {
+    asks: asksOf(item),
+    content,
+    id: known.itemId ?? null,
+    kind: kindOf(item),
+    question_ids: questionIdsOf(known),
+    title: known.title ?? null,
+  };
+};
+
 /** A form as the worker answers it. */
 export const formOf = (form: GoogleForm): Form => ({
   description: form.info.description ?? null,
@@ -73,13 +90,7 @@ export const formOf = (form: GoogleForm): Form => ({
       : `${form.responderUri}${form.responderUri.includes("?") ? "&" : "?"}embedded=true`,
   id: form.formId,
   is_quiz: form.settings?.quizSettings?.isQuiz ?? false,
-  items: (form.items ?? []).map((item) => ({
-    asks: asksOf(item),
-    id: item.itemId ?? null,
-    kind: kindOf(item),
-    question_ids: questionIdsOf(item),
-    title: item.title ?? null,
-  })),
+  items: (form.items ?? []).map(itemOf),
   linked_sheet_id: form.linkedSheetId ?? null,
   publish_state: stateOf(form.publishSettings),
   responder_link: form.responderUri ?? null,
@@ -161,7 +172,7 @@ export const readNow = (account: string | undefined, id: string) =>
     .send({ account, method: "GET", ...formPath(id) })
     .pipe(
       service.as(
-        Schema.Struct({ ...FormNow.fields, revisionId: Schema.String })
+        Schema.Struct({ ...GoogleForm.fields, revisionId: Schema.String })
       )
     );
 

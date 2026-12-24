@@ -37,6 +37,10 @@ export const Item = Schema.Struct({
     description:
       "The kind of a question, such as multiple_choice; null for what is no question, and for a kind this worker does not know.",
   }),
+  content: Schema.Record(Schema.String, Schema.Json).annotate({
+    description:
+      "What is in it, by Google's own field names, as updateItem takes them: its description, and a question's choices, grading and scale, or a video. Google leaves out what is false, zero or empty, and its links to images end after a while.",
+  }),
   id: Schema.NullOr(Schema.String),
   kind: Schema.Literals(ITEM_KINDS),
   question_ids: Schema.Array(Schema.String).annotate({

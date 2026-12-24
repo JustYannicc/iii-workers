@@ -1,5 +1,6 @@
 // The lines a person approves for what changes on a form: every field of every request, with its
 // value. What the line has no words for, the contract does not take.
+import type { Gone, GonePart } from "./contracts/gone.ts";
 import type {
   Asked,
   ChangedItem,
@@ -216,6 +217,62 @@ const newItemSaid = (item: NewItem, most: number, sections: Sections) => {
   ]);
 };
 
+const PART_GOES = {
+  feedback: "feedback",
+  feedback_when_right: "feedback if right",
+  feedback_when_wrong: "feedback if wrong",
+  high_label: "high end's label",
+  link_name: "a link's name",
+  low_label: "low end's label",
+  other_choice: "Other",
+  other_choice_lead: "where Other leads",
+  shuffle: "shuffling",
+  something_else: "something this worker does not know",
+  time: "time",
+  video_alignment: "video's alignment",
+  video_width: "video's width",
+  year: "year",
+} as const satisfies Record<GonePart, string>;
+
+const FEEDBACK: ReadonlySet<GonePart> = new Set([
+  "feedback",
+  "feedback_when_right",
+  "feedback_when_wrong",
+]);
+
+/** What Google drops because the update leaves it out; nothing when nothing goes. */
+const goneSaid = (
+  {
+    choices = [],
+    leads = [],
+    links = [],
+    parts = [],
+    right_answers = [],
+  }: Gone,
+  grading: Grading | undefined,
+  most: number
+): Part => {
+  const each = (name: string, values: readonly string[], after = "") =>
+    values.length === 0
+      ? undefined
+      : `${name} ${values.map((value) => quoted(value, most)).join(" / ")}${after}`;
+  // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Grading
+  const isScored = (grading?.correctAnswers?.answers ?? []).length > 0;
+  const isAll = [...FEEDBACK].every((part) => parts.includes(part));
+  const goes = joined([
+    each(choices.length === 1 ? "choice" : "choices", choices),
+    each("where", leads, " leads"),
+    each("right answer", right_answers),
+    right_answers.length > 0 && !isScored ? "automatic scoring" : undefined,
+    links.length === 0 ? undefined : `link ${links.map(whole).join(" / ")}`,
+    ...(isAll ? ["all feedback"] : []),
+    ...parts
+      .filter((part) => !(isAll && FEEDBACK.has(part)))
+      .map((part) => PART_GOES[part]),
+  ]);
+  return goes === "" ? undefined : `LOSES ${goes}`;
+};
+
 /** What each field a mask names becomes, in words. */
 const changesSaid = (
   item: ChangedItem,
@@ -310,19 +367,22 @@ const requestSaid = (
   }
   if ("updateItem" in request) {
     const { item, location, updateMask } = request.updateItem;
-    const { asks_now, item_kind_now, item_title_now } = request;
+    const { asks_now, gone = {}, item_kind_now, item_title_now } = request;
     const there = thereCalled(item_title_now, location.index, most);
+    // What goes is said first: what comes in its place the call has anyway.
+    const goes = goneSaid(gone, item.questionItem?.question.grading, most);
     const changes = changesSaid(item, updateMask, most, sections);
+    const told = goes === undefined ? changes : `${goes}; now ${changes}`;
     const other = otherKind(item, asks_now);
     if (other !== undefined) {
       const from = asks_now === null ? "an unknown kind" : kindSaid(asks_now);
-      return `change ${there} FROM ${from} TO ${kindSaid(other)}: ${changes} (${mayLose(namedIn(updateMask).includes(`${QUESTION}grading`), isAmple)})`;
+      return `change ${there} FROM ${from} TO ${kindSaid(other)}: ${told} (${mayLose(namedIn(updateMask).includes(`${QUESTION}grading`), isAmple)})`;
     }
     const kind =
       asks_now === null
         ? KINDS[item_kind_now]
         : `the ${kindSaid(asks_now)} question`;
-    return `change ${kind} ${there} to: ${changes}`;
+    return `change ${kind} ${there}${goes === undefined ? " to" : ""}: ${told}`;
   }
   if ("updateFormInfo" in request) {
     const { info, updateMask } = request.updateFormInfo;
