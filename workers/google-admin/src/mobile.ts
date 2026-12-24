@@ -140,7 +140,7 @@ export const describeWipeMobile = describeContract(wipeMobile);
 export const deleteMobile = defineFunction({
   ...asks(
     "google-admin::mobile-devices::delete",
-    "Removes a mobile device from the Workspace's list. The work data on it stays; in most cases it gets no more until its user signs in again; Android under advanced management has to be enrolled again. On iPhones under advanced management the work account, its data and apps are deleted."
+    "Removes a mobile device from the Workspace's list. The work data on it stays; in most cases it gets no more until its user signs in again; Android under advanced management has to be enrolled again. On iPhones under advanced management the work account, its data and apps are deleted. Google says to delete a company's own iPhone in Apple Business Manager or Apple School Manager, not here."
   ),
   input: Schema.Struct({ account, ...onDevice }).check(
     showsWhole(deleteMobileLine)
