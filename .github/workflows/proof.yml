@@ -1,4 +1,4 @@
-name: Proof of a public commit
+name: Proof of public commits
 on:
   push:
     branches: ["proof/**"]
@@ -6,15 +6,27 @@ permissions:
   contents: read
 jobs:
   test:
+    name: ${{ matrix.folder }} at ${{ matrix.what }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        folder: [harness, session-manager, harness-tui]
+        include:
+          - { what: one-model, folder: writing, commit: a8697d9502a8416457003a9f3709c0deb1a91785 }
+          - { what: drafts, folder: writing, commit: 27e09c77a3c8cd240569b6edb9574d80723e119e }
+          - { what: titles, folder: harness, commit: 0ad3f48ffa2261a00f90115d89b1677ba8db3692 }
+          - { what: titles, folder: harness-tui, commit: 0ad3f48ffa2261a00f90115d89b1677ba8db3692 }
+          - { what: titles, folder: ade, commit: 0ad3f48ffa2261a00f90115d89b1677ba8db3692 }
+          - { what: regenerate, folder: harness, commit: 48fb98a45f6fafa7c50e0edd93b41f72facc3fcb }
+          - { what: regenerate, folder: session-manager, commit: 48fb98a45f6fafa7c50e0edd93b41f72facc3fcb }
+          - { what: settings-page, folder: writing, commit: 9cd639028a39d52ab0b6e6a20d691a85949f42bc }
+          - { what: commit-box, folder: ide, commit: ba036ab07fdc4b3e1e1f8a8a2b69dda698b97ab5 }
+          - { what: commit-box, folder: writing, commit: ba036ab07fdc4b3e1e1f8a8a2b69dda698b97ab5 }
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 947d04f37e59bd0318d3d954c0c4e22b2df4632c
+      COMMIT: ${{ matrix.commit }}
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -31,6 +43,14 @@ jobs:
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
@@ -39,3 +59,105 @@ jobs:
           cargo test --locked --all-features --no-fail-fast && tests=ok || tests=failed
           echo "clippy $lint, tests $tests"
           [ "$lint$tests" = okok ]
+  e2e:
+    name: writing on a real engine
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      III_RELEASE_TAG: iii/v0.27.0
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b6e00faea542a1d2f93366de4c805c66e8f6020 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Get the engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run it
+        run: |
+          iii --version
+          npm install -g pnpm@11.13.1
+          rustup show active-toolchain || rustup toolchain install
+          writing/tests/e2e/run-tests.sh
+  fails-first:
+    name: the new tests fail without the change (${{ matrix.folder }})
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        folder: [harness, harness-tui]
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      FOLDER: ${{ matrix.folder }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0ad3f48ffa2261a00f90115d89b1677ba8db3692 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "$FOLDER"/ui 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Take each change out and expect its test to fail
+        run: |
+          cat > "$RUNNER_TEMP/fails_first.py" <<'PY'
+          import os, pathlib, re, subprocess, sys
+          CASES = {
+            "harness": [
+              ("the title comes from `writing`", "harness/src/titles.rs", '"writing::title"', '"router::complete"',
+               ["titles::tests::a_conversation_is_named_once_from_its_first_message"]),
+              ("a title that isn't the noted one is a name", "harness/src/titles.rs", "noted.is_none_or(|noted| noted == summary.title)", "noted.is_none_or(|_| !summary.title.is_empty())",
+               ["titles::tests::a_rename_while_the_model_answers_is_kept", "titles::tests::a_rename_after_a_failed_title_is_kept",
+                "titles::tests::a_rename_of_the_agents_name_is_kept", "titles::tests::a_name_from_before_this_harness_is_kept"]),
+              ("an agent names only an unnamed chat", "harness/src/functions/agent_named.rs", "if !(is_provisional(current) || current.title.trim().is_empty())", "if !(is_provisional(current) || !current.title.is_empty() || current.title.trim().is_empty())",
+               ["functions::agent_named::tests::a_name_is_taken_only_while_nobody_named_it"]),
+            ],
+            "harness-tui": [
+              ("a rename is marked as the person's", "harness-tui/src/app/rename.rs", '"set": { "title_manual": true },', '"set": {},',
+               ["app::rename::tests::a_typed_name_is_marked_as_the_persons"]),
+              ("an older session-manager is written the older way", "harness-tui/src/app/rename.rs", 'if code == "function_not_found"', 'if code == "never"',
+               ["app::rename::tests::an_older_session_manager_keeps_the_rest_of_the_metadata"]),
+            ],
+          }
+          TARGET = {"harness": "--lib", "harness-tui": "--bins"}
+          folder = os.environ["FOLDER"]
+          bad = 0
+          for what, path, old, new, tests in CASES[folder]:
+              file = pathlib.Path(path); text = file.read_text()
+              assert old in text, (path, old)
+              file.write_text(text.replace(old, new, 1))
+              if "--check" not in sys.argv:
+                  out = subprocess.run(["cargo", "test", "--locked", TARGET[folder], "--", "--exact", *tests], cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+                  for test in tests:
+                      failed = re.search(rf"^test {re.escape(test)} .*FAILED$", out, re.M)
+                      print(("fails first: " if failed else "DID NOT FAIL: ") + f"{test} (without: {what})", flush=True)
+                      if not failed:
+                          bad += 1; print(out[-3000:])
+              file.write_text(text)
+          print("cases read" if "--check" in sys.argv else f"{bad} did not fail")
+          sys.exit(bool(bad))
+          PY
+          python3 "$RUNNER_TEMP/fails_first.py"
