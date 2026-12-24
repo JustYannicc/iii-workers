@@ -36,11 +36,15 @@ const Person = Schema.Struct({
 const addressOf = ({ email, name }: typeof Person.Type) =>
   email === undefined || email === null || email === "" ? name : email;
 
-/** What Zendesk calls each of these people, in the order asked; one it leaves out fails. */
+/**
+ * What Zendesk calls each of these people, in the order asked; one it leaves out fails. It leaves out
+ * deleted ones unless asked for them, whose tokens and sign-ins may outlive them.
+ */
 export const peopleOf = Effect.fnUntraced(function* peopleOf(
   account: string | undefined,
   what: What,
-  ids: readonly number[]
+  ids: readonly number[],
+  { withDeleted = false }: { readonly withDeleted?: boolean } = {}
 ) {
   if (ids.length === 0) {
     return [];
@@ -49,7 +53,10 @@ export const peopleOf = Effect.fnUntraced(function* peopleOf(
     account,
     method: "GET",
     path: "/api/v2/users/show_many.json",
-    query: { ids: [...new Set(ids)].join(",") },
+    query: {
+      ids: [...new Set(ids)].join(","),
+      include_deleted: withDeleted ? "true" : undefined,
+    },
   }).pipe(service.as(Schema.Struct({ users: Schema.Array(Person) })));
   return yield* Effect.all(
     ids.map((id) => {

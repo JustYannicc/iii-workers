@@ -228,6 +228,9 @@ const macroWith = async (
         macro: { actions: outcome.actions ?? [], id: 3, title: "Support" },
       });
     }
+    if (sent.path === "/api/v2/users/me.json") {
+      return ok({ user: { id: 42 } });
+    }
     if (sent.path.startsWith("/api/v2/groups/")) {
       return ok({ group: { name: "Support" } });
     }
@@ -358,6 +361,36 @@ for (const [what, outcome, files, left] of [
     ["follower"],
   ],
   [
+    "changes a full ticket does not have",
+    {
+      actions: [
+        { field: "follower", value: "43" },
+        { field: "cc", value: "current_user" },
+        { field: "custom_fields_88", value: "gold" },
+        { field: "custom_fields_89", value: "blue" },
+        { field: "current_tags", value: "thanked vip" },
+        { field: "remove_tags", value: "hardware" },
+        { field: "priority", value: "low" },
+      ],
+      ticket: {
+        custom_fields: [{ id: 88, value: null }],
+        email_cc_ids: [77],
+        follower_ids: [42],
+        tags: ["hardware", "thanked"],
+      },
+    },
+    [],
+    [
+      "follower",
+      "cc",
+      "custom fields 88",
+      "custom fields 89",
+      "current tags",
+      "remove tags",
+      "priority",
+    ],
+  ],
+  [
     "words for one channel only",
     {
       actions: [{ field: "comment_value", value: ["channel:chat", "Hey"] }],
@@ -372,6 +405,27 @@ for (const [what, outcome, files, left] of [
     },
     [],
     ['comment value for "channel:chat" only', 'other words for "channel:chat"'],
+  ],
+  [
+    "a link of one channel's own",
+    {
+      comment: {
+        html_body: '<p>See <a href="https://a.example.com">this</a></p>',
+        public: true,
+        scoped_body: [
+          [
+            "channel:all",
+            '<b>See</b> <a href="https://a.example.com">this</a>',
+          ],
+          [
+            "channel:chat",
+            '<p>See <a href="https://b.example.com">this</a></p>',
+          ],
+        ],
+      },
+    },
+    [],
+    ['other words for "channel:chat"'],
   ],
   [
     "a second comment",
@@ -408,24 +462,37 @@ test("every action the worker does is known by its field, and the outcome shows 
       actions: [
         { field: "assignee_id", value: "current_user" },
         { field: "comment_mode_is_public", value: "true" },
-        { field: "comment_value", value: ["channel:all", "Hi"] },
-        { field: "comment_value_html", value: "<p>Hi</p>" },
+        { field: "comment_value", value: ["channel:all", "Hi & bye"] },
+        { field: "comment_value_html", value: "<p>Hi &amp; bye</p>" },
         { field: "custom_fields_88", value: "gold" },
         { field: "group_id", value: "360" },
         { field: "remove_tags", value: "hardware" },
         { field: "type", value: "task" },
+        // As they are already, or worked out by Zendesk.
+        { field: "priority", value: "high" },
+        { field: "current_tags", value: "" },
+        { field: "subject", value: "{{ticket.title}}" },
+        { field: "follower", value: "current_user" },
+        { field: "cc", value: "77" },
       ],
       comment: {
-        body: "Hi",
-        html_body: "<p>Hi</p>",
+        body: "Hi & bye",
         public: true,
-        scoped_body: [["channel:all", "Hi"]],
       },
       ticket: {
         assignee_id: 42,
-        // The same comment, given a second time.
-        comment: { body: "Hi", public: true },
+        // The same comment, given a second time, with what the first leaves out.
+        comment: {
+          body: "Hi & bye",
+          html_body: "<p>Hi &amp; bye</p>",
+          scoped_body: [
+            ["channel:all", "<div>Hi &amp;&nbsp;bye</div>"],
+            ["channel:chat", "Hi & bye"],
+          ],
+        },
         custom_fields: [{ id: 88, value: "gold" }],
+        email_cc_ids: [77],
+        follower_ids: [42],
         group_id: 361,
         tags: [],
         type: "task",
@@ -435,6 +502,8 @@ test("every action the worker does is known by its field, and the outcome shows 
   );
   const preview = success(made.preview);
   assert.deepEqual(preview.left_out, []);
+  // It is sent as formatted as Zendesk has it.
+  assert.equal(preview.comment?.text, "<p>Hi &amp; bye</p>");
   // Two groups may be called the same: its number says which.
   assert.ok(preview.changes.includes('group "Support" (361)'));
 });
@@ -497,6 +566,30 @@ test("an API token's line says who made it, for whom and when it was last used, 
       : ok(null)
   );
   assert.equal(never.failure, undefined, never.said);
+});
+
+test("a token made for an agent who is deleted by now can be deleted", async () => {
+  const has = world();
+  const input = {
+    assigned_to_now: "Gone",
+    created_now: "2026-01-01",
+    description_now: "Support",
+    id: 4,
+    last_used_now: "2026-12-20",
+    made_by_now: "ada@example.com",
+  };
+  const ran = await allowed(contracts.deleteApiToken, input, (sent) => {
+    if (sent.path === "/api/v2/users/show_many.json") {
+      return ok({
+        users:
+          sent.query?.include_deleted === "true"
+            ? [{ email: null, id: 42, name: "Gone" }]
+            : [],
+      });
+    }
+    return sent.method === "GET" ? has(sent) : ok(null);
+  });
+  assert.equal(ran.failure, undefined, ran.said);
 });
 
 test("an OAuth client Zendesk says nothing of is told as that, not as used by nobody known", async () => {

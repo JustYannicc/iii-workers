@@ -393,7 +393,7 @@ export const changes: readonly Change[] = [
         target_comment: "Same jam",
         target_comment_is_public: true,
       },
-      line: 'Zendesk: Merge "Again" (8) of "agent905@example.com" with "agent77@example.com", files "jam.png, prices.pdf (internal)" into "Printer jam" (7) of "ada@example.com": merged private; other PUBLIC "Same jam". Its people see both; no undo. As account "work"',
+      line: 'Zendesk: Merge "Again" (8) of "agent905@example.com" with "agent77@example.com", files "jam.png, prices.pdf (internal)" into "Printer jam" (7) of "ada@example.com": comments merged private; other PUBLIC "Same jam". They see both; no undo. As account "work"',
       paths: [
         ...TICKET,
         "GET /api/v2/tickets/8/comments.json?include_inline_images=true&page%5Bsize%5D=100&sort=created_at",
@@ -453,7 +453,7 @@ export const changes: readonly Change[] = [
       line: `Delete FOR GOOD the Zendesk API token "Support" (4), made "2026-01-01" by "ada@example.com" for "agent42@example.com", last used 2026-12-20: everything signing in with it stops at once. As account "work"`,
       paths: [
         TOKENS,
-        PEOPLE(42),
+        `${PEOPLE(42)}&include_deleted=true`,
         "PUT /api/v2/api_tokens/4.json",
         "DELETE /api/v2/api_tokens/4.json",
       ],
@@ -487,7 +487,7 @@ export const changes: readonly Change[] = [
       line: `Delete FOR GOOD the Zendesk OAuth client "Support" ("agents", 9) of "Acme", made by "ada@example.com": everything signing in with it stops at once, iii too if it is iii's. As account "work"`,
       paths: [
         "GET /api/v2/oauth/clients/9.json",
-        PEOPLE(901),
+        `${PEOPLE(901)}&include_deleted=true`,
         "DELETE /api/v2/oauth/clients/9.json",
       ],
     },
@@ -570,7 +570,7 @@ export const changes: readonly Change[] = [
       line: 'End the sign-in of "ada@example.com" through "Support" at Zendesk (12): that app can no longer act for them until they sign in again. When it is connect\'s, this account has to sign in again too. As account "work"',
       paths: [
         "GET /api/v2/oauth/tokens.json?page=1&per_page=100",
-        PEOPLE(901),
+        `${PEOPLE(901)}&include_deleted=true`,
         "GET /api/v2/oauth/clients/9.json",
         "DELETE /api/v2/oauth/tokens/12.json",
       ],
