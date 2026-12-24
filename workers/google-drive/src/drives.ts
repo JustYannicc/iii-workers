@@ -18,6 +18,7 @@ import {
   updateAnyDrive,
   updateDrive,
 } from "./contracts.ts";
+import { inBin } from "./deletions.ts";
 import { ask, at, note } from "./drive.ts";
 import type { At } from "./drive.ts";
 
@@ -219,6 +220,13 @@ export const deleteDriveLive = implement(deleteDrive, (input) =>
   Effect.gen(function* asked() {
     yield* requirePersonApproval(deleteDrive);
     yield* theDriveNow(input);
+    if (input.files_in_bin !== undefined) {
+      const { files } = yield* inBin({
+        account: input.account,
+        drive_id: input.id,
+      });
+      yield* heldTo("what is in its bin", files === input.files_in_bin);
+    }
     return yield* ask(Schema.Unknown, {
       account: input.account,
       method: "DELETE",

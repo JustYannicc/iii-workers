@@ -17,7 +17,7 @@ import {
   resolveAccessProposal,
   updatePermission,
 } from "./contracts.ts";
-import { ask, at, below, note } from "./drive.ts";
+import { ask, at, below, fileAt, note } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions#Permission
 const FIELDS =
@@ -134,13 +134,51 @@ const thePermissionNow = Effect.fnUntraced(function* thePermissionNow(input: {
     whose(found) !== "" && whose(found) === input.whom
   );
   yield* heldTo("what they may do now", found.role === input.role_now);
+  return found;
 });
+
+/** Holds a file that is given away to the owner the person read. */
+const theOwnerNow = Effect.fnUntraced(function* theOwnerNow(input: {
+  readonly account?: string;
+  readonly file_id: string;
+  readonly owner_now?: string;
+}) {
+  if (input.owner_now === undefined) {
+    return yield* Effect.void;
+  }
+  const { owners = [] } = yield* ask(
+    Schema.Struct({
+      owners: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({ emailAddress: Schema.optionalKey(Schema.String) })
+        )
+      ),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      ...fileAt(input.file_id),
+      query: { fields: "owners(emailAddress)", supportsAllDrives: true },
+    }
+  );
+  return yield* heldTo(
+    "who owns it",
+    owners.length === 1 && owners[0]?.emailAddress === input.owner_now
+  );
+});
+
+/** Whether two times are the same moment, or neither is there. */
+const sameTime = (one: string | null, other: string | null) =>
+  one === null || other === null
+    ? one === other
+    : Date.parse(one) === Date.parse(other);
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/create
 export const createPermissionLive = implement(createPermission, (input) =>
   Effect.gen(function* asked() {
     yield* requirePersonApproval(createPermission);
     yield* theFileNow(input);
+    yield* theOwnerNow(input);
     return yield* ask(GooglePermission, {
       account: input.account,
       body: given({
@@ -172,7 +210,12 @@ export const updatePermissionLive = implement(updatePermission, (input) =>
   Effect.gen(function* asked() {
     yield* requirePersonApproval(updatePermission);
     yield* theFileNow(input);
-    yield* thePermissionNow(input);
+    const now = yield* thePermissionNow(input);
+    yield* heldTo(
+      "when it ends now",
+      sameTime(now.expirationTime ?? null, input.expires_now)
+    );
+    yield* theOwnerNow(input);
     return yield* ask(GooglePermission, {
       account: input.account,
       body: given({ expirationTime: input.expires_at, role: input.role }),

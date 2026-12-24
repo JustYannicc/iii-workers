@@ -25,7 +25,10 @@ type Account = string | undefined;
 const FileNow = Schema.Struct({
   ...DriveFileDetails.fields,
   capabilities: Schema.optionalKey(
-    Schema.Struct({ canUntrash: Schema.optionalKey(Schema.Boolean) })
+    Schema.Struct({
+      canTrash: Schema.optionalKey(Schema.Boolean),
+      canUntrash: Schema.optionalKey(Schema.Boolean),
+    })
   ),
   contentRestrictions: Schema.optionalKey(
     Schema.Array(
@@ -44,10 +47,30 @@ const nowAt = (account: Account, id: string) =>
     method: "GET",
     ...fileAt(id),
     query: {
-      fields: `${DETAIL_FIELDS.replace("contentRestrictions(readOnly)", "contentRestrictions(readOnly,reason)")},capabilities(canUntrash)`,
+      fields: `${DETAIL_FIELDS.replace("contentRestrictions(readOnly)", "contentRestrictions(readOnly,reason)")},capabilities(canTrash,canUntrash)`,
       supportsAllDrives: true,
     },
   });
+
+/**
+ * Whether the account may take the file out of the bin again. Google says canUntrash of the file as it
+ * is, and not what it says while the file is in no bin. So there a missing or false one is no answer,
+ * and what else Google says counts: an owner may restore their file, and in a shared drive every role
+ * that may put one in the bin (canTrash) may take it out.
+ * https://developers.google.com/workspace/drive/api/guides/ref-roles
+ * https://support.google.com/a/users/answer/12380484
+ */
+const mayRestore = ({ capabilities, driveId, ownedByMe, trashed }: Now) => {
+  if (capabilities?.canUntrash === true) {
+    return true;
+  }
+  if (trashed !== false) {
+    return false;
+  }
+  return driveId === undefined
+    ? ownedByMe === true
+    : capabilities?.canTrash === true;
+};
 
 interface Change {
   readonly description?: string | undefined;
@@ -157,7 +180,7 @@ const send = Effect.fnUntraced(function* send(
     ...detailed(made),
     before: beforeOf(was, change, move),
     restorable_until:
-      change.trashed === true && was.trashed !== true
+      change.trashed === true && was.trashed !== true && mayRestore(was)
         ? new Date(now + IN_BIN_MS).toISOString()
         : null,
   };
@@ -184,7 +207,7 @@ const onlyOwn = Effect.fnUntraced(function* onlyOwn(
     );
   }
   // Out of the bin nobody loses anything.
-  if (input.trashed === true && was.capabilities?.canUntrash !== true) {
+  if (input.trashed === true && !mayRestore(was)) {
     return yield* refuse(
       403,
       `the account may not take the file out of the bin again: ${ASKS}`
@@ -240,18 +263,33 @@ export const updateAnyFileLive = implement(updateAnyFile, (input) =>
     yield* requirePersonApproval(updateAnyFile);
     const was = yield* nowAt(input.account, input.file_id);
     yield* asNamed(was, input);
-    const { to_folder } = input;
+    const { restorable, to_folder } = input;
+    if (restorable !== undefined) {
+      yield* heldTo(
+        "whether this account may take it out of the bin again",
+        mayRestore(was) === restorable
+      );
+    }
     if (to_folder === undefined) {
       return yield* send(input.account, was, input, undefined);
     }
-    yield* theFolderNow(input.account, to_folder);
-    const [from] = was.parents ?? [];
+    const to = yield* theFolderNow(input.account, to_folder);
+    yield* heldTo(
+      "whether it belongs to the organisation from then on",
+      input.to_organisation ===
+        (to.driveId !== undefined && was.driveId === undefined)
+    );
+    const parents = was.parents ?? [];
+    if (parents.includes(to_folder.id)) {
+      return yield* refuse(409, "the file is in that folder already");
+    }
+    const [from] = parents;
     const name =
       from === undefined ? null : (yield* seenAt(input.account, from)).name;
     yield* heldTo("the folder it is in", name === input.from_folder);
     return yield* send(input.account, was, input, {
       add: to_folder.id,
-      remove: was.parents ?? [],
+      remove: parents,
     });
   })
 );

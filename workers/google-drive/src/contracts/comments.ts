@@ -2,10 +2,11 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { asking } from "google-suite/asking";
+import { allNamed, naming } from "google-suite/mentions";
 import { fitted, quoted } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
-import { fileOf, naming, onFile, start, Who, who } from "./asks.ts";
+import { fileOf, onFile, start, Who, who } from "./asks.ts";
 import {
   account,
   Deleted,
@@ -87,6 +88,9 @@ export const getComment = defineFunction({
   output: Comment,
 });
 
+/** Words others read, in which every address is named to the person approving them. */
+const Words = Schema.NonEmptyString.check(allNamed);
+
 /** Google mails each person as they set it for the file's comments. */
 const TOLD = "People in the file may get an email";
 
@@ -98,7 +102,7 @@ export const { contract: createComment, describe: describeCreateComment } =
     id: "google-drive::comments::create",
     input: Schema.Struct({
       ...onFile,
-      content: Schema.NonEmptyString,
+      content: Words,
       quoted: Schema.optionalKey(
         Schema.String.annotate({
           description:
@@ -124,7 +128,7 @@ export const { contract: updateComment, describe: describeUpdateComment } =
     id: "google-drive::comments::update",
     input: Schema.Struct({
       ...onFile,
-      content: Schema.NonEmptyString,
+      content: Words,
       content_now: contentNow,
       id: Id,
     }),
@@ -213,7 +217,7 @@ export const { contract: createReply, describe: describeCreateReply } = asking({
   input: Schema.Struct({
     ...toComment,
     action: Schema.optionalKey(Action),
-    content: Schema.optionalKey(Schema.NonEmptyString),
+    content: Schema.optionalKey(Words),
   }).check(
     Schema.makeFilter((reply) =>
       reply.action === undefined && reply.content === undefined
@@ -240,7 +244,7 @@ export const { contract: updateReply, describe: describeUpdateReply } = asking({
   input: Schema.Struct({
     ...onFile,
     comment_id: Id,
-    content: Schema.NonEmptyString,
+    content: Words,
     content_now: contentNow,
     id: Id,
   }),

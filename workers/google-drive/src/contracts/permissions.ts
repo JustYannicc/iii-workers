@@ -5,7 +5,7 @@ import { asking } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
-import { fileOf, isFolder, Moment, onFile, Who, who } from "./asks.ts";
+import { fileOf, isFolder, Moment, onFile, Who, who, withAll } from "./asks.ts";
 import {
   account,
   Deleted,
@@ -77,9 +77,38 @@ const MAY: ReadonlyMap<string, string> = new Map([
 ]);
 const may = (role: string) => MAY.get(role) ?? whole(role);
 
-/** What sharing a folder or a shared drive takes along. */
-const withAll = (type: string) =>
-  isFolder(type) ? " with everything in it" : "";
+/** The file of a private Google account, whose owner Google lets give nothing away in one step. */
+const PRIVATE = /@(?:gmail|googlemail)\.com$/iu;
+const owner_now = Schema.optionalKey(
+  Email.annotate({
+    description:
+      "With role owner: who owns it now, as google-drive::permissions::list gives them, for the person approving the call. Another one is refused.",
+  })
+);
+/** Why a call that gives a file away is not taken as it is. */
+const givesAway = (input: {
+  readonly owner_now?: string;
+  readonly role?: string;
+}) => {
+  if ((input.role === "owner") !== (input.owner_now !== undefined)) {
+    return "owner_now goes with role owner, and only with it";
+  }
+  return input.owner_now !== undefined && PRIVATE.test(input.owner_now)
+    ? "a private Google account cannot give a file away here: Google wants the new owner's consent first, so the person does it in Drive, under Share"
+    : undefined;
+};
+
+/** What changes hands: of a folder only itself, since each file in it keeps its owner. */
+const handedOver = (
+  input: {
+    readonly file_name: string;
+    readonly mime_type: string;
+    readonly owner_now?: string;
+  },
+  whom: string,
+  now = ""
+) =>
+  `GIVE AWAY ${fileOf(input)} of ${whole(input.owner_now ?? "")} to ${whom}${now}, who then owns it${isFolder(input.mime_type) ? " and can edit what is in it, whose files stay with their owners" : ""}: only they can give it back`;
 
 const until = (time: string | undefined) =>
   time === undefined ? "" : `, until ${time}`;
@@ -130,6 +159,7 @@ export const {
         description: "Email people and groups about it; true unless given.",
       })
     ),
+    owner_now,
     role: Role,
     transfer_ownership: Schema.optionalKey(Schema.Boolean),
     type: Schema.Literals(["user", "group", "domain", "anyone"]),
@@ -157,6 +187,10 @@ export const {
       if ((input.role === "owner") !== (input.transfer_ownership === true)) {
         return "role owner needs transfer_ownership true, and only it";
       }
+      const why = givesAway(input);
+      if (why !== undefined) {
+        return why;
+      }
       return input.role !== "owner" ||
         (input.type === "user" && input.notify !== false)
         ? true
@@ -167,7 +201,7 @@ export const {
     fitted((most) => {
       const whom = WHOM[input.type](input);
       if (input.role === "owner") {
-        return `GIVE AWAY ${fileOf(input)}${withAll(input.mime_type)} to ${whom}, who then owns it: only they can give it back${until(input.expires_at)}. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
+        return `${handedOver(input, whom)}${until(input.expires_at)}. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
       }
       const found =
         input.allow_discovery === undefined
@@ -209,6 +243,11 @@ export const {
   input: Schema.Struct({
     ...onPermission,
     expires_at: Schema.optionalKey(Moment),
+    expires_now: Schema.NullOr(Moment).annotate({
+      description:
+        "When it ends now, as google-drive::permissions::list gives expires_at; null for no end. Another time is refused.",
+    }),
+    owner_now,
     remove_expiration: Schema.optionalKey(Schema.Literal(true)),
     role: Schema.optionalKey(Role),
     transfer_ownership: Schema.optionalKey(Schema.Boolean),
@@ -227,18 +266,19 @@ export const {
       ) {
         return "give expires_at or remove_expiration, not both";
       }
-      return (input.role === "owner") === (input.transfer_ownership === true)
-        ? true
-        : "role owner needs transfer_ownership true, and only it";
+      if ((input.role === "owner") !== (input.transfer_ownership === true)) {
+        return "role owner needs transfer_ownership true, and only it";
+      }
+      return givesAway(input) ?? true;
     })
   ),
   line: (input) =>
     fitted(() => {
-      const file = `${fileOf(input)}${withAll(input.mime_type)}`;
+      const now = `${may(input.role_now)} now${until(input.expires_now ?? undefined)}`;
       const ends = `${until(input.expires_at)}${input.remove_expiration === true ? ", with no end" : ""}`;
       return input.role === "owner"
-        ? `GIVE AWAY ${file} to ${holder(input.whom)}, who may ${may(input.role_now)} now and then owns it: only they can give it back${ends}`
-        : `Change what ${holder(input.whom)} may do with ${file}: ${may(input.role_now)} now, ${input.role === undefined ? "the same" : may(input.role)} then${ends}`;
+        ? `${handedOver(input, holder(input.whom), `, who may ${now}`)}${ends}`
+        : `Change what ${holder(input.whom)} may do with ${fileOf(input)}${withAll(input.mime_type)}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${ends}`;
     }, input.account),
   output: Permission,
 });

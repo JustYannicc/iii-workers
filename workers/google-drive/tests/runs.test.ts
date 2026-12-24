@@ -11,6 +11,7 @@ import {
   createFile,
   createReply,
   NotOffered,
+  NotWhatWasApproved,
   previewEmptyTrash,
   requestSignature,
   restoreRevision,
@@ -21,7 +22,15 @@ import {
   uploadFile,
 } from "../src/contracts.ts";
 import { handlers } from "../src/functions.ts";
-import { asked, DOC, FOLDER, NEW, PDF, THERE } from "./approvals.ts";
+import {
+  asked,
+  DOC,
+  FINGERPRINT,
+  FOLDER,
+  NEW,
+  PDF,
+  THERE,
+} from "./approvals.ts";
 import type { Said, There } from "./approvals.ts";
 
 const FILE = {
@@ -33,6 +42,7 @@ const FILE = {
   ownedByMe: true,
   parents: ["mine"],
   shared: false,
+  trashed: false,
 };
 /** Drive with file1 as the person's own, but for `rest`. */
 const own = (rest: Said = {}, others: There = {}) => ({
@@ -65,26 +75,103 @@ test("a file in a bin it can leave again goes there, and the answer says until w
   assert.ok(days >= 30 && days < 30.01, String(days));
 });
 
-test("others lose nothing for good either: in a shared drive the same holds", async () => {
-  const shared = { driveId: "sd1", ownedByMe: undefined, shared: undefined };
-  const kept = await asked(
-    updateFile,
-    { id: "file1", trashed: true },
-    own(shared)
-  );
-  assert.equal(kept.changes.length, 1);
-  for (const capabilities of [{ canUntrash: false }, {}, undefined]) {
-    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+/** Files the account can bring back from the bin, by each thing Google may say of one outside it. */
+const RESTORABLE = [
+  ["Google says so", { capabilities: { canUntrash: true }, ownedByMe: false }],
+  ["it is their own", { capabilities: undefined }],
+  ["it is their own, untrashed", { capabilities: { canUntrash: false } }],
+  [
+    "in a shared drive they may put it in the bin",
+    {
+      capabilities: { canTrash: true, canUntrash: false },
+      driveId: "sd1",
+      ownedByMe: undefined,
+      shared: undefined,
+    },
+  ],
+  [
+    "the same, without a word about taking it out",
+    {
+      capabilities: { canTrash: true },
+      driveId: "sd1",
+      ownedByMe: undefined,
+      shared: undefined,
+    },
+  ],
+] as const;
+const NOT_RESTORABLE = [
+  [
+    "nothing said, and not their own",
+    { capabilities: undefined, ownedByMe: undefined },
+  ],
+  ["somebody else's", { capabilities: { canTrash: true }, ownedByMe: false }],
+  [
+    "a shared drive's, no role that bins",
+    {
+      capabilities: { canTrash: false, canUntrash: false },
+      driveId: "sd1",
+      ownedByMe: undefined,
+    },
+  ],
+  [
+    "a shared drive's, nothing said",
+    { capabilities: {}, driveId: "sd1", ownedByMe: undefined },
+  ],
+  [
+    "whether it is in the bin is not said",
+    { capabilities: { canUntrash: false }, trashed: undefined },
+  ],
+  [
+    "in the bin, where Google's no counts",
+    { capabilities: { canTrash: true, canUntrash: false }, trashed: true },
+  ],
+] as const;
+const binned = {
+  file_id: "file1",
+  file_name: "report.pdf",
+  mime_type: PDF,
+  trashed: true,
+} as const;
+
+test.each(RESTORABLE)(
+  "a file goes into the bin without asking when %s",
+  async (_, rest) => {
+    const kept = await asked(
+      updateFile,
+      { id: "file1", trashed: true },
+      own(rest)
+    );
+    assert.equal(kept.changes.length, 1, String(kept.failure));
+    // The function that asks is held to the same.
+    const said = await asked(
+      updateAnyFile,
+      { ...binned, restorable: false },
+      own(rest)
+    );
+    assert.ok(said.failure instanceof NotWhatWasApproved);
+  }
+);
+
+test.each(NOT_RESTORABLE)(
+  "a file is left to the function that asks: %s",
+  async (_, rest) => {
     const { changes, failure } = await asked(
       updateFile,
       { id: "file1", trashed: true },
-      own({ ...shared, capabilities })
+      own(rest)
     );
     assert.equal(statusOf(failure), 403);
     assert.match(String(failure), /files::update-any/u);
     assert.equal(changes.length, 0);
+    const done = await asked(
+      updateAnyFile,
+      { ...binned, restorable: false },
+      own(rest)
+    );
+    assert.ok(done.result._tag === "Success");
+    assert.equal(done.result.success.restorable_until, null);
   }
-});
+);
 
 test("out of the bin it comes without a word about it", async () => {
   const { changes, result } = await asked(
@@ -228,6 +315,7 @@ test("a move the person approved answers where the file was", async () => {
       from_folder: null,
       mime_type: PDF,
       to_folder: { id: "team", name: "Team" },
+      to_organisation: false,
     },
     own({ parents: undefined })
   );
@@ -261,7 +349,15 @@ test("a shared drive renamed answers its name and color before", async () => {
 
 /** A bin whose list says `page` too. */
 const many = (page: Said) => ({
-  there: { files: { files: [{ name: "a" }, { name: "b" }], ...page } },
+  there: {
+    files: {
+      files: [
+        { id: "a", name: "a" },
+        { id: "b", name: "b" },
+      ],
+      ...page,
+    },
+  },
 });
 
 test("a bin is counted to its end, or not at all", async () => {
@@ -269,6 +365,7 @@ test("a bin is counted to its end, or not at all", async () => {
   assert.ok(counted.result._tag === "Success");
   assert.deepEqual(counted.result.success, {
     files: 4,
+    fingerprint: FINGERPRINT,
     latest: ["Old plan", "Draft", "Notes"],
   });
   assert.equal(counted.sent[0]?.query?.q, "trashed = true and 'me' in owners");
