@@ -70,6 +70,7 @@ export const unavailable = (service: string, reason: Said) =>
 /** What a refusal says beside its reason: the service, the status, and what the service declared. */
 interface RefusedFields {
   code?: string;
+  redirected_to?: string;
   retry_after?: number;
   service: string;
   status: number;
@@ -77,16 +78,21 @@ interface RefusedFields {
 
 /**
  * A service that answered a request with a refusal: its status, connect's words for it, and the
- * service's code when its description declares it.
+ * service's code when its description declares it; for a redirect that was not followed, the host
+ * it leads to.
  */
 export const serviceRefused = (
   service: string,
   status: number,
   reason: Said,
   code?: string,
-  retryAfter?: number
+  retryAfter?: number,
+  redirectedTo?: string
 ) => {
   const fields: RefusedFields = { service, status };
+  if (redirectedTo !== undefined) {
+    fields.redirected_to = redirectedTo;
+  }
   if (code !== undefined) {
     fields.code = code;
   }

@@ -21,7 +21,7 @@ import {
   judgeRequest,
   passedOn,
   protocolHeaders,
-  redirectWithin,
+  redirectTold,
   statusOf,
   urlOf,
   withheldFor,
@@ -80,7 +80,10 @@ export interface Answer {
   readonly body: unknown;
   /** The answer's Content-Type; none unless given. */
   readonly content_type?: string | null;
-  /** The answer's paging, redirect and rate-limit headers; none unless given. */
+  /**
+   * The answer's paging, redirect and rate-limit headers; none unless given. A redirect is one with
+   * its status and `location`: the stand-in follows none, and tells a request with `redirects` of it.
+   */
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -341,8 +344,10 @@ export const withConnect = (
       }
       const url = yield* sendsTo(at, input);
       const { location } = headers;
-      const redirect = redirectWithin(at, url, reply.status, location);
-      return { ...answered, redirect };
+      return {
+        ...answered,
+        ...redirectTold(at, url, input.redirects, reply.status, location),
+      };
     });
   // Key material goes only to the service's own worker, refused before anything is recorded, and
   // only while the test runs with payloads off, as the worker does (iii-effect/private): the kit
