@@ -12,14 +12,13 @@
 # ::delete-any, ::move-any and ::duplicate-any, google-calendar::events::respond and ::quick-add,
 # google-calendar::out-of-office::create, google-calendar::focus-time::create-declining,
 # google-calendar::working-location::set, google-calendar::calendars::delete, ::clear and ::transfer,
-# and google-calendar::acl::create, ::update and ::delete. Keep them in approval-gate's always_ask,
+# google-calendar::acl::create, ::update and ::delete, and google-calendar::calendar-list::remove,
+# which may lose a calendar until its owner shares it again. Keep them in approval-gate's always_ask,
 # where no mode or grant lifts it. The ::describe functions are what the person reads there; they
 # change nothing.
 #
-# google-calendar::calendar-list::remove may lose a calendar until its owner shares it again, and
-# does not ask by itself yet: keep it in always_ask too. Every other write can be taken back and
-# reaches nobody, so it runs without asking; whether an agent's call of one waits is up to the
-# deployment's gate and its mode.
+# Every other write can be taken back and reaches nobody, so it runs without asking; whether an
+# agent's call of one waits is up to the deployment's gate and its mode.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -40,6 +39,7 @@ rules:
   - google-calendar::acl::delete::describe
   - google-calendar::acl::update::describe
   - google-calendar::appointment-schedules::create::describe
+  - google-calendar::calendar-list::remove::describe
   - google-calendar::calendar-list::subscribe-url::describe
   - google-calendar::calendars::clear::describe
   - google-calendar::calendars::delete::describe

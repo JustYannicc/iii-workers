@@ -131,6 +131,24 @@ export class SomebodyElsesPrimary extends Schema.TaggedError<SomebodyElsesPrimar
 }
 
 /**
+ * "The data owner of a calendar cannot remove this calendar from their calendar list"
+ * (https://developers.google.com/workspace/calendar/api/concepts/events-calendars). Nothing was taken
+ * off.
+ */
+export class OnOwnersList extends Schema.TaggedError<OnOwnersList>()(
+  "OnOwnersList",
+  {
+    function_id: Schema.String.annotate({
+      description: "The function that hides it from the list instead.",
+    }),
+  }
+) {
+  override get message() {
+    return `Nothing was changed: the calendar is the account's own, or Google does not say whose it is, and Google takes none off its owner's list. ${this.function_id} with hidden puts it out of sight, which can be undone.`;
+  }
+}
+
+/**
  * Something a person can do in Google Calendar that Google's API does not offer, and how the
  * worker means to reach it. The function exists so the gap is seen, never silent.
  */

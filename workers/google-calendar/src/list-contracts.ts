@@ -2,16 +2,23 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { describeContract, describeId } from "person-approval/contract";
 
-import { HANDS_BACK } from "./asks.ts";
+import { ASKS, HANDS_BACK, SendFailure, showsWhole } from "./asks.ts";
+import { removeFromListLine } from "./calendar-lines.ts";
 import { ListEntry, Notification, Reminder } from "./calendar-shapes.ts";
-import { account, calendarId, Failure, WriteFailure } from "./common.ts";
+import {
+  account,
+  calendarId,
+  Failure,
+  OnOwnersList,
+  WriteFailure,
+} from "./common.ts";
 import { CalendarId } from "./shapes.ts";
 
 const which = CalendarId.annotate({
   description: "The calendar's id, from google-calendar::calendars::list.",
 });
-const Removed = Schema.Struct({ calendar_id: Schema.String });
 const Color = Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u));
 const look = {
   default_reminders: Schema.optionalKey(
@@ -47,6 +54,17 @@ const look = {
   ),
 };
 
+/** How the list showed a calendar, in the fields that set it. */
+const LookNow = Schema.Struct({
+  color: Schema.optionalKey(Schema.String),
+  default_reminders: Schema.optionalKey(Schema.Array(Reminder)),
+  email_notifications: Schema.optionalKey(Schema.Array(Notification)),
+  hidden: Schema.optionalKey(Schema.Boolean),
+  selected: Schema.optionalKey(Schema.Boolean),
+  summary_override: Schema.optionalKey(Schema.String),
+  text_color: Schema.optionalKey(Schema.String),
+});
+
 export const getListEntry = defineFunction({
   ...reads,
   description:
@@ -78,15 +96,7 @@ export const updateListEntry = defineFunction({
   output: Schema.Struct({
     ...ListEntry.fields,
     before: Schema.optionalKey(
-      Schema.Struct({
-        color: Schema.optionalKey(Schema.String),
-        default_reminders: Schema.optionalKey(Schema.Array(Reminder)),
-        email_notifications: Schema.optionalKey(Schema.Array(Notification)),
-        hidden: Schema.optionalKey(Schema.Boolean),
-        selected: Schema.optionalKey(Schema.Boolean),
-        summary_override: Schema.optionalKey(Schema.String),
-        text_color: Schema.optionalKey(Schema.String),
-      }).annotate({
+      LookNow.annotate({
         description:
           "What this call replaced, as it was just before: give it back to google-calendar::calendar-list::update to undo it.",
       })
@@ -94,12 +104,34 @@ export const updateListEntry = defineFunction({
   }),
 });
 
+const REMOVE = { id: "google-calendar::calendar-list::remove" };
+const RemoveInput = Schema.Struct({
+  account,
+  calendar_id: which,
+  name_now: Schema.String.annotate({
+    description:
+      "What the list calls it: its summary in google-calendar::calendars::list, the account's own name for it when it has one. The person reads it when approving, and nothing changes when it is called otherwise.",
+  }),
+});
 export const removeListEntry = defineFunction({
   ...writes,
-  description:
-    "Takes a calendar someone else owns off the account's list, as Google Calendar's Unsubscribe does. The calendar stays, but the account may not find it again unless its owner shares it anew: google-calendar::calendar-list::update with hidden puts it out of sight instead, which can be undone.",
-  error: WriteFailure,
-  id: "google-calendar::calendar-list::remove",
-  input: Schema.Struct({ account, calendar_id: which }),
-  output: Removed,
+  ...REMOVE,
+  approvalDescribe: describeId(REMOVE),
+  description: `Takes a calendar someone else owns off the account's list, as Google Calendar's Unsubscribe does. The calendar stays, but the account may not find it again unless its owner shares it anew. google-calendar::calendar-list::update with hidden puts it out of sight just as well, asks nobody and can be undone: use that unless the person wants it gone. Google takes no calendar off its owner's list, so the account's own fail with OnOwnersList. ${ASKS}`,
+  error: Schema.Union([SendFailure, OnOwnersList]),
+  input: RemoveInput.check(showsWhole(removeFromListLine)),
+  onBehalf: "deletes_for_good",
+  output: Schema.Struct({
+    before: LookNow.annotate({
+      description:
+        "How the list showed it: give it with the calendar_id to google-calendar::calendar-list::add, which works only if the account may still see the calendar. Its place in the list is not in it, since Google's API does not say it.",
+    }),
+    calendar_id: Schema.String,
+  }),
+});
+
+/** What the person approving it reads; approval-gate calls it. It changes nothing. */
+export const describeRemoveListEntry = describeContract({
+  ...removeListEntry,
+  input: RemoveInput,
 });

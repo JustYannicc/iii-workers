@@ -89,6 +89,8 @@ export const SettingList = Schema.Struct({
 export const CalendarEntry = Schema.Struct({
   accessRole: Schema.String,
   backgroundColor: Schema.optionalKey(Schema.String),
+  // Of a calendar somebody made; a person's own primary one says none.
+  dataOwner: Schema.optionalKey(Schema.String),
   defaultReminders: Schema.optionalKey(
     Schema.Array(Schema.Struct({ method: Schema.String, minutes: Schema.Int }))
   ),

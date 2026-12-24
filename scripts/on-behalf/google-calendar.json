@@ -1,7 +1,4 @@
 {
-  "backlog": [
-    "google-calendar::calendar-list::remove"
-  ],
   "exits": [
     {"id":"google-calendar::events::create","to":"nobody_else","why":"makes an event without guests, which can be deleted again; refuses guests, public details, somebody else's primary calendar and one everyone on the internet can see, naming google-calendar::events::create-any, which asks"},
     {"id":"google-calendar::events::update","to":"nobody_else","why":"changes an event without guests, outside somebody else's primary calendar, and hands back the old values, null for a time zone it added, but not a Meet link it added, which the person takes off in Google Calendar; changes the colour and label of any event outside somebody else's primary calendar, which guests do not see, and the person's own reminders of any event; refuses any other change of an event with guests, of one another calendar organizes, of out of office and working location, and in somebody else's primary calendar or one everyone on the internet can see; refuses details shown to more people, or to fewer where somebody else has access, and new times that could lose changed dates or decline invitations, naming google-calendar::events::update-any, which asks"},

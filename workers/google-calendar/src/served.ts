@@ -17,6 +17,7 @@ import {
 import { agendaLive, freeBusyLive, listCalendarsLive } from "./agenda.ts";
 import {
   addListEntryLive,
+  describeRemoveListEntryLive,
   getListEntryLive,
   removeListEntryLive,
   updateListEntryLive,
@@ -102,6 +103,7 @@ export const functions = serve(
   addListEntryLive,
   updateListEntryLive,
   removeListEntryLive,
+  describeRemoveListEntryLive,
   listRulesLive,
   getRuleLive,
   shareCalendarLive,
