@@ -92,6 +92,10 @@ export const describeDeleteAttendanceLive = implementDescription(
   contracts.describeDeleteAttendance,
   contracts.describeDeleteAttendance.line
 );
+export const describeDeleteTimesheetLive = implementDescription(
+  contracts.describeDeleteTimesheet,
+  contracts.describeDeleteTimesheet.line
+);
 export const describeDeleteTimeLogsLive = implementDescription(
   contracts.describeDeleteTimeLogs,
   contracts.describeDeleteTimeLogs.line

@@ -11,7 +11,10 @@ import {
   NotTheirTime,
   NotWhatWasApproved,
   createTimeLog,
+  ServiceRefused,
   deleteTimeLogs,
+  deleteTimesheet,
+  describeDeleteTimesheet,
   describeUpdateFor,
   pauseTimer,
   resumeTimer,
@@ -28,6 +31,7 @@ import {
   timeLogDetails,
   zoho,
 } from "./stand-in.ts";
+import { world } from "./there.ts";
 
 const LOG = "900000000000000007";
 const ME = "ada@example.com";
@@ -81,7 +85,7 @@ for (const [state, approval] of [
     );
     assert.match(
       said[0] ?? "",
-      /zoho-people::time-logs::update-for changes it/u
+      /zoho-people::time-logs::update-for changes it.*; Zoho may still refuse it/u
     );
     // That one can pause and resume nothing.
     for (const timer of said.slice(1)) {
@@ -175,9 +179,109 @@ test("submitted time is changed once the person read that it is, and never delet
   for (const { failures } of ran) {
     assert.match(
       String(failures.at(-1)),
-      /No function deletes submitted time: the person does it in Zoho People/u
+      /Its timesheet has to go first: zoho-people::timesheets::delete deletes that/u
     );
   }
+});
+
+const SHEET = "900000000000000017";
+
+/** An approved deletion of a timesheet Zoho has in this state, and what Zoho answers to it. */
+const deletedSheet = async (
+  status: string | undefined,
+  result?: { readonly timesheetId: readonly string[] }
+) => {
+  const there = world();
+  const { run, sent } = standIn((request) => {
+    if (request.method === "POST") {
+      return zoho({ response: { result, status: 0 } });
+    }
+    return request.path === "/people/api/timetracker/gettimesheetdetails"
+      ? zoho({
+          response: {
+            result: {
+              details: {
+                employeeMailId: ME,
+                fromDate: "2026-03-02",
+                listName: "Week 10",
+                recordId: SHEET,
+                status,
+                toDate: "2026-03-06",
+              },
+              tsArr: [],
+            },
+            status: 0,
+          },
+        })
+      : there(request);
+  }, gated);
+  const ran = await run(
+    once(deleteTimesheet, {
+      employee: ME,
+      from: "2026-03-02",
+      id: SHEET,
+      name: "Week 10",
+      status_now: "approved",
+      to: "2026-03-06",
+    })
+  );
+  return { posts: sent.filter(({ method }) => method === "POST").length, ran };
+};
+
+test("a timesheet is deleted only in the state the person read", async () => {
+  const gone = { timesheetId: [SHEET] };
+  const [right, pending, unsaid] = await Promise.all([
+    deletedSheet("Approved", gone),
+    deletedSheet("pending", gone),
+    deletedSheet(undefined, gone),
+  ]);
+  assert.ok(right.ran._tag === "Success", JSON.stringify(right.ran));
+  for (const [{ posts, ran }, reason] of [
+    [pending, "reads_otherwise"],
+    [unsaid, "not_found"],
+  ] as const) {
+    assert.ok(
+      ran._tag === "Failure" && ran.failure instanceof NotWhatWasApproved
+    );
+    assert.deepEqual([ran.failure.reason, posts], [reason, 0]);
+  }
+});
+
+test("a timesheet with the name Zoho gives one by itself has a line that fits", async () => {
+  const line = await lineOf(describeDeleteTimesheet, {
+    employee: "ronn.dawson@example.com",
+    from: "2026-03-02",
+    id: SHEET,
+    name: "Timesheet (02-Mar-2026 - 08-Mar-2026)",
+    status_now: "approved",
+    to: "2026-03-08",
+  });
+  assert.match(line, /^Delete FOR GOOD the APPROVED timesheet /u);
+});
+
+/** Zoho's answer that it left the timesheet where it is, and why. */
+const skipped = (code: number) => ({
+  skippedInfo: [{ code, message: "Permission Denied", timesheetId: [SHEET] }],
+  timesheetId: [],
+});
+
+test("a timesheet Zoho leaves where it is comes back as refused, though Zoho answers success", async () => {
+  const ran = await Promise.all([
+    deletedSheet("approved", skipped(9000)),
+    deletedSheet("approved", skipped(9009)),
+    deletedSheet("approved"),
+  ]);
+  assert.deepEqual(
+    ran.map(({ ran: one }) => {
+      if (one._tag === "Success") {
+        return "deleted";
+      }
+      return one.failure instanceof ServiceRefused
+        ? one.failure.code
+        : one.failure._tag;
+    }),
+    ["9000", "other", "UnexpectedAnswer"]
+  );
 });
 
 const lineFor = async (approval_now: "approved" | "draft" | "pending") =>

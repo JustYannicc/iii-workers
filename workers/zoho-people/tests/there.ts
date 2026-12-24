@@ -31,6 +31,16 @@ const USUAL: World = {
   name: "Vacation",
 };
 
+/** What Zoho says of each time log of a timesheet, beside its day and job. */
+const ON_SHEET = {
+  approvalStatus: "pending",
+  billingStatus: "billable",
+  employeeMailId: "grace@example.com",
+  hours: "01:30",
+  jobId: JOB,
+  type: "0",
+};
+
 const employeeRecord = zoho(
   `{"response":{"result":[{"${ME}":[{"EmailID":"ada@example.com","Zoho_ID":${ME}}]}],"status":0}}`
 );
@@ -159,14 +169,26 @@ const routes = ({ day, mine, minutes, name }: World) => {
           result: {
             details: {
               employeeMailId: "grace@example.com",
+              desc: "All of it",
               fromDate: `2026-03-${day}`,
               listName: "Week 10",
               recordId: ID,
+              status: "pending",
               toDate: "2026-03-06",
             },
             tsArr: [
-              { jobName: name, timelogId: LOG, workDate: "2026-03-05" },
-              { jobName: name, timelogId: OTHER_LOG, workDate: "2026-03-06" },
+              {
+                ...ON_SHEET,
+                jobName: name,
+                timelogId: LOG,
+                workDate: "2026-03-05",
+              },
+              {
+                ...ON_SHEET,
+                jobName: name,
+                timelogId: OTHER_LOG,
+                workDate: "2026-03-06",
+              },
             ],
           },
           status: 0,

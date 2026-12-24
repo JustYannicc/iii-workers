@@ -10,8 +10,8 @@
 # and cancelling every kind of request, timesheets, another employee's time, and deleting time logs.
 #
 # What touches only the person's own time runs without asking: zoho-people::time-logs::create and
-# ::update, zoho-people::timers::start, ::pause and ::resume. Each refuses anybody else's, and all
-# but the first refuse time that is submitted or approved.
+# ::update, zoho-people::timers::start, ::pause and ::resume. Each refuses anybody else's, time
+# that is submitted or approved, and to put time on a day in a timesheet that is.
 #
 # The ::describe functions are what the person reads there; they change nothing.
 #
@@ -76,4 +76,5 @@ rules:
   - zoho-people::time-logs::update-for::describe
   - zoho-people::timesheets::create::describe
   - zoho-people::timesheets::decide::describe
+  - zoho-people::timesheets::delete::describe
   - zoho-people::timesheets::withdraw::describe
