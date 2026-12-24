@@ -12,8 +12,8 @@ const HEAD = `# Agent permissions for the jira worker. First match wins. Written
 #
 # Reading issues, comments, worklogs, boards, sprints, filters, dashboards, projects and Jira's
 # configuration changes nothing, and a few writes touch only the person's own stars, preferences,
-# columns and watching, so an agent may do both without approval. Everything else that writes is
-# left out: it asks the person, or always refuses (src/marks.ts says which, and why). The reads
+# columns, watching and private filters and dashboards, so an agent may do both without approval.
+# Everything else that writes is left out: it asks the person, or always refuses (src/marks.ts says which, and why). The reads
 # include the jira::agile:: DevOps reads (builds, deployments and the like), which answer only for
 # a provider app's credential.
 #
@@ -50,7 +50,7 @@ export const permissionsYaml = () => {
   return [
     HEAD,
     ...administers.map((id) => `  - "!${id}"\n`),
-    "  # The person's own stars, preferences, columns and watching.\n",
+    "  # The person's own stars, preferences, columns, watching and private filters and dashboards.\n",
     ...runs.map((id) => `  - ${id}\n`),
     "  # Hand-written reads, and the reads among the functions that name a route.\n",
     ...handWritten.map((id) => `  - ${id}\n`),

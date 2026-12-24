@@ -266,6 +266,8 @@ export interface Asked {
   readonly input: Given;
   readonly allowed: boolean;
   readonly there: Readonly<Record<string, Schema.Json>>;
+  /** What Jira answers the change with, when not what `madeBy` says. */
+  readonly made?: Schema.Json | undefined;
 }
 
 const FROM_AGENT = { metadata: { __harness_session: "s_1" } };
@@ -294,12 +296,13 @@ export const make = async (calls: readonly Asked[]) => {
   let there: Asked["there"] = {};
   let sent: string[] = [];
   let bodies: unknown[] = [];
+  let made: Asked["made"];
   const answer = ({ body, method, path }: Sent) => {
     const asked = path.replace(PREFIX, "");
     sent.push(`${method} ${asked}`);
     if (method !== "GET") {
       bodies.push(body);
-      return { body: madeBy(asked), status: 200 };
+      return { body: made ?? madeBy(asked), status: 200 };
     }
     const held = there[asked];
     return held === undefined
@@ -315,7 +318,7 @@ export const make = async (calls: readonly Asked[]) => {
     Effect.all(
       calls.map((each) =>
         Effect.gen(function* makes() {
-          ({ there } = each);
+          ({ made, there } = each);
           sent = [];
           bodies = [];
           gate.clear();

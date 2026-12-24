@@ -59,6 +59,20 @@ export {
   setRuleEnabled,
   subscribeFilter,
 } from "./contracts/routes.ts";
+export {
+  addOwnGadget,
+  AsksFirst,
+  copyToOwnDashboard,
+  createOwnDashboard,
+  createOwnFilter,
+  MadeNotPrivate,
+  setOwnFilterColumns,
+  unwatchIssue,
+  updateOwnDashboard,
+  updateOwnFilter,
+  updateOwnGadget,
+  watchIssue,
+} from "./contracts/own.ts";
 export { listWorklogs, Worklog } from "./contracts/worklogs.ts";
 // Each generated function's contract, by name (jira::api::get-issue is apiGetIssue), for callers
 // and for the repository's checks. Written by scripts/contracts.ts.
