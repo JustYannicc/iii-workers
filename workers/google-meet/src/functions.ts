@@ -19,17 +19,22 @@ import {
   listParticipantSessionsLive,
   listParticipantsLive,
 } from "./conferences.ts";
-import { plannedLive } from "./planned.ts";
 import {
   batchUpdateMembersLive,
   createMemberLive,
-  createSpaceLive,
   deleteMemberLive,
-  endConferenceLive,
+  describeMembersLive,
   getMemberLive,
-  getSpaceLive,
   listMembersLive,
   updateMemberLive,
+} from "./members.ts";
+import { plannedLive } from "./planned.ts";
+import {
+  createAnySpaceLive,
+  createSpaceLive,
+  describeSpacesLive,
+  endConferenceLive,
+  getSpaceLive,
   updateSpaceLive,
 } from "./spaces.ts";
 
@@ -58,5 +63,8 @@ export const functions = serve(
   updateMemberLive,
   batchUpdateMembersLive,
   deleteMemberLive,
+  createAnySpaceLive,
+  ...describeSpacesLive,
+  ...describeMembersLive,
   ...plannedLive
 );

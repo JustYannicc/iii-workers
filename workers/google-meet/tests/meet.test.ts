@@ -12,11 +12,8 @@ import { call, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  batchUpdateMembers,
-  createMember,
   createSpace,
-  deleteMember,
-  endConference,
+  getMember,
   getParticipant,
   getRecording,
   getSpace,
@@ -26,7 +23,6 @@ import {
   listConferences,
   listTranscriptEntries,
   ServiceRefused,
-  updateSpace,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
@@ -253,13 +249,13 @@ test("making a space sends only the settings given, nested as Google wants them"
   const { run, sent } = meet(ok(space));
   const result = await run(
     call(createSpace, {
-      config: { access_type: "TRUSTED", auto_recording: "ON" },
+      config: { access_type: "TRUSTED", chat_restriction: "HOSTS_ONLY" },
     })
   );
   assert.deepEqual(sent[0]?.body, {
     config: {
       accessType: "TRUSTED",
-      artifactConfig: { recordingConfig: { autoRecordingGeneration: "ON" } },
+      moderationRestrictions: { chatRestriction: "HOSTS_ONLY" },
     },
   });
   assert.equal(sent[0]?.method, "POST");
@@ -267,31 +263,6 @@ test("making a space sends only the settings given, nested as Google wants them"
   assert.equal(result.success.id, "s1");
   assert.equal(result.success.config.auto_recording, "ON");
   assert.equal(result.success.config.moderation, null);
-});
-
-test("changing a space names exactly the settings given in the update mask", async () => {
-  const { run, sent } = meet(ok(space));
-  await run(
-    call(updateSpace, {
-      config: { access_type: "RESTRICTED", chat_restriction: "HOSTS_ONLY" },
-      space_id: "s1",
-    })
-  );
-  assert.deepEqual(sent[0], {
-    body: {
-      config: {
-        accessType: "RESTRICTED",
-        moderationRestrictions: { chatRestriction: "HOSTS_ONLY" },
-      },
-    },
-    method: "PATCH",
-    path: "/v2/spaces/s1",
-    query: {
-      updateMask:
-        "config.accessType,config.moderationRestrictions.chatRestriction",
-    },
-    service: "google-meet",
-  });
 });
 
 test("a space is read by its meeting code too", async () => {
@@ -305,66 +276,6 @@ test("a space is read by its meeting code too", async () => {
   );
 });
 
-test("ending a conference posts to the space's custom method", async () => {
-  const { run, sent } = meet(ok({}));
-  const result = await run(
-    call(endConference, { account: "work", space_id: "s1" })
-  );
-  assert.deepEqual(sent[0], {
-    account: "work",
-    body: {},
-    method: "POST",
-    path: "/v2/spaces/s1:endActiveConference",
-    service: "google-meet",
-  });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { space_id: "s1" });
-});
-
-test("changing many members sends one request with each member's full name", async () => {
-  const { run, sent } = meet(
-    ok({
-      members: [
-        {
-          email: "ada@example.com",
-          name: "spaces/s1/members/m1",
-          role: "COHOST",
-        },
-      ],
-    })
-  );
-  const result = await run(
-    call(batchUpdateMembers, {
-      members: [{ member_id: "m1", role: "COHOST" }],
-      space_id: "s1",
-    })
-  );
-  assert.deepEqual(sent[0]?.body, {
-    requests: [
-      {
-        member: { name: "spaces/s1/members/m1", role: "COHOST" },
-      },
-    ],
-    updateMask: "role",
-  });
-  assert.equal(sent[0]?.path, "/v2/spaces/s1/members:batchUpdate");
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success.members, [
-    { email: "ada@example.com", id: "m1", role: "COHOST", user_id: null },
-  ]);
-});
-
-test("removing a member deletes it and says which", async () => {
-  const { run, sent } = meet(ok({}));
-  const result = await run(
-    call(deleteMember, { member_id: "m1", space_id: "s1" })
-  );
-  assert.equal(sent[0]?.method, "DELETE");
-  assert.equal(sent[0]?.path, "/v2/spaces/s1/members/m1");
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { member_id: "m1" });
-});
-
 test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = meet(ok({}));
   const results = [
@@ -372,7 +283,7 @@ test("an id that is not an id never becomes part of the address", async () => {
       call(getParticipant, { conference_id: "../spaces", participant_id: "p1" })
     ),
     await run(call(getSpace, { space_id: "s1:endActiveConference" })),
-    await run(call(deleteMember, { member_id: "m1/..", space_id: "s1" })),
+    await run(call(getMember, { member_id: "m1/..", space_id: "s1" })),
   ];
   assert.deepEqual(
     results.map((each) => each._tag),
@@ -392,7 +303,7 @@ test("Google's refusal reaches the caller by its status and code, never its mess
     },
     status: 403,
   });
-  const result = await run(call(endConference, { space_id: "s1" }));
+  const result = await run(call(getSpace, { space_id: "s1" }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
@@ -424,13 +335,6 @@ test("conferences from every account are merged newest first", async () => {
   );
 });
 
-test("changing a space with no setting is refused before anything is sent", async () => {
-  const { run, sent } = meet(ok(space));
-  const result = await run(call(updateSpace, { config: {}, space_id: "s1" }));
-  assert.ok(result._tag === "Failure");
-  assert.deepEqual(sent, []);
-});
-
 test("one transcript entry is read under its conference and transcript, and never cut inside a character", async () => {
   const { run, sent } = meet(
     ok({
@@ -453,33 +357,6 @@ test("one transcript entry is read under its conference and transcript, and neve
   assert.ok(result._tag === "Success");
   assert.equal(result.success.text, "ab");
   assert.equal(result.success.truncated, true);
-});
-
-test("adding a member sends the email and role to the space", async () => {
-  const { run, sent } = meet(
-    ok({
-      email: "bo@example.com",
-      name: "spaces/s1/members/m2",
-      role: "COHOST",
-    })
-  );
-  const result = await run(
-    call(createMember, {
-      account: "work",
-      email: "bo@example.com",
-      role: "COHOST",
-      space_id: "s1",
-    })
-  );
-  assert.deepEqual(sent[0], {
-    account: "work",
-    body: { email: "bo@example.com", role: "COHOST" },
-    method: "POST",
-    path: "/v2/spaces/s1/members",
-    service: "google-meet",
-  });
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.id, "m2");
 });
 
 test("a space says how to dial in by phone and by SIP", async () => {

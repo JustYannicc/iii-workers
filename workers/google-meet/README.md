@@ -66,12 +66,13 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-meet::transcripts::list`, `google-meet::transcripts::get` | Transcripts and their Google Doc id |
 | `google-meet::transcript-entries::list`, `google-meet::transcript-entries::get` | What was said, entry by entry, each cut at `entryTextLimit` |
 | `google-meet::smart-notes::list`, `google-meet::smart-notes::get` | Gemini's notes and their Google Doc id |
-| `google-meet::spaces::create` | Makes a space with its own link, with the settings given |
+| `google-meet::spaces::create` | Makes a space with its own link, with the settings given; one that records, transcribes or takes notes by itself fails with `AsksFirst` |
+| `google-meet::spaces::create-any` | The same, and may record, transcribe or take notes by itself (**asks**) |
 | `google-meet::spaces::get` | A space by id or meeting code: link, dial-in numbers and PIN, settings, the conference going on |
-| `google-meet::spaces::update` | Changes only the settings given, at least one |
-| `google-meet::spaces::end-conference` | Ends the call going on in a space this app made |
+| `google-meet::spaces::update` | Changes only the settings given, at least one (**asks**) |
+| `google-meet::spaces::end-conference` | Ends the call going on in a space this app made, for everyone in it (**asks**) |
 | `google-meet::members::list`, `google-meet::members::get` | Members of a space this app made |
-| `google-meet::members::create`, `google-meet::members::update`, `google-meet::members::batch-update`, `google-meet::members::delete` | Adds a member by email, changes roles (one or up to 500), removes one |
+| `google-meet::members::create`, `google-meet::members::update`, `google-meet::members::batch-update`, `google-meet::members::delete` | Adds a member by email, changes the role of one or of several at once, removes one (**asks**) |
 
 ```sh
 pnpm --filter connect dev
@@ -83,9 +84,21 @@ pnpm call google-drive::files::read '{"account":"work","id":"<document_id>"}'
 
 Google deletes a conference record, and everything under it, 30 days after the conference ends; the Drive and Docs files stay.
 
+### What asks the person first
+
+A change that reaches someone, shows others what they could not see, or gives or takes rights is a send (`onBehalf: "sends"`, marked **asks**). It runs only after the person approves exactly that call in approval-gate ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), and otherwise fails with `NeedsPersonApproval` and changes nothing. Put these functions in approval-gate's `always_ask`.
+
+- **Making a meeting runs**, open to anyone with the link or not: nobody has the link until it is given to them. One with `auto_recording`, `auto_transcription` or `auto_smart_notes` on asks, through `google-meet::spaces::create-any`: it records whoever joins, and Meet may share the files with the people invited without another question.
+- **Everything on a meeting that exists asks.** Its link may be with anybody, and a space does not say whose it is.
+- **A call that asks carries what the person knows the meeting by**: `meeting_code_now`, the code its link ends with, since a Meet space has no title. A change of settings carries each one as it is now in `config_now`; ending a call its `conference_id` and `started_now`; a change of members their `email_now` and `role_now`. The person reads them in one line, and the worker checks each against Google before it changes anything. `NotWhatWasApproved` says which did not hold.
+- **Turning host controls off** (`moderation: "OFF"`) resets the limits on chat, sharing a screen, reactions and joining as a viewer. `config_now` names those four as they are, so the person reads what is lost.
+- **What Google leaves out is never read as off or as none.** A setting, an address or a role Google does not say fails with `NotWhatWasApproved` (`not_told`), and the person does it in Google Meet.
+- **Members changed at once** are as many as the line can name whole, 256 characters; a call with more is refused.
+- **A field a write does not take is refused** by its name (`FieldNotTaken`), never left out in silence.
+
 ## Not built yet
 
-What a person does inside a call is not in the Meet REST API, and a recording's bytes do not pass through connect yet. Each such thing has its function already, with the input and output it will keep; it fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent and a caller's code does not change the day the route is built.
+What a person does inside a call is not in the Meet REST API, and a recording's bytes do not pass through connect yet. Each such thing has its function already, with the input and output it will keep; it fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent. What acts on others in a call (joining it, admitting, removing, muting, chat, recording, polls, breakout rooms, a live stream) will ask the person first; its input may then also take the names they know a call and its people by.
 
 | Function | A person can | Route planned |
 | --- | --- | --- |
@@ -95,7 +108,7 @@ What a person does inside a call is not in the Meet REST API, and a recording's 
 | `google-meet::participants::remove` | Remove someone from a call | The browser worker in the call |
 | `google-meet::participants::mute` | Mute someone, or everyone | The browser worker in the call |
 | `google-meet::chat::send`, `google-meet::chat::list` | Write and read the call's chat | The browser worker in the call; for a Workspace meeting with continuous meeting chat, the Google Chat space linked to its calendar event, through the Chat API (not checked yet) |
-| `google-meet::recordings::start`, `google-meet::recordings::stop` | Start or stop a recording, transcript or Gemini's notes during a call | The browser worker in the call; ahead of a call, `google-meet::spaces::update` turns them on for a space |
+| `google-meet::recordings::start`, `google-meet::recordings::stop` | Start or stop a recording, transcript or Gemini's notes during a call | The browser worker in the call; ahead of a call, `google-meet::spaces::update` turns them on for a space, which asks the person |
 | `google-meet::polls::create` | Run a poll or Q&A | The browser worker in the call |
 | `google-meet::breakout-rooms::set` | Set up breakout rooms | The browser worker in the call |
 | `google-meet::live-streams::start` | Live stream a call | The browser worker in the call |
@@ -103,7 +116,7 @@ What a person does inside a call is not in the Meet REST API, and a recording's 
 
 The browser route needs iii's `browser` worker with a profile in which a person has signed in to the Google account once; Google refuses most automated sign-ins, so a person does it by hand. Nothing here signs in.
 
-Scheduling a meeting with a Meet link is `google-calendar::events::create` with `meet: true`. Not possible for any route: choosing a camera, microphone and speakers, or a background, belongs to the person's own device.
+Scheduling a meeting with a Meet link is `google-calendar::events::create` with `meet: true`, or `google-calendar::events::create-any` with guests, which asks the person. Not possible for any route: choosing a camera, microphone and speakers, or a background, belongs to the person's own device.
 
 ## Failures
 
@@ -114,11 +127,16 @@ Scheduling a meeting with a Meet link is `google-calendar::events::create` with 
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Meet answered with an error: 404 for an unknown id, 403 for a space this app did not make | Read its `reason` |
 | `UnexpectedAnswer` | Meet answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `AsksFirst` | The meeting would record, transcribe or take notes by itself; nothing was made | Call the function in `function_id`, which asks the person |
+| `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
+| `NotWhatWasApproved` | The meeting, its settings, its call or a member is not as the call says, or Google does not say; nothing was changed. `reason` says which | Read it again and ask with what it says now; with `not_told` the person does it in Google Meet |
+| `FieldNotTaken` | The call names a field the function does not take; nothing was changed. `fields` says which | Leave it out, or use the function that takes it |
+| `NotOffered` | No route for it is built yet; nothing was sent | Its `route` says what is planned |
 | `PageNeedsAccount` | `google-meet::conferences::list` got a `page_token` without its account | Pass the account from `next_pages` with it |
 
 ## Permissions
 
-Reading conferences, recordings, participant sessions and spaces changes nothing and names nobody, so agents may call those without approval. Participants and members name people; transcripts, transcript entries and smart notes are what people said (a transcript's `document_id` reads as text through `google-drive::files::read`, which is open, so the gate is here). Those need approval, as does every function that makes, changes or ends something in the person's name. `iii-permissions.yaml` lists the open ones.
+Reading conferences, recordings, participant sessions and spaces changes nothing and names nobody, so agents may call those without approval. Participants and members name people; transcripts, transcript entries and smart notes are what people said (a transcript's `document_id` reads as text through `google-drive::files::read`, which is open, so the gate is here). Those need approval until a rule decides what an agent may read unattended. The functions marked **asks** refuse without the person's approval of exactly that call. `google-meet::spaces::create` does not ask by itself, so whether an agent's call of it waits is the deployment's gate to say. `iii-permissions.yaml` lists the open ones, and the `::describe` functions, whose lines the person reads when approving.
 
 ## Not here
 
@@ -135,9 +153,12 @@ Reading conferences, recordings, participant sessions and spaces changes nothing
 | File | For |
 | --- | --- |
 | `src/service.ts`, `src/settings.ts` | Meet in the Google suite: its address and scopes; the settings |
-| `src/contracts.ts` | The contracts, from `src/conference-contracts.ts`, `src/artifact-contracts.ts`, `src/space-contracts.ts`, with the shapes in `src/shared.ts` |
-| `src/conferences.ts`, `src/artifacts.ts`, `src/spaces.ts` | The handlers |
+| `src/contracts.ts` | The contracts, from `src/conference-contracts.ts`, `src/artifact-contracts.ts`, `src/space-contracts.ts`, `src/member-contracts.ts`, with the shapes in `src/shared.ts` |
+| `src/conferences.ts`, `src/artifacts.ts`, `src/spaces.ts`, `src/members.ts` | The handlers |
+| `src/asks.ts` | How a write that runs refuses what belongs to one that asks, and how one that asks is held to what the person read |
+| `src/space-lines.ts`, `src/planned-lines.ts`, `src/words.ts` | The lines the person approving reads, and how they fit |
+| `src/takes.ts` | Refusing a field a write does not take |
 | `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |
 | `src/google.ts`, `src/request.ts` | Meet's answers and how they become outputs; paths, pages and the wide event |
-| `tests/` | The handlers against a stand-in for connect |
+| `tests/` | The handlers against stand-ins for connect and approval-gate |
 | `live/fake.ts` | Meet faked for a proof on a local engine |

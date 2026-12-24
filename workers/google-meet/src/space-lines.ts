@@ -1,0 +1,272 @@
+// The lines about meeting spaces and their members, as the person approving reads them. A meeting
+// has no title in Meet, so it comes by its code, which its link ends with. Whom a call lets in,
+// takes off or makes co-host is named whole.
+import type { Role, SpaceConfigInput } from "./shared.ts";
+import { whole } from "./words.ts";
+import type { Line, Room } from "./words.ts";
+
+/** Each setting's value as a person reads it: with room for it, and in short. */
+const SAID = {
+  access_type: {
+    OPEN: ["ANYONE with the link joins without knocking", "ANYONE joins"],
+    RESTRICTED: [
+      "only invited people join without knocking",
+      "only invited join",
+    ],
+    TRUSTED: [
+      "the organisation, invited people and phones join without knocking",
+      "organisation, invited and phones join",
+    ],
+  },
+  attendance_report: {
+    DO_NOT_GENERATE: ["no attendance report", "no attendance report"],
+    GENERATE_REPORT: [
+      "an attendance report for the organizer",
+      "attendance report",
+    ],
+  },
+  auto_recording: {
+    OFF: ["not recorded by itself", "not RECORDED"],
+    ON: ["RECORDED by itself", "RECORDED"],
+  },
+  auto_smart_notes: {
+    OFF: ["no notes by Gemini by itself", "no Gemini NOTES"],
+    ON: ["Gemini takes NOTES by itself", "Gemini NOTES"],
+  },
+  auto_transcription: {
+    OFF: ["not transcribed by itself", "not TRANSCRIBED"],
+    ON: ["TRANSCRIBED by itself", "TRANSCRIBED"],
+  },
+  chat_restriction: {
+    HOSTS_ONLY: ["only hosts chat", "only hosts chat"],
+    NO_RESTRICTION: ["everyone may chat", "all chat"],
+  },
+  default_join_as_viewer: {
+    OFF: ["people join as contributors", "join as contributors"],
+    ON: ["people join as viewers", "join as viewers"],
+  },
+  entry_point_access: {
+    ALL: ["joined from any app", "any app"],
+    CREATOR_APP_ONLY: [
+      "joined only through the app that made it",
+      "only its own app",
+    ],
+  },
+  moderation: {
+    OFF: ["host controls OFF", "host controls OFF"],
+    ON: ["host controls on", "host controls on"],
+  },
+  present_restriction: {
+    HOSTS_ONLY: ["only hosts show their screen", "only hosts present"],
+    NO_RESTRICTION: ["everyone may show their screen", "all present"],
+  },
+  reaction_restriction: {
+    HOSTS_ONLY: ["only hosts react", "only hosts react"],
+    NO_RESTRICTION: ["everyone may react", "all react"],
+  },
+} as const satisfies {
+  readonly [Field in keyof SpaceConfigInput]-?: Readonly<
+    Record<
+      NonNullable<SpaceConfigInput[Field]>,
+      readonly [full: string, short: string]
+    >
+  >;
+};
+
+/** One setting's value in words, or undefined when the call does not give it. */
+const wordsOf = <Value extends string>(
+  words: Readonly<Record<Value, readonly [string, string]>>,
+  value: Value | undefined,
+  { isAmple }: Room
+) => {
+  if (value === undefined) {
+    return;
+  }
+  const [full, short] = words[value];
+  return isAmple ? full : short;
+};
+
+type Said = {
+  readonly [Field in keyof SpaceConfigInput]-?: string | undefined;
+};
+
+/** Every setting of a config in words, by its name. */
+const inWords = (config: SpaceConfigInput, room: Room): Said => ({
+  access_type: wordsOf(SAID.access_type, config.access_type, room),
+  attendance_report: wordsOf(
+    SAID.attendance_report,
+    config.attendance_report,
+    room
+  ),
+  auto_recording: wordsOf(SAID.auto_recording, config.auto_recording, room),
+  auto_smart_notes: wordsOf(
+    SAID.auto_smart_notes,
+    config.auto_smart_notes,
+    room
+  ),
+  auto_transcription: wordsOf(
+    SAID.auto_transcription,
+    config.auto_transcription,
+    room
+  ),
+  chat_restriction: wordsOf(
+    SAID.chat_restriction,
+    config.chat_restriction,
+    room
+  ),
+  default_join_as_viewer: wordsOf(
+    SAID.default_join_as_viewer,
+    config.default_join_as_viewer,
+    room
+  ),
+  entry_point_access: wordsOf(
+    SAID.entry_point_access,
+    config.entry_point_access,
+    room
+  ),
+  moderation: wordsOf(SAID.moderation, config.moderation, room),
+  present_restriction: wordsOf(
+    SAID.present_restriction,
+    config.present_restriction,
+    room
+  ),
+  reaction_restriction: wordsOf(
+    SAID.reaction_restriction,
+    config.reaction_restriction,
+    room
+  ),
+});
+
+const joined = (parts: readonly (string | undefined)[]) =>
+  parts.filter((each) => each !== undefined).join(", ");
+
+/** Whether the meeting would record, transcribe or take notes without anybody starting it. */
+export const recordsItself = (config: SpaceConfigInput = {}) =>
+  [
+    config.auto_recording,
+    config.auto_smart_notes,
+    config.auto_transcription,
+  ].includes("ON");
+
+/** What that means for whoever joins, and who may get the files without another question. */
+const recorded = (config: SpaceConfigInput, { isAmple }: Room) => {
+  if (!recordsItself(config)) {
+    return "";
+  }
+  return isAmple
+    ? ". Everyone who joins is recorded, and invited people may get the files by themselves"
+    : ". Records ALL who join; invited may get the files";
+};
+
+interface Whose {
+  readonly account?: string | undefined;
+}
+
+interface OnMeeting extends Whose {
+  readonly meeting_code_now: string;
+}
+
+export const createSpaceLine = (
+  input: Whose & { readonly config: SpaceConfigInput }
+): Line => ({
+  account: input.account,
+  says: (room) =>
+    `Make a Google Meet meeting: ${joined(Object.values(inWords(input.config, room)))}${recorded(input.config, room)}`,
+  tooLong: "Too many settings to show at once",
+});
+
+/** What turning the host controls off sets back, as each is now. */
+export const RESET_BY_MODERATION = [
+  "chat_restriction",
+  "default_join_as_viewer",
+  "present_restriction",
+  "reaction_restriction",
+] as const;
+
+export const updateSpaceLine = (
+  input: OnMeeting & {
+    readonly config: SpaceConfigInput;
+    readonly config_now: SpaceConfigInput;
+  }
+): Line => ({
+  account: input.account,
+  says: (room) => {
+    const { config, config_now } = input;
+    const [then, now] = [inWords(config, room), inWords(config_now, room)];
+    const access =
+      then.access_type === undefined
+        ? undefined
+        : `${then.access_type} (now ${now.access_type ?? "unsaid"})`;
+    const lost =
+      config.moderation === "OFF"
+        ? `. That resets ${joined(RESET_BY_MODERATION.map((field) => now[field]))}`
+        : "";
+    return `Change the meeting ${input.meeting_code_now} for ${room.isAmple ? "everyone who has its link" : "all"}: ${joined(Object.values({ ...then, access_type: access }))}${lost}${recorded(config, room)}`;
+  },
+  tooLong: "Too many settings to show at once",
+});
+
+export const endConferenceLine = (
+  input: OnMeeting & { readonly started_now: string }
+): Line => ({
+  account: input.account,
+  says: () =>
+    `END the call in the meeting ${input.meeting_code_now}, going on since ${input.started_now}, for everyone in it`,
+});
+
+type AnyRole = typeof Role.Type;
+
+const COHOST =
+  "may mute and remove people and end the call, and may get its recordings";
+
+export const createMemberLine = (
+  input: OnMeeting & { readonly email: string; readonly role?: AnyRole }
+): Line => ({
+  account: input.account,
+  says: () =>
+    input.role === "COHOST"
+      ? `Make ${whole(input.email)} CO-HOST of the meeting ${input.meeting_code_now}: they join without knocking, ${COHOST}`
+      : `Let ${whole(input.email)} join the meeting ${input.meeting_code_now} without knocking${input.role === undefined ? "" : ", as a plain member"}`,
+});
+
+export interface MemberChange {
+  readonly email_now: string;
+  readonly member_id: string;
+  readonly role: AnyRole;
+  readonly role_now: AnyRole;
+}
+
+/** Each member with what is done to them, in the order the call gives. */
+const changeOf = ({ email_now, role, role_now }: MemberChange) => {
+  const then =
+    role === "COHOST"
+      ? `make ${whole(email_now)} CO-HOST`
+      : `take co-host from ${whole(email_now)}`;
+  return role === role_now ? `${then} (as now)` : then;
+};
+
+export const updateMembersLine = (
+  input: OnMeeting & { readonly members: readonly MemberChange[] }
+): Line => ({
+  account: input.account,
+  people: input.members.map(changeOf),
+  says: ({ people }) => {
+    const isGiven = input.members.some(({ role }) => role === "COHOST");
+    return `In the meeting ${input.meeting_code_now}: ${people}${isGiven ? `. A co-host ${COHOST}` : ""}`;
+  },
+});
+
+export const updateMemberLine = ({
+  account,
+  meeting_code_now,
+  ...member
+}: OnMeeting & MemberChange): Line =>
+  updateMembersLine({ account, meeting_code_now, members: [member] });
+
+export const deleteMemberLine = (
+  input: OnMeeting & Omit<MemberChange, "role">
+): Line => ({
+  account: input.account,
+  says: () =>
+    `Take ${whole(input.email_now)}, ${input.role_now === "COHOST" ? "CO-HOST" : "a plain member"}, off the meeting ${input.meeting_code_now}: they have to knock from then on, unless its settings let them in`,
+});

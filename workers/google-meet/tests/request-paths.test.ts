@@ -38,6 +38,7 @@ import {
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
+import { FROM_HARNESS, gated, once } from "./approvals.ts";
 
 // connect::accounts::list as connect answers it: one account with Meet on.
 const work: Account = {
@@ -66,6 +67,26 @@ const served = Layer.mergeAll(
 const account = "work";
 const conference_id = "conf_1-a";
 const space_id = "space_1-a";
+
+/** What the person knows the meeting and its member by, as Google answers them below. */
+const onMeeting = { account, meeting_code_now: "abc-mnop-xyz", space_id };
+const member = {
+  email_now: "ada@example.com",
+  member_id: "m_1",
+  role_now: "COHOST" as const,
+};
+const SPACE = "GET /v2/spaces/space_1-a";
+
+// One answer every request that is held to it reads as what it asked for.
+const known = {
+  activeConference: { conferenceRecord: `conferenceRecords/${conference_id}` },
+  config: { accessType: "OPEN" },
+  email: "ada@example.com",
+  meetingCode: "abc-mnop-xyz",
+  name: "spaces/space_1-a",
+  role: "COHOST",
+  startTime: "2026-12-07T10:00:00Z",
+};
 
 // One function's call and the requests it sends, in order.
 type Case = readonly [
@@ -186,17 +207,25 @@ const cases: readonly Case[] = [
   ],
   [
     "updating a space",
-    call(updateSpace, {
-      account,
+    once(updateSpace, {
+      ...onMeeting,
       config: { access_type: "RESTRICTED" },
-      space_id,
+      config_now: { access_type: "OPEN" },
     }),
-    ["PATCH /v2/spaces/space_1-a?updateMask=config.accessType"],
+    [SPACE, "PATCH /v2/spaces/space_1-a?updateMask=config.accessType"],
   ],
   [
     "ending a space's conference",
-    call(endConference, { account, space_id }),
-    ["POST /v2/spaces/space_1-a:endActiveConference"],
+    once(endConference, {
+      ...onMeeting,
+      conference_id,
+      started_now: "2026-12-07T10:00:00Z",
+    }),
+    [
+      SPACE,
+      "GET /v2/conferenceRecords/conf_1-a",
+      "POST /v2/spaces/space_1-a:endActiveConference",
+    ],
   ],
   [
     "listing members",
@@ -210,33 +239,48 @@ const cases: readonly Case[] = [
   ],
   [
     "adding a member",
-    call(createMember, { account, email: "a.b+c@example.com", space_id }),
-    ["POST /v2/spaces/space_1-a/members"],
+    once(createMember, { ...onMeeting, email: "a.b+c@example.com" }),
+    [SPACE, "POST /v2/spaces/space_1-a/members"],
   ],
   [
     "changing a member's role",
-    call(updateMember, { account, member_id: "m_1", role: "COHOST", space_id }),
-    ["PATCH /v2/spaces/space_1-a/members/m_1?updateMask=role"],
+    once(updateMember, { ...onMeeting, ...member, role: "ROLE_UNSPECIFIED" }),
+    [
+      SPACE,
+      "GET /v2/spaces/space_1-a/members/m_1",
+      "PATCH /v2/spaces/space_1-a/members/m_1?updateMask=role",
+    ],
   ],
   [
     "changing members' roles at once",
-    call(batchUpdateMembers, {
-      account,
-      members: [{ member_id: "m_1", role: "COHOST" }],
-      space_id,
+    once(batchUpdateMembers, {
+      ...onMeeting,
+      members: [{ ...member, role: "ROLE_UNSPECIFIED" }],
     }),
-    ["POST /v2/spaces/space_1-a/members:batchUpdate"],
+    [
+      SPACE,
+      "GET /v2/spaces/space_1-a/members/m_1",
+      "POST /v2/spaces/space_1-a/members:batchUpdate",
+    ],
   ],
   [
     "removing a member",
-    call(deleteMember, { account, member_id: "m_1", space_id }),
-    ["DELETE /v2/spaces/space_1-a/members/m_1"],
+    once(deleteMember, { ...onMeeting, ...member }),
+    [
+      SPACE,
+      "GET /v2/spaces/space_1-a/members/m_1",
+      "DELETE /v2/spaces/space_1-a/members/m_1",
+    ],
   ],
 ];
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(served, { body: {}, status: 200 });
+    const { run, sent } = withConnect(
+      Layer.mergeAll(served, gated),
+      { body: known, status: 200 },
+      FROM_HARNESS
+    );
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });

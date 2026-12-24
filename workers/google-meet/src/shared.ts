@@ -179,8 +179,10 @@ export const SpaceConfig = Schema.Struct({
   reaction_restriction: Setting(RESTRICTION, ABOUT.reaction_restriction),
 });
 
-const Pick = (values: readonly [string, ...string[]], description: string) =>
-  Schema.optionalKey(Schema.Literals(values).annotate({ description }));
+const Pick = <const Values extends readonly [string, ...string[]]>(
+  values: Values,
+  description: string
+) => Schema.optionalKey(Schema.Literals(values).annotate({ description }));
 
 /** The settings a caller sets; only those given are sent, and the rest stay as they are. */
 export const SpaceConfigInput = Schema.Struct({
