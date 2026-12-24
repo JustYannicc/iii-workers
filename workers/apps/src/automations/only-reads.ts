@@ -11,6 +11,7 @@ import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import { readFacts } from "./facts.ts";
 import { isLink } from "./links.ts";
+import { ASK, THINK } from "./next.ts";
 import type { NextCall } from "./next.ts";
 import { isList, isObject } from "./values.ts";
 import { saysOpened } from "./where.ts";
@@ -34,6 +35,8 @@ const opens = (value: Schema.Json, isAddress = false): boolean => {
 const INSTEAD =
   "For now an automation here may only read, and tell the person with notify::send.";
 
+const notHere = (id: string) => `${id} is not on this engine now.`;
+
 /** One call, with its arguments as they are written or as a run filled them. */
 interface Made {
   readonly function: string;
@@ -47,6 +50,14 @@ const callsOf = (steps: readonly Step[]): readonly Made[] =>
       ? [{ function: step.function, given: step.with ?? {}, title: step.title }]
       : []
   );
+
+/** Those of a run's functions that are not here, for a run that is given up. */
+export const awayNow = (steps: readonly Step[]) =>
+  Effect.gen(function* findAway() {
+    const ids = [...new Set(callsOf(steps).map((made) => made.function))];
+    const facts = yield* readFacts(ids);
+    return ids.flatMap((id) => (facts.has(id) ? [] : [notHere(id)]));
+  });
 
 /**
  * Why a call may not be made, by what the engine says of its function: allowed is what says it only
@@ -95,10 +106,10 @@ export const refusedNow = (steps: readonly Step[]) =>
   });
 
 export type Verdict =
-  | { readonly kind: "fine" }
+  | { readonly kind: "fine"; readonly payload: Schema.Json }
   | { readonly kind: "refused"; readonly why: string }
   /** Its worker is away, or the settings are not read yet: to be asked again, and no end of the run. */
-  | { readonly kind: "unknown" };
+  | { readonly kind: "unknown"; readonly why: string };
 
 /**
  * The call a run is about to make, with what it really sends. Only this one: a step it may never come
@@ -106,26 +117,39 @@ export type Verdict =
  */
 export const judgeCall = (steps: readonly Step[], next: NextCall) =>
   Effect.gen(function* judgeNext() {
-    const fine: Verdict = { kind: "fine" };
-    const step = everyStep(steps).find(({ id }) => id === next.step);
-    if (!(yield* settings.loaded)) {
-      return { kind: "unknown" } satisfies Verdict;
-    }
+    const fine: Verdict = { kind: "fine", payload: next.payload };
     // Its own questions to the person and to a model are no calls of anybody's function.
-    if (!(yield* settings.get).onlyReads || step?.kind !== "call") {
+    if (
+      next.function === THINK ||
+      next.function === ASK ||
+      !(yield* settings.get).onlyReads
+    ) {
       return fine;
     }
     const known = (yield* readFacts([next.function])).get(next.function);
     if (known === undefined) {
-      // A step that may fail does so by itself.
-      const unknown: Verdict = { kind: "unknown" };
-      return step.ifItFails === "goOn" ? fine : unknown;
+      const step = everyStep(steps).find(({ id }) => id === next.step);
+      const mayFail = step?.kind === "call" && step.ifItFails === "goOn";
+      // One that may fail does so by itself, unless its worker is back just then.
+      return mayFail && !opens(next.payload)
+        ? fine
+        : ({ kind: "unknown", why: notHere(next.function) } satisfies Verdict);
+    }
+    if (known.tellsPerson === true) {
+      return { kind: "fine", payload: next.shown } satisfies Verdict;
     }
     const why = refusal(
       { function: next.function, given: next.payload, title: next.title },
       known
     );
-    return why === undefined
-      ? fine
-      : ({ kind: "refused", why } satisfies Verdict);
+    if (why === undefined) {
+      return fine;
+    }
+    // Until they are read the settings are the strict ones, which may not be what the person chose.
+    return (yield* settings.loaded)
+      ? ({ kind: "refused", why } satisfies Verdict)
+      : ({
+          kind: "unknown",
+          why: "This worker's settings are not read yet.",
+        } satisfies Verdict);
   });

@@ -34,6 +34,7 @@ import {
 } from "./harness.ts";
 import type { Message } from "./message.ts";
 import { functionOf } from "./next.ts";
+import { awayNow } from "./only-reads.ts";
 import { Store } from "./store.ts";
 import type { Ended, Run } from "./store.ts";
 
@@ -283,7 +284,14 @@ const tryAgain = (run: Run, code = "no reason given") =>
     // Long after the last try was due it had got on: this failure is a new one.
     const times = now > at + pauseAfter(before) + 60 * MINUTE ? 0 : before;
     if (LASTS.has(code) || times >= MOST_RETRIES) {
-      yield* finish(run, `The harness could not go on with it (${code}).`);
+      const away = yield* awayNow(run.steps).pipe(
+        saidOnce("a given up run's functions"),
+        Effect.map(Option.getOrElse(() => []))
+      );
+      yield* finish(
+        run,
+        [`The harness could not go on with it (${code}).`, ...away].join(" ")
+      );
       return;
     }
     // A little early counts: it is looked at once a minute.

@@ -66,8 +66,8 @@ const OPENED = [
   "redirects?",
   "src",
   "uris?",
-  "(?:uri|url)_(?:string|template)",
-  "urls?",
+  "(?:uri|url)s?_(?:list|string|template|to_[a-z]+)",
+  "urls?\\d*",
   "webhooks?",
   "websites?",
 ];

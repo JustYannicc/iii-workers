@@ -12,6 +12,7 @@ import type {
   Step,
   ThinkStep,
 } from "./definition.ts";
+import { apart } from "./links.ts";
 import { asText, fill, isList, judge } from "./values.ts";
 import type { Known } from "./values.ts";
 
@@ -32,6 +33,8 @@ export interface NextCall {
   readonly title: string;
   readonly function: string;
   readonly payload: Schema.Json;
+  /** The same for a call that shows it to the person: no link a run put together from parts. */
+  readonly shown: Schema.Json;
 }
 
 export type Next =
@@ -113,12 +116,14 @@ const request = (
       : { kind: "through", known: withKnown(known, step.id, result.value) };
   }
   const filled = fill(argumentsOf(step), known);
+  const shown = fill(argumentsOf(step), known, apart);
   return filled.ok
     ? ended({
         callId,
         function: functionOf(step),
         kind: "call",
-        payload: filled.value,
+        payload: step.kind === "ask" && shown.ok ? shown.value : filled.value,
+        shown: shown.ok ? shown.value : filled.value,
         step: step.id,
         title: step.title,
       })
@@ -158,7 +163,7 @@ const collect = (step: CollectStep, known: Known): Walked => {
       return lacks(step, judged.missing);
     }
     if (judged.holds) {
-      const line = fill(step.text, inside);
+      const line = fill(step.text, inside, apart);
       if (!line.ok) {
         return lacks(step, line.missing);
       }
