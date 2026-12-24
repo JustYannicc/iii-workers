@@ -129,6 +129,24 @@ export const THERE = {
     { id: "customfield_10023", name: "Colour" },
     { id: "customfield_10024", name: "Points" },
   ],
+  [`${API}/field/customfield_10023/context`]: {
+    isLast: true,
+    values: [{ id: "700", isGlobalContext: false, name: "Two of them" }],
+  },
+  [`${API}/field/customfield_10023/context/700/option`]: {
+    isLast: true,
+    values: [
+      { disabled: false, id: "501", value: "Red" },
+      { disabled: false, id: "502", value: "Green" },
+    ],
+  },
+  [`${API}/field/customfield_10023/context/projectmapping`]: {
+    isLast: true,
+    values: [
+      { contextId: "700", projectId: "10000" },
+      { contextId: "700", projectId: "10001" },
+    ],
+  },
   [`${API}/filter/10001`]: {
     ...SHARED,
     id: "10001",
@@ -194,6 +212,11 @@ export const THERE = {
   [`${API}/plans/plan/3`]: { id: 3, name: "2027" },
   [`${API}/plans/plan/3/team/planonly/4`]: { id: 4, name: "Roofers" },
   [`${API}/project/10000`]: PROJECT,
+  [`${API}/project/10001`]: { id: "10001", key: "APP", name: "App" },
+  [`${API}/project-template/live-template`]: {
+    liveTemplateProjectIdReference: 10_000,
+    name: "Roofs",
+  },
   [`${API}/project/10000/email`]: { emailAddress: "jira@example.com" },
   [`${API}/project/APP`]: { id: "10001", key: "APP", name: "App" },
   [`${API}/project/WEB`]: PROJECT,

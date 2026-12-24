@@ -113,8 +113,8 @@ Every function takes `account`, the name of a connected Atlassian account (the d
 |  | Generated | By hand | Which |
 | --- | --- | --- | --- |
 | Runs | 9 | 10 | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves, and filters and dashboards shared with nobody |
-| Asks | 104 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, webhooks, the banner |
-| Refuses | 235 | 6 | See below |
+| Asks | 109 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, the choices of a custom field, project templates, webhooks, the banner |
+| Refuses | 230 | 6 | See below |
 
 Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too: a vote is a like, and others see it. Watching runs, since it is following: Jira tells nobody, though whoever may see the watchers sees the person among them.
 
@@ -146,13 +146,15 @@ Once the person approved, the worker reads each name from Jira again. If one is 
 - A comment goes only through the functions that say who reads it: among the `fields` or changes of an issue, or the `fields` of a move, it is refused, in whatever form.
 - What two can share the name of has its id beside it: a board, a sprint, a filter, a dashboard, a gadget, a plan and its teams, a project category, a webhook, a link of a version, a custom field. Whoever is given something has the end of their account id there (`"Ada Lovelace" (id …7d4ef5)`): an assignee, an owner, a lead, whoever gets a right or loses one, whoever is mailed; where somebody is only mentioned, the name is all. Such a thing's name may be cut where a line runs out of room, the id never. Projects, and the versions and components of one project, have names of their own.
 - `fields` takes no field that has an input of its own (`assignee_id`, `summary`, `project`, …), so nothing shows that is not sent.
+- A choice of a custom field is added, renamed, switched off or moved with a line that says each choice old and new and the projects the field's context covers, or ALL PROJECTS. A context with more projects than a line holds is refused: a Jira admin changes it in Jira. Reading and changing them needs the global permission _Administer Jira_.
+- `jira::api::remove-template` runs only when Jira says what the template is called and which project it is made from; Atlassian does not say that a deleted template can be brought back.
 - `notifyUsers: false` still asks: others see the change.
 
 **What always refuses**, unsent, with `NotOffered` naming another way:
 
 | Refuses | How many | Instead |
 | --- | --- | --- |
-| Who may enter, see, do or be told what, and what several projects share: users, groups, permission, security, notification, field, screen, priority and workflow schemes, site settings | 170 | A Jira admin, in Jira. No agent is ever offered these; agent-guard denies them |
+| Who may enter, see, do or be told what, and what several projects share: users, groups, permission, security, notification, field, screen, priority and workflow schemes, site settings, deleting or replacing a choice of a field | 165 | A Jira admin, in Jira. No agent is ever offered these; agent-guard denies them |
 | Data hidden on issues, comments, projects, boards and users (`…-property`) | 20 | The app that keeps it |
 | Pictures: project and issue type avatars | 6 | The person, in Jira |
 | Plans changed by position, and a plan's Atlassian teams, which Jira names by id alone | 5 | The person, in Jira |
@@ -386,7 +388,7 @@ A generated function's input is checked against Atlassian's documented parameter
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook and the 170 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 170 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook and the 165 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 165 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
 
 On an engine whose approval gate gives no receipt of the person's answer, every function that asks refuses.
 
@@ -435,6 +437,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `tests/worker.ts` | The functions on a test worker with connect standing in |
 | `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
 | `tests/which.test.ts` | Which transition is taken, whether a customer reads a comment, and that nothing shows that is not sent |
+| `tests/options.test.ts` | Choices of a field and project templates: every choice, and every project it is for, or the call does not go out |
 | `tests/left-out.test.ts` | Who loses something, who gains it and what goes along: a call that would hide it is refused |
 | `tests/jira-answers.ts`, `tests/approved.test.ts`, `tests/own.test.ts`, `tests/private.test.ts` | Each of them made against a Jira that holds what it names: approved, not approved, renamed meanwhile; and those that run, also on what is not the person's alone |
 | `tests/*.test.ts` | The handlers, the generated functions, the routes and the permissions file |

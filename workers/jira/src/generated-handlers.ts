@@ -288,25 +288,19 @@ export const generatedHandlers = [
       refusalOf(contracts.apiRemoveIssueTypesFromContext)
     )
   ),
-  implement(
-    contracts.apiCreateCustomFieldOption,
-    refusing(
-      contracts.apiCreateCustomFieldOption,
-      refusalOf(contracts.apiCreateCustomFieldOption)
+  implement(contracts.apiCreateCustomFieldOption, () =>
+    requirePersonApproval(contracts.apiCreateCustomFieldOption).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiUpdateCustomFieldOption,
-    refusing(
-      contracts.apiUpdateCustomFieldOption,
-      refusalOf(contracts.apiUpdateCustomFieldOption)
+  implement(contracts.apiUpdateCustomFieldOption, () =>
+    requirePersonApproval(contracts.apiUpdateCustomFieldOption).pipe(
+      Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiReorderCustomFieldOptions,
-    refusing(
-      contracts.apiReorderCustomFieldOptions,
-      refusalOf(contracts.apiReorderCustomFieldOptions)
+  implement(contracts.apiReorderCustomFieldOptions, () =>
+    requirePersonApproval(contracts.apiReorderCustomFieldOptions).pipe(
+      Effect.flatMap(act)
     )
   ),
   implement(
@@ -1126,16 +1120,11 @@ export const generatedHandlers = [
     contracts.apiEditTemplate,
     refusing(contracts.apiEditTemplate, refusalOf(contracts.apiEditTemplate))
   ),
-  implement(
-    contracts.apiRemoveTemplate,
-    refusing(
-      contracts.apiRemoveTemplate,
-      refusalOf(contracts.apiRemoveTemplate)
-    )
+  implement(contracts.apiRemoveTemplate, () =>
+    requirePersonApproval(contracts.apiRemoveTemplate).pipe(Effect.flatMap(act))
   ),
-  implement(
-    contracts.apiSaveTemplate,
-    refusing(contracts.apiSaveTemplate, refusalOf(contracts.apiSaveTemplate))
+  implement(contracts.apiSaveTemplate, () =>
+    requirePersonApproval(contracts.apiSaveTemplate).pipe(Effect.flatMap(act))
   ),
   implement(contracts.apiUpdateProject, () =>
     requirePersonApproval(contracts.apiUpdateProject).pipe(Effect.flatMap(act))

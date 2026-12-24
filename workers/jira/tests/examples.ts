@@ -463,6 +463,24 @@ export const examples = {
     },
     others: { "body.assigneeType": "UNASSIGNED" },
   },
+  "api::create-custom-field-option": {
+    call: {
+      body: {
+        options: [
+          { disabled: true, value: "Blue" },
+          { optionId: "501", value: "Dark" },
+        ],
+      },
+      contextId: 700,
+      fieldId: "customfield_10023",
+      names: {
+        field: "Colour",
+        options: ["Red"],
+        projects: ["Website", "App"],
+      },
+    },
+    others: { "body.options.1.optionId": "502" },
+  },
   "api::create-dashboard": sharing({ description: "For us", name: "Roof" }, {}),
   "api::create-filter": [
     ...sharing({ name: "Ours" }, { scope: "PRIVATE" }),
@@ -865,6 +883,12 @@ export const examples = {
   "api::remove-project-category": {
     call: { id: 10_000, names: { category: "Internal" } },
   },
+  "api::remove-template": {
+    call: {
+      names: { project: "Website", template: "Roofs" },
+      templateKey: "t-1",
+    },
+  },
   "api::remove-vote": { call: { issueIdOrKey: ISSUE, names: issue } },
   "api::remove-watcher": {
     call: {
@@ -873,10 +897,57 @@ export const examples = {
       names: { ...issue, people: ADA },
     },
   },
+  "api::reorder-custom-field-options": [
+    {
+      call: {
+        body: { after: "502", customFieldOptionIds: ["501"] },
+        contextId: 700,
+        fieldId: "customfield_10023",
+        names: {
+          field: "Colour",
+          options: ["Red", "Green"],
+          projects: ["Website", "App"],
+        },
+      },
+    },
+    {
+      call: {
+        body: { customFieldOptionIds: ["501"], position: "First" },
+        contextId: 700,
+        fieldId: "customfield_10023",
+        names: {
+          field: "Colour",
+          options: ["Red"],
+          projects: ["Website", "App"],
+        },
+      },
+      others: { "body.position": "Last" },
+    },
+  ],
   "api::reset-columns": {
     call: { id: 10_001, names: { filter: "All of it" } },
   },
   "api::restore": { call: { names: project, projectIdOrKey: "WEB" } },
+  "api::save-template": {
+    call: {
+      body: {
+        templateDescription: "For roofs",
+        templateFromProjectRequest: {
+          projectId: 10_000,
+          templateGenerationOptions: {
+            enableScreenDelegatedAdminSupport: true,
+            enableWorkflowDelegatedAdminSupport: false,
+          },
+          templateType: "LIVE",
+        },
+        templateName: "Roofs",
+      },
+      names: project,
+    },
+    others: {
+      "body.templateFromProjectRequest.templateType": "SNAPSHOT",
+    },
+  },
   "api::set-actors": {
     call: {
       body: {
@@ -1004,6 +1075,23 @@ export const examples = {
       names: { ...component, people: ADA },
     },
     others: { "body.assigneeType": "UNASSIGNED" },
+  },
+  "api::update-custom-field-option": {
+    call: {
+      body: {
+        options: [
+          { id: "501", value: "Crimson" },
+          { disabled: true, id: "502" },
+        ],
+      },
+      contextId: 700,
+      fieldId: "customfield_10023",
+      names: {
+        field: "Colour",
+        options: ["Red", "Green"],
+        projects: ["Website", "App"],
+      },
+    },
   },
   "api::update-dashboard": sharing(
     { description: "For us", name: "Roof 2" },
