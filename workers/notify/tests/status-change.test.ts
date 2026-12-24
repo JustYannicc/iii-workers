@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Effect, Layer, Queue, Schema } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import { memoryState } from "iii-effect/state";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { deliveryStatus, statusChanged } from "../src/contracts.ts";
 import { drain, enqueue, report, statusLive } from "../src/outbox.ts";
@@ -15,18 +15,37 @@ const swap = Schema.decodeUnknownSync(
   Schema.Struct({ swapped: Schema.Boolean })
 );
 
-test("chat also reports the exact automatic retry count", async () => {
-  const result = await Effect.runPromise(
-    call(deliveryStatus, {}).pipe(
-      Effect.provide(
-        serve(statusLive).pipe(
-          Layer.provideMerge(testLayer({ name: "notify" }))
+test.each([
+  ["chat", false],
+  ["ntfy", true],
+])(
+  "in %s mode the status says whether notices go to the device",
+  async (backend, device) => {
+    vi.stubEnv("NOTIFY_BACKEND", backend);
+    const state = memoryState();
+    try {
+      const result = await Effect.runPromise(
+        call(deliveryStatus, {}).pipe(
+          Effect.provide(
+            serve(statusLive).pipe(
+              Layer.provideMerge(
+                testLayer({
+                  name: "notify",
+                  state: (id, input) =>
+                    state(id.replace(/^notify::state::/u, "state::"), input),
+                })
+              )
+            )
+          )
         )
-      )
-    )
-  );
-  assert.equal(result.retrying, 0);
-});
+      );
+      assert.equal(result.retrying, 0);
+      assert.equal(result.device, device);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+);
 
 test("private counts reflect refusals, withdrawals and recovery, without payloads or idle repeats", async () => {
   const state = memoryState();

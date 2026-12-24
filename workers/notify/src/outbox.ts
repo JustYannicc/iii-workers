@@ -239,8 +239,9 @@ export const report = Effect.gen(function* summary() {
 });
 export const statusLive = implement(deliveryStatus, () =>
   process.env.NOTIFY_BACKEND === "ntfy"
-    ? report
+    ? report.pipe(Effect.map((counts) => ({ ...counts, device: true })))
     : Effect.succeed({
+        device: false,
         pending: 0,
         retrying: 0,
         unknown: 0,

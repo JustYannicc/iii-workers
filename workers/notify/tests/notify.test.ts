@@ -114,7 +114,28 @@ test.each(["connect", "google-cloud"])(
   }
 );
 
-test.each(["inbox", "disk-warning", "automation"])(
+test("connect's notice with a delivery ID never reaches chat in device mode", async () => {
+  vi.stubEnv("NOTIFY_BACKEND", "ntfy");
+  try {
+    const plain = {
+      body: "Half is used.",
+      deliveryId: "limit-1",
+      title: "Limit",
+    };
+    await run(call(notify, plain), "alone", "connect");
+    assert.deepEqual(sent, []);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  await run(
+    call(notify, { body: "x", deliveryId: "limit-1", title: "x" }),
+    "alone",
+    "connect"
+  );
+  assert.equal(sent.length, 1);
+});
+
+test.each(["inbox", "disk-warning", "gateway", "automation"])(
   "%s cannot turn a device refusal into a chat send",
   async (worker) => {
     vi.stubEnv("NOTIFY_BACKEND", "ntfy");
