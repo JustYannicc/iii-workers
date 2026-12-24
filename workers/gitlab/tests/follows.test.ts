@@ -81,11 +81,11 @@ test("a scoped label, an assignee and a due date fit with a long project", async
     add_labels: ["workflow::in review"],
     assignees: ["grace.hopper"],
     due_date: "2099-01-31",
-    project: "a-company/team-platform/engine-services",
+    project: "a-company/team-platform/engine-service",
     title_now: "Make the engine start faster than it did",
   });
   assert.doesNotMatch(line, /^This will be refused/u);
-  assert.match(line, /may take off other "workflow::" labels/iu);
+  assert.match(line, /MAY REPLACE "workflow::" LABELS/u);
 });
 
 test("putting a label on something tells who follows the label", async () => {
@@ -111,11 +111,11 @@ test("whoever is assigned or asked is told, and who had it before", async () => 
     }),
   ]);
   assert.match(made, /Tells @ada, watchers\. /u);
-  assert.match(changed, /Tells @ada, whoever had it before, followers\. /u);
-  assert.match(nobody, /Tells whoever had it before, followers\. /u);
+  assert.match(changed, /Tells @ada, followers, whoever had it before\. /u);
+  assert.match(nobody, /Tells followers, whoever had it before\. /u);
   assert.match(
     asked,
-    /Tells @ada, @grace\.hopper, whoever had it before, followers\. /u
+    /Tells @ada, @grace\.hopper, followers, whoever had it before\. /u
   );
 });
 
@@ -129,9 +129,9 @@ test("somebody assigned to a confidential issue can read it", async () => {
     lineOf(describeCreateIssue, { ...issue, assignees: ["ada"] }),
     lineOf(describeEditIssue, { ...onIssue, assignees: ["ada"] }),
   ]);
-  assert.match(hidden, /Who is assigned can read it, member or not\. /u);
+  assert.match(hidden, /Who is assigned can read it\. /u);
   assert.doesNotMatch(open, /can read it/u);
-  assert.match(unknown, /If confidential, who is assigned can read it, /u);
+  assert.match(unknown, /If confidential, who is assigned can read it\. /u);
 });
 
 test("a due date says that people are mailed the day before", async () => {

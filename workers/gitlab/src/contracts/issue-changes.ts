@@ -10,19 +10,10 @@ import {
   replacesLabels,
   who,
 } from "../follows.ts";
-import {
-  after,
-  ending,
-  FOLLOWERS,
-  GITLAB,
-  labels,
-  people,
-  putOn,
-  told,
-  WATCHERS,
-} from "../said.ts";
+import { OPEN_TO_ALL, TEMPLATE } from "../phrases.ts";
+import { after, ending, GITLAB, labels, people, putOn, told } from "../said.ts";
 import { fitted, listing, quoted, whole } from "../words.ts";
-import type { Phrase, Say } from "../words.ts";
+import type { Say } from "../words.ts";
 import { asking, AskFailure, changesNothing, noCommandIn } from "./asking.ts";
 import { Issue } from "./issues.ts";
 import {
@@ -57,7 +48,7 @@ const issueOf = (
   say: Say
 ) =>
   say({
-    brief: `issue ${project}#${iid} ${quoted(title_now, most)}`,
+    brief: `${project}#${iid} ${quoted(title_now, most)}`,
     full: `GitLab issue #${iid} ${quoted(title_now, most)} of ${project}`,
   });
 
@@ -66,10 +57,6 @@ const assignees = optional(
   Usernames,
   "Who it is assigned to, by username without the @; replaces the ones it has, empty for nobody."
 );
-const OPEN_TO_ALL: Phrase = {
-  brief: "NOT CONFIDENTIAL",
-  full: "not confidential: all who see the project read it",
-};
 /** Who can read it, said both ways: false opens it to more people. */
 const readBy = (say: Say, confidential: boolean | undefined) =>
   confidential !== undefined &&
@@ -79,12 +66,6 @@ const readBy = (say: Say, confidential: boolean | undefined) =>
 const BLANK = /^\p{White_Space}*$/u;
 const isBlank = (text: string | undefined): text is undefined =>
   text === undefined || BLANK.test(text);
-/** What an issue without a description gets, through the API as on its page. */
-const TEMPLATE: Phrase = {
-  brief: "ADDS PROJECT'S TEMPLATE, MAY TELL PEOPLE, RUN COMMANDS",
-  full: "Adds the project's own template, if any, which may tell people and run /commands",
-  spare: "Adds the project's template, may tell people, run /commands",
-};
 
 export const { contract: createIssue, describe: describeCreateIssue } = asking({
   description: "Opens a GitLab issue in a project.",
@@ -131,18 +112,15 @@ export const { contract: createIssue, describe: describeCreateIssue } = asking({
       keepsFirst(whom),
       letsRead(whom, confidential),
       reminds(due_date),
-      told(who(WATCHERS, { labels: put, people: whom }), title, description),
+      told(who("watchers", { labels: put, people: whom }), title, description),
     ];
     return fitted(
       (most, say) =>
         `Open ${say(GITLAB)}issue ${quoted(title, most)} in ${project}${after(
-          // Any new issue is open unless a call says otherwise: short of room, without who reads it.
-          confidential
-            ? "confidential"
-            : say({ ...OPEN_TO_ALL, spare: "not confidential" }),
+          readBy(say, confidential),
           whom !== undefined && `assignees ${people(whom)}`,
           !isBlank(description) && `description ${quoted(description, most)}`,
-          put !== undefined && `labels ${putOn(put)}`,
+          put !== undefined && `labels ${putOn(say, put)}`,
           milestone !== undefined && `milestone ${whole(milestone)}`,
           due_date !== undefined && `due ${due_date}`
         )}${ending(say, ...follows)}`,
@@ -207,7 +185,7 @@ export const { contract: editIssue, describe: describeEditIssue } = asking({
       letsRead(whom, confidential),
       state !== "close" && reminds(due_date),
       told(
-        who(FOLLOWERS, {
+        who("followers", {
           changes: whom !== undefined,
           labels: add_labels,
           people: whom,
@@ -225,7 +203,7 @@ export const { contract: editIssue, describe: describeEditIssue } = asking({
           whom !== undefined && `assignees now ${people(whom)}`,
           description !== undefined &&
             `description ${quoted(description, most)}`,
-          add_labels !== undefined && `label ${putOn(add_labels)}`,
+          add_labels !== undefined && `label ${putOn(say, add_labels)}`,
           remove_labels !== undefined && `unlabel ${labels(remove_labels)}`,
           milestone !== undefined &&
             (milestone === null
@@ -256,7 +234,7 @@ export const { contract: closeIssue, describe: describeCloseIssue } = asking({
     ),
   }),
   line: ({ account: as, comment, ...which }) => {
-    const follows = [told(FOLLOWERS, comment)];
+    const follows = [told(who("followers"), comment)];
     return fitted(
       (most, say) =>
         `Close ${issueOf(which, most, say)}${comment === undefined ? "" : `, commenting ${quoted(comment, most)}`}${ending(say, ...follows)}`,
@@ -279,7 +257,7 @@ export const { contract: commentIssue, describe: describeCommentIssue } =
       }),
     }),
     line: ({ account: as, body, ...which }) => {
-      const follows = [told(FOLLOWERS, body)];
+      const follows = [told(who("followers"), body)];
       return fitted(
         (most, say) =>
           `Comment ${quoted(body, most)} on ${issueOf(which, most, say)}${ending(say, ...follows)}`,

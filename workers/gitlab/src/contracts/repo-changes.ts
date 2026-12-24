@@ -4,6 +4,7 @@
 // read. So every one asks the person first.
 import { Schema } from "effect";
 
+import { LOST } from "../phrases.ts";
 import { ending, fileOf, GITLAB, MAY_RUN, PUSHES_NEW } from "../said.ts";
 import { fitted, refSaid, whole } from "../words.ts";
 import { asking, AskFailure } from "./asking.ts";
@@ -59,12 +60,6 @@ export const { contract: createUpload, describe: describeCreateUpload } =
     }),
   });
 
-/** What a deleted branch takes along. */
-const LOST = {
-  brief: "MRS FROM IT CLOSE, MRS INTO IT LOSE TARGET, STOPS ENVS",
-  full: "MRs from it close, those into it lose their target, its environments stop",
-};
-
 export const { contract: createBranch, describe: describeCreateBranch } =
   asking({
     description:
@@ -96,7 +91,7 @@ export const { contract: deleteBranch, describe: describeDeleteBranch } =
     line: ({ account: as, name, project }) =>
       fitted(
         (_, say) =>
-          `Delete the branch ${refSaid(say, name)} of ${say(GITLAB)}${project} for good${say({ brief: "", full: ", for everyone" })}${ending(say, LOST, MAY_RUN)}`,
+          `Delete the branch ${refSaid(say, name)} of ${say(GITLAB)}${project} for good${ending(say, LOST, MAY_RUN)}`,
         as
       ),
     output: Schema.Struct({

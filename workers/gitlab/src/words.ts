@@ -128,9 +128,9 @@ const ENOUGH = 20;
 const NAMES = [60, 45, 36, 30, 24, 20] as const;
 const WHOLE: Room = { names: Number.POSITIVE_INFINITY, texts: true };
 
-const FULL: Say = ({ full }) => full;
-const SPARE: Say = ({ full, spare }) => spare ?? full;
-const BRIEF: Say = ({ brief }) => brief;
+export const FULL: Say = ({ full }) => full;
+export const SPARE: Say = ({ full, spare }) => spare ?? full;
+export const BRIEF: Say = ({ brief }) => brief;
 
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;

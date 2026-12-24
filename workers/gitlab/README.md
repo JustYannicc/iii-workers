@@ -122,51 +122,57 @@ The line names every field a call sends, with its value, what GitLab takes for o
 
 Names and issues are looked for in the first 10,000 characters of a call's texts; of a longer one the line says that it may tell or close more.
 
-Where that has no room, the line says it in fewer words, still plain ones: it no longer says whom GitLab tells beside the people a text names, that it may ask Code Owners for a review, that a new pipeline may cancel older ones, or that a merge may also cancel other set merges into its target (the line of a commit says whom it tells and that it may stop older pipelines in every length), names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, without the mail before a due date, with a commit as `@` and its first seven characters, and a merge request being opened as `team/engine: fix to main`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
+Where that has no room, the line says it in fewer words, still plain ones. It leaves out nothing a call sets off and nobody it reaches, since that is not in the call and nobody could see that it is missing. It names the merge request a merge is about as `team/engine!12`, and says a folder several files of a commit share once, whole (`in src/engine: update start.ts, stop.ts`). Where that has no room either, for long names or many fields, it says the rest in capitals, with a commit as `@` and its first seven characters, an issue as `team/engine#3`, and a merge request being opened as `team/engine: fix to main`. One `MAY` stands for all that follow it: `MAY MERGE, DEPLOY, PAID CI`. Then a branch may lose its middle (`feature/PLAT-1…start-faster`), only where the call's own number settles which one it is and GitLab is asked again before anything changes: the branch a merge request merges into, and the one a pipeline or a job runs on. A new target, a branch committed to and a merge request's branches when it is opened stay whole.
 
 Last, a commit leaves out how its files begin, then its message, and says `More: open the whole call`. What still does not fit is refused, or, for a commit, said by its numbers.
 
 | In a short line | Means |
 | --- | --- |
-| `MAY DEPLOY, PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for. A new one of a branch may cancel what older ones still have to do |
+| `MAY DEPLOY`, `PAID CI` | A pipeline may start. It can deploy or message somebody, and use CI minutes somebody pays for |
+| `STOP CI` | A new pipeline of a branch may cancel what older ones still have to do |
+| `NO CI UNLESS FORCED` | No pipeline starts, unless a policy of the group forces one |
 | `MAY MERGE` | A merge set to wait for a pipeline, an approval or a thread may go by itself |
 | `FORK GETS SECRETS` | A pipeline runs the merge request's code with the project's secrets, a fork's code too |
-| `DELETES BRANCH`, `KEEPS BRANCH` | What a merge does with the branch it comes from; for one being opened, once it is merged |
+| `MERGE DELETES BRANCH`, `KEEPS BRANCH` | What a merge does with the branch it comes from; for one being opened, once it is merged |
 | `HALTS A DEPLOY` | A deploy the job or pipeline is doing may stop halfway |
-| `GONE FOR GOOD`, `DELETES JOBS+LOGS+ARTIFACTS` | Nobody gets it back |
+| `GONE FOR GOOD`, `GONE FOR GOOD WITH FILES`, `JOBS+LOGS+ARTIFACTS GONE FOR GOOD` | Nobody gets it back |
 | `INSTALLS FAIL OR GET A PUBLIC ONE OF THAT NAME` | What installs a deleted package finds none, or one of a public registry where GitLab passes such requests on |
-| `RUNS ITS STOP JOBS`, `STOP JOBS DO NOT RUN`, `MAY DELETE CLUSTER RESOURCES` | What stopping an environment does; with `force` what the jobs would take down stays up |
-| `RUNS AS ITS OWNER` | While it is active, a pipeline schedule starts pipelines by itself, as whoever owns it |
+| `RUNS ITS STOP JOBS`, `NO STOP JOBS`, `THINGS STAY UP`, `MAY DELETE CLUSTER RESOURCES` | What stopping an environment does; with `force` what the jobs would take down stays up |
+| `RUNS ITSELF AS OWNER` | While it is active, a pipeline schedule starts pipelines by itself, as whoever owns it |
 | `NOT CONFIDENTIAL` | All who see the project read the issue |
 | `FOR EVERY BRANCH`, `PROTECTED BRANCHES ONLY` | Which branches' pipelines get a CI/CD variable |
 | `EXPANDS $`, `KEEPS $`, `SHOWN IN LOGS` | What becomes of a `$` in its value, and that job logs show it |
 | `REPLACES A VALUE FOR GOOD`, `ALL NEXT PIPELINES USE IT` | What setting it does to the old value and to everybody's pipelines |
-| `MAY TAKE OFF OTHER "workflow::" LABELS` | On a paid plan a label `workflow::done` takes the place of any other of that beginning |
+| `MAY REPLACE "workflow::" LABELS` | On a paid plan a label `workflow::done` takes the place of any other of that beginning |
 | `PAID PLANS KEEP ONE "workflow::" LABEL` | Of two such labels in one call a paid plan keeps one |
-| `FREE PLAN KEEPS THE FIRST` | Of several assignees, or several reviewers, GitLab Free keeps only the first |
-| `ASSIGNED CAN READ IT` | Who is assigned to a confidential issue can read it, member of the project or not |
-| `NO LONGER A DRAFT`, `A DRAFT THEN`, `MAKES ITS MRS DRAFTS` | A draft cannot merge. A title makes one or ends it, and a commit whose message begins with `Draft:` or `fixup!` makes the merge requests from its branch drafts |
-| `NEXT PIPELINES TAKE ANOTHER OF THAT NAME, OR NONE` | Without this variable a job gets one of the same name for all environments, the group's, the instance's or that of `.gitlab-ci.yml` |
+| `FREE KEEPS FIRST` | Of several assignees, or several reviewers, GitLab Free keeps only the first |
+| `(NEW?)` | A label that does not exist yet is made |
+| `THEY CAN READ IT` | Who is assigned to a confidential issue can read it, member of the project or not |
+| `MAILS BEFORE DUE` | GitLab mails everybody who takes part in an open issue the day before it is due |
+| `NO DRAFT NOW`, `CAN MERGE`, `A DRAFT THEN`, `CANNOT MERGE`, `MAKES ITS MRS DRAFTS` | A draft cannot merge. A title makes one or ends it, and a commit whose message begins with `Draft:` or `fixup!` makes the merge requests from its branch drafts |
+| `ALL NEXT PIPELINES TAKE ANOTHER OF THAT NAME`, `OR NONE` | Without this variable a job gets one of the same name for all environments, the group's, the instance's or that of `.gitlab-ci.yml` |
 | `NO SQUASH` | Its commits stay as they are |
 | `MAY CLOSE ISSUES`, `MAY TELL PEOPLE`, `MAYBE OTHERS` | A text longer than is searched may close issues, or name people |
 | `SQUASH?`, `SQUASH ON?`, `SQUASH OFF?` | The project, the target branch or the merge request decides whether the commits become one; on or off unless a rule says otherwise |
-| `RETARGETS OTHER MRS`, `MOVES MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled |
-| `ENDS ISSUES+ENVS` | The issues the merge request closes are closed, and the environments of its branch stop |
+| `RETARGETS+CANCELS OTHER MRS`, `MOVES+CANCELS MRS` | Up to four open merge requests that were to go into the deleted branch get the merge's own target, and merges set to go into it are cancelled |
+| `ENDS BRANCH+ISSUES+ENVS`, `ENDS ISSUES+ENVS` | The branch is deleted, the issues the merge request closes are closed, and the environments of its branch stop; without `BRANCH` it is kept |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
 | `MAY MERGE/CANCEL`, `UNAPPROVE`, `STOP CI`, `TELL MRS` | After a commit: a set merge into the branch may go. One from it is cancelled, approvals go where the project takes them back, older pipelines of the branch may stop, and GitLab tells who takes part in its merge requests |
-| `MAY MERGE OTHERS` | A merge pushes to its target, so other set merges into that branch may go too, or be cancelled where the project only fast-forwards |
+| `MAY MERGE/CANCEL OTHERS` | A merge pushes to its target, so other set merges into that branch may go too, or be cancelled where the project only fast-forwards |
+| `MAY ASK CODE OWNERS` | GitLab may make the Code Owners of what changes its reviewers: it is ready and has none |
 | `REMOVES APPROVALS` | Reopening takes back every approval |
 | `REWRITES BRANCH`, `MAY UNDO REVIEWS` | A rebase replaces the branch's commits, and reviews may have to be given again |
-| `LEAVES A MERGE TRAIN`, `ITS PIPELINE STOPS`, `THOSE BEHIND RESTART` | If it is in one: its pipeline there is cancelled, and those behind it start new ones |
+| `LEAVES ANY MERGE TRAIN`, `ITS PIPELINE STOPS`, `THOSE BEHIND RESTART` | If it is in one: its pipeline there is cancelled, and those behind it start new ones |
 | `MRS FROM IT CLOSE, MRS INTO IT LOSE TARGET` | What deleting a branch does to its merge requests |
-| `STOPS IT AND THOSE IT STARTED`, `A DEPLOY HALFWAY` | A pipeline that is deleted while it runs: it and the pipelines it started are cancelled |
+| `STOPS IT+THOSE IT STARTED` | A pipeline that is deleted while it runs: it and the pipelines it started are cancelled |
 | `ITS THREAD FREES THE MERGE` | An open thread the comment began no longer holds up the merge |
-| `ALL WHO SEE ITS PAGES LOAD ITS IMAGE` | A badge is on the project's page, a group's on every project in it |
+| `ALL WHO SEE ITS PAGES SEE IT`, `LOAD ITS IMAGE` | A badge is on the project's page, a group's on every project in it |
 | `AND LATER PUSHES`, `+LATER PUSHES` | Commits pushed after the approval are merged or approved too: no `sha` was given |
 | `after CI` | Once the pipeline passes |
-| `ADDS PROJECT'S TEMPLATE`, `MAY TELL PEOPLE`, `RUN COMMANDS` | The issue has no description, so GitLab takes the project's default template, if there is one |
+| `ADDS ANY TEMPLATE`, `MAY TELL PEOPLE`, `RUN COMMANDS` | The issue has no description, so GitLab takes the project's default template, if there is one |
+| `TELLS FOLLOWERS`, `WATCHERS`, `LABEL'S`, `FORMER` | Whom GitLab tells: who follows the thing, who watches the project, who follows a label put on it, and who was assigned or asked before. Who is assigned or asked now is told too |
 | `MAY CLOSE #4`, `TELLS @ada` | Which issues the text may close once merged, and whom it mentions. GitLab from 19.8 passes over "doesn't fix #4", an older one closes it |
 
 GitLab tells whoever follows a thing of every change of an issue or a merge request, and a push whoever takes part in a merge request from that branch. A merge pushes to its target, so those in a merge request from that target hear of it too, which its line does not say.

@@ -1,4 +1,5 @@
-// At ordinary lengths a line is in plain words: the short ones the README explains are for long names.
+// At ordinary lengths a line is in plain words, but for a few calls that set off much: the short ones
+// the README explains are for those and for long names.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -165,12 +166,41 @@ const ACCOUNTS: readonly As[] = [{ account: "company" }, {}];
 const IN_CAPITALS =
   /\b(?:MAY|DELETES|KEEPS|ENDS|PAID|SQUASH|HALTS|FORK|NOT CONFIDENTIAL|FOR EVERY)\b/u;
 
+/** What sets off so much that plain words for all of it have no room even here. */
+const SETS_OFF_MUCH = new Set([
+  "merge",
+  "merge a commit after CI",
+  "merge unsquashed after CI",
+  "open an assigned issue",
+]);
+
 for (const [what, lineFor] of Object.entries(LINES)) {
+  const capitals = SETS_OFF_MUCH.has(what);
   for (const as of ACCOUNTS) {
-    test(`to ${what} is said in plain words, as ${as.account ?? "the default"}`, async () => {
+    test(`to ${what} is said in ${capitals ? "capitals" : "plain words"}, as ${as.account ?? "the default"}`, async () => {
       const line = await lineFor(as);
       assert.doesNotMatch(line, /^This will be refused/u);
-      assert.doesNotMatch(line, IN_CAPITALS);
+      assert.equal(IN_CAPITALS.test(line), capitals, line);
     });
   }
 }
+
+test("a merge, an approval, a retried and a started pipeline say all they set off", async () => {
+  const [approved, merged, retried, started] = await Promise.all([
+    LINES.approve({}),
+    LINES.merge({}),
+    LINES["retry a pipeline"]({}),
+    LINES["start a pipeline"]({}),
+  ]);
+  for (const line of [approved, merged, retried, started]) {
+    assert.match(line, /merge/iu);
+    assert.match(line, /deploy, (?:use )?paid CI/iu);
+  }
+  for (const line of [merged, started]) {
+    assert.match(line, /stop (?:older pipelines|old CI|CI)/iu);
+  }
+  assert.match(merged, /MERGE\/CANCEL OTHERS/u);
+  for (const line of [approved, merged]) {
+    assert.match(line, /tells followers/iu);
+  }
+});

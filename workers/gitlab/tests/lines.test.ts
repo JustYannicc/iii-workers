@@ -253,7 +253,7 @@ for (const [what, there] of [
   test(`a merge that keeps the branch is refused when the merge request ${what}`, async () => {
     assert.match(
       await lineOf(describeMergeMr, KEEPS),
-      /, keeps its branch\. .* May squash, /u
+      / now, later pushes\. Keeps its branch\. .* May squash, /u
     );
     gate.allow(mergeMr, KEEPS, SESSION);
     const { run, sent } = gitlab(ok(there));
@@ -332,7 +332,7 @@ test("a merge or an approval without a commit says it covers what is pushed late
       into: "main",
       remove_source_branch: true,
     }),
-    /into "main" now, later pushes, deletes branch, retargets MRs, cancels set merges\. .* May squash, /u
+    /into "main" now, later pushes\. Deletes branch, retargets MRs, cancels set merges\. .* May squash, /u
   );
   assert.match(await lineOf(describeApproveMr, onMr), /, later pushes too\. /u);
 });
@@ -360,7 +360,7 @@ test("a line without room cuts only texts, and refuses what still does not fit",
   };
   assert.equal(
     await lineOf(describeCreateMr, input),
-    'Open MR "Make the …" in a-company/team-platform/engine-service: feature/PLAT-1234-faster to its default branch, reviewers @ada, @grace.hopper, description "Because B…", SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI, FREE PLAN KEEPS THE FIRST. As company'
+    'Open MR "Make the …" in a-company/team-platform/engine-service: feature/PLAT-1234-faster to default branch, reviewers @ada, @grace.hopper, description "Because B…", SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI, FREE KEEPS FIRST, TELLS WATCHERS. As company'
   );
   assert.match(
     await lineOf(describeCreateMr, {
@@ -454,6 +454,8 @@ const LONG = {
 const COMPANY = { account: "company" };
 const LONG_BRANCH = "feature/PLAT-1234-make-the-engine-start-much-faste";
 const TITLE = "Make the engine start faster than it did before";
+/** What a merge sets off takes half its line, so into a branch of 50 its project may have 52 characters. */
+const MERGED = "a-company-in-europe/platform-and-tooling/engine-boot";
 const onLongMr = { ...LONG, iid: 12_345, title_now: TITLE };
 const onLongRun = { ...LONG, ref: LONG_BRANCH };
 const ofApi = (path: string, now: Readonly<Record<string, string>>) => ({
@@ -461,24 +463,14 @@ const ofApi = (path: string, now: Readonly<Record<string, string>>) => ({
   path: `/api/v4/projects/${encodeURIComponent(LONG.project)}${path}`,
 });
 const ofMr = { "merge request": TITLE };
-/** What starts, merges, moves or ends something. */
+/** What starts, moves or ends something. */
 const longOnes = (as: { readonly account?: string }) => [
-  lineOf(describeMergeMr, {
-    ...as,
-    ...onLongMr,
-    into: LONG_BRANCH,
-    remove_source_branch: true,
-  }),
-  lineOf(describeMergeMr, {
-    ...as,
-    ...onLongMr,
-    into: LONG_BRANCH,
-    remove_source_branch: true,
-    sha: "a".repeat(40),
-    when_pipeline_succeeds: true,
-  }),
   lineOf(describeEditMr, { ...as, ...onLongMr, state: "close" }),
-  lineOf(describeEditMr, { ...as, ...onLongMr, target_branch: LONG_BRANCH }),
+  lineOf(describeEditMr, {
+    ...as,
+    ...onLongMr,
+    target_branch: LONG_BRANCH.slice(0, 46),
+  }),
   lineOf(describeEditMr, { ...as, ...onLongMr, title: TITLE }),
   lineOf(describeApproveMr, { ...as, ...onLongMr, sha: "a".repeat(40) }),
   lineOf(describeRunPipeline, { ...as, ...onLongRun }),
@@ -578,12 +570,13 @@ test("a short line says all that a full one does", async () => {
     ...onLongMr,
     ...COMPANY,
     into: LONG_BRANCH,
+    project: MERGED,
     remove_source_branch: true,
     when_pipeline_succeeds: true,
   };
   assert.equal(
     await lineOf(describeMergeMr, { ...merge, sha: "ab12".repeat(10) }),
-    `Merge ${LONG.project}!12345 "Make …"@ab12ab1 into feature/PLAT-12…art-much-faste after CI, DELETES BRANCH, MOVES MRS, SQUASH?. ENDS ISSUES+ENVS, MAY MERGE OTHERS, DEPLOY, PAID CI. As company`
+    `Merge ${MERGED}!12345 "Make …"@ab12ab1 into feature/PLAT…-much-faste after CI, SQUASH?. ENDS BRANCH+ISSUES+ENVS, MOVES+CANCELS MRS, MAY MERGE/CANCEL OTHERS, DEPLOY, PAID CI, STOP CI, TELLS FOLLOWERS. As company`
   );
   assert.match(await lineOf(describeMergeMr, merge), /LATER PUSHES into /u);
   assert.equal(
@@ -592,7 +585,7 @@ test("a short line says all that a full one does", async () => {
       ...COMPANY,
       target_branch: LONG_BRANCH,
     }),
-    `Change ${LONG.project}!12345 "Make the engine start…": into ${LONG_BRANCH}. UNDOES SET MERGE+APPROVALS, FORK GETS SECRETS, MAY DEPLOY, PAID CI. As company`
+    `Change ${LONG.project}!12345 "Make …": into ${LONG_BRANCH}. UNDOES SET MERGE+APPROVALS, FORK GETS SECRETS, MAY DEPLOY, PAID CI, TELLS FOLLOWERS. As company`
   );
 });
 
@@ -601,11 +594,12 @@ test("a merge says its branch whole while there is room, and a branch no id sett
   const merge = {
     ...onLongMr,
     into: ROOMY,
+    project: MERGED,
     remove_source_branch: false,
     squash: false,
   };
   const said = await lineOf(describeMergeMr, merge);
-  assert.ok(said.includes(` into ${ROOMY} now, KEEPS BRANCH, NO SQUASH. `));
+  assert.ok(said.includes(` into ${ROOMY} now, NO SQUASH. KEEPS BRANCH, `));
   const target_branch = `${LONG_BRANCH}-${"and-on".repeat(6)}`;
   assert.match(
     await lineOf(describeEditMr, { ...onLongMr, target_branch }),
@@ -613,6 +607,8 @@ test("a merge says its branch whole while there is room, and a branch no id sett
   );
 });
 
+/** One opened from a branch of 50 characters into one of 40 may have 47. */
+const OPENED = "a-company-in-europe/platform-tools/engine-start";
 const called = (as: { readonly account?: string }) =>
   as.account ?? "the default";
 for (const as of ACCOUNTS) {
@@ -622,6 +618,7 @@ for (const as of ACCOUNTS) {
         ...as,
         ...onLongMr,
         into: LONG_BRANCH,
+        project: MERGED,
         remove_source_branch: true,
         sha: "a".repeat(40),
         squash,
@@ -665,7 +662,10 @@ for (const { project, ref } of [
     for (const line of lines) {
       assert.match(line, /stops halfway|HALTS A DEPLOY/u);
       assert.match(line, /A set merge may follow|MAY MERGE/u);
-      assert.match(line, /may deploy, use paid CI|MAY DEPLOY, PAID CI/iu);
+      assert.match(
+        line,
+        /may deploy, use paid CI|MAY MERGE, DEPLOY, PAID CI/iu
+      );
     }
   });
 }
@@ -710,14 +710,14 @@ for (const as of ACCOUNTS) {
     const target_branch = LONG_BRANCH.slice(0, 40);
     const said = await lineOf(describeCreateMr, {
       ...as,
-      ...LONG,
+      project: OPENED,
       source_branch: LONG_BRANCH,
       target_branch,
       title: TITLE,
     });
     assert.ok(
       said.includes(
-        ` in ${LONG.project}: ${LONG_BRANCH} to ${target_branch}, SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI. `
+        ` in ${OPENED}: ${LONG_BRANCH} to ${target_branch}, SQUASH?, KEEPS BRANCH. MAY DEPLOY, PAID CI, ASK CODE OWNERS, TELLS WATCHERS. `
       ),
       said
     );
@@ -726,7 +726,7 @@ for (const as of ACCOUNTS) {
 
 test("every write that pushes says that a merge may follow, with long names too", async () => {
   const to = { actions: [{ action: "delete", file_path: "a.ts" }] } as const;
-  const lines = async (project: string, branch: string) =>
+  const lines = async (project: string, branch: string, merged = project) =>
     await Promise.all([
       lineOf(describeCommitFiles, { ...to, branch, message: TITLE, project }),
       lineOf(describeCommitFiles, {
@@ -740,7 +740,7 @@ test("every write that pushes says that a merge may follow, with long names too"
       lineOf(describeMergeMr, {
         iid: 12_345,
         into: branch,
-        project,
+        project: merged,
         remove_source_branch: true,
         sha: "a".repeat(40),
         title_now: TITLE,
@@ -759,12 +759,12 @@ test("every write that pushes says that a merge may follow, with long names too"
       }),
     ]);
   const short = await lines("team/engine", "main");
-  const long = await lines(LONG.project, LONG_BRANCH);
+  const long = await lines(LONG.project, LONG_BRANCH, MERGED);
   for (const line of [...short, ...long]) {
     assert.doesNotMatch(line, /^This will be refused/u);
     assert.match(
       line,
-      /may merge|May squash, merge others|set merges? (?:may follow|into it may go)/iu
+      /may merge|May squash, merge\/cancel others|set merges? (?:may follow|into it may go)/iu
     );
   }
 });
@@ -789,7 +789,7 @@ test("a commit to a branch that is there tells who takes part in its merge reque
 test("a branch that could be read as something else keeps its quotes in a short line", async () => {
   const ref = `release,for-good${"-and-on".repeat(10)}`;
   const said = await lineOf(describeRunPipeline, { ...LONG, ref });
-  assert.match(said, /MAY DEPLOY, PAID CI/u);
+  assert.match(said, /MAY MERGE, DEPLOY, PAID CI, STOP CI/u);
   assert.ok(said.includes(` on "${ref}"`));
 });
 

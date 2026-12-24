@@ -2,9 +2,19 @@
 // a value replaced or deleted is gone (it is never read here), so both ask the person first.
 import { Schema } from "effect";
 
+import {
+  EXPANDED,
+  KEPT,
+  LOGGED,
+  PROTECTED,
+  REPLACED,
+  UNPROTECTED,
+  UNUSED,
+  USED,
+} from "../phrases.ts";
 import { after, ending, GITLAB } from "../said.ts";
 import { fitted, quoted, whole } from "../words.ts";
-import type { Phrase, Say } from "../words.ts";
+import type { Say } from "../words.ts";
 import { asking, AskFailure } from "./asking.ts";
 import { Variable } from "./inbox.ts";
 import { MASKED_VALUE, NotOffered } from "./planned.ts";
@@ -17,36 +27,6 @@ const VariableKey = Schema.String.check(
 /** Which environments, as the person reads them. */
 const scopeOf = (scope: string) =>
   scope === "*" ? "all environments" : `the environments ${whole(scope)}`;
-
-/** Which branches' pipelines get it, what becomes of a $ in it, and who can read it in a log. */
-const PROTECTED: Phrase = {
-  brief: "PROTECTED BRANCHES ONLY",
-  full: "only for protected branches",
-};
-const UNPROTECTED: Phrase = {
-  brief: "FOR EVERY BRANCH",
-  full: "NOT protected: every branch gets it",
-};
-const KEPT: Phrase = { brief: "KEEPS $", full: "$ in it kept" };
-const EXPANDED: Phrase = { brief: "EXPANDS $", full: "$ in it expanded" };
-const LOGGED: Phrase = { brief: "SHOWN IN LOGS", full: "shown in job logs" };
-const REPLACED: Phrase = {
-  brief: "; REPLACES A VALUE FOR GOOD",
-  full: "; the value it REPLACES is gone for good",
-};
-const USED: Phrase = {
-  brief: "ALL NEXT PIPELINES USE IT",
-  full: "Everyone's next pipelines use it",
-};
-
-/**
- * One of the same name for all environments, or a group's or the instance's, is used once this is gone.
- * https://docs.gitlab.com/ci/variables/#cicd-variable-precedence
- */
-const UNUSED: Phrase = {
-  brief: "NEXT PIPELINES TAKE ANOTHER OF THAT NAME, OR NONE",
-  full: "Everyone's next pipelines do without it, or take another of that name",
-};
 
 /**
  * How a variable reaches a job, said both ways. GitLab takes false for what a call does not say of a

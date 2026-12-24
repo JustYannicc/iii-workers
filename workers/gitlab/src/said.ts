@@ -1,8 +1,9 @@
 // The words the lines share: which thing a call is about, whom GitLab tells, what may follow.
 import { isString as isText } from "effect/Predicate";
 
+import { MADE } from "./phrases.ts";
 import { closesIn, mentionsIn } from "./texts.ts";
-import { listing, quoted, whole } from "./words.ts";
+import { BRIEF, FULL, listing, quoted, SPARE, whole } from "./words.ts";
 import type { Phrase, Say } from "./words.ts";
 
 /** People by username, whole: two may differ only in what a cut would leave out. */
@@ -42,16 +43,25 @@ export const searched = (texts: Texts) => {
 export const GITLAB: Phrase = { brief: "", full: "GitLab ", spare: "" };
 
 type Follows = Phrase | string | false | undefined;
-/** What follows a call, sentence by sentence, or word by word in a short line: `. May deploy, …`. */
+const isMay = (words: Follows) => isText(words) && words.startsWith("MAY ");
+/**
+ * What follows a call, sentence by sentence, or word by word in a short line: `. May deploy, …`. In
+ * capitals one MAY stands for those after it: `MAY MERGE, DEPLOY, PAID CI`.
+ */
 export const ending = (say: Say, ...follows: readonly Follows[]) => {
   const said = follows
     .map((one) =>
       one === undefined || one === false || isText(one) ? one : say(one)
     )
     .filter((one) => isText(one) && one !== "");
-  return said.length === 0
+  const once = said.map((words, at) =>
+    isText(words) && isMay(words) && isMay(said[at - 1])
+      ? words.slice("MAY ".length)
+      : words
+  );
+  return once.length === 0
     ? ""
-    : `. ${said.join(say({ brief: ", ", full: ". " }))}`;
+    : `. ${once.join(say({ brief: ", ", full: ". " }))}`;
 };
 
 /**
@@ -104,27 +114,21 @@ export const tells = (...texts: Texts): Phrase | undefined => {
     : undefined;
 };
 
-/**
- * Who is told: `others`, and everyone the texts mention. A line short of room names only those: that
- * GitLab tells who follows a thing is so for every change of it.
- */
-export const told = (
-  others: readonly string[] | string,
-  ...texts: Texts
-): Phrase => {
+/** Who is told, in words of each length: everyone the texts mention, whole, and `others`. */
+export const told = (others: readonly Phrase[], ...texts: Texts): Phrase => {
   const { isMore, text } = searched(texts);
-  const mentioned = tells(...texts);
+  const mentioned = mentionsIn(text);
+  const names = (say: Say) => [
+    ...new Set(
+      [...mentioned, ...others.map(say)].filter((name) => name !== "")
+    ),
+  ];
   return {
-    brief: mentioned?.brief ?? "",
-    full: tellsSaid(
-      [...new Set([...mentionsIn(text), ...[others].flat()])],
-      isMore
-    ).full,
-    spare: mentioned?.full ?? "",
+    brief: tellsSaid(names(BRIEF), isMore).brief,
+    full: tellsSaid(names(FULL), isMore).full,
+    spare: tellsSaid(names(SPARE), isMore).full,
   };
 };
-export const WATCHERS = "watchers";
-export const FOLLOWERS = "followers";
 
 /** What a pipeline that starts, or may start, can do. */
 export const MAY_RUN: Phrase = {
@@ -137,9 +141,9 @@ export const MAY_RUN: Phrase = {
  * https://docs.gitlab.com/ci/pipelines/settings/#auto-cancel-redundant-pipelines
  */
 export const MAY_START: Phrase = {
-  brief: "MAY DEPLOY, PAID CI",
+  brief: "MAY DEPLOY, PAID CI, STOP CI",
   full: "May deploy, use paid CI, stop older pipelines",
-  spare: "May deploy, use paid CI",
+  spare: "May deploy, use paid CI, stop old CI",
 };
 /** What finishing a pipeline can bring: GitLab then looks at the merges set to wait for it. */
 export const FOLLOWS: Phrase = {
@@ -188,9 +192,9 @@ export const PUSHES_NEW = {
 } as const satisfies Phrase;
 /** The same for a merge, which pushes to its target. */
 export const PUSHES_ON: Phrase = {
-  brief: "MAY MERGE OTHERS, DEPLOY, PAID CI",
+  brief: "MAY MERGE/CANCEL OTHERS, DEPLOY, PAID CI, STOP CI",
   full: "Other set merges into it may go or stop. May deploy, use paid CI, stop older pipelines",
-  spare: "May merge others, deploy, use paid CI",
+  spare: "May merge/cancel others, deploy, use paid CI, stop old CI",
 };
 export const CANCELS: Phrase = {
   brief: "CANCELS SET MERGE",
@@ -201,9 +205,9 @@ export const CANCELS: Phrase = {
 export const labels = (names: readonly string[]) =>
   names.length === 0 ? "none" : names.map(whole).join(", ");
 
-/** The same for labels put on something: GitLab makes one that does not exist yet. */
-export const putOn = (names: readonly string[]) =>
-  `${labels(names)}${names.length === 0 ? "" : " (made if missing)"}`;
+/** The same for labels put on something, of which one may be new. */
+export const putOn = (say: Say, names: readonly string[]) =>
+  `${labels(names)}${names.length === 0 ? "" : say(MADE)}`;
 
 const strict = new TextDecoder("utf-8", { fatal: true });
 /** How much of a file is read to show its start: more than a line has room for. */

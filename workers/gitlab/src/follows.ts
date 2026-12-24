@@ -3,14 +3,29 @@
 import { whole } from "./words.ts";
 import type { Phrase } from "./words.ts";
 
+/** People in words of each length, for a line's `Tells …`. */
+const FOLLOWERS: Phrase = { brief: "FOLLOWERS", full: "followers" };
+const WATCHERS: Phrase = { brief: "WATCHERS", full: "watchers" };
+const BEFORE: Phrase = {
+  brief: "FORMER",
+  full: "whoever had it before",
+  spare: "those before",
+};
+const LABEL_FOLLOWERS: Phrase = {
+  brief: "LABEL'S",
+  full: "the labels' followers",
+  spare: "label followers",
+};
+
 /**
  * Whom GitLab tells of a change by a rule of its own: who is now asked or assigned, who no longer is,
- * and who follows a label that is put on.
+ * and who follows a label that is put on. Short of room the people a call assigns or asks are not named
+ * twice: the line has them already.
  * https://docs.gitlab.com/user/profile/notifications/#issue-merge-request-and-epic-events
  * https://docs.gitlab.com/user/project/labels/#receive-notifications-when-a-label-is-used
  */
 export const who = (
-  others: string,
+  others: "followers" | "watchers",
   {
     changes = false,
     labels = [],
@@ -20,12 +35,16 @@ export const who = (
     readonly changes?: boolean;
     readonly labels?: readonly string[] | undefined;
     readonly people?: readonly string[] | undefined;
-  }
-): readonly string[] => [
-  ...people.map((username) => `@${username}`),
-  ...(changes ? ["whoever had it before"] : []),
-  others,
-  ...(labels.length === 0 ? [] : ["the labels' followers"]),
+  } = {}
+): readonly Phrase[] => [
+  ...[...new Set(people)].map((one) => ({
+    brief: "",
+    full: `@${one}`,
+    spare: "",
+  })),
+  others === "followers" ? FOLLOWERS : WATCHERS,
+  ...(labels.length === 0 ? [] : [LABEL_FOLLOWERS]),
+  ...(changes ? [BEFORE] : []),
 ];
 
 /** A label's scope: `workflow::` of `workflow::done`, all of it up to the last `::`. */
@@ -47,7 +66,7 @@ export const replacesLabels = (
   return said === ""
     ? undefined
     : {
-        brief: `MAY TAKE OFF OTHER ${said} LABELS`,
+        brief: `MAY REPLACE ${said} LABELS`,
         full: `May take off other ${said} labels`,
       };
 };
@@ -76,17 +95,16 @@ export const keepsFirst = (
   ...asked: readonly (readonly string[] | undefined)[]
 ): Phrase | false =>
   asked.some((people) => (people?.length ?? 0) > 1) && {
-    brief: "FREE PLAN KEEPS THE FIRST",
+    brief: "FREE KEEPS FIRST",
     full: "GitLab Free keeps only the first of several people",
   };
 
 /**
- * GitLab mails everybody who takes part in an open issue the day before it is due. A line in capitals
- * leaves it out, as it does whom else GitLab tells.
+ * GitLab mails everybody who takes part in an open issue the day before it is due.
  * https://docs.gitlab.com/user/project/issues/due_dates/
  */
-const REMINDS: Phrase = {
-  brief: "",
+export const REMINDS: Phrase = {
+  brief: "MAILS BEFORE DUE",
   full: "GitLab mails who takes part the day before it is due",
   spare: "Mails people before it is due",
 };
@@ -108,11 +126,11 @@ export const letsRead = (
   people !== undefined &&
   people.length > 0 &&
   confidential !== false && {
-    brief: "ASSIGNED CAN READ IT",
+    brief: "THEY CAN READ IT",
     full:
       confidential === true
-        ? "Who is assigned can read it, member or not"
-        : "If confidential, who is assigned can read it, member or not",
+        ? "Who is assigned can read it"
+        : "If confidential, who is assigned can read it",
     spare: "Assigned can read it",
   };
 
@@ -126,17 +144,17 @@ export const isDraft = (title: string) => DRAFT.test(title);
  * https://docs.gitlab.com/user/project/merge_requests/reviews/automatic_reviewer_assignment/
  */
 export const ASKS_OWNERS: Phrase = {
-  brief: "",
+  brief: "MAY ASK CODE OWNERS",
   full: "May ask Code Owners for a review",
-  spare: "",
+  spare: "May ask Code Owners",
 };
-const READY: Phrase = {
-  brief: "NO LONGER A DRAFT",
-  full: "No longer a draft, so it can merge. May ask Code Owners for a review",
-  spare: "No longer a draft",
+export const READY: Phrase = {
+  brief: "NO DRAFT NOW, CAN MERGE",
+  full: "No longer a draft, so it can merge",
+  spare: "No longer a draft, can merge",
 };
-const DRAFTED: Phrase = {
-  brief: "A DRAFT THEN",
+export const DRAFTED: Phrase = {
+  brief: "A DRAFT THEN, CANNOT MERGE",
   full: "A draft then, which cannot merge",
 };
 /** What a new title does to whether it is a draft. */
