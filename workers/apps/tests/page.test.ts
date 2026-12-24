@@ -1,11 +1,13 @@
 // The page's state without a browser, over an in-memory console client.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { waitFor } from "iii-effect";
 import { typedFailure, fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
+import { switchAutomation } from "../src/contracts.ts";
 import { describe, summarise } from "../src/describe.ts";
 import { diagramsOf } from "../src/diagram.ts";
 import { indexOf } from "../src/lookup.ts";
@@ -17,7 +19,13 @@ import {
   groups,
   groupsOf,
   names,
+  opened,
+  removing,
+  saved,
+  savedView,
   search,
+  starting,
+  switching,
 } from "../ui/src/state.ts";
 import { snapshot } from "./snapshot.ts";
 
@@ -93,4 +101,130 @@ test("what a row and a tool say", () => {
     "Spends your money"
   );
   assert.equal(actsOf({ ...tool, only_reads: false }), undefined);
+});
+
+const until = async (what: string, done: () => boolean) => {
+  await Effect.runPromise(waitFor(what, done));
+};
+
+const row = {
+  description: "Sends the calendar.",
+  id: "calendar-1a2b",
+  name: "Calendar for the day",
+  on: true,
+  removed: false,
+  startedBy: "by hand",
+};
+
+/** An engine that keeps one automation and does what the page asks of it. */
+const keeping = () => {
+  const kept = { on: true, removed: false, runs: 0 };
+  const console = fakeConsole((id, payload) => {
+    switch (id) {
+      case "apps::automations::list": {
+        return {
+          automations: kept.removed ? [] : [{ ...row, on: kept.on }],
+        };
+      }
+      case "apps::automations::get": {
+        return {
+          automation: {
+            changedAt: 1,
+            createdAt: 1,
+            description: row.description,
+            id: row.id,
+            name: row.name,
+            on: kept.on,
+            removed: kept.removed,
+            revision: 1,
+            steps: [{ id: "end", kind: "stop", title: "Stop" }],
+            trigger: { kind: "byHand" },
+          },
+          diagram: { edges: [], nodes: [] },
+          runs: Array.from({ length: kept.runs }, (_, at) => ({
+            automation: row.id,
+            chat: `automation_${row.id}_${at}`,
+            run: String(at),
+            startedAt: at,
+            state: "starting",
+          })),
+        };
+      }
+      case "apps::automations::switch": {
+        const { to } = Schema.decodeUnknownSync(switchAutomation.input)(
+          payload
+        );
+        kept.on = to === "on";
+        kept.removed = to === "remove";
+        return { on: kept.on, removed: kept.removed };
+      }
+      case "apps::automations::run": {
+        kept.runs += 1;
+        return { chat: "chat", run: "0" };
+      }
+      default: {
+        throw new Error(`unexpected call: ${id}`);
+      }
+    }
+  });
+  return { console, registry: console.registry() };
+};
+
+test("a saved automation is switched off from the page, and its row says so once told", async () => {
+  const { console, registry } = keeping();
+  registry.mount(saved);
+  await until("the row", () => registry.get(saved).get(row.id)?.on === true);
+  const turn = switching(row.id);
+  registry.mount(turn);
+  registry.set(turn, { id: row.id, to: "off" });
+  await Effect.runPromise(AtomRegistry.getResult(registry, turn));
+  await console.fire("apps::on-changed");
+  await until("off", () => registry.get(saved).get(row.id)?.on === false);
+});
+
+test("a run started now shows among the runs", async () => {
+  const { console, registry } = keeping();
+  const view = savedView(row.id);
+  registry.mount(view);
+  const before = await Effect.runPromise(
+    AtomRegistry.getResult(registry, view)
+  );
+  assert.equal(before.runs.length, 0);
+  const start = starting(row.id);
+  registry.mount(start);
+  registry.set(start, { id: row.id });
+  await Effect.runPromise(AtomRegistry.getResult(registry, start));
+  await console.fire("apps::automations::run");
+  await until(
+    "the run",
+    () =>
+      AsyncResult.getOrThrow(registry.get(view)).runs[0]?.state === "starting"
+  );
+});
+
+test("removing one goes back to the list; a refusal stays where it is", async () => {
+  const { registry } = keeping();
+  const remove = removing(row.id);
+  registry.mount(opened);
+  registry.set(opened, row.id);
+  registry.mount(remove);
+  registry.set(remove, { id: row.id });
+  await Effect.runPromise(AtomRegistry.getResult(registry, remove));
+  assert.equal(registry.get(opened), undefined);
+
+  const refusing = fakeConsole(() => {
+    throw typedFailure("apps::automations::switch", {
+      _tag: "ChangedMeanwhile",
+      id: row.id,
+    });
+  }).registry();
+  refusing.mount(opened);
+  refusing.set(opened, row.id);
+  refusing.mount(remove);
+  refusing.set(remove, { id: row.id });
+  const error = await Effect.runPromise(
+    Effect.flip(AtomRegistry.getResult(refusing, remove))
+  );
+  assert.equal(error._tag, "ChangedMeanwhile");
+  assert.equal(refusing.get(opened), row.id);
 });

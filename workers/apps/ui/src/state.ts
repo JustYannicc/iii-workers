@@ -1,11 +1,29 @@
 // The page's state and data, as Effect atoms: no React here, so tests read them directly. Both
 // reads go through the worker's own contracts and are made again when apps::on-changed runs.
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { query } from "iii-effect-ui";
+import { action, consoleRuntime, query } from "iii-effect-ui";
+import { call } from "iii-effect/client";
 
-import { changed, get, list } from "../../src/contracts.ts";
+import {
+  changed,
+  get,
+  getAutomation,
+  list,
+  listAutomations,
+  runAutomation,
+  switchAutomation,
+} from "../../src/page-contracts.ts";
 import type { AppSummary } from "../../src/shapes.ts";
+
+/** A saved automation as apps::automations::list has it. */
+export type SavedRow =
+  (typeof listAutomations.output.Type)["automations"][number];
+
+/** One run of it. */
+export type Run = (typeof getAutomation.output.Type)["runs"][number];
 
 /** What is typed in the search field. */
 export const search = Atom.make("");
@@ -64,4 +82,39 @@ export const names = Atom.make(
         ({ app }) => app
       )
     )
+);
+
+const savedRows = query(listAutomations, {}, [changed]);
+
+/** The automations the person keeps here, by id: whether each is on, and why one was stopped. */
+export const saved = Atom.make((get_): ReadonlyMap<string, SavedRow> => {
+  const read = Option.getOrUndefined(AsyncResult.value(get_(savedRows)));
+  return new Map(read?.automations.map((row) => [row.id, row]));
+});
+
+/**
+ * One saved automation with its latest runs. Read again when something changed and when one is
+ * started from anywhere; how a run goes on is told by no event, so the page has a Refresh for it.
+ */
+export const savedView = Atom.family((id: string) =>
+  query(getAutomation, { id }, [changed, runAutomation])
+);
+
+/** Switching one on or off, by its id, so two never share a failure. */
+export const switching = Atom.family((_id: string) => action(switchAutomation));
+
+/** Starting one now, by its id. */
+export const starting = Atom.family((_id: string) => action(runAutomation));
+
+/** Taking one out of the list, by its id, then back to the list it is no longer in. */
+export const removing = Atom.family((_id: string) =>
+  consoleRuntime.fn<{ readonly id: string }>()(({ id }, get_) =>
+    call(switchAutomation, { id, to: "remove" }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          get_.set(opened, undefined);
+        })
+      )
+    )
+  )
 );

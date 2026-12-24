@@ -1,0 +1,155 @@
+// What a person can do with an automation they keep: switch it, start it now, take it away.
+import { BlockMessage } from "console-blocks/blocks/block-state";
+import { Dialog } from "console-blocks/dialog";
+import { Button } from "console-blocks/ui/button";
+import { Card, CardContent } from "console-blocks/ui/card";
+import { Label } from "console-blocks/ui/label";
+import { Switch } from "console-blocks/ui/switch";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { failureOf } from "iii-effect-ui";
+import { useAtom } from "iii-effect-ui/react";
+import { CircleAlert, Play, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
+
+import {
+  ChangedMeanwhile,
+  NoSuchAutomation,
+  NotStarted,
+} from "../../src/page-contracts.ts";
+import { removing, starting, switching } from "./state.ts";
+import type { SavedRow } from "./state.ts";
+
+/** Why something asked for did not happen, for the person who asked. */
+export const whyNot = (failure: Error | undefined): string => {
+  if (failure instanceof NoSuchAutomation) {
+    return "This automation is no longer here.";
+  }
+  if (failure instanceof ChangedMeanwhile) {
+    return "It was changed somewhere else at the same moment. Try again.";
+  }
+  if (failure instanceof NotStarted) {
+    return failure.reason === "tooMany"
+      ? "It started too often within an hour, so it was switched off. It may be starting itself."
+      : "It already ran for this.";
+  }
+  return "iii did not answer. Try again.";
+};
+
+const Failed = ({ result }: { readonly result: Asked }) =>
+  AsyncResult.isFailure(result) && !result.waiting ? (
+    <p className="text-destructive text-sm" role="alert">
+      {whyNot(failureOf(result))}
+    </p>
+  ) : null;
+type Asked = AsyncResult.AsyncResult<unknown, Error>;
+
+const Remove = ({
+  id,
+  name,
+}: {
+  readonly id: string;
+  readonly name: string;
+}) => {
+  const [asking, setAsking] = useState(false);
+  const [removed, remove] = useAtom(removing(id));
+  return (
+    <>
+      <Button
+        onClick={() => {
+          setAsking(true);
+        }}
+        size="sm"
+        variant="ghost"
+      >
+        <Trash2 aria-hidden data-icon="inline-start" />
+        Remove
+      </Button>
+      <Dialog
+        description="It stops starting by itself and leaves this list. You can have it back later: ask for it in a chat."
+        footer={
+          <>
+            <Button
+              onClick={() => {
+                setAsking(false);
+              }}
+              variant="outline"
+            >
+              Keep it
+            </Button>
+            <Button
+              disabled={removed.waiting}
+              onClick={() => {
+                remove({ id });
+              }}
+              variant="destructive"
+            >
+              Remove
+            </Button>
+          </>
+        }
+        onClose={() => {
+          setAsking(false);
+        }}
+        open={asking}
+        title={`Remove ${name}?`}
+      >
+        <p className="text-muted-foreground">
+          A run already under way goes on to its end.
+        </p>
+        <Failed result={removed} />
+      </Dialog>
+    </>
+  );
+};
+
+export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
+  const { id, name, on, stoppedBecause } = row;
+  const label = useId();
+  const [switched, turn] = useAtom(switching(id));
+  const [started, start] = useAtom(starting(id));
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3">
+        {stoppedBecause === undefined ? null : (
+          <BlockMessage
+            className="py-4"
+            description={stoppedBecause}
+            icon={<CircleAlert />}
+            title="It was switched off"
+          />
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Switch
+              checked={on}
+              disabled={switched.waiting}
+              id={label}
+              onCheckedChange={(isOn) => {
+                turn({ id, to: isOn ? "on" : "off" });
+              }}
+            />
+            <Label htmlFor={label}>
+              {on ? "On: starts by itself" : "Off: starts only when you run it"}
+            </Label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              disabled={started.waiting}
+              onClick={() => {
+                start({ id });
+              }}
+              size="sm"
+              variant="outline"
+            >
+              <Play aria-hidden data-icon="inline-start" />
+              Run now
+            </Button>
+            <Remove id={id} name={name} />
+          </div>
+        </div>
+        <Failed result={switched} />
+        <Failed result={started} />
+      </CardContent>
+    </Card>
+  );
+};
