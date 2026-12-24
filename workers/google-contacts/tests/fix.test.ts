@@ -97,7 +97,12 @@ test("duplicates are contacts sharing an email, a phone number or a name, across
 test("a merge reads each contact, combines them into the first without repeats, then deletes the rest", async () => {
   const ada = person("1", "Ada Lovelace", {
     biographies: [{ value: "Met at the demo." }],
-    emailAddresses: [{ metadata: { primary: true }, value: "ada@example.com" }],
+    emailAddresses: [
+      {
+        metadata: { primary: true, sourcePrimary: true },
+        value: "ada@example.com",
+      },
+    ],
     memberships: [
       {
         contactGroupMembership: {
@@ -113,7 +118,7 @@ test("a merge reads each contact, combines them into the first without repeats, 
       biographies: [{ value: "Likes engines." }],
       emailAddresses: [
         { value: "Ada@Example.com" },
-        { value: "countess@example.com" },
+        { metadata: { sourcePrimary: true }, value: "countess@example.com" },
       ],
       memberships: [
         {
@@ -162,7 +167,8 @@ test("a merge reads each contact, combines them into the first without repeats, 
       },
     ],
     emailAddresses: [
-      { value: "ada@example.com" },
+      // The kept contact's main one stays it, and no other becomes a second.
+      { metadata: { sourcePrimary: true }, value: "ada@example.com" },
       { value: "countess@example.com" },
     ],
     memberships: [

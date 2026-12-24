@@ -9,6 +9,7 @@ import {
   AsksFirst,
   ASKS,
   NoWayBack,
+  PartNotKept,
   SendFailure,
   showsWhole,
   WriteFailure,
@@ -18,14 +19,11 @@ import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName } from "./shared.ts";
 
 const REPLACED =
-  "Its answer hands back what Google had in the fields it replaced as before, in Google's own field names: send it again under this function's to undo it. The entry with metadata.sourcePrimary was the main one: give it main: true, since Google keeps no order. What this function has no field for, such as the dates of a job or a PO box, and the formatting of notes that were HTML (contentType TEXT_HTML), only the person can put back, in Google Contacts. An answer that is lost loses before too, so read the contact first when it matters. Taking a contact out of an old group of Google's own fails with NoWayBack.";
+  "Its answer hands back what the fields it replaced held as before, in this function's own fields: give before again with the resource_name to undo it. A field that holds something this function could not write back fails with PartNotKept, and taking a contact out of an old group of Google's own with NoWayBack; both change nothing.";
 
-const Replaced = Schema.Record(
-  Schema.String,
-  Schema.Array(Schema.Json)
-).annotate({
+const Replaced = ContactFields.annotate({
   description:
-    "Each field that was replaced, by the name this function takes it by, with what Google had there, in Google's own words; empty for none. metadata.sourcePrimary marks the main entry.",
+    "What each replaced field held, as this function takes it; null or an empty list for nothing.",
 });
 
 const Etag = Schema.optionalKey(
@@ -65,8 +63,8 @@ export const createPeople = defineFunction({
 
 export const updatePerson = defineFunction({
   ...writes,
-  description: `Changes a saved contact. Each field given replaces that whole field (emails replaces every email address); fields left out stay as they are. Pass the etag from google-contacts::people::get to refuse a change made since. ${REPLACED}`,
-  error: Schema.Union([WriteFailure, Changed, NoWayBack]),
+  description: `Changes a saved contact. Each field given replaces that whole field (emails replaces every email address); fields left out stay as they are. Pass the etag from google-contacts::people::get to refuse a change made since. ${REPLACED} An answer that is lost loses before too, so read the contact first when it matters.`,
+  error: Schema.Union([WriteFailure, Changed, NoWayBack, PartNotKept]),
   id: "google-contacts::people::update",
   onBehalf: "nobody_else",
   input: Schema.Struct({
@@ -80,8 +78,8 @@ export const updatePerson = defineFunction({
 
 export const updatePeople = defineFunction({
   ...writes,
-  description: `Changes up to 200 saved contacts in one request, each as google-contacts::people::update takes it. If one of them changed since its etag was read, nothing is written. Google answers for each: refused and unknown name those that were not, or may not have been, changed. ${REPLACED}`,
-  error: Schema.Union([WriteFailure, Changed, NoWayBack]),
+  description: `Changes up to 200 saved contacts in one request, each as google-contacts::people::update takes it. The worker reads each first: when one is not as its etag says, or cannot be changed, nothing is written for any. One that changes in the instant after can be refused alone, with the others written: people are the contacts as they are now, refused and unknown those that were not, or may not have been, written. When Google refuses or does not answer the whole request, batch_failure says so, some may have been written all the same, and before is there for all. ${REPLACED}`,
+  error: Schema.Union([WriteFailure, Changed, NoWayBack, PartNotKept]),
   id: "google-contacts::people::update-many",
   onBehalf: "nobody_else",
   input: Schema.Struct({
@@ -104,6 +102,19 @@ export const updatePeople = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    batch_failure: Schema.NullOr(
+      Schema.Struct({
+        failure: Schema.String.annotate({
+          description: "The failure's tag, such as ServiceRefused.",
+        }),
+        status: Schema.NullOr(Schema.Int).annotate({
+          description: "Google's HTTP status, when it answered.",
+        }),
+      })
+    ).annotate({
+      description:
+        "Why Google did not answer for each contact; null when it did. Any of those in unknown may have been written: read them before trying again.",
+    }),
     before: Schema.Array(
       Schema.Struct({ fields: Replaced, resource_name: ContactName })
     ).annotate({

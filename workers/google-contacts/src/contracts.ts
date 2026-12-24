@@ -18,6 +18,7 @@ export {
   FieldNotTaken,
   NotWhatWasApproved,
   NoWayBack,
+  PartNotKept,
 } from "./asks.ts";
 export { ContactFields, Person, PersonDetails } from "./contracts/person.ts";
 export {

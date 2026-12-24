@@ -11,15 +11,15 @@
   ],
   "exits": [
     {"id":"google-contacts::file-as::update","to":"nobody_else","why":"would change how a contact is filed for the person alone; refuses every call, since Google's API does not offer it"},
-    {"id":"google-contacts::group-members::modify","to":"nobody_else","why":"puts the person's own contacts under a label or takes them out, and deletes no contact; refuses to take any out of a group Google could not put them back into; its answer says which of the contacts named were under the label before, when Google gives every member"},
+    {"id":"google-contacts::group-members::modify","to":"nobody_else","why":"puts the person's own contacts under a label or takes them out, and deletes no contact; refuses to take any out of a group Google could not put them back into; its answer says which of the contacts named were under the label before, when Google gives every member or at most 100 are named"},
     {"id":"google-contacts::groups::create","to":"nobody_else","why":"makes a label for the person's own contacts"},
     {"id":"google-contacts::groups::update","to":"nobody_else","why":"renames a label of the person's own contacts and hands back the old name"},
     {"id":"google-contacts::other-contacts::copy","to":"nobody_else","why":"saves one of the person's other contacts, people Google collected, as a contact of their own"},
     {"id":"google-contacts::people::create","to":"nobody_else","why":"saves a contact in the person's own list"},
     {"id":"google-contacts::people::create-many","to":"nobody_else","why":"saves contacts in the person's own list"},
     {"id":"google-contacts::people::import","to":"nobody_else","why":"saves contacts from a file in the person's own list, all under one label"},
-    {"id":"google-contacts::people::update","to":"nobody_else","why":"replaces fields of the person's own contact; its answer hands back what Google had in them; refuses to take it out of a group Google could not put it back into"},
-    {"id":"google-contacts::people::update-many","to":"nobody_else","why":"replaces fields of the person's own contacts; its answer hands back what Google had in them; refuses to take any out of a group Google could not put it back into"},
+    {"id":"google-contacts::people::update","to":"nobody_else","why":"replaces fields of the person's own contact; its answer hands back what they held, for this function to put back; refuses, changing nothing, a field that holds what it could not write back, and to take the contact out of a group Google could not put it back into"},
+    {"id":"google-contacts::people::update-many","to":"nobody_else","why":"replaces fields of the person's own contacts; its answer hands back what they held, for this function to put back; refuses, changing nothing, a field that holds what it could not write back, and to take any out of a group Google could not put it back into"},
     {"id":"google-contacts::photos::update","to":"nobody_else","why":"sets the photo of a contact that has none of its own; refuses one that has, or of which Google does not say, naming google-contacts::photos::replace, which asks"},
     {"id":"google-contacts::settings::update","to":"nobody_else","why":"would change how contacts are shown, sorted and collected for the person alone; refuses every call, since Google's API does not offer it"},
     {"id":"google-contacts::trash::restore","to":"nobody_else","why":"would bring the person's own contacts back from the bin; refuses every call, since Google's API does not offer it"}

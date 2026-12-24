@@ -188,7 +188,7 @@ export const modifyMembers = defineFunction({
     not_found: Schema.Array(Schema.String),
     were_in: Schema.NullOr(Schema.Array(Schema.String)).annotate({
       description:
-        "Of the contacts named, those that were in the group before: to undo the change, take out the added ones that are not here and put back the removed ones that are. null when Google does not give every member.",
+        "Of the contacts named, those that were in the group before: to undo the change, take out the added ones that are not here and put back the removed ones that are. null when Google does not give every member and more than 100 contacts are named.",
     }),
   }),
 });
