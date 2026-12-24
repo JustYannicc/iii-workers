@@ -8,6 +8,8 @@ import { Effect, Layer } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { APP_SERVICE } from "./contracts/app-service.ts";
+import { MARKETPLACES } from "./contracts/purchased-book.ts";
+import type { Marketplace } from "./contracts/purchased-book.ts";
 
 /** Put what a call is about on its wide event, beside the account and status the kit adds. */
 export const note = (
@@ -18,24 +20,8 @@ export const note = (
     log.set({ audible: given(fields) });
   });
 
-/**
- * Audible's marketplaces. One Amazon sign-in reaches every one, each at its own API host; the list
- * is fixed, and a host is only ever taken from it, never built from a caller's words.
- */
-export const MARKETPLACES = [
-  "us",
-  "uk",
-  "de",
-  "fr",
-  "ca",
-  "au",
-  "in",
-  "it",
-  "es",
-  "jp",
-  "br",
-] as const;
-export type Marketplace = (typeof MARKETPLACES)[number];
+export { MARKETPLACES } from "./contracts/purchased-book.ts";
+export type { Marketplace } from "./contracts/purchased-book.ts";
 
 const HOSTS: Readonly<Record<Marketplace, string>> = {
   au: "api.audible.com.au",

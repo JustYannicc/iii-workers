@@ -3,7 +3,15 @@
 import "iii-effect/private";
 import { onPurchase } from "audible/contracts";
 import { Effect, Layer, Result } from "effect";
-import { call, layer, observe, runMain, saidOnce, serve } from "iii-effect";
+import {
+  call,
+  consolePage,
+  layer,
+  observe,
+  runMain,
+  saidOnce,
+  serve,
+} from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -76,11 +84,14 @@ const newBooks = Layer.effectDiscard(
   observe(onPurchase, onNewBook, { id: NEW_BOOKS_OBSERVER })
 ).pipe(Layer.provideMerge(functions));
 
+// Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships.
+const page = consolePage(new URL("../ui/dist/", import.meta.url));
+
 const store = keyValueStore({ scope: SCOPE });
 const services = Layer.mergeAll(settings.layer, store);
 
 runMain(
-  Layer.mergeAll(newBooks, tick.layer, routes(services)).pipe(
+  Layer.mergeAll(newBooks, tick.layer, routes(services), page).pipe(
     Layer.provide(services),
     Layer.provide(worker)
   )
