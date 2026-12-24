@@ -55,11 +55,12 @@ const until = async (what, ms = 30_000) => { const t = Date.now(); while (Date.n
 const replies = async (id) => (await entries(id)).filter((e) => e.message?.role === 'assistant')
 const said = async (id) => JSON.stringify((await replies(id)).map((e) => e.message.content))
 const ENDED = ['completed', 'failed', 'cancelled']
-const TOOL = `call shell::exec {"command":"sleep 12 && touch ${marker}"}`
+// Through `sh`: shell::exec itself knows no `&&`.
+const TOOL = `call shell::exec {"command":"sh","args":["-c","sleep 12 && touch ${marker}"]}`
 const PHASES = {
   preparing: { text: 'Tell me which trees grow well next to the garden gate, slow please', ready: null },
   answering: { text: 'Tell me which trees grow well next to the garden gate, slow please', ready: async (id) => (await said(id)).length > 60 },
-  'running a function': { text: TOOL, ready: async (id) => /shell::exec/.test(JSON.stringify(await entries(id))) },
+  'running a function': { text: TOOL, ready: async (id) => /shell::exec/.test(await said(id)) && !(await entries(id)).some((e) => e.message?.role === 'function_result') },
 }
 
 async function byFunction(phase) {
@@ -71,6 +72,7 @@ async function byFunction(phase) {
   const reached = ready ? await until(() => ready(id)) : await Promise.race([inHook.then(() => true), wait(15_000).then(() => false)])
   await wait(ready ? 700 : 300)
   const before = await status(id)
+  if (phase === 'running a function' && !(await PHASES[phase].ready(id))) console.log(`${label} | the function had ended before the stop: this line proves nothing`)
   const t = Date.now()
   let answer
   try { answer = await call('harness::stop', { session_id: id }) } catch (e) { answer = { error: String(e.message ?? e).slice(0, 90) } }

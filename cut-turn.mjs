@@ -8,14 +8,16 @@ const iii = registerWorker(url, { workerName: 'cut-turn' })
 const call = (function_id, payload, timeoutMs = 60_000) => iii.call({ function_id, payload, timeoutMs })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (what, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await what().catch(() => false)) return true; await wait(200) } return false }
-setTimeout(() => { console.log('gave up after 6 minutes'); process.exit(1) }, 360_000)
+setTimeout(() => { console.log('gave up after 12 minutes'); process.exit(1) }, 720_000)
 
 const { models } = await call('router::models::list', {})
 const model = models.find((m) => m.id === 'gpt-6-luna') ?? models[0]
 const replies = async (id) => (await call('session::messages', { session_id: id })).messages.filter((e) => e.message?.role === 'assistant')
 const status = async (id) => (await call('harness::status', { session_id: id })).status
 let went = 0
-for (const after of [1_500, 5_000, 10_000]) {
+// It does not fail every time, so three rounds.
+const AFTER = [1_500, 5_000, 10_000, 1_500, 5_000, 10_000, 1_500, 5_000, 10_000]
+for (const after of AFTER) {
   const id = `cut-${Date.now().toString(36)}`
   await call('harness::send', {
     session_id: id, model: model.id, provider: model.provider, idempotency_key: id,
@@ -34,5 +36,5 @@ for (const after of [1_500, 5_000, 10_000]) {
   if (answering && before === 'running' && ended === 'completed' && whole) went++
   console.log(`${label} | restart ${after} ms into the answer | answering ${answering} (${before}) | then ${ended} after ${Date.now() - t} ms | whole answer: ${whole} | replies: ${all.length} | ${JSON.stringify(errors).slice(0, 200)}`)
 }
-console.log(`${label} | cut turns that went on and finished: ${went} of 3`)
+console.log(`${label} | cut turns that went on and finished: ${went} of ${AFTER.length}`)
 process.exit(0)
