@@ -595,6 +595,30 @@ test.each<{
   }
 );
 
+test("a line's button asks about a sign-in that was not confirmed also where no other is offered", async () => {
+  const page = await mounted({
+    accounts: [home("network", { not_confirmed: true })],
+    services: [
+      {
+        ...web("network", "Network"),
+        declared: { ...declared, copy_account: "team", kept_unreadable: true },
+      },
+    ],
+  });
+  await page.listed(1);
+  assert.deepEqual(page.lines(), [
+    "Network (home) needs you to sign in again.",
+  ]);
+  await page.press(page.inBlock("Sign in again"));
+  assert.deepEqual(
+    page.client.calls.flatMap(({ functionId }) =>
+      functionId === "connect::accounts::web-check" ? [functionId] : []
+    ),
+    ["connect::accounts::web-check"]
+  );
+  assert.deepEqual(page.begun(), []);
+});
+
 const later = (id: string, name: string) => ({
   ...service(id, name, "sign_in"),
   connecting: { not_yet: "It takes no new sign-ins now." },
