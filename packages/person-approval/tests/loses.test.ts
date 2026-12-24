@@ -264,7 +264,10 @@ test("a text where a nested input without fields stands is refused", () => {
     takesOnly(Schema.Struct({ none: takesOnly(Schema.Struct({})) }))
   );
   assert.deepEqual(read({ none: {} }), Result.succeed({ none: {} }));
-  assert.match(String(read({ none: "a text" })), /unknown field none/u);
+  assert.match(
+    String(read({ none: "a text" })),
+    /takes no text and no list.*at \["none"\]/su
+  );
 });
 
 test("what an input is sent as loses its exemption with the step that refuses", () => {

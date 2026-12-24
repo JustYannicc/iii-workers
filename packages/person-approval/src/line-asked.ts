@@ -44,7 +44,7 @@ const refusedFor = new WeakMap<object, string>();
 type Reason<W extends string> = W extends "" ? never : Literal<W>;
 
 /** The worker's own words, cut to what the gate shows. */
-const clipped = (words: string) =>
+export const clipped = (words: string) =>
   words.length <= SHOWN ? words : `${words.slice(0, SHOWN - 1)}…`;
 
 /** What refuses a call that no approval helps, in the worker's own words. */

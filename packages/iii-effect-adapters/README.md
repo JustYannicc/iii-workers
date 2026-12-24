@@ -391,7 +391,7 @@ runMain(consumer.pipe(Layer.provide(worker)));
 - No delayed delivery, no dedup key; `standard` queues are unordered. The dead-letter queue keeps the payload but not the error.
 - The journal is not fsynced: a crash of the queue worker keeps a message, a power loss may not.
 - `define` replaces the whole definition for everyone: another config from any worker wins until the next define, and `consume` defines on every start. A definition cannot be deleted, and `define` must run before the first `enqueue` ever, which otherwise fails.
-- The engine may add `_caller_worker_id` to an object payload; a `Schema.Struct` drops it, a schema that refuses extra keys would fail.
+- The engine may add `_caller_worker_id` to an object payload: the function is served without it. A queue's own `payload` leaves out any other field it does not take, since a stored message may be from an earlier version; a `contract` given to it refuses one unless it says `takesMore`.
 
 **What proves it**
 

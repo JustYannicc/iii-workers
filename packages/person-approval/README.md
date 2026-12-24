@@ -235,7 +235,7 @@ The contract takes `input` and its describe contract `described`, both of the sa
 
 ### Fields a function does not take
 
-A function that runs without asking takes `input: takesOnly(Schema.Struct({ … }))`, the same check alone: a struct drops a field it does not know in silence, and something else happens than the caller thinks. The failure names the field by its path (`guests[1].role`). A part that is the service's own to name (a JSON body, custom fields) is open: `Schema.Json` or a record; a struct without fields takes none. A call is followed step by step, the way the function's own codec reads it: renamed keys, classes, defaults, transformations and another input of `takesOnly` or `asked` can stand in it. A schema by which a field could be lost without a word throws where the contract is written, and the error names the field, `part.*` for any:
+Every write refuses a field it does not take by itself (`iii-effect`); `takesOnly(Schema.Struct({ … }))` is the same check for an input that stands inside another, or a read: a struct drops a field it does not know in silence, and something else happens than the caller thinks. The failure names the field by its path (`guests[1].role`). A part that is the service's own to name (a JSON body, custom fields) is open: `Schema.Json` or a record; a struct without fields takes none. A call is followed step by step, the way the function's own codec reads it: renamed keys, classes, defaults, transformations and another input of `takesOnly` or `asked` can stand in it. A schema by which a field could be lost without a word throws where the contract is written, and the error names the field, `part.*` for any:
 
 - a part that is sent with more fields than it is read with: `Schema.Json`, a record or a wider struct with `decodeTo` a struct, a union with a member that has fewer fields and can read it, or a record that takes only some names;
 - a record that changes its names (`Schema.Record(Schema.Trim, …)`), since two could become one;
@@ -342,7 +342,7 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `askedWithTotals(struct, lineOf, wrong?)`, `elseTotals(full, { always, parts, actsFor? })`, `named(names, one, others?)` (`person-approval/line`) | The same for a function whose calls can name more than fits, the line with its totals, and what a call names of one kind |
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
-| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
+| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation. A call with a field the function does not take has the line "This will be refused: unknown field …" in place of `describe`'s |
 
 ## Deployment
 

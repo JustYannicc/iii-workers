@@ -113,7 +113,7 @@ const untakenIn = (
   }
   if (!Predicate.isObject(sent)) {
     // A struct without fields takes a text or a list as well, and says nothing of it.
-    return at.length > 0 && isEmpty(taker) ? [at] : [];
+    return isEmpty(taker) ? [at] : [];
   }
   return Object.entries(sent).flatMap(([name, value]) => {
     if (at.length === 0 && name === ENGINES_OWN) {

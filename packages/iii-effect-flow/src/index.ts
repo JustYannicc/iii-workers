@@ -181,6 +181,7 @@ export const defineFlow = <D, const S extends string, R>(
     input: Schema.Unknown,
     internal: true,
     output: Schema.Struct({ looked: Schema.Int }),
+    takesMore: "It is called with whatever the source it observes delivers.",
   });
   const getSpec = defineFunction({
     ...fn(

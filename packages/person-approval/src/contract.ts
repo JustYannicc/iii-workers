@@ -3,7 +3,7 @@
 // `src/contracts.ts` imports from here (`person-approval/contract`).
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
-import type { FunctionSpec } from "iii-effect/contract";
+import type { AnySpec, FunctionSpec } from "iii-effect/contract";
 
 /**
  * Why a call has no person's approval, in words for the person and the operator. A worker treats
@@ -61,6 +61,13 @@ export { QuoteReason, QuoteRefused } from "./quote-contract.ts";
 export const describeId = (spec: { readonly id: string }) =>
   `${spec.id}::describe`;
 
+/** The function that each describe contract tells of. */
+const described = new WeakMap<Pick<AnySpec, "id">, AnySpec>();
+
+/** Which function a contract of `describeContract` describes a call of; undefined for any other. */
+export const describedBy = (contract: Pick<AnySpec, "id">) =>
+  described.get(contract);
+
 /**
  * The contract of the function approval-gate calls to describe a held call of `spec` in one
  * line ("Order 12 items from the shop, delivered Friday 18-20, USD 84.30"): what, to whom or
@@ -68,8 +75,8 @@ export const describeId = (spec: { readonly id: string }) =>
  * `approvalDescribe: describeId(spec)`, and serve `implementDescription(contract, describe)`. It
  * changes nothing.
  */
-export const describeContract = <I, O, E>(spec: FunctionSpec<I, O, E>) =>
-  defineFunction({
+export const describeContract = <I, O, E>(spec: FunctionSpec<I, O, E>) => {
+  const contract = defineFunction({
     description: `Describes a call of ${spec.id} in one line, for the person approving it. Changes nothing.`,
     id: describeId(spec),
     input: Schema.Struct({ arguments: spec.input }),
@@ -77,3 +84,6 @@ export const describeContract = <I, O, E>(spec: FunctionSpec<I, O, E>) =>
     output: Schema.Struct({ summary: Schema.String }),
     readOnly: true,
   });
+  described.set(contract, spec);
+  return contract;
+};

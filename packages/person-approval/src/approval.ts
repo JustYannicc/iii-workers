@@ -3,9 +3,11 @@ import { Effect, Option, Predicate, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { OnBehalf } from "iii-effect/contract";
+import { strayOf } from "iii-effect/taking";
 
-import { NeedsPersonApproval } from "./contract.ts";
+import { describedBy, NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
+import { clipped, REFUSED as WILL_BE_REFUSED } from "./line-asked.ts";
 import { canLeaveOut, isStrange } from "./line-made.ts";
 import { approvedArguments, issue } from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
@@ -336,8 +338,24 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     });
   });
 
+const Asked = Schema.Struct({ arguments: Schema.Unknown });
+
+/** Why the function will refuse the call its person is asked about, for a field it does not take. */
+const refusedCall = (contract: Parameters<typeof describedBy>[0]) =>
+  Effect.gen(function* refused() {
+    const spec = describedBy(contract);
+    const invocation = yield* CurrentInvocation;
+    // As it was sent: a describe function's own schema leaves such a field out, like any read.
+    const asked = Schema.decodeUnknownOption(Asked)(invocation?.payload);
+    return spec === undefined || Option.isNone(asked)
+      ? undefined
+      : strayOf(spec)(asked.value.arguments);
+  });
+
 /**
- * Serves a `describeContract` with `describe`, from the call's decoded arguments. Throws for the line
+ * Serves a `describeContract` with `describe`, from the call's decoded arguments. A call with a field
+ * the function does not take will be refused whatever the person answers, so its line says that
+ * instead, as the line of an `asked` does by itself. Throws for the line
  * of an `asked` (`person-approval/line`) that made no input of this contract: the person would read a
  * line that nothing holds the function to.
  */
@@ -351,6 +369,13 @@ export const implementDescription = <I>(
     );
   }
   return implement(contract, ({ arguments: input }) =>
-    Effect.succeed({ summary: describe(input) })
+    refusedCall(contract).pipe(
+      Effect.map((why) => ({
+        summary:
+          why === undefined
+            ? describe(input)
+            : clipped(`${WILL_BE_REFUSED}${why}`),
+      }))
+    )
   );
 };

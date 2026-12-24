@@ -396,6 +396,36 @@ test("the describe function says what the call would do, and the contract names 
   assert.deepEqual(result.success, { summary: "Order 2 × milk" });
 });
 
+test("the line of a call with a field the function does not take says that it will be refused", async () => {
+  // As the gate sends it: the arguments as the agent wrote them.
+  const asks = defineFunction({ ...describeOrder, input: Schema.Json });
+  const lineOf = async (sent: Schema.Json) => {
+    const result = await run(
+      call(asks, { arguments: sent }, { dispatch: "remote" })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    return result.success.summary;
+  };
+  assert.equal(
+    await lineOf({ amount: 2, item: "milk", quantity: 2 }),
+    "This will be refused: unknown field amount"
+  );
+  assert.equal(
+    await lineOf({ items: "milk, eggs", item: "milk", quantity: 2 }),
+    "This will be refused: unknown field items"
+  );
+  assert.equal(await lineOf({ item: "milk", quantity: 2 }), "Order 2 × milk");
+  // The function refuses it too, and the person's allow stays unspent.
+  const more = { amount: 2, item: "milk", quantity: 2 };
+  const refused = await run(
+    call(defineFunction({ ...order, input: Schema.Json }), more)
+  );
+  assert.ok(
+    refused._tag === "Failure" && refused.failure._tag === "CallFailed"
+  );
+  assert.equal(refused.failure.code, "invalid_input");
+});
+
 test("a handler that names another function's contract fails, and spends nothing", async () => {
   fresh();
   gate.decide("person_allows", "s_1", transfer.id, milk);

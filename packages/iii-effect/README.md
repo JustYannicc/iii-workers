@@ -70,7 +70,7 @@ invalid input for shop::reserve: unknown field amount
 invalid input for shop::reserve: unknown field orderId (did you mean order_id?)
 ```
 
-The caller gets `CallFailed` with code `invalid_input`, which no contract has to declare; a name that could be a person's words is shown as `…`, and the wide event keeps only that the input was refused. `request_format` says `additionalProperties: false`, so a caller can tell beforehand. A part whose fields are not yours is open: `Schema.Json`, or a record. What the engine adds itself (`_caller_worker_id`) is no such field.
+The caller gets `CallFailed` with code `invalid_input`, which no contract has to declare; the wide event keeps only that the input was refused. A name that cannot be a field's, such as one with a space in it, is shown as `…`; one word comes back as it was sent, and what a field held never does. `request_format` says `additionalProperties: false`, so a caller can tell beforehand. A part whose fields are not yours is open: `Schema.Json`, or a record. What the engine adds itself (`_caller_worker_id`) is no such field.
 
 A write that is sent more than it takes says by whom, and why it leaves that out, in `takesMore`: the target of an observer, a route or a queue, a function iii's own workers call, or one whose client is released apart from the worker.
 
@@ -82,7 +82,7 @@ export const onUpload = defineFunction({
 });
 ```
 
-Writing a call with a contract changes nothing: `call` sends the fields the contract names, as it did.
+Writing a call with a contract is as it was: only the function that is served checks it. So when a write takes a new field, update the function first and its callers after: one that is not updated yet refuses it, where it used to leave it out.
 
 ## Settings
 

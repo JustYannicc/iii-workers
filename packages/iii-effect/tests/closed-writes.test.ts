@@ -105,9 +105,9 @@ for (const [what, payload, says] of [
     "unknown field board (did you mean board_id?), colour",
   ],
   [
-    "words where a name should be",
-    { "Call Ada at nine": true, title: "x" },
-    "unknown field …",
+    "words where a name should be, and one word as it is",
+    { "Call Ada at nine": true, Ada: true, title: "x" },
+    "unknown field …, Ada",
   ],
 ] as const) {
   test(`a write refuses what it does not take, and its caller reads it: ${what}`, async () => {
@@ -220,8 +220,24 @@ test("a write without fields takes none, and is published as an object without a
     type: "object",
   });
   assert.match(await refusalOf(spec, { force: true }), /unknown field force$/u);
-  const { result } = await sending(spec, { _caller_worker_id: "w1" });
-  assert.equal(result._tag, "Success");
+  const refusals = await Promise.all(
+    ["force", ["force"], 3].map(async (other) => await refusalOf(spec, other))
+  );
+  for (const message of refusals) {
+    assert.match(
+      message,
+      /it takes no text and no list, only an object without fields$/u
+    );
+  }
+  const taken = await Promise.all(
+    [{}, { _caller_worker_id: "w1" }].map(
+      async (nothing) => await sending(spec, nothing)
+    )
+  );
+  assert.deepEqual(
+    taken.map(({ result }) => result._tag),
+    ["Success", "Success"]
+  );
 });
 
 test("an input that refuses by itself is not held twice, and is published closed", async () => {
