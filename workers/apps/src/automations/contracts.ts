@@ -136,6 +136,7 @@ export const think = defineFunction({
 
 /** Where the engine delivers what automations watch. */
 export const onTrigger = defineFunction({
+  callerBound: true,
   description:
     "Takes what an automation watches and starts its run. Only the engine's own delivery starts anything.",
   error: CallFailed,

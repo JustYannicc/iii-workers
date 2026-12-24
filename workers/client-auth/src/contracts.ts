@@ -27,6 +27,7 @@ export const Applies = Schema.Literals(["account", "repository"]);
 export type LimitKind = typeof Applies.Type;
 
 export const authenticate = defineFunction({
+  callerBound: true,
   description:
     "rbac-proxy's auth function: checks the connection's bearer against connect's engine clients and answers the functions that client may call. Only the proxy may call it.",
   error: NotAllowed,
@@ -66,6 +67,7 @@ export const authenticate = defineFunction({
 });
 
 export const self = defineFunction({
+  callerBound: true,
   description:
     "The calling client's own grant: its id and the functions it may call. Answers a client signed in through rbac-proxy only.",
   error: Schema.Union([NotAllowed, CallFailed]),
@@ -81,6 +83,7 @@ export const self = defineFunction({
 });
 
 export const check = defineFunction({
+  callerBound: true,
   description:
     "Whether the connection a call came from is a client that may call that function now, and the client's limits when the function enforces them: read fresh at each call, so a client removed or narrowed is refused at once. Fails with NotAllowed otherwise, and with CallFailed when connect or the engine cannot answer: refuse the call on both.",
   error: Schema.Union([NotAllowed, CallFailed]),

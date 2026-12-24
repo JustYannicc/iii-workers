@@ -88,6 +88,7 @@ const CallOrigin = Schema.String.annotate({
 });
 
 export const run = defineFunction({
+  callerBound: true,
   description:
     "Runs steps on a website's own pages, signed in as an account, and returns what they read. Its effect is read from its steps: one that clicks, types or calls a non-GET endpoint is a write, refused under intent read, and must show a preview before it acts. web-sessions cannot know a person approved anything: the calling service worker builds intent.approved with its kit's approvedWrite from the facts the person approved, its own arguments, and succeeds only on a person's recorded allow for exactly those, used once. A failure after the step marked commits is MaybeDone: read the site back before trying again. For service workers, not agents: an agent calls the service worker's function.",
   error: RunFailure,
@@ -126,6 +127,7 @@ export const run = defineFunction({
 });
 
 export const json = defineFunction({
+  callerBound: true,
   description:
     "Calls one of a website's own JSON endpoints as a signed-in account, without opening a page. For service workers, not agents.",
   error: CallFailure,
@@ -180,6 +182,7 @@ export const json = defineFunction({
 });
 
 export const register = defineFunction({
+  callerBound: true,
   // Writes web-sessions' own registry of the site; no account is touched.
   onBehalf: "nobody_else",
   description:
@@ -197,6 +200,7 @@ export const register = defineFunction({
 });
 
 export const download = defineFunction({
+  callerBound: true,
   // A file the account's pages offer, fetched with GET: nothing changes.
   readOnly: true,
   description:
@@ -233,6 +237,7 @@ export const download = defineFunction({
 });
 
 export const forHost = defineFunction({
+  callerBound: true,
   description:
     "Answers iii's browser filtering proxy before it dials a new host: whether the host uses the engine or a named egress route. It matches registered site origins to site-level routes, and returns a route only while the tailscale worker holds its SOCKS gate and proves the exit address. Only the browser worker may call it.",
   error: NotAllowed,
@@ -259,6 +264,7 @@ export const forHost = defineFunction({
 });
 
 export const siteHosts = defineFunction({
+  callerBound: true,
   description:
     "Page hosts and their registered workers for browser-hints. No account, API or sign-in data.",
   id: "web-sessions::sites::hosts",

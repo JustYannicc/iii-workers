@@ -26,6 +26,7 @@ export class ForecastBusy extends Schema.TaggedError<ForecastBusy>()(
 ) {}
 
 export const forecast = defineFunction({
+  callerBound: true,
   description:
     "The pool's capacity forecast from Watch's planner: per provider, the accounts current enrolment needs and what each asked addition of people would need, with cost. For the gateway's dashboard.",
   error: Schema.Union([

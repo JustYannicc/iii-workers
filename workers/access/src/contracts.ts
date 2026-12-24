@@ -34,6 +34,7 @@ const Window = Schema.Struct({ from: Schema.Finite, to: Schema.Finite });
 export type EnrollmentWindow = typeof Window.Type;
 
 export const dailyEnrollment = defineFunction({
+  callerBound: true,
   id: "access::enrollment::daily",
   description: `Ledger reads closing pool headcounts for 1 to ${maxDays} ordered, non-overlapping days of 23 to 25 hours. Supply Unix milliseconds on 15-minute boundaries, from inclusive and to exclusive.`,
   internal: true,

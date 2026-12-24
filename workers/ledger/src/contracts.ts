@@ -106,6 +106,7 @@ export const status = defineFunction({
 });
 
 export const toolsReport = defineFunction({
+  callerBound: true,
   id: "ledger::tools::report",
   description:
     "Read four closed UTC weeks of released pool tool counts for the gateway.",
@@ -130,6 +131,7 @@ export class EvidenceRefused extends Schema.TaggedError<EvidenceRefused>()(
 }
 
 export const evidencePut = defineFunction({
+  callerBound: true,
   id: "ledger::evidence::put",
   description:
     "Store one signed hourly capture of this pool once, after checking it against Ledger's own issuer key, pool and coverage. Only the pools worker's issuer calls it.",
@@ -184,6 +186,7 @@ export { UsageReportSchema as UsageReport };
 export type UsageReport = typeof UsageReportSchema.Type;
 
 export const usageReport = defineFunction({
+  callerBound: true,
   id: "ledger::usage::report",
   description:
     "Read pooled token usage for the last full local day or the last 7, 30 or 90 days, beside the period before, counting only groups of at least three people.",

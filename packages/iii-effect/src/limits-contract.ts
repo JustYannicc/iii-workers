@@ -26,6 +26,8 @@ export const LimitReading = Schema.Struct({
 /** Connect supplies a random cache label, never an account id or a credential. */
 export const limitsContract = (worker: string) =>
   defineFunction({
+    // Its handler answers Connect alone.
+    callerBound: true,
     description:
       "The latest limits already reported for this connection. Only Connect reads these. Never contacts the provider.",
     id: `${worker}::limits`,

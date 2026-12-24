@@ -79,6 +79,7 @@ export const notify = defineFunction({
   description:
     "Send one notice to the configured personal destination. The device route requires an approved producer and a stable deliveryId. Success confirms service acceptance only.",
   error: Failure,
+  callerBound: true,
   id: "notify::send",
   input: Schema.Struct({
     deliveryId: Schema.optionalKey(
@@ -112,6 +113,7 @@ export const notify = defineFunction({
 
 /** A relay restart can lose the cache. Only the producer knows if the item still waits. */
 export const delivery = defineFunction({
+  callerBound: true,
   id: "notify::delivery",
   readOnly: true,
   description:
@@ -125,6 +127,7 @@ export const delivery = defineFunction({
 
 /** Only Inbox can retract a notice it previously sent. This never resolves the item. */
 export const withdraw = defineFunction({
+  callerBound: true,
   id: "notify::withdraw",
   onBehalf: "nobody_else",
   description:

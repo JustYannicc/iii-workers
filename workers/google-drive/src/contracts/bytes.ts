@@ -77,6 +77,9 @@ export const downloadFile = defineFunction({
 });
 
 export const uploadFile = defineFunction({
+  callerBound: {
+    no: "google-sheets alone may turn a table with formulas into a Sheet here; everyone else is told the function that asks the person.",
+  },
   ...writes,
   description:
     "Uploads a new file into a Google Drive account, in My Drive or a folder that is not shared, optionally converting it to a Google Doc, Sheet or Slides. Three things are refused, and each works by uploading the file as it is to My Drive and then calling a function that asks the person: a shared folder and a Google Sheet that may have functions in it (an Office file, or a table with a formula) with google-drive::files::copy-any, a new version of an existing file with google-drive::files::replace. One multipart request, which Google means for files of 5 MB or less; resumable upload, for larger files, is not used.",

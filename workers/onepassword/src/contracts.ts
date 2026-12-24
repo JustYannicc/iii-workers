@@ -47,6 +47,7 @@ const backend = {
 } as const;
 
 export const put = defineFunction({
+  callerBound: true,
   ...backend,
   description:
     "The secrets worker's vault backend: stores a secret's value as a new 1Password item, always a new one, so the item a record points at stays live until the secrets worker has saved the switch. Answers only the secrets worker.",
@@ -62,6 +63,7 @@ export const put = defineFunction({
 });
 
 export const get = defineFunction({
+  callerBound: true,
   ...backend,
   description:
     "The secrets worker's vault backend: reads a secret's value from the 1Password item at `reference`. Answers only the secrets worker.",
@@ -79,6 +81,7 @@ export const get = defineFunction({
 });
 
 export const remove = defineFunction({
+  callerBound: true,
   ...backend,
   description:
     "The secrets worker's vault backend: deletes the 1Password item at `reference`. Answers only the secrets worker.",
@@ -97,6 +100,7 @@ export const remove = defineFunction({
 });
 
 export const items = defineFunction({
+  callerBound: true,
   internal: true,
   observable: false,
   readOnly: true,
@@ -220,6 +224,7 @@ export const callerCheck = defineFunction({
 export const ROUND_TRIP_PREFIX = "IIIVERIFY_ONEPASSWORD_ROUND_TRIP";
 
 export const roundTrip = defineFunction({
+  callerBound: true,
   description:
     "Proves the secrets worker keeps values in 1Password, end to end: as a worker of its own, this creates a probe secret of the run's own, IIIVERIFY_ONEPASSWORD_ROUND_TRIP_ and a random part, with itself as its only reader (compare-and-set), checks the record says this worker keeps it, reads it back (resolve), rotates it and reads it back again, deletes it, and waits until every 1Password item made for it is gone. Answers which step failed, never a value; a run that fails part way deletes the probe it made before it answers, and touches no other secret, so a probe an interrupted run left stays for a person to delete. Each run spends about six 1Password requests, so only `iii call` (a caller named iii-cli:…) runs it, refused otherwise (step caller, code CALLER_REFUSED), and one at a time (step busy while another runs).",
   id: "onepassword::round-trip",
@@ -265,6 +270,7 @@ const logins = {
 } as const;
 
 export const findLogins = defineFunction({
+  callerBound: true,
   ...logins,
   description:
     "The browser worker's login provider: the logins in the person's logins vault whose item names the site at `origin`, for the person to pick one. Names and usernames, never a password or a code. Answers only the browser worker.",
@@ -297,6 +303,7 @@ export const findLogins = defineFunction({
 });
 
 export const releaseLogin = defineFunction({
+  callerBound: true,
   ...logins,
   description:
     "The browser worker's login provider: the asked parts of one login, to type into the form at `origin` now. The item is read again and must still name that site. A one-time code is the current one, never its seed. Answers only the browser worker.",

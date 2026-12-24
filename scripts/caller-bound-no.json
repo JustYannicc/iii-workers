@@ -1,0 +1,62 @@
+[
+  {
+    "worker": "connect",
+    "id": "connect::accounts::check",
+    "why": "An account of a service only its own worker reads is refused to everyone else; any other is checked the same whoever asks."
+  },
+  {
+    "worker": "connect",
+    "id": "connect::accounts::check-all",
+    "why": "A forced check leaves out the accounts of a service only its own worker reads, for everyone else alike."
+  },
+  {
+    "worker": "connect",
+    "id": "connect::accounts::list",
+    "why": "Only connect's own page is also told which sign-ins are open; everyone else gets the same accounts."
+  },
+  {
+    "worker": "connect",
+    "id": "connect::accounts::sign-in",
+    "why": "A sign-in that ends in a declared copy starts on connect's page alone, and everyone else is refused it; any other link is the same whoever asks."
+  },
+  {
+    "worker": "connect",
+    "id": "connect::services::list",
+    "why": "Only connect's own page is also told of refused registrations; everyone else gets the same services."
+  },
+  {
+    "worker": "dictionary",
+    "id": "dictionary::add",
+    "why": "The entry keeps who added it, so the gate's name stands in its source (agent:approval-gate). That does no harm: source is only shown, and a word from anyone but the person is a suggestion until the person approves it."
+  },
+  {
+    "worker": "gateway",
+    "id": "gateway::accounts::list",
+    "why": "Only the gateway's own page sees the accounts' emails and speeds; everyone else gets the same answer without them."
+  },
+  {
+    "worker": "gateway",
+    "id": "gateway::balance::explain",
+    "why": "Only the gateway's own page sees the accounts' emails; everyone else gets the same answer without them."
+  },
+  {
+    "worker": "gateway",
+    "id": "gateway::usage::accounts",
+    "why": "Only the gateway's own page sees the accounts' emails; everyone else gets the same answer without them."
+  },
+  {
+    "worker": "google-drive",
+    "id": "google-drive::files::copy",
+    "why": "google-forms alone may copy a form here; everyone else is told the function that asks the person."
+  },
+  {
+    "worker": "google-drive",
+    "id": "google-drive::files::upload",
+    "why": "google-sheets alone may turn a table with formulas into a Sheet here; everyone else is told the function that asks the person."
+  },
+  {
+    "worker": "photos",
+    "id": "photos::add",
+    "why": "The photo's record and photos::on-added keep who added it, so the gate's name stands in added_by. That does no harm: nothing here decides by it, and the photo goes to the same library whoever adds it."
+  }
+]

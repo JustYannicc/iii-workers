@@ -341,6 +341,7 @@ export const Pass = Schema.Struct({ pass: Schema.Literal(true) });
 export type Pass = typeof Pass.Type;
 
 export const fetch = defineFunction({
+  callerBound: true,
   description:
     "The web worker's page reader. web::fetch asks it in page-reading mode when web's page_reader setting names this worker; it answers with web::fetch's envelope (what the read was under reader), says why it could not read the link, or passes. Call web::fetch, not this.",
   id: "reader::web::fetch",

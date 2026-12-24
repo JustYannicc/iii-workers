@@ -148,7 +148,12 @@ const backendTarget = optional(
 
 const make = (backend: string) => {
   const id = (operation: Operation) => `${backend}::home::${operation}`;
-  const shared = { error: ProviderFailure, internal: true } as const;
+  // Every operation answers the layer alone (`fromLayer`).
+  const shared = {
+    callerBound: true,
+    error: ProviderFailure,
+    internal: true,
+  } as const;
   return {
     act: defineFunction({
       ...shared,
@@ -371,6 +376,7 @@ export const providerContracts = (backend: string): ProviderContracts => {
 
 /** What a backend reports when states change: its own ids; the layer raises home::on-change. */
 export const reportChanges = defineFunction({
+  callerBound: true,
   description:
     "Takes the state changes a backend saw and raises home::on-change for each worth raising. Backends call it; the backend is the calling worker, as the engine names it.",
   guard: {

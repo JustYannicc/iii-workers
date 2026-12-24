@@ -10,6 +10,7 @@ export class PlanningStatusFailure extends Schema.TaggedError<PlanningStatusFail
 ) {}
 
 export const planningStatus = defineFunction({
+  callerBound: true,
   id: "watch::planning-status",
   description:
     "Read planning time and history warnings for the administrator dashboard.",

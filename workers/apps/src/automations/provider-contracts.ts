@@ -35,6 +35,7 @@ const WriterSchema = Schema.declare(
 );
 
 export const stream = defineFunction({
+  callerBound: true,
   description:
     "Answers the next step of a running automation as a model's message. llm-router calls it.",
   id: `provider::${PROVIDER}::stream`,

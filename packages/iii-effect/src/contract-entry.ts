@@ -11,6 +11,7 @@ export {
 export { LimitReading, limitsContract } from "./limits-contract.ts";
 export type {
   AnySpec,
+  CallerBound,
   Callers,
   FunctionSpec,
   GuardDeclaration,

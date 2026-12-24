@@ -1,6 +1,7 @@
 // Write iii workers in Effect, with one evlog wide event per function invocation.
 export { defineFunction, Facts } from "./contract.ts";
 export type {
+  CallerBound,
   Callers,
   FunctionSpec,
   GuardDeclaration,

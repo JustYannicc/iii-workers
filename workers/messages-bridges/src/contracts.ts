@@ -127,6 +127,7 @@ export const look = defineFunction({
  * the command line alone (the caller the engine names `iii-cli:call`) and refuses every worker.
  */
 export const accountCheck = defineFunction({
+  callerBound: true,
   // The command line (`iii-cli:call`) must reach it, which `callers: "app"` refuses, so `serve`
   // lets any caller through and the handler itself refuses every caller but the command line,
   // before it reads anything. Agents are also kept out by agent-guard and iii-permissions.yaml.

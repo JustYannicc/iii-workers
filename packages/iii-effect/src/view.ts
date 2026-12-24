@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { Context, Data, Effect, Layer, Schema } from "effect";
 
-import { defineFunction } from "./contract.ts";
+import { defineFunction, isCallerBound } from "./contract.ts";
 import type { FunctionSpec } from "./contract.ts";
 import { installViewClient } from "./view-client.ts";
 import {
@@ -99,9 +99,13 @@ export const viewMetadata = (
     spec.approvedBy === undefined
       ? marked
       : { ...marked, approved_by: spec.approvedBy };
+  // approval-gate reads it: a call it would run in its caller's place is never held.
+  const bound = isCallerBound(spec)
+    ? { ...approved, caller_bound: true }
+    : approved;
   // A flow's declaration, so a listing shows which worker serves a flow, and its stages.
   const flowing =
-    spec.flow === undefined ? approved : { ...approved, flow: spec.flow };
+    spec.flow === undefined ? bound : { ...bound, flow: spec.flow };
   // A deletion no agent can call says who does: agent-guard refuses it to agents by this, and a
   // listing tells it from one the gate has to ask about.
   const known =

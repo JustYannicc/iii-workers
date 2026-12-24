@@ -14,6 +14,7 @@ export class StatusRefused extends Schema.TaggedError<StatusRefused>()(
 
 // A worker name alone cannot prove identity. The view enforces disclosure.
 export const status = defineFunction({
+  callerBound: true,
   description:
     "Provider availability levels, resets, account counts and independent health incidents for the team dashboard.",
   error: Schema.Union([StatusUnavailable, StatusRefused]),

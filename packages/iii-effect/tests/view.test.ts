@@ -174,6 +174,7 @@ test("a view, a visibility, a read-only, an internal mark and a backend's hub be
     guarded({
       approval_describe: "test::backend-send::describe",
       approved_by: "hub::send",
+      caller_bound: true,
       internal: true,
       on_behalf: "sends",
     })

@@ -267,6 +267,8 @@ export const schedule = <E = never, R = never>(
     input: RunInput,
     output: RunOutput,
     ...(options.error === undefined ? {} : { error: options.error }),
+    // Without runs by hand, only what its own observer delivers runs the job.
+    callerBound: options.manual === "allow" ? undefined : true,
   });
   const once = missed === undefined || missed === "skip" ? undefined : missed;
   // The observer this layer sets up: the engine gives its id to no other connection, and only the

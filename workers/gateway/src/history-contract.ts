@@ -218,6 +218,9 @@ const AccountsUsage = Schema.Struct({
   next: Schema.NullOr(Schema.String),
 });
 export const usageAccounts = defineFunction({
+  callerBound: {
+    no: "Only the gateway's own page sees the accounts' emails; everyone else gets the same answer without them.",
+  },
   id: "gateway::usage::accounts",
   description:
     "Daily usage by account and lab, including former, imported and unattributed usage. Follow next to complete the range.",

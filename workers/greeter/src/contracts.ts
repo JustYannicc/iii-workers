@@ -57,7 +57,8 @@ export const shout = defineFunction({
   output: Message,
   // Its view calls it through mcp-apps, where every call is an agent's: it refuses no caller, said
   // on purpose. A function only the worker and its console page call says callers: "app", and the
-  // door never offers it.
+  // door never offers it. That also says it acts on who calls it (callerBound); a function whose
+  // handler reads its caller some other way says so itself.
   callers: "any",
   readOnly: true,
   // MCP hosts hide it from the model. A listing hint only: it refuses nobody.

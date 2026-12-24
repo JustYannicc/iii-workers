@@ -77,6 +77,7 @@ const logins = {
 } as const;
 
 export const findLogins = defineFunction({
+  callerBound: true,
   ...logins,
   description:
     "The browser worker's login provider: the person's logins whose item names the site at `origin`, once they unlocked 1Password for it. Without `unlock` it only says that they have to. Names and usernames, never a password or a code. Answers only the browser worker.",
@@ -108,6 +109,7 @@ export const findLogins = defineFunction({
 });
 
 export const releaseLogin = defineFunction({
+  callerBound: true,
   ...logins,
   description:
     "The browser worker's login provider: the asked parts of one login `find` just offered for `origin`, to type into its form now. The item is read again and must still name that site. A one-time code is the current one, never its seed. Answers only the browser worker.",
