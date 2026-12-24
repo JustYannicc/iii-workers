@@ -2,8 +2,11 @@ import { given } from "connect/service";
 // Annotations: the notes on a Grafana's graphs, read and written.
 import { Clock, Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import { createAnnotation, listAnnotations } from "./contracts.ts";
+import { readDashboard } from "./dashboards.ts";
+import { heldTo, notFound } from "./held.ts";
 import { grafana } from "./service.ts";
 
 const RawAnnotation = Schema.Struct({
@@ -72,9 +75,32 @@ export const listAnnotationsLive = implement(listAnnotations, (input) =>
   })
 );
 
+/** The dashboard, and the panel on it, are called what the person read. */
+const isPlace = Effect.fnUntraced(function* isPlace({
+  account,
+  dashboardTitle,
+  dashboardUid: uid,
+  panelId,
+  panelTitle,
+}: typeof createAnnotation.input.Type) {
+  if (uid === undefined) {
+    return;
+  }
+  const { panels, title } = yield* readDashboard(account, uid);
+  yield* heldTo("dashboard", title === dashboardTitle);
+  if (panelId !== undefined) {
+    const panel = panels.find(({ id }) => id === panelId);
+    yield* panel === undefined
+      ? notFound("panel")
+      : heldTo("panel", panel.title === panelTitle);
+  }
+});
+
 export const createAnnotationLive = implement(createAnnotation, (input) =>
   Effect.gen(function* createAnnotationHandler() {
+    yield* requirePersonApproval(createAnnotation);
     const log = yield* EvlogLogger;
+    yield* isPlace(input);
     const time = input.time ?? (yield* Clock.currentTimeMillis);
     const { id } = yield* grafana
       .send({

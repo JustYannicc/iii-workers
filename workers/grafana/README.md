@@ -1,6 +1,6 @@
 # grafana
 
-A Grafana as functions on the engine: everything a person does in Grafana's web app, through its HTTP API or a named route. Typed functions cover what an agent asks most: dashboards and the queries behind their panels, queries against its data sources (Prometheus, Loki and the rest), alert rules and the alerts firing now, annotations, silences, and a dashboard drawn as a picture. `grafana::api::get` and `grafana::api::send` reach every other endpoint, and what the API does not offer stands under its own name and fails with `NeedsAnotherRoute`, naming the route that will do it. It works with any Grafana connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), a Grafana Cloud stack or one you run yourself.
+A Grafana as functions on the engine: everything a person does in Grafana's web app, through its HTTP API or a named route. Typed functions cover what an agent asks most: dashboards and the queries behind their panels, queries against its data sources (Prometheus, Loki and the rest), alert rules and the alerts firing now, annotations, silences, and a dashboard drawn as a picture. `grafana::api::get` reads the rest of what Grafana keeps, `grafana::api::get-through` asks the person before a GET that Grafana hands on, `grafana::api::send` makes the writes listed below, and what the API does not offer stands under its own name and fails with `NeedsAnotherRoute`, naming the route that will do it. It works with any Grafana connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), a Grafana Cloud stack or one you run yourself.
 
 The worker holds no token. It tells connect how Grafana is reached, and sends every request through `connect::request`, which adds the account's token.
 
@@ -59,19 +59,20 @@ Every function takes `account`, the name of a connected Grafana, and uses the de
 | `grafana::dashboards::render` | A dashboard or panel as Grafana draws it, a PNG | `dashboards:read`; Grafana's image renderer |
 | `grafana::datasources::list` | Data sources and their uids | `datasources:read` |
 | `grafana::datasources::query` | One PromQL or LogQL query, frames as columns | `datasources:query` |
-| `grafana::datasources::run` | One query model as given: SQL, traces, profiles, a panel's (a write) | `datasources:query` |
+| `grafana::datasources::run` | One query model as given: SQL, traces, profiles, a panel's (a write: it can change data) | `datasources:query` |
 | `grafana::alert-rules::list` | Alert rules with their state and health | `alert.rules:read` |
 | `grafana::alert-rules::get` | One alert rule in full | `alert.rules:read` and `folders:read` on current Grafanas, `alert.provisioning:read` on older ones |
 | `grafana::alerts::list` | Alerts firing now, with the silences that cover them | `alert.instances:read` |
 | `grafana::annotations::list` | Annotations in a range, by dashboard or tag | `annotations:read` |
 | `grafana::annotations::create` | Write an annotation (a write) | `annotations:create` |
 | `grafana::silences::create` | Silence matching alerts for some minutes (a write) | `alert.instances:create` |
-| `grafana::silences::expire` | End a silence (a write) | `alert.instances:write` |
+| `grafana::silences::expire` | End a silence, handing back what it was (a write) | `alert.instances:write` |
 | `grafana::invites::list` | Pending invitations, without their codes or links | `org.users:add` |
 | `grafana::invites::create` | Invite someone by email with a role (a write); Grafana must be able to send email | `org.users:add` |
 | `grafana::contact-points::list` | Contact points with their settings, secrets blanked and named | `alert.notifications:read` |
-| `grafana::api::get` | Any endpoint of the HTTP API, read with GET (needs approval) | what that endpoint needs |
-| `grafana::api::send` | Any endpoint, changed with POST, PUT, PATCH or DELETE (a write) | what that endpoint needs |
+| `grafana::api::get` | What a Grafana itself keeps, by a path of its HTTP API | what that endpoint needs |
+| `grafana::api::get-through` | A GET that Grafana hands on to a data source, a plugin or grafana.com, or whose path is not known here (asks the person) | what that endpoint needs |
+| `grafana::api::send` | One of the writes [below](#the-writes-grafanaapisend-sends) (a write) | what that endpoint needs |
 
 These wait for another route and fail with `NeedsAnotherRoute { capability, route }` until it is built; each keeps its name and contract when it is:
 
@@ -88,100 +89,129 @@ These wait for another route and fail with `NeedsAnotherRoute { capability, rout
 | `grafana::contact-points::secrets::keep` | A contact point's secrets kept in the secret store, `secret://` names returned (a write) | Connect keeping a field of an answer in the secret store |
 | `grafana::plugins::install` | Installing, updating or removing a plugin (a write) | A server admin's sign-in on a Grafana run by its owner; the Grafana Cloud API on Cloud |
 
-A credential never reaches an agent or a function's answer. `grafana::api::get` and `grafana::api::send` refuse what would hand one over: making a token or an API key (any path ending in `token`, `tokens` or `keys`, decoded and in any case), a migration's grafana.com token, `/api/org/invites` (whose answers carry join codes), and `decrypt`. They also refuse Grafana's one GET that deletes, a snapshot's delete link. Their path goes to Grafana byte for byte as it was given, while connect's span and failures record it as `/api/<raw path>` (or `/apis/…`); this worker's own wide event still names it. It holds only a path's characters and `%XX` (write a space as `%20`, `[` and `]` as `%5B` and `%5D`); one that holds `//` (`/api/a//b`), has a `%` not followed by two hex digits (a bare `%`, or `%zz`), or has a `.` or `..` segment, encoded or not, is refused, and a query goes in `query`. These stay refused on purpose: the checks above read the path as connect does, and Grafana, or a proxy in front of it, may merge an empty segment or read a malformed `%` differently, so the request could reach an endpoint nothing checked. The capabilities stay: `grafana::invites::list` and `grafana::invites::create` manage invitations without showing a code, withdrawing one waits for connect to keep its code out of its log, `grafana::contact-points::list` reads contact points with secrets blanked, and making a token or keeping a contact point's secrets waits for connect to put the value straight into the secret store.
+`grafana::api::get` takes only the paths `src/api-reads.ts` lists, each known to read what Grafana keeps by [Grafana's own routes](https://github.com/grafana/grafana/blob/main/pkg/api/api.go) and [its description of its API](https://github.com/grafana/grafana/blob/main/public/api-merged.json): folders, dashboards with versions and permissions, data sources without their health, resources and proxy, plugins without theirs, provisioning but for contact points, Grafana's own alerts, silences and rules, teams, users, organisations, playlists, reports, and Grafana's own groups under `/apis`. Every other path refuses and names `grafana::api::get-through`, which asks the person: some GETs write, and what one does beyond Grafana's proxies is that system's to say. A path that goes through a data source is held to that data source by the uid or the number the path uses; one that names it in another way (`+12`, or a group such as `prometheus.datasource.grafana.app`) is refused.
 
-Both query functions send one query to Grafana's `/api/ds/query`, as a panel does. `grafana::datasources::query` sends only `expr`, which Prometheus and Loki read and SQL data sources ignore, so it is a read that cannot change anything. `grafana::datasources::run` sends a query model as given (a panel's `model` from `grafana::dashboards::get`, or `rawSql` for a SQL data source); a SQL data source whose database user may write would run an `UPDATE` too, so it needs approval like any write. Grafana fills in its built-in variables (`$__interval`, `$__rate_interval`); a dashboard's own variables (`$job`) are sent as written. A query Grafana refuses (bad PromQL, say) is not a failure of the function: its reason comes back in `error`.
+`grafana::api::get` and `grafana::api::get-through` refuse the paths that would hand over a credential, decoded and in any case, such as `/api/org/invites` (whose answers carry join codes), and `decrypt`; and Grafana's one GET that deletes, a snapshot's delete link. In what they answer these are blank: the sign-in in an address (`https://[blank]@example.com`), in `jsonData` a text whose name ends in `key`, `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `credential`, `credentials` or `connectionString`, or begins with `httpHeaderValue`, a data source's `password` and `basicAuthPassword`, and `accessToken`, `publicDashboardAccessToken`, `deleteKey`, `deleteUrl` and `lastNotifyAttemptError`. Anything else another system answers comes back as it is. No write in the list below takes or answers one. A path goes to Grafana byte for byte as it was given, while connect's span and failures record it as `/api/<raw path>` (or `/apis/…`), and this worker's own events do not name it. It holds only a path's characters and `%XX` (write a space as `%20`, `[` and `]` as `%5B` and `%5D`); one that holds `//` (`/api/a//b`), has a `%` not followed by two hex digits, or has a `.` or `..` segment, encoded or not, is refused, as is one over 2,000 characters, and a query goes in `query`. The capabilities stay: `grafana::invites::list` and `grafana::invites::create` manage invitations without showing a code, withdrawing one waits for connect to keep its code out of its log, `grafana::contact-points::list` reads contact points with every secret, each address they post to and each header `null` and named in `secretFields`, and making a token or keeping a contact point's secrets waits for connect to put the value straight into the secret store.
+
+### The writes grafana::api::send sends
+
+Only these, since a person can agree only to a write whose effect somebody knows. `fields` are named as here; `now` says what each id stands for, and nothing changes when Grafana has it otherwise. Bold fields are needed. Each part of a path is written as `encodeURIComponent` gives it, and no other way. A rule or a contact point that is changed keeps all the call does not name. Grafana marks what comes in through this part of its API as provisioned: “locks it on its pages” means a person can then change it only through the API, until it is made anew.
+
+| Write | `fields` | `now` | What follows |
+| --- | --- | --- | --- |
+| `POST /api/folders` | `description`, `parentUid`, **`title`** | `parent folder`: its title | Everyone who sees where it goes sees it |
+| `PUT /api/folders/{folder_uid}` | `description`, **`title`** | `folder`: its title | Everyone sees that. Its alerts carry the new title: notification policies and silences that match the old one NO LONGER do |
+| `POST /api/folders/{folder_uid}/move` | **`parentUid`** | `folder`: its title; `new parent`: its title | Who can see and change all in it changes with that, and policies or silences that match its place may not match its alerts |
+| `DELETE /api/dashboards/uid/{uid}` |  | `dashboard`: its title | Everyone loses it, with its versions, notes and permissions; this Grafana may not be able to bring it back |
+| `POST /api/dashboards/uid/{uid}/restore` | **`version`** | `dashboard`: its title | It changes for everyone who sees it |
+| `PATCH /api/annotations/{annotation_id}` | `tags`, `text`, `time`, `timeEnd` | `annotation`: its text | Everyone who sees the graphs reads it |
+| `DELETE /api/annotations/{annotation_id}` |  | `annotation`: its text | It is gone for good, for everyone |
+| `DELETE /api/library-elements/{uid}` |  | `library panel`: its name | It is gone for good, for everyone |
+| `DELETE /api/playlists/{uid}` |  | `playlist`: its name | It is gone for good, for everyone |
+| `PATCH /api/org/preferences` | `theme`, `timezone`, `weekStart` |  | It changes for everyone in the organisation who chose nothing else |
+| `PUT /api/v1/provisioning/alert-rules/{uid}` | **`isPaused`** | `alert rule`: its title | While isPaused is true NOBODY hears this alarm. Grafana then locks it on its pages |
+| `DELETE /api/v1/provisioning/alert-rules/{uid}` |  | `alert rule`: its title | NOBODY hears this alarm any more. It is gone for good |
+| `POST /api/v1/provisioning/contact-points` | **`addresses`**, `disableResolveMessage`, **`name`** |  | They are mailed the alarms that notification policies send to it. Grafana then locks it on its pages |
+| `PUT /api/v1/provisioning/contact-points/{uid}` | **`addresses`**, `disableResolveMessage` | `contact point`: its name; `its addresses`: its settings.addresses | Anyone left out hears its alarms NO LONGER. Grafana then locks it on its pages |
+| `DELETE /api/v1/provisioning/contact-points/{uid}` |  | `contact point`: its name | Whoever hears alarms through it hears them NO LONGER. It is gone for good |
+| `POST /api/v1/provisioning/mute-timings` | **`name`**, **`time_intervals`** |  | Policies can then use it to hold alarms back at those times, or to send them ONLY then. Grafana then locks it on its pages |
+| `PUT /api/v1/provisioning/mute-timings/{name}` | **`time_intervals`** |  | Policies that mute by it: NOBODY hears their alarms then. Policies active by it: alarms go out ONLY then. Grafana then locks it on its pages |
+| `DELETE /api/v1/provisioning/mute-timings/{name}` |  |  | Alarms it held back are sent, and what was sent only then may go out at any time. It is gone for good |
+
+Left to a person in Grafana, because one line cannot show them whole or because they decide who may see or do what: saving a dashboard's JSON or a rule's queries, deleting a folder with all that is in it, the tree of notification policies, contact points other than mail (their settings hold secrets), sharing a dashboard or a snapshot, permissions, users, teams, service accounts, data sources, plugins and sign-in settings.
+
+Both query functions send one query to Grafana's `/api/ds/query`, as a panel does. `grafana::datasources::query` sends only `expr`, which Prometheus and Loki read and SQL data sources ignore, so it is a read that cannot change anything. `grafana::datasources::run` sends a query model as given (a panel's `model` from `grafana::dashboards::get`, or `rawSql` for a SQL data source); a SQL data source whose database user may write would run an `UPDATE` too, and Grafana does not check, so the person is asked. They read the data source, the query, as much of it as fits, and always that it runs with the data source's own rights and may change data: no list of words can tell a query that changes data from one that does not, since a database may do so under any name. Where the query holds a word that does (`DELETE`, `DROP`, a call of `delete_old_jobs()`), the line names it, as a help to find it, with "and 4 more" where they don't all fit; nothing is refused for them. A query that is cut says how long it is, and one over 256 characters to read all of it below; where room is short, the id beside the data source's name is cut or left out first, since Grafana has one data source of a name and the name is checked. `from` and `to` take only a time that Grafana's own library reads, since Grafana would start at 1970 for any other and run the query: `2026-12-24T08:00:00Z`, with at most three decimals and `Z` or an offset such as `+01:00`; `2026-12-24`, which is its first moment in UTC at either end; epoch milliseconds in 13 digits, which the person reads as a date; and Grafana's own `now-1h`, `now/d` or `now-1d/d`, up to a hundred years away. `now/fy` and `now/fQ` are the calendar's year and quarter, as Grafana's server takes them, and the line says `now/y` and `now/Q`. A model with a `timeRange` of its own is refused, since some Grafanas take that in place of the call's. A query with a text over 256 characters needs a deployment that shows calls whole: approval-gate has to say that the person was shown all of it, and sign that, or the call fails with `not_shown_in_full`. The same holds for the `query` of `grafana::api::get-through`. What a model says of `refId` and `maxDataPoints` is not sent, since the call says it, and one that names another data source than the call is refused. Grafana fills in its built-in variables (`$__interval`, `$__rate_interval`); a dashboard's own variables (`$job`) are sent as written. A query Grafana refuses (bad PromQL, say) is not a failure of the function: its reason comes back in `error`.
 
 Each answer is cut to at most `frames` frames (series) of at most `rows` rows; `frameCount` and `truncated` say what was left out. The whole answer still travels from Grafana through connect first, so aggregate a query over many series (`sum by (job)`) rather than asking for all of them.
 
-The typed alerting functions read Grafana's own alerting: Grafana-managed rules and its built-in Alertmanager. Rules in a Prometheus, Mimir or Loki ruler are read through `grafana::api::get` (`/api/ruler/:datasource-uid/…`).
+The typed alerting functions read Grafana's own alerting: Grafana-managed rules and its built-in Alertmanager. Rules in a Prometheus, Mimir or Loki ruler are read through `grafana::api::get-through` (`/api/ruler/:datasource-uid/…`).
 
 ## What a person can do in Grafana, and how an agent does it
 
-Everything in Grafana's web app (open source, Enterprise and Cloud), and which route does it. "Through the API" works today. "Through another route" has its function, failing with `NeedsAnotherRoute` until the route is built, except a second organisation, which is a second account and works today.
+Everything in Grafana's web app (open source, Enterprise and Cloud), and which route does it. "Through the API" works today, in full or for the part it names. "Through another route" has its function, failing with `NeedsAnotherRoute` until the route is built, except a second organisation, which is a second account and works today.
 
-| Area | Capability | Through the API (68) | Through another route (12) | Not possible (5) |
+| Area | Capability | Through the API (59) | Through another route (12) | Not here (14) |
 | --- | --- | --- | --- | --- |
 | Find | Search dashboards by title, tag, folder, starred | `grafana::dashboards::search` |  |  |
 | Find | Browse folders and nested folders | `grafana::api::get` `/api/folders` |  |  |
-| Find | Create, rename, move and delete folders | `grafana::api::send` POST, PUT, DELETE `/api/folders…`, `grafana::api::send` POST `/api/folders/:uid/move` |  |  |
-| Find | Folder permissions | `grafana::api::get` `/api/folders/:uid/permissions`, `grafana::api::send` POST to it |  |  |
-| Find | Star and unstar a dashboard | `grafana::api::send` POST, DELETE `/api/user/stars/dashboard/uid/:uid` |  |  |
+| Find | Create, rename, move and delete folders | `grafana::api::send` POST, PUT `/api/folders…`, POST `/api/folders/:uid/move`; deleting one is left to the person, since everything in it goes too |  |  |
+| Find | Folder permissions | `grafana::api::get` `/api/folders/:uid/permissions`; changing them is left to the person |  |  |
+| Find | Star and unstar a dashboard |  |  | Left to the person: a star is the service account's own, not theirs |
 | Find | Recently viewed dashboards |  |  | Kept in the person's own browser, not in Grafana: there is nothing to read |
 | Dashboards | Open a dashboard: panels, the query behind each, variables, time range | `grafana::dashboards::get` |  |  |
 | Dashboards | See a panel's data, at any time range and variable value | `grafana::datasources::query`, `grafana::datasources::run` |  |  |
 | Dashboards | See a dashboard or panel as drawn | `grafana::dashboards::render`, a PNG (Grafana's image renderer; without it, it fails with `NeedsAnotherRoute` naming the browser) |  |  |
 | Dashboards | Panel inspect: data, query, stats, JSON; download CSV | `grafana::dashboards::get`, `grafana::datasources::query` |  |  |
 | Dashboards | The dashboard's whole JSON model; export it | `grafana::api::get` `/api/dashboards/uid/:uid` |  |  |
-| Dashboards | Create a dashboard; edit panels, layout, queries, visualisations, settings; save as a copy | `grafana::api::send` POST `/api/dashboards/db`; Grafana 12's v2 dashboards through `/apis/dashboard.grafana.app/…` |  |  |
-| Dashboards | Delete a dashboard; restore a deleted one | `grafana::api::send` DELETE `/api/dashboards/uid/:uid`; restore through `/apis/dashboard.grafana.app/…` (Grafana 12) |  |  |
+| Dashboards | Create a dashboard; edit panels, layout, queries, visualisations, settings; save as a copy |  |  | Left to the person: one line cannot show what a dashboard's JSON changes |
+| Dashboards | Delete a dashboard; restore a deleted one | `grafana::api::send` DELETE `/api/dashboards/uid/:uid`; bringing one back is left to the person |  |  |
 | Dashboards | Version history: list, compare, restore | `grafana::api::get` `/api/dashboards/uid/:uid/versions`, `grafana::api::send` POST `…/restore` |  |  |
-| Dashboards | Import a dashboard from JSON or grafana.com | `grafana::api::send` POST `/api/dashboards/import` |  |  |
-| Dashboards | Share a link (short URL) | `grafana::api::send` POST `/api/short-urls` |  |  |
+| Dashboards | Import a dashboard from JSON or grafana.com |  |  | Left to the person, as creating one |
+| Dashboards | Share a link (short URL) | `grafana::dashboards::get` gives its address; a short one is left to the person |  |  |
 | Dashboards | Embed a panel | `grafana::dashboards::get` gives its address; the embed is that address with `/d-solo/` |  |  |
-| Dashboards | Snapshots: take, list, delete | `grafana::api::send` POST `/api/snapshots`, `grafana::api::get` `/api/dashboard/snapshots` |  |  |
-| Dashboards | Share a dashboard publicly (externally shared) | `grafana::api::send` POST `/api/dashboards/uid/:uid/public-dashboards` |  |  |
-| Dashboards | Dashboard permissions | `grafana::api::get` `/api/dashboards/uid/:uid/permissions`, `grafana::api::send` POST to it |  |  |
-| Dashboards | Library panels: list, use, edit | `grafana::api::get` `/api/library-elements`, `grafana::api::send` |  |  |
-| Dashboards | Playlists: make and edit | `grafana::api::get` `/api/playlists`, `grafana::api::send` |  |  |
+| Dashboards | Snapshots: take, list, delete |  |  | Left to the person |
+| Dashboards | Share a dashboard publicly (externally shared) |  |  | Left to the person: it opens the dashboard to anyone with the link |
+| Dashboards | Dashboard permissions | `grafana::api::get` `/api/dashboards/uid/:uid/permissions`; changing them is left to the person |  |  |
+| Dashboards | Library panels: list, use, edit | `grafana::api::get` `/api/library-elements`, `grafana::api::send` DELETE `/api/library-elements/:uid`; editing one is left to the person |  |  |
+| Dashboards | Playlists: make and edit | `grafana::api::get` `/api/playlists`, `grafana::api::send` DELETE `/api/playlists/:uid`; making and editing one is left to the person |  |  |
 | Dashboards | Play a playlist; kiosk and TV mode |  |  | A way of showing dashboards on a screen; what is on them is already read with `dashboards::get` and `dashboards::render` |
 | Dashboards | Watch a panel update live (Grafana Live, streaming) |  |  | A function answers once; calling it again shows the new values |
-| Dashboards | Scheduled reports and PDFs (Enterprise, Cloud) | `grafana::api::get` `/api/reports`, `grafana::api::send` |  |  |
-| Dashboards | Usage insights: who viewed what (Enterprise, Cloud) | `grafana::api::get` on Grafana's usage-insights endpoints |  |  |
-| Dashboards | Keep dashboards in Git (Git sync, Grafana 12) | `grafana::api::get`, `grafana::api::send` `/apis/provisioning.grafana.app/…` |  |  |
+| Dashboards | Scheduled reports and PDFs (Enterprise, Cloud) | `grafana::api::get` `/api/reports`; changing them is left to the person |  |  |
+| Dashboards | Usage insights: who viewed what (Enterprise, Cloud) | `grafana::api::get-through` on Grafana's usage-insights endpoints |  |  |
+| Dashboards | Keep dashboards in Git (Git sync, Grafana 12) | `grafana::api::get-through` `/apis/provisioning.grafana.app/…`; changing it is left to the person |  |  |
 | Annotations | See annotations on graphs, by dashboard, panel, tag, time | `grafana::annotations::list` |  |  |
 | Annotations | Add an annotation | `grafana::annotations::create` |  |  |
 | Annotations | Edit or delete an annotation | `grafana::api::send` PATCH, DELETE `/api/annotations/:id` |  |  |
 | Explore | Run PromQL or LogQL | `grafana::datasources::query` |  |  |
 | Explore | Run any other query: SQL, traces (Tempo), profiles (Pyroscope), InfluxQL, Graphite, Elasticsearch | `grafana::datasources::run` |  |  |
-| Explore | Metrics and label browser, autocomplete | `grafana::api::get` `/api/datasources/uid/:uid/resources/…` |  |  |
+| Explore | Metrics and label browser, autocomplete | `grafana::api::get-through` `/api/datasources/uid/:uid/resources/…` |  |  |
 | Explore | Logs: context around a line, log volume | `grafana::datasources::run` |  |  |
-| Explore | Drilldown apps (Metrics, Logs, Traces, Profiles) | The same queries and resources: `grafana::datasources::run`, `grafana::api::get` |  |  |
-| Explore | Query history and starred queries | `grafana::api::get` `/api/query-history`, `grafana::api::send` |  |  |
-| Explore | Correlations between data sources | `grafana::api::get` `/api/datasources/correlations`, `grafana::api::send` |  |  |
-| Explore | Recorded queries (Enterprise, Cloud) | `grafana::api::get` `/api/recording-rules`, `grafana::api::send` |  |  |
+| Explore | Drilldown apps (Metrics, Logs, Traces, Profiles) | The same queries and resources: `grafana::datasources::run`, `grafana::api::get-through` |  |  |
+| Explore | Query history and starred queries | `grafana::api::get` `/api/query-history`; starring is left to the person |  |  |
+| Explore | Correlations between data sources | `grafana::api::get` `/api/datasources/correlations`; changing them is left to the person |  |  |
+| Explore | Recorded queries (Enterprise, Cloud) | `grafana::api::get` `/api/recording-rules`; changing them is left to the person |  |  |
 | Alerting | Alert rules with their state and health | `grafana::alert-rules::list` |  |  |
 | Alerting | One rule in full | `grafana::alert-rules::get` |  |  |
 | Alerting | A rule's state history | `grafana::api::get` `/api/v1/rules/history` |  |  |
-| Alerting | Create, edit, delete, pause rules; rule groups and their interval | `grafana::api::send` POST, PUT, DELETE `/api/v1/provisioning/alert-rules…` |  |  |
+| Alerting | Create, edit, delete, pause rules; rule groups and their interval | `grafana::api::send` PUT, DELETE `/api/v1/provisioning/alert-rules/:uid` to pause or delete one; its queries, making one and groups are left to the person |  |  |
 | Alerting | Export rules (YAML, JSON, Terraform) | `grafana::api::get` `/api/v1/provisioning/alert-rules/export` |  |  |
 | Alerting | Alerts firing now | `grafana::alerts::list` |  |  |
 | Alerting | Alert groups as notifications group them | `grafana::api::get` `/api/alertmanager/grafana/api/v2/alerts/groups` |  |  |
 | Alerting | Silence alerts; end a silence | `grafana::silences::create`, `grafana::silences::expire` |  |  |
-| Alerting | List and edit silences | `grafana::api::get` `/api/alertmanager/grafana/api/v2/silences`, `grafana::api::send` |  |  |
+| Alerting | List and edit silences | `grafana::api::get` `/api/alertmanager/grafana/api/v2/silences`; a changed one is ended and made anew |  |  |
 | Alerting | Contact points: list them with their settings, secrets blanked | `grafana::contact-points::list` |  |  |
-| Alerting | Contact points: make, edit, delete | `grafana::api::send` POST, PUT, DELETE `/api/v1/provisioning/contact-points…` |  |  |
-| Alerting | Test a contact point | `grafana::api::send` POST `/api/alertmanager/grafana/config/api/v1/receivers/test` |  |  |
+| Alerting | Contact points: make, edit, delete | `grafana::api::send` POST, PUT `/api/v1/provisioning/contact-points…` for one that mails, DELETE for any; the others hold secrets and are left to the person |  |  |
+| Alerting | Test a contact point |  |  | Left to the person: it notifies people at once |
 | Alerting | Contact points' secrets (webhook addresses, keys), kept for later use |  | `grafana::contact-points::secrets::keep`: connect keeping each in the secret store and answering with its `secret://` name, so the value never reaches the caller (Needs from Connect) |  |
-| Alerting | Alertmanager settings and external Alertmanagers | `grafana::api::get` `/api/v1/ngalert/admin_config`, `grafana::api::send` |  |  |
-| Alerting | Alertmanager configuration history and restore | `grafana::api::get` `/api/alertmanager/grafana/config/history`, `grafana::api::send` |  |  |
-| Alerting | Notification policies | `grafana::api::send` PUT `/api/v1/provisioning/policies` |  |  |
-| Alerting | Mute timings | `grafana::api::send` POST, PUT `/api/v1/provisioning/mute-timings` |  |  |
-| Alerting | Notification templates | `grafana::api::send` PUT `/api/v1/provisioning/templates/:name` |  |  |
-| Alerting | Rules in a Mimir, Loki or Prometheus ruler | `grafana::api::get` `/api/ruler/:datasource-uid/api/v1/rules` |  |  |
+| Alerting | Alertmanager settings and external Alertmanagers | `grafana::api::get-through` `/api/v1/ngalert/alertmanagers` lists the external ones; the settings, and changing them, are left to the person |  |  |
+| Alerting | Alertmanager configuration history and restore |  |  | Left to the person |
+| Alerting | Notification policies | `grafana::api::get` `/api/v1/provisioning/policies`; changing them is left to the person, since the whole tree is replaced |  |  |
+| Alerting | Mute timings | `grafana::api::send` POST, PUT, DELETE `/api/v1/provisioning/mute-timings…` |  |  |
+| Alerting | Notification templates | `grafana::api::get` `/api/v1/provisioning/templates`; changing them is left to the person |  |  |
+| Alerting | Rules in a Mimir, Loki or Prometheus ruler | `grafana::api::get-through` `/api/ruler/:datasource-uid/api/v1/rules` |  |  |
 | Connections | Data sources: list | `grafana::datasources::list` |  |  |
-| Connections | Data sources: add, edit, test, delete | `grafana::api::send` `/api/datasources…`, `grafana::api::get` `/api/datasources/uid/:uid/health` |  |  |
+| Connections | Data sources: add, edit, test, delete | `grafana::api::get-through` `/api/datasources/uid/:uid/health` to test one; the rest is left to the person |  |  |
 | Connections | Installed plugins and their settings | `grafana::api::get` `/api/plugins` |  |  |
-| Connections | Data source permissions and query caching (Enterprise, Cloud) | `grafana::api::get`, `grafana::api::send` `/api/access-control/datasources/:uid`, `/api/datasources/:uid/cache` |  |  |
-| Connections | Enable a plugin and change its settings | `grafana::api::send` POST `/api/plugins/:id/settings` |  |  |
+| Connections | Data source permissions and query caching (Enterprise, Cloud) | `grafana::api::get-through` `/api/access-control/datasources/:uid`; changing them is left to the person |  |  |
+| Connections | Enable a plugin and change its settings |  |  | Left to the person: it changes the Grafana for everyone |
 | Connections | Install, update or remove a plugin |  | `grafana::plugins::install`: a server admin's sign-in on a Grafana run by its owner, the Grafana Cloud API on Cloud |  |
-| Apps | SLOs | `grafana::api::get`, `grafana::api::send` `/api/plugins/grafana-slo-app/resources/v1/slo…` |  |  |
-| Apps | Incidents (IRM) | `grafana::api::send` `/api/plugins/grafana-irm-app/resources/api/v1/…` |  |  |
+| Apps | SLOs | `grafana::api::get-through` `/api/plugins/grafana-slo-app/resources/v1/slo…`; changing them is left to the person |  |  |
+| Apps | Incidents (IRM) |  |  | Left to the person: writes through a plugin are not known here |
 | Apps | OnCall: schedules, who is on call, escalations |  | `grafana::oncall::now`: OnCall's own API, at an address of its own |  |
 | Apps | Synthetic Monitoring checks |  | `grafana::synthetics::checks::list`: its own API and token |  |
 | Apps | k6 load tests |  | `grafana::k6::tests::list`: the k6 Cloud API and its token |  |
-| Apps | Machine Learning: forecasts, outlier detection, Sift investigations | `grafana::api::get`, `grafana::api::send` `/api/plugins/grafana-ml-app/resources/…` |  |  |
+| Apps | Machine Learning: forecasts, outlier detection, Sift investigations | `grafana::api::get-through` `/api/plugins/grafana-ml-app/resources/…`; changing them is left to the person |  |  |
 | Apps | Fleet Management, Adaptive Metrics, Adaptive Logs, Adaptive Traces |  | The Grafana Cloud APIs with a Cloud access policy token, the route of `grafana::cloud::stacks::list` |  |
-| Apps | Frontend Observability, Kubernetes Monitoring, Asserts | Their data through `grafana::datasources::query` and `grafana::datasources::run`; their settings through `grafana::api::get` and `send` on `/api/plugins/:id/resources/…` |  |  |
+| Apps | Frontend Observability, Kubernetes Monitoring, Asserts | Their data through `grafana::datasources::query` and `grafana::datasources::run`; their settings through `grafana::api::get-through` on `/api/plugins/:id/resources/…` |  |  |
 | Apps | Grafana Assistant |  | `grafana::assistant::ask`: the browser worker on Grafana's page |  |
-| Administration | Users of the organisation: add an existing user, change role, remove | `grafana::api::get` `/api/org/users`, `grafana::api::send` `/api/org/users…` |  |  |
+| Administration | Users of the organisation: add an existing user, change role, remove | `grafana::api::get` `/api/org/users`; changing them is left to the person |  |  |
 | Administration | Invite someone to the organisation by email; see pending invitations | `grafana::invites::create` (Grafana needs to be able to send email), `grafana::invites::list` (without codes or links) |  |  |
 | Administration | Withdraw a pending invitation |  | `grafana::invites::revoke`: Grafana takes the invitation's code in the path, which connect logs; it waits for connect to mask it (Needs from Connect) |  |
-| Administration | Teams and their members | `grafana::api::get` `/api/teams/search`, `grafana::api::send` |  |  |
-| Administration | Service accounts: list, make, change role; list and delete their tokens | `grafana::api::get` `/api/serviceaccounts/search`, `grafana::api::get` `/api/serviceaccounts/:id/tokens`, `grafana::api::send` |  |  |
+| Administration | Teams and their members | `grafana::api::get` `/api/teams/search`; changing them is left to the person |  |  |
+| Administration | Service accounts: list, make, change role; list and delete their tokens | `grafana::api::get` `/api/serviceaccounts/search`, `/api/serviceaccounts/:id/tokens`; changing them is left to the person |  |  |
 | Administration | Make a service account token |  | `grafana::service-accounts::tokens::create`: connect keeping the token in the secret store and answering with its `secret://` name, so the value never reaches the caller (Needs from Connect) |  |
-| Administration | Organisation settings and preferences (home dashboard, theme, timezone) | `grafana::api::get` `/api/org/preferences`, `grafana::api::send` |  |  |
-| Administration | Custom roles and role assignments (Enterprise, Cloud) | `grafana::api::get` `/api/access-control/roles`, `grafana::api::send` |  |  |
+| Administration | Organisation settings and preferences (home dashboard, theme, timezone) | `grafana::api::get` `/api/org/preferences`, `grafana::api::send` PATCH to it for the theme, time zone and first day of the week |  |  |
+| Administration | Custom roles and role assignments (Enterprise, Cloud) | `grafana::api::get` `/api/access-control/roles`; changing them is left to the person |  |  |
 | Administration | Another organisation of the same Grafana |  | A second account, linked with a token of that organisation's service account; every function takes `account`. Works today |  |
 | Administration | Server: every user and organisation, server settings, stats, SSO, licence |  | `grafana::admin::users::list`: a server admin's sign-in, which a service account cannot be |  |
 | Grafana Cloud | Stacks, usage, billing, access policies, Cloud users |  | `grafana::cloud::stacks::list`: the Grafana Cloud API at grafana.com |  |
@@ -211,19 +241,25 @@ Start the worker before registering the stand-in: the worker registers its own d
 | `AccountNotFound` | No Grafana is connected, or none has that name | A person links one on connect's page |
 | `SignInRequired` | Grafana refused the token, or it is gone from the secret store | A person links a working token |
 | `ServiceUnavailable` | Grafana or connect could not be reached | Try again later |
-| `ServiceRefused` | Grafana answered with an error, such as 403 for a role without the permission above | Read its `reason` |
+| `ServiceRefused` | Grafana answered with an error, such as 403 for a role without the permission above, or 301 to 308 for a redirect that is not followed: `grafana::api::get` follows a redirect within Grafana only to a path it reads itself, `grafana::api::get-through` and `grafana::api::send` follow no redirect within Grafana | Read its `reason`. A write that was redirected may have happened: look before sending it again |
 | `UnexpectedAnswer` | Grafana answered with something this worker cannot read | For a write, look before sending it again: it may have happened |
 | `SilenceTooLong` | A silence longer than `longestSilenceHours` | Ask for a shorter one, or change the setting |
 | `AnswerTooLarge` | A drawn dashboard larger than connect hands on | A smaller `width` and `height`, or one panel |
+| `NeedsPersonApproval` | The person has not approved exactly this call | Ask through the approval gate; do not retry it unasked |
+| `NotWhatWasApproved` | What the call names reads otherwise in Grafana or was not found (`what`, `reason`); nothing was changed | Read it again, and ask with what it says now |
 | `NeedsAnotherRoute` | Grafana's HTTP API does not offer this | Its `route` says what will; nothing was sent |
 
 ## Permissions
 
-The typed reads, `grafana::dashboards::render` and the planned reads may be called by agents without approval. `grafana::datasources::query` is one of them, though it is a POST, because it sends only `expr`. These need approval (`iii-permissions.yaml`):
+The reads may be called by agents without approval: the typed ones, `grafana::api::get`, `grafana::dashboards::render` and the planned reads. `grafana::datasources::query` is one of them, though it is a POST, because it sends only `expr`.
 
-- `grafana::api::get`: a GET through Grafana's data source and plugin proxies reaches other systems, which decide what it does.
-- `grafana::datasources::run`: a SQL data source may let a query change data.
-- `grafana::api::send`, writing an annotation, creating or expiring a silence, creating or revoking an invitation, `grafana::service-accounts::tokens::create`, `grafana::contact-points::secrets::keep`, `grafana::assistant::ask` and `grafana::plugins::install`.
+Everything else is seen or felt by others: an alarm nobody hears, a note on shared graphs, data changed by a query. So the worker holds each to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
+
+> Silence every alert whose "alertname" is "High latency" in Grafana for 90 minutes: NOBODY is told of them. Comment "Deploying", signed as set in iii. As account "ops"
+
+The line names every field the call sends, with its value, and what the caller wrote stands in quotes in it. A silence none of whose matchers asks for a particular value says ALL ALERTS. A long text is cut where that shows, with its length; people, dashboards, data sources, labels and accounts never are, a character in one that looks like a space or like nothing is written out (`\u00a0`), and a call that does not fit in the 256 characters the gate shows is refused, as is a field the function does not take. A uid says nothing to a person, so a call also carries what it stands for (a data source's name, a dashboard's title, a silence's comment and matchers); the worker reads those from Grafana after the approval and fails with `NotWhatWasApproved`, changing nothing, when Grafana has it otherwise.
+
+`grafana::plugins::install` would run new code on the server for everybody, which no approval of one call bounds: it is never offered to agents, and refuses.
 
 ## Files
 
@@ -235,6 +271,14 @@ The typed reads, `grafana::dashboards::render` and the planned reads may be call
 | `src/datasources.ts` | Data sources, and running a query |
 | `src/alerts.ts` | Alert rules, firing alerts, silences |
 | `src/annotations.ts` | Annotations |
+| `src/silence-contracts.ts`, `src/change-contracts.ts` | Silences, annotations and queries that ask the person |
+| `src/asking.ts`, `src/words.ts`, `src/describing.ts` | A contract that asks, its line, and the lines served |
+| `src/held.ts` | What a uid in an approved call has to name, read from Grafana before anything changes |
+| `src/api-reads.ts`, `src/api-table.ts`, `src/api-writes.ts` | Which paths only read, the writes `grafana::api::send` sends, and how a call is held to them |
+| `src/times.ts` | Which times Grafana reads, and how the person reads them |
+| `src/patterns.ts` | Whether a silence's pattern matches a text, however the pattern is built |
+| `src/query-words.ts` | The words in a query that change data, named in the line a person reads |
+| `src/secrets.ts` | What is null in an answer |
 | `src/reach.ts`, `src/reach-live.ts` | Any endpoint, a drawn dashboard, and the capabilities that wait for another route |
 | `src/keep.ts`, `src/keep-live.ts` | Invitations, contact points and tokens, with their credentials kept out of every answer |
 | `src/fields.ts` | Reading Grafana's loosely shaped fields |

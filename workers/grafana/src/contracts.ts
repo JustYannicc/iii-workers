@@ -1,7 +1,7 @@
 import { Id } from "connect/service";
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Grafana; without it the default account is used. Functions
-// that change nothing say readOnly; the four writes do not.
+// that change nothing say readOnly; every other one asks the person first.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -16,15 +16,33 @@ import {
   DashboardHit,
   Datasource,
   Labels,
-  Matcher,
-  QueryModel,
+  QueryRange,
   QueryResult,
 } from "./shapes.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NeedsPersonApproval } from "person-approval/contract";
+export { NotWhatWasApproved } from "./asking.ts";
+export {
+  createAnnotation,
+  describeCreateAnnotation,
+  describeRunQuery,
+  runQuery,
+} from "./change-contracts.ts";
+export { QueryRange } from "./shapes.ts";
+export {
+  createSilence,
+  describeCreateSilence,
+  describeExpireSilence,
+  expireSilence,
+  SilenceTooLong,
+} from "./silence-contracts.ts";
 export {
   createInvite,
   createToken,
+  describeCreateInvite,
+  describeCreateToken,
+  describeRevokeInvite,
   keepContactPointSecrets,
   listContactPoints,
   listInvites,
@@ -32,8 +50,13 @@ export {
 } from "./keep.ts";
 export {
   apiGet,
+  apiGetThrough,
   apiSend,
   askAssistant,
+  describeApiGetThrough,
+  describeApiSend,
+  describeAskAssistant,
+  describeInstallPlugin,
   installPlugin,
   listChecks,
   listLoadTests,
@@ -53,16 +76,6 @@ const limit = (most: number, usual: number) =>
   optional(between(1, most), `Most to return, ${usual} unless given.`);
 const epoch = (description: string) =>
   optional(Schema.Int, `${description}, in epoch milliseconds.`);
-
-/** A silence longer than the worker's longestSilenceHours setting allows. Nothing was sent. */
-export class SilenceTooLong extends Schema.TaggedError<SilenceTooLong>()(
-  "SilenceTooLong",
-  { hours: Schema.Int, minutes: Schema.Int }
-) {
-  override get message() {
-    return `A silence may last at most ${this.hours} hours here (the longestSilenceHours setting); ${this.minutes} minutes were asked.`;
-  }
-}
 
 export const searchDashboards = defineFunction({
   description:
@@ -105,28 +118,6 @@ export const listDatasources = defineFunction({
   readOnly: true,
 });
 
-// What every query takes besides the query itself.
-export const QueryRange = Schema.Struct({
-  account,
-  datasource: Id.annotate({
-    description: "The data source's uid, from grafana::datasources::list.",
-  }),
-  frames: limit(10_000, 50),
-  from: optional(
-    Schema.String,
-    "Where the range starts: now-1h, or epoch milliseconds. now-1h unless given."
-  ),
-  maxDataPoints: optional(
-    between(1, 11_000),
-    "Most points per series Grafana computes; Grafana widens the step to fit. As many as rows unless given."
-  ),
-  rows: optional(
-    between(1, 100_000),
-    "Most rows of each frame to return; the worker's queryRows setting unless given."
-  ),
-  to: optional(Schema.String, "Where the range ends: now unless given."),
-});
-
 export const queryDatasource = defineFunction({
   description:
     "Runs one PromQL or LogQL query against a Prometheus or Loki data source, as a panel would, and returns its frames as columns. Only `expr` is sent, so it cannot change anything.",
@@ -145,21 +136,6 @@ export const queryDatasource = defineFunction({
   }),
   output: QueryResult,
   readOnly: true,
-});
-
-export const runQuery = defineFunction({
-  description:
-    "Runs one query exactly as given, for data sources queried with something other than expr: SQL, InfluxQL, Graphite, or a panel query's model from grafana::dashboards::get. Some data sources can change data this way (SQL with a database user that may write), so it is a write.",
-  error: Failure,
-  id: "grafana::datasources::run",
-  input: Schema.Struct({
-    ...QueryRange.fields,
-    model: QueryModel.annotate({
-      description:
-        'The query as the data source takes it, such as {"rawSql":"select …","format":"table"}.',
-    }),
-  }),
-  output: QueryResult,
 });
 
 export const listAlertRules = defineFunction({
@@ -227,67 +203,4 @@ export const listAnnotations = defineFunction({
   }),
   output: Schema.Struct({ annotations: Schema.Array(Annotation) }),
   readOnly: true,
-});
-
-export const createAnnotation = defineFunction({
-  description:
-    "Writes an annotation: a note on a Grafana's graphs at a time or over a range, such as a deploy. Without a dashboard it shows wherever its tags are asked for.",
-  error: Failure,
-  id: "grafana::annotations::create",
-  input: Schema.Struct({
-    account,
-    dashboardUid: optional(Id, "The dashboard it belongs to."),
-    panelId: optional(
-      Schema.Int,
-      "The panel it belongs to, with dashboardUid."
-    ),
-    tags: optional(Schema.Array(Schema.String), "Tags, such as deploy."),
-    text: Schema.NonEmptyString.annotate({ description: "What happened." }),
-    time: epoch("When; now unless given"),
-    timeEnd: epoch("The end, for a range rather than a moment"),
-  }),
-  output: Schema.Struct({ id: Schema.Int }),
-});
-
-export const createSilence = defineFunction({
-  description:
-    "Silences alerts: those whose labels match every matcher send no notifications until the silence ends. Starts now.",
-  error: Schema.Union([Failure, SilenceTooLong]),
-  id: "grafana::silences::create",
-  input: Schema.Struct({
-    account,
-    comment: Schema.NonEmptyString.annotate({ description: "Why." }),
-    createdBy: optional(
-      Schema.NonEmptyString,
-      "Who it says made it. The worker's silenceAuthor setting unless given."
-    ),
-    matchers: Schema.Array(Matcher).check(Schema.isMinLength(1)).annotate({
-      description:
-        "Labels an alert must have, such as alertname. An alert from grafana::alerts::list carries its labels.",
-    }),
-    minutes: between(1, 60 * 24 * 90).annotate({
-      description:
-        "How long it lasts. At most the worker's longestSilenceHours setting.",
-    }),
-  }),
-  output: Schema.Struct({
-    endsAt: Schema.String,
-    id: Schema.String.annotate({
-      description: "The silence's id, for grafana::silences::expire.",
-    }),
-  }),
-});
-
-export const expireSilence = defineFunction({
-  description: "Ends a silence now, so the alerts it covered notify again.",
-  error: Failure,
-  id: "grafana::silences::expire",
-  input: Schema.Struct({
-    account,
-    id: Id.annotate({
-      description:
-        "The silence's id, from grafana::silences::create or an alert's silencedBy.",
-    }),
-  }),
-  output: Schema.Struct({ id: Schema.String }),
 });

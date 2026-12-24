@@ -1,11 +1,18 @@
 // The handlers of reach.ts: any endpoint, a drawn dashboard, and the planned routes.
 import type { RedirectedTo } from "connect/service";
 import { Effect, Schema } from "effect";
+import { constFalse } from "effect/Function";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { refusing, requirePersonApproval } from "person-approval";
 
+import { datasourceIn, decoded } from "./api-reads.ts";
+import { plain } from "./api-table.ts";
+import { matched, namedIn } from "./api-writes.ts";
+import { exactly, heldTo, isDatasource, notFound } from "./held.ts";
 import {
   apiGet,
+  apiGetThrough,
   apiSend,
   BROWSER,
   mayRead,
@@ -20,6 +27,7 @@ import {
   whoIsOnCall,
   askAssistant,
 } from "./reach.ts";
+import { contactPointWithout, isList, isRow, withoutKeys } from "./secrets.ts";
 import { grafana } from "./service.ts";
 
 const API = "/api/";
@@ -51,34 +59,137 @@ const asRaw = (path: string) => {
     : { params: { raw: rest }, path: `${prefix}{+raw}` };
 };
 
-/** A redirect within Grafana is followed only where the contract would let the caller go. */
-const held = ({ path, query }: RedirectedTo) =>
-  mayRead(path, query) ? asRaw(path) : undefined;
+/**
+ * What a GET of the caller's own path answers, without its secrets. A redirect within Grafana is
+ * followed only where `mayGo` lets it, and its answer is blanked as that of the path it leads to.
+ */
+const answerOf = Effect.fnUntraced(function* answerOf(
+  {
+    account,
+    path,
+    query,
+  }: Pick<typeof apiGet.input.Type, "account" | "path" | "query">,
+  mayGo: (to: RedirectedTo) => boolean
+) {
+  let reached = path;
+  const answer = yield* grafana
+    .sendHeld({ account, method: "GET", ...asRaw(path), query }, (to) => {
+      if (!mayGo(to)) {
+        return;
+      }
+      reached = to.path;
+      return asRaw(to.path);
+    })
+    .pipe(grafana.as(Schema.Json));
+  return { body: withoutKeys(decoded(reached), answer) };
+});
 
-export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
-  Effect.gen(function* apiGetHandler() {
-    const log = yield* EvlogLogger;
-    log.set({ grafana: { path } });
-    const body = yield* grafana.sendHeld(
-      { account, method: "GET", ...asRaw(path), query },
-      held
-    );
-    return { body };
+export const apiGetLive = implement(apiGet, (input) =>
+  answerOf(input, mayRead)
+);
+
+export const apiGetThroughLive = implement(apiGetThrough, (input) =>
+  Effect.gen(function* apiGetThroughHandler() {
+    yield* requirePersonApproval(apiGetThrough);
+    const { account, datasourceName, path } = input;
+    const through = datasourceIn(path);
+    if (through !== undefined && datasourceName !== undefined) {
+      yield* isDatasource(account, through, datasourceName);
+    }
+    // The person approved this address: nobody can say that where a redirect within Grafana leads is it.
+    return yield* answerOf(input, constFalse);
   })
 );
 
-export const apiSendLive = implement(
-  apiSend,
-  ({ account, body, method, path, query }) =>
-    Effect.gen(function* apiSendHandler() {
-      const log = yield* EvlogLogger;
-      log.set({ grafana: { method, path } });
-      const answer = yield* grafana.sendHeld(
-        { account, body, method, ...asRaw(path), query },
-        held
+type Json = typeof Schema.Json.Type;
+
+/** A field of an answer, dotted for one inside another. */
+const fieldAt = (value: Json | undefined, dotted: string): Json | undefined => {
+  let inner = value;
+  for (const key of dotted.split(".")) {
+    inner = isRow(inner) ? inner[key] : undefined;
+  }
+  return inner;
+};
+
+/** The one thing of an id in an answer: the answer itself, or its row in a list. */
+const thingIn = (answer: Json, id: string): Json | undefined =>
+  isList(answer) ? answer.find((each) => fieldAt(each, "uid") === id) : answer;
+
+/** A template of the table with its ids filled in, each as one segment of a path. */
+const filledIn = (template: string, ids: Readonly<Record<string, string>>) =>
+  template.replaceAll(/\{(?<name>\w+)\}/gu, (_, name: string) =>
+    encodeURIComponent(ids[name] ?? "")
+  );
+
+export const apiSendLive = implement(apiSend, (input) =>
+  Effect.gen(function* apiSendHandler() {
+    yield* requirePersonApproval(apiSend);
+    const log = yield* EvlogLogger;
+    const { account, fields = {}, now = {} } = input;
+    const found = matched(input);
+    if (found === undefined) {
+      return yield* notFound("thing its path names");
+    }
+    const { entry, params } = found;
+    log.set({ grafana: { entry: entry.path, method: entry.method } });
+    const names = namedIn(found, fields);
+    const ids = {
+      ...params,
+      ...Object.fromEntries(
+        names
+          .filter(({ id }) => Object.hasOwn(fields, id))
+          .map(({ id }) => [id, plain(fields[id] ?? null)])
+      ),
+    };
+    const read = (template: string) =>
+      exactly({
+        account,
+        method: "GET",
+        ...asRaw(filledIn(template, ids)),
+      }).pipe(grafana.as(Schema.Json));
+    yield* Effect.forEach(
+      names,
+      ({ by, id, in: key, path, thing }) =>
+        read(path).pipe(
+          Effect.flatMap((answer) => {
+            const there = thingIn(
+              key === undefined ? answer : (fieldAt(answer, key) ?? null),
+              ids[id] ?? ""
+            );
+            const name = fieldAt(there, by);
+            return name === undefined || name === null
+              ? notFound("thing its path names")
+              : heldTo("thing its path names", plain(name) === now[thing]);
+          })
+        ),
+      { discard: true }
+    );
+    const before =
+      entry.before === undefined
+        ? undefined
+        : thingIn(yield* read(entry.before), ids.uid ?? "");
+    // Newer Grafanas read a name in a path as a uid too: it has to be the one that was named.
+    if (params.name !== undefined) {
+      yield* heldTo(
+        "thing its path names",
+        fieldAt(before, "name") === params.name
       );
-      return { body: answer };
-    })
+    }
+    const body = yield* exactly({
+      account,
+      body: entry.body?.(fields, isRow(before) ? before : undefined),
+      method: entry.method,
+      ...asRaw(input.path),
+    });
+    // The write takes what is there whole; what is handed back leaves its secrets out.
+    return before === undefined
+      ? { body }
+      : {
+          before: contactPointWithout(withoutKeys(entry.before ?? "", before)),
+          body,
+        };
+  })
 );
 
 // Without its image renderer Grafana still answers /render, with a picture saying the renderer
@@ -139,17 +250,19 @@ export const renderDashboardLive = implement(renderDashboard, (input) =>
   })
 );
 
+/** Why each waits, by its id. */
+const waits = (id: string) =>
+  new NeedsAnotherRoute(
+    PLANNED.get(id) ?? { capability: id, route: "none named" }
+  );
+
+/** A read that waits for another route: `refuses` is for what would act. */
 const refuse = <I, O, E>(contract: FunctionSpec<I, O, E | NeedsAnotherRoute>) =>
   implement(contract, () =>
     Effect.gen(function* refuseHandler() {
       const log = yield* EvlogLogger;
       log.set({ grafana: { planned: contract.id } });
-      return yield* new NeedsAnotherRoute(
-        PLANNED.get(contract.id) ?? {
-          capability: contract.id,
-          route: "none named",
-        }
-      );
+      return yield* waits(contract.id);
     })
   );
 
@@ -160,9 +273,15 @@ const refuse = <I, O, E>(contract: FunctionSpec<I, O, E | NeedsAnotherRoute>) =>
 export const routesLive = [
   refuse(listStacks),
   refuse(whoIsOnCall),
-  refuse(askAssistant),
   refuse(listServerUsers),
   refuse(listChecks),
   refuse(listLoadTests),
-  refuse(installPlugin),
+  implement(
+    askAssistant,
+    refusing(askAssistant, () => waits(askAssistant.id))
+  ),
+  implement(
+    installPlugin,
+    refusing(installPlugin, () => waits(installPlugin.id))
+  ),
 ] as const;

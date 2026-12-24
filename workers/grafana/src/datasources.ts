@@ -3,9 +3,12 @@ import { ServiceRefused, statusMeant } from "connect/service";
 // Data sources, and running a query against one as a panel would (POST /api/ds/query).
 import { Effect, Predicate, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
+import { queryOf } from "./change-contracts.ts";
 import type { QueryRange } from "./contracts.ts";
 import { listDatasources, queryDatasource, runQuery } from "./contracts.ts";
+import { isDatasource } from "./held.ts";
 import { grafana } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -190,6 +193,16 @@ export const queryDatasourceLive = implement(
     })
 );
 
-export const runQueryLive = implement(runQuery, ({ model, ...input }) =>
-  runOne(input, model)
+export const runQueryLive = implement(
+  runQuery,
+  ({ datasourceName, model, ...input }) =>
+    Effect.gen(function* runQueryHandler() {
+      yield* requirePersonApproval(runQuery);
+      yield* isDatasource(
+        input.account,
+        { by: "uid", id: input.datasource },
+        datasourceName
+      );
+      return yield* runOne(input, queryOf(model));
+    })
 );

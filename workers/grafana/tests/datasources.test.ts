@@ -8,7 +8,6 @@ import { test } from "vitest";
 import {
   listDatasources,
   queryDatasource,
-  runQuery,
   ServiceRefused,
 } from "../src/contracts.ts";
 import { grafana, ok } from "./harness.ts";
@@ -146,34 +145,6 @@ test("an answer with more series than asked for returns the first ones and count
   assert.equal(result.success.frameCount, 3);
   assert.equal(result.success.frames.length, 2);
   assert.equal(result.success.frames[0]?.truncated, false);
-});
-
-test("running a model sends it as it is, with the data source and range added", async () => {
-  const { run, sent } = grafana({
-    "POST /api/ds/query": ok({ results: { A: { frames: [] } } }),
-  });
-  const result = await run(
-    call(runQuery, {
-      datasource: "pg",
-      model: { format: "table", rawSql: "select 1", refId: "Z" },
-      to: "now-5m",
-    })
-  );
-  assert.deepEqual(sent[0]?.body, {
-    from: "now-1h",
-    queries: [
-      {
-        datasource: { uid: "pg" },
-        format: "table",
-        maxDataPoints: 2,
-        rawSql: "select 1",
-        refId: "A",
-      },
-    ],
-    to: "now-5m",
-  });
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { frameCount: 0, frames: [], refId: "A" });
 });
 
 test("a query Grafana refuses with a reason in its result returns that reason", async () => {

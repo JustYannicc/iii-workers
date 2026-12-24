@@ -556,6 +556,10 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): how the person's own GitLab account is signed in to, which only they change, on GitLab's pages. It refuses every call."
   },
   {
+    "glob": "grafana::plugins::install",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): new code on a Grafana server, for everybody who uses it. It refuses every call for now."
+  },
+  {
     "glob": "home::backups::restore",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },

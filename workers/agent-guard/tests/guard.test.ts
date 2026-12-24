@@ -341,6 +341,7 @@ test("the default list covers every known way around step A", () => {
     "gitlab::user::password",
     "gitlab::user::sign-in",
     "gitlab::user::two-factor",
+    "grafana::plugins::install",
     "home::backups::restore",
     "home::users::manage",
     "zendesk::me::password::change",

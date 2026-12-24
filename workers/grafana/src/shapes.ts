@@ -1,7 +1,11 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the functions return: the fields this worker stands behind. Others in Grafana's answers
 // are dropped.
+import { Id } from "connect/service";
 import { Schema } from "effect";
+
+import { grafana } from "./service.ts";
+import { between } from "./settings.ts";
 
 export const Labels = Schema.Record(Schema.String, Schema.String);
 /** A query as Grafana's data source takes it, field for field. */
@@ -235,4 +239,32 @@ export const Matcher = Schema.Struct({
     })
   ),
   value: Schema.String,
+});
+
+const { account } = grafana;
+const optional = <S extends Schema.Top>(schema: S, description: string) =>
+  Schema.optionalKey(schema.annotate({ description }));
+const limit = (most: number, usual: number) =>
+  optional(between(1, most), `Most to return, ${usual} unless given.`);
+
+// What every query takes besides the query itself.
+export const QueryRange = Schema.Struct({
+  account,
+  datasource: Id.annotate({
+    description: "The data source's uid, from grafana::datasources::list.",
+  }),
+  frames: limit(10_000, 50),
+  from: optional(
+    Schema.String,
+    "Where the range starts: now-1h, a time such as 2026-12-24T08:00:00Z, or epoch milliseconds. now-1h unless given."
+  ),
+  maxDataPoints: optional(
+    between(1, 11_000),
+    "Most points per series Grafana computes; Grafana widens the step to fit. As many as rows unless given."
+  ),
+  rows: optional(
+    between(1, 100_000),
+    "Most rows of each frame to return; the worker's queryRows setting unless given."
+  ),
+  to: optional(Schema.String, "Where the range ends: now unless given."),
 });
