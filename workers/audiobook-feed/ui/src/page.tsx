@@ -204,7 +204,7 @@ const EveryBook = ({ library }: { readonly library: Library }) => {
           </Button>
         ) : null}
       </div>
-      <NewAddress feed={EVERY_BOOK} />
+      {reach === "nowhere" ? null : <NewAddress feed={EVERY_BOOK} />}
       <AddressProblem feed={EVERY_BOOK} />
     </div>
   );

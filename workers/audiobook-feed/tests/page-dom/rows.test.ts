@@ -7,6 +7,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { ConsolePage, useAtomValue } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
+import { configChangeId } from "iii-effect/client";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
@@ -39,7 +40,11 @@ const Rows = () => {
         "ul",
         null,
         result.value.books.map((book) =>
-          createElement(BookRow, { book, canOpen: true, key: book.asin })
+          createElement(BookRow, {
+            book,
+            canOpen: result.value.reach !== "nowhere",
+            key: book.asin,
+          })
         )
       )
     : null;
@@ -75,6 +80,7 @@ const waitFor = async (check: () => void) => {
 const draw = (open: readonly string[] = []) => {
   const tokens = new Map(open.map((asin) => [asin, "t0"]));
   const out = new Set<string>();
+  let isPublic = false;
   const input = Schema.decodeUnknownSync(mintToken.input);
   let made = 0;
   const console = fakeConsole((id, payload) => {
@@ -89,7 +95,7 @@ const draw = (open: readonly string[] = []) => {
         }),
         library_feed: "https://localhost:8443/audiobooks/feed",
         library_token: { has_token: false },
-        reach: "private_network",
+        reach: isPublic ? "nowhere" : "private_network",
       };
     }
     const { asin: feed = "library" } = input(payload);
@@ -127,6 +133,13 @@ const draw = (open: readonly string[] = []) => {
     );
   });
   return {
+    /** Sets a private address that is a public one, so that no feed opens. */
+    turnOff: async () => {
+      isPublic = true;
+      await act(async () => {
+        await console.fire(configChangeId("audiobook-feed"));
+      });
+    },
     /** Takes a book out of the feeds somewhere else than on this page. */
     takeOut: async (asin: string) => {
       out.add(asin);
@@ -308,5 +321,17 @@ test("Cancel gives focus back to the button pressed, or to the book's when that 
   await at.press("Cancel");
   await at.waitFor(() => {
     assert.equal(focused(), COPY);
+  });
+});
+
+test("while no feed opens at all, no address is offered to be copied", async () => {
+  const at = draw();
+  await at.press(COPY);
+  await at.waitFor(() => {
+    assert.equal(at.shown().length, 1);
+  });
+  await at.turnOff();
+  await at.waitFor(() => {
+    assert.deepEqual(at.shown(), []);
   });
 });

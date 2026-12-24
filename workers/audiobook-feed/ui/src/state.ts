@@ -95,6 +95,18 @@ export interface Problem {
 }
 export const problem = Atom.make<Problem | undefined>(undefined);
 
+/** What was done last, for a screen reader: read out by the page's one live region. */
+export const said = Atom.make<LiveAnnouncement | undefined>(undefined);
+
+/** The next thing said: read out also when it is the same words again. */
+export const sayingNext =
+  (text: string) =>
+  (last: LiveAnnouncement | undefined): LiveAnnouncement => ({
+    seq: (last?.seq ?? 0) + 1,
+    text,
+    urgency: "polite",
+  });
+
 type Library = typeof listBooks.output.Type;
 
 /** What the list says of a feed: where it is now, if it can be opened, and its token. */
@@ -139,13 +151,19 @@ const readBooks = Effect.gen(function* readingBooks() {
   ) {
     registry.set(given, new Map(held));
   }
-  // "The address may still work" is over once the feed has none.
+  // A close without an answer worked after all once the feed has no address: its message and its
+  // question are over, and it is said as any other close is.
   const last = registry.get(problem);
   if (
     last?.about === "close" &&
     listedOf(library, keyOf(last.feed))?.has_token !== true
   ) {
     registry.set(problem, undefined);
+    const asked = registry.get(question);
+    if (asked?.about === "close" && keyOf(asked.feed) === keyOf(last.feed)) {
+      registry.set(question, undefined);
+    }
+    registry.update(said, sayingNext(`Address of ${last.feed.title} closed.`));
   }
   return library;
 });
@@ -229,6 +247,3 @@ export const closeAddress = consoleRuntime.fn<Feed>()((feed) =>
 
 /** An address is being made, copied or closed: the buttons wait until all of it is done. */
 export const working = Atom.make(false);
-
-/** What was done last, for a screen reader: read out by the page's one live region. */
-export const said = Atom.make<LiveAnnouncement | undefined>(undefined);
