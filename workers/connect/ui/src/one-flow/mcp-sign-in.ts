@@ -157,6 +157,10 @@ const useOpenSignIn = (
 const idsOf = (accounts: readonly Account[]) =>
   new Set(accounts.map(({ id }) => id));
 
+/** Whether the list could not be read: it says nothing of how a sign-in went since. */
+const isUnread = ({ row }: McpServiceShown): boolean =>
+  row?.mcp_client === "cant_check";
+
 /** The dialog that adds an account or signs one in again: its step, and what a press does. */
 export const useMcpDialog = ({
   accounts,
@@ -205,7 +209,7 @@ export const useMcpDialog = ({
           mcpStanding({
             accounts,
             before: open.before,
-            pending: calls.pending || settles,
+            pending: calls.pending || settles || isUnread(shown),
             problem: calls.said ?? problem,
             service: name,
             target,

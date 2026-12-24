@@ -58,20 +58,17 @@ const CannotStart = ({
     </div>
   );
 
-const nothing = () => {
-  // No sign-in can start: the form is there for what was typed in it.
-};
-
 /**
  * What is asked before a sign-in starts, or why none can start. A form that is open stays when a
  * later check finds that none can, as it was and with what was typed: the reason stands above it.
  */
 const AskStep = ({
   blockedAction,
-  onConnect,
   service,
   ...ask
-}: ComponentProps<typeof Ask> & { readonly blockedAction: ReactNode }) => {
+}: Omit<ComponentProps<typeof Ask>, "blocked"> & {
+  readonly blockedAction: ReactNode;
+}) => {
   const why = service.cannotStart;
   const [last, setLast] = useState(why === undefined ? service : undefined);
   if (why === undefined && last !== service) {
@@ -82,11 +79,7 @@ const AskStep = ({
     <>
       {why !== undefined && <CannotStart action={blockedAction} why={why} />}
       {asked !== undefined && (
-        <Ask
-          {...ask}
-          onConnect={why === undefined ? onConnect : nothing}
-          service={asked}
-        />
+        <Ask {...ask} blocked={why !== undefined} service={asked} />
       )}
     </>
   );

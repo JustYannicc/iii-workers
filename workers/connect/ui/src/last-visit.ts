@@ -30,12 +30,14 @@ const accountForNextVisit = (account: Account, isUnsaid: boolean): Account => {
   ) {
     return kept;
   }
-  // Why it needs its person and when it ends are of the same sign-in.
+  // Why it needs its person, what went wrong and when it ends are of the same sign-in.
   const {
     ends: _ends,
+    last_error: _error,
     not_confirmed: _unconfirmed,
     reason: _reason,
     signing_in: _open,
+    trouble: _trouble,
     ...rest
   } = kept;
   return { ...rest, unsaid: true };
@@ -54,12 +56,11 @@ const serviceForNextVisit = ({
   return { ...service, declared: rest };
 };
 
-const named = (suite: string | undefined, account: string): string =>
+const named = (suite: string, account: string): string =>
   JSON.stringify([suite, account]);
 
 /** The lists with no address that signs in or allows anything, and nothing of a sign-in. */
 export const forNextVisit = (lists: Snapshot): Snapshot => {
-  const suites = new Map(lists.services.map(({ id, suite }) => [id, suite]));
   const reviewed = new Set(
     lists.services.flatMap(({ declared, suite }) =>
       (declared?.review_accounts ?? []).map(({ account }) =>
@@ -72,7 +73,8 @@ export const forNextVisit = (lists: Snapshot): Snapshot => {
     accounts: lists.accounts.map((account) =>
       accountForNextVisit(
         account,
-        reviewed.has(named(suites.get(account.service), account.account))
+        // An account's service is its suite, which may be no service's own id.
+        reviewed.has(named(account.service, account.account))
       )
     ),
     clients: lists.clients.map(

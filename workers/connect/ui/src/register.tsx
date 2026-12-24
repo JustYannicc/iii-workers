@@ -6,7 +6,11 @@ import type { ComponentType, ReactNode } from "react";
 import {
   accountChanged,
   clientsChanged,
+  leaveOutServices,
+  removeClient,
   removeService,
+  renameAccount,
+  setDefaultAccount,
 } from "../../src/contracts.ts";
 import { AgentsPage } from "./agents-page.tsx";
 import { CONNECTIONS_PAGE, openWhenBack } from "./come-back.ts";
@@ -25,11 +29,18 @@ export type ConsoleUi = Pick<
 
 /**
  * Heard while Connections is closed too: an account, an app or a service that another tab, an agent
- * or the service itself took away does not come back from the last visit.
+ * or the service itself changed or took away does not come back from the last visit as it was. The
+ * functions beside the two events are those that raise neither.
  */
-const CHANGED_ELSEWHERE = [accountChanged, clientsChanged, removeService].map(
-  ({ id }) => id
-);
+const CHANGED_ELSEWHERE = [
+  accountChanged,
+  clientsChanged,
+  leaveOutServices,
+  removeClient,
+  removeService,
+  renameAccount,
+  setDefaultAccount,
+].map(({ id }) => id);
 
 export const registerPages = (
   host: Pick<Host, "iii" | "pages" | "panels">,

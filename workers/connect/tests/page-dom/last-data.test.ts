@@ -14,6 +14,7 @@ import { onTestFinished, test, vi } from "vitest";
 import {
   accountChanged,
   addClient,
+  attemptEnded,
   clientsChanged,
   linkNewKey,
   leaveOutServices,
@@ -329,9 +330,10 @@ for (const [what, over] of [
   });
 }
 
-/** Music as declared, its account "songs" waiting for the person's Allow. */
+/** A service of Music's as declared, the account "songs" waiting for the person's Allow. */
 const waitsForAllow: ServiceEntry = {
-  ...service("music", "Music", "sign_in"),
+  ...service("music-api", "Music", "sign_in"),
+  suite: "music",
   declared: {
     kind: "key",
     on_allow: true,
@@ -738,6 +740,37 @@ test("a key typed in an open Add account outlives a read that fails", async () =
   assert.equal(field()?.value, "half-typed");
 });
 
+test("Enter in a form whose sign-in can't start any more keeps the pasted key", async () => {
+  const paste = service("paste", "Paste", "key");
+  const engine = tab({ accounts: [], services: [paste] });
+  const page = await engine.open();
+  await until(() => {
+    assert.equal(page.button("Add account for Paste").disabled, false);
+  });
+  await page.press("Add account for Paste");
+  const typedIn = field();
+  assert.ok(typedIn);
+  type(typedIn, "half-typed");
+  engine.world.services = [
+    { ...paste, connecting: { not_yet: "Paste isn't ready yet." } },
+  ];
+  await act(async () => {
+    await engine.client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await until(() => {
+    assert.match(dialog().textContent, /Paste isn't ready yet/u);
+  });
+  await act(async () => {
+    dialog().querySelector("form")?.requestSubmit();
+    await Promise.resolve();
+  });
+  assert.equal(field()?.value, "half-typed");
+  assert.equal(
+    engine.client.calls.some(({ functionId }) => functionId === linkNewKey.id),
+    false
+  );
+});
+
 test("a website's half-filled form outlives a read that fails, and offers no sign-in meanwhile", async () => {
   const homes = ["https://shop.example.com", "https://shop.example.org"];
   const engine = tab({
@@ -836,6 +869,55 @@ for (const [how, breaks] of [
     ]);
   });
 }
+
+test("an MCP sign-in is not called unfinished because the list could not be read after it", async () => {
+  const engine = tab({
+    accounts: [],
+    mcp: [cloud("sign_in_again")],
+    services: [service("cloud", "Cloud", "mcp_client")],
+  });
+  engine.extra.set("connect::mcp-accounts::sign-in-again", {
+    attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+    authorize_url: "https://login.example.com/authorize",
+  });
+  const page = await engine.open();
+  await until(() => {
+    assert.equal(page.button("Sign in again: clouds").disabled, false);
+  });
+  await page.press("Sign in again: clouds");
+  const go = findButton(dialog(), "Sign in");
+  if (go !== undefined) {
+    await pressIn(dialog(), "Sign in");
+  }
+  await until(() => {
+    assert.match(dialog().textContent, /in the tab that opened/u);
+  });
+  engine.fail(MCP, "TIMEOUT");
+  engine.extra.set("connect::accounts::attempt", {
+    account: "clouds",
+    service: "cloud",
+    state: "done",
+  });
+  await act(async () => {
+    await engine.client.fire(attemptEnded.id, {
+      attempt: "0b5f5c1e-3a52-4d0e-8a63-3f6f5f0c9a11",
+    });
+  });
+  await until(() => {
+    assert.match(page.text(), /Couldn't check MCP accounts/u);
+    assert.doesNotMatch(dialog().textContent, /tab that opened/u);
+  });
+  assert.doesNotMatch(dialog().textContent, /not finished/u);
+  engine.mend();
+  engine.world.mcp = [cloud("connected")];
+  await act(async () => {
+    await engine.client.fire("connect::mcp-accounts::on-changed", {});
+  });
+  await until(() => {
+    assert.match(dialog().textContent, /clouds|Connected/u);
+    assert.doesNotMatch(dialog().textContent, /not finished|tab that opened/u);
+  });
+});
 
 test("where the lists cannot be read again the rows stay locked, with why and Try again", async () => {
   const engine = await seenOnce();
@@ -952,9 +1034,26 @@ test("an account removed right before leaving does not come back", async () => {
   assert.doesNotMatch(third.text(), /songs/u);
 });
 
-for (const { id } of [accountChanged, clientsChanged, removeService]) {
+for (const { id } of [
+  accountChanged,
+  clientsChanged,
+  leaveOutServices,
+  removeClient,
+  removeService,
+  renameAccount,
+  setDefaultAccount,
+]) {
   test(`${id} while the page is closed keeps what it changed from coming back`, async () => {
     const engine = await seenOnce();
+    // The page's own observers end a moment after it closed; what the tab's memory has stay.
+    await until(() => {
+      assert.deepEqual(
+        engine.client.observers.filter(
+          ({ target }) => !/^iii-effect-ui::(?:forget|outdate)::/u.test(target)
+        ),
+        []
+      );
+    });
     await engine.client.fire(id, {});
     engine.hold(LISTS);
     const back = await engine.open();
