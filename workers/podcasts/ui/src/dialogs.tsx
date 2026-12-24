@@ -1,0 +1,211 @@
+// The dialogs: another address for a podcast, deleting one for good, and importing a list from
+// another podcast app.
+import { Dialog } from "console-blocks/dialog";
+import { Button } from "console-blocks/ui/button";
+import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { failureOf } from "iii-effect-ui";
+import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { useId } from "react";
+
+import type { Feed } from "../../src/own.contracts.ts";
+import { AddressFields, Problem } from "./bits.tsx";
+import {
+  asked,
+  deleteFeed,
+  importFile,
+  importShown,
+  moveTyped,
+  typed,
+} from "./state.ts";
+import { failureWords, importFailureWords, importWords } from "./words.ts";
+
+interface AboutFeed {
+  readonly feed: typeof Feed.Type;
+}
+
+const MoveDialog = ({ feed }: AboutFeed) => {
+  const id = useId();
+  const [, ask] = useAtom(asked);
+  const given = useAtomValue(typed);
+  const [moved, moveIt] = useAtom(moveTyped);
+  const close = () => {
+    ask(undefined);
+  };
+  return (
+    <Dialog
+      description={`${feed.title} is read from the new address from now on. Its episodes and where you are in them stay.`}
+      footer={
+        <>
+          <Button onClick={close} type="button" variant="outline">
+            Cancel
+          </Button>
+          <Button
+            disabled={moved.waiting || given.address.trim() === ""}
+            form={id}
+            type="submit"
+          >
+            {moved.waiting ? "Reading the feed…" : "Change address"}
+          </Button>
+        </>
+      }
+      onClose={close}
+      open
+      title="Change address"
+    >
+      <form
+        id={id}
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (given.address.trim() !== "") {
+            moveIt({ id: feed.id });
+          }
+        }}
+      >
+        <AddressFields
+          busy={moved.waiting}
+          mayBeOpen={!feed.private}
+          problem={
+            AsyncResult.isFailure(moved) && !moved.waiting
+              ? failureWords(failureOf(moved))
+              : undefined
+          }
+        />
+      </form>
+    </Dialog>
+  );
+};
+
+const DeleteDialog = ({ feed }: AboutFeed) => {
+  const [, ask] = useAtom(asked);
+  const [deleted, deleteIt] = useAtom(deleteFeed);
+  const close = () => {
+    ask(undefined);
+  };
+  return (
+    <Dialog
+      description="Its episodes and where you are in them go for good. This cannot be undone."
+      footer={
+        <>
+          <Button onClick={close} type="button" variant="outline">
+            Cancel
+          </Button>
+          <Button
+            disabled={deleted.waiting}
+            onClick={() => {
+              deleteIt({ id: feed.id, title: feed.title });
+            }}
+            type="button"
+            variant="destructive"
+          >
+            {deleted.waiting ? "Deleting…" : "Delete"}
+          </Button>
+        </>
+      }
+      onClose={close}
+      open
+      title={`Delete ${feed.title}?`}
+    >
+      {feed.followed ? (
+        <p className="text-muted-foreground text-sm text-pretty">
+          To stop following it and keep its episodes, choose Unfollow instead.
+        </p>
+      ) : null}
+      {AsyncResult.isFailure(deleted) && !deleted.waiting ? (
+        <Problem words={failureWords(failureOf(deleted))} />
+      ) : null}
+    </Dialog>
+  );
+};
+
+/** The dialog the person asked for from a podcast's menu. */
+export const AskedDialog = () => {
+  const what = useAtomValue(asked);
+  if (what === undefined) {
+    return null;
+  }
+  return what.what === "move" ? (
+    <MoveDialog feed={what.feed} />
+  ) : (
+    <DeleteDialog feed={what.feed} />
+  );
+};
+
+const FILE = "opml";
+
+export const ImportDialog = () => {
+  const id = useId();
+  const [open, setOpen] = useAtom(importShown);
+  const [imported, importIt] = useAtom(importFile);
+  const failed = AsyncResult.isFailure(imported) && !imported.waiting;
+  const done = AsyncResult.isSuccess(imported) && !imported.waiting;
+  return (
+    <Dialog
+      description="Other podcast apps can export your subscriptions as an OPML file. Pick that file to follow everything in it."
+      footer={
+        <>
+          <Button
+            onClick={() => {
+              setOpen(false);
+            }}
+            type="button"
+            variant="outline"
+          >
+            {done ? "Done" : "Cancel"}
+          </Button>
+          {done ? null : (
+            <Button disabled={imported.waiting} form={id} type="submit">
+              {imported.waiting ? "Importing…" : "Import"}
+            </Button>
+          )}
+        </>
+      }
+      onClose={() => {
+        setOpen(false);
+      }}
+      open={open}
+      title="Import podcasts"
+    >
+      <form
+        id={id}
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const file = new FormData(event.currentTarget).get(FILE);
+          if (file instanceof File && file.name !== "") {
+            importIt(file);
+          }
+        }}
+      >
+        <Field data-invalid={failed}>
+          <FieldLabel htmlFor={`${id}-file`}>File</FieldLabel>
+          <Input
+            accept=".opml,.xml,text/xml,application/xml,text/x-opml"
+            aria-describedby={failed ? `${id}-problem` : undefined}
+            aria-invalid={failed}
+            disabled={imported.waiting}
+            id={`${id}-file`}
+            name={FILE}
+            required
+            type="file"
+          />
+          {failed ? (
+            <FieldError id={`${id}-problem`}>
+              {importFailureWords(failureOf(imported))}
+            </FieldError>
+          ) : null}
+        </Field>
+      </form>
+      {/* Always there, so a screen reader announces the counts when they arrive. */}
+      <output className="flex flex-col gap-1 text-sm">
+        {done
+          ? importWords(imported.value).map((sentence) => (
+              <span key={sentence}>{sentence}</span>
+            ))
+          : null}
+      </output>
+    </Dialog>
+  );
+};

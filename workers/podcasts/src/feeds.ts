@@ -1,11 +1,18 @@
 // The functions that manage the followed feeds, and the job that reads those whose turn it is.
 import { Clock, Effect, Redacted, Result } from "effect";
-import { implement } from "iii-effect";
+import { implement, raise } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 import { implementDescription } from "person-approval";
 
-import { dropAddress, keepAddress, keptAddress, ownName } from "./addresses.ts";
+import {
+  dropAddress,
+  holdsKey,
+  keptAddress,
+  ownName,
+  siteOf,
+} from "./addresses.ts";
 import { feedOf } from "./answers.ts";
+import { askHost } from "./ask-host.ts";
 import {
   add,
   describeRemove,
@@ -13,6 +20,7 @@ import {
   getFeed,
   listFeeds,
   move,
+  onFeedsChange,
   refresh,
   remove,
   resume,
@@ -20,14 +28,16 @@ import {
 } from "./contracts.ts";
 import { PrivateAddress } from "./errors.ts";
 import * as store from "./feed-store.ts";
-import { alikeOf, alikesOf, knownMarks, markFor } from "./marks.ts";
-import { askHost, refreshed } from "./read.ts";
+import { alikesOf, knownMarks } from "./marks.ts";
+import type { FeedsChange } from "./own.contracts.ts";
+import { refreshed } from "./read.ts";
 import { together } from "./tables.ts";
 import {
   alreadyFollowed,
   answered,
   note,
-  privacy,
+  isOwn,
+  readFrom,
   takeUp,
   takeUpAgain,
   usable,
@@ -39,6 +49,19 @@ const JUST_READ_MS = 60_000;
 const PER_TICK = 20;
 const AT_ONCE = 4;
 
+export const onFeedsChangeLive = implement(onFeedsChange, (change) =>
+  Effect.as(note(change), change)
+);
+
+/** Tells the page to read again. One that hears nothing shows the change when it is opened next. */
+export const said = (change: FeedsChange["change"]) =>
+  raise(onFeedsChange, { change }).pipe(
+    Effect.asVoid,
+    Effect.catchTag("CallFailed", ({ code }) =>
+      Effect.logWarning(`${onFeedsChange.id} was not raised (${code})`)
+    )
+  );
+
 export const followLive = implement(
   follow,
   ({ address: text, public: open, secret }) =>
@@ -48,64 +71,47 @@ export const followLive = implement(
         return yield* takeUp(yield* keptAddress(name), true, name);
       }
       const address = yield* usable(text ?? "");
-      const said = privacy(address);
-      if (said === "private") {
-        return yield* new PrivateAddress({
-          host: new URL(address.url).hostname,
-        });
+      if (address.username !== undefined || holdsKey(new URL(address.url))) {
+        return yield* new PrivateAddress({ host: siteOf(address.url) });
       }
-      return yield* takeUp(
-        Redacted.make(address),
-        said === "maybe" && open !== true
-      );
+      return yield* takeUp(Redacted.make(address), isOwn(address, open));
     })
 );
 
-export const addLive = implement(add, ({ address: text, ...signIn }) =>
-  Effect.gen(function* addHandler() {
-    const address = yield* usable(text, signIn);
-    return yield* takeUp(Redacted.make(address), privacy(address) !== "public");
-  })
+export const addLive = implement(
+  add,
+  ({ address: text, public: open, ...signIn }) =>
+    Effect.gen(function* addHandler() {
+      const address = yield* usable(text, signIn);
+      // The person said which: what an address looks like decides nothing here.
+      const feed = yield* takeUp(
+        Redacted.make(address),
+        address.username !== undefined || open !== true
+      );
+      yield* said("added");
+      return feed;
+    })
 );
 
-export const moveLive = implement(move, ({ address: text, id, ...signIn }) =>
-  Effect.gen(function* moveHandler() {
-    yield* note({ feed: id });
-    const row = yield* store.feedById(id);
-    const address = yield* usable(text, signIn);
-    const other = yield* store.feedLike(
-      false,
-      undefined,
-      alikesOf(yield* knownMarks, [address.url])
-    );
-    if (other !== undefined && other.id !== id) {
-      return yield* alreadyFollowed(other);
-    }
-    // Read before anything changes: a wrong address leaves the feed as it was.
-    yield* askHost(Redacted.make(address));
-    // A feed that was private stays so: what is kept of it was kept as such.
-    const isPrivate = row.private === 1 || privacy(address) !== "public";
-    const place = {
-      address: isPrivate ? null : address.url,
-      alike: alikeOf(yield* markFor(isPrivate), address.url),
-      digest: null,
-      etag: null,
-      failures: 0,
-      host: new URL(address.url).hostname,
-      last_modified: null,
-      next_ms: yield* Clock.currentTimeMillis,
-      private: isPrivate ? 1 : 0,
-      problem: null,
-      problem_ms: null,
-      secret: isPrivate ? ownName(id) : null,
-    };
-    if (isPrivate) {
-      yield* keepAddress(id, Redacted.make(address));
-    }
-    yield* store.updateFeed(id, place);
-    yield* refreshed({ ...row, ...place });
-    return yield* answered(id);
-  })
+export const moveLive = implement(
+  move,
+  ({ address: text, id, public: open, ...signIn }) =>
+    Effect.gen(function* moveHandler() {
+      yield* note({ feed: id });
+      const row = yield* store.feedById(id);
+      const address = yield* usable(text, signIn);
+      const marks = yield* knownMarks;
+      const other = yield* store.feedAt(alikesOf(marks, [address.url]), id);
+      if (other !== undefined) {
+        return yield* alreadyFollowed(other);
+      }
+      // Read before anything changes: a wrong address leaves the feed as it was.
+      yield* askHost(Redacted.make(address));
+      const own = address.username !== undefined || open !== true;
+      yield* refreshed(yield* readFrom(row, address, own));
+      yield* said("moved");
+      return yield* answered(id);
+    })
 );
 
 export const listFeedsLive = implement(listFeeds, ({ unfollowed }) =>
@@ -147,8 +153,14 @@ export const unfollowLive = implement(unfollow, ({ id }) =>
 export const resumeLive = implement(resume, ({ id }) =>
   Effect.gen(function* resumeHandler() {
     yield* note({ feed: id });
-    const { followed } = yield* store.feedById(id);
-    return followed === 0 ? yield* takeUpAgain(id) : yield* answered(id);
+    const row = yield* store.feedById(id);
+    if (row.followed === 0) {
+      yield* takeUpAgain(id);
+      // Read at once, so the answer says whether it can be, and whether the same show is still
+      // followed under another address. What went wrong is on the feed.
+      yield* Effect.result(refreshed(yield* store.feedById(id)));
+    }
+    return yield* answered(id);
   })
 );
 
@@ -159,6 +171,16 @@ export const removeLive = implement(remove, ({ id }) =>
     // The address first: a feed left without one says so, a secret left without a feed says nothing.
     yield* secret === null ? Effect.void : dropAddress(secret);
     yield* together(store.deleteFeed(id));
+    // Once more: a read or a move under way may have kept one before the feed was gone. Later ones
+    // look for the feed themselves.
+    yield* dropAddress(ownName(id)).pipe(
+      Effect.tapError(() =>
+        secret === null
+          ? Effect.void
+          : Effect.logWarning(`the address of ${id} was not looked for again`)
+      ),
+      Effect.ignore
+    );
     return { id };
   })
 );
@@ -216,4 +238,5 @@ export const feedsLive = [
   resumeLive,
   removeLive,
   describeRemoveLive,
+  onFeedsChangeLive,
 ] as const;

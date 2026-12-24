@@ -2,13 +2,20 @@
 // recordings as digests, and what is new told from what is known under another id.
 import { randomUUID } from "node:crypto";
 
+import { siteOf } from "./addresses.ts";
 import type { Known, WrittenEpisode } from "./episode-store.ts";
 import { digestOf } from "./marks.ts";
 import type { Mark } from "./marks.ts";
 import { withoutQuery } from "./read-feed.ts";
 import type { Linked, Medium, ReadEpisode, ReadFeed } from "./read-feed.ts";
 
-const ADDRESS = /\b(?:https?|feed|pcast):\/\/[^\s<>"')\]]+/giu;
+const ADDRESS = /\b(?:https?|feed|pcast|itpc|podcast):\/\/[^\s<>"')\]]+/giu;
+/** One written without its scheme, as people do: www.example.com/feed?token=1. */
+const BARE =
+  /\b(?:[a-z0-9-]{1,63}\.){1,6}[a-z]{2,24}(?::\d{1,5})?[/?][^\s<>"')\]]*/giu;
+
+const siteIn = (address: string) =>
+  URL.canParse(address) ? siteOf(address) : "a link";
 
 /**
  * Text of a private feed without the addresses in it, which often carry the listener's key: each
@@ -16,10 +23,9 @@ const ADDRESS = /\b(?:https?|feed|pcast):\/\/[^\s<>"')\]]+/giu;
  * wherever else they stand.
  */
 export const withoutAddresses = (text: string, keys: readonly string[]) => {
-  let clean = text.replaceAll(
-    ADDRESS,
-    (address) => URL.parse(address)?.hostname ?? "a link"
-  );
+  let clean = text
+    .replaceAll(ADDRESS, (address) => siteIn(address))
+    .replaceAll(BARE, (address) => siteIn(`https://${address}`));
   for (const key of keys) {
     clean = clean.replaceAll(key, "…");
   }
@@ -34,8 +40,10 @@ export interface Writing {
   readonly mark: Mark;
 }
 
-const say = (writing: Writing, text: string) =>
-  writing.isPrivate ? withoutAddresses(text, writing.keys) : text;
+export const say = (
+  writing: Pick<Writing, "isPrivate" | "keys">,
+  text: string
+) => (writing.isPrivate ? withoutAddresses(text, writing.keys) : text);
 
 const openly = <T>(writing: Writing, value: T | undefined) =>
   writing.isPrivate ? null : (value ?? null);
@@ -90,7 +98,10 @@ export const episodeRow = (
  * A show's id across apps, as it is kept. It is often made of the feed's own address, so a private
  * feed's is a mark, and is not answered.
  */
-export const showId = (writing: Writing, { guid }: ReadFeed) => {
+export const showId = (
+  writing: Pick<Writing, "isPrivate" | "mark">,
+  { guid }: ReadFeed
+) => {
   if (guid === undefined) {
     return null;
   }
@@ -115,40 +126,96 @@ export interface Changes {
   readonly gone: readonly string[];
 }
 
-const byTitleAndTime = (title: string, publishedMs: number | null) =>
-  publishedMs === null ? undefined : digestOf(title, publishedMs);
+/** An episode in the feed now, with the marks it had if its feed was public before. */
+export interface Listed {
+  readonly formerly: { readonly guid: string; readonly recording: string };
+  readonly row: WrittenEpisode;
+}
+
+export const listedNow = (
+  writing: Writing,
+  episode: ReadEpisode,
+  when: Parameters<typeof episodeRow>[2]
+): Listed => ({
+  formerly: {
+    guid: digestOf(episode.guid),
+    recording: digestOf(withoutQuery(episode.media[0].url)),
+  },
+  row: episodeRow(writing, episode, when),
+});
+
+type Traits = Pick<Known, "published_ms" | "recording" | "title">;
+
+/** The values that stand more than once in a list. */
+const repeated = (values: readonly string[]) => {
+  const seen = new Set<string>();
+  return new Set(
+    values.filter((value) => {
+      const again = seen.has(value);
+      seen.add(value);
+      return again;
+    })
+  );
+};
+
+/**
+ * What an episode is known by once its id is another: the time it came out, with its title or its
+ * recording; without a time, its title and its recording. A recording many episodes share, such as
+ * one script that plays them all, says nothing.
+ */
+const traitsOf = (
+  { published_ms: at, recording, title }: Traits,
+  shared: ReadonlySet<string>
+) => {
+  const own = !shared.has(recording);
+  if (at === null) {
+    return own ? [JSON.stringify(["undated", title, recording])] : [];
+  }
+  const byTitle = JSON.stringify([at, "title", title]);
+  return own
+    ? [JSON.stringify([at, "recording", recording]), byTitle]
+    : [byTitle];
+};
 
 /**
  * What a feed just read changes in what is kept of it. A host that gives its episodes new ids (a
- * move to another host often does) is seen through: an unknown id is the episode whose own id
- * left the feed and whose recording, or title and time, are the same. It keeps its id here.
+ * move to another host often does) is seen through: an unknown id is the episode whose own id left
+ * the feed and that has its traits. It keeps its id here.
  *
- * When nothing known is left in the feed, either it only ever lists its latest, or everything in it
- * was replaced and its archive is not news: only what is dated after all that is known is fresh.
+ * When several episodes are listed and none of them is known, everything in the feed was replaced
+ * and its archive is not news: only what is dated after all that is known is fresh. One alone is
+ * the next episode of a feed that lists only its latest.
  */
 export const compared = (
-  now: readonly WrittenEpisode[],
+  now: readonly Listed[],
   known: readonly Known[]
 ): Changes => {
   const byGuid = new Map(known.map((each) => [each.guid, each]));
-  const listed = new Set(now.map(({ guid }) => guid));
+  const listed = new Set(
+    now.flatMap(({ formerly, row }) => [row.guid, formerly.guid])
+  );
   const left = known.filter(({ guid }) => !listed.has(guid));
-  const byRecording = new Map(left.map((each) => [each.recording, each]));
-  const byMoment = new Map(
-    left.flatMap((each) => {
-      const moment = byTitleAndTime(each.title, each.published_ms);
-      return moment === undefined ? [] : [[moment, each] as const];
-    })
+  const shared = new Set([
+    ...repeated(known.map(({ recording }) => recording)),
+    ...repeated(now.map(({ row }) => row.recording)),
+    ...repeated(now.map(({ formerly }) => formerly.recording)),
+  ]);
+  const byTrait = new Map(
+    left.flatMap((each) =>
+      traitsOf(each, shared).map((trait) => [trait, each] as const)
+    )
   );
   const taken = new Set<string>();
   const added: WrittenEpisode[] = [];
   const changed: WrittenEpisode[] = [];
-  for (const row of now) {
+  for (const { formerly, row } of now) {
     const renamed = [
-      byRecording.get(row.recording),
-      byMoment.get(byTitleAndTime(row.title, row.published_ms) ?? ""),
-    ].find((each) => each !== undefined && !taken.has(each.id));
-    const same = byGuid.get(row.guid) ?? renamed;
+      ...traitsOf(row, shared),
+      ...traitsOf({ ...row, recording: formerly.recording }, shared),
+    ]
+      .map((trait) => byTrait.get(trait))
+      .find((each) => each !== undefined && !taken.has(each.id));
+    const same = byGuid.get(row.guid) ?? byGuid.get(formerly.guid) ?? renamed;
     if (same === undefined) {
       added.push(row);
       continue;
@@ -167,7 +234,7 @@ export const compared = (
   for (const { published_ms: at } of known) {
     newest = Math.max(newest, at ?? 0);
   }
-  const replaced = known.length > 0 && taken.size === 0;
+  const replaced = known.length > 0 && taken.size === 0 && added.length > 1;
   const news = added.map((row) =>
     replaced && (row.published_ms ?? 0) <= newest
       ? { ...row, fresh: 0 as const }

@@ -19,32 +19,40 @@ const KEY_PATHS = /\/(?:private|members?|premium|subscribers?|rss-auth)\//iu;
 /** Services that give each listener an address of their own. */
 const KEY_HOSTS =
   /(?:^|\.)(?:patreon\.com|supportingcast\.fm|supercast\.(?:com|tech)|memberful\.com|glow\.fm|libsynpro\.com)$/iu;
-/** Long and mixed enough to be a key rather than a word: a UUID, a token, a digest. */
-const isOpaque = (text: string) =>
-  text.length >= 16 && /\d/u.test(text) && /[a-z]/iu.test(text);
+/**
+ * Whether an address plainly holds a key. An agent may not hand one over: it was in a chat then.
+ */
+export const holdsKey = (url: URL) =>
+  url.username !== "" ||
+  url.password !== "" ||
+  KEY_HOSTS.test(url.hostname) ||
+  KEY_PATHS.test(url.pathname) ||
+  [...url.searchParams.keys()].some((name) => KEY_NAMES.test(name));
 
-export type Privacy = "public" | "maybe" | "private";
+const WORDY =
+  /^(?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6})(?:[-_.+](?:[a-z]{1,15}|[A-Z][a-z]{0,14}|\d{1,6}))*$/u;
+const HARMLESS = new Set(["feed", "fmt", "format", "lang", "type"]);
 
 /**
- * Whether an address holds a key: `private` when it plainly does, `maybe` when something in it
- * could be one (many public hosts name shows by a UUID), and `public` otherwise. Anything but
- * `public` is kept as a secret; an agent may not hand over one that is plainly private.
+ * Whether nothing in an address could be a key: every part of it is words and short numbers. Many
+ * public shows have one that is not, and count as private until somebody says they are public.
  */
-export const privacyOf = (url: URL): Privacy => {
-  if (
-    url.username !== "" ||
-    url.password !== "" ||
-    KEY_HOSTS.test(url.hostname) ||
-    KEY_PATHS.test(url.pathname) ||
-    [...url.searchParams.keys()].some((name) => KEY_NAMES.test(name))
-  ) {
-    return "private";
-  }
-  const parts = [
-    ...url.pathname.split("/").flatMap((part) => part.split(/[.:~]/u)),
-    ...url.searchParams.values(),
-  ];
-  return parts.some(isOpaque) ? "maybe" : "public";
+export const looksOpen = (url: URL) =>
+  !holdsKey(url) &&
+  url.pathname.split("/").every((part) => part === "" || WORDY.test(part)) &&
+  [...url.searchParams].every(
+    ([name, value]) => HARMLESS.has(name) && value.length <= 8
+  );
+
+/** Long and mixed enough to be a key rather than a word. */
+const isOpaque = (text: string) =>
+  text.length >= 12 && /\d/u.test(text) && /[a-z]/iu.test(text);
+
+/** The site an address is on, as it may be shown: a key can be part of a host's name too. */
+export const siteOf = (address: string) => {
+  const labels = new URL(address).hostname.split(".");
+  const shown = labels.filter((label) => !isOpaque(label));
+  return shown.length === 0 ? "a host" : shown.join(".");
 };
 
 /** Percent-encoding undone, or the text as it is when it is not that. */
@@ -56,19 +64,32 @@ const plainly = (text: string) => {
   }
 };
 
-/** What in a feed's address could be the key: long parts of its path, its query's values. */
-export const keysIn = (address: {
-  readonly password?: string | undefined;
-  readonly url: string;
-}) => {
-  const url = new URL(address.url);
-  return [
-    ...url.pathname.split("/").filter((part) => part.length >= 12),
-    ...[...url.searchParams.values()].filter((value) => value.length >= 6),
-    ...(address.password === undefined || address.password === ""
-      ? []
-      : [address.password]),
-  ].flatMap((part) => [part, plainly(part)]);
+/**
+ * What in a feed's address could be the key, the longest first: long or mixed parts of its path, with
+ * and without their ending, its query's values, and its sign-in.
+ */
+export const keysIn = ({
+  password = "",
+  url: text,
+  username = "",
+}: Address) => {
+  const url = new URL(text);
+  const parts = [
+    ...url.hostname.split(".").filter((label) => isOpaque(label)),
+    ...url.pathname
+      .split("/")
+      .flatMap((part) => [part, ...part.split(/[.:~]/u)])
+      .filter(
+        (part) =>
+          part.length >= 12 ||
+          (part.length >= 6 && /\d/u.test(part) && /[a-z]/iu.test(part))
+      ),
+    ...[...url.searchParams.values()].filter((value) => value.length >= 5),
+    ...[username, password].filter((word) => word.length >= 4),
+  ];
+  return [...new Set(parts.flatMap((part) => [part, plainly(part)]))].toSorted(
+    (a, b) => b.length - a.length
+  );
 };
 
 const SCHEMES = /^(?:feed|itpc|pcast|podcast):(?:\/\/)?/iu;

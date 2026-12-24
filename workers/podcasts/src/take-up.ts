@@ -9,20 +9,29 @@ import { EvlogLogger } from "iii-effect";
 import {
   dropAddress,
   keepAddress,
+  looksOpen,
   ownName,
-  privacyOf,
   readAddress,
+  siteOf,
 } from "./addresses.ts";
 import { feedOf } from "./answers.ts";
+import { askHost, kept } from "./ask-host.ts";
 import { episodeRow, feedFields } from "./episode-row.ts";
 import { writeEpisodes } from "./episode-store.ts";
 import { AlreadyFollowed, FeedRefused } from "./errors.ts";
-import { feedById, feedLike, insertFeed, updateFeed } from "./feed-store.ts";
+import {
+  feedAt,
+  feedById,
+  feedClaimed,
+  insertFeed,
+  updateFeed,
+} from "./feed-store.ts";
 import type { FeedRow } from "./feed-store.ts";
 import type { Address } from "./fetch-feed.ts";
-import { alikeOf, alikesOf, knownMarks, markFor } from "./marks.ts";
+import { alikesOf, knownMarks, markFor } from "./marks.ts";
 import type { Mark } from "./marks.ts";
-import { askHost, writingOf } from "./read.ts";
+import { announcesMove, keepWhileThere, placeOf } from "./place.ts";
+import { claimOf, writingOf } from "./read.ts";
 import { settings } from "./settings.ts";
 import { together } from "./tables.ts";
 
@@ -45,8 +54,12 @@ export const usable = (
     onSome: Effect.succeed,
   });
 
-export const privacy = (address: Address) =>
-  address.username === undefined ? privacyOf(new URL(address.url)) : "private";
+/**
+ * Whether an address is kept as the person's own: always with a sign-in, and otherwise unless it
+ * was said to be public or nothing in it could be a key.
+ */
+export const isOwn = ({ url, username }: Address, open: boolean | undefined) =>
+  username !== undefined || !(open === true || looksOpen(new URL(url)));
 
 export const alreadyFollowed = ({ id, title }: FeedRow) =>
   new AlreadyFollowed({ feed_id: id, title });
@@ -62,9 +75,8 @@ export const unread = (
   // Its own, never made of its address.
   const id = randomUUID();
   return {
+    ...placeOf(id, address, isPrivate, mark),
     added_ms: nowMs,
-    address: isPrivate ? null : address.url,
-    alike: alikeOf(mark, address.url),
     author: null,
     checked_ms: null,
     description: "",
@@ -72,7 +84,6 @@ export const unread = (
     etag: null,
     failures: 0,
     followed: 1,
-    host: new URL(address.url).hostname,
     id,
     image: null,
     language: null,
@@ -80,10 +91,8 @@ export const unread = (
     medium: "podcast",
     next_ms: nowMs,
     podcast_guid: null,
-    private: isPrivate ? 1 : 0,
     problem: null,
     problem_ms: null,
-    secret: isPrivate ? ownName(id) : null,
     title,
     website: null,
   };
@@ -104,18 +113,55 @@ export const withAddress = <A, E, R>(
       )
     : effect;
 
-/** Follows a feed again as if never read: what came out meanwhile is recorded, not reported. */
+/** As if never read from where it is read now. */
+export const afresh = Clock.currentTimeMillis.pipe(
+  Effect.map((nowMs) => ({
+    digest: null,
+    etag: null,
+    failures: 0,
+    last_modified: null,
+    next_ms: nowMs,
+    problem: null,
+    problem_ms: null,
+  }))
+);
+
+/** Follows a feed again: what came out meanwhile is recorded, not reported. */
 export const takeUpAgain = (id: string) =>
   Effect.gen(function* again() {
     yield* updateFeed(id, {
+      ...(yield* afresh),
       checked_ms: null,
-      digest: null,
-      etag: null,
       followed: 1,
-      last_modified: null,
-      next_ms: yield* Clock.currentTimeMillis,
     });
     return yield* answered(id).pipe(Effect.catchTag("NoSuchFeed", Effect.die));
+  });
+
+/**
+ * Reads a feed from another address from now on, which was read already. One that was private stays
+ * so: what is kept of it was kept as such.
+ */
+export const readFrom = (
+  row: FeedRow,
+  address: Address,
+  isPrivate: boolean,
+  secret?: string
+) =>
+  Effect.gen(function* moving() {
+    const own = row.private === 1 || isPrivate;
+    const place = {
+      ...placeOf(row.id, address, own, yield* markFor(own), secret),
+      ...(yield* afresh),
+    };
+    if (own && secret === undefined) {
+      yield* keepWhileThere(row.id, address);
+    }
+    yield* updateFeed(row.id, place);
+    // Kept under a name of the person's from now on: this worker's copy of the one before goes.
+    if (own && secret !== undefined && row.secret === ownName(row.id)) {
+      yield* dropAddress(row.secret);
+    }
+    return { ...row, ...place };
   });
 
 /** Reads a feed for the first time and keeps it with the episodes it has. */
@@ -125,55 +171,58 @@ export const takeUp = (
   secret?: string
 ) =>
   Effect.gen(function* takingUp() {
-    const { url } = Redacted.value(address);
+    const plain = Redacted.value(address);
+    // The key of the marks before the marks: the first private feed makes it.
+    const mark = yield* markFor(isPrivate);
     const marks = yield* knownMarks;
-    const before = yield* feedLike(
-      isPrivate,
-      undefined,
-      alikesOf(marks, [url])
-    );
-    if (before?.followed === 0) {
-      return yield* takeUpAgain(before.id);
-    }
-    if (before !== undefined) {
+    const before = yield* feedAt(alikesOf(marks, [plain.url]));
+    if (before?.followed === 1) {
       return yield* alreadyFollowed(before);
     }
     const answer = yield* askHost(address);
     if (Option.isNone(answer)) {
       // Nothing was sent to compare with, so a host saying "unchanged" answered something else.
       return yield* new FeedRefused({
-        host: new URL(url).hostname,
+        host: siteOf(plain.url),
         reason: "not_a_feed",
       });
     }
     const { digest, feed, movedTo, validators } = answer.value;
-    const alikes = alikesOf(
-      marks,
-      [url, movedTo, isPrivate ? undefined : feed.self].filter(
-        (each) => each !== undefined
-      )
-    );
     const nowMs = yield* Clock.currentTimeMillis;
     const { refresh_minutes } = yield* settings.get;
-    const mark = yield* markFor(isPrivate);
-    const start = unread(
-      feed.title,
-      Redacted.value(address),
-      isPrivate,
-      mark,
-      nowMs
-    );
+    const start = unread(feed.title, plain, isPrivate, mark, nowMs);
     const { id } = start;
     const writing = writingOf(id, isPrivate, address, mark);
+    const alikes = alikesOf(
+      marks,
+      movedTo === undefined ? [plain.url] : [plain.url, movedTo]
+    );
+    const sameShow = Effect.gen(function* lookingFor() {
+      return (
+        (yield* feedAt(alikes)) ??
+        (yield* feedClaimed(claimOf(writing, marks, feed)))
+      );
+    });
+    const same = yield* sameShow;
+    if (same?.followed === 0) {
+      yield* readFrom(same, plain, isPrivate, secret).pipe(
+        // Removed at this very moment: following it once more starts it anew.
+        Effect.catchTag("NoSuchFeed", () =>
+          Effect.fail(new FeedRefused({ reason: "not_kept" }))
+        )
+      );
+      return yield* takeUpAgain(same.id);
+    }
+    // Read in full again while it says it lives elsewhere, until that is proven.
+    const waiting = announcesMove(start, feed);
     const row: FeedRow = {
       ...start,
       ...feedFields(writing, feed),
-      secret: secret ?? start.secret,
+      ...kept(isPrivate, waiting ? {} : validators),
       checked_ms: nowMs,
-      digest,
-      etag: validators.etag ?? null,
-      last_modified: validators.lastModified ?? null,
+      digest: waiting ? null : digest,
       next_ms: nowMs + refresh_minutes * MINUTE_MS,
+      secret: secret ?? start.secret,
     };
     const episodes = feed.episodes
       .map((episode) => episodeRow(writing, episode, { fresh: false, nowMs }))
@@ -183,14 +232,10 @@ export const takeUp = (
       address,
       together(
         Effect.gen(function* writingFeed() {
-          // Asked where it is written, so two calls at once follow one feed.
-          const same = yield* feedLike(
-            isPrivate,
-            row.podcast_guid ?? undefined,
-            alikes
-          );
-          if (same !== undefined) {
-            return yield* alreadyFollowed(same);
+          // Asked again where it is written, so two calls at once follow one feed.
+          const other = yield* sameShow;
+          if (other !== undefined) {
+            return yield* alreadyFollowed(other);
           }
           yield* insertFeed(row);
           return yield* writeEpisodes(episodes);

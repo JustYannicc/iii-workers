@@ -65,19 +65,45 @@ export const feedById = (id: string) =>
     return found ?? (yield* new NoSuchFeed({ id }));
   });
 
-/** The feed that is this show already: the same id across apps, or one of the same addresses. */
-export const feedLike = (
-  isPrivate: boolean,
-  guid: string | undefined,
-  alike: readonly string[]
-) =>
-  Effect.gen(function* sameFeed() {
+/** The feed read from one of these addresses, by their marks; a followed one before another. */
+export const feedAt = (alikes: readonly string[], not = "") =>
+  Effect.gen(function* feedThere() {
     const sql = yield* SqlClient.SqlClient;
     const [found] = yield* read(
       FeedRow,
-      // A paid edition often gives the public show's id: the two are told apart, both followed.
-      sql`SELECT * FROM podcasts_feeds WHERE ${sql.in("alike", alike)}
-          OR (podcast_guid = ${guid ?? ""} AND private = ${isPrivate ? 1 : 0}) LIMIT 1`
+      sql`SELECT * FROM podcasts_feeds WHERE id <> ${not} AND ${sql.in("alike", alikes)}
+          ORDER BY followed DESC LIMIT 1`
+    );
+    return found;
+  });
+
+/** What a feed says it is: its show's id, and the address it gives as its own. */
+export interface Claim {
+  readonly alikes: readonly string[];
+  /** Marks of its newest episodes, by which the claim is checked. */
+  readonly episodes: readonly string[];
+  readonly isPrivate: boolean;
+  readonly showId: string | null;
+}
+
+/**
+ * The feed that is the show another claims to be, when the two have an episode in common: any feed
+ * can write any id. A paid edition often gives the public show's id, and the two are kept apart.
+ */
+export const feedClaimed = (
+  { alikes, episodes, isPrivate, showId }: Claim,
+  not = ""
+) =>
+  Effect.gen(function* sameShow() {
+    const sql = yield* SqlClient.SqlClient;
+    const [found] = yield* read(
+      FeedRow,
+      sql`SELECT f.* FROM podcasts_feeds f
+          WHERE f.id <> ${not} AND f.private = ${isPrivate ? 1 : 0}
+            AND (f.podcast_guid = ${showId ?? ""} OR ${sql.in("f.alike", alikes)})
+            AND EXISTS (SELECT 1 FROM podcasts_episodes e
+              WHERE e.feed_id = f.id AND ${sql.in("e.guid", episodes)})
+          ORDER BY f.followed DESC LIMIT 1`
     );
     return found;
   });

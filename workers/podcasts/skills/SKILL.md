@@ -44,6 +44,7 @@ A paid show's feed address is the person's key to it. This worker keeps such an 
 - `podcasts::episodes::list` — episodes, newest first, by feed, time or words.
 - `podcasts::episodes::get` — one episode with its recording, chapters and transcripts.
 - `podcasts::on-episode` — the event raised for each new episode; observe it, never call it.
+- `podcasts::on-feeds-change` — raised when the console page added, moved or imported feeds; observe it, never call it.
 
 ## Observing events
 

@@ -107,6 +107,16 @@ try {
     /refused/u,
     "another worker may not call the page's function"
   );
+  // Nobody observes a function that takes a typed address: it may be the person's key.
+  await assert.rejects(
+    probe
+      .observe(
+        { capture: ["input"], function_id: "podcasts::feeds::add" },
+        heard
+      )
+      .ready(),
+    "an address could be observed"
+  );
   console.log("first look", await firstLook());
   guids = ["two", "one"];
   for (const { id } of [open, paid]) {

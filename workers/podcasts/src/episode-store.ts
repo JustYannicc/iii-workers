@@ -199,12 +199,15 @@ export const listEpisodes = (filter: EpisodeFilter) =>
 
 const Newest = Schema.Struct({ seq: Whole });
 
-/** The last episode written: where an observer that comes now starts from. */
+/**
+ * The last number given to an episode, where an observer that comes now starts from. SQLite keeps it
+ * when the episode itself is deleted.
+ */
 export const newestSeq = Effect.gen(function* newest() {
   const sql = yield* SqlClient.SqlClient;
   const [found] = yield* read(
     Newest,
-    sql`SELECT MAX(seq) AS seq FROM podcasts_episodes`
+    sql`SELECT seq FROM sqlite_sequence WHERE name = 'podcasts_episodes'`
   );
   return found?.seq ?? 0;
 });

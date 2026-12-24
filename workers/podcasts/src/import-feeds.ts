@@ -4,12 +4,14 @@ import { Clock, Effect, Option, Redacted } from "effect";
 import { parseOpml } from "feedsmith";
 import { implement } from "iii-effect";
 
-import { readAddress } from "./addresses.ts";
+import { keysIn, readAddress, siteOf } from "./addresses.ts";
 import { importFeeds } from "./contracts.ts";
+import { say } from "./episode-row.ts";
 import { FeedRefused } from "./errors.ts";
-import { feedLike, insertFeed } from "./feed-store.ts";
+import { feedAt, insertFeed } from "./feed-store.ts";
+import { said } from "./feeds.ts";
 import { alikesOf, digestOf, knownMarks, markFor } from "./marks.ts";
-import { note, privacy, unread, withAddress } from "./take-up.ts";
+import { isOwn, note, unread, withAddress } from "./take-up.ts";
 
 /** The addresses in an OPML file, folders within folders included, with the titles beside them. */
 const feedsIn = (opml: string) => {
@@ -23,7 +25,7 @@ const feedsIn = (opml: string) => {
     if (each.xmlUrl !== undefined) {
       found.push({
         address: each.xmlUrl,
-        title: each.title ?? each.text ?? "",
+        title: (each.title ?? each.text ?? "").slice(0, 200).toWellFormed(),
       });
     }
   }
@@ -40,7 +42,7 @@ export const importFeedsLive = implement(importFeeds, ({ opml }) =>
       Option.match(readAddress(text), {
         onNone: () => [],
         onSome: (address) => [
-          { address, isPrivate: privacy(address) !== "public", title },
+          { address, isPrivate: isOwn(address, undefined), title },
         ],
       })
     );
@@ -54,12 +56,14 @@ export const importFeedsLive = implement(importFeeds, ({ opml }) =>
     };
     for (const { address, isPrivate, title } of feeds) {
       const alikes = alikesOf(marks, [address.url]);
-      if ((yield* feedLike(isPrivate, undefined, alikes)) !== undefined) {
+      if ((yield* feedAt(alikes)) !== undefined) {
         counts.already += 1;
         continue;
       }
+      const shown = say({ isPrivate, keys: keysIn(address) }, title);
       const row = unread(
-        title === "" ? new URL(address.url).hostname : title,
+        // Some apps write the address where the title belongs.
+        shown === "" ? siteOf(address.url) : shown,
         address,
         isPrivate,
         isPrivate ? privateMark : digestOf,
@@ -67,6 +71,9 @@ export const importFeedsLive = implement(importFeeds, ({ opml }) =>
       );
       yield* withAddress(row, Redacted.make(address), insertFeed(row));
       counts.added += 1;
+    }
+    if (counts.added > 0) {
+      yield* said("imported");
     }
     yield* note({ import: counts });
     return counts;

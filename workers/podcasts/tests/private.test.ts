@@ -8,7 +8,7 @@ import { call, eventText } from "iii-effect";
 import { fire } from "iii-effect-adapters/testing/schedule";
 import { test } from "vitest";
 
-import { privacyOf, sameness } from "../src/addresses.ts";
+import { holdsKey, looksOpen, sameness } from "../src/addresses.ts";
 import {
   add,
   follow,
@@ -292,28 +292,143 @@ test("an app's exported list is followed, private feeds among it as private", as
   assertNoKey(written(database), "the database");
 });
 
-const says = (address: string) => privacyOf(new URL(address));
+test("the sign-in stays with the host it was given for, also after that host moved the feed for good", async () => {
+  const host = await podcastHost();
+  const other = await podcastHost();
+  const { database, run } = podcasts();
+  host.pages.set("/feed.xml", {
+    headers: { location: other.at("/feed.xml") },
+    status: 301,
+  });
+  other.pages.set("/feed.xml", { body: paid(["one"]) });
+  await run(
+    call(add, {
+      address: host.at("/feed.xml"),
+      password: PASSWORD,
+      username: "l",
+    })
+  );
+  for (const guids of [
+    ["one", "two"],
+    ["one", "two", "three"],
+  ]) {
+    other.pages.set("/feed.xml", { body: paid(guids) });
+    database.exec("UPDATE podcasts_feeds SET next_ms = 0");
+    // oxlint-disable-next-line no-await-in-loop -- one read after the other is what is tested
+    await run(fire(readDue));
+  }
+  assert.equal(other.asked.length, 3);
+  assert.deepEqual(
+    other.asked.filter(({ headers }) => headers.authorization !== undefined),
+    []
+  );
+});
 
-test("which addresses hold a key", () => {
+test("a key is kept nowhere, whatever field or spelling a feed, a host or a list puts it in", async () => {
+  const host = await podcastHost();
+  const { database, events, run } = podcasts();
+  const path = `/private/${KEY}.xml`;
+  const long = `${"word ".repeat(1597)}see ${KEY}`;
+  host.pages.set(path, {
+    body: rss(
+      [
+        {
+          extra: `<description>Key ${KEY}, shows.example.com/rss?token=${FILE_KEY} or ${KEY}.xml</description>
+            <itunes:episodeType>${KEY}</itunes:episodeType>
+            <podcast:transcript url="https://cdn.example.com/t" type="${KEY}" language="${KEY}"/>`,
+          guid: "one",
+        },
+        { extra: `<description>${long}</description>`, guid: "two" },
+      ],
+      {
+        channel: `<language>${KEY}</language><podcast:medium>${KEY}</podcast:medium><itunes:author>By ${KEY}</itunes:author>`,
+      }
+    ),
+    headers: { etag: `"${KEY}"`, "last-modified": KEY },
+  });
+  // A public address that turns into one with a key, for good.
+  host.pages.set("/show.xml", {
+    headers: { location: `/show?auth=${FILE_KEY}` },
+    status: 301,
+  });
+  host.pages.set(`/show?auth=${FILE_KEY}`, { body: rss([{ guid: "x" }]) });
+  const address = host.at(`/rss/${KEY}`);
+  const { feeds } = Result.getOrThrow(
+    await run(
+      Effect.gen(function* asked() {
+        yield* call(add, { address: host.at(path) });
+        yield* call(add, { address: host.at("/show.xml"), public: true });
+        yield* call(importFeeds, {
+          opml: `<opml version="2.0"><body><outline text="${address}" xmlUrl="${address}"/></body></opml>`,
+        });
+        yield* fire(readDue);
+        return yield* call(listFeeds, {});
+      })
+    )
+  );
+  assertNoKey(JSON.stringify(feeds), "an answer");
+  assertNoKey(written(database), "the database");
+  assertNoKey(eventText(events), "a wide event");
+  // The first half of a key cut in two would be as good as most of it.
+  assert.equal(written(database).includes(KEY.slice(0, 8)), false);
+});
+
+test("a typed address is private unless the person says it is not", async () => {
+  const host = await podcastHost();
+  const { run } = podcasts();
+  for (const path of ["/a.xml", "/b.xml"]) {
+    host.pages.set(path, { body: rss([{ guid: path }]) });
+  }
+  const said = Result.getOrThrow(
+    await run(
+      Effect.all([
+        call(add, { address: host.at("/a.xml") }),
+        call(add, { address: host.at("/b.xml"), public: true }),
+      ])
+    )
+  );
+  assert.deepEqual(
+    said.map(({ private: isPrivate }) => isPrivate),
+    [true, false]
+  );
+});
+
+test("nobody can observe a function that takes a typed address", () => {
+  assert.deepEqual(
+    [add, importFeeds, move].map(({ observable }) => observable),
+    [false, false, false]
+  );
+});
+
+const judged = (address: string) => {
+  const url = new URL(address);
+  return [holdsKey(url), looksOpen(url)];
+};
+
+test("which addresses hold a key, and which plainly hold none", () => {
   for (const address of [
     `https://www.patreon.com/rss/show?auth=${KEY}`,
     `https://listener:${PASSWORD}@shows.example.com/feed`,
     "https://shows.example.com/private/feed.xml",
     "https://shows.example.com/feed.xml?access_token=1",
   ]) {
-    assert.equal(says(address), "private", address);
+    assert.deepEqual(judged(address), [true, false], address);
   }
+  // Nobody can tell: private until somebody says they are public.
   for (const address of [
     `https://shows.example.com/rss/${KEY}`,
     "https://feeds.example.com/917393e3-1b1e-5cef-ace4-edaa54e1f810",
+    "https://feeds.example.com/19a855c93bdaad",
+    "https://feeds.example.com/rss/kJhGfDsAqWeRtYuIoPzX",
+    "https://feeds.example.com/feed?u=81723&k=abc123",
   ]) {
-    assert.equal(says(address), "maybe", address);
+    assert.deepEqual(judged(address), [false, false], address);
   }
   for (const address of [
     "https://feeds.example.com/the-night-train-podcast-extended.xml",
     "https://feeds.example.com/show?format=mp3",
     "https://feeds.example.com/54321/feed.xml",
   ]) {
-    assert.equal(says(address), "public", address);
+    assert.deepEqual(judged(address), [false, true], address);
   }
 });
