@@ -297,29 +297,42 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
   });
 });
 
-test("an edit keeps a text message's kind, and leaves a message with a file or a deleted one as it is", async () => {
+test("an edit keeps plain text's kind, and leaves anything it would not change on the network as it is", async () => {
   const w = await signedIn();
   const account = `whatsapp:${LOGIN}`;
-  const notice = w.hs.arrive(ROOM, OWN_GHOST, {
-    body: "on my way",
-    msgtype: "m.notice",
+  const emote = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "waves",
+    msgtype: "m.emote",
   });
   await ok(
     w,
-    call(c.edit, {
-      account,
-      chat: ROOM,
-      message: notice.event_id,
-      text: "late",
-    })
+    call(c.edit, { account, chat: ROOM, message: emote.event_id, text: "bows" })
   );
   const edited = w.hs.all().at(-1);
   assert.deepEqual(edited?.content["m.new_content"], {
-    body: "late",
-    msgtype: "m.notice",
+    body: "bows",
+    msgtype: "m.emote",
   });
-  assert.equal(edited?.content.msgtype, "m.notice");
+  assert.equal(edited?.content.msgtype, "m.emote");
 
+  /** An edit of `message` answers NotSupported on `route` for WhatsApp and sends nothing. */
+  const leftAsItIs = async (
+    message: string,
+    route: "another_route" | "not_possible"
+  ) => {
+    const before = w.hs.all().length;
+    const refused = await w.run(
+      call(c.edit, { account, chat: ROOM, message, text: "a new text" })
+    );
+    assert.ok(
+      refused._tag === "Failure" && refused.failure._tag === "NotSupported"
+    );
+    assert.equal(refused.failure.route, route);
+    assert.equal(refused.failure.network, "whatsapp");
+    assert.equal(w.hs.all().length, before);
+  };
+
+  // What the replacement's text alone would lose, and a notice, whose edit the bridge drops.
   const picture = w.hs.arrive(ROOM, OWN_GHOST, {
     body: "the view",
     filename: "view.jpg",
@@ -327,47 +340,40 @@ test("an edit keeps a text message's kind, and leaves a message with a file or a
     msgtype: "m.image",
     url: "mxc://example.org/m9",
   });
+  await leftAsItIs(picture.event_id, "another_route");
+  const notice = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "Unknown message type",
+    msgtype: "m.notice",
+  });
+  await leftAsItIs(notice.event_id, "another_route");
+  // Not a message, though it says text: the event's own type decides.
   const sticker = w.hs.arrive(
     ROOM,
     OWN_GHOST,
-    { body: "a sticker", url: "mxc://example.org/m10" },
+    { body: "a sticker", msgtype: "m.text", url: "mxc://example.org/m10" },
     "m.sticker"
   );
-  /** An edit of `carrying` answers NotSupported on WhatsApp's other route and sends nothing. */
-  const leftAsItIs = async (carrying: string) => {
-    const before = w.hs.all().length;
-    const refused = await w.run(
-      call(c.edit, {
-        account,
-        chat: ROOM,
-        message: carrying,
-        text: "a caption",
-      })
-    );
-    assert.ok(
-      refused._tag === "Failure" && refused.failure._tag === "NotSupported"
-    );
-    assert.equal(refused.failure.route, "another_route");
-    assert.equal(refused.failure.network, "whatsapp");
-    assert.equal(w.hs.all().length, before);
-  };
-  await leftAsItIs(picture.event_id);
-  await leftAsItIs(sticker.event_id);
+  await leftAsItIs(sticker.event_id, "another_route");
+
+  // An edit is not a message of its own: it names the one it changed.
+  const original = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "hi",
+    msgtype: "m.text",
+  });
+  const anEdit = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "* hi there",
+    "m.new_content": { body: "hi there", msgtype: "m.text" },
+    "m.relates_to": { event_id: original.event_id, rel_type: "m.replace" },
+    msgtype: "m.text",
+  });
+  await leftAsItIs(anEdit.event_id, "not_possible");
 
   const gone = w.hs.arrive(ROOM, OWN_GHOST, {
     body: "oops",
     msgtype: "m.text",
   });
   await ok(w, call(c.remove, { account, chat: ROOM, message: gone.event_id }));
-  const sentBefore = w.hs.all().length;
-  const deleted = await w.run(
-    call(c.edit, { account, chat: ROOM, message: gone.event_id, text: "fixed" })
-  );
-  assert.ok(
-    deleted._tag === "Failure" && deleted.failure._tag === "NotSupported"
-  );
-  assert.equal(deleted.failure.route, "not_possible");
-  assert.equal(w.hs.all().length, sentBefore);
+  await leftAsItIs(gone.event_id, "not_possible");
 });
 
 test("what this backend does not carry answers NotSupported for the chat's network", async () => {
