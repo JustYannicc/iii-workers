@@ -167,7 +167,7 @@ export const { contract: restoreRevision, describe: describeRestoreRevision } =
     line: (input) =>
       fitted(
         () =>
-          `Put ${version(input)} back as the newest of ${fileOf(input)}, for everyone who can open it. Drive keeps the one before for 30 days`,
+          `Put ${version(input)} back as the newest of ${fileOf(input)}, for everyone who can open it. Drive keeps the one before for up to 30 days`,
         input.account
       ),
     output: FileDetails,

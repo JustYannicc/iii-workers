@@ -5,7 +5,17 @@ import { asking } from "google-suite/asking";
 import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 
-import { fileOf, isFolder, Moment, onFile, Who, who, withAll } from "./asks.ts";
+import {
+  fileOf,
+  is_drive,
+  isFolder,
+  Moment,
+  onFile,
+  sharedAs,
+  Who,
+  who,
+  withAll,
+} from "./asks.ts";
 import {
   account,
   Deleted,
@@ -66,14 +76,17 @@ export const getPermission = defineFunction({
   output: Permission,
 });
 
-/** What each role may do, as the person approving reads it. */
+/**
+ * What each role may do, as the person approving reads it. An editor may share it on by default.
+ * https://support.google.com/drive/answer/2494822
+ */
 const MAY: ReadonlyMap<string, string> = new Map([
   ["commenter", "read and comment"],
-  ["fileOrganizer", "read, edit, move and delete (content manager)"],
+  ["fileOrganizer", "edit, share, move and delete (content manager)"],
   ["organizer", "do everything, sharing included (manager)"],
   ["owner", "do everything, as its owner"],
   ["reader", "read"],
-  ["writer", "edit"],
+  ["writer", "edit (and share, unless that is off)"],
 ]);
 const may = (role: string) => MAY.get(role) ?? whole(role);
 
@@ -108,7 +121,7 @@ const handedOver = (
   whom: string,
   now = ""
 ) =>
-  `GIVE AWAY ${fileOf(input)} of ${whole(input.owner_now ?? "")} to ${whom}${now}, who then owns it${isFolder(input.mime_type) ? " and can edit what is in it, whose files stay with their owners" : ""}: only they can give it back`;
+  `GIVE AWAY ${fileOf(input)} of ${whole(input.owner_now ?? "")} to ${whom}${now}, who then owns it${isFolder(input.mime_type) ? ", not the files in it, but can edit them" : ""}: only they can give it back, or take it from the old owner`;
 
 const until = (time: string | undefined) =>
   time === undefined ? "" : `, until ${time}`;
@@ -149,6 +162,7 @@ export const {
       Email.annotate({ description: "For type user or group." })
     ),
     expires_at: Schema.optionalKey(Moment),
+    is_drive,
     message: Schema.optionalKey(
       Schema.String.annotate({
         description: "Words for the notification email.",
@@ -214,7 +228,7 @@ export const {
         input.notify === false
           ? ". They are not emailed"
           : `. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
-      return `Let ${whom} ${may(input.role)}${until(input.expires_at)}${found}: ${fileOf(input)}${withAll(input.mime_type)}${input.email === undefined ? "" : told}`;
+      return `Let ${whom} ${may(input.role)}${until(input.expires_at)}${found}: ${sharedAs(input)}${input.email === undefined ? "" : told}`;
     }, input.account),
   output: Permission,
 });
@@ -223,6 +237,7 @@ export const {
 const onPermission = {
   ...onFile,
   id: Id,
+  is_drive,
   role_now: Schema.String.annotate({
     description:
       "Its role as google-drive::permissions::list gives it, for the person approving the call. Another one is refused.",
@@ -285,7 +300,7 @@ export const {
           : ends;
       return input.role === "owner"
         ? `${handedOver(input, holder(input.whom), `, who may ${now}`)}${ends}`
-        : `Change what ${holder(input.whom)} may do with ${fileOf(input)}${withAll(input.mime_type)}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}`;
+        : `Change what ${holder(input.whom)} may do with ${sharedAs(input)}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}`;
     }, input.account),
   output: Permission,
 });
@@ -295,14 +310,14 @@ export const {
   describe: describeDeletePermission,
 } = asking({
   description:
-    "Stops sharing a file or shared drive with one person, group, domain or link.",
+    "Stops sharing a file or shared drive with one person, group, domain or link. Whoever leaves a shared drive also loses what was shared with them in it.",
   error: Failure,
   id: "google-drive::permissions::delete",
   input: Schema.Struct(onPermission),
   line: (input) =>
     fitted(
       () =>
-        `Stop sharing ${fileOf(input)}${withAll(input.mime_type)} with ${holder(input.whom)}, who may ${may(input.role_now)} now`,
+        `Stop sharing ${sharedAs(input)} with ${holder(input.whom)}, who may ${may(input.role_now)} now${input.is_drive === true ? " and also loses what was shared with them in it" : ""}`,
       input.account
     ),
   output: Deleted,

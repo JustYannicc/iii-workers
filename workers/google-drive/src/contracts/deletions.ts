@@ -17,7 +17,7 @@ import {
 
 export const { contract: deleteFile, describe: describeDeleteFile } = asking({
   description:
-    "Deletes a file of a Google Drive account for good, without the bin; a folder takes everything in it along. To be able to undo it, use google-drive::files::update with trashed true instead.",
+    "Deletes a file of a Google Drive account for good, without the bin. A folder takes along what is in it and belongs to the account, or to its shared drive; what others own in it stays. To be able to undo it, use google-drive::files::update with trashed true instead.",
   error: Failure,
   id: "google-drive::files::delete",
   input: Schema.Struct({
@@ -33,7 +33,7 @@ export const { contract: deleteFile, describe: describeDeleteFile } = asking({
   line: (input) =>
     fitted(
       () =>
-        `DELETE FOR GOOD, not to the bin, ${fileOf({ file_name: input.name, mime_type: input.mime_type })}${isFolder(input.mime_type) ? " with EVERYTHING in it, also what others have of it" : ""}${input.others_have_it ? ", for the others who have it too" : ""}`,
+        `DELETE FOR GOOD, not to the bin, ${fileOf({ file_name: input.name, mime_type: input.mime_type })}${isFolder(input.mime_type) ? " with EVERYTHING in it that this account or its shared drive owns, shared or not" : ""}${input.others_have_it ? ", for the others who have it too" : ""}`,
       input.account
     ),
   output: Deleted,

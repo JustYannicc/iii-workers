@@ -151,17 +151,17 @@ const RULES = [
   ],
   [
     "copy_requires_writer",
-    "viewers may not download, print or copy",
+    "commenters and viewers may not download, print or copy",
     "everyone who has its files may download, print and copy them",
   ],
   [
     "domain_users_only",
-    "nobody outside the organisation may have access",
+    "nobody outside the organisation may have access, who has it loses it",
     "people outside the organisation may be given access, and whoever had it before gets it back",
   ],
   [
     "members_only",
-    "only its members may open its files",
+    "only its members may open its files, others lose them",
     "people who are not members may be given its files, and whoever had them before gets them back",
   ],
   [
