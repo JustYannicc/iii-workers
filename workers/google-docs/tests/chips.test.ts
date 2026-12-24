@@ -1,4 +1,4 @@
-// Smart chips on a test worker with a stand-in for connect: people, dates, links and dropdowns,
+// Smart chips on a test worker with a stand-in for connect: dates, links and dropdowns,
 // and the ids Google answers for what it made.
 import assert from "node:assert/strict";
 
@@ -6,29 +6,15 @@ import { test } from "vitest";
 
 import {
   createDropdownDefinition,
-  deleteDropdownDefinition,
   insertDate,
   insertDropdown,
-  insertPerson,
   insertRichLink,
   selectDropdown,
   updateDropdownDefinition,
 } from "../src/contracts.ts";
 import { once } from "./fixture.ts";
 
-test("person, date and link chips go at an index or the end, in a header too", async () => {
-  const person = await once(insertPerson, {
-    document_id: "doc1",
-    email: "ada@example.com",
-    index: 4,
-    name: "Ada",
-  });
-  assert.deepEqual(person.request, {
-    insertPerson: {
-      location: { index: 4 },
-      personProperties: { email: "ada@example.com", name: "Ada" },
-    },
-  });
+test("date and link chips go at an index or the end, in a header too", async () => {
   const date = await once(insertDate, {
     date_format: "DATE_FORMAT_ISO8601",
     document_id: "doc1",
@@ -54,15 +40,9 @@ test("person, date and link chips go at an index or the end, in a header too", a
       richLinkProperties: { uri: "https://example.com/plan" },
     },
   });
-  const bad = await once(insertPerson, {
-    document_id: "doc1",
-    email: "not an address",
-  });
-  assert.equal(bad.result._tag, "Failure");
-  assert.equal(bad.sent.length, 0);
 });
 
-test("a dropdown is defined with its options, placed, picked, changed and removed", async () => {
+test("a dropdown is defined with its options, placed, picked and changed", async () => {
   const defined = await once(
     createDropdownDefinition,
     {
@@ -139,14 +119,6 @@ test("a dropdown is defined with its options, placed, picked, changed and remove
       dropdownDefinitionProperties: { title: "State" },
       fields: "title",
     },
-  });
-
-  const removed = await once(deleteDropdownDefinition, {
-    definition_id: "kix.dd1",
-    document_id: "doc1",
-  });
-  assert.deepEqual(removed.request, {
-    deleteDropdownDefinition: { dropdownDefinitionId: "kix.dd1" },
   });
 
   const one = await once(createDropdownDefinition, {

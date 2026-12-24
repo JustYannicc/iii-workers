@@ -166,6 +166,16 @@ export const namedRangeTarget = {
   ),
 };
 
+/** What a deletion says of the way back. */
+export const HISTORY =
+  "A person can bring back an earlier version under File > Version history, which no function here can do; Google does not say whether comments and suggestions on what was removed come back with it.";
+
+/** The document by its title, which is read again before anything reaches anyone. */
+export const documentTitle = Schema.NonEmptyString.annotate({
+  description:
+    "The document's title as google-docs::documents::text or google-docs::comments::list gives it, for the person approving the call. Another one is refused.",
+});
+
 const revisionId = Schema.NullOr(Schema.String).annotate({
   description:
     "The document's revision after the edit; pass it as required_revision_id to make sure nobody changed the document before your next edit.",
@@ -275,6 +285,20 @@ export const insertIndex = Place.annotate({
   description:
     "The index to insert at, inside an existing paragraph: from 1 in the body, from 0 in a header, footer or footnote.",
 });
+
+/** Where in a document something goes, as the person approving it reads it. */
+export const placed = (place: {
+  readonly index?: number;
+  readonly segment_id?: string;
+  readonly tab_id?: string;
+}) =>
+  [
+    place.index === undefined ? "" : `, at character ${place.index}`,
+    place.tab_id === undefined ? "" : `, tab ${JSON.stringify(place.tab_id)}`,
+    place.segment_id === undefined
+      ? ""
+      : `, header, footer or footnote ${JSON.stringify(place.segment_id)}`,
+  ].join("");
 
 /** An edit in the body or a segment that Google cannot make as a suggestion. */
 export const plainInSegment = { ...plain, segment_id: segmentId };

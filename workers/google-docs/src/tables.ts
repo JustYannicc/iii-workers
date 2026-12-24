@@ -2,12 +2,12 @@
 // Format > Table do. A table is named by the index it starts at, rows and columns from 0.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { defineFunction } from "iii-effect/contract";
+import { change } from "google-suite/asking";
 
 import {
   Edited,
   Failure,
+  HISTORY,
   fieldMask,
   plain,
   Position,
@@ -35,8 +35,7 @@ const row = Position.annotate({ description: "The row, from 0." });
 const column = Position.annotate({ description: "The column, from 0." });
 const span = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
-export const insertTableRow = defineFunction({
-  ...writes,
+export const insertTableRow = change({
   description:
     "Adds an empty row to a table of a Google Doc, below the row given or above it.",
   error: Failure,
@@ -53,18 +52,15 @@ export const insertTableRow = defineFunction({
   output: Edited,
 });
 
-export const deleteTableRow = defineFunction({
-  ...writes,
-  description:
-    "Deletes a row of a table of a Google Doc; deleting the last row deletes the table.",
+export const deleteTableRow = change({
+  description: `Deletes a row of a table of a Google Doc; deleting the last row deletes the table. ${HISTORY}`,
   error: Failure,
   id: "google-docs::table-rows::delete",
   input: Schema.Struct({ ...table, row }),
   output: Edited,
 });
 
-export const insertTableColumn = defineFunction({
-  ...writes,
+export const insertTableColumn = change({
   description:
     "Adds an empty column to a table of a Google Doc, right of the column given or left of it.",
   error: Failure,
@@ -81,9 +77,8 @@ export const insertTableColumn = defineFunction({
   output: Edited,
 });
 
-export const deleteTableColumn = defineFunction({
-  ...writes,
-  description: "Deletes a column of a table of a Google Doc.",
+export const deleteTableColumn = change({
+  description: `Deletes a column of a table of a Google Doc. ${HISTORY}`,
   error: Failure,
   id: "google-docs::table-columns::delete",
   input: Schema.Struct({ ...table, column }),
@@ -97,8 +92,7 @@ const block = {
   row_span: span.annotate({ description: "How many rows." }),
 };
 
-export const mergeTableCells = defineFunction({
-  ...writes,
+export const mergeTableCells = change({
   description:
     "Merges a rectangle of cells of a table of a Google Doc into one; their text joins in the first cell.",
   error: Failure,
@@ -107,8 +101,7 @@ export const mergeTableCells = defineFunction({
   output: Edited,
 });
 
-export const unmergeTableCells = defineFunction({
-  ...writes,
+export const unmergeTableCells = change({
   description: "Splits merged cells of a table of a Google Doc back apart.",
   error: Failure,
   id: "google-docs::table-cells::unmerge",
@@ -116,8 +109,7 @@ export const unmergeTableCells = defineFunction({
   output: Edited,
 });
 
-export const updateTableCellStyle = defineFunction({
-  ...writes,
+export const updateTableCellStyle = change({
   description:
     "Styles cells of a table of a Google Doc: background colour, borders, padding, vertical alignment. A rectangle of cells, or every cell when row and column are left out.",
   error: Failure,
@@ -150,8 +142,7 @@ const indices = (what: string) =>
     })
   );
 
-export const updateTableColumns = defineFunction({
-  ...writes,
+export const updateTableColumns = change({
   description:
     "Sets the width of columns of a table of a Google Doc, fixed or evenly shared.",
   error: Failure,
@@ -167,8 +158,7 @@ export const updateTableColumns = defineFunction({
   output: Edited,
 });
 
-export const updateTableRowStyle = defineFunction({
-  ...writes,
+export const updateTableRowStyle = change({
   description:
     "Sets the least height of rows of a table of a Google Doc, and whether a row may break across pages.",
   error: Failure,
@@ -182,8 +172,7 @@ export const updateTableRowStyle = defineFunction({
   output: Edited,
 });
 
-export const pinTableHeaderRows = defineFunction({
-  ...writes,
+export const pinTableHeaderRows = change({
   description:
     "Repeats the first rows of a table of a Google Doc at the top of every page it spans, as Table properties > Pin header rows does; 0 unpins them.",
   error: Failure,

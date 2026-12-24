@@ -19,7 +19,7 @@ It needs `connect` running on the same engine and a Google account with Google D
 - A person wants a placeholder such as `{{name}}` filled in everywhere: `google-docs::text::replace-all`.
 - A person wants a new document written: `google-docs::documents::create`, then `google-docs::text::append`, then styles, lists, tables and headers.
 - A person wants to review: read `google-docs::comments::list` and `google-docs::suggestions::list`, reply or resolve with `google-docs::comments::reply`, accept or reject suggestions.
-- A person wants changes proposed rather than made: `google-docs::suggestions::create`, with Google's own requests, content and formatting only. It waits for the person's approval, since Google may email the document's owner.
+- A person wants changes proposed rather than made: `google-docs::suggestions::create`, with Google's own requests, content and formatting only.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
 - A person wants a document copied, renamed, moved, shared, published, sent for approval or downloaded: the file functions, which go through the Drive worker.
 - A function fails with `NotOffered`: tell the person this worker cannot do it yet and they can do it in the editor or Drive; its reason says what is missing and its route what will do it.
@@ -30,6 +30,9 @@ It needs `connect` running on the same engine and a Google account with Google D
 - Headers, footers and footnotes are read and written with their `segment_id`, from index 0; `google-docs::documents::get` lists their ids.
 - An image must be at a public address; Google fetches it once. Images from Drive or Photos are not offered yet.
 - A table is named by its `table_start_index` from the `tables` of `google-docs::documents::text`; rows and columns count from 0. Cell text is written with `google-docs::text::insert` at the indexes `documents::text` shows for that cell.
+- What reaches others waits for the person's approval of exactly that call: every function that comments, replies, edits or deletes a comment, creates, accepts, rejects or withdraws a suggestion, and `google-docs::person-chips::insert`. Give `document_title` and the thread's words, author and reply authors exactly as `google-docs::comments::list` or `google-docs::suggestions::list` answers them, texts cut to their first 200 characters. `NotWhatWasApproved` means the document has moved on: read again, then ask again.
+- An edit gives nobody access and can be taken back by a person in the document's version history, not by a function here. Removing a named range or a dropdown list answers it in `before`.
+- A field a function does not take is refused by name.
 - Only the author may edit or delete a comment or reply, or withdraw a suggestion; accepting a suggestion needs edit access.
 - `google-docs::documents::get` answers the body's elements, named ranges, header, footer and footnote ids and the page setup, not lists or inline objects.
 - Functions that fail with `NotOffered` do nothing; do not retry them.
@@ -57,8 +60,8 @@ It needs `connect` running on the same engine and a Google account with Google D
 - `google-docs::tabs::create`, `google-docs::tabs::update`, `google-docs::tabs::delete` — document tabs.
 - `google-docs::comments::list`, `google-docs::comments::create`, `google-docs::comments::reply`, `google-docs::comments::update`, `google-docs::comments::delete`, `google-docs::comments::delete-reply` — comments: read, add, reply, resolve, reopen, assign, edit, delete.
 - `google-docs::suggestions::list`, `google-docs::suggestions::accept`, `google-docs::suggestions::reject`, `google-docs::suggestions::delete` — suggested edits.
-- `google-docs::suggestions::create` — propose edits instead of making them, once the person approves.
-- `google-docs::documents::batch-update` — Google's own batchUpdate requests, applied together, for anything else.
+- `google-docs::suggestions::create` — propose edits instead of making them.
+- `google-docs::documents::batch-update` — Google's own batchUpdate requests, several edits applied together, all or none; only kinds that change content or formatting.
 - `google-docs::versions::restore`, `google-docs::versions::name`, `google-docs::documents::set-language`, `google-docs::tables-of-contents::insert`, `google-docs::page-numbers::insert`, `google-docs::bookmarks::create`, `google-docs::equations::insert`, `google-docs::drawings::insert`, `google-docs::charts::insert`, `google-docs::horizontal-lines::insert`, `google-docs::column-breaks::insert`, `google-docs::watermarks::set`, `google-docs::building-blocks::insert`, `google-docs::images::insert-from-drive`, `google-docs::images::edit`, `google-docs::checklists::check`, `google-docs::lists::restart-numbering`, `google-docs::tables::sort`, `google-docs::tabs::duplicate`, `google-docs::reactions::add`, `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` — what no Google API offers yet: each fails with `NotOffered`, naming the browser route planned for it.
 - `google-docs::documents::copy`, `google-docs::documents::rename`, `google-docs::documents::move`, `google-docs::documents::star`, `google-docs::documents::trash`, `google-docs::documents::details`, `google-docs::versions::list`, `google-docs::documents::publish`, `google-docs::documents::share`, `google-docs::approvals::request`, `google-docs::documents::export` — the document as a file, through the Drive worker.
 - `google-docs::documents::activity`, `google-docs::documents::email`, `google-docs::extensions::run` — who viewed it, emailing it, its Apps Script: they fail with `NotOffered`, naming the worker each will call.
