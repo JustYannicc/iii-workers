@@ -78,7 +78,7 @@ A quote store's `spend` returns the offer with the same proof as `approval`, han
 | `not_through_harness` | Not made through the agent harness (another worker, a schedule, a program), or by any caller but the harness, even with its session stamp | Only the harness's own call was held for the person. The caller's name is the one the engine gives its connection, which a worker chooses, so this is defence in depth, not a boundary |
 | `caller_unnamed` | Carries the harness's session stamp but arrived without a caller name | The engine can deliver a connection's first call without it; it proves nothing either way, so nothing is approved. Calling again usually carries the name |
 | `arguments_unreadable` | Its payload is not JSON | It cannot be compared with what the person allowed |
-| `not_shown_in_full` | Its arguments hold more than approval-gate's card shows (below) | No allow says the person was shown all of it |
+| `not_shown_in_full` | Its arguments hold more than approval-gate's card shows, or its line can leave names out (below) | No allow says the person was shown all of it |
 | `gate_without_receipts` | approval-gate runs, but keeps no receipts | Stock approval-gate, before the change above |
 | `no_gate` | No approval-gate runs on the engine | Nothing asked a person |
 | `gate_unavailable` | approval-gate did not answer | Nothing is approved without it; trying again may work |
@@ -138,7 +138,7 @@ export const describeOrderLive = implementDescription(
 
 approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
 
-The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (an address, a file's name, a person, a tag). A text that is cut never ends inside the host of an `http` or `https` link in it, since the start of a host can read as another one; a bare address (`docs.example.com`) can still be cut inside, so an address the person decides by is `exact`. `asked` holds the function to that line: its `input` refuses, before anyone is asked, a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit. The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
+The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (an address, a file's name, a person, a tag). A text that is cut never ends inside the host of an `http` or `https` link in it, since the start of a host can read as another one; a bare address (`docs.example.com`) can still be cut inside, so an address the person decides by is `exact`. `asked` holds the function to that line: its `input` refuses, before anyone is asked, a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit ([unless its line has totals](#a-call-that-names-more-than-fits)). The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
 
 ```ts
 import {
@@ -176,6 +176,45 @@ export const describeInviteLive = implementDescription(
   invite.line
 );
 ```
+
+### A call that names more than fits
+
+A commit of thirty files or a change to a field that 28 projects use cannot be named in 256 characters, and the person could still do it themselves. `askedWithTotals` is `asked` for such a function: its line answers with `elseTotals(<the full line>, <its totals>)`.
+
+```ts
+const commit = askedWithTotals(
+  Commit,
+  ({ account, branch, changed, deleted }) =>
+    elseTotals(
+      approvalLine(
+        line`Commit to ${exact(branch)}: change ${exactList(changed)}, delete FOR GOOD ${exactList(deleted)}`,
+        { account }
+      ),
+      {
+        actsFor: { account },
+        always: line`Commit to ${exact(branch)}${deleted.length === 0 ? nothing : line`, deleting FOR GOOD`}`,
+        parts: [
+          named(deleted, "file deleted", "files deleted"),
+          named(changed, "file changed", "files changed"),
+        ],
+      }
+    )
+);
+```
+
+> 1 file deleted, 9 files changed. Commit to "main", deleting FOR GOOD. There is more to read: open the whole call. Some of it: file deleted "state/live.tf"; files changed "infrastructure/production/0000.tf". As default account
+
+- **The person reads the full line where it fits,** and the totals where it does not.
+- **Every call of the function runs only when the person was shown the whole call,** one that fits too: `requirePersonApproval` asks the gate for `shown_whole`, as for a long text (above), and refuses with `not_shown_in_full` otherwise. The function's input says so, before any call, so nothing depends on what the line said. A place that shows the whole call is Inbox's [decision page](https://github.com/JustYannicc/iii-workers/tree/main/workers/inbox#deciding-a-held-call).
+- **With a gate that cannot say that a call was shown whole, or in a worker without the [receipt key](#signed-receipts), such a function refuses every call.**
+- **`always` is what the person has to read in the line itself:** what happens and where, who gets it, how much money, that it is for good. Write it with `exact`. A call without room for it is refused.
+- **`named` counts what it is given,** so the total is the call's own. The parts stand in the order the worker writes them, the one that matters most first, and the names in each are sorted, each named once and cut at 60 characters. Names added to push another out of sight raise the total, and the line says that there is more to read.
+- **Leave out only what the call holds.** A name the worker looked up and the call does not carry is on no page the person can open.
+- **The contract's `input` is the one of `askedWithTotals`,** or holds it: in a struct, a list, an `Option`, a further step and so on. A schema that reads by it in code of its own (`Schema.declare(Schema.is(commit.input))`) does not show it, and a function whose line quotes this one's needs `askedWithTotals` itself.
+
+Hold both lines to the contract with `unshownFields`: once with a `plain` call that fits, and once with one that does not, where `held` names the lists.
+
+### Fields a function does not take
 
 A function that runs without asking takes `input: takesOnly(Schema.Struct({ … }))`, the same check alone: a struct drops a field it does not know in silence, and something else happens than the caller thinks. The failure names the field by its path (`guests[1].role`). A part that is the service's own to name (a JSON body, custom fields) is open: `Schema.Json` or a record; a struct without fields takes none. A call is followed step by step, the way the function's own codec reads it: renamed keys, classes, defaults, transformations and another input of `takesOnly` or `asked` can stand in it. A schema by which a field could be lost without a word throws where the contract is written, and the error names the field, `part.*` for any:
 
@@ -281,6 +320,7 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
 | ``line`…` ``, `cut(words)`, `cutSized(words)`, `exact(words)`, `cutList`, `exactList`, `joined`, `nothing`, `own`, `count`, `moment`, `approvalLine(what, { account, id? }?)`, `shown(line)` (`person-approval/line`) | The line itself. `line` takes no plain text among its values: each is `cut` (shortened where it can be seen; `cutSized` says how long it is then) or `exact` (never shortened; the account is one always), or the worker's own (`own` and `count` take only what is a literal in the source, no template with a caller's words in it; the plural is given too where the word ends in s, x, z, y, ch or sh, a plain `s` included: `count(3, "entry", "entries")`, `count(3, "day", "days")`). `moment` says a full ISO time with a zone in UTC, and any other text as it was given. Cut texts are shortened alike until all of it fits, the id is left out first (one that is not letters, digits, `-` and `_` stands in quotes), and `shown` answers undefined when the exact ones still do not fit. Characters nobody sees, control characters and those that turn the text round are shown by their number. The joiners and selectors inside an emoji stay, but for the keycaps (`1️⃣`) and the flags of England, Scotland and Wales, which show some numbers |
 | `asked(struct, lineOf, wrong?)` (`person-approval/line`) | `input`, `described` and `line`: the input of a function that asks, held to its line, the input its describe function takes, and the line itself. |
+| `askedWithTotals(struct, lineOf, wrong?)`, `elseTotals(full, { always, parts, actsFor? })`, `named(names, one, others?)` (`person-approval/line`) | The same for a function whose calls can name more than fits, the line with its totals, and what a call names of one kind |
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
 | `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
