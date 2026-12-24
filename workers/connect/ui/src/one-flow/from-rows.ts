@@ -406,6 +406,10 @@ const aboutOf = (
     state === "needs_sign_in"
       ? (noteOf(suite, row) ?? declaredAccountLine(suite, row))
       : undefined,
+    // Beside why it needs a sign-in, why none is offered here.
+    state === "needs_sign_in" && row.keptUnreadable === true
+      ? declaredAccountLine(suite, row)
+      : undefined,
   ].filter((line) => line !== undefined);
 
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
@@ -425,8 +429,9 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     if (about.length > 0) {
       account.about = about;
     }
-    if (takesNoKey(suite) || !renews(suite, row)) {
-      const why = takesNoKey(suite)
+    const isRefused = takesNoKey(suite, row);
+    if (isRefused || !renews(suite, row)) {
+      const why = isRefused
         ? KEY_ON_SERVER
         : (suite.notYet ?? NOTHING_TO_RENEW);
       account.cannot = SIGNS_IN;

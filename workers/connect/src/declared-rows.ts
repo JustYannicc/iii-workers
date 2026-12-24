@@ -19,7 +19,7 @@ import {
 import { copies, isFor, nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
-import { fitsValue } from "./declared-gate.ts";
+import { fitsValue, keyInTheWay } from "./declared-gate.ts";
 import { permissionFor } from "./declared-permission.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { allowPlace } from "./place.ts";
@@ -185,10 +185,12 @@ const reviewsOf = Effect.fn("connect.declared.reviewsOf")(function* reviewsOf(
 });
 
 /**
- * Where each account of a declared key's copy stands: its copy waits on a key connect did not
- * write (waiting: not in use yet); its credential did not begin on connect's page (again: it writes
- * no copy until it does); or, for a copy kept only on the person's allow, it was signed in on the
- * page and waits for that allow (review).
+ * Where each account of a declared key's copy stands: its sign-in is refused, since it is one with
+ * a code and a key connect did not write is kept at its own copy's name (unreadable, as nameShown
+ * has it for a copy of one name); its copy waits on a key connect did not write (waiting: not in
+ * use yet); its credential did not begin on connect's page (again: it writes no copy until it
+ * does); or, for a copy kept only on the person's allow, it was signed in on the page and waits for
+ * that allow (review).
  */
 const accountStates = Effect.fn("connect.declared.accountStates")(
   function* accountStates(
@@ -201,9 +203,18 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     const again: string[] = [];
     const review: string[] = [];
     const unchecked: string[] = [];
+    const unreadable: string[] = [];
     for (const record of yield* accountsFor(service, handover)) {
       const key = deliveryKey(service.id, record.account, perAccount);
       const name = nameFor(handover, record.account);
+      if (
+        perAccount &&
+        isGitHubCli(service) &&
+        (yield* keyInTheWay(service, record.account))
+      ) {
+        unreadable.push(record.account);
+        continue;
+      }
       const permission = yield* permissionFor(service, handover, record).pipe(
         Effect.catchTag("ServiceUnavailable", () =>
           Effect.succeed("unavailable" as const)
@@ -221,7 +232,7 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
         review.push(record.account);
       }
     }
-    return { again, review, unchecked, waiting };
+    return { again, review, unchecked, unreadable, waiting };
   }
 );
 
@@ -268,10 +279,10 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const kept: Partial<DeclaredShown> = perAccount
       ? {}
       : yield* nameShown(service, handover.secret, entry);
-    const { again, review, unchecked, waiting } =
+    const { again, review, unchecked, unreadable, waiting } =
       kind === "key"
         ? yield* accountStates(service, handover, kept.kept_elsewhere === true)
-        : { again: [], review: [], unchecked: [], waiting: [] };
+        : { again: [], review: [], unchecked: [], unreadable: [], waiting: [] };
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
     const row: DeclaredShown = { kind, owner, readers, ...drawn };
@@ -290,14 +301,16 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
       row.on_allow = true;
     }
     Object.assign(row, kept);
-    if (waiting.length > 0) {
-      row.kept_elsewhere_accounts = waiting;
-    }
-    if (again.length > 0) {
-      row.sign_in_again_accounts = again;
-    }
-    if (unchecked.length > 0) {
-      row.review_unknown_accounts = unchecked;
+    const lists = {
+      kept_elsewhere_accounts: waiting,
+      kept_unreadable_accounts: unreadable,
+      review_unknown_accounts: unchecked,
+      sign_in_again_accounts: again,
+    };
+    for (const [name, accounts] of Object.entries(lists)) {
+      if (accounts.length > 0) {
+        Object.assign(row, { [name]: accounts });
+      }
     }
     if (review.length > 0) {
       row.review_accounts = yield* reviewsOf(service.id, review);

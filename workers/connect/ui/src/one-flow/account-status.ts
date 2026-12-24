@@ -30,7 +30,7 @@ const signsInAgain = (
   row: AccountRow
 ): boolean =>
   canReconnect(suite, row) ||
-  (suite.needsApp !== undefined && !takesNoKey(suite));
+  (suite.needsApp !== undefined && !takesNoKey(suite, row));
 
 /** What keeps a working account of a declared service from being used, if anything does. */
 const heldBack = (suite: SuiteRow, row: AccountRow): Status | undefined => {

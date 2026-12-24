@@ -8,8 +8,9 @@ import { act } from "react";
 import { test, vi } from "vitest";
 
 import type { accountAttempt, codeSignIn } from "../../src/contracts.ts";
-import { answers, service } from "../service-answers.ts";
+import { answers, keyAccount, service } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
+import { findButton, isOff, lineOf } from "./flow-dom.ts";
 import {
   dialog,
   dialogButtons,
@@ -304,4 +305,48 @@ test("an account whose stores are gone is told to connect again, not to try agai
       /no longer has a supported marketplace\. Remove it, then connect it again\./u
     );
   });
+});
+
+/** An account of GitHub's that works, `work` the default. */
+const kept = (account: string, name: string) => ({
+  ...keyAccount("github", account),
+  default: account === "work",
+  identity: { id: name, name },
+  named: true,
+  proof: "proved" as const,
+});
+
+test("a key kept for one GitHub account that connect cannot replace is said on its line, which offers no sign-in", async () => {
+  const reply = answers([]);
+  const client = fakeConsole(async (id, payload) => {
+    switch (id) {
+      case "connect::services::list": {
+        const declared = {
+          ...GITHUB.declared,
+          kept_unreadable_accounts: ["work"],
+        };
+        return { services: [{ ...GITHUB, declared }] };
+      }
+      case "connect::accounts::list": {
+        return { accounts: [kept("work", "ada"), kept("home", "grace")] };
+      }
+      default: {
+        return await reply(id, payload);
+      }
+    }
+  });
+  const page = await mountConnections(client);
+  await vi.waitFor(() => {
+    lineOf(page.container, "work");
+  });
+  const line = lineOf(page.container, "work");
+  assert.match(
+    line.textContent,
+    /Error.*A key for GitHub is already kept on this server, and this page can't replace it\. Whoever runs this server needs to remove it first\./u
+  );
+  assert.doesNotMatch(document.body.textContent, /to replace it/u);
+  assert.equal(findButton(line, "Sign in again: work") === undefined, true);
+  assert.equal(await isOff(page.container, "work", "Sign in again"), true);
+  await page.press("More for work");
+  assert.equal(await isOff(page.container, "home", "Sign in again"), false);
 });

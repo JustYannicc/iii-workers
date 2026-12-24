@@ -112,11 +112,13 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
 };
 
 /**
- * Whether connect refuses every key and sign-in for a declared row: its entry is not one it can
- * keep current, or a key it may not read is kept where the copy goes.
+ * Whether connect refuses every key and sign-in for a declared row, or for this account of it: its
+ * entry is not one it can keep current, or a key it does not replace is kept where the copy goes.
  */
-export const takesNoKey = ({ declared }: SuiteRow): boolean =>
-  declared?.held === true || declared?.keptUnreadable === true;
+export const takesNoKey = ({ declared }: SuiteRow, row?: AccountRow): boolean =>
+  declared?.held === true ||
+  declared?.keptUnreadable === true ||
+  row?.keptUnreadable === true;
 
 /** Whether nothing can tell now how an account of a declared service is: its row says why. */
 export const cantCheck = (suite: SuiteRow, row: AccountRow): boolean =>
@@ -139,7 +141,7 @@ export const canReconnect = (suite: SuiteRow, row: AccountRow): boolean =>
   row.siteBlocked !== true &&
   row.renewalBlocked !== true &&
   suite.cannotStart === undefined &&
-  !takesNoKey(suite);
+  !takesNoKey(suite, row);
 
 /** What a chosen default waits for: only what its row offers is said to be the person's to do. */
 const pendingLine = (suite: SuiteRow, row: AccountRow): string => {

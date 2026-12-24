@@ -180,6 +180,8 @@ export interface AccountRow {
   readonly switchNeeds?: readonly string[];
   /** A service whose copy waits on a key kept there that this page cannot replace for it. */
   readonly copyBlocked?: string;
+  /** Connect refuses its sign-in while that key is kept there. */
+  readonly keptUnreadable?: true;
   /** Every service whose copy for this account waits on a key connect did not write. */
   readonly keptAt?: readonly string[];
   readonly needsPerson: boolean;
@@ -1041,10 +1043,21 @@ const waitingRow = (
   const kept = members.filter((member) =>
     (member.declared?.kept_elsewhere_accounts ?? []).includes(drawnRow.account)
   );
-  const row: AccountRow =
-    kept.length === 0
-      ? drawnRow
-      : { ...drawnRow, keptAt: kept.map((member) => member.id) };
+  const row: Mutable<AccountRow> = { ...drawnRow };
+  if (kept.length > 0) {
+    row.keptAt = kept.map((member) => member.id);
+  }
+  // Connect refuses a sign-in for these: none of them is offered.
+  const refused = members.filter((member) =>
+    (member.declared?.kept_unreadable_accounts ?? []).includes(row.account)
+  );
+  row.turnOn = row.turnOn.filter(
+    (each) => !refused.some(({ id }) => id === each.service)
+  );
+  const own = refused.find(({ id }) => id === row.again?.input.service);
+  if (own !== undefined) {
+    return { ...row, copyBlocked: own.name, keptUnreadable: true };
+  }
   const on = members.filter(
     (member, index) =>
       member.declared !== undefined &&
@@ -1093,7 +1106,13 @@ const waitingRow = (
         : againOf(account, replaceable);
     return { ...row, again, keptElsewhere: true };
   }
-  return blockedRow(row, members, waiting, byKey, isOn);
+  return blockedRow(
+    row,
+    members,
+    [...waiting, ...refused.filter(isOn)],
+    byKey,
+    isOn
+  );
 };
 
 /** How a sign-in that is not a consent page goes: another company's account, or a code to approve. */
