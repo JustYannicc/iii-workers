@@ -145,7 +145,7 @@ const sharing: readonly Case[] = [
       type: "user",
     },
     keeps: NAME,
-    line: `Let "${BO}" edit (and share, unless that is off), until ${AT}: the Drive file "report.pdf". They get an email saying "Have a look". As default account`,
+    line: `Let "${BO}" edit (and share unless forbidden), until ${AT}: the Drive file "report.pdf". They get an email saying "Have a look". As default account`,
     samples: {
       ...file,
       allow_discovery: [true, false].map((allow_discovery) => ({
@@ -190,7 +190,7 @@ const sharing: readonly Case[] = [
     elsewhere: [...otherPermission, { expires_now: null }, { expires_now: AT }],
     input: { ...permission, expires_at: AT, expires_now: ENDS, role: "writer" },
     keeps: NAME,
-    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, until ${ENDS}; edit (and share, unless that is off) then, until ${AT}. As default account`,
+    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, until ${ENDS}; edit (and share unless forbidden) then, until ${AT}. As default account`,
     samples: {
       ...aPermission,
       expires_at: [{ expires_at: undefined }, { expires_at: MADE_AT }],
@@ -265,7 +265,7 @@ const approvals: readonly Case[] = [
       reviewers: [BO],
     },
     keeps: NAME,
-    line: `Ask "${BO}" to approve the Drive file "report.pdf" by ${AT}, locked until an editor unlocks it, an edit undoes approvals, the last yes locks it, saying "By Friday". Who can open it gets an email. As default account`,
+    line: `Ask "${BO}" to approve the Drive file "report.pdf" by ${AT}, locked (editors can unlock), edits undo approvals, the last yes locks it, saying "By Friday". They get an email if they can open it. As default account`,
     samples: {
       ...file,
       due_at: [{ due_at: MADE_AT }, { due_at: undefined }],
@@ -997,7 +997,7 @@ test("a call that says two things that do not go together is refused before the 
     [contracts.updateAnyFile, { ...onFile, locked: true, to_drive: "Team" }],
     // A move goes alone, and says whose it was only where that changes.
     [contracts.updateAnyFile, { ...moving, locked: true }],
-    [contracts.updateAnyFile, { ...moving, owner_now: BO }],
+    [contracts.updateAnyFile, { ...onFile, locked: true, owner_now: BO }],
     [
       contracts.updateAnyFile,
       { ...moving, from_drive: "Family", owner_now: BO, to_drive: "Team" },
@@ -1041,10 +1041,8 @@ test("a call that says two things that do not go together is refused before the 
   }
 });
 
-const ENDS_RULES =
-  "The old drive's rules end: whoever it was shared with gets it back";
-const PEOPLE =
-  "People with the new folder get it, with the old one may lose it";
+const PEOPLE = "People with the new folder get it, others may lose it";
+const ENDS_RULES = `The old drive's rules end: whoever it was shared with may get it back. ${PEOPLE}`;
 
 test("what changes hands is said as it is: a folder without its files, a file to an organisation or out of one", async () => {
   const lines = await linesOf(contracts.describeCreatePermission, [
@@ -1058,7 +1056,7 @@ test("what changes hands is said as it is: a folder without its files, a file to
     },
   ]);
   assert.deepEqual(lines, [
-    `GIVE AWAY the folder "Plans" of "${ADA}" to "${BO}", who then owns it, not the files in it, but can edit them: only they can give it back, or take it from the old owner. They get an email. As default account`,
+    `GIVE AWAY the folder "Plans" of "${ADA}" to "${BO}", who then owns it, not the files in it, but can edit them: only they can give it back. They get an email. As default account`,
   ]);
   const move = {
     ...onFile,
@@ -1077,37 +1075,113 @@ test("what changes hands is said as it is: a folder without its files, a file to
     `${of} to "Costs" in shared drive "Team", whose ORGANISATION OWNS IT then. ${PEOPLE}. As default account`,
     `${of} to "Costs" in shared drive "Team", whose ORGANISATION OWNS IT then, no longer "${BO}". ${PEOPLE}. As default account`,
     `${of} to "Costs" in a shared drive whose name this account can't see, whose ORGANISATION OWNS IT then. ${PEOPLE}. As default account`,
-    `${of} in shared drive "Family" to "Costs": YOU OWN IT then. ${ENDS_RULES}. ${PEOPLE}. As default account`,
-    'Move the folder "report.pdf" and all in it from "Home" in "Family" to "Costs" in "Team", which OWNS IT then. Old rules end: whoever it was shared with gets it back, the new folder\'s people too; others may lose it. As default account',
+    `${of} in shared drive "Family" to "Costs": YOU OWN IT then. ${ENDS_RULES}. As default account`,
+    'Move the folder "report.pdf" and all in it from "Home" in "Family" to "Costs" in "Team", which OWNS IT. Old rules end: the new folder\'s people and who had it may get it, others lose it. As default account',
   ]);
 });
 
-test("a move with ordinary names fits what a person is shown", async () => {
-  const input = {
-    account: "a".repeat(25),
-    file_id: "file1",
-    file_name: "2026-12-24 Offer Example Ltd signed v2.pdf",
-    from_folder: "Finance",
-    mime_type: PDF,
-    to_folder: { id: "org", name: "Planning 2027" },
-  };
-  const { account: _, ...asDefault } = input;
-  const lines = await linesOf(contracts.describeUpdateAnyFile, [
-    input,
-    { ...input, to_drive: "Marketing Team" },
-    { ...input, file_name: "Offer signed v2.pdf", from_drive: "Marketing" },
-    {
-      ...asDefault,
-      file_name: "Offer signed v2.pdf",
-      from_drive: "Marketing",
-      to_drive: "Sales",
-    },
-    { ...asDefault, owner_now: BO, to_drive: "Marketing Team" },
-  ]);
-  for (const line of lines) {
-    assert.match(line, /^Move the Drive file ".*Offer/u);
+const ORDINARY = {
+  file_id: "file1",
+  file_name: "2026-12-24 Offer Example Ltd signed v2.pdf",
+  from_folder: "Finance",
+  mime_type: PDF,
+  to_folder: { id: "org", name: "Planning 2027" },
+};
+const long = { account: "a".repeat(25) };
+
+test.each([
+  ["within My Drive or one shared drive", long],
+  ["into a shared drive", { ...long, to_drive: "Marketing Team" }],
+  ["out to My Drive", { ...long, from_drive: "Marketing Team" }],
+  ["within My Drive, a colleague's", { ...long, owner_now: BO }],
+  [
+    "into a shared drive, a colleague's",
+    { ...long, owner_now: BO, to_drive: "Marketing Team" },
+  ],
+  [
+    "between two, from the default account",
+    { from_drive: "Marketing Team", to_drive: "Sales" },
+  ],
+])(
+  "a move with ordinary names fits what a person is shown: %s",
+  async (_, move) => {
+    const [line = ""] = await linesOf(contracts.describeUpdateAnyFile, [
+      { ...ORDINARY, ...move },
+    ]);
+    assert.match(line, /^Move the Drive file "2026-12-24 Offer/u);
     assert.ok(line.length <= 256, line);
   }
+);
+
+test("a move whose names do not fit is refused with the way out", async () => {
+  const move = {
+    ...ORDINARY,
+    ...long,
+    from_drive: "Marketing Team",
+    to_drive: "Sales",
+  };
+  const { failure, sent } = await asked(untyped(contracts.updateAnyFile), move);
+  assert.match(String(failure), /: do this move in Google Drive/u);
+  assert.equal(sent.length, 0);
+  const [line] = await linesOf(contracts.describeUpdateAnyFile, [move]);
+  assert.match(
+    line ?? "",
+    /^This will be refused: .*do this move in Google Drive/u
+  );
+});
+
+test("whoever is taken off a folder keeps what they were given in it", async () => {
+  const folder = { ...permission, file_name: "Plans", mime_type: FOLDER };
+  assert.deepEqual(
+    await linesOf(contracts.describeDeletePermission, [folder]),
+    [
+      `Stop sharing the folder "Plans" with "${BO}", who may read now. What is in it goes too, except what they were given there directly. As default account`,
+    ]
+  );
+  const role = { expires_now: null, role: "commenter" } as const;
+  assert.deepEqual(
+    await linesOf(contracts.describeUpdatePermission, [
+      { ...folder, ...role },
+      { ...folder, ...role, is_drive: true },
+    ]),
+    ["the folder", "the shared drive"].map(
+      (what) =>
+        `Change what "${BO}" may do with ${what} "Plans" and what is in it, except what they were given there directly: read now; read and comment then. As default account`
+    )
+  );
+});
+
+test("two long times leave room for a folder's name", async () => {
+  const [line = ""] = await linesOf(contracts.describeUpdatePermission, [
+    {
+      ...permission,
+      expires_at: AT,
+      expires_now: ENDS,
+      file_name: "Offers and contracts",
+      mime_type: FOLDER,
+      role: "writer",
+    },
+  ]);
+  assert.match(
+    line,
+    /"Offers and contracts" and all in it not given directly: read now/u
+  );
+});
+
+test("a folder goes into the bin with what is in it", async () => {
+  const [line] = await linesOf(contracts.describeUpdateAnyFile, [
+    {
+      ...onFile,
+      file_name: "Plans",
+      mime_type: FOLDER,
+      restorable: true,
+      trashed: true,
+    },
+  ]);
+  assert.equal(
+    line,
+    'For the folder "Plans": put it in the bin with everything in it, gone for good after 30 days for everyone who has it; this account can take it out until then. As default account'
+  );
 });
 
 /** Where a file is and goes, and what the call then has to say of whose it is. */
@@ -1181,12 +1255,32 @@ test("somebody else's file goes to an organisation only when the call names them
     [{ owner_now: ADA, to_drive: "Team" }, theirs],
     // It is the account's own.
     [{ owner_now: ADA, to_drive: "Team" }, {}],
+    [{ owner_now: BO }, theirs],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
     const { changes, failure } = await intoDrive(said, there);
     assert.ok(failure instanceof contracts.NotWhatWasApproved);
     assert.equal(changes.length, 0);
   }
+});
+
+test("somebody else's file moves within My Drive only when the call names them", async () => {
+  const theirs = {
+    ...THERE["files/file1"],
+    ownedByMe: false,
+    owners: [{ emailAddress: BO }],
+  };
+  const move = { ...onFile, from_folder: "Plans", to_folder: TEAM };
+  const there = { "files/file1": theirs };
+  const said = await asked(
+    contracts.updateAnyFile,
+    { ...move, owner_now: BO },
+    { there }
+  );
+  assert.equal(said.changes.length, 1, String(said.failure));
+  const unsaid = await asked(contracts.updateAnyFile, move, { there });
+  assert.ok(unsaid.failure instanceof contracts.NotWhatWasApproved);
+  assert.equal(unsaid.changes.length, 0);
 });
 
 test("a shared drive goes unnamed only when Drive keeps its name from the account", async () => {

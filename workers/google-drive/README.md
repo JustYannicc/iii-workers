@@ -133,7 +133,20 @@ To replace a file's content or put new content into a shared folder, upload it t
 
 `google-drive::files::update` and `google-drive::drives::update` answer in `before` how what they changed was, to set it back with. A file put in the bin can be taken out for [30 days](https://support.google.com/drive/answer/2375102), which `restorable_until` says; emptying the bin ends that sooner. The account may take it out when Drive says so (`capabilities.canUntrash`), when the file is its own, or in a shared drive when it may put files in the bin, since [every role that may](https://support.google.com/a/users/answer/12380484) may also restore them. What Drive says of `canUntrash` while a file is in no bin is not documented, so a no there is not taken as an answer.
 
-A file moved into a shared drive belongs to that drive's organisation from then on, and one moved out of a shared drive [to whoever moves it](https://developers.google.com/workspace/drive/api/guides/transfer-file). The line says so, naming the drives, and the call has to say it too: `to_drive` and `from_drive`, and `owner_now` for a file that was somebody else's. `to_drive` is `null` for a shared drive whose name Drive keeps from the account. Out of a shared drive its [rules end](https://support.google.com/a/users/answer/12380484), so whoever the file was shared with gets it back, which the line says as well. Google moves [no folder from My Drive into a shared drive](https://developers.google.com/workspace/drive/api/guides/folder) for an app, so such a call is refused before the person is asked, and out of every shared drive a file goes only to a folder of the account's own. A move is a call of its own. A folder given away changes only its own owner: the files in it stay with theirs. A private Google account cannot give a file away through this worker, since Google wants the new owner's consent first; the person does it in Drive.
+A file moved into a shared drive belongs to that drive's organisation from then on, and one moved out of a shared drive [to whoever moves it](https://developers.google.com/workspace/drive/api/guides/transfer-file). The line says so, naming the drives, and the call has to say it too: `to_drive` and `from_drive`, and `owner_now` for any move of a file that is somebody else's. `to_drive` is `null` for a shared drive whose name Drive keeps from the account. Out of a shared drive its [rules end](https://support.google.com/a/users/answer/12380484), so whoever the file was shared with may get it back, unless another shared drive's rules keep them out, which the line says as well. Google moves [no folder from My Drive into a shared drive](https://developers.google.com/workspace/drive/api/guides/folder) for an app, so such a call is refused before the person is asked, and into My Drive a file from a shared drive goes only to a folder of the account's own. A move is a call of its own. A folder given away changes only its own owner: the files in it stay with theirs. A private Google account cannot give a file away through this worker, since Google wants the new owner's consent first; the person does it in Drive.
+
+A move has to fit the 256 characters a person is shown. This is the room for all its names together, those of the file, the folders, the shared drives and an owner before:
+
+| Move | Default account | An account named in 25 characters |
+| --- | --- | --- |
+| Within My Drive or one shared drive | 135 | 115 |
+| Into a shared drive | 127 | 107 |
+| Into one whose name is hidden | 81 | 61 |
+| From a shared drive to My Drive | 100 | 80 |
+| Between two shared drives | 91 | 71 |
+| Between two, the new one's name hidden | 45 | 25 |
+
+A folder leaves about 10 fewer and a file somebody else owns about 14, their address counted among the names. A move that doesn't fit is refused, and the person does it in Google Drive.
 
 `google-drive::files::empty-trash::preview` answers a fingerprint of every file in the bin, and `google-drive::files::empty-trash` deletes nothing when it has changed. Deleting a folder deletes [what the account owns in it](https://developers.google.com/workspace/drive/api/guides/delete), or everything in a shared drive's; other people's files in it stay. Google empties the bin as it is at that moment, so a file put there between the last look and the deletion goes too.
 
@@ -147,7 +160,7 @@ A new file or copy starts out with nobody added by the organisation's default fo
 | --- | --- |
 | `google-drive::permissions::list`, `::get` | Who may do what with a file or shared drive; `published_view` also lists who may answer a Google Form once it is published |
 | `google-drive::permissions::create` | Asks first: share with a person or group (Drive emails them unless `notify` is false), a domain, or anyone with the link, saying with `allow_discovery` whether search finds it for them; `transfer_ownership` to give it away |
-| `google-drive::permissions::update`, `::delete` | Ask first: change a role or expiry; stop sharing. `is_drive` says that it is a shared drive itself: whoever leaves one [also loses](https://support.google.com/a/answer/7662202) what was shared with them in it |
+| `google-drive::permissions::update`, `::delete` | Ask first: change a role or expiry; stop sharing. `is_drive` says that it is a shared drive itself: whoever leaves one [also loses](https://support.google.com/a/answer/7662202) what was shared with them in it. Whoever a folder is no longer shared with [keeps](https://developers.google.com/workspace/drive/api/guides/manage-sharing) what they were given in it directly |
 | `google-drive::access-proposals::list`, `::get` | Requests for access waiting on a file |
 | `google-drive::access-proposals::resolve` | Asks first: accept with roles, or deny, saying with `notify` whether Drive emails who asked |
 

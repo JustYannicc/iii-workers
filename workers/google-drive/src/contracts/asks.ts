@@ -2,7 +2,7 @@
 // it is, never by an id. The worker reads those again once they approved, and changes nothing when
 // Drive has them otherwise.
 import { Schema } from "effect";
-import { ENOUGH, whole } from "google-suite/words";
+import { ENOUGH, isShown, whole } from "google-suite/words";
 
 import { account, FileId, Id } from "./common.ts";
 
@@ -90,12 +90,14 @@ export const Moment = Schema.String.check(
 export const withAll = (type: string) =>
   isFolder(type) ? " with everything in it" : "";
 
+/** Of ways to say a call, the clearest first, the first that the person is shown whole. */
+export const clearest = (lines: readonly string[]) =>
+  lines.find(isShown) ?? lines.at(-1) ?? "";
+
 /** What a permission is on, as a line names it. */
 export const sharedAs = (on: {
   readonly file_name: string;
   readonly is_drive?: true;
   readonly mime_type: string;
 }) =>
-  on.is_drive === true
-    ? `the shared drive ${whole(on.file_name)}`
-    : `${fileOf(on)}${withAll(on.mime_type)}`;
+  on.is_drive === true ? `the shared drive ${whole(on.file_name)}` : fileOf(on);
