@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { conflictsOf, resolveConflict } from "./conflicts.ts";
-import { agent, current, vaultIo } from "./context.ts";
+import { agent, current, deviceAuthor, vaultIo } from "./context.ts";
 import {
   changes,
   conflicts,
@@ -13,7 +13,12 @@ import {
   resolve,
   RevisionNotFound,
 } from "./contracts.ts";
-import { announce, announcingLanded, devicesOf } from "./devices.ts";
+import {
+  announce,
+  announcingLanded,
+  deviceName,
+  devicesOf,
+} from "./devices.ts";
 import { gitText } from "./git.ts";
 import { changesOf, historyOf } from "./history.ts";
 import { exclusively } from "./repository.ts";
@@ -97,9 +102,10 @@ export const conflictsLive = implement(conflicts, () =>
     const waiting = yield* vaultIo(conflictsOf(dir));
     log.set({ obsidian: { conflicts: waiting.length } });
     return {
-      conflicts: waiting.map(({ author, conflict, paths, time }) => ({
+      conflicts: waiting.map(({ author, conflict, missing, paths, time }) => ({
         author,
         conflict,
+        missing,
         paths,
         time,
       })),
@@ -107,7 +113,7 @@ export const conflictsLive = implement(conflicts, () =>
   })
 );
 
-export const resolveLive = implement(resolve, ({ choices, conflict }) =>
+export const resolveLive = implement(resolve, ({ choices, conflict, device }) =>
   Effect.gen(function* resolveHandler() {
     const log = yield* EvlogLogger;
     const { dir, values } = yield* current;
@@ -118,10 +124,12 @@ export const resolveLive = implement(resolve, ({ choices, conflict }) =>
         write: "obsidian::conflicts::resolve",
       },
     });
+    const author =
+      device === undefined
+        ? agent(values.agentName)
+        : deviceAuthor(device, yield* deviceName(dir, device));
     const resolved = yield* vaultIo(
-      exclusively(
-        resolveConflict(dir, conflict, choices, agent(values.agentName))
-      )
+      exclusively(resolveConflict(dir, conflict, choices, author))
     ).pipe((landed) => announcingLanded(landed, dir));
     yield* announce(dir, resolved.commit);
     log.set({

@@ -39,6 +39,15 @@ export const devicesOf = (dir: string) =>
     })
   );
 
+/** What a device calls itself, or its id while it has not said. */
+export const deviceName = (dir: string, device: string) =>
+  devicesOf(dir).pipe(
+    Effect.map(
+      (known) =>
+        known.find((record) => record.device === device)?.name ?? device
+    )
+  );
+
 /** Records that a device called, with its name when it says one and the revision it pulled. */
 export const sawDevice = (
   dir: string,

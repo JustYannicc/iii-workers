@@ -10,7 +10,7 @@ import type {
   push,
   status,
 } from "../../src/contract/sync.ts";
-import type { conflicts } from "../../src/contract/writes.ts";
+import type { conflicts, resolve } from "../../src/contract/writes.ts";
 
 type In<F> = F extends FunctionSpec<infer I, unknown, unknown> ? I : never;
 type Out<F> = F extends FunctionSpec<unknown, infer O, unknown> ? O : never;
@@ -24,6 +24,11 @@ export interface Remote {
   readonly status: (input: In<typeof status>) => Promise<Out<typeof status>>;
   readonly conflicts: () => Promise<Out<typeof conflicts>>;
 }
+
+/** A change that waits for a person to choose, and what they chose. */
+export type Waiting = Out<typeof conflicts>["conflicts"][number];
+export type Choices = In<typeof resolve>;
+export type Resolve = (input: Choices) => Promise<Out<typeof resolve>>;
 
 export type Landing = Out<typeof push>;
 

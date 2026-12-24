@@ -4,6 +4,7 @@
 // through which connection is the runner's: one sync at a time, and none while the engine changes.
 import { Notice, Platform, Plugin } from "obsidian";
 
+import { ConflictsModal } from "./conflicts.ts";
 import { connectEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
 import { createRunner } from "./runner.ts";
@@ -16,7 +17,7 @@ import { connectAsProgram } from "./socket.ts";
 import { createSync } from "./sync.ts";
 import { decodeNoFolder } from "./transfer.ts";
 import { emptyState } from "./types.ts";
-import type { SyncState } from "./types.ts";
+import type { Choices, SyncState } from "./types.ts";
 import { obsidianVault } from "./vault.ts";
 
 const AFTER_TYPING_MS = 5000;
@@ -254,7 +255,7 @@ export default class VaultSync extends Plugin {
       this.show(`synced${waiting}`);
       if (report.conflicts.length > 0) {
         tell(
-          "a note was changed here and elsewhere. Both versions are kept, and it waits until one is chosen.",
+          "a note was changed here and elsewhere. Both versions are kept. Run “Show waiting conflicts” to choose which one stays.",
           NOTICE_MS
         );
       }
@@ -290,15 +291,32 @@ export default class VaultSync extends Plugin {
     }
     try {
       const { conflicts } = await engine.remote.conflicts();
-      const text =
-        conflicts.length === 0
-          ? "no conflicts wait."
-          : conflicts
-              .map(({ conflict, paths }) => `${conflict}: ${paths.join(", ")}`)
-              .join("\n");
-      tell(text, NOTICE_MS);
+      new ConflictsModal(this.app, {
+        resolve: async (input) => await this.resolve(input),
+        waiting: conflicts,
+      }).open();
     } catch {
       tell("the engine did not answer. Try again once it is synced.");
+    }
+  }
+
+  /** Settles a conflict on the engine, then syncs so this device takes what was chosen. */
+  private async resolve(input: Choices) {
+    const engine = this.runner.connection();
+    if (engine === undefined) {
+      tell("not connected.");
+      return false;
+    }
+    try {
+      await engine.resolve(input);
+      return true;
+    } catch {
+      tell(
+        "no word whether the choice was taken: the notes may have changed again, or the engine did not answer. Open the list again to see what still waits."
+      );
+      return false;
+    } finally {
+      this.runner.syncNow();
     }
   }
 }

@@ -17,7 +17,12 @@ import {
   RevisionNotFound,
   status,
 } from "./contracts.ts";
-import { announce, announcingLanded, devicesOf, sawDevice } from "./devices.ts";
+import {
+  announce,
+  announcingLanded,
+  deviceName,
+  sawDevice,
+} from "./devices.ts";
 import { land } from "./folder.ts";
 import { gitText } from "./git.ts";
 import { changesOf } from "./history.ts";
@@ -231,9 +236,7 @@ export const pushLive = implement(
       if (base !== null) {
         yield* revisionOf(dir, base);
       }
-      const name =
-        (yield* devicesOf(dir)).find((record) => record.device === device)
-          ?.name ?? device;
+      const name = yield* deviceName(dir, device);
       const author = deviceAuthor(device, name);
       const landing = yield* vaultIo(
         exclusively(
