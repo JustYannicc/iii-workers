@@ -53,7 +53,7 @@ const FeedMenu = ({
   feed,
 }: {
   readonly busy: boolean;
-  readonly change: (what: "check" | "unfollow") => void;
+  readonly change: (what: "check" | "open" | "unfollow") => void;
   readonly feed: typeof Feed.Type;
 }) => {
   const ask = useAtomSet(asked);
@@ -72,7 +72,7 @@ const FeedMenu = ({
       >
         <Ellipsis aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
+      <DropdownMenuContent align="end" className="w-52">
         {feed.followed ? (
           <>
             <DropdownMenuItem
@@ -89,6 +89,15 @@ const FeedMenu = ({
             >
               Change address…
             </DropdownMenuItem>
+            {feed.private ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  change("open");
+                }}
+              >
+                It is free, not private
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem
               onClick={() => {
                 change("unfollow");

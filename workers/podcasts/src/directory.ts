@@ -6,7 +6,7 @@ import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
 
 import { DirectoryUnavailable, search } from "./contracts.ts";
 
-export const webFetch = defineFunction({
+const webFetch = defineFunction({
   description:
     "One outbound HTTP request through the address guard (iii's web worker).",
   id: "web::fetch",

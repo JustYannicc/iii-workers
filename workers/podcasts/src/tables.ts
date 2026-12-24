@@ -8,7 +8,8 @@ import { StoreUnavailable } from "./errors.ts";
 export const migrate = Effect.gen(function* migratePodcasts() {
   const sql = yield* SqlClient.SqlClient;
   // address: a public feed's own. secret: the name a private one's is kept under. alike: a
-  // mark of the address (marks.ts), by which one given twice is known. next_ms: when it is read again.
+  // mark of the address (marks.ts), by which one given twice is known. apart: the person said it is
+  // followed beside another that looks like the same show. next_ms: when it is read again.
   yield* sql`CREATE TABLE IF NOT EXISTS podcasts_feeds (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -23,6 +24,7 @@ export const migrate = Effect.gen(function* migratePodcasts() {
     address TEXT,
     secret TEXT,
     alike TEXT NOT NULL,
+    apart INTEGER NOT NULL DEFAULT 0,
     private INTEGER NOT NULL,
     followed INTEGER NOT NULL,
     added_ms INTEGER NOT NULL,

@@ -52,7 +52,10 @@ test("a followed feed's episodes are kept, newest first, with what the feed says
   const result = Result.getOrThrow(
     await run(
       Effect.gen(function* result() {
-        const feed = yield* call(follow, { address: host.at("/feed.xml") });
+        const feed = yield* call(follow, {
+          address: host.at("/feed.xml"),
+          public: true,
+        });
         const { episodes } = yield* call(listEpisodes, { feed_id: feed.id });
         const first = yield* call(getEpisode, { id: episodes[0]?.id ?? "" });
         return { episodes, feed, first };
@@ -94,7 +97,7 @@ test("the same feed under another spelling, its own address or its show's id is 
   const body = rss([{ guid: "one" }], { channel: guid });
   host.pages.set("/feed.xml", { body });
   host.pages.set("/copy.xml", { body });
-  await run(call(follow, { address: host.at("/feed.xml") }));
+  await run(call(follow, { address: host.at("/feed.xml"), public: true }));
   const spellings = [
     host.at("/feed.xml/"),
     host.at("/feed.xml").replace("http://", "feed:http://"),
@@ -102,7 +105,9 @@ test("the same feed under another spelling, its own address or its show's id is 
   ];
   const again = await run(
     Effect.all(
-      spellings.map((address) => Effect.flip(call(follow, { address })))
+      spellings.map((address) =>
+        Effect.flip(call(follow, { address, public: true }))
+      )
     )
   );
   assert.deepEqual(
@@ -115,7 +120,7 @@ test("a public feed is followed and read without the secrets worker", async () =
   const host = await podcastHost();
   const { database, run } = podcasts({}, { secrets: false });
   host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
-  await run(call(follow, { address: host.at("/feed.xml") }));
+  await run(call(follow, { address: host.at("/feed.xml"), public: true }));
   host.pages.set("/feed.xml", {
     body: rss([{ guid: "one" }, { guid: "two" }]),
   });
@@ -142,7 +147,10 @@ test("an episode keeps its id when its title changes, its file moves or its host
   const before = Result.getOrThrow(
     await run(
       Effect.gen(function* before() {
-        const { id } = yield* call(follow, { address: host.at("/feed.xml") });
+        const { id } = yield* call(follow, {
+          address: host.at("/feed.xml"),
+          public: true,
+        });
         return { id, ...(yield* call(listEpisodes, {})) };
       })
     )
@@ -203,7 +211,7 @@ test("an episode the feed no longer lists stays and says so", async () => {
       { at: day(2), guid: "two" },
     ]),
   });
-  await run(call(follow, { address: host.at("/feed.xml") }));
+  await run(call(follow, { address: host.at("/feed.xml"), public: true }));
   host.pages.set("/feed.xml", { body: rss([{ at: day(2), guid: "two" }]) });
   database.exec(due);
   const listed = Result.getOrThrow(
@@ -234,7 +242,7 @@ test("an unchanged feed is not sent again", async () => {
     body: rss([{ guid: "one" }]),
     headers: { etag: '"v1"' },
   });
-  await run(call(follow, { address: host.at("/feed.xml") }));
+  await run(call(follow, { address: host.at("/feed.xml"), public: true }));
   database.exec(due);
   await run(fire(readDue));
   assert.deepEqual(
@@ -249,7 +257,7 @@ test("a host that answers for good from elsewhere moves the feed; one that does 
   const body = rss([{ guid: "one" }]);
   host.pages.set("/old.xml", { body });
   host.pages.set("/new.xml", { body });
-  await run(call(follow, { address: host.at("/old.xml") }));
+  await run(call(follow, { address: host.at("/old.xml"), public: true }));
   const readFrom = async (status: number) => {
     host.pages.set("/old.xml", { headers: { location: "/new.xml" }, status });
     database.exec(due);
@@ -273,7 +281,7 @@ test("a feed that says it moved is followed there only when that is the same sho
   host.pages.set("/old.xml", { body: rss([{ guid: "one" }]) });
   host.pages.set("/other.xml", { body: rss([{ guid: "another show" }]) });
   host.pages.set("/new.xml", { body: rss([{ guid: "one" }]) });
-  await run(call(follow, { address: host.at("/old.xml") }));
+  await run(call(follow, { address: host.at("/old.xml"), public: true }));
   const readFrom = async () => {
     database.exec(due);
     const { feeds } = Result.getOrThrow(
@@ -292,7 +300,7 @@ test("a feed that cannot be read says why, keeps its episodes, and is tried late
   const { database, run } = podcasts();
   host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
   const { id } = Result.getOrThrow(
-    await run(call(follow, { address: host.at("/feed.xml") }))
+    await run(call(follow, { address: host.at("/feed.xml"), public: true }))
   );
   const answers = [
     { headers: { "retry-after": "7200" }, status: 503 },
@@ -350,13 +358,19 @@ test("a feed larger than the setting is not read, and neither is this machine wi
     ]),
   });
   const large = Result.getOrThrow(
-    await run(Effect.flip(call(follow, { address: host.at("/large.xml") })))
+    await run(
+      Effect.flip(
+        call(follow, { address: host.at("/large.xml"), public: true })
+      )
+    )
   );
   assert.equal(large._tag === "FeedRefused" && large.reason, "too_large");
   const guarded = podcasts({}, { allowPrivate: false });
   const refused = Result.getOrThrow(
     await guarded.run(
-      Effect.flip(call(follow, { address: host.at("/large.xml") }))
+      Effect.flip(
+        call(follow, { address: host.at("/large.xml"), public: true })
+      )
     )
   );
   assert.equal(
@@ -370,7 +384,7 @@ test("an unfollowed feed is left alone until it is taken up again; a removed one
   const { database, run } = podcasts();
   host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
   const { id } = Result.getOrThrow(
-    await run(call(follow, { address: host.at("/feed.xml") }))
+    await run(call(follow, { address: host.at("/feed.xml"), public: true }))
   );
   await run(call(unfollow, { id }));
   database.exec(due);
@@ -382,7 +396,7 @@ test("an unfollowed feed is left alone until it is taken up again; a removed one
   const again = await run(
     Effect.andThen(
       call(unfollow, { id }),
-      call(follow, { address: host.at("/feed.xml") })
+      call(follow, { address: host.at("/feed.xml"), public: true })
     )
   );
   assert.equal(Result.getOrThrow(again).followed, true);
@@ -406,7 +420,7 @@ test("a feed removed while its host is asked leaves no episode behind", async ()
   const { database, run } = podcasts();
   host.pages.set("/feed.xml", { body: rss([{ guid: "one" }]) });
   const { id } = Result.getOrThrow(
-    await run(call(follow, { address: host.at("/feed.xml") }))
+    await run(call(follow, { address: host.at("/feed.xml"), public: true }))
   );
   // The host's answer comes only after the feed is gone.
   host.pages.set("/feed.xml", {

@@ -20,9 +20,9 @@ const decodeCursor = Schema.decodeOption(
 );
 
 /** Where a page ends, for the next to start after; one that cannot be read starts over. */
-export const cursorAfter = ({ id, sort_ms }: EpisodeRow) =>
+const cursorAfter = ({ id, sort_ms }: EpisodeRow) =>
   Buffer.from(JSON.stringify({ id, sortMs: sort_ms })).toString("base64url");
-export const readCursor = (cursor: string | undefined) =>
+const readCursor = (cursor: string | undefined) =>
   Option.getOrUndefined(
     decodeCursor(Buffer.from(cursor ?? "", "base64url").toString("utf-8"))
   );

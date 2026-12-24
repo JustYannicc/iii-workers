@@ -29,7 +29,8 @@ const REASONS = {
   not_found: "There is no feed at that address.",
   nothing_to_play: "This feed has no episode to listen to or watch.",
   refused: "The podcast's site refused to send the feed.",
-  same_show: "You already follow this show under another address.",
+  same_show:
+    "This looks like a show you already follow from another address. Choose Follow again to have both.",
   secrets_unavailable: "The private address could not be reached just now.",
   sign_in_refused:
     "The podcast's site did not accept the address or the sign-in.",
@@ -79,6 +80,7 @@ interface Failed {
   readonly _tag: string;
   readonly feed_id?: string;
   readonly reason?: string;
+  readonly same_address?: boolean;
   readonly title?: string;
 }
 
@@ -93,10 +95,18 @@ const PLAIN = new Map([
   ["FileUnusable", "That file could not be read as a list of podcasts."],
   ["NoSuchFeed", "This podcast is no longer in your list."],
   [
+    "NotThatFeed",
+    "This podcast has another name by now, so it was not deleted. Look at the list again.",
+  ],
+  [
     "PrivateAddress",
-    "This address looks like a private one. Add it under Address instead.",
+    "This address holds a key or a sign-in, so it stays private.",
   ],
 ]);
+
+/** Whether a podcast was refused only because it looks like one that is followed already. */
+export const looksFollowed = (failure: Failed | undefined) =>
+  failure?._tag === "AlreadyFollowed" && failure.same_address === false;
 
 /**
  * A failed call in words. `stopped` holds the ids of podcasts no longer followed: one of those is
@@ -108,6 +118,9 @@ export const failureWords = (
 ) => {
   if (failure?._tag === "FeedRefused" && isReason(failure.reason)) {
     return REASONS[failure.reason];
+  }
+  if (failure?._tag === "AlreadyFollowed" && failure.same_address === false) {
+    return `This looks like ${failure.title}, which you already follow from another address.`;
   }
   if (failure?._tag === "AlreadyFollowed") {
     return stopped.has(failure.feed_id ?? "")

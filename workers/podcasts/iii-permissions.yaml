@@ -19,6 +19,7 @@ rules:
   - "!podcasts::feeds::add"
   - "!podcasts::feeds::move"
   - "!podcasts::feeds::import"
+  - "!podcasts::feeds::open"
   - podcasts::search
   - podcasts::feeds::list
   - podcasts::feeds::get

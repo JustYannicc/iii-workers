@@ -4,7 +4,6 @@
 // A paid podcast's address is the person's key to it. It is held in one place, `typed`, for as
 // long as its form is open: an atom keeps the argument it was last set with, so the calls that
 // send it take it from there and are never handed it.
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import type { Mutable } from "effect/Types";
@@ -20,11 +19,11 @@ import { call } from "iii-effect/client";
 import {
   add,
   follow,
-  importFeeds,
   listEpisodes,
   listFeeds,
   move,
   onFeedsChange,
+  openFeed,
   refresh,
   remove,
   resume,
@@ -38,11 +37,11 @@ import { checkedWords } from "./words.ts";
 const READ_DUE = "podcasts::read-due";
 /** A podcast's site may take its time, and the worker reads the feed before it answers. */
 const READING = { timeout: "1 minute" } as const;
-const IMPORTING = { timeout: "3 minutes" } as const;
 
 /** Every podcast there is, those no longer followed too; read again whenever one changes. */
 export const feeds = query(listFeeds, { unfollowed: true }, [
   onFeedsChange,
+  openFeed,
   follow,
   refresh,
   unfollow,
@@ -63,12 +62,15 @@ export interface TypedAddress {
   /** Whether the person said anybody can open it; without that the worker keeps it private. */
   readonly open: boolean;
   readonly password: string;
+  /** Whether the sign-in is shown; only then is it sent. */
+  readonly signsIn: boolean;
   readonly username: string;
 }
 const BLANK: TypedAddress = {
   address: "",
   open: false,
   password: "",
+  signsIn: false,
   username: "",
 };
 export const typed = Atom.make(BLANK);
@@ -80,15 +82,15 @@ const sendTyped = <A, E, R>(
 ) =>
   Effect.gen(function* sendingTyped() {
     yield* requireConnected;
-    const { address, open, password, username } = get(typed);
+    const { address, open, password, signsIn, username } = get(typed);
     const given: Mutable<typeof add.input.Type> = { address: address.trim() };
-    if (username.trim() !== "") {
+    if (signsIn && username.trim() !== "") {
       given.username = username.trim();
     }
-    if (password !== "") {
+    if (signsIn && password !== "") {
       given.password = password;
     }
-    if (open) {
+    if (open && !signsIn) {
       given.public = true;
     }
     const sent = yield* send(given);
@@ -98,11 +100,16 @@ const sendTyped = <A, E, R>(
 
 const addShown = Atom.make(false);
 
+/** Whether the person said to follow a podcast beside one that looks like the same show. */
+export interface Insisted {
+  readonly anyway: boolean;
+}
+
 /** Follows the podcast at the typed address, and closes the sheet. */
-export const addTyped = consoleRuntime.fn<undefined>()((_given, get) =>
+export const addTyped = consoleRuntime.fn<Insisted>()(({ anyway }, get) =>
   Effect.gen(function* adding() {
     const { title } = yield* sendTyped(get, (given) =>
-      call(add, given, READING)
+      call(add, anyway ? { ...given, anyway } : given, READING)
     );
     get.set(said, `You now follow ${title}.`);
     get.set(addShown, false);
@@ -132,10 +139,14 @@ export const adding = Atom.writable(
 
 /** Follows a podcast the search found, by its public address; each result has its own state. */
 export const followFound = Atom.family((address: string) =>
-  consoleRuntime.fn<undefined>()(() =>
+  consoleRuntime.fn<Insisted>()(({ anyway }) =>
     Effect.andThen(
       requireConnected,
-      call(follow, { address, public: true }, READING)
+      call(
+        follow,
+        anyway ? { address, anyway, public: true } : { address, public: true },
+        READING
+      )
     )
   )
 );
@@ -178,7 +189,11 @@ export const asked = Atom.writable(
   (get) => get(askedFor),
   (ctx, next: Asked | undefined) => {
     Atom.batch(() => {
-      ctx.set(typed, BLANK);
+      // Open as it was: a new address of a free podcast is mostly free too.
+      ctx.set(typed, {
+        ...BLANK,
+        open: next?.what === "move" && !next.feed.private,
+      });
       ctx.set(moveTyped, Atom.Reset);
       ctx.set(deleteFeed, Atom.Reset);
       ctx.set(said, "");
@@ -189,15 +204,23 @@ export const asked = Atom.writable(
 
 /** What a podcast's menu does at once. Its row says what a check found, or what failed. */
 export const changeFeed = Atom.family((id: string) =>
-  consoleRuntime.fn<"check" | "follow" | "unfollow">()((what, get) =>
+  consoleRuntime.fn<"check" | "follow" | "open" | "unfollow">()((what, get) =>
     Effect.gen(function* changing() {
       yield* requireConnected;
       get.set(said, "");
       if (what === "check") {
         return checkedWords((yield* call(refresh, { id }, READING)).new);
       }
+      if (what === "open") {
+        yield* call(openFeed, { id }, READING);
+        return "Its address and links are shown from now on.";
+      }
       const following = what === "follow";
-      const { title } = yield* call(following ? resume : unfollow, { id });
+      const { title } = yield* call(
+        following ? resume : unfollow,
+        { id },
+        READING
+      );
       // The row moves to the other list, so this is said above both.
       get.set(
         said,
@@ -248,52 +271,6 @@ const readEpisodes = (id: string, most: number) =>
 export const episodes = Atom.family((id: string) =>
   live(
     (get) => readEpisodes(id, get(wanted(id))),
-    [refresh, onFeedsChange, READ_DUE]
+    [refresh, onFeedsChange, openFeed, READ_DUE]
   )
-);
-
-/** A file as the browser hands it over: read only when it is sent. */
-export interface PickedFile {
-  readonly size: number;
-  readonly text: () => Promise<string>;
-}
-
-/** The picked file cannot be sent. */
-export class FileUnusable extends Data.TaggedError("FileUnusable")<{
-  readonly reason: "too_large" | "unreadable";
-}> {}
-
-/** The contract's own bound on a list. */
-const LARGEST_LIST = 5_000_000;
-
-const importing = Atom.make(false);
-
-/** Follows every podcast in a file. The list can hold private addresses, so only the file is kept. */
-export const importFile = consoleRuntime.fn<PickedFile>()((file) =>
-  Effect.gen(function* importingFile() {
-    yield* requireConnected;
-    if (file.size > LARGEST_LIST) {
-      return yield* new FileUnusable({ reason: "too_large" });
-    }
-    const opml = yield* Effect.tryPromise({
-      catch: () => new FileUnusable({ reason: "unreadable" }),
-      try: async () => await file.text(),
-    });
-    if (opml.trim() === "") {
-      return yield* new FileUnusable({ reason: "unreadable" });
-    }
-    return yield* call(importFeeds, { opml }, IMPORTING);
-  })
-);
-
-/** Whether the import dialog is open; it opens without the last import's answer. */
-export const importShown = Atom.writable(
-  (get) => get(importing),
-  (ctx, open: boolean) => {
-    Atom.batch(() => {
-      ctx.set(importFile, Atom.Reset);
-      ctx.set(said, "");
-      ctx.set(importing, open);
-    });
-  }
 );

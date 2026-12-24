@@ -11,6 +11,7 @@ import { test } from "vitest";
 import type { FeedProblem } from "../src/errors.ts";
 import { listEpisodes } from "../src/own.contracts.ts";
 import type { Feed } from "../src/own.contracts.ts";
+import { importFile } from "../ui/src/import-state.ts";
 import {
   adding,
   addTyped,
@@ -21,7 +22,6 @@ import {
   feeds,
   findPodcasts,
   followFound,
-  importFile,
   moreEpisodes,
   moveTyped,
   said,
@@ -33,6 +33,7 @@ import {
   feedWords,
   importFailureWords,
   importWords,
+  looksFollowed,
   problemWords,
 } from "../ui/src/words.ts";
 
@@ -40,8 +41,14 @@ const KEY = "k3y9f8e7d6c5b4a3f2e1";
 const PASSWORD = "correct-horse-7";
 const ADDRESS = `https://paid.example.com/rss/${KEY}`;
 const GIVEN = { address: ADDRESS, password: PASSWORD, username: "ada" };
-const TYPED = { ...GIVEN, open: false };
-const BLANK = { address: "", open: false, password: "", username: "" };
+const TYPED = { ...GIVEN, open: false, signsIn: true };
+const BLANK = {
+  address: "",
+  open: false,
+  password: "",
+  signsIn: false,
+  username: "",
+};
 
 const feed = (
   id: string,
@@ -106,6 +113,7 @@ test("the list reads again when a podcast changes, wherever it was changed", asy
   );
   assert.deepEqual(console.observers.map(({ source }) => source).toSorted(), [
     "podcasts::feeds::follow",
+    "podcasts::feeds::open",
     "podcasts::feeds::refresh",
     "podcasts::feeds::remove",
     "podcasts::feeds::resume",
@@ -142,7 +150,7 @@ test("a podcast the search found is followed by its public address", async () =>
   const registry = console.registry();
   const following = followFound(address);
   registry.mount(following);
-  registry.set(following, undefined);
+  registry.set(following, { anyway: false });
   await Effect.runPromise(
     AtomRegistry.getResult(registry, following, { suspendOnWaiting: true })
   );
@@ -172,7 +180,7 @@ test("an address that failed stays in the field, and one that was followed is go
   }
   registry.set(adding, true);
   registry.set(typed, TYPED);
-  registry.set(addTyped, undefined);
+  registry.set(addTyped, { anyway: false });
   const failure = await Effect.runPromise(
     Effect.flip(
       AtomRegistry.getResult(registry, addTyped, { suspendOnWaiting: true })
@@ -184,7 +192,7 @@ test("an address that failed stays in the field, and one that was followed is go
   assert.equal(registry.get(adding), true);
 
   refused = false;
-  registry.set(addTyped, undefined);
+  registry.set(addTyped, { anyway: false });
   await Effect.runPromise(
     AtomRegistry.getResult(registry, addTyped, { suspendOnWaiting: true })
   );
@@ -205,7 +213,7 @@ test("a typed address is sent as an open one only when the person said so, once"
   registry.mount(addTyped);
   registry.mount(typed);
   registry.set(typed, { ...BLANK, address, open: true });
-  registry.set(addTyped, undefined);
+  registry.set(addTyped, { anyway: false });
   await Effect.runPromise(
     AtomRegistry.getResult(registry, addTyped, { suspendOnWaiting: true })
   );
@@ -214,6 +222,40 @@ test("a typed address is sent as an open one only when the person said so, once"
   ]);
   // The next address starts as a private one again.
   assert.deepEqual(registry.get(typed), BLANK);
+});
+
+test("a sign-in that is not shown any more is not sent", async () => {
+  const console = fakeConsole(() => feed("a"));
+  const registry = console.registry();
+  registry.mount(addTyped);
+  registry.mount(typed);
+  registry.set(typed, { ...TYPED, signsIn: false });
+  registry.set(addTyped, { anyway: false });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, addTyped, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(console.calls, [
+    { functionId: "podcasts::feeds::add", payload: { address: ADDRESS } },
+  ]);
+});
+
+test("a podcast that looks like a followed one is followed too when the person says so", async () => {
+  const console = fakeConsole(() => feed("b"));
+  const registry = console.registry();
+  registry.mount(addTyped);
+  registry.mount(typed);
+  registry.set(typed, { ...BLANK, address: ADDRESS });
+  registry.set(addTyped, { anyway: true });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, addTyped, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(console.calls[0]?.payload, {
+    address: ADDRESS,
+    anyway: true,
+  });
+  const refusal = { _tag: "AlreadyFollowed", feed_id: "a", title: "Show a" };
+  assert.equal(looksFollowed({ ...refusal, same_address: false }), true);
+  assert.equal(looksFollowed({ ...refusal, same_address: true }), false);
 });
 
 test("closing the sheet forgets a typed address", () => {
@@ -233,7 +275,7 @@ test("an address is not sent while the console is disconnected, and stays in the
   registry.mount(addTyped);
   registry.mount(typed);
   registry.set(typed, TYPED);
-  registry.set(addTyped, undefined);
+  registry.set(addTyped, { anyway: false });
   const failure = await Effect.runPromise(
     Effect.flip(
       AtomRegistry.getResult(registry, addTyped, { suspendOnWaiting: true })
@@ -271,12 +313,15 @@ test("an import says how many were added, already there and unusable", async () 
   const registry = console.registry();
   registry.mount(importFile);
   const opml = `<opml><body><outline xmlUrl="${ADDRESS}"/></body></opml>`;
-  registry.set(importFile, new File([opml], "podcasts.opml"));
+  registry.set(importFile, {
+    file: new File([opml], "podcasts.opml"),
+    open: true,
+  });
   const counts = await Effect.runPromise(
     AtomRegistry.getResult(registry, importFile, { suspendOnWaiting: true })
   );
   assert.deepEqual(console.calls, [
-    { functionId: "podcasts::feeds::import", payload: { opml } },
+    { functionId: "podcasts::feeds::import", payload: { opml, public: true } },
   ]);
   assert.deepEqual(importWords(counts), [
     "12 added. Their episodes appear within minutes.",
@@ -290,7 +335,10 @@ test("a file too large to be a list of podcasts is not sent", async () => {
   const console = fakeConsole(() => ({}));
   const registry = console.registry();
   registry.mount(importFile);
-  registry.set(importFile, new File(["x".repeat(5_000_001)], "big.opml"));
+  registry.set(importFile, {
+    file: new File(["x".repeat(5_000_001)], "big.opml"),
+    open: false,
+  });
   const failure = await Effect.runPromise(
     Effect.flip(
       AtomRegistry.getResult(registry, importFile, { suspendOnWaiting: true })
@@ -424,7 +472,7 @@ test("a row says how much there is and how new it is, and what to do about a pro
 test("an unfollowed podcast says the show is followed under another address, and no older problem", () => {
   assert.equal(
     problemWords({ ...failing("same_show"), followed: false }),
-    "You already follow this show under another address."
+    "This looks like a show you already follow from another address. Choose Follow again to have both."
   );
   assert.equal(
     problemWords({ ...failing("timeout"), followed: false }),

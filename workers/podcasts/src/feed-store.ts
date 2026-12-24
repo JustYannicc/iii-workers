@@ -10,6 +10,7 @@ const FeedRow = Schema.Struct({
   added_ms: Schema.Finite,
   address: Text,
   alike: Schema.String,
+  apart: Schema.Finite,
   author: Text,
   checked_ms: Whole,
   description: Schema.String,
@@ -87,8 +88,9 @@ export interface Claim {
 }
 
 /**
- * The feed that is the show another claims to be, when the two have an episode in common: any feed
- * can write any id. A paid edition often gives the public show's id, and the two are kept apart.
+ * The followed feed that is, by all it says, the show another claims to be: the same id or address,
+ * and an episode in common. All of that can be copied, so it only ever asks the person, and nothing
+ * is taken over on it. A paid edition often gives the public show's id, and the two are kept apart.
  */
 export const feedClaimed = (
   { alikes, episodes, isPrivate, showId }: Claim,
@@ -99,11 +101,11 @@ export const feedClaimed = (
     const [found] = yield* read(
       FeedRow,
       sql`SELECT f.* FROM podcasts_feeds f
-          WHERE f.id <> ${not} AND f.private = ${isPrivate ? 1 : 0}
+          WHERE f.id <> ${not} AND f.followed = 1 AND f.private = ${isPrivate ? 1 : 0}
             AND (f.podcast_guid = ${showId ?? ""} OR ${sql.in("f.alike", alikes)})
             AND EXISTS (SELECT 1 FROM podcasts_episodes e
               WHERE e.feed_id = f.id AND ${sql.in("e.guid", episodes)})
-          ORDER BY f.followed DESC LIMIT 1`
+          LIMIT 1`
     );
     return found;
   });

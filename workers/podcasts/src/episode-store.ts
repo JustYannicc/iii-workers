@@ -128,6 +128,51 @@ export const unlist = (ids: readonly string[]) =>
     }
   });
 
+/** Takes their feed's id off episodes it was given to before, for the one it stands for now. */
+export const outname = (ids: readonly string[]) =>
+  Effect.gen(function* outnaming() {
+    const sql = yield* SqlClient.SqlClient;
+    for (const batch of Arr.chunksOf(ids, 500)) {
+      yield* run(
+        sql`UPDATE podcasts_episodes SET guid = id WHERE ${sql.in("id", batch)}`
+      );
+    }
+  });
+
+/** Most episodes kept of one feed. */
+const MOST_KEPT = 10_000;
+
+/** Lets go of the oldest episodes a feed lists no more, past the most kept, unless begun or heard. */
+export const trimEpisodes = (feedId: string) =>
+  Effect.gen(function* trimming() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* run(
+      sql`DELETE FROM podcasts_episodes WHERE feed_id = ${feedId} AND listed = 0
+            AND position_seconds IS NULL AND finished = 0 AND id NOT IN (
+              SELECT id FROM podcasts_episodes WHERE feed_id = ${feedId}
+              ORDER BY listed DESC, sort_ms DESC LIMIT ${MOST_KEPT})`
+    );
+  });
+
+/**
+ * Takes the links off every episode of a feed that is private from now on. Those it still lists are
+ * written anew at its next read.
+ */
+export const hideLinks = (feedId: string) =>
+  Effect.gen(function* hiding() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* run(
+      sql`UPDATE podcasts_episodes SET ${sql.update({
+        chapters: null,
+        digest: "",
+        image: null,
+        media: "[]",
+        transcripts: "[]",
+        website: null,
+      })} WHERE feed_id = ${feedId}`
+    );
+  });
+
 const EPISODE = `SELECT e.*, f.title AS show, f.private AS private, f.host AS host
   FROM podcasts_episodes e JOIN podcasts_feeds f ON f.id = e.feed_id`;
 

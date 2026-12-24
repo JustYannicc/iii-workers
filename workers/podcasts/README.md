@@ -24,7 +24,7 @@ It needs iii's `cron`, `database` with a SQLite connection (the one named `prima
 iii call podcasts::search query="night trains"
 # { "podcasts": [ { "title": "…", "author": "…", "address": "https://example.com/feed.xml" } ] }
 
-iii call podcasts::feeds::follow address=https://example.com/feed.xml
+iii call podcasts::feeds::follow address=https://example.com/feed.xml public=true
 # { "id": "…", "title": "…", "episodes": 212, "latest_at": "…", … }
 
 iii call podcasts::episodes::list since=2026-12-01T00:00:00Z limit=10
@@ -40,7 +40,7 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 | --- | --- | --- |
 | `refresh_minutes` | `60` | How often each followed feed is read again |
 | `timeout_seconds` | `20` | How long a host may take to send its feed |
-| `largest_feed_megabytes` | `30` | A larger feed is not read; of any feed, the newest 10,000 episodes are kept |
+| `largest_feed_megabytes` | `30` | A larger feed is not read; of any feed, the newest 10,000 episodes are kept beside those begun or heard |
 | `new_within_days` | `14` | An episode that appears now but came out longer ago is kept, not reported |
 | `poll_seconds` | `30` | How soon a new episode is reported once its feed was read |
 | `event_attempts` | `5` | Tries at reporting an episode before it is passed over |
@@ -57,9 +57,9 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 | `podcasts::feeds::list`, `podcasts::feeds::get` | The feeds, and why one could not be read lately | `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::refresh` | Reads one feed now | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |
 | `podcasts::feeds::unfollow`, `podcasts::feeds::resume` | Stops reading a feed, and takes it up again | `NoSuchFeed`, `StoreUnavailable` |
-| `podcasts::feeds::remove` | Deletes a feed, its episodes and positions, and the address kept for it | `FeedRefused`, `NoSuchFeed`, `StoreUnavailable` |
+| `podcasts::feeds::remove` | Deletes a feed, its episodes and positions, and the address kept for it, when the title given is the feed's | `FeedRefused`, `NoSuchFeed`, `NotThatFeed`, `StoreUnavailable` |
 | `podcasts::episodes::list`, `podcasts::episodes::get` | Episodes newest first, by feed, time or words; one with its recording, chapters and transcripts | `NoSuchEpisode`, `StoreUnavailable` |
-| `podcasts::feeds::add`, `podcasts::feeds::move`, `podcasts::feeds::import` | The console page's own: a typed address, a feed's new address, another app's exported list (OPML) | `FeedRefused`, `AlreadyFollowed`, `NoSuchFeed`, `StoreUnavailable` |
+| `podcasts::feeds::add`, `podcasts::feeds::move`, `podcasts::feeds::open`, `podcasts::feeds::import` | The console page's own: a typed address, a feed's new address, a private feed that is free after all, another app's exported list (OPML) | `FeedRefused`, `AlreadyFollowed`, `NoSuchFeed`, `StoreUnavailable` |
 
 `FeedRefused` carries a `reason` and the feed's host, never its address.
 
@@ -70,8 +70,9 @@ The service is `podcasts`: `watching::subscriptions::list` has the shows, `watch
 ## What stays the same thing
 
 - **A feed** keeps its id when it moves. It moves when its host redirects there for good (every hop a 301 or 308), or when the feed names a new address and the feed there has an episode of this one; until that is so, it is asked again at every read. A feed's word alone moves nothing. Nothing moves from HTTPS to HTTP, a feed with a sign-in never to another host, and a public feed never to an address that holds a key.
-- **One show followed twice** is refused with `AlreadyFollowed`: the same address in another spelling, or a feed that gives the same Podcasting 2.0 id or names the other's address, and shares an episode with it. Any feed can claim any id, so the id alone says nothing. When that shows only later, as after an import or a move, the feed is no longer followed and says so (`problem.reason: "same_show"`). A paid edition and the free one of a show often share an id and are kept apart. An unfollowed show followed again is the same feed, read from the address just given.
-- **An episode** keeps its id when its title, notes or file change. When a host gives every episode a new id, as after a move, an episode is known by the time it came out, with its title or its recording.
+- **One address is followed once.** The same address in another spelling, or one its host sends to for good, is `AlreadyFollowed`; when two feeds come to one address later, the one that came is no longer followed and says so (`problem.reason: "same_show"`). An unfollowed feed followed again at its own address is the same feed.
+- **A feed that looks like a followed show** has its Podcasting 2.0 id or names its address, and shares an episode with it. All of that is public and can be copied, so nothing is ever taken over on it. Following it is refused with `same_address: false`, and `anyway: true` follows it beside the other; an imported one stops as `same_show` until the person follows it again. A paid edition and the free one of a show are kept apart without a question.
+- **An episode** keeps its id when its title, notes or file change. When a host gives every episode a new id, as after a move, an episode is known by the time it came out, with its title or its recording. An id a feed gives to several recordings counts as none, and one whose title, date and file are all others is another episode.
 - **A feed that replaces everything it lists** reports only what is dated after all that is known, so its archive is not news. An undated episode among them is not reported either. One new episode alone is always news: some feeds list only their latest.
 - **What a feed no longer lists** is kept, with `listed: false`. An empty or broken answer changes nothing: the feed says why under `problem` and is tried again later each time, up to a day apart, or as long as the host asks.
 
@@ -81,7 +82,7 @@ The service is `podcasts`: `watching::subscriptions::list` has the shows, `watch
 
 A paid show gives each listener an address of their own, and whoever has it hears the show as them. So:
 
-- An address that may hold a key is kept in iii's `secrets`, readable by this worker alone. On the Podcasts page that is every address the person does not say is open to anyone. For an agent's `podcasts::feeds::follow` and an imported list it is every address that is not words and short numbers all through; many public hosts name shows by an id, and `public: true` says it is one.
+- A feed is private until somebody says it is not: a key can look like a word, so no address is judged by its looks. The Podcasts page has a box for it when a feed is added or a list is imported, and "It is free, not private" for one already followed; `podcasts::feeds::follow` has `public: true`. A private address is kept in iii's `secrets`, readable by this worker alone. One with a sign-in, or that plainly holds a key (`auth=`, `/private/`, a paid-podcast service), never becomes public.
 - No address of a private feed is ever answered, logged, reported or written to the database: not its own, nor those of its recordings, pictures, chapters or pages. Addresses in its show notes become the name of the site, and the feed's key is taken out wherever else it stands. Failures name the host only.
 - `podcasts::feeds::follow` refuses an address that plainly holds a key (`PrivateAddress`), since it was then already in a chat or a trace. The person types it on the Podcasts page, whose functions refuse every other caller and every observer, or keeps it as a secret with `podcasts` among its consumers and gives the secret's name.
 - Ids say nothing: a feed's and an episode's are random. What a private feed's are found again by (its address, the show's id, the feed's guids) is kept as an HMAC whose key is in `secrets`, `podcasts.marks-key`. Without that key its episodes are known by title and time alone.
@@ -99,6 +100,7 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 `podcasts::on-episode` is raised for each new episode of a followed feed, at least once while observed; dedupe on `event_id`, `podcasts/<episode id>`. It carries `episode_id`, `feed_id` and `published_at`, and for a public feed the `show` and `title`. A private feed's carries no words. Read the episode with `podcasts::episodes::get`.
 
 - Following a feed reports none of the episodes it has, nor does taking it up again.
+- At most 500 episodes of one feed are reported at one read.
 - What appears late but came out more than `new_within_days` ago is kept and not reported.
 - The first look ever starts from now: what came before anything observed is not raised. After that, what comes while nothing observes waits for the first observer back.
 - The look behind it reads this worker's table and asks no podcast host. It follows the nine rules of [`changes()`](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#changes), with `event_attempts` tries and `due_limit` waiting.
@@ -107,7 +109,7 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 
 ## Permissions
 
-Agents may search, follow, read and unfollow. `podcasts::feeds::remove` deletes for good: put it in the deployment's `always_ask`. The page's three functions and the events are denied.
+Agents may search, follow, read and unfollow. `podcasts::feeds::remove` deletes for good: put it in the deployment's `always_ask`. The page's four functions and the events are denied.
 
 ## Observability
 

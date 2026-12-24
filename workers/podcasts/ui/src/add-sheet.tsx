@@ -31,7 +31,7 @@ import {
   searchWords,
   typed,
 } from "./state.ts";
-import { failureWords, foundWords } from "./words.ts";
+import { failureWords, foundWords, looksFollowed } from "./words.ts";
 
 type Found = (typeof search.output.Type)["podcasts"][number];
 type Feeds = readonly (typeof Feed.Type)[];
@@ -39,6 +39,19 @@ type Feeds = readonly (typeof Feed.Type)[];
 /** The podcasts in the list that are no longer followed. */
 const stoppedOf = (feeds: Feeds) =>
   new Set(feeds.filter((feed) => !feed.followed).map((feed) => feed.id));
+
+/** Follows a podcast the person says is wanted beside one that looks like the same show. */
+const FollowAnyway = ({ onPress }: { readonly onPress: () => void }) => (
+  <Button
+    className="self-start"
+    onClick={onPress}
+    size="sm"
+    type="button"
+    variant="outline"
+  >
+    Follow it too
+  </Button>
+);
 
 /** One podcast the search found. */
 const FoundRow = ({
@@ -72,7 +85,7 @@ const FoundRow = ({
             aria-label={`Follow ${found.title}`}
             disabled={followed.waiting}
             onClick={() => {
-              followIt(undefined);
+              followIt({ anyway: false });
             }}
             size="sm"
             type="button"
@@ -84,6 +97,15 @@ const FoundRow = ({
       </div>
       {AsyncResult.isFailure(followed) && !followed.waiting && !inList ? (
         <Problem words={failureWords(failureOf(followed), stoppedOf(feeds))} />
+      ) : null}
+      {AsyncResult.isFailure(followed) &&
+      !followed.waiting &&
+      looksFollowed(failureOf(followed)) ? (
+        <FollowAnyway
+          onPress={() => {
+            followIt({ anyway: true });
+          }}
+        />
       ) : null}
     </li>
   );
@@ -174,11 +196,20 @@ const AddressForm = ({ feeds }: { readonly feeds: Feeds }) => {
       onSubmit={(event) => {
         event.preventDefault();
         if (given.address.trim() !== "") {
-          addIt(undefined);
+          addIt({ anyway: false });
         }
       }}
     >
-      <AddressFields busy={added.waiting} mayBeOpen problem={problem} />
+      <AddressFields busy={added.waiting} problem={problem} />
+      {AsyncResult.isFailure(added) &&
+      !added.waiting &&
+      looksFollowed(failureOf(added)) ? (
+        <FollowAnyway
+          onPress={() => {
+            addIt({ anyway: true });
+          }}
+        />
+      ) : null}
       <Button
         className="self-end"
         disabled={added.waiting || given.address.trim() === ""}
