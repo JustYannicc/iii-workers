@@ -8,6 +8,7 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  CannotTellVersion,
   ChangedMeanwhile,
   deleteAnyEvent,
   deleteCalendar,
@@ -15,6 +16,7 @@ import {
   describeDeleteCalendar,
   describeMoveAny,
   describeTransferCalendar,
+  duplicateAnyEvent,
   moveAnyEvent,
   moveEvent,
   NotWhatWasApproved,
@@ -57,6 +59,7 @@ const met = {
   organizer_now: null,
   repeats_now: false,
   start_now: "2026-12-09T10:00:00-06:00",
+  version: '"1"',
   summary_now: "Plants",
 };
 const moved = {
@@ -156,6 +159,84 @@ for (const { name, run } of changes(changing)) {
     assert.deepEqual(sent, []);
   });
 }
+
+/** An event Google says is another version than the one the person read. */
+const newer = (event: Fields) =>
+  there({ event: { ...event, etag: '"2"' }, rules: MINE_ALONE });
+/** An event of which Google does not say the version. */
+const unsaid = ({ etag: _etag, ...event }: Fields) =>
+  there({ event, rules: MINE_ALONE });
+
+const copied = {
+  ...met,
+  destination: GARDEN_ID,
+  destination_name: "Team",
+  public_destination: false,
+  public_details: false,
+};
+const HELD = '"1"';
+
+test("an event changed while the person decided is left alone, whatever they approved", async () => {
+  const asking = changes(newer).filter(
+    ({ name }) => name.endsWith("-any") || name === "respond"
+  );
+  assert.equal(asking.length, 4);
+  for (const run of [
+    ...asking.map((each) => each.run),
+    async () => await allowed(duplicateAnyEvent, copied, newer(MET)),
+    // A change that asks nobody is held to the version too, when the caller names it.
+    async () =>
+      await runs(
+        updateEvent,
+        { ...which, summary: "Beds", version: HELD },
+        newer(OWN)
+      ),
+    async () =>
+      await runs(deleteEvent, { ...which, version: HELD }, newer(OWN)),
+    async () =>
+      await runs(
+        moveEvent,
+        { ...which, destination: GARDEN_ID, version: HELD },
+        newer(OWN)
+      ),
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one approval at a time.
+    const { changes: sent, failure } = await run();
+    assert.ok(failure instanceof ChangedMeanwhile, JSON.stringify(failure));
+    assert.deepEqual(sent, []);
+  }
+});
+
+test("without a version named, a change that asks nobody is meant for the event as it is", async () => {
+  const { changes: sent, result } = await runs(
+    updateEvent,
+    { ...which, summary: "Beds" },
+    newer(OWN)
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.version, '"2"');
+  assert.equal(sent[0]?.headers?.["if-match"], '"2"');
+});
+
+for (const { name, run } of changes(unsaid)) {
+  test(`${name} does nothing while Google does not say which version it is`, async () => {
+    const { changes: sent, failure } = await run();
+    assert.ok(failure instanceof CannotTellVersion, JSON.stringify(failure));
+    assert.deepEqual(sent, []);
+  });
+}
+
+test("a version Google says at the first look only is no version either", async () => {
+  let looks = 0;
+  const { changes: sent, failure } = await runs(deleteEvent, which, (asked) => {
+    if (asked.path.endsWith("/events/e1")) {
+      looks += 1;
+    }
+    return (looks > 1 ? unsaid(OWN) : there())(asked);
+  });
+  assert.ok(failure instanceof CannotTellVersion, JSON.stringify(failure));
+  assert.deepEqual(sent, []);
+});
 
 test("Google's refusal of another version says that nothing was done, and any other refusal stays", async () => {
   for (const [status, tag] of [
@@ -306,7 +387,7 @@ test("the line says that others are called the same, with the id", async () => {
   );
 });
 
-test("a series with guests moves between calendars of two names, whose ids are left out", async () => {
+test("a series with guests moves between calendars of two names, whose ids go where room is short", async () => {
   const input = {
     ...met,
     ...moved,
@@ -318,6 +399,17 @@ test("a series with guests moves between calendars of two names, whose ids are l
   const line = await lineOf(describeMoveAny, input);
   assert.doesNotMatch(line, /\(id|REFUSED|refused/u);
   assert.match(line, /"Team".*"Garden and greenhouse"/u);
+  // With room, the ids are there: another calendar in the list may have the same name.
+  assert.match(
+    await lineOf(describeMoveAny, {
+      ...met,
+      ...moved,
+      destination_name: "Garden",
+      guests_now: 0,
+      summary_now: "Pots",
+    }),
+    /"Team" \(id c_team1\).*"Garden" \(id …_garden1\)/u
+  );
   assert.match(
     await lineOf(describeMoveAny, { ...met, ...moved }),
     /"Team" \(id c_team1\).*"Team" \(id …_garden1\)/u

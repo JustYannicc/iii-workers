@@ -45,6 +45,7 @@ import { at, functions, google, withConnect } from "./harness.ts";
 const allDay = {
   end: { date: "2026-12-10" },
   iCalUID: "offsite@example.com",
+  etag: '"1"',
   id: "d1",
   organizer: { email: "ada@example.com", self: true },
   start: { date: "2026-12-09" },
@@ -54,6 +55,7 @@ const allDay = {
 const zoneless = {
   end: { dateTime: "2026-12-09T11:00:00Z" },
   hangoutLink: "https://meet.google.com/abc-defg-hij",
+  etag: '"1"',
   id: "t1",
   organizer: { email: "ada@example.com", self: true },
   start: { dateTime: "2026-12-09T10:00:00Z" },

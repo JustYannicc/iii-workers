@@ -10,8 +10,7 @@ import {
   account,
   BadTimes,
   calendarId,
-  ChangedMeanwhile,
-  EventCancelled,
+  NotThatEvent,
   WriteFailure,
 } from "./common.ts";
 import { isReal } from "./shapes.ts";
@@ -162,8 +161,7 @@ export const SendFailure = Schema.Union([
 export const EventSendFailure = Schema.Union([
   SendFailure,
   BadTimes,
-  ChangedMeanwhile,
-  EventCancelled,
+  NotThatEvent,
 ]);
 
 /** What every function that waits for the person says of it. */
@@ -225,6 +223,10 @@ export const onEvent = {
   }),
   summary_now: Schema.NullOr(Schema.String).annotate({
     description: `Its title now; null when it has none. ${READ}`,
+  }),
+  version: Schema.String.annotate({
+    description:
+      "The version these were read from, as google-calendar::events::get gives it. Once somebody changed anything of the event since, also while the person decides, nothing is done.",
   }),
 };
 

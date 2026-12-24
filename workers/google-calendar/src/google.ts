@@ -271,6 +271,7 @@ export const toEvent = (calendarId: string, event: GoogleEvent): Event => ({
   recurring_event_id: event.recurringEventId ?? null,
   status: event.status ?? "confirmed",
   summary: event.summary ?? null,
+  version: event.etag ?? null,
   visibility: event.visibility ?? "default",
   when: whenOf(event),
 });

@@ -23,6 +23,7 @@ export {
   AlreadyThere,
   BadTimes,
   CannotTellUid,
+  CannotTellVersion,
   ChangedMeanwhile,
   EventCancelled,
   Failure,

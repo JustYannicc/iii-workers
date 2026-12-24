@@ -10,8 +10,8 @@ import {
   account,
   BadTimes,
   calendarId,
-  ChangedMeanwhile,
-  EventCancelled,
+  NotThatEvent,
+  version,
 } from "./common.ts";
 import { CalendarId, Event, EventTime, TimeZone } from "./shapes.ts";
 
@@ -21,9 +21,14 @@ export const deleteEvent = defineFunction({
   ...writes,
   description:
     "Deletes an event without guests from a Google Calendar that is not somebody else's primary one; for a repeating event, every occurrence, for an occurrence's id, that one. Google Calendar's bin keeps it for 30 days, where the person can restore it. An event with guests or one another calendar organizes, any in somebody else's primary calendar, a repeating one with dates changed one by one, an out of office or a working location, which others see, and one Google made from a mail or a contact fail with AsksFirst, deleting nothing: google-calendar::events::delete-any does those, once the person approved it.",
-  error: Schema.Union([RunFailure, ChangedMeanwhile, EventCancelled]),
+  error: Schema.Union([RunFailure, NotThatEvent]),
   id: "google-calendar::events::delete",
-  input: Schema.Struct({ account, calendar_id: calendarId, id: eventId }),
+  input: Schema.Struct({
+    account,
+    calendar_id: calendarId,
+    id: eventId,
+    version,
+  }),
   keeps:
     "Google Calendar's bin keeps the event for 30 days, where the person can restore it.",
   onBehalf: "nobody_else",
@@ -34,7 +39,7 @@ export const moveEvent = defineFunction({
   ...writes,
   description:
     "Moves an event without guests between two calendars nobody else was given access to; the second becomes its organizer, and moving it back undoes it. A label belongs to its calendar, and Google does not say whether the event keeps it: before has it, for google-calendar::events::update once it is back. An event with guests or one another calendar organizes, a repeating one with dates changed one by one, and a calendar somebody else has access to, whether it leaves it or goes there, fail with AsksFirst, moving nothing: google-calendar::events::move-any does those, once the person approved it.",
-  error: Schema.Union([RunFailure, ChangedMeanwhile, EventCancelled]),
+  error: Schema.Union([RunFailure, NotThatEvent]),
   id: "google-calendar::events::move",
   input: Schema.Struct({
     account,
@@ -43,6 +48,7 @@ export const moveEvent = defineFunction({
       description: "The calendar it moves to.",
     }),
     id: eventId,
+    version,
   }),
   onBehalf: "nobody_else",
   output: Schema.Struct({
