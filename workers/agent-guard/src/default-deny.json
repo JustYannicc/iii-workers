@@ -648,6 +648,10 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
   {
+    "glob": "google-docs::extensions::run",
+    "why": "Runs an Apps Script function with the account's rights, which no single approval bounds. It refuses for now."
+  },
+  {
     "glob": "home::backups::restore",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },

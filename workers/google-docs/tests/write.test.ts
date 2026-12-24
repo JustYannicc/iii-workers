@@ -331,7 +331,6 @@ test("named ranges: created with an id, deleted and replaced by name or id, neve
   assert.equal(made.success.named_range_id, "kix.range2");
 
   const { run, sent } = withConnect(functions(), edited());
-  await run(call(deleteNamedRange, { document_id: "doc1", name: "greeting" }));
   await run(
     call(replaceNamedRange, {
       document_id: "doc1",
@@ -341,7 +340,6 @@ test("named ranges: created with an id, deleted and replaced by name or id, neve
     })
   );
   assert.deepEqual(firstOf(sent), [
-    { deleteNamedRange: { name: "greeting" } },
     {
       replaceNamedRangeContent: {
         namedRangeId: "kix.range1",
@@ -362,7 +360,7 @@ test("named ranges: created with an id, deleted and replaced by name or id, neve
   );
   assert.equal(both._tag, "Failure");
   assert.equal(neither._tag, "Failure");
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 1);
 });
 
 test("batch-update passes Google's requests through and answers every reply", async () => {

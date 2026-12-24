@@ -2,41 +2,57 @@
 // and pages, and dropdowns with their lists of options.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { defineFunction } from "iii-effect/contract";
+import { asking, change, closed } from "google-suite/asking";
+import { fitted, quoted, whole } from "google-suite/words";
 
 import {
+  account,
+  documentId,
+  documentTitle,
   Edited,
   editedFields,
   Failure,
   inSegment,
   insertAt,
+  placed,
   plain,
+  segmentId,
+  tabId,
+  TabNotFound,
   target,
 } from "./fields.ts";
 
-export const insertPerson = defineFunction({
-  ...writes,
-  description:
-    "Inserts a person chip into a Google Doc, as typing @ and a name does: it shows their name and links to their email address.",
-  error: Failure,
-  id: "google-docs::person-chips::insert",
-  input: Schema.Struct({
-    ...inSegment,
-    email: Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u)),
-    index: insertAt,
-    name: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "The name shown in place of the address.",
-      })
-    ),
-  }),
-  output: Edited,
-});
+export const { contract: insertPerson, describe: describeInsertPerson } =
+  asking({
+    description:
+      "Inserts a person chip into a Google Doc, as typing @ and a name does: it shows their name and links to their email address, and gives them no access. Google does not say whether they are told. To only write a name, use google-docs::text::insert.",
+    error: Schema.Union([Failure, TabNotFound]),
+    id: "google-docs::person-chips::insert",
+    input: Schema.Struct({
+      account,
+      document_id: documentId,
+      document_title: documentTitle,
+      email: Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u)),
+      index: insertAt,
+      name: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "The name shown in place of the address.",
+        })
+      ),
+      segment_id: segmentId,
+      tab_id: tabId,
+    }),
+    line: (input) =>
+      fitted(
+        (most) =>
+          `Mention ${whole(input.email)}${input.name === undefined ? "" : `, shown as ${quoted(input.name, most)},`} in the Google Doc ${whole(input.document_title)}${placed(input)}. Google may tell them`,
+        input.account
+      ),
+    output: Edited,
+  });
 
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#DateElementProperties
-export const insertDate = defineFunction({
-  ...writes,
+export const insertDate = change({
   description:
     "Inserts a date chip into a Google Doc, as typing @today or a date does.",
   error: Failure,
@@ -79,10 +95,9 @@ export const insertDate = defineFunction({
   output: Edited,
 });
 
-export const insertRichLink = defineFunction({
-  ...writes,
+export const insertRichLink = change({
   description:
-    "Inserts a link chip into a Google Doc, as pasting a link and choosing the chip does: a Drive file, a Calendar event, a YouTube video or another page Google recognises, shown with its title.",
+    "Inserts a link chip into a Google Doc, as pasting a link and choosing the chip does: a Drive file, a Calendar event, a YouTube video or another page Google recognises, shown with its title, which everyone who can read the document then reads too.",
   error: Failure,
   id: "google-docs::link-chips::insert",
   input: Schema.Struct({
@@ -105,13 +120,12 @@ const DropdownOption = Schema.Struct({
   ),
 });
 
-const options = Schema.Array(DropdownOption).check(
+const options = Schema.Array(closed(DropdownOption)).check(
   Schema.isMinLength(2),
   Schema.isMaxLength(50)
 );
 
-export const createDropdownDefinition = defineFunction({
-  ...writes,
+export const createDropdownDefinition = change({
   description:
     "Defines a dropdown's list of options in a Google Doc (2 to 50), as Insert > Dropdown does; place it with google-docs::dropdowns::insert.",
   error: Failure,
@@ -133,8 +147,7 @@ export const createDropdownDefinition = defineFunction({
   }),
 });
 
-export const updateDropdownDefinition = defineFunction({
-  ...writes,
+export const updateDropdownDefinition = change({
   description:
     "Changes a dropdown's title or options in a Google Doc. options is the whole new list; a chip showing a removed option needs a replacement in replacements.",
   error: Failure,
@@ -160,18 +173,28 @@ export const updateDropdownDefinition = defineFunction({
   output: Edited,
 });
 
-export const deleteDropdownDefinition = defineFunction({
-  ...writes,
+export const deleteDropdownDefinition = change({
   description:
-    "Deletes a dropdown's list of options from a Google Doc; Google refuses while a chip still uses it.",
+    "Deletes a dropdown's list of options from a Google Doc; Google refuses while a chip still uses it. It answers the list in before, which google-docs::dropdowns::define makes again.",
   error: Failure,
   id: "google-docs::dropdowns::delete-definition",
   input: Schema.Struct({ ...plain, definition_id: Schema.String }),
-  output: Edited,
+  output: Schema.Struct({
+    ...editedFields,
+    before: Schema.Struct({
+      definition_id: Schema.String,
+      options: Schema.Array(
+        Schema.Struct({
+          display_value: Schema.String,
+          option_id: Schema.String,
+        })
+      ),
+      title: Schema.NullOr(Schema.String),
+    }),
+  }),
 });
 
-export const insertDropdown = defineFunction({
-  ...writes,
+export const insertDropdown = change({
   description:
     "Places a dropdown chip in a Google Doc from a list made with google-docs::dropdowns::define, showing one option (the first unless given).",
   error: Failure,
@@ -185,8 +208,7 @@ export const insertDropdown = defineFunction({
   output: Schema.Struct({ ...editedFields, dropdown_id: Schema.String }),
 });
 
-export const selectDropdown = defineFunction({
-  ...writes,
+export const selectDropdown = change({
   description:
     "Picks another option in a dropdown chip of a Google Doc, as clicking it does.",
   error: Failure,

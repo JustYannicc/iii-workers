@@ -88,7 +88,7 @@ Writing and formatting:
 | `google-docs::dropdowns::define`, `google-docs::dropdowns::update-definition`, `google-docs::dropdowns::delete-definition`, `google-docs::dropdowns::insert`, `google-docs::dropdowns::select` | Dropdown chips: their list of options, placing one, picking an option |
 | `google-docs::named-ranges::create`, `google-docs::named-ranges::delete`, `google-docs::named-ranges::replace` | A name on a range that survives edits, removing it, and replacing the text it covers |
 | `google-docs::tabs::create`, `google-docs::tabs::update`, `google-docs::tabs::delete` | Tabs: added, renamed, given an icon, moved or nested, deleted |
-| `google-docs::documents::batch-update` | Google's own requests, applied together, all or none; answers every reply |
+| `google-docs::documents::batch-update` | Several edits at once, as Google's own requests, all or none, of the kinds that change content or formatting; answers every reply |
 
 Comments and suggestions:
 
@@ -100,7 +100,9 @@ Comments and suggestions:
 | `google-docs::suggestions::create` | Proposing edits for the document's editors to accept or reject, once the person approves |
 | `google-docs::suggestions::accept`, `google-docs::suggestions::reject`, `google-docs::suggestions::delete` | Accepting or rejecting a suggested edit, or withdrawing the account's own |
 
-`google-docs::suggestions::create` proposes edits instead of making them, as in Suggesting mode, and answers the `suggestion_ids` it made. It takes Google's requests, as `google-docs::documents::batch-update` does, but only the kinds that change content or formatting: no comment, assignee or person's chip, which reach people by themselves. Google refuses suggestions for tabs, named ranges, column widths and deleting headers and footers. Google may [email the document's owner](https://support.google.com/docs/answer/6033474) about a suggestion, so it is a function of its own that runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); the edits themselves refuse `suggest: true`.
+Each function above that changes a comment or a suggestion, and `google-docs::person-chips::insert`, reaches someone or takes something away for good, so it runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). Such a call names what an id does not tell them: the document's title, who began the thread and with which words, the text a comment goes on, whose replies go with a deletion. The worker reads those again once the person approved and changes nothing when the document has it otherwise (`NotWhatWasApproved`); the change goes out at the revision it read. A call that names more people than the 256 characters a person is shown can hold is refused.
+
+`google-docs::suggestions::create` proposes edits instead of making them, as in Suggesting mode, and answers the `suggestion_ids` it made. It takes Google's requests, but only the kinds that change content or formatting: no comment, assignee or person's chip. Google refuses suggestions for tabs, named ranges, column widths and deleting headers and footers. Google may [email the document's owner](https://support.google.com/docs/answer/6033474) about a suggestion, so the edits themselves refuse `suggest: true`.
 
 Comments and suggestions go through the Docs API itself: `documents.batchUpdate` has `insertComment`, `addCommentReply`, `updateCommentPost`, `deleteComment`, `deleteCommentReply`, `acceptSuggestion`, `rejectSuggestion` and `deleteSuggestion`, and `documents.get` answers the threads with `commentsViewMode` ([request reference](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request), [comments and suggestions](https://developers.google.com/workspace/docs/api/how-tos/suggestions)). So they need no Drive scope and no other worker. Google may apply an edit and still fail to save its comment or suggestion threads; such an answer is `UnexpectedAnswer`, and the document should be read before trying again.
 
@@ -155,6 +157,8 @@ Not offered yet, and needing another worker than Drive's:
 | `ServiceRefused` | Google answered with an error: 404 for a document the account cannot see, 400 for an index outside the document, a part of a table, or a `required_revision_id` that is no longer current | Read its `reason`; read the document again before another edit |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For an edit, read the document before sending it again: it may have happened |
 | `TabNotFound` | The document has no tab with that `tab_id` | Pick one of the `tabs` it lists |
+| `NeedsPersonApproval` | The function reaches others and the person has not approved exactly this call | Ask the person; its `reason` says which case it is |
+| `NotWhatWasApproved` | The document, thread or text is not what the approved call says; nothing was changed | Read it again and ask with what it says now |
 | `NotOffered` | This worker cannot do it yet | Read its `reason` and `planned_route`; a person does it in the editor or Drive meanwhile |
 | `ServiceUnavailable` from `google-docs::documents::create` or a file function | The google-drive worker is not running on the engine, or did not answer a read in time | Start it, with Drive turned on for the account |
 | `UnexpectedAnswer` from `google-docs::documents::create` or a file function | The google-drive worker stopped or did not answer in the middle of a change | Look in Drive before sending it again: the document may exist, or the change may have happened |
@@ -163,7 +167,11 @@ Not offered yet, and needing another worker than Drive's:
 
 ## Permissions
 
-`google-docs::documents::get`, `google-docs::documents::text`, `google-docs::text::find`, `google-docs::documents::count`, `google-docs::comments::list` and `google-docs::suggestions::list` change nothing, but they read a person's documents and what people wrote about them, so none is open to agents without approval until a rule decides what an agent may read unattended. Every other function creates or changes something in the person's name and needs approval. `google-docs::on-config-change` is denied to agents.
+`google-docs::documents::get`, `google-docs::documents::text`, `google-docs::text::find`, `google-docs::documents::count`, `google-docs::comments::list` and `google-docs::suggestions::list` change nothing, but they read a person's documents and what people wrote about them, so none is open to agents without approval until a rule decides what an agent may read unattended.
+
+The worker holds every function that comments, answers or decides on a suggestion, or mentions a person, to the person's approval of that call. The other edits run without asking: they give nobody access, Google emails only [those who asked for it for that document](https://support.google.com/docs/answer/91588), and a person can bring back an [earlier version](https://support.google.com/docs/answer/190843). No Google API can, and Google does not say whether that brings back comments and suggestions on what was removed, nor that it keeps named ranges and dropdown lists: `google-docs::named-ranges::delete` and `google-docs::dropdowns::delete-definition` answer what they removed in `before`. No edit looks whose document it is: one that anyone with the link may edit can be somebody else's, who then reads what is written there. `google-docs::documents::batch-update` takes only the kinds of request those edits send.
+
+`google-docs::documents::share`, `google-docs::documents::publish`, `google-docs::documents::move` and `google-docs::approvals::request` reach others and do not ask by themselves yet, so a deployment has to hold them. `google-docs::extensions::run` and `google-docs::on-config-change` are denied to agents.
 
 ## Wide events
 
@@ -184,10 +192,11 @@ Each call's event carries the document's id, the tab, counts (paragraphs, elemen
 | `src/service.ts` | Google Docs in the Google suite: its address and scope |
 | `src/fields.ts` | The fields and failures functions share |
 | `src/contracts.ts` | Creating a document and raw batch updates; every contract is exported from here |
-| `src/reading.ts`, `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts` | The contracts, by what they do |
+| `src/reading.ts`, `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts`, `src/comment-asks.ts`, `src/suggesting.ts` | The contracts, by what they do; `src/edit-kinds.ts` the requests a batch takes |
 | `src/files.ts`, `src/files-live.ts`, `src/sharing-live.ts`, `src/drive.ts` | The document as a file, through the Drive worker: its contracts, their handlers, and the one way they call Drive |
-| `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts` | The functions that are not offered yet, and the one way they refuse |
-| `src/read.ts`, `src/write.ts`, `src/structure-live.ts`, `src/tables-live.ts`, `src/chips-live.ts`, `src/comments-live.ts` | Their handlers; `src/functions.ts` lists them all |
+| `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts`, `src/refusals.ts` | The functions that are not offered yet, and the one way they refuse |
+| `src/read.ts`, `src/write.ts`, `src/structure-live.ts`, `src/tables-live.ts`, `src/chips-live.ts`, `src/comments-live.ts`, `src/comment-asks-live.ts` | Their handlers; `src/functions.ts` lists them all |
+| `src/threads-now.ts`, `src/names-now.ts`, `src/describing.ts` | What an approved call is held to, read again; what a deletion hands back; the lines a person approving a call reads |
 | `src/document.ts`, `src/parts.ts`, `src/threads.ts` | Google's document, comments and suggestions, and how they become answers |
 | `src/batch.ts` | One batchUpdate per edit, and the pieces of a request |
 | `src/settings.ts` | How much one answer carries |
