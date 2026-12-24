@@ -1,0 +1,59 @@
+name: Claude Code fixes on main
+on: { push: { branches: ["proof/claude-on-main"] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash, working-directory: provider-claude-code } }
+jobs:
+  lint-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: JustYannicc/workers, ref: 9ef4115c5de2bffca552fce0f7746553df53fb5b }
+      - run: |
+          rustup component add clippy rustfmt
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+  tests-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: JustYannicc/workers, ref: 9ef4115c5de2bffca552fce0f7746553df53fb5b }
+      - run: |
+          set -o pipefail; cargo test --no-fail-fast 2>&1 | tail -60
+  lint-early:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: JustYannicc/workers, ref: e814c3171bd76d8674318cac003cb0e7b9116ccf }
+      - run: |
+          rustup component add clippy rustfmt
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+  tests-early:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: JustYannicc/workers, ref: e814c3171bd76d8674318cac003cb0e7b9116ccf }
+      - run: |
+          set -o pipefail; cargo test --no-fail-fast 2>&1 | tail -60
+  lint-both:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: JustYannicc/workers, ref: 431b2495fcc5e386c8cf51581f909448dd08ffca }
+      - run: |
+          rustup component add clippy rustfmt
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+  tests-both:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: JustYannicc/workers, ref: 431b2495fcc5e386c8cf51581f909448dd08ffca }
+      - run: |
+          set -o pipefail; cargo test --no-fail-fast 2>&1 | tail -60
