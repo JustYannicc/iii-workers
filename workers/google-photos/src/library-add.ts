@@ -135,9 +135,7 @@ const createdItem = (token: string, answer: typeof Created.Type) => {
     case 9:
     case 11:
     case 16: {
-      return Effect.fail(
-        refused("Google refused the media item or its destination album.")
-      );
+      return Effect.fail(refused("Google refused the media item."));
     }
     case 8: {
       return Effect.fail(
@@ -158,10 +156,7 @@ const createBody = (input: Input, uploadToken: string) => {
     input.description === undefined
       ? { simpleMediaItem }
       : { description: input.description, simpleMediaItem };
-  const newMediaItems = [item];
-  return input.album_id === undefined
-    ? { newMediaItems }
-    : { albumId: input.album_id, newMediaItems };
+  return { newMediaItems: [item] };
 };
 
 export const addItem = Effect.fnUntraced(function* addItem(input: Input) {

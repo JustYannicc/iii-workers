@@ -13,9 +13,7 @@ import { test } from "vitest";
 
 import {
   libraryVersion,
-  libraryAddToAlbum,
   libraryCreateAlbum,
-  libraryRemoveFromAlbum,
   libraryGet,
   libraryList,
   libraryListAlbums,
@@ -188,8 +186,8 @@ test("an unknown photo is NotFound; Google failing a read is LibraryUnavailable"
   );
 });
 
-test("albums are this app's, said in partial, and members go to the batch methods", async () => {
-  const { run, sent } = withConnect(functions, (request) =>
+test("albums are this app's, said in partial", async () => {
+  const { run } = withConnect(functions, (request) =>
     request.method === "GET"
       ? ok({
           albums: [{ id: "album-1", mediaItemsCount: "2", title: "Garden" }],
@@ -197,17 +195,11 @@ test("albums are this app's, said in partial, and members go to the batch method
       : ok({})
   );
   const albums = await run(call(libraryListAlbums, {}));
-  const added = await run(
-    call(libraryAddToAlbum, { album_id: "album-1", photo_ids: ["item-1"] })
-  );
   assert.ok(albums._tag === "Success");
   assert.deepEqual(albums.success.albums, [
     { id: "album-1", item_count: 2, link: null, title: "Garden" },
   ]);
   assert.match(albums.success.partial?.reason ?? "", /albums this app made/u);
-  assert.ok(added._tag === "Success");
-  assert.deepEqual(added.success, { count: 1 });
-  assert.equal(sent[1]?.path, "/v1/albums/album-1:batchAddMediaItems");
 });
 
 test("Takeout archives are found in the person's Drive through google-drive", async () => {
@@ -241,19 +233,12 @@ test("albums are asked 50 at most a page, as Google allows", async () => {
   assert.deepEqual(sent[0]?.query, { pageSize: "50" });
 });
 
-test("Google failing a change says it may have happened, and a new album is made and removed from", async () => {
-  const { run, sent } = withConnect(functions, (request) =>
-    request.path === "/v1/albums"
-      ? ok({ id: "album-2", title: "Trip" })
-      : {
-          body: { error: { code: 500, message: "Backend error." } },
-          status: 500,
-        }
+test("a new album is made", async () => {
+  const { run, sent } = withConnect(
+    functions,
+    ok({ id: "album-2", title: "Trip" })
   );
   const made = await run(call(libraryCreateAlbum, { title: "Trip" }));
-  const removed = await run(
-    call(libraryRemoveFromAlbum, { album_id: "album-2", photo_ids: ["item-1"] })
-  );
   assert.deepEqual(sent[0]?.body, { album: { title: "Trip" } });
   assert.ok(made._tag === "Success");
   assert.deepEqual(made.success, {
@@ -262,10 +247,6 @@ test("Google failing a change says it may have happened, and a new album is made
     link: null,
     title: "Trip",
   });
-  assert.equal(sent[1]?.path, "/v1/albums/album-2:batchRemoveMediaItems");
-  assert.ok(
-    removed._tag === "Failure" && removed.failure._tag === "OutcomeUnknown"
-  );
 });
 
 test("what each refusal from Google means for a read and for a change", async () => {
@@ -298,16 +279,12 @@ test("what each refusal from Google means for a read and for a change", async ()
   const badToken = await run(
     call(libraryList, { album_id: "album-1", cursor: "nonsense" })
   );
-  const batch = await run(
-    call(libraryAddToAlbum, { album_id: "album-1", photo_ids: ["gone"] })
-  );
   const limitedChange = await run(call(libraryCreateAlbum, { title: "Trip" }));
-  const tags = [limited, scoped, badToken, batch, limitedChange].map((each) =>
+  const tags = [limited, scoped, badToken, limitedChange].map((each) =>
     each._tag === "Failure" ? each.failure._tag : "Success"
   );
   assert.deepEqual(tags, [
     "LibraryUnavailable",
-    "LibraryRefused",
     "LibraryRefused",
     "LibraryRefused",
     // A rate limit on a change: Google did nothing, so it is not OutcomeUnknown.
@@ -409,14 +386,12 @@ test("a change whose answer cannot be read, or that connect did not answer, may 
       service: "google-photos-library",
     })
   );
-  const added = await away.run(
-    call(libraryAddToAlbum, { album_id: "album-1", photo_ids: ["item-1"] })
-  );
+  const asked = await away.run(call(libraryCreateAlbum, { title: "Trip" }));
   const read = await away.run(call(libraryGet, { id: "item-1" }));
   const unreadableRead = await unreadable.run(
     call(libraryGet, { id: "item-1" })
   );
-  const tags = [made, added, read, unreadableRead].map((each) =>
+  const tags = [made, asked, read, unreadableRead].map((each) =>
     each._tag === "Failure"
       ? `${each.failure._tag}${each.failure._tag === "BackendFailed" ? ` ${each.failure.code}` : ""}`
       : "Success"
@@ -430,11 +405,11 @@ test("a change whose answer cannot be read, or that connect did not answer, may 
   ]);
 });
 
-test("it says it serves photos-backend/1, which the layer asks before calling it", async () => {
+test("it says it serves photos-backend/2, which the layer asks before calling it", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const result = await run(call(libraryVersion, {}));
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { contract: "photos-backend", version: 1 });
+  assert.deepEqual(result.success, { contract: "photos-backend", version: 2 });
   assert.equal(sent.length, 0);
 });
 

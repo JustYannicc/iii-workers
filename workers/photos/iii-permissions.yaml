@@ -3,7 +3,10 @@
 # Open: photos::libraries::list reads only the worker's settings.
 #
 # Not listed, so each call needs approval: reading photos (get, list, search, albums::list) shows
-# a person's own pictures, and adding a photo or changing an album acts in their name.
+# a person's own pictures, and adding a photo acts in their name. Putting photos into an album or
+# taking them out may be seen by whoever shares it (onBehalf: "sends"): photos::albums::add and
+# ::remove run only on the person's approval of exactly that call, so put them in approval-gate's
+# always_ask.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -15,3 +18,6 @@ rules:
   # The event: only this worker raises it; others observe it.
   - "!photos::on-added"
   - photos::libraries::list
+  # Change nothing: approval-gate calls them to write the line a person approves.
+  - photos::albums::add::describe
+  - photos::albums::remove::describe

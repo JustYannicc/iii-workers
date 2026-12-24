@@ -140,7 +140,7 @@ export const listAlbumsLive = implement(listAlbums, (input) =>
 );
 
 /** Fails with NotAsApproved unless the album and each item are called what the person read. */
-const asApproved = (
+export const asApproved = (
   input: {
     readonly account?: string | undefined;
     readonly album_title: string;

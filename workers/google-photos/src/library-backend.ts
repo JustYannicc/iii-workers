@@ -8,8 +8,11 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { CONTRACT } from "photos/backend";
-import { BackendFailed, NotOffered } from "photos/shapes";
+import { fromLayer } from "photos/layer-only";
+import { BackendFailed, NotAsApproved, NotOffered } from "photos/shapes";
 
+import { asApproved } from "./albums.ts";
+import { libraryAddToAlbum, libraryRemoveFromAlbum } from "./contracts.ts";
 import { addItem } from "./library-add.ts";
 import { contracts } from "./library-contracts.ts";
 import { asLibrary } from "./library-failures.ts";
@@ -273,35 +276,54 @@ export const createAlbumLive = implement(
     )
 );
 
-const members =
-  (verb: "batchAddMediaItems" | "batchRemoveMediaItems") =>
-  (input: {
-    readonly account?: string | undefined;
-    readonly album_id: string;
-    readonly photo_ids: readonly string[];
-  }) =>
-    note({ album: input.album_id, count: input.photo_ids.length }).pipe(
-      Effect.andThen(
-        library.send({
-          account: input.account,
-          body: { mediaItemIds: input.photo_ids },
-          method: "POST",
-          params: { album_id: input.album_id, verb },
-          path: `/v1/albums/{album_id}:{verb}`,
-        })
+const members = (
+  verb: "batchAddMediaItems" | "batchRemoveMediaItems",
+  input: typeof libraryAddToAlbum.input.Type
+) =>
+  Effect.gen(function* changing() {
+    yield* note({ album: input.album_id, count: input.photos.length });
+    const changed = yield* asApproved(
+      {
+        account: input.account,
+        album_title: input.album_title,
+        id: input.album_id,
+      },
+      input.photos
+    ).pipe(
+      Effect.catchTag("NotAsApproved", ({ id, what }) =>
+        Effect.succeed(
+          new NotAsApproved({ id, what: what === "item" ? "photo" : what })
+        )
       ),
-      Effect.as({ count: input.photo_ids.length }),
-      // A 404 here may be the album or any photo: Google fails the batch for either.
-      asLibrary("album", { write: true })
+      // A 404 here may be the album or any photo.
+      asLibrary("album")
     );
+    if (changed !== undefined) {
+      return yield* changed;
+    }
+    yield* library
+      .send({
+        account: input.account,
+        body: { mediaItemIds: input.photos.map(({ id }) => id) },
+        method: "POST",
+        params: { album_id: input.album_id, verb },
+        path: `/v1/albums/{album_id}:{verb}`,
+      })
+      .pipe(asLibrary("album", { write: true }));
+    return { count: input.photos.length };
+  });
 
-export const addToAlbumLive = implement(
-  contracts.addToAlbum,
-  members("batchAddMediaItems")
+export const addToAlbumLive = implement(libraryAddToAlbum, (input) =>
+  Effect.gen(function* adding() {
+    yield* fromLayer();
+    return yield* members("batchAddMediaItems", input);
+  })
 );
-export const removeFromAlbumLive = implement(
-  contracts.removeFromAlbum,
-  members("batchRemoveMediaItems")
+export const removeFromAlbumLive = implement(libraryRemoveFromAlbum, (input) =>
+  Effect.gen(function* removing() {
+    yield* fromLayer();
+    return yield* members("batchRemoveMediaItems", input);
+  })
 );
 
 export const versionLive = implement(contracts.version, () =>

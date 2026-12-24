@@ -237,6 +237,16 @@ export class BackendFailed extends Schema.TaggedError<BackendFailed>()(
   }
 }
 
+/** The album or a photo is called otherwise than the person read, so the library changed nothing. */
+export class NotAsApproved extends Schema.TaggedError<NotAsApproved>()(
+  "NotAsApproved",
+  { id: Schema.String, what: Schema.Literals(["album", "photo"]) }
+) {
+  override get message() {
+    return `Nothing was changed: the ${this.what} ${this.id} is not called what the call says. Read it again and ask with what it says now.`;
+  }
+}
+
 /** Every failure a library answers with, and the layer passes on. */
 export const LibraryFailure = Schema.Union([
   NotOffered,

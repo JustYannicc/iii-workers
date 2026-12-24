@@ -5,7 +5,6 @@ import { layer, runMain, serve } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import {
   addLive,
-  addToAlbumLive,
   createAlbumLive,
   getLive,
   getOriginalLive,
@@ -13,9 +12,9 @@ import {
   listLibrariesLive,
   listLive,
   onAddedLive,
-  removeFromAlbumLive,
   searchLive,
 } from "./handlers.ts";
+import { membersLive } from "./members.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
@@ -34,10 +33,9 @@ export const functions = serve(
   searchLive,
   listAlbumsLive,
   createAlbumLive,
-  addToAlbumLive,
-  removeFromAlbumLive,
   listLibrariesLive,
-  onAddedLive
+  onAddedLive,
+  ...membersLive
 );
 
 runMain(functions.pipe(Layer.provide(settings.layer), Layer.provide(worker)));

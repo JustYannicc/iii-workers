@@ -22,7 +22,6 @@ import { backend } from "../src/backend.ts";
 import {
   add,
   Added,
-  addToAlbum,
   get,
   getOriginal,
   list,
@@ -32,7 +31,6 @@ import {
 } from "../src/contracts.ts";
 import {
   addLive,
-  addToAlbumLive,
   createAlbumLive,
   getLive,
   getOriginalLive,
@@ -40,7 +38,6 @@ import {
   listLibrariesLive,
   listLive,
   onAddedLive,
-  removeFromAlbumLive,
   searchLive,
 } from "../src/handlers.ts";
 import { cursorOf } from "../src/ids.ts";
@@ -62,9 +59,8 @@ type Asked = (typeof memory)[Exclude<
   : never;
 const next = backend("next-library");
 
-/** The layer's ids of the in-memory library, and of the one that is not running. */
+/** The layer's ids of the in-memory library. */
 const home = (own: string) => `home:test-library:personal:${own}`;
-const away = (own: string) => `away:absent-library:-:${own}`;
 
 const photo = (id: string): BackendPhoto => ({
   description: null,
@@ -101,14 +97,11 @@ const library = () => {
         note(memory.add.id, input);
         const made = photo(`p${photos.size + 1}`);
         photos.set(made.id, made);
-        if (input.album_id !== undefined) {
-          albums.get(input.album_id)?.push(made.id);
-        }
         return made;
       })
     ),
     implement(memory.version, () =>
-      Effect.succeed({ contract: "photos-backend" as const, version: 1 })
+      Effect.succeed({ contract: "photos-backend" as const, version: 2 })
     ),
     implement(memory.get, (input) => {
       note(memory.get.id, input);
@@ -182,13 +175,13 @@ const library = () => {
     implement(memory.addToAlbum, (input) =>
       Effect.sync(() => {
         note(memory.addToAlbum.id, input);
-        return { count: input.photo_ids.length };
+        return { count: input.photos.length };
       })
     ),
     implement(memory.removeFromAlbum, (input) =>
       Effect.sync(() => {
         note(memory.removeFromAlbum.id, input);
-        return { count: input.photo_ids.length };
+        return { count: input.photos.length };
       })
     )
   );
@@ -252,10 +245,10 @@ const run = async <A, E>(
         () => Effect.succeed({})
       )
     ),
-    // A library a version ahead: it says photos-backend/2.
+    // A library a version ahead: it says photos-backend/3.
     serve(
       implement(next.version, () =>
-        Effect.succeed({ contract: "photos-backend" as const, version: 2 })
+        Effect.succeed({ contract: "photos-backend" as const, version: 3 })
       )
     ),
     // The engine's description of functions, as it answers: one it does not know is an entry
@@ -279,8 +272,6 @@ const run = async <A, E>(
       searchLive,
       listAlbumsLive,
       createAlbumLive,
-      addToAlbumLive,
-      removeFromAlbumLive,
       listLibrariesLive,
       onAddedLive
     ).pipe(Layer.provide(configured))
@@ -338,7 +329,6 @@ test("an album's photos are listed in the album's library", async () => {
 test("adding a photo answers it in the layer's ids and raises photos::on-added", async () => {
   const { asked, events, result } = await run(
     call(add, {
-      album_id: home("a1"),
       file: { bucket: "media", key: "uploads/IMG_0002.jpg" },
       filename: "IMG_0002.jpg",
       taken_at: "2026-07-15T09:00:00Z",
@@ -348,7 +338,6 @@ test("adding a photo answers it in the layer's ids and raises photos::on-added",
     id: "test-library::photos::add",
     input: {
       account: "personal",
-      album_id: "a1",
       file: { bucket: "media", key: "uploads/IMG_0002.jpg" },
       filename: "IMG_0002.jpg",
       taken_at: "2026-07-15T09:00:00Z",
@@ -393,19 +382,6 @@ test("a library whose worker is not running is unavailable, not empty", async ()
   assert.match(result.failure.reason, /absent-library is not running/u);
 });
 
-test("photos of another library cannot go into an album, and nothing is asked", async () => {
-  const { asked, result } = await run(
-    call(addToAlbum, {
-      album_id: home("a1"),
-      photo_ids: [home("p1"), away("p9")],
-    })
-  );
-  assert.ok(
-    result._tag === "Failure" && result.failure._tag === "MixedLibraries"
-  );
-  assert.deepEqual(asked, []);
-});
-
 test("the libraries come from the settings, with the default", async () => {
   const { result } = await run(call(listLibraries, {}));
   assert.ok(result._tag === "Success");
@@ -427,27 +403,13 @@ test("an id that is not an id never reaches a library", async () => {
   assert.deepEqual(asked, []);
 });
 
-test("an album of one library and another library named is MixedLibraries, for add and list", async () => {
+test("an album of one library and another library named is MixedLibraries", async () => {
   const { asked, result } = await run(
-    Effect.gen(function* mixed() {
-      const adding = yield* Effect.result(
-        call(add, {
-          album_id: home("a1"),
-          file: { base64: "AAAA", content_type: "image/jpeg" },
-          filename: "x.jpg",
-          library: "away",
-        })
-      );
-      const listing = yield* Effect.result(
-        call(list, { album_id: home("a1"), library: "away" })
-      );
-      return [adding, listing].map((each) =>
-        each._tag === "Failure" ? each.failure._tag : "Success"
-      );
-    })
+    call(list, { album_id: home("a1"), library: "away" })
   );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, ["MixedLibraries", "MixedLibraries"]);
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "MixedLibraries"
+  );
   assert.deepEqual(asked, []);
 });
 
@@ -459,7 +421,7 @@ test("a backend on another version of the contract, or on none, is never called"
       ? result.failure.speaks
       : result._tag
   );
-  assert.deepEqual(speaks, [null, "photos-backend/2"]);
+  assert.deepEqual(speaks, [null, "photos-backend/3"]);
   assert.deepEqual(none.asked, []);
 });
 
@@ -585,16 +547,6 @@ test("an id goes only to the library, backend and account that gave it out", asy
   );
   assert.deepEqual(tags, ["ForeignId", "ForeignId"]);
   assert.deepEqual(otherAccount.asked, []);
-  // Photos of the album's library under another account cannot go into it either.
-  const mixed = await run(
-    call(addToAlbum, {
-      album_id: home("a1"),
-      photo_ids: ["home:test-library:work:p1"],
-    })
-  );
-  assert.ok(
-    mixed.result._tag === "Failure" && mixed.result.failure._tag === "ForeignId"
-  );
 });
 
 test("a list is read on by its cursor, which goes nowhere else", async () => {

@@ -49,6 +49,7 @@ const SESSION = "4e0c8a2e-1b2d-4c3a";
 // What the stand-in answers has no title and no file name.
 const IN_ALBUM = { account: "personal", album_title: "", id: ALBUM };
 const UNNAMED = { filename: "", id: ITEM };
+const FROM_LAYER = { album_id: ALBUM, album_title: "", photos: [UNNAMED] };
 
 type Call = Effect.Effect<unknown, unknown, IIIWorker>;
 
@@ -58,7 +59,13 @@ const approved = <I, O, E>(spec: FunctionSpec<I, O, E>, input: I) => {
   return call(spec, input, { metadata: { __harness_session: "s_1" } });
 };
 
-const cases: readonly (readonly [string, Call, readonly string[]])[] = [
+const cases: readonly (readonly [
+  string,
+  Call,
+  readonly string[],
+  /** The worker that calls; an agent's harness unless given. */
+  string?,
+])[] = [
   [
     "getting an album",
     call(getAlbum, { account: "personal", id: ALBUM }),
@@ -151,23 +158,33 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "adding photos to an album for the photos layer",
-    call(libraryAddToAlbum, { album_id: ALBUM, photo_ids: [ITEM] }),
-    ["POST /v1/albums/Album_1-a:batchAddMediaItems"],
+    call(libraryAddToAlbum, FROM_LAYER),
+    [
+      "GET /v1/albums/Album_1-a",
+      "GET /v1/mediaItems/Item_2-b",
+      "POST /v1/albums/Album_1-a:batchAddMediaItems",
+    ],
+    "photos",
   ],
   [
     "removing photos from an album for the photos layer",
-    call(libraryRemoveFromAlbum, { album_id: ALBUM, photo_ids: [ITEM] }),
-    ["POST /v1/albums/Album_1-a:batchRemoveMediaItems"],
+    call(libraryRemoveFromAlbum, FROM_LAYER),
+    [
+      "GET /v1/albums/Album_1-a",
+      "GET /v1/mediaItems/Item_2-b",
+      "POST /v1/albums/Album_1-a:batchRemoveMediaItems",
+    ],
+    "photos",
   ],
 ];
 
-for (const [name, effect, expected] of cases) {
+for (const [name, effect, expected, worker = "harness"] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
     const { run, sent } = withConnect(
       functions,
       // An item, so a batch reads on to its next id.
       { body: { id: ITEM }, status: 200 },
-      { caller: { worker: "harness" } }
+      { caller: { worker } }
     );
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);

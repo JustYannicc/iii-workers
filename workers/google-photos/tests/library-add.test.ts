@@ -64,7 +64,6 @@ test("an add sends the exact bytes then creates one item on the selected Library
     {
       ...input,
       account: "second",
-      album_id: "album-1",
       description: "private-caption",
     },
     (request) => (request.path === "/v1/uploads" ? uploaded : batch(created))
@@ -91,7 +90,6 @@ test("an add sends the exact bytes then creates one item on the selected Library
       ...common,
       path: "/v1/mediaItems:batchCreate",
       body: {
-        albumId: "album-1",
         newMediaItems: [
           {
             description: "private-caption",

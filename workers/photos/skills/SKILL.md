@@ -12,10 +12,10 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 
 ## When to Use
 
-- Save a photo or video to the person's library: `photos::add` with the file as base64 (up to 10 MiB) or an object in iii's `storage` (`{bucket, key}`), optionally `album_id`, `taken_at`, `location`, `description`.
+- Save a photo or video to the person's library: `photos::add` with the file as base64 (up to 10 MiB) or an object in iii's `storage` (`{bucket, key}`), optionally `taken_at`, `location`, `description`.
 - Show recent photos, or an album's: `photos::list`, up to `limit` (100) a page; pass `next_cursor` back as `cursor` to read on. Every list pages so.
 - Find photos by kind or the days taken: `photos::search` with `type`, `from`, `to`; by words with `text` where the library offers it.
-- Keep albums: `photos::albums::list`, `::create`, `::add`, `::remove`.
+- Keep albums: `photos::albums::list`, `::create`, `::add`, `::remove`. The last two take the album's title and each photo's file name as they are now (empty where there is none), since the person reads them.
 - React to photos added through `photos::add` without polling: observe `photos::on-added`.
 
 ## Boundaries
@@ -26,19 +26,20 @@ Ids look like `google-photos:google-photos:-:AF1Qip…` (library, backend, accou
 - `NeedsPerson` means a person signs in or connects the account first: give them `sign_in_url` when there is one.
 - `LibraryUnavailable` means the library's worker is not running, a read did not answer, or photos has no settings it accepts yet (`photos::on-config-change` says why); nothing changed. Try later; if it lasts, the settings need fixing.
 - `OutcomeUnknown` means a change may or may not have happened (no answer in time, a crash): look (`photos::list`, `photos::albums::list`) before sending it again. `LibraryRefused` means the library said no.
-- Photos of one library cannot go into another's album (`MixedLibraries`); an id from before a library's backend or account changed is `ForeignId`, and a cursor of another list or library `BadCursor`: list again.
+- `photos::albums::add` and `::remove` run only on the person's approval of exactly that call (`NeedsPersonApproval`), since an album may be shared; `NotAsApproved` means the album or a photo was renamed meanwhile: read it again and ask anew. `photos::add` takes no `album_id`: add the photo, then put it into the album.
+- Photos of one library cannot go into another's album; an id from before a library's backend or account changed is `ForeignId`, and a cursor of another list or library `BadCursor`: list again.
 - `BackendFailed` is the library failing for a reason of its own (`code`, such as `quota_exceeded`); after a change, look before sending it again. `ContractMismatch` means the library's worker is on another version than this one: it needs updating, and retrying does not help.
 
 ## Functions
 
-- `photos::add` — add a photo or video, optionally into an album; raises `photos::on-added`.
+- `photos::add` — add a photo or video; raises `photos::on-added`.
 - `photos::get` — one photo: kind, file name, when taken, size, description, link.
 - `photos::list` — photos, the most recently added first, or an album's.
 - `photos::search` — photos by words, kind and days taken.
 - `photos::albums::list` — the person's albums.
 - `photos::albums::create` — make an album.
-- `photos::albums::add` — put photos into an album.
-- `photos::albums::remove` — take photos out of an album.
+- `photos::albums::add` — put photos into an album; asks the person.
+- `photos::albums::remove` — take photos out of an album; asks the person.
 - `photos::libraries::list` — the libraries behind the worker, and the default.
 - `photos::on-added` — raised when `photos::add` has added a photo, with its ids; observe it.
 - `photos::originals::get` — a photo's original file into storage; refuses (not_in_contract).
