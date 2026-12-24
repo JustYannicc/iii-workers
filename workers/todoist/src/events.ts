@@ -164,6 +164,7 @@ export const pollTasks = (stored: string | undefined) =>
         body: { resource_types: ["items"], sync_token: cursor?.token ?? "*" },
         method: "POST",
         path: "/api/v1/sync",
+        reads: true,
       })
       .pipe(todoist.as(SyncAnswer), Effect.mapError(refusedPoll));
     const items = answer.items ?? [];

@@ -76,6 +76,7 @@ export const searchPlacesLive = implement(searchPlaces, (input) =>
         }),
         method: "POST",
         path: "/v1/places:searchText",
+        reads: true,
         query: { fields: SEARCH_FIELDS },
       })
       .pipe(places.as(GoogleSearch));
@@ -169,6 +170,7 @@ export const nearbyPlacesLive = implement(nearbyPlaces, (input) =>
         }),
         method: "POST",
         path: "/v1/places:searchNearby",
+        reads: true,
         query: { fields: NEARBY_FIELDS },
       })
       .pipe(places.as(GooglePlaces));
@@ -193,6 +195,7 @@ export const autocompleteLive = implement(autocomplete, (input) =>
         }),
         method: "POST",
         path: "/v1/places:autocomplete",
+        reads: true,
       })
       .pipe(places.as(GoogleSuggestions));
     const suggestions = (found.suggestions ?? []).flatMap((suggestion) => {

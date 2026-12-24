@@ -145,6 +145,7 @@ export const computeRouteLive = implement(computeRoute, (input) =>
         }),
         method: "POST",
         path: "/directions/v2:computeRoutes",
+        reads: true,
         query: {
           fields: routeFields({
             steps: input.steps ?? false,
@@ -203,6 +204,7 @@ export const routeMatrixLive = implement(routeMatrix, (input) =>
         }),
         method: "POST",
         path: "/distanceMatrix/v2:computeRouteMatrix",
+        reads: true,
         query: { fields: MATRIX_FIELDS },
       })
       .pipe(routes.as(GoogleTrips));

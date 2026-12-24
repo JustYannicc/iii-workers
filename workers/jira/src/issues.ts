@@ -148,6 +148,7 @@ export const searchIssuesLive = implement(searchIssues, (input) =>
         }),
         method: "POST",
         path: `${API}/search/jql`,
+        reads: true,
       })
       .pipe(
         service.as(

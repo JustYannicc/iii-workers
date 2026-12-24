@@ -107,6 +107,7 @@ const readFilters = (account: string | undefined) =>
       body: { resource_types: ["filters"], sync_token: "*" },
       method: "POST",
       path: "/api/v1/sync",
+      reads: true,
     })
     .pipe(
       todoist.as(FiltersAnswer),
