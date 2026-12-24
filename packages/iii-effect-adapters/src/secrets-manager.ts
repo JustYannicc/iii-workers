@@ -5,7 +5,11 @@ import { Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { managerToken, STATUS_FUNCTION } from "./manager-token.ts";
+import {
+  announcesManagerToken,
+  managerToken,
+  STATUS_FUNCTION,
+} from "./manager-token.ts";
 
 const status = defineFunction({
   description: "Where the secrets worker's manager token is, never the token.",
@@ -32,9 +36,16 @@ export const presentManagerToken: Effect.Effect<
   never,
   IIIWorker
 > = call(status, {}, { timeout: STATUS_TIMEOUT }).pipe(
-  Effect.map((said) => {
+  Effect.flatMap((said) => {
     const token = managerToken(said);
-    return token === undefined ? {} : { manager_token: token };
+    if (token !== undefined) {
+      return Effect.succeed({ manager_token: token });
+    }
+    return announcesManagerToken(said)
+      ? Effect.logWarning(
+          "the secrets worker takes a manager token this process cannot read, so the change goes without it"
+        ).pipe(Effect.as({}))
+      : Effect.succeed({});
   }),
   Effect.catchCause((cause) =>
     Effect.logWarning(

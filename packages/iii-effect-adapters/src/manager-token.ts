@@ -52,6 +52,10 @@ const fileText = (file: string | undefined): string | undefined => {
   }
 };
 
+/** Whether the `secrets` worker that gave this `secrets::status` takes a manager token at all. */
+export const announcesManagerToken = (status: Schema.Json): boolean =>
+  Option.isSome(announced(status));
+
 /**
  * The token that `status`, the answer of `secrets::status`, points to. None for a `secrets` worker
  * from before the token, which says nothing about it, and for a file this process cannot read (the

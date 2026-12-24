@@ -5,12 +5,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import type { Schema } from "effect";
 import { testLayer } from "iii-effect";
 import { afterAll, beforeAll, test } from "vitest";
 
-import { managerToken, takesManagerToken } from "../src/manager-token.ts";
+import {
+  announcesManagerToken,
+  managerToken,
+  takesManagerToken,
+} from "../src/manager-token.ts";
 import { presentManagerToken } from "../src/secrets-manager.ts";
 
 const TOKEN = "iiism_0123456789abcdef0123456789abcdef";
@@ -85,6 +89,15 @@ test("only the four changes take the token by themselves", () => {
   }
 });
 
+const warned: string[] = [];
+const warnings = Logger.layer([
+  Logger.make(({ logLevel, message }) => {
+    if (logLevel === "Warn") {
+      warned.push(String(message));
+    }
+  }),
+]);
+
 const presented = async (answer: Effect.Effect<Schema.Json, Error>) =>
   await Effect.runPromise(
     presentManagerToken.pipe(
@@ -95,6 +108,7 @@ const presented = async (answer: Effect.Effect<Schema.Json, Error>) =>
           name: "sample",
         })
       ),
+      Effect.provide(warnings),
       Effect.scoped
     )
   );
@@ -105,5 +119,11 @@ test("a change is made without the token when the secrets worker does not say wh
     manager_token: TOKEN,
   });
   assert.deepEqual(await presented(Effect.succeed({ count: 1 })), {});
+  assert.deepEqual(warned, []);
+  const unreadable = inFile("/missing/manager.token");
+  assert.equal(announcesManagerToken(unreadable), true);
+  assert.deepEqual(await presented(Effect.succeed(unreadable)), {});
+  assert.equal(warned.length, 1);
   assert.deepEqual(await presented(Effect.fail(new Error("away"))), {});
+  assert.equal(warned.length, 2);
 });
