@@ -9,6 +9,7 @@ import type { ApprovalSpec, PersonApproved } from "person-approval";
 
 import {
   approvedFactsOf,
+  argumentsOf,
   carriesTheTerms,
   factsIn,
   freshNonce,
@@ -17,7 +18,7 @@ import {
 } from "./approval.ts";
 import { NotAllowed } from "./contracts.ts";
 import type { Method, Step } from "./contracts.ts";
-import { JsonList, JsonRecord, unapprovedPlaces } from "./deletion.ts";
+import { JsonList, JsonRecord, keysIn, unapprovedPlaces } from "./deletion.ts";
 import { canonical, requestDigestOf } from "./preview.ts";
 
 /** Set only on a json write this module built: the kit's `json` takes no approval without it. */
@@ -73,7 +74,9 @@ export interface ApprovedJson extends ApprovedRequest {
   readonly named?: string | undefined;
   /**
    * The places of a deletion for good, as `binds` names them, whose value is the worker's own and
-   * the same in every call (`/confirm`). Any other place that is not bound is refused.
+   * the same in every call (`/confirm`). Any other place that is not bound is refused. Nothing
+   * checks that the value never changes: that is the author's word, so never name a place here whose
+   * value comes from a caller or from the service.
    */
   readonly fixed?: readonly string[] | undefined;
 }
@@ -127,7 +130,8 @@ const heldAt = (input: ApprovedJson, key: string): Schema.Json | undefined => {
  * The json write for `site.json`, or NotAllowed: when the proof was not issued here, the contract
  * is not a spend, send, physical act or deletion for good, a bound place holds something the person
  * did not approve or the body does not hold it, the terms are not among the bound places, or a
- * deletion for good sends something that is neither bound nor `fixed`.
+ * deletion for good writes a query into its path or sends something that is neither bound nor
+ * `fixed`.
  */
 export const approvedJsonOf = (
   site: string,
@@ -145,13 +149,27 @@ export const approvedJsonOf = (
         "a json write binds at least one place in its body, path or query to what the person approved"
       );
     }
+    const deletes = onBehalf === "deletes_for_good";
+    const approvedKeys = new Set([
+      ...approvedFacts,
+      ...keysIn(argumentsOf(approval)),
+    ]);
+    // A query written into the path is no place, so nothing would hold it to the approval.
+    if (deletes && input.path.includes("?")) {
+      return yield* refuse(
+        "a deletion for good writes no query into its path: give it in query, where it is bound or named in fixed"
+      );
+    }
     // Filled as connect::request fills a template: {name}, {name*}, {+name}.
     const filled = fillPath(input.path, input.params ?? {});
     if (!filled.ok) {
       return yield* refuse(filled.reason);
     }
     for (const [pointer, value] of bound) {
-      if (factsIn(value).some((fact) => !approvedFacts.has(fact))) {
+      if (
+        factsIn(value).some((fact) => !approvedFacts.has(fact)) ||
+        (deletes && keysIn(value).some((key) => !approvedKeys.has(key)))
+      ) {
         return yield* refuse(
           `what ${pointer} must hold is not among the arguments the person approved`
         );
@@ -162,8 +180,7 @@ export const approvedJsonOf = (
         );
       }
     }
-    const unapproved =
-      onBehalf === "deletes_for_good" ? unapprovedPlaces(input) : [];
+    const unapproved = deletes ? unapprovedPlaces(input) : [];
     if (unapproved.length > 0) {
       return yield* refuse(
         `a deletion for good sends only what the person approved: bind ${unapproved.join(", ")}, or name it in fixed when it is the same in every call`
