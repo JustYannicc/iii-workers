@@ -17,7 +17,7 @@ const WHY = {
     "others could then see the board who cannot now, or no longer see it",
   other_board: "it is another board, whose members then see what goes there",
   reopens:
-    "bringing a board back gives it back to everyone on it, and can cost the Workspace money",
+    "others are on the board or can see it, as admins of its Workspace may, or Trello does not say; bringing it back gives it back to them, and can cost the Workspace money",
   shared_board:
     "others are on the board or can see it, as admins of its Workspace may, or Trello does not say, and they are told or shown",
 } as const;

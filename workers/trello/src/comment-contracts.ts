@@ -17,7 +17,7 @@ import {
   handsBack,
   seenBy,
 } from "./fields.ts";
-import { commentLine, rewordCommentLine, showsEveryone } from "./lines.ts";
+import { commentLine, rewordCommentLine, showsWhole } from "./lines.ts";
 import { By, Comment } from "./shapes.ts";
 
 const author = Schema.NullOr(Schema.String).annotate({
@@ -92,7 +92,7 @@ export const createComment = defineFunction({
   description: `Adds a comment to a Trello card, in the person's name; Trello tells those it mentions and those who follow the card. ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
   error: ChangeFailure,
   id: "trello::comments::create",
-  input: CreateInput.check(showsEveryone(commentLine)),
+  input: CreateInput.check(showsWhole(commentLine)),
   onBehalf: "sends",
   output: Comment,
 });
@@ -110,7 +110,7 @@ export const updateComment = defineFunction({
   description: `Replaces the text of one of the person's comments on a Trello card. ${HANDS_BACK} ${ASKS} A text over 256 characters has to be approved where the whole call is shown.`,
   error: ChangeFailure,
   id: "trello::comments::update",
-  input: UpdateInput.check(showsEveryone(rewordCommentLine)),
+  input: UpdateInput.check(showsWhole(rewordCommentLine)),
   onBehalf: "sends",
   output: Schema.Struct({
     ...Comment.fields,

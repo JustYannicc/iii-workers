@@ -1,20 +1,18 @@
 // The lines that name people, whole, as the person approving reads them. The contracts hold a call
-// to them: one whose people the gate would cut off is refused. The person may be asked about it
+// to them, and to the name of a board that others lose: one the gate would cut off is refused. The person may be asked about it
 // before that, so its line says that it will be.
 import { Schema } from "effect";
 
 import { mentionsIn } from "./mentions.ts";
 import { SEERS, seenBy } from "./visibility.ts";
-import type { Audience } from "./visibility.ts";
+import type { Audience, Seen } from "./visibility.ts";
 import { addressSaid, fitted, isShown, quoted, whole } from "./words.ts";
 
-/** Refuses a call whose line would not show everyone it names. */
-export const showsEveryone = <I>(lineOf: (input: I) => string) =>
-  Schema.makeFilter((input: I) =>
-    isShown(lineOf(input))
-      ? true
-      : "the person could not read everyone this names in the 256 characters they are shown: name fewer at once, or let them do it in Trello"
-  );
+/** Refuses a call whose line would not show everyone it names, or what else it never cuts. */
+export const showsWhole = <I>(
+  lineOf: (input: I) => string,
+  why = "the person could not read everyone this names in the 256 characters they are shown: name fewer at once, or let them do it in Trello"
+) => Schema.makeFilter((input: I) => (isShown(lineOf(input)) ? true : why));
 
 /** The line for the person, or that a call will be refused since they could not read whom it names. */
 export const orRefused =
@@ -32,6 +30,20 @@ interface OnBoard {
   readonly board_id: string;
   readonly board_name: string;
 }
+/** Archiving a board others see; its name whole, since two may differ only at their end. */
+export const archiveLine = ({
+  account,
+  board_id,
+  board_name,
+  visibility_now,
+}: OnBoard & { readonly visibility_now: Seen }) =>
+  fitted(
+    () =>
+      `Archive the Trello board ${whole(board_name)}: it goes away for ${SEERS[visibility_now]}. Nothing is deleted, and bringing it back asks you again`,
+    account,
+    board_id
+  );
+
 interface OnCard {
   readonly account?: string | undefined;
   readonly board_name: string;

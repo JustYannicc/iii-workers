@@ -70,9 +70,9 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - `trello::labels::list` — a board's labels: the ids `label_ids` takes.
 - `trello::labels::create` and `trello::labels::update` — make a label, or change it.
 - `trello::labels::delete` — remove a label for good; asks the person.
-- `trello::boards::create` and `trello::boards::update` — make a private board, or rename or describe one, or archive one nobody but the person sees.
+- `trello::boards::create` and `trello::boards::update` — make a private board, or rename or describe one, or archive or bring back one nobody but the person sees.
 - `trello::boards::archive-shared` — archive a board others are on or can see; asks the person.
-- `trello::boards::reopen`, `trello::boards::set-visibility` and `trello::boards::move` — bring a board back, set who sees it, or take it to another Workspace; asks the person.
+- `trello::boards::reopen`, `trello::boards::set-visibility` and `trello::boards::move` — bring back a board others are on or can see, set who sees one, or take it to another Workspace; asks the person.
 - `trello::boards::delete` — remove a board for good; asks the person.
 - `trello::board-members::list` — who is on a board, and as what.
 - `trello::board-members::invite` and `trello::board-members::remove` — bring someone onto a board, or take them off, by username; an invitation also by email; asks the person.
