@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Logger } from "effect";
+import { Effect, Layer, Logger } from "effect";
 import type { Schema } from "effect";
 import { testLayer } from "iii-effect";
 import { afterAll, beforeAll, test } from "vitest";
@@ -98,17 +98,19 @@ const warnings = Logger.layer([
   }),
 ]);
 
-const presented = async (answer: Effect.Effect<Schema.Json, Error>) =>
+const presented = async (answer: Effect.Effect<Schema.Json>) =>
   await Effect.runPromise(
     presentManagerToken.pipe(
       Effect.provide(
-        testLayer({
-          intercept: ({ functionId }, proceed) =>
-            functionId === "secrets::status" ? Effect.orDie(answer) : proceed,
-          name: "sample",
-        })
+        Layer.merge(
+          testLayer({
+            intercept: ({ functionId }, proceed) =>
+              functionId === "secrets::status" ? answer : proceed,
+            name: "sample",
+          }),
+          warnings
+        )
       ),
-      Effect.provide(warnings),
       Effect.scoped
     )
   );
@@ -124,6 +126,6 @@ test("a change is made without the token when the secrets worker does not say wh
   assert.equal(announcesManagerToken(unreadable), true);
   assert.deepEqual(await presented(Effect.succeed(unreadable)), {});
   assert.equal(warned.length, 1);
-  assert.deepEqual(await presented(Effect.fail(new Error("away"))), {});
+  assert.deepEqual(await presented(Effect.die("away")), {});
   assert.equal(warned.length, 2);
 });
