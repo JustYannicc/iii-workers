@@ -32,7 +32,11 @@ export const matchesReview = Effect.fnUntraced(function* matchesReview(
   );
 });
 
-/** Carry the original decision to the write, even when getting a token renews it. */
+/**
+ * Carry the original decision to the write, even when getting a token renews it. A decision is held
+ * to the account's id, never to its name: a renamed account keeps it, and another given the name
+ * never has it.
+ */
 export const permissionFor = Effect.fnUntraced(function* permissionFor(
   service: Service,
   handover: Handover,
@@ -59,7 +63,8 @@ export const permissionFor = Effect.fnUntraced(function* permissionFor(
     review.account_id !== record.account_id ||
     review.identity !== record.identity.id ||
     review.template !== handover.secret ||
-    copy?.account !== record.account ||
+    copy === undefined ||
+    !isOf(copy, record) ||
     copy.secret !== name ||
     !sameReaders(copy.readers, handover.readers) ||
     !(yield* matchesReview(service, record, review.scopes))

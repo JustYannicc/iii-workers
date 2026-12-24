@@ -116,8 +116,8 @@ const decisionFor = (
   return {};
 };
 
-export const sameReview = (copy: Copy, account: string, review?: Reviewed) =>
-  copy.account === account &&
+/** Whether a copy carries this very decision: whose it is, by the account's id and never its name. */
+export const sameReview = (copy: Copy, review?: Reviewed) =>
   copy.reviewed?.account_id === review?.account_id &&
   copy.reviewed?.identity === review?.identity &&
   copy.reviewed?.template === review?.template &&
@@ -126,11 +126,13 @@ export const sameReview = (copy: Copy, account: string, review?: Reviewed) =>
 /** Whether a copy read back before is already all that would be written. */
 const unchanged = (copy: Copy, next: Written, decision: Decision) =>
   copy.writing === undefined &&
+  // Written again under the name the account has now.
+  copy.account === next.account &&
   sameReaders(copy.readers, next.readers) &&
   copy.written === next.written &&
   sameHolder(copy.holder, next.holder) &&
   copy.allowed === decision.allowed &&
-  sameReview(copy, next.account, decision.reviewed);
+  sameReview(copy, decision.reviewed);
 
 /** Whether two values are of one account, by its id when both say it: a rename keeps it. */
 const sameAccount = (a: Written, b: Written) =>

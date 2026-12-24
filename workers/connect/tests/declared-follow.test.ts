@@ -29,9 +29,12 @@ import { keyName } from "../src/token-store.ts";
 import {
   accessOf,
   allow,
+  answer,
+  ask,
   FIXED,
   readOf,
   reviewFixture,
+  reviewFor,
   rowOf,
   tailnetAddress,
   under,
@@ -574,6 +577,150 @@ test("renaming an account keeps the Allow its copy was handed over with", async 
     )
   );
 });
+
+const rename = (account: string, to: string) =>
+  renameAccountLive.handler({ account, service: "slack", to });
+/** What the person allowed, as its copy keeps it. */
+const allowedNow = copies.list.pipe(
+  Effect.map((kept) =>
+    kept.flatMap(({ account, reviewed }) =>
+      reviewed === undefined ? [] : [{ account, id: reviewed.account_id }]
+    )
+  )
+);
+const idOf = (account: string) =>
+  findAccount("slack", account).pipe(
+    Effect.map(({ account_id: id }) => {
+      assert.ok(id !== undefined);
+      return id;
+    })
+  );
+const allowed = under(readOf(onAllow(FIXED)));
+
+test("renaming the active account keeps the person's Allow, and its copy goes on being renewed", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* renamed() {
+        yield* setup;
+        assert.equal((yield* allow("work")).status_code, 200);
+        const id = yield* idOf("work");
+        const held = made.secrets.get(FIXED);
+        assert.ok(held !== undefined);
+        yield* rename("work", "office");
+        assert.equal(made.secrets.get(FIXED), held);
+        assert.deepEqual(yield* allowedNow, [{ account: "office", id }]);
+        assert.deepEqual(yield* status, { active: ["office"], pending: [] });
+        const row = yield* rowOf;
+        assert.equal(row?.kept_for, "office");
+        assert.equal(row.review_accounts, undefined);
+        yield* renew(made, "office");
+        yield* syncDeclared();
+        assert.notEqual(made.secrets.get(FIXED), held);
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "office"));
+        assert.deepEqual(yield* status, { active: ["office"], pending: [] });
+      }).pipe(allowed)
+    )
+  );
+});
+
+test("an account given an allowed one's old name has none of its Allow, chosen or not", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* swapped() {
+        yield* setup;
+        assert.equal((yield* allow("work")).status_code, 200);
+        const id = yield* idOf("work");
+        // Waiting for its person it writes nothing, so its copy keeps the name it had.
+        yield* updateAccount(
+          yield* findAccount("slack", "work"),
+          (account) => ({ ...account, status: "needs_sign_in" as const })
+        );
+        const held = made.secrets.get(FIXED);
+        yield* rename("work", "office");
+        yield* rename("home", "work");
+        yield* syncDeclared();
+        assert.equal(made.secrets.get(FIXED), held);
+        assert.deepEqual(yield* allowedNow, [{ account: "work", id }]);
+        assert.equal((yield* rowOf)?.kept_for, "office");
+        const other = accessOf(made, "work");
+        assert.ok(other !== undefined);
+        assert.notEqual(other, held);
+        yield* choose("work");
+        yield* syncDeclared();
+        assert.equal(made.secrets.has(FIXED), false);
+        assert.deepEqual(yield* allowedNow, []);
+        assert.deepEqual((yield* rowOf)?.review_accounts, [reviewFor("work")]);
+      }).pipe(allowed)
+    )
+  );
+});
+
+test("a question asked before a rename allows nothing under either name", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* stale() {
+        yield* setup;
+        const shown = yield* ask("work");
+        assert.equal(shown.status_code, 200);
+        yield* rename("work", "office");
+        yield* rename("home", "work");
+        yield* choose("work");
+        assert.equal((yield* answer(shown.offer)).status_code, 400);
+        assert.equal(made.secrets.has(FIXED), false);
+        assert.deepEqual(yield* allowedNow, []);
+      }).pipe(allowed)
+    )
+  );
+});
+
+/** The steps are shared out, so that no one test holds a check at all of them. */
+const LANES = 4;
+
+test.each(
+  (["the rename", "the check"] as const).flatMap((older) =>
+    Array.from({ length: LANES }, (_, lane) => ({ first: lane + 1, older }))
+  )
+)(
+  "a rename and a check that meet at any step of $older keep the Allow, from step $first",
+  async ({ first, older }) => {
+    const { made, overtake, run } = overtakenWorld();
+    const steps = await passes(
+      run(
+        Effect.gen(function* everyStep() {
+          yield* setup;
+          assert.equal((yield* allow("work")).status_code, 200);
+          const id = yield* idOf("work");
+          let names: readonly [string, string] = ["work", "office"];
+          let at = first;
+          for (;;) {
+            const [from, to] = names;
+            yield* renew(made, from);
+            const renames = rename(from, to);
+            const reached = yield* older === "the rename"
+              ? overtake(at, renames, syncDeclared())
+              : overtake(at, syncDeclared(), renames);
+            if (!reached) {
+              return at;
+            }
+            assert.deepEqual(yield* allowedNow, [{ account: to, id }], `${at}`);
+            assert.equal(made.secrets.get(FIXED), accessOf(made, to), `${at}`);
+            assert.deepEqual(
+              yield* status,
+              { active: [to], pending: [] },
+              `${at}`
+            );
+            names = [to, from];
+            at += LANES;
+          }
+        }).pipe(allowed)
+      )
+    );
+    assert.ok(steps > 10, `${steps} steps`);
+  }
+);
 
 test("a removed account's copy goes though a new account has its name and cannot be written yet", async () => {
   const { made, run } = world();

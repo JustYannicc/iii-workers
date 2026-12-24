@@ -65,6 +65,7 @@ import { Credentials } from "./credentials.ts";
 import { defaultCopies, withDelivery } from "./declared-active.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
+import { oneChange } from "./declared-copy-writes.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
@@ -502,13 +503,19 @@ export const renameAccountLive = implement(renameAccount, (input) =>
           )
         )
       );
-      yield* (yield* Credentials).move(suite, record.account, input.to);
-      // The person gave this name: the page shows it from now on.
-      yield* saveAccount({ ...record, account: input.to, named: true });
-      if (wasDefault) {
-        yield* setDefault(suite, input.to);
-      }
-      yield* forgetAccount(record);
+      // As one change of the declared copies: a check in between would find the account without its
+      // sign-in, or the suite without its default, and take back a copy the person allowed.
+      yield* oneChange(
+        Effect.gen(function* movesTheAccount() {
+          yield* (yield* Credentials).move(suite, record.account, input.to);
+          // The person gave this name: the page shows it from now on.
+          yield* saveAccount({ ...record, account: input.to, named: true });
+          if (wasDefault) {
+            yield* setDefault(suite, input.to);
+          }
+          yield* forgetAccount(record);
+        })
+      );
       yield* moveTold(suite, record.account, input.to);
       return { record, wasDefault };
     });

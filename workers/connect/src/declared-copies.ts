@@ -27,6 +27,7 @@ import {
   copies,
   grantOf,
   isFor,
+  isOf,
   leftOf,
   nameFor,
   sameName,
@@ -143,7 +144,7 @@ const putReviewed = Effect.fn("connect.declared.putReviewed")(
       )
     );
     const reviewed =
-      copy !== undefined && sameReview(copy, current.account, review);
+      copy !== undefined && isOf(copy, current) && sameReview(copy, review);
     if (
       (!allowing && !reviewed) ||
       current.account_id !== review.account_id ||
