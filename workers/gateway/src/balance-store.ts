@@ -7,6 +7,7 @@ import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import { BalanceFailed, VendorResult } from "./balance-contract.ts";
 import type { VendorOutcome } from "./balance-contract.ts";
+import { managementBase } from "./management.ts";
 import type { Instance } from "./settings.ts";
 
 export const BALANCE_SCOPE = "gateway.balance";
@@ -15,10 +16,18 @@ export const balanceStoreLayer = keyValueStore({ scope: BALANCE_SCOPE });
 
 const operations = new Map<string, Semaphore.Semaphore>();
 
-/** Serialize runs so an older result cannot overwrite a newer one. */
-export const balanceLock = (instance: string) => {
-  const lock = operations.get(instance) ?? Semaphore.makeUnsafe(1);
-  operations.set(instance, lock);
+/** One proxy, however its address is written and whatever the instance is called. */
+const proxyOf = (url: string) =>
+  createHash("sha256").update(managementBase(url, "v0")).digest("hex");
+
+/**
+ * Serialize runs and the switch per proxy, so an older result cannot overwrite a newer one and two
+ * instances on one proxy do not write over each other.
+ */
+export const balanceLock = (url: string) => {
+  const proxy = proxyOf(url);
+  const lock = operations.get(proxy) ?? Semaphore.makeUnsafe(1);
+  operations.set(proxy, lock);
   return lock;
 };
 
@@ -27,26 +36,28 @@ const failed = (instance: string, step: string) => () =>
 
 const VendorSnapshot = Schema.Array(VendorResult);
 
-/** The switch and what to go back to (balance-apply.ts). No providers: putting back is under way. */
+/** The switch and what to go back to (balance-apply.ts). */
 export const Applied = Schema.Struct({
   at: Schema.String,
-  /** What the proxy had before; absent when the gateway changed nothing there. */
+  /** What the proxy had before; absent when there is nothing (more) to put back. */
   affinity: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   strategy: Schema.optionalKey(Schema.String),
   /** What a person should know: something changed outside the gateway and was left alone. */
   notes: Schema.Array(Schema.String),
   providers: Schema.Array(Schema.String),
+  /** leaving: putting back is under way, and the next run goes on with it. off: only notes left. */
+  state: Schema.Literals(["on", "leaving", "off"]),
   /**
-   * By account index: the weight before the gateway's first write, and the last it wrote. `from`
-   * is there while a write is under way: what the proxy still has when it never arrived.
+   * By account index: the weight before the gateway's first write, the last one it wrote, and the
+   * one it is writing. Until the proxy's list has shown which it is, both are the gateway's.
    */
   weights: Schema.Record(
     Schema.String,
     Schema.Struct({
       before: Schema.NullOr(Schema.Int),
-      from: Schema.optionalKey(Schema.NullOr(Schema.Int)),
       kind: Schema.String,
-      written: Schema.Int,
+      next: Schema.optionalKey(Schema.Int),
+      written: Schema.optionalKey(Schema.Int),
     })
   ),
   /** By provider: when its weights were last written, in milliseconds. */
@@ -121,17 +132,14 @@ export const balanceStore = (instance: string) =>
   });
 
 /**
- * The switch's record for one proxy address. An instance pointed at another proxy starts without
- * one, so a value never reaches a proxy it was not read from, and the first keeps its way back.
+ * The switch's record, one per proxy. An instance pointed at another proxy starts without one, so a
+ * value never reaches a proxy it was not read from; a renamed one finds its way back again.
  */
 export const appliedStore = ({ name, url }: Pick<Instance, "name" | "url">) =>
   Effect.gen(function* openApplied() {
     const kv = yield* KeyValueStore.KeyValueStore;
     const records = KeyValueStore.toSchemaStore(kv, Applied);
-    const address = createHash("sha256")
-      .update(new URL(url).href)
-      .digest("hex");
-    const key = `applied/${name}/${address}`;
+    const key = `applied/${proxyOf(url)}`;
     return {
       forget: kv
         .remove(key)

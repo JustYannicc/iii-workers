@@ -112,7 +112,7 @@ export class ManagementKeys extends Context.Service<
 }
 
 /** The base every path is added to: the configured address, without a management path of its own. */
-const managementBase = (url: string, api: Api) =>
+export const managementBase = (url: string, api: Api) =>
   `${new URL(url).href.replace(/\/+$/u, "").replace(/\/v0\/management$/u, "")}/${api}/management/`;
 
 /** A transport failure as its kind and code (ENOTFOUND, a certificate error), never with the address. */

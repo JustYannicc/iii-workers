@@ -79,7 +79,11 @@ export const balanceExplainLive = implement(
           applying:
             applied === undefined
               ? undefined
-              : { notes: applied.notes, providers: applied.providers },
+              : {
+                  notes: applied.notes,
+                  providers: applied.state === "on" ? applied.providers : [],
+                  unfinished: applied.state === "leaving",
+                },
         }),
       };
       return issue === undefined ? result : { ...result, issue };
@@ -105,21 +109,25 @@ export const balanceApplyLive = implement(
       );
       const instance = connection.instance.name;
       const providers = [...new Set(named)].toSorted();
-      const notes = yield* balanceLock(instance).withPermit(
-        Effect.gen(function* switchLocked() {
-          const store = yield* appliedStore(connection.instance);
-          const applied = yield* store.read;
-          if (providers.length > 0) {
-            const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-            return yield* switchOn(connection, store, applied, providers, at);
-          }
-          return applied === undefined
-            ? []
-            : yield* putBack(connection, store, applied);
-        })
-      );
+      const notes = yield* balanceLock(connection.instance.url)
+        .withPermit(
+          Effect.gen(function* switchLocked() {
+            const store = yield* appliedStore(connection.instance);
+            const applied = yield* store.read;
+            if (providers.length > 0) {
+              const at = new Date(yield* Clock.currentTimeMillis).toISOString();
+              return yield* switchOn(connection, store, applied, providers, at);
+            }
+            return applied === undefined || applied.state === "off"
+              ? yield* store.forget.pipe(Effect.as([]))
+              : yield* putBack(connection, store, applied);
+          })
+        )
+        .pipe(
+          // Also after a failure: the next run puts back what was cut.
+          Effect.ensuring(nudgeBalance(instance, "settings"))
+        );
       log.set({ balance: { applying: providers, notes } });
-      yield* nudgeBalance(instance, "settings");
-      return { notes, providers };
+      return { notes, providers, unfinished: false };
     })
 );
