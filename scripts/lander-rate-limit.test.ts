@@ -1642,7 +1642,7 @@ test("a rate-limited CI dispatch after an uncertain merge reports both unresolve
   assert.match(summary, /start CI with.*ci.yml --ref main/u);
 });
 
-test("a confirmed merge with a rate-limited CI dispatch stays out of the README job", () => {
+test("a confirmed merge with a rate-limited CI dispatch writes no README", () => {
   const { directory, run } = scenario("finish-merge-confirmed-ci-limit");
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);

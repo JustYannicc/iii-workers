@@ -152,8 +152,6 @@ jobs:
       # lander again.
       actions: write
     outputs:
-      # `true` only for a merge GitHub confirmed.
-      landed: ${{ steps.finish.outputs.landed }}
       unsaid: ${{ steps.finish.outputs.unsaid }}
     steps:
       # When the job started, so finish knows the time it has left.
@@ -199,7 +197,7 @@ jobs:
           fi
 
   # A verdict, or a note that what landed is not what CI passed, that could not be posted is an
-  # annotation of pick or finish: this fails the run, so it shows, and so the next runs, which read
+  # annotation of pick or finish, and so is that main holds what CI never ran on: this fails the run, so it shows, and so the next runs, which read
   # verdicts' annotations only from runs that did not succeed, find it.
   unsaid:
     needs: [pick, finish]
@@ -209,5 +207,5 @@ jobs:
     permissions: {}
     steps:
       - run: |
-          echo "::error::Something the lander had to say could not be posted on its pull request; it is an annotation of this run's pick or finish."
+          echo "::error::The lander left something to act on: a word it could not post on a pull request, or that main has to be checked. It is an annotation of this run's pick or finish."
           exit 1

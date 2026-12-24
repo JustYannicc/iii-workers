@@ -1469,6 +1469,7 @@ const mergedAs = (number: number, tries = 3): string => {
 
 /** Merges with GitHub's rebase, pinned to the proved head. */
 const merge = (number: number, head: string): MergeAnswer => {
+  ciTaken = false;
   try {
     const sha = api([
       "-X",
@@ -1517,8 +1518,10 @@ const dispatchCi = (details: boolean, afterRateLimit = false): string => {
 /** What landed this run: what is on their branches is given `main` once the merges are done. */
 const landedPulls: Landed[] = [];
 
-/** How many had landed when CI was last started on main; -1 when it was not. */
-let ciStartedAfter = -1;
+/** Whether GitHub took a CI run on main since the last merge was tried. */
+let ciTaken = false;
+/** Why main may hold what CI never ran on; said at the end of the run, unless CI was started on it. */
+const unproved: string[] = [];
 
 /** Whether GitHub took a dispatch of CI on main, and the run's address when it gave one. */
 interface CiStarted {
@@ -1538,9 +1541,17 @@ const startCiOnMain = (afterRateLimit = false): CiStarted => {
     try {
       const url =
         RUN_URL.exec(dispatchCi(details, afterRateLimit))?.groups?.url ?? "";
-      ciStartedAfter = landedPulls.length;
+      ciTaken = true;
       return { taken: true, url, rateLimited: false } satisfies CiStarted;
     } catch (error) {
+      // Taken with the budget's last call: the answer is lost, the run is not.
+      if (
+        currentRateLimitPause()?.completedWrites.some((write) =>
+          write.includes("ci.yml")
+        ) === true
+      ) {
+        ciTaken = true;
+      }
       if (afterRateLimit && error === currentRateLimitPause()) {
         return { taken: false, url: "", rateLimited: true } satisfies CiStarted;
       }
@@ -1553,8 +1564,18 @@ const startCiOnMain = (afterRateLimit = false): CiStarted => {
   return { taken: false, url: "", rateLimited: false } satisfies CiStarted;
 };
 
+/** Keeps why main may hold what CI never ran on, for the end of the run (sayUnproved). */
+const mainUnproved = (why: string): void => {
+  unproved.push(why);
+};
+
 const ciOnMain = (): string => {
-  const started = startCiOnMain();
+  let started: CiStarted = { rateLimited: true, taken: false, url: "" };
+  try {
+    started = startCiOnMain();
+  } catch {
+    // The rate limit was reached on this call or before it.
+  }
   if (!started.taken) {
     return "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main";
   }
@@ -1720,8 +1741,14 @@ const confirmedLanding = (
     return sha;
   }
   const where = `${quoted(prefixLabel(one.prefix))} of ${one.runUrl}`;
+  mainUnproved(
+    `#${landing.number} landed as ${sha}, and its tree could not be matched to the one CI passed`
+  );
   const unmatched = `Landed as ${sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`;
-  if (verdictRecord(comment(landing.number, unmatched)) === "annotation") {
+  const said =
+    currentRateLimitPause() === undefined &&
+    verdictRecord(comment(landing.number, unmatched)) === "comment";
+  if (!said) {
     unsaidNote(UNMATCHED_TITLE, `#${landing.number}: ${unmatched}`);
   }
   return undefined;
@@ -1758,17 +1785,10 @@ const freeOfStack = (
   return inTime;
 };
 
-/** Fails the run and says that main may hold what CI never ran on, when CI could not be started. */
-const mainUnproved = (why: string): void => {
-  unsaidNote(
-    UNPROVED_MAIN_TITLE,
-    `${why}, and CI could not be started on main as it is now: gh workflow run ci.yml --ref main`
-  );
-};
-
 /** GitHub answered neither the merge nor whether it happened: CI is started on main, and it is said. */
 const uncertainMerge = (one: InTrain): void => {
   const { number } = one.pull;
+  mainUnproved(`GitHub did not say whether #${number} merged`);
   const pauseOnEntry = currentRateLimitPause();
   let started: CiStarted;
   try {
@@ -1778,7 +1798,6 @@ const uncertainMerge = (one: InTrain): void => {
     if (pause === undefined) {
       throw error;
     }
-    mainUnproved(`GitHub did not say whether #${number} merged`);
     pause.addContext(
       `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`
     );
@@ -1786,9 +1805,6 @@ const uncertainMerge = (one: InTrain): void => {
   }
   const pause = currentRateLimitPause();
   if (pause !== undefined) {
-    if (!started.taken) {
-      mainUnproved(`GitHub did not say whether #${number} merged`);
-    }
     let context: string;
     if (started.taken) {
       const runUrlSuffix = started.url === "" ? "" : `: ${started.url}`;
@@ -1859,7 +1875,9 @@ const landOne = (
         output({ landed: "true" });
         return answer.sha;
       }
-      output({ landed: "false" });
+      if (landedPulls.length === 0) {
+        output({ landed: "false" });
+      }
       mainUnproved(`#${number} merged as ${answer.sha}`);
       const landing: LandingNote = {
         base: expected,
@@ -2106,19 +2124,16 @@ const settleHalfBatch = (merges: number): void => {
   console.log(
     `::warning::Only ${landed} of the ${merges} proved together landed`
   );
-  if (ciStartedAfter === landed) {
+  mainUnproved(
+    `Only ${landed} of the ${merges} proved together landed (${landedPulls.map((each) => `#${each.number}`).join(", ")})`
+  );
+  if (ciTaken) {
     return;
   }
-  let taken = false;
   try {
-    ({ taken } = startCiOnMain(currentRateLimitPause() !== undefined));
+    startCiOnMain(currentRateLimitPause() !== undefined);
   } catch {
     // The limit was reached on this very call.
-  }
-  if (!taken) {
-    mainUnproved(
-      `Only ${landed} of the ${merges} proved together landed (${landedPulls.map((each) => `#${each.number}`).join(", ")})`
-    );
   }
 };
 
@@ -2209,7 +2224,20 @@ const reportRateLimitPause = (
   }
 };
 
+/** Says once, when CI could not be started on it, that main may hold what CI never ran on. */
+const sayUnproved = (): void => {
+  if (unproved.length === 0 || ciTaken) {
+    return;
+  }
+  unsaidNote(
+    UNPROVED_MAIN_TITLE,
+    `${unproved.join("; ")}. CI could not be started on main as it is now: gh workflow run ci.yml --ref main`
+  );
+  unproved.length = 0;
+};
+
 const flushRunAnnotations = (): void => {
+  sayUnproved();
   if (unsaid) {
     output({ unsaid: "true" });
   }

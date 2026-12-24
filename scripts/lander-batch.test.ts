@@ -40,6 +40,18 @@ if (process.env.LAST_CALL && call.includes("pulls/1/merge ")) {
   limit();
   return;
 }
+// OUTAGE: from the first merge on, GitHub answers nothing.
+if (process.env.OUTAGE && (call.includes("pulls/1/merge ") || before.includes("OUTAGE"))) {
+  fs.appendFileSync("calls", "OUTAGE\n");
+  refuse(502);
+  return;
+}
+// LAST_DISPATCH: GitHub takes the CI run with the budget's last call.
+if (process.env.LAST_DISPATCH && call.includes("ci.yml/dispatches")) {
+  console.log("HTTP/2.0 200 OK\nX-RateLimit-Remaining: 0\n");
+  fs.appendFileSync("calls", "LIMITED\n");
+  return;
+}
 // The hourly budget runs out at the first call LIMITED names once something merged.
 const spent = before.includes("LIMITED");
 if (process.env.LIMITED && merged.length > 0 && !spent && call.includes(process.env.LIMITED)) {
@@ -62,7 +74,8 @@ if (process.env.LIMITED && merged.length > 0 && !spent && call.includes(process.
 } else if (call.includes("git/ref/heads/main")) {
   send(main);
 } else if (call.includes("git/commits/")) {
-  send(sha(Number(call.match(/commits\/(\d)/)[1]) + 3));
+  const digit = Number(call.match(/commits\/(\d)/)[1]);
+  send(sha(String(digit - 3) === process.env.MISMATCH ? 0 : digit + 3));
 } else if (call.includes("/permission")) {
   send("write");
 } else if (call.includes("/comments?")) {
@@ -145,6 +158,9 @@ let refused: Finished;
 let limited: readonly Finished[];
 let unstarted: Finished;
 let unanswered: Finished;
+let mismatched: Finished;
+let outage: Finished;
+let lastDispatch: Finished;
 beforeAll(() => {
   green = finish({});
   red = finish({ PROVED: "failure" });
@@ -158,6 +174,12 @@ beforeAll(() => {
   );
   unstarted = finish({ LIMITED: "git/commits/4" });
   unanswered = finish({ LAST_CALL: "yes" });
+});
+// The last one of the batch is on main with another tree, and the budget ends at the dispatch.
+beforeAll(() => {
+  mismatched = finish({ LIMITED: "ci.yml/dispatches", MISMATCH: "3" });
+  outage = finish({ OUTAGE: "yes" });
+  lastDispatch = finish({ LAST_DISPATCH: "yes", REFUSED: "2" });
 });
 
 const verdicts = (run: Finished): readonly string[] =>
@@ -214,4 +236,26 @@ test("when GitHub does not take that either, the run says so", () => {
     unanswered.output.includes(`::error title=${UNPROVED_MAIN_TITLE}::`)
   );
   assert.match(unanswered.output, /unsaid=true/u);
+});
+
+const unproved = (run: Finished): number =>
+  run.output.split(`::error title=${UNPROVED_MAIN_TITLE}::`).length - 1;
+
+test("main holding another tree than the proved one is never silent", () => {
+  assert.deepEqual(mismatched.merged, NUMBERS, mismatched.output);
+  assert.equal(unproved(mismatched), 1);
+  assert.match(mismatched.output, /::error title=Lander landed unmatched::#3/u);
+  assert.match(mismatched.output, /unsaid=true/u);
+});
+
+test("an outage at the merge says once that main has to be checked", () => {
+  assert.equal(unproved(outage), 1, outage.output);
+  assert.match(outage.output, /did not say whether #1 merged/u);
+});
+
+test("a CI run GitHub took with the last call raises no false alarm", () => {
+  assert.deepEqual(lastDispatch.merged, [1], lastDispatch.output);
+  assert.equal(unproved(lastDispatch), 0, lastDispatch.output);
+  assert.equal(unproved(unstarted), 1);
+  assert.equal(unproved(unanswered), 1);
 });
