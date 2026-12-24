@@ -18,7 +18,7 @@ const plain = (text: string) =>
 
 /** When a book joined; a copy not there yet counts from its last try, one taken out comes last. */
 const joined = ({ book, status, tried_at }: Listed) =>
-  book?.added_at ?? (status === "skipped" ? "" : (tried_at ?? ""));
+  status === "skipped" ? "" : (book?.added_at ?? tried_at ?? "");
 
 /** The books whose title or authors hold every word of `search`, in `order`. */
 export const arranged = (

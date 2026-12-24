@@ -1,7 +1,7 @@
 // What the feeds hold: one key per book in iii's state, `book/<asin>`. Only this worker writes
 // them, and one book is only ever changed by the one copy under way for it (src/copy.ts). The
 // state worker failing is the engine's trouble, not a caller's, so it is a defect here.
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import { KeyValueStore } from "effect/persistence";
 
 import { Entry } from "./contracts.ts";
@@ -45,22 +45,47 @@ export const keptToken = (feed: string) =>
     return yield* store.get(`${TOKEN}${feed}`);
   }).pipe(Effect.orDie);
 
-/** The feeds that have a token now, by name; never a token or its hash. */
+/** Which token a feed has, by an id of its own: neither the token nor made from it. */
+const TOKEN_ID = "token-id/";
+
+/**
+ * One change of a feed's token at a time. The engine gives a function one host and only this worker
+ * writes these keys, so of two calls that find no token, the second finds the first one's.
+ */
+const oneAtATime = Semaphore.makeUnsafe(1);
+
+/** The feeds that have a token now, each with its token's id; one from before ids has none. */
 export const feedsWithToken = Effect.gen(function* readFeeds() {
   const store = yield* KeyValueStore.KeyValueStore;
-  return new Set(
-    (yield* store.keys).flatMap((key) =>
-      key.startsWith(TOKEN) ? [key.slice(TOKEN.length)] : []
-    )
+  const feeds = (yield* store.keys).flatMap((key) =>
+    key.startsWith(TOKEN) ? [key.slice(TOKEN.length)] : []
   );
+  const ids = yield* Effect.forEach(
+    feeds,
+    (feed) => store.get(`${TOKEN_ID}${feed}`),
+    { concurrency: 8 }
+  );
+  return new Map(feeds.map((feed, index) => [feed, ids[index]]));
 }).pipe(Effect.orDie);
 
-/** Keep a feed's token hash, replacing the one before. */
-export const keepToken = (feed: string, hash: string) =>
+/**
+ * Keep a feed's token hash and the token's id. Without `replace`, only where the feed has no token:
+ * false then, and nothing was written.
+ */
+export const keepToken = (
+  feed: string,
+  { hash, id, replace }: { hash: string; id: string; replace: boolean }
+) =>
   Effect.gen(function* writeToken() {
     const store = yield* KeyValueStore.KeyValueStore;
+    if (!replace && (yield* store.get(`${TOKEN}${feed}`)) !== undefined) {
+      return false;
+    }
+    // The id first: were the second write lost, the token before it would still open the feed.
+    yield* store.set(`${TOKEN_ID}${feed}`, id);
     yield* store.set(`${TOKEN}${feed}`, hash);
-  }).pipe(Effect.orDie);
+    return true;
+  }).pipe(oneAtATime.withPermits(1), Effect.orDie);
 
 /** Forget a feed's token: the feed opens for nobody until a new one is minted. */
 export const forgetToken = (feed: string) =>
@@ -68,5 +93,6 @@ export const forgetToken = (feed: string) =>
     const store = yield* KeyValueStore.KeyValueStore;
     const had = (yield* store.get(`${TOKEN}${feed}`)) !== undefined;
     yield* store.remove(`${TOKEN}${feed}`);
+    yield* store.remove(`${TOKEN_ID}${feed}`);
     return had;
-  }).pipe(Effect.orDie);
+  }).pipe(oneAtATime.withPermits(1), Effect.orDie);
