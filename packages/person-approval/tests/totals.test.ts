@@ -23,14 +23,19 @@ import {
   approvalLine,
   asked,
   askedWithTotals,
+  bare,
   cutList,
   cutSized,
   elseTotals,
   exact,
   exactList,
   line,
+  mayGo,
   named,
   nothing,
+  own,
+  shorter,
+  shown,
   takesOnly,
 } from "../src/line.ts";
 import { RECEIPT_KEY_ENV, RECEIPT_KEY_FILE } from "../src/receipt-key.ts";
@@ -178,7 +183,7 @@ test("a call that is said whole has to be shown whole too, since that is known f
 test("the totals come first, then what always stands, that there is more, and what fits", () => {
   assert.equal(
     commit.line(crowded),
-    '1 file deleted, 9 files changed. Commit to "main", deleting FOR GOOD, saying "Tidy up". There is more to read: open the whole call. Some of it: file deleted "state/live.tf"; files changed "infrastructure/production/0000.tf". As default account'
+    '1 file deleted, 9 files changed. Commit to "main", deleting FOR GOOD, saying "Tidy up". More: open the whole call. Some of it: file deleted "state/live.tf"; files changed "infrastructure/production/0000.tf". As default account'
   );
 });
 
@@ -248,7 +253,7 @@ test.each([
     );
     assert.match(
       read,
-      /\. There is more to read: open the whole call\. Some of it: files deleted "/u
+      /\. More: open the whole call\. Some of it: files deleted "/u
     );
     assert.match(read, /As default account$/u);
     assert.doesNotMatch(read, /[\p{Cc}\u202E]/u);
@@ -266,7 +271,7 @@ test("a name that comes again and again keeps no other out", () => {
 
 test("a text that may be cut makes room for names before they go", () => {
   const read = commit.line({ ...crowded, message: "Tidy up ".repeat(40) });
-  assert.match(read, /saying "Tidy.*…" \(320 characters\)\. There is more/u);
+  assert.match(read, /saying "Tidy.*…" \(320 characters\)\. More: /u);
   assert.match(read, /file deleted "state\/live\.tf"/u);
 });
 
@@ -282,6 +287,88 @@ test("what always has to stand is never left out: without room for it the call i
   // A long line that names nothing has no totals to begin with.
   const empty = { ...plain, branch: "b".repeat(250), changed: [] };
   assert.equal(Schema.is(commit.input)(empty), false);
+});
+
+/** A push, its words in three lengths, and what goes in the first round and in the second. */
+const pushTo = (branch: string, note: string, reason: string) =>
+  line`Push to ${bare(branch)}${mayGo(1, line`, noting ${cutSized(note)}`, own(", with a note"))}${mayGo(2, line`, because ${exact(reason)}`)}. ${shorter(own("It may deploy and merge what waits for it"), own("May deploy, merge what waits"), own("MAY DEPLOY, MERGE"))}`;
+const pushes = askedWithTotals(
+  Schema.Struct({
+    branch: Schema.String,
+    files: Schema.Array(Schema.String),
+    note: Schema.String,
+    reason: Schema.String,
+  }),
+  ({ branch, files, note, reason }) =>
+    elseTotals(line`Change ${exactList(files)}`, {
+      actsFor: { account: undefined },
+      always: pushTo(branch, note, reason),
+      parts: [named(files, "file")],
+    }),
+  undefined,
+  "give the branch a shorter name"
+);
+
+const pushOf = (length: number) =>
+  pushes.line({
+    branch: `fix/${"b".repeat(length)}`,
+    files: paths(20),
+    note: "for the note ".repeat(20),
+    reason: "it is late",
+  });
+
+test("the words get fewer first, then the first round goes, then the second, and the rest always stands", () => {
+  const forms = [
+    /^20 files\. Push to fix\/b+, noting "for.*, because "it is late"\. It may deploy and merge what waits for it\. More: /u,
+    /, noting "for.*, because "it is late"\. May deploy, merge what waits\. More: /u,
+    /, noting "for.*, because "it is late"\. MAY DEPLOY, MERGE\. More: /u,
+    /b, with a note, because "it is late"\. MAY DEPLOY, MERGE\. More: /u,
+    /b, with a note\. MAY DEPLOY, MERGE\. More: /u,
+    /^This will be refused: give the branch a shorter name$/u,
+  ];
+  let at = 0;
+  for (let length = 1; length < 240; length += 1) {
+    const text = pushOf(length);
+    assert.ok(text.length <= 256, text);
+    if (forms[at]?.test(text) !== true) {
+      at += 1;
+    }
+    assert.match(text, forms[at] ?? /^$/u);
+  }
+  assert.equal(at, forms.length - 1);
+});
+
+test("what may go never goes from a line that does not say that there is more", () => {
+  const Note = Schema.Struct({ name: Schema.String, note: Schema.String });
+  const lineIn = ({ name, note }: typeof Note.Type) =>
+    line`Tell ${exact(name)}${mayGo(1, line`: ${exact(note)}`)}`;
+  const given = { name: "Ada", note: "n".repeat(300) };
+  assert.match(asked(Note, lineIn).line(given), /^This will be refused/u);
+  const beside = askedWithTotals(Note, (input) =>
+    elseTotals(lineIn(input), {
+      always: line`Tell ${exact(input.name)}`,
+      parts: [named([input.name], "person", "people")],
+    })
+  );
+  assert.equal(beside.line(given), 'Tell "Ada". More: open the whole call');
+});
+
+test.each([
+  ["team/engine", "team/engine"],
+  ["src/a.ts", "src/a.ts"],
+  ["@ada", "@ada"],
+  ["team/other#12", "team/other#12"],
+  ["https://example.com/a/4", "https://example.com/a/4"],
+  // A word of the line, more than one name, the end of a sentence, and what nobody sees.
+  ["now", '"now"'],
+  ["a.ts, delete b.ts", '"a.ts, delete b.ts"'],
+  ["a.ts.", '"a.ts."'],
+  ['a.b". As x', String.raw`"a.b\". As x"`],
+  ["a.b\u2800c", String.raw`"a.b\u2800c"`],
+  ["a.b\u00A0c", String.raw`"a.b\u00a0c"`],
+  ["a.b\u202Ec", String.raw`"a.b\u202ec"`],
+])("only what reads as one name goes without quotes: %s", (name, said) => {
+  assert.equal(shown(bare(name)), said);
 });
 
 test("a function without totals asks for nothing more, and refuses what names too much", async () => {
@@ -419,7 +506,7 @@ test("a full line that would leave names out gives way to the totals", () => {
   const few = { ...plain, changed: ["a.tf", "b.tf"] };
   assert.equal(listed.line(few), 'Change "a.tf", "b.tf"');
   const more = { ...plain, changed: paths(12) };
-  assert.match(listed.line(more), /^12 files\. Change files\. There is more/u);
+  assert.match(listed.line(more), /^12 files\. Change files\. More: /u);
   // Without totals it fits, with how many more there are at its end.
   assert.match(
     asked(Commit, ({ changed }) => line`Change ${cutList(changed)}`).line(more),

@@ -54,13 +54,16 @@ export const started = (words: string, most: number) => {
 const SAYS: unique symbol = Symbol("a piece of the line a person approves");
 
 /**
- * How much room a line has: how long each text that may be cut is, whether the id is in it, and
- * whether every name has to stand whole (`all`), because the call has another line for when they do not fit.
+ * How much room a line has: how long each text that may be cut is, whether the id is in it, how short
+ * its wording is (`words`, in `shorter`), which parts are gone (`gone`, in `mayGo`), and whether every
+ * name has to stand whole (`all`), because the call has another line for when they do not fit.
  */
 export interface Room {
   readonly all?: boolean;
+  readonly gone: 0 | 1 | 2;
   readonly id: boolean;
   readonly most: number;
+  readonly words: 0 | 1 | 2;
 }
 
 /** A piece of a line, which only this module makes: it says itself in the room there is. */
@@ -91,10 +94,35 @@ export const cutSized = (words: string): Said =>
       : `${shown} (${thousands.format(words.match(/./gsu)?.length ?? 0)} characters)`;
   });
 
+/** Every blank but the plain one (U+2800 is drawn as one): two names may differ only in that. */
+const BLANKS = /(?! )[\p{Z}\u2800]/gu;
+/** A name in quotes, or one that was cut, with those blanks by their number too. */
+const asName = (quoted: string) => quoted.replaceAll(BLANKS, numbered);
+/** The start of a name, for a line that says there is more to read. */
+export const startedName = (name: string, most: number) =>
+  asName(started(name, most));
+
 /** What is never shortened, in quotes: an address, a file's name, a person, an account, a tag. */
 export const exact = (words: string): Said =>
   // One longer than the whole line has no room anywhere: it is not read to its end.
-  verbatim(whole(words.length > SHOWN ? words.slice(0, SHOWN) : words));
+  verbatim(asName(whole(words.length > SHOWN ? words.slice(0, SHOWN) : words)));
+
+/**
+ * What can be read as one name and nothing else: letters, digits and the signs of names, addresses and
+ * issues, no blank, quote or comma, and none of those signs at its end.
+ */
+const ONE_NAME = /^[@#]?[A-Za-z0-9](?:[\w./:@+#-]*\w)?$/u;
+/** What makes it look like one: `now` alone would read as a word of the line. */
+const LIKE_A_NAME = /[./:@+#_-][A-Za-z0-9]/u;
+
+/**
+ * The same without quotes where it can only be read as a name: `team/engine`, `src/a.ts`, `@ada`, `#4`.
+ * Anything else is in quotes, as `exact` has it: `"main"`, `"a.ts, delete b.ts"`.
+ */
+export const bare = (words: string): Said =>
+  words.length <= SHOWN && ONE_NAME.test(words) && LIKE_A_NAME.test(words)
+    ? verbatim(words)
+    : exact(words);
 
 /**
  * A type that is some literals, never any text or a template with one in it: what the worker's
@@ -130,12 +158,51 @@ export const line = (
 /** Nothing, where a part is left out. */
 export const nothing = line``;
 
-/** The pieces one after the other, with commas between them; `none` when there are none. */
-export const joined = (pieces: readonly Said[]): Said =>
+/**
+ * The same said in fewer words where a line has no room, then in fewer still. They stand side by side
+ * so that each can be read against the first: whatever one leaves out is seen here.
+ */
+export const shorter = (
+  plain: Said,
+  short: Said,
+  shortest: Said = short
+): Said =>
+  said((room) => [plain, short, shortest][room.words]?.[SAYS](room) ?? "");
+
+/**
+ * A part of a line that goes where even the shortest words have no room, in the first round or only in
+ * the second, with what stands in its place then. Everything not marked so stands in every form of the
+ * line. Only what the call itself holds may go, since the person finds it there; what a call sets off
+ * stands nowhere else. It goes only from a line with totals, which then says that there is more to
+ * read: from any other it never does.
+ */
+export const mayGo = (
+  round: 1 | 2,
+  piece: Said,
+  instead: Said = nothing
+): Said => said((room) => (room.gone >= round ? instead : piece)[SAYS](room));
+
+/** Several ways to say the same, of which the shortest is taken. */
+export const shortestOf = (first: Said, ...others: readonly Said[]): Said =>
   said((room) => {
+    let shortest = first[SAYS](room);
+    for (const way of others) {
+      const text = way[SAYS](room);
+      shortest = text.length < shortest.length ? text : shortest;
+    }
+    return shortest;
+  });
+
+/** The pieces one after the other, with commas or `between` between them; `none` when there are none. */
+export const joined = (
+  pieces: readonly Said[],
+  between: Said = verbatim(", ")
+): Said =>
+  said((room) => {
+    const next = between[SAYS](room);
     let all = "";
     for (const [at, piece] of pieces.entries()) {
-      all += `${at === 0 ? "" : ", "}${piece[SAYS](room)}`;
+      all += `${at === 0 ? "" : next}${piece[SAYS](room)}`;
       // It has no room any more, however many follow.
       if (all.length > SHOWN) {
         break;
@@ -240,7 +307,26 @@ export const moment = (instant: string): Said => {
 };
 
 /** How long each text that may be cut is, the longest that fits first. */
-export const LENGTHS = [120, 90, 60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
+const LENGTHS = [120, 90, 60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
+/** The shortest a text gets before the line's own words do. */
+const ENOUGH = 20;
+
+/**
+ * How a line is made to fit, one step after the other: its texts are cut, its words get fewer, and what
+ * may go goes. A line without `shorter` and `mayGo` is only cut.
+ */
+export const STEPS = (
+  [
+    { gone: 0, words: 0 },
+    { gone: 0, words: 1 },
+    { gone: 0, words: 2 },
+    { gone: 1, words: 2 },
+    { gone: 2, words: 2 },
+  ] as const
+).map((step) => {
+  const lengths = LENGTHS.filter((most) => step.words === 2 || most >= ENOUGH);
+  return lengths.map((most) => ({ ...step, most }));
+});
 
 /** Whose account a call acts for, and the id it names. */
 export interface ActsFor {
@@ -271,11 +357,19 @@ export const approvalLine = (what: Said, actsFor?: ActsFor): Said => {
   );
 };
 
-/** A line in the most room there is; undefined when it does not fit, or, with `all`, leaves names out or cuts them. */
-export const fitting = (says: Said, all: boolean): string | undefined => {
-  for (const most of LENGTHS) {
+/**
+ * A line in the most room there is, or undefined when it does not fit. With `more`, the words that tell
+ * the person of the whole call, every name in it stands whole, and what may go can go: the line then
+ * ends with them. Without, nothing goes.
+ */
+export const fitting = (says: Said, more?: string): string | undefined => {
+  const all = more !== undefined;
+  for (const room of STEPS.flat()) {
+    if (room.gone > 0 && !all) {
+      return undefined;
+    }
     for (const id of [true, false]) {
-      const text = says[SAYS]({ all, id, most });
+      const text = `${says[SAYS]({ ...room, all, id })}${room.gone > 0 ? `. ${more}` : ""}`;
       if (text.length <= SHOWN) {
         return text;
       }
@@ -285,4 +379,4 @@ export const fitting = (says: Said, all: boolean): string | undefined => {
 };
 
 /** What the person reads of a line, or undefined when it cannot show them all of it. */
-export const shown = (says: Said): string | undefined => fitting(says, false);
+export const shown = (says: Said): string | undefined => fitting(says);

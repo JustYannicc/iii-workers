@@ -5,16 +5,16 @@ import {
   approvalLine,
   fitting,
   joined,
-  LENGTHS,
   line,
   own,
   saysIn,
   SHOWN,
   shown,
-  started,
+  startedName,
+  STEPS,
   verbatim,
 } from "./line-words.ts";
-import type { ActsFor, AddsS, Literal, Said } from "./line-words.ts";
+import type { ActsFor, AddsS, Literal, Room, Said } from "./line-words.ts";
 
 const PART: unique symbol = Symbol("some of what a call names");
 const TOTALS: unique symbol = Symbol(
@@ -62,6 +62,7 @@ export interface Totals {
   /**
    * What the person has to read in the line itself, whatever else there is: what happens and where,
    * who gets it, how much money, that it is for good. The call is refused when it does not fit.
+   * `shorter` and `mayGo` say what of it may be said in fewer words, or go; the rest always stands.
    */
   readonly always: Said;
   /** What the call names, the kind that matters most first: a deletion before a change. */
@@ -78,7 +79,8 @@ export interface ElseTotals {
  * names, `always`, that there is more to read, and the names there is room for. Which names those
  * are is not the caller's to say: they stand in the order of the parts, and sorted within each.
  *
- * The full line says every name whole: `cutList` in it is `exactList`.
+ * The full line says every name whole: `cutList` in it is `exactList`. Where a part marked with `mayGo`
+ * had to go from it, it ends by saying that there is more to read.
  *
  * Only `askedWithTotals` takes such a line.
  */
@@ -87,7 +89,7 @@ export const elseTotals = (full: Said, totals: Totals): ElseTotals => ({
 });
 
 /** What tells the person that the line is not all of it. */
-const MORE = "There is more to read: open the whole call";
+const MORE = "More: open the whole call";
 /** How long one name may be, so that no long one keeps the others out. */
 const NAME = 60;
 /** What a text that may be cut leaves free for names, where it can. */
@@ -101,7 +103,7 @@ const someOf = (parts: readonly Part[], room: number) => {
     const names = [...new Set(part.names)].toSorted();
     for (const [at, name] of names.entries()) {
       const before = some === "" ? ". Some of it: " : "; ";
-      const next = `${at === 0 ? `${before}${part.kind} ` : ", "}${started(name, NAME)}`;
+      const next = `${at === 0 ? `${before}${part.kind} ` : ", "}${startedName(name, NAME)}`;
       if (some.length + next.length > room) {
         return some;
       }
@@ -111,11 +113,11 @@ const someOf = (parts: readonly Part[], room: number) => {
   return some;
 };
 
-const totalsLine = ({ actsFor, always, parts }: Totals) => {
+const totalsLine = ({ actsFor, always, parts }: Totals): string | undefined => {
   const given = parts.filter(({ [PART]: { names } }) => names.length > 0);
   // Without anything to count, nothing tells the person how much they do not read.
   if (given.length === 0) {
-    return;
+    return undefined;
   }
   const counted = given.map(({ [PART]: { total } }) => verbatim(total));
   const withNames = (some: string) =>
@@ -124,16 +126,18 @@ const totalsLine = ({ actsFor, always, parts }: Totals) => {
       actsFor
     );
   const bare = withNames("");
-  const lengthIn = (most: number) => saysIn(bare, { id: false, most }).length;
-  const most =
-    LENGTHS.find((each) => lengthIn(each) <= SHOWN - FOR_NAMES) ??
-    LENGTHS.find((each) => lengthIn(each) <= SHOWN);
-  return most === undefined
-    ? undefined
-    : saysIn(withNames(someOf(given, SHOWN - lengthIn(most))), {
-        id: false,
-        most,
-      });
+  const lengthIn = (room: Omit<Room, "id">) =>
+    saysIn(bare, { ...room, id: false }).length;
+  for (const rooms of STEPS) {
+    const room =
+      rooms.find((each) => lengthIn(each) <= SHOWN - FOR_NAMES) ??
+      rooms.find((each) => lengthIn(each) <= SHOWN);
+    if (room !== undefined) {
+      const some = someOf(given, SHOWN - lengthIn(room));
+      return saysIn(withNames(some), { ...room, id: false });
+    }
+  }
+  return undefined;
 };
 
 /** Whether a line has totals to read where it is too long. */
@@ -143,5 +147,5 @@ export const hasTotals = (says: ElseTotals | Said): says is ElseTotals =>
 /** What the person reads of a call, or undefined when no line can say what has to stand in it. */
 export const readOf = (says: ElseTotals | Said): string | undefined =>
   hasTotals(says)
-    ? (fitting(says[TOTALS].full, true) ?? totalsLine(says[TOTALS].totals))
+    ? (fitting(says[TOTALS].full, MORE) ?? totalsLine(says[TOTALS].totals))
     : shown(says);
