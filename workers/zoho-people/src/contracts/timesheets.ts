@@ -265,7 +265,7 @@ const SHEET = {
 export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
   asking({
     description:
-      "Deletes one timesheet in Zoho People for good, submitted and approved ones too, where Zoho lets the account: the way to time that is submitted, which no other function deletes. Nothing is deleted when the timesheet reads otherwise than the call says. Zoho does not say whether the time in it stays: before hands back every time log it held, and zoho-people::time-logs::list says which are still there.",
+      "Deletes one timesheet in Zoho People for good, submitted and approved ones too, where Zoho lets the account: the way to time that is submitted, which no other function deletes. Nothing is deleted when the timesheet reads otherwise than the call says. Zoho does not say whether the time in it stays: before hands back every time log it held, but not when a timer ran, and zoho-people::time-logs::list says which are still there.",
     error: Schema.Union([AskFailure, NotTheirTime]),
     id: DELETE_SHEET,
     input: Schema.Struct({
@@ -275,6 +275,10 @@ export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
           "Whose timesheet it is, by work email, the person's own too.",
       }),
       from: Day.annotate({ description: "The timesheet's first day." }),
+      hours_now: Hours.annotate({
+        description:
+          "Every hour on it now, as zoho-people::timesheets::list gives it in hours. The person reads it when approving, and nothing is deleted when Zoho has it otherwise.",
+      }),
       id: Id.annotate({
         description: "The timesheet, from zoho-people::timesheets::list.",
       }),
@@ -293,13 +297,14 @@ export const { contract: deleteTimesheet, describe: describeDeleteTimesheet } =
     line: (input) =>
       fitted(
         () =>
-          `Delete FOR GOOD the ${SHEET[input.status_now]} timesheet ${called(input.name, input.id)} of ${whole(input.employee)} in Zoho People, ${days(input)}. Zoho doesn't say if the time in it stays`,
+          `Delete FOR GOOD the ${SHEET[input.status_now]} Zoho People timesheet ${called(input.name, input.id)} of ${whole(input.employee)}, ${days(input)}, with ${howLongIs({ hours: input.hours_now })} that may go too`,
         input.account
       ),
     output: Schema.Struct({
       before: Schema.Struct({
         time_logs: Schema.Array(TimeLog).annotate({
-          description: "Every time log it held, as it was.",
+          description:
+            "Every time log it held, as it was; of one a timer made, its length and not when it ran.",
         }),
         timesheet: Timesheet,
       }),
