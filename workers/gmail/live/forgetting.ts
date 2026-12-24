@@ -124,12 +124,12 @@ const proof = Effect.gen(function* prove() {
   );
   yield* check("what is kept is in state", inState("draft-in-flight"));
 
-  connected.rename("work", "office");
-  yield* said("work");
+  // The other account, which stays renamed: a send that is due after a rename fails, as the README
+  // says, so the one in flight below is of an account that was not.
+  connected.rename("home", "house");
+  yield* said("home");
   yield* Effect.sleep("3 seconds");
   yield* check("a rename keeps every row", (yield* rows).length === 3);
-  connected.rename("office", "work");
-
   yield* until(
     "Gmail to be asked to send",
     Effect.sync(() => sends.length === 1)

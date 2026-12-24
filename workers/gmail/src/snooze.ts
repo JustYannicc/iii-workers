@@ -75,7 +75,13 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
       error: CallFailed,
       execute: rows
         .move(payload.id, (row) =>
-          row.status === "waiting" ? { ...row, status: "returning" } : undefined
+          row.status === "waiting"
+            ? {
+                ...row,
+                returning_since: new Date().toISOString(),
+                status: "returning",
+              }
+            : undefined
         )
         .pipe(
           Effect.retry(throughOutage),

@@ -1,8 +1,9 @@
 // What the worker keeps about scheduled sends and snoozes goes: all of an account's when the person
-// removes it on Connections, and a finished one's after keepFinishedDays. First the wait is
+// removes it on Connections, and a finished one's after keepFinishedDays, a failed snooze aside. First the wait is
 // stopped, then the run's history goes, then the row, which is what says there is more to delete:
 // cut short anywhere, the next look finds the row and goes on.
 import { Effect, Schedule } from "effect";
+import { saidOnce } from "iii-effect";
 import type { Owner } from "iii-effect-adapters/owner";
 import { History } from "iii-effect-workflow";
 import type { StepNames } from "iii-effect-workflow";
@@ -91,28 +92,40 @@ const deleteSend = ({ id }: Scheduled) =>
     }
   });
 
-/** As `sendEnded`, for a snooze. */
+/**
+ * As `sendEnded`, for a snooze. One being put back since a time nobody noted (its run began on a
+ * version before returning_since) has not ended as far as anyone can say.
+ */
 const snoozeEnded = (row: Snoozed) => {
   if (row.finished_at !== undefined) {
     return row.finished_at;
   }
-  return row.status === "returning" && olderThan(row.until, scheduled.STALE_MS)
-    ? row.until
+  const since = row.returning_since;
+  return row.status === "returning" &&
+    since !== undefined &&
+    olderThan(since, scheduled.STALE_MS)
+    ? since
     : undefined;
 };
 
-/** Deletes one snooze. The conversation stays where it is: the account can no longer be asked. */
+/** The row as it goes on: cancelled while it waits, its time noted if it is put back without one. */
+const stopSnooze = (row: Snoozed): Snoozed | undefined => {
+  const now = new Date().toISOString();
+  if (row.status === "waiting") {
+    return { ...row, finished_at: now, status: "cancelled" };
+  }
+  return row.status === "returning" && row.returning_since === undefined
+    ? { ...row, returning_since: now }
+    : undefined;
+};
+
+/**
+ * Deletes one snooze, but not one being put back now. The conversation stays where it is: the
+ * account can no longer be asked.
+ */
 const deleteSnooze = ({ id }: Snoozed) =>
   Effect.gen(function* deleteOneSnooze() {
-    const { row } = yield* snoozed.rows.move(id, (each) =>
-      each.status === "waiting"
-        ? {
-            ...each,
-            finished_at: new Date().toISOString(),
-            status: "cancelled",
-          }
-        : undefined
-    );
+    const { row } = yield* snoozed.rows.move(id, stopSnooze);
     if (row === undefined || snoozeEnded(row) === undefined) {
       return;
     }
@@ -123,15 +136,23 @@ const deleteSnooze = ({ id }: Snoozed) =>
     }
   });
 
+/** One row's deletion by itself: a failure, a bad record's included, is said and holds up no other. */
+const byItself = <E, R>(
+  what: string,
+  id: string,
+  deletion: Effect.Effect<void, E, R>
+) => deletion.pipe(saidOnce(`deleting ${what} ${id}`), Effect.asVoid);
+
 /** One kind of row as something kept about accounts. */
-const keptIn = <A, R1, R2>(
+const keptIn = <A extends { readonly id: string }, E, R1, R2>(
+  what: string,
   entries: Effect.Effect<
     readonly { readonly owner: Owner | undefined; readonly row: A }[],
     CallFailed,
     R1
   >,
   begunAt: (row: A) => string,
-  remove: (row: A) => Effect.Effect<void, CallFailed, R2>
+  remove: (row: A) => Effect.Effect<void, E, R2>
 ): Kept<R1 | R2> => ({
   forget: ({ account_id }) =>
     Effect.gen(function* forgetRows() {
@@ -140,7 +161,7 @@ const keptIn = <A, R1, R2>(
           owner?.account_id === account_id &&
           olderThan(begunAt(row), STARTING_MS)
         ) {
-          yield* remove(row);
+          yield* byItself(what, row.id, remove(row));
         }
       }
     }),
@@ -151,19 +172,26 @@ const keptIn = <A, R1, R2>(
   ),
 });
 
-/** Deletes what ended more than keepFinishedDays ago. */
+/**
+ * Deletes what ended more than keepFinishedDays ago, once that setting has been read: until then it
+ * is the default, which may be shorter than what the person chose. A failed snooze stays: its row
+ * is the only sign that a conversation may still be archived.
+ */
 const expire = Effect.gen(function* expireFinished() {
+  if (!(yield* settings.loaded)) {
+    return;
+  }
   const { keepFinishedDays } = yield* settings.get;
   const expired = (ended: string | undefined) =>
     ended !== undefined && olderThan(ended, keepFinishedDays * DAY_MS);
   for (const { row } of yield* scheduled.rows.entries) {
     if (expired(sendEnded(row))) {
-      yield* deleteSend(row);
+      yield* byItself("scheduled send", row.id, deleteSend(row));
     }
   }
   for (const { row } of yield* snoozed.rows.entries) {
-    if (expired(snoozeEnded(row))) {
-      yield* deleteSnooze(row);
+    if (row.status !== "failed" && expired(snoozeEnded(row))) {
+      yield* byItself("snooze", row.id, deleteSnooze(row));
     }
   }
 });
@@ -173,11 +201,17 @@ export const forgetting = forgetsRemoved({
   expire,
   kept: [
     keptIn(
+      "scheduled send",
       scheduled.rows.entries,
       ({ scheduled_at }) => scheduled_at,
       deleteSend
     ),
-    keptIn(snoozed.rows.entries, ({ snoozed_at }) => snoozed_at, deleteSnooze),
+    keptIn(
+      "snooze",
+      snoozed.rows.entries,
+      ({ snoozed_at }) => snoozed_at,
+      deleteSnooze
+    ),
   ],
   service: service.service,
 });

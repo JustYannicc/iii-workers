@@ -8,7 +8,7 @@ const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
 
 export const settings = defineSettings({
   description:
-    "How the Gmail worker reads: how much of a message's text and of an attachment it returns, and how many messages a search finds in each account when the caller does not say; and which mailboxes report new and changed mail, how often.",
+    "How the Gmail worker reads: how much of a message's text and of an attachment it returns, and how many messages a search finds in each account when the caller does not say; how long finished scheduled sends and snoozes stay in its lists; and which mailboxes report new and changed mail, how often.",
   schema: Schema.Struct({
     pollSeconds: withDefault(
       Schema.Int.check(
@@ -53,7 +53,7 @@ export const settings = defineSettings({
         {
           title: "Keep finished sends and snoozes (days)",
           description:
-            "Scheduled mail that was sent, cancelled or failed, and snoozes that ended, leave the worker's lists after this many days, while the mail itself stays in Gmail.",
+            "Scheduled mail that was sent, cancelled or failed, and snoozes that came back or were cancelled, leave the worker's lists after this many days, while a snooze that failed stays until you cancel it.",
         }
       ),
       30
