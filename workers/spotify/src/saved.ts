@@ -1,7 +1,7 @@
 // The person's library: one request each. Spotify takes what to save, remove or look up as URIs in
 // the query, and answers a change with nothing.
 import { UnexpectedAnswer } from "connect/service";
-import { Effect, Schema } from "effect";
+import { Array as Arr, Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
@@ -18,7 +18,8 @@ import {
   saveToLibrary,
   unfollowArtist,
 } from "./contracts.ts";
-import { removal } from "./saved.contracts.ts";
+import { byKind, removal } from "./saved.contracts.ts";
+import type { Kind } from "./saved.contracts.ts";
 import { requireScope, service } from "./service.ts";
 import {
   Album,
@@ -55,35 +56,54 @@ export const saveToLibraryLive = implement(
   }
 );
 
-const KINDS = ["album", "episode", "show", "track"] as const;
-/** What a URI of something savable names; the contract takes no other kind. */
-const kindOf = (uri: string) =>
-  KINDS.find((kind) => uri.startsWith(`spotify:${kind}:`)) ?? "track";
-
-/** Where Spotify reads each, one at a time: it took reading several away in February 2026. */
-const PATHS = {
-  album: "/v1/albums/{id}",
-  episode: "/v1/episodes/{id}",
-  show: "/v1/shows/{id}",
-  track: "/v1/tracks/{id}",
+/**
+ * Where Spotify reads several of a kind and how many at once. It took these away in February 2026
+ * and gave them back in December.
+ * https://developer.spotify.com/personal/documentation/web-api/references/changes/december-2026
+ */
+const SEVERAL = {
+  album: { list: "albums", most: 20, path: "/v1/albums" },
+  episode: { list: "episodes", most: 50, path: "/v1/episodes" },
+  show: { list: "shows", most: 50, path: "/v1/shows" },
+  track: { list: "tracks", most: 100, path: "/v1/tracks" },
 } as const;
 
-/** Reads at once, so that forty names do not take forty turns. */
-const AT_ONCE = 4;
+/** One for each asked about, in that order; null for one Spotify does not have. */
+const Names = Schema.optionalKey(
+  Schema.Array(Schema.NullOr(Schema.Struct({ name: Schema.String })))
+);
+const SeveralAnswer = Schema.Struct({
+  albums: Names,
+  episodes: Names,
+  shows: Names,
+  tracks: Names,
+});
 
-/** Fails unless Spotify calls the thing so. */
-const isCalled = Effect.fnUntraced(function* isCalled(
+interface Called {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** Fails unless Spotify calls each of those things as the call does. */
+const areCalled = Effect.fnUntraced(function* areCalled(
   account: string | undefined,
-  uri: string,
-  name: string
+  what: Kind,
+  things: readonly Called[]
 ) {
-  const what = kindOf(uri);
-  const id = uri.slice(uri.lastIndexOf(":") + 1);
-  const found = yield* service
-    .send({ account, method: "GET", params: { id }, path: PATHS[what] })
-    .pipe(service.as(Schema.Struct({ name: Schema.String })));
-  if (found.name !== name) {
-    return yield* new NotWhatWasApproved({ id, what });
+  const { list, path } = SEVERAL[what];
+  const answer = yield* service
+    .send({
+      account,
+      method: "GET",
+      path,
+      query: { ids: things.map(({ id }) => id).join(",") },
+    })
+    .pipe(service.as(SeveralAnswer));
+  const other = things.find(
+    ({ name }, at) => answer[list]?.[at]?.name !== name
+  );
+  if (other !== undefined) {
+    return yield* new NotWhatWasApproved({ id: other.id, what });
   }
 });
 
@@ -92,11 +112,11 @@ export const removeFromLibraryLive = implement(
   ({ account, items }) =>
     Effect.gen(function* removing() {
       yield* requirePersonApproval(removeFromLibrary);
-      yield* Effect.forEach(
-        items,
-        ({ name_now, uri }) => isCalled(account, uriOf(uri), name_now),
-        { concurrency: AT_ONCE, discard: true }
-      );
+      for (const { things, what } of byKind(items)) {
+        for (const some of Arr.chunksOf(things, SEVERAL[what].most)) {
+          yield* areCalled(account, what, some);
+        }
+      }
       const uris = items.map(({ uri }) => uriOf(uri));
       yield* changeLibrary(account, "DELETE", uris);
       return { uris };

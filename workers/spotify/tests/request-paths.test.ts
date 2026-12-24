@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { wentTo } from "connect/testing";
+import type { Sent } from "connect/testing";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -20,7 +21,7 @@ import {
 } from "../src/contracts.ts";
 import { approvedCall, standIn } from "./change.ts";
 import { changes } from "./changes.ts";
-import { page, playlistAnswer } from "./fixtures.ts";
+import { calledSo, page, playlistAnswer } from "./fixtures.ts";
 
 // A playlist id is letters and digits (SpotifyId), so nothing in it needs encoding.
 const ID = "37i9dQZF1DXcBWIGoYBM5M";
@@ -91,10 +92,10 @@ const cases: readonly (readonly [
       })),
     }),
     [
-      "GET /v1/tracks/4iV5W9uYEdYUVa79Axb7Rh",
-      "GET /v1/albums/4iV5W9uYEdYUVa79Axb7Rh",
-      "GET /v1/shows/4iV5W9uYEdYUVa79Axb7Rh",
-      "GET /v1/episodes/4iV5W9uYEdYUVa79Axb7Rh",
+      "GET /v1/tracks?ids=4iV5W9uYEdYUVa79Axb7Rh",
+      "GET /v1/albums?ids=4iV5W9uYEdYUVa79Axb7Rh",
+      "GET /v1/shows?ids=4iV5W9uYEdYUVa79Axb7Rh",
+      "GET /v1/episodes?ids=4iV5W9uYEdYUVa79Axb7Rh",
       "DELETE /v1/me/library?uris=spotify%3Atrack%3A4iV5W9uYEdYUVa79Axb7Rh%2Cspotify%3Aalbum%3A4iV5W9uYEdYUVa79Axb7Rh%2Cspotify%3Ashow%3A4iV5W9uYEdYUVa79Axb7Rh%2Cspotify%3Aepisode%3A4iV5W9uYEdYUVa79Axb7Rh",
     ],
   ],
@@ -105,12 +106,19 @@ const cases: readonly (readonly [
   ],
 ];
 
+const answerTo = (sent: Sent) => {
+  if (sent.path.endsWith("/items")) {
+    return { ...page([]), snapshot_id: "snap1" };
+  }
+  return sent.query?.ids === undefined
+    ? playlistAnswer(ID)
+    : calledSo(sent, () => `Playlist ${ID}`);
+};
+
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = standIn(({ path }) => ({
-      body: path.endsWith("/items")
-        ? { ...page([]), snapshot_id: "snap1" }
-        : playlistAnswer(ID),
+    const { run, sent } = standIn((asked) => ({
+      body: answerTo(asked),
       status: 200,
     }));
     await run(effect);

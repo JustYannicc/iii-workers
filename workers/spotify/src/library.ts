@@ -1,11 +1,17 @@
-import { given } from "connect/service";
+import { given, UnexpectedAnswer } from "connect/service";
 // The catalog and the playlists: each handler is one request through connect, decoded with the
 // shapes this worker stands behind.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { accessOf, AsksFirst, fieldsOf, SET_ACCESS } from "./access.ts";
+import {
+  accessOf,
+  AsksFirst,
+  fieldsOf,
+  REMOVE_FOLLOWED,
+  SET_ACCESS,
+} from "./access.ts";
 import {
   addPlaylistItems,
   createPlaylist,
@@ -22,10 +28,12 @@ import {
   search,
   Snapshot,
   updatePlaylist,
+  USUAL_PLAYLISTS,
 } from "./contracts.ts";
 import { OtherAccess } from "./other-access.ts";
 import { service } from "./service.ts";
 import {
+  Owner,
   Album,
   Artist,
   nextOffset,
@@ -54,7 +62,8 @@ const SearchAnswer = Schema.Struct({
   tracks: Schema.optionalKey(pageOf(Track)),
 });
 
-const PlaylistPage = pageOf(PlaylistAnswer);
+/** The person's playlists; Spotify leaves an entry empty for one it does not hand on. */
+const PlaylistPage = pageOf(Schema.NullOr(PlaylistAnswer));
 const PlaylistItemPage = pageOf(PlaylistItemAnswer);
 
 export const searchLive = implement(search, (input) =>
@@ -97,6 +106,18 @@ export const searchLive = implement(search, (input) =>
   })
 );
 
+/**
+ * Where the next page of playlists starts. An empty one that says more follow has not moved on, so
+ * it is passed by as a full one would be, as far as there are playlists.
+ */
+const afterPlaylists = (page: typeof PlaylistPage.Type, limit: number) => {
+  if (page.next === null || page.items.length > 0) {
+    return nextOffset(page);
+  }
+  const after = page.offset + limit;
+  return after < page.total ? after : null;
+};
+
 export const listPlaylistsLive = implement(
   listPlaylists,
   ({ account, limit, offset }) =>
@@ -110,10 +131,17 @@ export const listPlaylistsLive = implement(
           query: { limit, offset },
         })
         .pipe(service.as(PlaylistPage));
-      log.set({ spotify: { playlists: page.items.length, total: page.total } });
+      const playlists = page.items.flatMap((item) =>
+        item === null ? [] : [playlistOf(item)]
+      );
+      const left_out = page.items.length - playlists.length;
+      log.set({
+        spotify: { left_out, playlists: playlists.length, total: page.total },
+      });
       return {
-        next_offset: nextOffset(page),
-        playlists: page.items.map(playlistOf),
+        left_out,
+        next_offset: afterPlaylists(page, limit ?? USUAL_PLAYLISTS),
+        playlists,
         total: page.total,
       };
     })
@@ -201,7 +229,10 @@ export const createPlaylistLive = implement(
     Effect.gen(function* createPlaylistHandler() {
       const log = yield* EvlogLogger;
       if (fields.public === true || fields.collaborative === true) {
-        return yield* new AsksFirst({ function_id: SET_ACCESS });
+        return yield* new AsksFirst({
+          function_id: SET_ACCESS,
+          reason: "access",
+        });
       }
       const created = yield* service
         .send({
@@ -223,7 +254,11 @@ export const updatePlaylistLive = implement(
   ({ account, collaborative, id, public: shown, ...words }) =>
     Effect.gen(function* updating() {
       if (collaborative !== undefined || shown !== undefined) {
-        return yield* new AsksFirst({ function_id: SET_ACCESS, id });
+        return yield* new AsksFirst({
+          function_id: SET_ACCESS,
+          id,
+          reason: "access",
+        });
       }
       const now = yield* readPlaylist(account, id);
       yield* sendPlaylistChange(account, id, words);
@@ -238,7 +273,81 @@ export const updatePlaylistLive = implement(
     })
 );
 
-export const removePlaylistLive = implement(removePlaylist, ({ account, id }) =>
+/** A page of the person's playlists, where Spotify may leave out what one is called or whose it is. */
+const SparsePage = pageOf(
+  Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      owner: Schema.optionalKey(Schema.NullOr(Owner)),
+    })
+  )
+);
+
+/** Most playlists Spotify gives in one page. */
+const PAGE = 50;
+
+/** That playlist as the person's own list has it; undefined when it is not there. */
+const inTheirList = Effect.fnUntraced(function* inTheirList(
+  account: string,
+  id: string
+) {
+  let offset: number | null = 0;
+  let found: (typeof SparsePage.Type)["items"][number] | undefined;
+  while (offset !== null && !found) {
+    const page: typeof SparsePage.Type = yield* service
+      .send({
+        account,
+        method: "GET",
+        path: "/v1/me/playlists",
+        query: { limit: PAGE, offset },
+      })
+      .pipe(service.as(SparsePage));
+    found = page.items.find((item) => item?.id === id);
+    offset = nextOffset(page);
+    if (page.items.length === 0 && offset !== null) {
+      // It says that more follows, and gives nothing: whether the playlist is there is not known.
+      return yield* new UnexpectedAnswer({
+        reason: "a page of playlists is empty, though Spotify says more follow",
+        service: "Spotify",
+      });
+    }
+  }
+  return found;
+});
+
+/** How Spotify answers for a playlist it does not let apps read, such as most it makes itself. */
+const NOT_READ = new Set([403, 404]);
+
+/**
+ * What a playlist is called, whether it is the person's own, and the account that says so. One that
+ * Spotify does not let apps read is looked for in the person's own list, which may still name it.
+ * Without a name or an owner there too, both are unknown: a name alone could be the person's own.
+ */
+export const whosePlaylist = Effect.fnUntraced(function* whosePlaylist(
+  named: string | undefined,
+  id: string
+) {
+  const { account, identity } = yield* service.find(named);
+  const found = yield* readPlaylist(account, id).pipe(
+    Effect.catchTag("ServiceRefused", (refused) =>
+      NOT_READ.has(refused.status)
+        ? inTheirList(account, id)
+        : Effect.fail(refused)
+    )
+  );
+  const owner = found?.owner?.id;
+  if (owner === identity.id) {
+    return { account, name: found?.name ?? null, whose: "theirs" } as const;
+  }
+  const name = found?.name ?? "";
+  return owner === undefined || name === ""
+    ? ({ account, name: null, whose: "unknown" } as const)
+    : ({ account, name, whose: "somebody_elses" } as const);
+});
+
+/** Takes a playlist out of the library, whosever it is. Spotify answers with nothing. */
+export const sendPlaylistRemoval = (account: string, id: string) =>
   service
     .send({
       account,
@@ -246,7 +355,21 @@ export const removePlaylistLive = implement(removePlaylist, ({ account, id }) =>
       path: "/v1/me/library",
       query: { uris: `spotify:playlist:${id}` },
     })
-    .pipe(Effect.as({ id }))
+    .pipe(Effect.as({ id }));
+
+export const removePlaylistLive = implement(removePlaylist, (input) =>
+  Effect.gen(function* removing() {
+    const { id } = input;
+    const { account, whose } = yield* whosePlaylist(input.account, id);
+    if (whose !== "theirs") {
+      return yield* new AsksFirst({
+        function_id: REMOVE_FOLLOWED,
+        id,
+        reason: whose === "unknown" ? "not_named" : "not_theirs",
+      });
+    }
+    return yield* sendPlaylistRemoval(account, id);
+  })
 );
 
 export const listPlaylistItemsLive = implement(
