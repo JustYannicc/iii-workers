@@ -39,7 +39,7 @@ const declined = (input: Declining, { isAmple, most }: Room) => {
 export const outOfOfficeLine = (input: Declining): Line => ({
   account: input.account,
   says: (room) =>
-    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${spanOf(input)}, on the person's ${room.isAmple ? "own " : ""}calendar, to all who see it${seenByAll(input.public_calendar)}${declined(input, room)}`,
+    `Say ${quoted(input.summary ?? "Out of office", room.most)}, ${spanOf(input)}, on the person's ${room.isAmple ? "primary " : ""}calendar, to all who see it${seenByAll(input.public_calendar)}${declined(input, room)}`,
 });
 
 const CHAT = {
@@ -52,7 +52,7 @@ export const decliningFocusLine = (
 ): Line => ({
   account: input.account,
   says: (room) =>
-    `Block ${quoted(input.summary ?? "Focus time", room.most)}, ${spanOf(input)}, on the person's own calendar${input.chat_status === undefined ? "" : CHAT[input.chat_status]}${seenByAll(input.public_calendar)}${declined(input, room)}`,
+    `Block ${quoted(input.summary ?? "Focus time", room.most)}, ${spanOf(input)}, on the person's primary calendar${input.chat_status === undefined ? "" : CHAT[input.chat_status]}${seenByAll(input.public_calendar)}${declined(input, room)}`,
 });
 
 const WHERE = {

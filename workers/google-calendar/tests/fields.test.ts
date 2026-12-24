@@ -94,8 +94,7 @@ const fields = <I, O, E>(
 };
 
 // What the person knows an event or a calendar by is in the line, and is held against Google before
-// anything changes. An event's own id, and the made-up address of a calendar that is nobody's own,
-// say nothing to them.
+// anything changes. An event's own id says nothing to them.
 const KNOWN_BY_ITS_NAME: readonly never[] = [];
 
 const LONG = "Road trip ".repeat(25);
@@ -107,8 +106,6 @@ const onCalendar = {
 };
 const onEvent = {
   ...onCalendar,
-  // An event is known by its title and time, so a made calendar comes by its name alone.
-  calendar_id: [{ calendar_id: BOS }],
   guests_now: [{ guests_now: 3 }, { guests_now: 0 }],
   id: KNOWN_BY_ITS_NAME,
   organizer_now: [{ organizer_now: "di@example.com" }],
@@ -197,7 +194,6 @@ const cases: readonly Case[] = [
     { summary: LONG },
     {
       ...onCalendar,
-      calendar_id: onEvent.calendar_id,
       ...times,
       ...extras,
       attendees: [{ attendees: ["di@example.com"] }],
@@ -236,6 +232,37 @@ const cases: readonly Case[] = [
       whole_series: [{ visibility: "private", whole_series: true }],
     }
   ),
+  // The same with only the end given, whose zone is its own before it is time_zone.
+  fields(
+    contracts.updateAnyEvent,
+    contracts.describeUpdateAny,
+    { ...event, end: "2026-12-09T12:00:00-06:00", public_calendar: false },
+    { summary_now: LONG },
+    {
+      ...onEvent,
+      ...extras,
+      add_guests: [],
+      add_optional_guests: [],
+      busy: [],
+      end: [{ end: "2026-12-12" }],
+      end_time_zone: [
+        { end_time_zone: "Europe/Paris" },
+        { end_time_zone: null },
+        { end_time_zone: null, time_zone: "Asia/Tokyo" },
+        { end_time_zone: "Europe/Paris", time_zone: "Asia/Tokyo" },
+      ],
+      make_optional: [],
+      make_required: [],
+      may_decline: [],
+      public_calendar,
+      remove_guests: [],
+      send_updates,
+      start: [{ start: "2026-12-09T11:00:00-06:00" }],
+      summary: [{ summary: "Beds" }],
+      time_zone: [{ time_zone: "Asia/Tokyo" }],
+      whole_series: [{ visibility: "private", whole_series: true }],
+    }
+  ),
   fields(
     contracts.deleteAnyEvent,
     contracts.describeDeleteAny,
@@ -263,7 +290,7 @@ const cases: readonly Case[] = [
     { summary_now: LONG },
     {
       ...onEvent,
-      destination: [{ destination: BOS }],
+      destination: [{ destination: BOS }, { destination: GARDEN_ID }],
       destination_name: [{ destination_name: "Paths" }],
       has_label_now: [{ has_label_now: true }],
       public_destination,
@@ -278,7 +305,10 @@ const cases: readonly Case[] = [
     {
       ...onEvent,
       ...times,
-      destination: [{ destination: BOS, destination_name: "Paths" }],
+      destination: [
+        { destination: BOS, destination_name: "Paths" },
+        { destination: GARDEN_ID, destination_name: "Paths" },
+      ],
       destination_name: [{ destination_name: "Paths" }],
       guests_now: [{ guests_now: 3 }, { guests_now: 0 }],
       public_destination,
@@ -305,7 +335,6 @@ const cases: readonly Case[] = [
     {},
     {
       ...onCalendar,
-      calendar_id: onEvent.calendar_id,
       public_calendar,
       send_updates,
       text: [{ text: "Lunch at one" }],
@@ -367,10 +396,12 @@ const cases: readonly Case[] = [
       description: [{ description: "Beds and paths" }, { description: "" }],
       event_labels: [
         { event_labels: [] },
+        { event_labels: [{ id: "l1" }] },
         { event_labels: [{ color: "#ff0000" }] },
         { event_labels: [{ color: "#00ff00" }] },
-        { event_labels: [{ color: "#ff0000", id: "l1" }] },
         { event_labels: [{ color: "#ff0000", name: "Client" }] },
+        { event_labels: [{ color: "#ff0000", id: "l1", name_now: null }] },
+        { event_labels: [{ color: "#ff0000", id: "l1", name_now: "Trip" }] },
       ],
       labels_gone: [
         { labels_gone: ["Client"] },
@@ -591,10 +622,14 @@ test("every function that asks the person is gone through here", () => {
       ? [each.id]
       : []
   );
-  assert.deepEqual(cases.map(({ id }) => id).toSorted(), asking.toSorted());
+  assert.deepEqual(
+    [...new Set(cases.map(({ id }) => id))].toSorted(),
+    asking.toSorted()
+  );
 });
 
-for (const { id, lines, missing } of cases) {
+for (const [at, { id: ofId, lines, missing }] of cases.entries()) {
+  const id = `${ofId} (${at + 1})`;
   test(`${id}: every field it takes changes the line`, async () => {
     assert.deepEqual(missing(), []);
     const { plain, samples } = await lines(false);

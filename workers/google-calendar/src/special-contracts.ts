@@ -21,7 +21,7 @@ import {
   SomebodyElsesPrimary,
   WriteFailure,
 } from "./common.ts";
-import { Event, EventTime, TimeZone } from "./shapes.ts";
+import { Event, EventTime, isReal, TimeZone } from "./shapes.ts";
 import {
   decliningFocusLine,
   outOfOfficeLine,
@@ -144,7 +144,8 @@ export const createBirthday = defineFunction({
     calendar_id: calendarId,
     color_id: Schema.optionalKey(Schema.String),
     date: Schema.String.check(
-      Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
+      Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u),
+      isReal
     ).annotate({
       description:
         "The birthday, in the year it is first shown, such as 2026-12-09.",

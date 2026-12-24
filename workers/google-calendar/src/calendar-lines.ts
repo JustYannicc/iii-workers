@@ -1,7 +1,7 @@
 // The lines about calendars and who they are shared with, as the person approving reads them. What a
 // calendar is called, whom it is shared with and which labels it loses are never shortened.
 import { textSaid } from "./event-parts.ts";
-import { calendarItself } from "./whose.ts";
+import { calendarCalled } from "./whose.ts";
 import { whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
@@ -12,7 +12,7 @@ interface OnCalendar {
 }
 
 const calendar = ({ calendar_id, calendar_name }: OnCalendar) =>
-  `the calendar ${calendarItself(calendar_name, calendar_id)}`;
+  `the calendar ${calendarCalled(calendar_name, calendar_id)}`;
 
 /** Every label a change takes off, whole; null when Google does not say which there are. */
 const labelsLost = (labels: readonly string[] | null) => {
@@ -25,25 +25,34 @@ const labelsLost = (labels: readonly string[] | null) => {
 };
 
 interface Label {
-  readonly color: string;
+  readonly color?: string;
   readonly id?: string;
   readonly name?: string;
+  readonly name_now?: string | null;
 }
 
-/** Every label it has from then on, whole: a renamed one is told only by its name. */
+/** The labels it has from then on: those that stay by their number, any other whole. */
 const labelsThen = (labels: readonly Label[] | undefined) => {
   if (labels === undefined) {
     return;
   }
-  const names = labels.map(({ color, id, name }) =>
-    [id === undefined && "new", name, color]
-      .filter((each) => each !== false && each !== undefined)
-      .join(" ")
-  );
-  const count = names.length === 1 ? "1 label" : `${names.length} labels`;
-  return names.length === 0
-    ? "NO labels"
-    : `then ${count}, ${names.map(whole).join(", ")}`;
+  if (labels.length === 0) {
+    return "NO labels";
+  }
+  const names = labels.flatMap(({ color, id, name, name_now = null }) => {
+    if (color === undefined) {
+      return [];
+    }
+    const then = `${name === undefined ? "one without a name" : whole(name)} ${color}`;
+    const was = name_now === null ? "one without a name" : whole(name_now);
+    return [id === undefined ? `new ${then}` : `${was} becomes ${then}`];
+  });
+  const stay = labels.length - names.length;
+  const said = [
+    ...(stay === 0 ? [] : [`${stay} as ${stay === 1 ? "it is" : "they are"}`]),
+    ...names,
+  ];
+  return `labels then: ${said.join(", ")}`;
 };
 
 export interface Hours {
@@ -89,7 +98,7 @@ export const updateCalendarLine = (
     readonly location?: string;
     readonly public_calendar: boolean;
     readonly summary?: string;
-    readonly time_zone?: string;
+    readonly time_zone?: string | null;
     readonly working_hours?: Hours;
   }
 ): Line => ({
@@ -106,7 +115,7 @@ export const updateCalendarLine = (
       textSaid("place", input.location, most),
       input.time_zone === undefined
         ? undefined
-        : `time zone ${input.time_zone}`,
+        : `time zone ${input.time_zone ?? "NONE"}`,
     ].filter((each) => each !== undefined);
     const seen = input.public_calendar
       ? "which is PUBLIC"
@@ -127,7 +136,7 @@ export const clearLine = (
 ): Line => ({
   account: input.account,
   says: () =>
-    `Delete EVERY event of the account's own calendar, ${whole(input.calendar_name)} of ${whole(input.address_now)}, FOR GOOD, those with guests too`,
+    `Delete EVERY event of the account's primary calendar, ${whole(input.calendar_name)} of ${whole(input.address_now)}, FOR GOOD, those with guests too`,
 });
 
 export const transferLine = (

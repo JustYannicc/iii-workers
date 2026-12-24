@@ -144,8 +144,14 @@ export const moveLine = (
   says: (room) => {
     const seen = room.isAmple
       ? "Those who see only the first LOSE sight of it, those of the second then see it"
-      : "Its viewers LOSE it, the new one's see it";
-    return `Move ${eventOf(input, room)}, to ${room.isAmple ? "the " : ""}calendar ${calendarCalled(input.destination_name, input.destination)}. ${seen}${losesDates(input.repeats_now, room)}${input.has_label_now ? ". Its label may be LOST" : ""}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null, room)}${seenByAll(input.public_destination)}`;
+      : "Its viewers LOSE it, new ones see it";
+    const lost = room.isAmple ? "Its label may be LOST" : "Label may be LOST";
+    const label = input.has_label_now ? `. ${lost}` : "";
+    const isPublic =
+      input.public_destination && !room.isAmple
+        ? ". It is PUBLIC"
+        : seenByAll(input.public_destination);
+    return `Move ${eventOf(input, room)}, to ${room.isAmple ? "the " : ""}calendar ${calendarCalled(input.destination_name, input.destination)}. ${seen}${losesDates(input.repeats_now, room)}${label}${mails(input.send_updates, input.guests_now !== 0 || input.organizer_now !== null, room)}${isPublic}`;
   },
 });
 
@@ -165,7 +171,7 @@ export const duplicateLine = (
     const where =
       destination_name === undefined
         ? "into the same calendar"
-        : `into ${isAmple ? "the calendar " : ""}${calendarCalled(destination_name, destination)}, whose people see it`;
+        : `into ${isAmple ? "the calendar " : ""}${calendarCalled(destination_name, destination)}, ${isAmple ? "whose people see it" : "seen there"}`;
     const times = timesSaid(input);
     const when = times === undefined ? "" : `, ${times}`;
     const details = input.public_details

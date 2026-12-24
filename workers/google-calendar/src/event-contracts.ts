@@ -108,7 +108,7 @@ export const changeable = {
   time_zone: Schema.optionalKey(
     Schema.NullOr(TimeZone).annotate({
       description:
-        "The time zone local times are in, and the event's from then on, both ends unless end_time_zone is given or only one of start and end; null takes it away, for times with their offset.",
+        "The time zone local times are in, and the event's from then on, both ends unless end_time_zone is given; with only one of start and end given, that one's, and with end and end_time_zone the start's; null takes it away, for times with their offset.",
     })
   ),
 };

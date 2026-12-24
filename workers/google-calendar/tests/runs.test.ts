@@ -616,7 +616,11 @@ test("a zone the change added comes back as none, and giving that back takes it 
 test("a label takes the place of a colour, and what came back as before gives each back", async () => {
   for (const [event, input, before] of [
     [{ colorId: "3" }, { label_id: "l1" }, { color_id: "3", label_id: "" }],
-    [{ eventLabelId: "l1" }, { color_id: "5" }, { label_id: "l1" }],
+    [
+      { eventLabelId: "l1" },
+      { color_id: "5" },
+      { color_id: "", label_id: "l1" },
+    ],
     [{}, { color_id: "5" }, { color_id: "" }],
     [{}, { label_id: "l1" }, { label_id: "" }],
   ] as const) {
@@ -833,6 +837,72 @@ test("a calendar's name and a new label change, and hand back what they replaced
     location: "",
     summary: "Team",
   });
+});
+
+test("a label kept by its id alone goes back to Google as it is, and one nobody has asks", async () => {
+  const { changes } = await runs(
+    updateCalendar,
+    {
+      calendar_id: TEAM_ID,
+      event_labels: [
+        { id: "l1" },
+        { color: "#0000ff", id: "l2", name: "Trip" },
+      ],
+    },
+    there({ answers: CALENDAR })
+  );
+  assert.deepEqual(at(changes[0]?.body, "labelProperties", "eventLabels"), [
+    { backgroundColor: "#ff0000", id: "l1", name: "Client" },
+    { backgroundColor: "#0000ff", id: "l2", name: "Trip" },
+  ]);
+  assert.equal(
+    await left(
+      runs(
+        updateCalendar,
+        {
+          calendar_id: TEAM_ID,
+          event_labels: [{ id: "l1" }, { id: "l2" }, { id: "l9" }],
+        },
+        there()
+      )
+    ),
+    "calendars::update-any labels"
+  );
+});
+
+test("a calendar Google gives no zone for says so when it gets one", async () => {
+  const { timeZone: _zone, ...zoneless } = CALENDAR;
+  const { result } = await runs(
+    updateCalendar,
+    { calendar_id: TEAM_ID, time_zone: "Asia/Tokyo" },
+    there({ answers: CALENDAR, calendar: zoneless })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, { time_zone: null });
+  const { changes } = await runs(
+    updateCalendar,
+    { calendar_id: TEAM_ID, time_zone: null },
+    there({ answers: CALENDAR })
+  );
+  assert.equal(at(changes[0]?.body, "timeZone"), null);
+});
+
+test("a day or a time that does not exist is refused, and nothing is made", async () => {
+  for (const end of [
+    "2026-13-01",
+    "2026-02-30",
+    "2026-12-09T25:00",
+    "2026-12-09T11:00:00+99:00",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one time after the other.
+    const { changes, failure } = await runs(
+      createEvent,
+      { end, start: "2026-02-01", summary: "Plants" },
+      there()
+    );
+    assert.match(String(failure?.message), /there is no such day or time/u);
+    assert.deepEqual(changes, []);
+  }
 });
 
 test("a calendar's look in the list hands back the one it replaced", async () => {

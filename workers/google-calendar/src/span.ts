@@ -107,10 +107,16 @@ export const timesSaid = ({
     return `start ${moment(start)}${inZone(time_zone, end_time_zone)}${unnamed([start], time_zone)}`;
   }
   if (end !== undefined) {
-    // Google's end of whole days is the day after the last.
-    return partsOf(end).clock === undefined
-      ? `last day ${dayBefore(end)}`
-      : `end ${moment(end)}${inZone(end_time_zone ?? time_zone)}${unnamed([end], end_time_zone ?? time_zone)}`;
+    if (partsOf(end).clock === undefined) {
+      // Google's end of whole days is the day after the last.
+      return `last day ${dayBefore(end)}${inZone(time_zone, end_time_zone)}`;
+    }
+    const zone = end_time_zone === undefined ? time_zone : end_time_zone;
+    const other =
+      end_time_zone === undefined || time_zone === undefined
+        ? ""
+        : `, its start in ${called(time_zone)}`;
+    return `end ${moment(end)}${inZone(zone)}${unnamed([end], zone)}${other}`;
   }
   const zones = inZone(time_zone, end_time_zone);
   return zones === "" ? undefined : `time zone${zones}`;

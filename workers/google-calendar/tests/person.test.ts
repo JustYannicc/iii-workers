@@ -295,7 +295,7 @@ test("working hours and labels on a calendar", async () => {
     {
       calendar_id: "ada@example.com",
       calendar_name: "ada@example.com",
-      event_labels: [{ color: "#ff0000", id: "l1", name: "Client" }],
+      event_labels: [{ id: "l1" }],
       labels_gone: [],
       public_calendar: false,
       working_hours: hours,

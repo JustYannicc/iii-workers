@@ -13,6 +13,7 @@ import {
   EventCancelled,
   WriteFailure,
 } from "./common.ts";
+import { isReal } from "./shapes.ts";
 import { isLocal, isNamed } from "./span.ts";
 import type { Span } from "./span.ts";
 import { isWhole } from "./words.ts";
@@ -28,7 +29,7 @@ const WHY = {
   hides_details:
     "somebody else has access to the calendar, or Google does not say who has, and they could no longer read its details",
   labels:
-    "a label left out is taken off every event that has it, and Google does not say that it comes back; or Google does not say which labels the calendar has",
+    "a label left out is taken off every event that has it, and Google does not say that it comes back; or Google does not say which labels the calendar has, or it has none with an id this call names",
   not_made_again:
     "Google made it from a mail or a contact, and it could not be made again",
   other_calendar:
@@ -94,7 +95,7 @@ const NOT_SO = {
   one_date:
     "is one date of a repeating event, or not, otherwise than this call says",
   other_labels:
-    "would lose other labels than this call says, or Google does not say which it has (labels_gone is null then)",
+    "would lose other labels than this call says, has no label this call names, or calls it otherwise, or Google does not say which it has (labels_gone is null then)",
   other_name: "is called otherwise than this call says",
   other_organizer: "is organized by someone else than this call says",
   other_owner: "belongs to someone else than this call says",
@@ -212,7 +213,8 @@ export const onEvent = {
   start_now: Schema.String.check(
     Schema.isPattern(
       /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/u
-    )
+    ),
+    isReal
   ).annotate({
     description: `When it starts now: the start (with its offset) or start_date google-calendar::events::get gives. ${READ}`,
   }),

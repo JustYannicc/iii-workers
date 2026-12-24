@@ -132,14 +132,17 @@ for (const [kind, long] of TEXTS) {
       repeats_now: false,
       status_now: null,
     });
-    await full(describeMoveAny, {
-      ...event,
-      destination: GARDEN_ID,
-      destination_name: "Garden",
-      has_label_now: true,
-      public_destination: true,
-      repeats_now: false,
-    });
+    for (const has_label_now of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- one line after the other.
+      await full(describeMoveAny, {
+        ...event,
+        destination: GARDEN_ID,
+        destination_name: "Garden",
+        has_label_now,
+        public_destination: !has_label_now,
+        repeats_now: false,
+      });
+    }
     await full(describeDuplicateAny, {
       ...event,
       ...when,
@@ -341,6 +344,14 @@ for (const [input, said] of [
   [
     { end: "2026-12-10T12:00", start: "2026-12-10T11:00" },
     /11:00 to 12:00 in a time zone it does not name: this will be REFUSED/u,
+  ],
+  [
+    {
+      end: "2026-12-09T12:00:00-06:00",
+      end_time_zone: null,
+      time_zone: "Asia/Tokyo",
+    },
+    /: move it: end 2026-12-09 12:00 UTC-6 \(no time zone\), its start in Asia\/Tokyo\. Google/u,
   ],
   [
     { end: "2026-12-26", start: "2026-12-24" },

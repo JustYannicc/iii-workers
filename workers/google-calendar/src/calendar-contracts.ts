@@ -59,25 +59,57 @@ export const createCalendar = defineFunction({
   output: CalendarInfo,
 });
 
+const label = {
+  color: Schema.optionalKey(
+    Color.annotate({
+      description: "Its colour; left out only for a label that stays as it is.",
+    })
+  ),
+  id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The id of a label the calendar has: alone to keep it as it is, with color and name to change it. None for a new one.",
+    })
+  ),
+  name: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(50)).annotate({
+      description: "Its name; none when color is given without one.",
+    })
+  ),
+};
+
+/** A label is kept by its id alone, or given whole. */
+const isKeptOrWhole = Schema.makeFilter(
+  ({
+    color,
+    id,
+    name,
+  }: {
+    readonly color?: string;
+    readonly id?: string;
+    readonly name?: string;
+  }) =>
+    color !== undefined || (id !== undefined && name === undefined)
+      ? true
+      : "give a label's id alone to keep it, or its color, and its name if it has one"
+);
+
+const labels = <S extends Schema.Codec<unknown, unknown>>(each: S) =>
+  Schema.optionalKey(
+    Schema.Array(each).check(Schema.isMaxLength(200)).annotate({
+      description:
+        "The calendar's event labels, in place of the ones it has; a label left out is taken off every event that has it.",
+    })
+  );
+
 const changeable = {
   ...about,
-  event_labels: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        color: Color,
-        id: Schema.optionalKey(
-          Schema.String.annotate({ description: "To keep a label, its id." })
-        ),
-        name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(50))),
-      })
-    )
-      .check(Schema.isMaxLength(200))
-      .annotate({
-        description:
-          "The calendar's event labels, in place of the ones it has; a label left out is taken off every event that has it.",
-      })
-  ),
   summary: Schema.optionalKey(Schema.String),
+  time_zone: Schema.optionalKey(
+    Schema.NullOr(TimeZone).annotate({
+      description: "Its time zone; null for none.",
+    })
+  ),
 };
 
 export const updateCalendar = defineFunction({
@@ -89,6 +121,7 @@ export const updateCalendar = defineFunction({
     account,
     calendar_id: which,
     ...changeable,
+    event_labels: labels(Schema.Struct(label).check(isKeptOrWhole)),
     working_hours: Schema.optionalKey(
       WorkingHours.annotate({
         description:
@@ -113,7 +146,7 @@ export const updateCalendar = defineFunction({
         ),
         location: Schema.optionalKey(Schema.String),
         summary: Schema.optionalKey(Schema.String),
-        time_zone: Schema.optionalKey(Schema.String),
+        time_zone: Schema.optionalKey(Schema.NullOr(Schema.String)),
       }).annotate({
         description:
           "What this call replaced, as it was just before: give it back to google-calendar::calendars::update to undo it. To take off a label this call added, give event_labels back to google-calendar::calendars::update-any, which asks the person.",
@@ -128,6 +161,24 @@ const UpdateInput = Schema.Struct({
   calendar_id: which,
   calendar_name: nameNow,
   ...changeable,
+  event_labels: labels(
+    Schema.Struct({
+      ...label,
+      name_now: Schema.optionalKey(
+        Schema.NullOr(Schema.String).annotate({
+          description:
+            "What a label that changes is called now, null when it has no name: give it exactly with id and color. The person reads it when approving, and nothing changes when it is called otherwise.",
+        })
+      ),
+    }).check(
+      isKeptOrWhole,
+      Schema.makeFilter(({ color, id, name_now }) =>
+        (name_now !== undefined) === (color !== undefined && id !== undefined)
+          ? true
+          : "give name_now with a label's id and color, and only then"
+      )
+    )
+  ),
   labels_gone: Schema.NullOr(Schema.Array(Schema.String)).annotate({
     description:
       "The names of the labels event_labels leaves out, a label's colour when it has no name; [] for none, and when event_labels is not given; null when google-calendar::calendars::get gives labels_known false. The person reads them when approving, and nothing changes when they are others.",
