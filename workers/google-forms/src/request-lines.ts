@@ -269,6 +269,7 @@ const requestSaid = (request: NamedRequest, most: number): string => {
 
 interface OnForm {
   readonly account?: string | undefined;
+  readonly id: string;
   readonly published_now: boolean;
   readonly title_now: string;
 }
@@ -285,11 +286,11 @@ export const changeLine = ({
   account,
   published_now,
   requests,
-  title_now,
+  ...form
 }: OnForm & { readonly requests: readonly NamedRequest[] }): Line => ({
   account,
   says: ({ isAmple, most }) =>
-    `Change ${formCalled(title_now, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, most)).join("; ")}`,
+    `Change ${formCalled(form, most)} (${seenBy(published_now, isAmple)}): ${requests.map((request) => requestSaid(request, most)).join("; ")}`,
 });
 
 const KINDS = {
@@ -308,7 +309,7 @@ export const deleteItemLine = ({
   item_kind,
   item_title_now,
   published_now,
-  title_now,
+  ...form
 }: OnForm & {
   readonly index_now: number;
   readonly item_kind: keyof typeof KINDS;
@@ -316,5 +317,5 @@ export const deleteItemLine = ({
 }): Line => ({
   account,
   says: ({ isAmple, most }) =>
-    `Delete ${KINDS[item_kind]} ${thereCalled(item_title_now, index_now, most)} from ${formCalled(title_now, most)} (${seenBy(published_now, isAmple)}) for good, with all that is set on it; answers to it may no longer show`,
+    `Delete ${KINDS[item_kind]} ${thereCalled(item_title_now, index_now, most)} from ${formCalled(form, most)} (${seenBy(published_now, isAmple)}) for good, with all that is set on it; ${item_kind === "page_break" ? "choices may no longer lead there" : "answers to it may no longer show"}`,
 });

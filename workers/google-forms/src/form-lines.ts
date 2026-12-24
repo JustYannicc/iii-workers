@@ -4,14 +4,24 @@ import type { Line } from "./words.ts";
 
 interface OnForm {
   readonly account?: string | undefined;
+  readonly id: string;
   readonly title_now: string;
 }
 
-/** A form as the person knows it. */
-export const formCalled = (title: string, most: number) =>
-  title === ""
-    ? "the Google Form without a title"
-    : `the Google Form ${quoted(title, most)}`;
+/** How a form's id ends, as its link shows it: two forms can be called the same. */
+const ending = (id: string) => `(…${id.slice(-6)})`;
+
+/** A form as the person knows it: what it is called, and how its id ends. */
+export const formCalled = (
+  { id, title_now }: Pick<OnForm, "id" | "title_now">,
+  most: number
+) =>
+  `the Google Form ${title_now === "" ? "without a title" : quoted(title_now, most)} ${ending(id)}`;
+
+const fileCalled = (
+  { id, name_now }: { readonly id: string; readonly name_now: string },
+  most: number
+) => `the Google Form ${quoted(name_now, most)} ${ending(id)}`;
 
 export interface MayAnswer {
   readonly anyone: boolean;
@@ -45,7 +55,7 @@ export const publishLine = ({
   account,
   may_answer_now,
   published,
-  title_now,
+  ...form
 }: OnForm & {
   readonly accepting_responses?: boolean | undefined;
   readonly may_answer_now: MayAnswer | null;
@@ -53,14 +63,14 @@ export const publishLine = ({
 }): Line => ({
   account,
   says: ({ most }) => {
-    const form = formCalled(title_now, most);
+    const called = formCalled(form, most);
     const who = whoAnswers(may_answer_now);
     if (!published) {
-      return `Unpublish ${form}: ${who} can no longer open or answer it`;
+      return `Unpublish ${called}: ${who} can no longer open or answer it`;
     }
     return accepting_responses === false
-      ? `Publish ${form}, closed: ${who} can open it, but it takes no answers`
-      : `Publish ${form} and take answers: ${who} can open and answer it`;
+      ? `Publish ${called}, closed: ${who} can open it, but it takes no answers`
+      : `Publish ${called} and take answers: ${who} can open and answer it`;
   },
 });
 
@@ -72,18 +82,19 @@ const PUBLISHED = {
 
 export const trashLine = ({
   account,
-  name_now,
   published_now,
   restore,
+  ...file
 }: {
   readonly account?: string | undefined;
+  readonly id: string;
   readonly name_now: string;
   readonly published_now: boolean | null;
   readonly restore?: boolean | undefined;
 }): Line => ({
   account,
   says: ({ most }) => {
-    const form = `the Google Form ${quoted(name_now, most)}${PUBLISHED[`${published_now}`]}`;
+    const form = `${fileCalled(file, most)}${PUBLISHED[`${published_now}`]}`;
     return restore === true
       ? `Take ${form} out of the bin, for everyone who could edit or answer it`
       : `Move ${form} to the bin, for its editors and those who answer it too: after 30 days it is deleted for good, with its answers`;
@@ -108,6 +119,7 @@ export const shareLine = (input: {
   readonly account?: string | undefined;
   readonly domain?: string | undefined;
   readonly email?: string | undefined;
+  readonly id: string;
   readonly message?: string | undefined;
   readonly name_now: string;
   readonly notify?: boolean | undefined;
@@ -116,7 +128,7 @@ export const shareLine = (input: {
 }): Line => ({
   account: input.account,
   says: ({ most }) => {
-    const form = `the Google Form ${quoted(input.name_now, most)}`;
+    const form = fileCalled(input, most);
     if (input.role === "responder") {
       return `Let ${sharedWith(input)} answer ${form}: not possible here yet, so this will be refused`;
     }
