@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2cd05d8f36435b7f29af2a4e99dc8e70681fa61e # the full hash, pushed to the fork
+      COMMIT: 92e1a05421de272fbeeddabcd98a85352ca5fb76 # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
