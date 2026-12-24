@@ -1,24 +1,39 @@
 import { copyFile } from "node:fs/promises";
 
-import { build } from "esbuild";
+import { build } from "rolldown";
+import type { BuildOptions } from "rolldown";
+
+import {
+  licencesOnly,
+  packages,
+  refuseUnresolved,
+} from "../../scripts/bundle.ts";
 
 const options = {
-  bundle: true,
-  format: "esm",
+  onLog: refuseUnresolved,
   platform: "node",
-  target: "node24",
+} satisfies BuildOptions;
+const output = {
+  comments: licencesOnly,
+  format: "esm",
 } as const;
-await build({
-  ...options,
-  entryPoints: { pools: "src/main.ts", hook: "src/hook.ts" },
-  external: ["effect", "jsonc-parser", "@napi-rs/keyring"],
-  outdir: "dist",
-});
+// Two builds, so neither bin shares a chunk with the other: the archive holds each file by name.
+const bin = async (name: string, input: string) => {
+  await build({
+    ...options,
+    external: packages("effect", "jsonc-parser", "@napi-rs/keyring"),
+    input,
+    output: { ...output, codeSplitting: false, file: `dist/${name}.js` },
+    transform: { target: "node24" },
+  });
+};
+await bin("pools", "src/main.ts");
+await bin("hook", "src/hook.ts");
 // The permission-restricted counter cannot load dependencies outside its bundle.
 await build({
   ...options,
-  entryPoints: ["@iii-workers/pools-tools/hook"],
-  outfile: "dist/counter.mjs",
-  target: "node26",
+  input: "@iii-workers/pools-tools/hook",
+  output: { ...output, codeSplitting: false, file: "dist/counter.mjs" },
+  transform: { target: "node26" },
 });
 await copyFile("node_modules/effect/LICENSE", "dist/effect-LICENSE");

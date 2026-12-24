@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "@iii-workers/pools-tools": "workspace:*",
-    "esbuild": "^0.27.0"
+    "rolldown": "1.4.0"
   },
   "engines": {
     "node": "^24.22.1 || >=26.12.1"
