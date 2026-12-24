@@ -115,6 +115,8 @@ A cron or directory worker that takes longer than 600 ms, or answers something e
 
 An **Apps** page in iii's console. The list has automations first, then apps, then **Part of iii** folded away, and a search over names and sentences. A row opens the app in the same page: its diagrams, what starts it with the next time, what it can do and what that does in the person's name, what it announces and who reacts, a way to its settings form, and its instructions for agents. A part the app has nothing of is not shown. The page follows `apps::on-changed` and asks for nothing on a timer; what it shows stays while it reads again. The open app and the search are not kept over a reload.
 
+An automation saved with `apps::automations::save` also has a switch, **Run now**, **Remove** (which asks first, and says how to have it back), why it was switched off when the worker did that, and its latest runs: how each stands, when it started, why it failed, and a way to its chat where the console can open one. No event tells how a run goes on, so the runs are read again when an automation changes or is started, and on **Refresh**.
+
 A diagram runs left to right where it fits and top to bottom on a phone. Lines that return to an earlier step are dashed. Its boxes are a list of buttons in reading order, and each says where it leads, so it works from the keyboard and a screen reader. `ui/src/diagram` draws any `Diagram` and knows nothing of iii.
 
 ## Events

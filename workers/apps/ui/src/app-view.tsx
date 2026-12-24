@@ -14,15 +14,18 @@ import { failureOf } from "iii-effect-ui";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { ArrowLeft, CircleAlert, Settings } from "lucide-react";
 
-import { AppNotFound } from "../../src/contracts.ts";
+import { AppNotFound } from "../../src/page-contracts.ts";
 import type { App } from "../../src/shapes.ts";
 import { AppIcon } from "./app-icon.tsx";
 import { DiagramView } from "./diagram/diagram-view.tsx";
 import { EventsPart, ToolsPart } from "./offers-part.tsx";
 import { Part } from "./part.tsx";
+import { RunsPart } from "./runs-part.tsx";
+import type { OpenChat } from "./runs-part.tsx";
+import { SavedControls } from "./saved-controls.tsx";
 import { timeOf } from "./say.ts";
 import { StartsPart } from "./starts-part.tsx";
-import { appView, left, names, opened } from "./state.ts";
+import { appView, left, names, opened, saved } from "./state.ts";
 
 const settingsHref = (id: string) =>
   ["#/configuration/workers", encodeURIComponent(id)].join("/");
@@ -77,12 +80,20 @@ const Heading = ({ app }: { readonly app: App }) => (
   </div>
 );
 
-const Whole = ({ app }: { readonly app: App }) => {
+const Whole = ({
+  app,
+  openChat,
+}: {
+  readonly app: App;
+  readonly openChat: OpenChat;
+}) => {
+  const row = useAtomValue(saved).get(app.app);
   const known = useAtomValue(names);
   const setOpened = useAtomSet(opened);
   return (
     <>
       <Heading app={app} />
+      {row === undefined ? null : <SavedControls row={row} />}
       {app.diagrams.map(({ diagram, title }) => (
         <Part key={title} title={title}>
           <DiagramView
@@ -93,6 +104,7 @@ const Whole = ({ app }: { readonly app: App }) => {
           />
         </Part>
       ))}
+      {row === undefined ? null : <RunsPart id={row.id} openChat={openChat} />}
       <StartsPart starts={app.starts} />
       <ToolsPart tools={app.tools} />
       <EventsPart events={app.events} />
@@ -112,7 +124,13 @@ const Whole = ({ app }: { readonly app: App }) => {
   );
 };
 
-const Reading = ({ name }: { readonly name: string }) => {
+const Reading = ({
+  name,
+  openChat,
+}: {
+  readonly name: string;
+  readonly openChat: OpenChat;
+}) => {
   const result = useAtomValue(appView(name));
   const refresh = useAtomRefresh(appView(name));
   const failure = AsyncResult.isFailure(result) ? failureOf(result) : undefined;
@@ -127,7 +145,7 @@ const Reading = ({ name }: { readonly name: string }) => {
   }
   const app = Option.getOrUndefined(AsyncResult.value(result));
   if (app !== undefined) {
-    return <Whole app={app} />;
+    return <Whole app={app} openChat={openChat} />;
   }
   return AsyncResult.isFailure(result) ? (
     <BlockMessage
@@ -152,7 +170,13 @@ const Reading = ({ name }: { readonly name: string }) => {
   );
 };
 
-export const AppView = ({ name }: { readonly name: string }) => {
+export const AppView = ({
+  name,
+  openChat,
+}: {
+  readonly name: string;
+  readonly openChat: OpenChat;
+}) => {
   const setOpened = useAtomSet(opened);
   const setLeft = useAtomSet(left);
   return (
@@ -169,7 +193,7 @@ export const AppView = ({ name }: { readonly name: string }) => {
         <ArrowLeft aria-hidden data-icon="inline-start" />
         All apps
       </Button>
-      <Reading name={name} />
+      <Reading name={name} openChat={openChat} />
     </>
   );
 };

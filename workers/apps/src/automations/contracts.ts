@@ -5,6 +5,20 @@ import { CallFailed, defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
 import { DefinitionSchema } from "./definition.ts";
+import { ChangedMeanwhile, Id, NoSuchAutomation } from "./page-contracts.ts";
+
+export {
+  ChangedMeanwhile,
+  getAutomation,
+  listAutomations,
+  NoSuchAutomation,
+  NotStarted,
+  runAutomation,
+  RunRow,
+  StoredAutomation,
+  switchAutomation,
+} from "./page-contracts.ts";
+export type { Automation } from "./page-contracts.ts";
 
 /** The definition cannot work as written; every problem at once, so one correction is enough. */
 export class NotSaved extends Schema.TaggedError<NotSaved>()("NotSaved", {
@@ -12,37 +26,6 @@ export class NotSaved extends Schema.TaggedError<NotSaved>()("NotSaved", {
 }) {
   override get message() {
     return `Nothing was saved. ${this.problems.join(" ")}`;
-  }
-}
-
-export class NoSuchAutomation extends Schema.TaggedError<NoSuchAutomation>()(
-  "NoSuchAutomation",
-  { id: Schema.String }
-) {
-  override get message() {
-    return `There is no automation ${this.id}: apps::automations::list has them`;
-  }
-}
-
-/** Somebody else changed it at the same moment. */
-export class ChangedMeanwhile extends Schema.TaggedError<ChangedMeanwhile>()(
-  "ChangedMeanwhile",
-  { id: Schema.String }
-) {
-  override get message() {
-    return `${this.id} was changed at the same moment: read it again, then change it`;
-  }
-}
-
-/** Asked for by hand or by another automation, and no run was made. */
-export class NotStarted extends Schema.TaggedError<NotStarted>()("NotStarted", {
-  id: Schema.String,
-  reason: Schema.Literals(["already", "tooMany"]),
-}) {
-  override get message() {
-    return this.reason === "already"
-      ? `${this.id} already ran for that event_id`
-      : `${this.id} started too often within an hour and was switched off: see whether it starts itself`;
   }
 }
 
@@ -54,87 +37,6 @@ export class NoAnswer extends Schema.TaggedError<NoAnswer>()("NoAnswer", {
     return this.reason;
   }
 }
-
-export const StoredAutomation = Schema.Struct({
-  ...DefinitionSchema.fields,
-  changedAt: Schema.Finite,
-  createdAt: Schema.Finite,
-  id: Schema.String,
-  /** Whether what starts it is watched. Off, it still runs by hand. */
-  on: Schema.Boolean,
-  /** Taken out of the list; `apps::automations::switch` brings it back. */
-  removed: Schema.Boolean,
-  /** One more on every change. */
-  revision: Schema.Int,
-  /** Why the worker itself switched it off. */
-  stoppedBecause: Schema.optionalKey(Schema.String),
-});
-export type Automation = typeof StoredAutomation.Type;
-
-const Row = Schema.Struct({
-  description: Schema.String,
-  id: Schema.String,
-  name: Schema.String,
-  on: Schema.Boolean,
-  removed: Schema.Boolean,
-  startedBy: Schema.String.annotate({
-    description:
-      "What starts it: an event's id, times with their zone, or by hand.",
-  }),
-  stoppedBecause: Schema.optionalKey(Schema.String),
-});
-
-const RunState = Schema.Literals([
-  "starting",
-  "running",
-  "waitingForYou",
-  "done",
-  "failed",
-]);
-
-export const RunRow = Schema.Struct({
-  automation: Schema.String,
-  /** The conversation that holds the run, where each step and its answer can be read. */
-  chat: Schema.String,
-  endedAt: Schema.optionalKey(Schema.Finite),
-  run: Schema.String,
-  startedAt: Schema.Finite,
-  state: RunState,
-  why: Schema.optionalKey(
-    Schema.String.annotate({ description: "Why it failed, and at which step." })
-  ),
-});
-
-const Diagram = Schema.Struct({
-  edges: Schema.Array(
-    Schema.Struct({
-      from: Schema.String,
-      label: Schema.optionalKey(Schema.String),
-      to: Schema.String,
-    })
-  ),
-  nodes: Schema.Array(
-    Schema.Struct({
-      app: Schema.optionalKey(Schema.String),
-      detail: Schema.optionalKey(Schema.String),
-      id: Schema.String,
-      kind: Schema.Literals([
-        "app",
-        "call",
-        "choice",
-        "end",
-        "reacts",
-        "step",
-        "trigger",
-      ]),
-      title: Schema.String,
-    })
-  ),
-});
-
-const Id = Schema.String.annotate({
-  description: "The automation's id, from apps::automations::list.",
-});
 
 /** What an agent sees beside the input's schema: a whole automation, to write its own after. */
 export const EXAMPLE = {
@@ -208,67 +110,6 @@ export const saveAutomation = defineFunction({
   }),
 });
 export const describeSave = describeContract(saveAutomation);
-
-export const listAutomations = defineFunction({
-  description:
-    "The person's automations, with what starts each and whether it is on.",
-  error: CallFailed,
-  id: "apps::automations::list",
-  input: Schema.Struct({
-    removed: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "true lists the ones taken out instead.",
-      })
-    ),
-  }),
-  output: Schema.Struct({ automations: Schema.Array(Row) }),
-  readOnly: true,
-});
-
-export const getAutomation = defineFunction({
-  description:
-    "One automation whole: its definition, to read or to change and save again, its diagram and its latest runs.",
-  error: Schema.Union([NoSuchAutomation, CallFailed]),
-  id: "apps::automations::get",
-  input: Schema.Struct({ id: Id }),
-  output: Schema.Struct({
-    automation: StoredAutomation,
-    diagram: Diagram,
-    runs: Schema.Array(RunRow),
-  }),
-  readOnly: true,
-});
-
-export const switchAutomation = defineFunction({
-  description:
-    "Switches an automation on or off, or takes it out of the list (remove). One that was taken out comes back when it is switched on or off. Runs already under way go on.",
-  error: Schema.Union([NoSuchAutomation, ChangedMeanwhile, CallFailed]),
-  id: "apps::automations::switch",
-  input: Schema.Struct({
-    id: Id,
-    to: Schema.Literals(["on", "off", "remove"]),
-  }),
-  onBehalf: "nobody_else",
-  output: Schema.Struct({ on: Schema.Boolean, removed: Schema.Boolean }),
-});
-
-export const runAutomation = defineFunction({
-  description:
-    "Starts an automation now, switched on or not, and answers at once with the run. Its steps still ask the person where they would.",
-  error: Schema.Union([NoSuchAutomation, NotStarted, CallFailed]),
-  id: "apps::automations::run",
-  input: Schema.Struct({
-    event: Schema.optionalKey(
-      Schema.Json.annotate({
-        description:
-          "What the steps read as {{event…}}. For one started by an event, an object with that event's fields.",
-      })
-    ),
-    id: Id,
-  }),
-  onBehalf: "nobody_else",
-  output: Schema.Struct({ chat: Schema.String, run: Schema.String }),
-});
 
 export const think = defineFunction({
   description:

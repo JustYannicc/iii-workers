@@ -9,14 +9,21 @@ import { LayoutGrid } from "lucide-react";
 
 import { AppList } from "./app-list.tsx";
 import { AppView } from "./app-view.tsx";
-import { apps, opened, search, unfolded } from "./state.ts";
+import type { OpenChat } from "./runs-part.tsx";
+import { apps, opened, saved, search, unfolded } from "./state.ts";
 
-export const Page = ({ onRequestClose }: PageRenderProps) => {
+export interface PageProps extends PageRenderProps {
+  /** Opens a conversation beside the page, where the console can. */
+  readonly openChat: OpenChat;
+}
+
+export const Page = ({ onRequestClose, openChat }: PageProps) => {
   const name = useAtomValue(opened);
   // Kept while an app is open, so the way back shows the list as it was.
   useAtomMount(apps);
   useAtomMount(search);
   useAtomMount(unfolded);
+  useAtomMount(saved);
   return (
     <PageShell>
       <PageHeader
@@ -32,7 +39,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
               {name === undefined ? (
                 <AppList />
               ) : (
-                <AppView key={name} name={name} />
+                <AppView key={name} name={name} openChat={openChat} />
               )}
             </div>
           </Blocks>

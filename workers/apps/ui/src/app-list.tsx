@@ -27,12 +27,21 @@ import type { ReactNode } from "react";
 import type { AppSummary } from "../../src/shapes.ts";
 import { AppIcon } from "./app-icon.tsx";
 import { countsOf } from "./say.ts";
-import { apps, groups, left, opened, search, unfolded } from "./state.ts";
+import {
+  apps,
+  groups,
+  left,
+  opened,
+  saved,
+  search,
+  unfolded,
+} from "./state.ts";
 
 const Row = ({ app }: { readonly app: AppSummary }) => {
   const [, setOpened] = useAtom(opened);
   const [last, setLast] = useAtom(left);
   const counts = countsOf(app);
+  const isOff = useAtomValue(saved).get(app.app)?.on === false;
   return (
     <li>
       <button
@@ -52,7 +61,10 @@ const Row = ({ app }: { readonly app: AppSummary }) => {
           <AppIcon app={app} size={20} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-sm font-medium break-words">{app.title}</span>
+          <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            <span className="min-w-0 break-words">{app.title}</span>
+            {isOff ? <Badge variant="secondary">Off</Badge> : null}
+          </span>
           {app.description === "" ? null : (
             <span className="text-muted-foreground line-clamp-2 text-sm">
               {app.description}
@@ -104,6 +116,32 @@ const Group = ({
     )}
   </Card>
 );
+
+/** The automations, or how to get a first one; a search that finds none says nothing here. */
+const Automations = ({
+  isSearching,
+  list,
+}: {
+  readonly isSearching: boolean;
+  readonly list: readonly AppSummary[];
+}) => {
+  if (list.length > 0) {
+    return <Group list={list} title="Automations" />;
+  }
+  return isSearching ? null : (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Automations</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="text-muted-foreground text-sm text-pretty">
+        None yet. Describe one in a chat, such as “Every weekday at 8, send me
+        my calendar for the day”.
+      </CardContent>
+    </Card>
+  );
+};
 
 /** The parts of iii: folded until asked for, or until a search finds one. */
 const PartsOfIii = ({
@@ -181,9 +219,7 @@ const Results = () => {
   }
   return (
     <>
-      {automations.length === 0 ? null : (
-        <Group list={automations} title="Automations" />
-      )}
+      <Automations isSearching={isSearching} list={automations} />
       {own.length === 0 ? null : <Group list={own} title="Apps" />}
       {partsOfIii.length === 0 ? null : (
         <PartsOfIii isSearching={isSearching} list={partsOfIii} />

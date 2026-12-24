@@ -1,5 +1,6 @@
 // What the page says about counts, times and what a tool does.
 import type { Acts, AppSummary, Tool } from "../../src/shapes.ts";
+import type { Run } from "./state.ts";
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -45,3 +46,12 @@ export const timeOf = (at: number): string =>
     dateStyle: "medium",
     timeStyle: "short",
   }).format(at);
+
+/** How a run stands. */
+export const RUN_STATES: Readonly<Record<Run["state"], string>> = {
+  done: "Done",
+  failed: "Failed",
+  running: "Running",
+  starting: "Starting",
+  waitingForYou: "Waiting for you",
+};
