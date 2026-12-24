@@ -39,6 +39,7 @@ import { signInTabLive } from "../src/sign-in-tab.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
 import { missingFrom } from "../ui/src/choices.ts";
+import { leftOutNow } from "../ui/src/one-flow/uses.ts";
 import { signInsOf } from "../ui/src/suites.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -1697,6 +1698,75 @@ const googleRow = Effect.gen(function* drawn() {
   const { services: offered } = yield* listServicesLive.handler({});
   return signInsOf(offered, accounts, clients).find(
     ({ id }) => id === "google"
+  );
+});
+
+/** Unticks files under What it may do, on a page that lists nothing of Cloud: its worker is stopped. */
+const unticksFiles = Effect.gen(function* unticks() {
+  const { accounts } = yield* listAccountsLive.handler({});
+  const { clients } = yield* listClientsLive.handler({});
+  const { services: offered } = yield* listServicesLive.handler({});
+  const google = signInsOf(
+    offered.filter(({ suite }) => suite !== "google-cloud"),
+    accounts,
+    clients
+  ).find(({ id }) => id === "google");
+  const row = google?.accounts.find(({ account }) => account === "ada");
+  assert.ok(google !== undefined && row !== undefined);
+  const leftOut = leftOutNow(google, row, ["files"]);
+  assert.ok(leftOut !== undefined);
+  yield* adaLeavesOut(...leftOut);
+});
+
+test("unticking one service never takes away the grant kept apart that another tab got", async () => {
+  await world()(
+    Effect.gen(function* twoTabs() {
+      provider.person = { email: "u-ada@example.com", id: "u-ada" };
+      const mailAndFiles = { account: "ada", service: "mail" };
+      const one = yield* opens({
+        ...mailAndFiles,
+        services: ["mail", "files", "projects"],
+      });
+      const two = yield* opens({
+        ...mailAndFiles,
+        left_out: ["projects"],
+        services: ["mail", "files"],
+      });
+      const signIns = yield* SignIns;
+      const { next } = yield* signIns.finish(provider.consent(one.url));
+      assert.ok(next !== undefined);
+      yield* signIns.finish(provider.consent(next.url));
+      yield* signIns.finish(provider.consent(two.url));
+      const google = yield* findAccount("google", "ada");
+      yield* unticksFiles;
+      assert.deepEqual(yield* onIn("google", "ada"), ["mail"]);
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["projects"]);
+      // On for the person: the later tab's list was not kept over that.
+      assert.equal(google.left_out, undefined);
+    })
+  );
+});
+
+test("an old entry for what is on in the grant kept apart is not shown, and turns nothing off", async () => {
+  await world()(
+    Effect.gen(function* oldEntry() {
+      yield* pressAs("u-ada", "ada", ["files", "projects"]);
+      yield* updateAccount(yield* findAccount("google", "ada"), (current) => ({
+        ...current,
+        left_out: ["apis", "projects"],
+      }));
+      // Another person's account that has it on says nothing of hers.
+      yield* pressAs("u-bob", "bob", ["apis"]);
+      assert.deepEqual((yield* shownIn("google")).left_out, ["apis"]);
+      const { accounts } = yield* listAccountsLive.handler({
+        service: "google",
+      });
+      const listed = accounts.find(({ account }) => account === "ada");
+      assert.ok(listed !== undefined && "left_out" in listed);
+      assert.deepEqual(listed.left_out, ["apis"]);
+      yield* unticksFiles;
+      assert.deepEqual(yield* onIn("google-cloud", "ada"), ["projects"]);
+    })
   );
 });
 

@@ -18,6 +18,7 @@ import {
   namedBy,
   nameFor,
   now,
+  onAmong,
   onOf,
   boundOf,
   pageMarkOf,
@@ -25,6 +26,7 @@ import {
   publicUrl,
   renewalWidens,
   sameAccount,
+  samePerson,
   services,
   setDefault,
   signsInAt,
@@ -34,7 +36,12 @@ import {
   suiteOf,
   updateAccount,
 } from "./accounts.ts";
-import type { AccountRecord, AccountsEnv, Renewed } from "./accounts.ts";
+import type {
+  AccountRecord,
+  AccountsEnv,
+  Person,
+  Renewed,
+} from "./accounts.ts";
 import { apartOf, appSuite, sharesApp } from "./apart.ts";
 import { identityBinding, whoIs } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
@@ -188,17 +195,11 @@ const leftOutInApp = (suite: string) =>
     )
   );
 
-/** Every account of an app that is the same person's: at another site the same id is someone else. */
-const accountsOfPerson = (
-  suite: string,
-  person: string,
-  site: string | undefined
-) =>
+/** Every account of an app that is the same person's. */
+const accountsOfPerson = (suite: string, person: Person) =>
   accountsOfApp(suite).pipe(
     Effect.map((records) =>
-      records.filter(
-        (record) => record.identity.id === person && record.site === site
-      )
+      records.filter((record) => samePerson(record, person))
     )
   );
 
@@ -489,31 +490,17 @@ const withTakenOut = (
     ? leftOut
     : [...leftOut, ...takenOut(then, [existing])];
 
-/**
- * The services on for a person, each on the account of its own suite: one turned on before it was
- * kept apart is on no more, though the old account still lists it. One whose worker is stopped is
- * on: nobody turned it off.
- */
-const onFor = Effect.fnUntraced(function* onFor(
-  records: readonly AccountRecord[]
-) {
-  const suites = new Map(
-    (yield* services.list).map((member) => [member.id, suiteOf(member)])
-  );
-  return records.flatMap((record) =>
-    Object.keys(onOf(record)).filter(
-      (id) => (suites.get(id) ?? record.service) === record.service
-    )
-  );
-});
+/** The services on for a person, on whichever of these accounts of theirs (onAmong). */
+const onFor = (records: readonly AccountRecord[]) =>
+  services.list.pipe(Effect.map((listed) => onAmong(records, listed)));
 
 /** What a person has on and took out since a press began: undefined while the store cannot say. */
 const standingOf = (
-  { identity, service, site }: AccountRecord,
+  record: AccountRecord,
   then: readonly string[] | undefined
 ) =>
   Effect.gen(function* standing() {
-    const records = yield* accountsOfPerson(service, identity.id, site);
+    const records = yield* accountsOfPerson(record.service, record);
     return { on: yield* onFor(records), out: takenOut(then, records) };
   }).pipe(
     Effect.catchDefect((defect) =>
@@ -1110,13 +1097,20 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           identity.id
         );
         if (theirs !== undefined) {
+          yield* savedAfterwards(
+            Effect.gen(function* onElsewhere() {
+              const all = yield* accountsOfPerson(suite, theirs);
+              const beside = all.filter((other) => other.service !== suite);
+              yield* settledFor([theirs], yield* onFor(beside));
+            }),
+            "cleared of what is on for the person in another suite"
+          );
           return { at: undefined, record: theirs };
         }
-        const theirAccounts = yield* accountsOfPerson(
-          suite,
-          identity.id,
-          attempt.site
-        );
+        const theirAccounts = yield* accountsOfPerson(suite, {
+          identity,
+          site: attempt.site,
+        });
         const out = [
           ...takenOut(attempt.leftOutThen, theirAccounts),
           ...goneOff(attempt, existing),
@@ -1709,8 +1703,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             yield* Effect.gen(function* choosing() {
               const theirs = yield* accountsOfPerson(
                 existing.service,
-                existing.identity.id,
-                existing.site
+                existing
               );
               // The page may still name as left out what is on by now, on whichever of these.
               const onNow = yield* onFor(theirs);
