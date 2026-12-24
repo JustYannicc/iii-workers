@@ -132,11 +132,15 @@ const INTERNAL_ERROR = -32_603;
 const UNKNOWN_TOOL = new Set([-32_601, -32_602]);
 const NOT_RUN = new Set([-32_700, -32_600, -32_020, -32_022, ...UNKNOWN_TOOL]);
 
-/** A JSON-RPC error's code. An API's own error has one too, which is an HTTP status. */
+/**
+ * A JSON-RPC error's code. An API's own error has one too, an HTTP status: a message that does not
+ * say it is JSON-RPC counts as such only by a negative code, which no status is.
+ */
 const errorCode = (message: JsonObject | undefined): number | undefined => {
-  const code =
-    message?.jsonrpc === "2.0" ? at(message, "/error/code") : undefined;
-  return isNumber(code) ? code : undefined;
+  const code = message === undefined ? undefined : at(message, "/error/code");
+  return isNumber(code) && (message?.jsonrpc === "2.0" || code < 0)
+    ? code
+    : undefined;
 };
 
 /** Whether a JSON-RPC error leaves open that the tool ran: every code but those that say it did not. */

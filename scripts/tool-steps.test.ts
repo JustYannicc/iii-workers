@@ -76,6 +76,18 @@ test("a test that does not run, or need not pass, is none", () => {
       "}); });"
     ),
     inTest("export const never = async () => {", "};"),
+    inTest('test("each step", { skip: true }, async () => {'),
+    inTest('test("each step", { skip: slow }, async () => {'),
+    inTest(
+      'describe("tools", { todo: true }, () => { test("each step", async () => {',
+      "}); });"
+    ),
+    inTest('test("each step", async ({ skip }) => {\n  skip();'),
+    inTest('test("each step", async (context) => {\n  context.skip(slow);'),
+    {
+      path: "tests/tools.test.ts",
+      text: 'test("each step", () => {\n  askedAtEveryStep(sendDraft, {}, options);\n});\n',
+    },
   ]) {
     assert.equal(
       toolStepProblems("gmail", [KIT, HANDLERS], [file]).length,
@@ -86,6 +98,11 @@ test("a test that does not run, or need not pass, is none", () => {
   for (const file of [
     inTest('it("each step", async () => {'),
     inTest('test.each([1, 2])("each step", async () => {'),
+    inTest('test("each step", { skip: false }, async () => {'),
+    {
+      path: "tests/tools.test.ts",
+      text: 'test("each step", async () =>\n  askedAtEveryStep(sendDraft, {}, options));\n',
+    },
   ]) {
     assert.deepEqual(
       toolStepProblems("gmail", [KIT, HANDLERS], [file]),

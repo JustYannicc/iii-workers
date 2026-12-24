@@ -47,7 +47,7 @@ const isDay = ({ day, names }: ServiceTools): boolean =>
     Object.keys(day.counts ?? {}).every((name) => names.includes(name)));
 
 /** Why `api.tools` cannot be taken, if it cannot. */
-export const whyNotTools = ({ api, auth }: Service): Said | undefined => {
+export const whyNotTools = ({ api, auth, site }: Service): Said | undefined => {
   const { discovered, secret_answers: secret, tools, withhold } = api;
   if (tools === undefined) {
     return undefined;
@@ -57,6 +57,8 @@ export const whyNotTools = ({ api, auth }: Service): Said | undefined => {
     new Set(tools.names).size === tools.names.length &&
     areErrors(tools.errors) &&
     isDay(tools) &&
+    // One address for every account cannot be each account's own.
+    site === undefined &&
     // Key material and listed items' tokens are kept from callers by path, which no tool has.
     (secret ?? []).length === 0 &&
     discovered === undefined &&
