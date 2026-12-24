@@ -5527,6 +5527,21 @@ export const mcpAccountsChanged = defineFunction({
   readOnly: true,
 });
 
+export const mcpLoginChanged = defineFunction({
+  description:
+    "Told by connect's observer of mcp-client that a sign-in to one of its servers began or ended: what a check said of that account before no longer counts once the sign-in changed it. Not for agents.",
+  // Updates what connect keeps of an account's checks.
+  guard: { facts: () => ({ effect: "write" }) },
+  id: "connect::mcp-accounts::on-login",
+  // An observer's target: default listings leave it out.
+  internal: true,
+  // Only the server is read, as a hint of what to read again.
+  input: Schema.Struct({ input: Schema.Struct({ server: Schema.String }) }),
+  // Changes connect's own record of the person's account; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({}),
+});
+
 export const stepsCancel = defineFunction({
   callers: "app",
   description:

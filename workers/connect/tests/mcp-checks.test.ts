@@ -4,9 +4,10 @@
 // some minutes apart, with nothing working between.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Fiber } from "effect";
+import { Clock, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { CallFailed } from "iii-effect";
+import { call, CallFailed } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { mcpServersCheck } from "../src/callees.ts";
@@ -18,6 +19,7 @@ import { mcpAccountsSignOutLive } from "../src/mcp-accounts.ts";
 import {
   mcpAccountsCheckLive,
   mcpChecks,
+  mcpLoginChangedLive,
   mcpRound,
   mcpSigningIn,
 } from "../src/mcp-checks.ts";
@@ -482,13 +484,13 @@ test("a clock set back does not make one no a second, nor put a check off", asyn
         first_no_at: 60 * HOUR,
         retry: { attempts: 1, next: 60 * HOUR + 5 * MINUTE },
         server: "cloudflare-work",
+        since: 0,
       });
       yield* TestClock.adjust("1 hour");
       yield* mcpRound();
-      assert.equal(asked(world), 1);
       yield* TestClock.adjust("4 minutes");
       yield* mcpRound();
-      assert.equal(asked(world), 1);
+      assert.equal(asked(world), 0, "five minutes after the first, as ever");
       assert.equal((yield* rowOf("work")).proof, "unreachable");
       yield* TestClock.adjust("1 minute");
       yield* mcpRound();
@@ -512,6 +514,504 @@ test("mcp-client's time of a clock set back since holds up nobody", async () => 
       assert.equal(asked(world), 2, "each once");
       assert.equal(standing(yield* rowOf("one")), "proved 420");
       assert.equal(standing(yield* rowOf("two")), "proved 421");
+    }),
+    world
+  );
+});
+
+test("a refusal stands when the clock set back catches up, and is asked about once an hour", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* catchesUp() {
+      yield* TestClock.setTime(48 * HOUR);
+      yield* added(world, "work", 48 * HOUR);
+      yield* mcpRound();
+      yield* TestClock.setTime(10 * HOUR);
+      serverOf(world).answer = { outcome: "unpaid" };
+      yield* mcpRound();
+      assert.equal(asked(world), 1, "nobody knows how long ago it worked");
+      assert.equal(standing(yield* rowOf("work")), "unpaid 600");
+      for (let minute = 0; minute < 59; minute += 1) {
+        yield* TestClock.adjust("1 minute");
+        yield* mcpRound();
+      }
+      assert.equal(asked(world), 1);
+      yield* TestClock.adjust("1 minute");
+      yield* mcpRound();
+      assert.equal(asked(world), 2);
+      yield* TestClock.setTime(48 * HOUR);
+      assert.equal(standing(yield* rowOf("work")), "unpaid 600");
+      yield* mcpRound();
+      assert.equal(standing(yield* rowOf("work")), "unpaid 600");
+    }),
+    world
+  );
+});
+
+test("a sign-in that ended just before the clock was set back wears nothing of the one before", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* justBefore() {
+      yield* added(world, "work");
+      yield* TestClock.setTime(20 * HOUR);
+      serverOf(world).answer = { outcome: "unpaid" };
+      yield* mcpRound();
+      yield* mcpSigningIn("cloudflare-work");
+      yield* becomes(serverOf(world), 20 * HOUR + MINUTE);
+      yield* TestClock.setTime(10 * HOUR);
+      assert.equal(standing(yield* rowOf("work")), "proved 600");
+      serverOf(world).answer = { outcome: "account_refused" };
+      yield* mcpRound();
+      assert.equal(
+        standing(yield* rowOf("work")),
+        "unreachable 600",
+        "the new person's first no"
+      );
+    }),
+    world
+  );
+});
+
+test("a sign-in begun after the clock was set back and given up costs the account nothing", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* givenUp() {
+      yield* TestClock.setTime(48 * HOUR);
+      yield* added(world, "work", 48 * HOUR);
+      yield* mcpRound();
+      yield* TestClock.setTime(10 * HOUR);
+      yield* mcpSigningIn("cloudflare-work");
+      yield* mcpRound();
+      yield* TestClock.adjust("61 minutes");
+      yield* mcpRound();
+      yield* becomes(serverOf(world), 12 * HOUR, "unavailable");
+      const row = yield* rowOf("work");
+      assert.equal(row.proof, "unreachable");
+      assert.equal(Date.parse(row.proved_at ?? ""), 10 * HOUR);
+    }),
+    world
+  );
+});
+
+test("a sign-in begun while the server is away keeps the proof until it changes the account", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* begunAway() {
+      yield* added(world, "work");
+      yield* mcpRound();
+      yield* becomes(serverOf(world), 10 * MINUTE, "unavailable");
+      yield* mcpRound();
+      yield* TestClock.adjust("1 minute");
+      yield* mcpSigningIn("cloudflare-work");
+      yield* mcpRound();
+      assert.equal(Date.parse((yield* rowOf("work")).proved_at ?? ""), 0);
+      yield* becomes(serverOf(world), 12 * MINUTE, "connecting");
+      assert.equal((yield* rowOf("work")).proved_at, undefined);
+    }),
+    world
+  );
+});
+
+test("a check written while the accounts are read is no clock set back", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* written() {
+      yield* added(world, "work");
+      yield* TestClock.adjust("1 hour");
+      yield* mcpChecks.create("cloudflare-work", {
+        checked_at: HOUR + 300,
+        proved_at: HOUR + 300,
+        server: "cloudflare-work",
+        since: 0,
+      });
+      yield* mcpRound();
+      assert.equal(asked(world), 0);
+    }),
+    world
+  );
+});
+
+test("a sign-in begun right after the server went away, and given up, costs nothing", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* rightAfter() {
+      yield* added(world, "work");
+      serverOf(world).answer = { outcome: "unpaid" };
+      yield* TestClock.adjust(`${EVERY} hours`);
+      yield* mcpRound();
+      // No round sees it before the person signs in.
+      yield* becomes(serverOf(world), 6 * HOUR + 10_000, "unavailable");
+      yield* mcpSigningIn("cloudflare-work");
+      yield* TestClock.adjust("1 minute");
+      yield* mcpRound();
+      const row = yield* rowOf("work");
+      assert.deepEqual(
+        [row.proof, row.proved_at !== undefined],
+        ["unpaid", true]
+      );
+    }),
+    world
+  );
+});
+
+test("a sign-in begun while an answer is being kept is not forgotten over it", async () => {
+  let slow = false;
+  const world = mcpWorld({
+    intercept: ({ functionId, payload }, proceed) =>
+      slow &&
+      functionId === "state::set" &&
+      JSON.stringify(payload).includes("connect.mcp-checks")
+        ? Effect.sleep("10 seconds").pipe(Effect.andThen(proceed))
+        : proceed,
+  });
+  await timed(
+    Effect.gen(function* overlapping() {
+      yield* added(world, "work");
+      yield* mcpRound();
+      serverOf(world).answer = { outcome: "unpaid" };
+      slow = true;
+      const press = yield* Effect.forkChild(
+        mcpAccountsCheckLive.handler({ label: "work", service: "cloudflare" })
+      );
+      yield* TestClock.adjust("1 second");
+      const signing = yield* Effect.forkChild(mcpSigningIn("cloudflare-work"));
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(press);
+      yield* Fiber.join(signing);
+      slow = false;
+      assert.equal((yield* rowOf("work")).proof, "unpaid");
+      yield* becomes(serverOf(world), 2 * MINUTE, "unavailable");
+      const row = yield* rowOf("work");
+      assert.deepEqual([row.proof, row.proved_at], ["unreachable", undefined]);
+    }),
+    world
+  );
+});
+
+test("a sign-in on mcp-client's own page that ends between two rounds counts too", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* elsewhere() {
+      yield* added(world, "work");
+      serverOf(world).answer = { outcome: "unpaid" };
+      yield* TestClock.adjust(`${EVERY} hours`);
+      yield* mcpRound();
+      yield* mcpLoginChangedLive.handler({
+        input: { server: "cloudflare-work" },
+      });
+      yield* becomes(serverOf(world), 6 * HOUR + 20_000, "unavailable");
+      const row = yield* rowOf("work");
+      assert.deepEqual([row.proof, row.proved_at], ["unreachable", undefined]);
+    }),
+    world
+  );
+});
+
+test("a sign-in that is declined can end no later for that, and an unknown server leaves nothing", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* declined() {
+      yield* added(world, "work");
+      yield* mcpRound();
+      yield* mcpSigningIn("cloudflare-work");
+      yield* TestClock.adjust("9 minutes");
+      yield* mcpLoginChangedLive.handler({
+        input: { server: "cloudflare-work" },
+      });
+      yield* mcpLoginChangedLive.handler({ input: { server: "nobody" } });
+      assert.deepEqual(
+        (yield* mcpChecks.list).map(({ server }) => server),
+        ["cloudflare-work"]
+      );
+      yield* TestClock.adjust("52 minutes");
+      yield* mcpRound();
+      yield* becomes(serverOf(world), 62 * MINUTE, "unavailable");
+      assert.equal(Date.parse((yield* rowOf("work")).proved_at ?? ""), 0);
+    }),
+    world
+  );
+});
+
+test("a session that changes at every check is asked ever less often, and holds up nobody", async () => {
+  let changes = 0;
+  const world = mcpWorld({
+    intercept: ({ functionId, payload }, proceed) =>
+      functionId === mcpServersCheck.id &&
+      JSON.stringify(payload).includes("cloudflare-one")
+        ? Effect.sync(() => {
+            changes += 1;
+            serverOf(world, "one").since = 7 * HOUR + changes;
+          }).pipe(Effect.andThen(proceed))
+        : proceed,
+  });
+  await timed(
+    Effect.gen(function* flapping() {
+      yield* added(world, "one", 1);
+      yield* added(world, "two", 2);
+      yield* TestClock.adjust(`${EVERY + 1} hours`);
+      for (let minute = 0; minute < 30; minute += 1) {
+        yield* mcpRound();
+        yield* TestClock.adjust("1 minute");
+      }
+      assert.ok(changes <= 5, `${changes} checks in half an hour`);
+      assert.ok(Date.parse((yield* rowOf("two")).proved_at ?? "") > HOUR);
+    }),
+    world
+  );
+});
+
+test("a sign-in whose beginning was missed counts, though an older one was noted and is over", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* missed() {
+      yield* added(world, "work");
+      serverOf(world).answer = { outcome: "unpaid" };
+      yield* TestClock.adjust(`${EVERY} hours`);
+      yield* mcpRound();
+      yield* mcpSigningIn("cloudflare-work");
+      yield* TestClock.adjust("60 minutes");
+      // No round has looked since that one was over.
+      yield* mcpLoginChangedLive.handler({
+        input: { server: "cloudflare-work" },
+      });
+      yield* becomes(serverOf(world), 7 * HOUR + 1000, "unavailable");
+      const row = yield* rowOf("work");
+      assert.deepEqual([row.proof, row.proved_at], ["unreachable", undefined]);
+    }),
+    world
+  );
+});
+
+test("a sign-in that ends right after it is read as open is not taken for a change before it", async () => {
+  let reads = 0;
+  const world = mcpWorld({
+    intercept: ({ functionId }, proceed) =>
+      functionId === "mcp-client::servers::list" && reads > 0
+        ? proceed.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                reads -= 1;
+                Object.assign(serverOf(world), {
+                  since: 6 * HOUR + 1,
+                  state: "unavailable",
+                });
+              })
+            ),
+            Effect.as({
+              servers: [
+                {
+                  login: { pending: true },
+                  name: "cloudflare-work",
+                  since: 0,
+                  state: "ready",
+                },
+              ],
+            })
+          )
+        : proceed,
+  });
+  await timed(
+    Effect.gen(function* between() {
+      yield* added(world, "work");
+      serverOf(world).answer = { outcome: "unpaid" };
+      yield* TestClock.adjust(`${EVERY} hours`);
+      yield* mcpRound();
+      reads = 1;
+      yield* mcpLoginChangedLive.handler({
+        input: { server: "cloudflare-work" },
+      });
+      assert.equal(reads, 0);
+      yield* TestClock.adjust("1 minute");
+      yield* mcpRound();
+      const row = yield* rowOf("work");
+      assert.deepEqual([row.proof, row.proved_at], ["unreachable", undefined]);
+    }),
+    world
+  );
+});
+
+test("a wait the server named holds when the clock is set back", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* named() {
+      yield* TestClock.setTime(48 * HOUR);
+      yield* added(world, "work", 40 * HOUR);
+      yield* mcpChecks.create("cloudflare-work", {
+        ask_again: { attempts: 1, next: 49 * HOUR },
+        proved_at: 48 * HOUR,
+        server: "cloudflare-work",
+        since: 40 * HOUR,
+        wait_until: 49 * HOUR,
+      });
+      yield* TestClock.setTime(10 * HOUR);
+      yield* mcpRound();
+      yield* TestClock.adjust("59 minutes");
+      yield* mcpRound();
+      assert.equal(asked(world), 0);
+      yield* TestClock.adjust("1 minute");
+      yield* mcpRound();
+      assert.equal(asked(world), 1);
+    }),
+    world
+  );
+});
+
+test("a session that connects again just before it is asked does not wear off its refusal", async () => {
+  const world = mcpWorld({
+    intercept: ({ functionId }, proceed) =>
+      functionId === mcpServersCheck.id
+        ? Effect.sync(() => {
+            const server = serverOf(world);
+            if (server.since === 0) {
+              server.since = 6 * HOUR + 1;
+            }
+          }).pipe(Effect.andThen(proceed))
+        : proceed,
+  });
+  await timed(
+    Effect.gen(function* between() {
+      yield* added(world, "work");
+      yield* mcpRound();
+      serverOf(world).answer = { outcome: "unpaid" };
+      yield* TestClock.adjust(`${EVERY} hours`);
+      yield* mcpRound();
+      yield* TestClock.adjust("1 minute");
+      yield* mcpRound();
+      assert.equal((yield* rowOf("work")).proof, "unpaid", "asked once more");
+      yield* TestClock.adjust("1 minute");
+      yield* mcpRound();
+      assert.equal((yield* rowOf("work")).proof, "unpaid");
+      assert.equal(asked(world), 2);
+    }),
+    world
+  );
+});
+
+test("a round that read the list before Check now did takes nothing back", async () => {
+  let slow = false;
+  const world = mcpWorld({
+    intercept: ({ functionId }, proceed) =>
+      slow && functionId === "agent-guard::status"
+        ? Effect.sleep("2 seconds").pipe(Effect.andThen(proceed))
+        : proceed,
+  });
+  await timed(
+    Effect.gen(function* older() {
+      yield* added(world, "work");
+      yield* mcpRound();
+      yield* TestClock.adjust("1 minute");
+      slow = true;
+      const round = yield* Effect.forkChild(mcpRound());
+      yield* TestClock.adjust("1 second");
+      slow = false;
+      Object.assign(serverOf(world), {
+        answer: { outcome: "unpaid" },
+        since: MINUTE + 500,
+      });
+      yield* mcpAccountsCheckLive.handler({
+        label: "work",
+        service: "cloudflare",
+      });
+      yield* TestClock.adjust("2 seconds");
+      yield* Fiber.join(round);
+      yield* mcpRound();
+      assert.equal((yield* rowOf("work")).proof, "unpaid");
+    }),
+    world
+  );
+});
+
+test("a clock that jumps ahead ends no sign-in and makes no no a second", async () => {
+  const world = mcpWorld();
+  // The machine's own clock, which someone sets, and beside it the time that really passes.
+  let own = 48 * HOUR;
+  let real = 0;
+  const later = (ms: number) => {
+    own += ms;
+    real += ms;
+  };
+  const clock: typeof Clock.Clock.Service = {
+    currentTimeMillis: Effect.sync(() => own),
+    currentTimeMillisUnsafe: () => own,
+    currentTimeNanos: Effect.sync(() => BigInt(own) * 1_000_000n),
+    currentTimeNanosUnsafe: () => BigInt(own) * 1_000_000n,
+    monotonicTimeNanos: Effect.sync(() => BigInt(real) * 1_000_000n),
+    monotonicTimeNanosUnsafe: () => BigInt(real) * 1_000_000n,
+    // No time passes by itself, so no timeout runs out.
+    sleep: () => Effect.never,
+  };
+  succeeded(
+    await world.run(
+      Effect.gen(function* jumps() {
+        yield* added(world, "work", own);
+        yield* mcpRound();
+        own = 10 * HOUR;
+        serverOf(world).answer = { outcome: "account_refused" };
+        yield* mcpRound();
+        assert.equal((yield* rowOf("work")).proof, "unreachable");
+        yield* mcpSigningIn("cloudflare-work");
+        later(MINUTE);
+        own += 38 * HOUR;
+        yield* mcpRound();
+        assert.equal((yield* rowOf("work")).proof, "unreachable", "one minute");
+        later(5 * MINUTE);
+        yield* mcpRound();
+        assert.equal((yield* rowOf("work")).proof, "refused");
+        Object.assign(serverOf(world), { since: own, state: "unavailable" });
+        const row = yield* rowOf("work");
+        assert.deepEqual(
+          [row.proof, row.proved_at],
+          ["unreachable", undefined],
+          "the sign-in could still end"
+        );
+      }).pipe(Effect.provideService(Clock.Clock, clock))
+    )
+  );
+});
+
+test("a record that cannot be read is replaced, and the account asked as ever", async () => {
+  const world = mcpWorld();
+  await timed(
+    Effect.gen(function* unreadable() {
+      yield* added(world, "work");
+      yield* call(stateSet, {
+        key: "cloudflare-work",
+        scope: "connect.mcp-checks",
+        value: { broken: true },
+      });
+      yield* TestClock.adjust("7 hours");
+      for (let minute = 0; minute < 5; minute += 1) {
+        yield* mcpRound();
+        yield* TestClock.adjust("1 minute");
+      }
+      assert.equal(asked(world), 1);
+    }),
+    world
+  );
+});
+
+test("an answer about a session that is gone by then is not kept", async () => {
+  const world = mcpWorld({
+    intercept: ({ functionId }, proceed) =>
+      functionId === mcpServersCheck.id
+        ? Effect.sleep("2 minutes").pipe(Effect.andThen(proceed))
+        : proceed,
+  });
+  await timed(
+    Effect.gen(function* late() {
+      yield* added(world, "work");
+      yield* mcpRound();
+      serverOf(world).answer = { outcome: "unpaid" };
+      const press = yield* Effect.forkChild(
+        mcpAccountsCheckLive.handler({ label: "work", service: "cloudflare" })
+      );
+      yield* TestClock.adjust("30 seconds");
+      yield* mcpSigningIn("cloudflare-work");
+      yield* becomes(serverOf(world), MINUTE);
+      yield* mcpRound();
+      yield* TestClock.adjust("2 minutes");
+      yield* Fiber.join(press);
+      assert.equal(standing(yield* rowOf("work")), "proved 1");
     }),
     world
   );
