@@ -137,7 +137,7 @@ export const updateGroup = defineFunction({
   }),
   output: Schema.Struct({
     ...Group.fields,
-    before: Schema.Struct({ name: Schema.NullOr(Schema.String) }),
+    before: Schema.Struct({ name: Schema.String }),
   }),
 });
 

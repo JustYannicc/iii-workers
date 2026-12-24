@@ -1,7 +1,7 @@
 // The handlers that change saved contacts. An update reads the contact first: Google wants the
 // contact's sources and etag sent back with the change (people.updateContact), and the read lets a
 // caller's etag refuse a change made since they looked.
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
@@ -59,20 +59,27 @@ export const changedSince =
       )
     );
 
-const entriesOf = Schema.decodeUnknownOption(
-  Schema.Array(Schema.Record(Schema.String, Schema.Json))
-);
+const Entries = Schema.Array(Schema.Record(Schema.String, Schema.Json));
 
-/** All that the fields a change replaces hold now, by the names the change gives them. */
+/**
+ * All that the fields a change replaces hold now, by the names the change gives them. Google
+ * leaves an empty field out; one it answers in another way fails, so that nothing unread is lost.
+ */
 const replacedIn = (raw: typeof Raw.Type, mask: readonly string[]) =>
-  Object.fromEntries(
-    mask.map((field) => [
-      OURS.get(field) ?? field,
-      Option.getOrElse(entriesOf(raw[field] ?? []), () => []).map(
-        ({ metadata: _, ...entry }) => entry
-      ),
-    ])
-  );
+  Effect.all(
+    mask.map((field) =>
+      Effect.succeed(raw[field] ?? []).pipe(
+        service.as(Entries),
+        Effect.map(
+          (entries) =>
+            [
+              OURS.get(field) ?? field,
+              entries.map(({ metadata: _, ...entry }) => entry),
+            ] as const
+        )
+      )
+    )
+  ).pipe(Effect.map((fields) => Object.fromEntries(fields)));
 
 /**
  * The contact as Google has it now, with the change laid over it, and the fields it replaces.
@@ -100,7 +107,7 @@ const prepare = (account: string | undefined, change: Change) =>
     }
     const { body, mask } = bodyOf(change);
     return {
-      before: replacedIn(raw, mask),
+      before: yield* replacedIn(raw, mask),
       current,
       mask,
       person: { ...raw, ...body },
