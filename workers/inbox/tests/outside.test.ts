@@ -332,3 +332,73 @@ test("a file that can't be written stops no page and leaves nothing behind", asy
   assert.equal(shown.status, 200);
   assert.deepEqual(readdirSync(folder).toSorted(), before);
 });
+
+const lostCall = {
+  account: "Work <b>",
+  asked_by: "Example agent",
+  ended_at: Date.now() - 5 * MINUTE,
+  function_id: "chat::send",
+  held_at: 0,
+  state: "lost",
+};
+
+test("a call a restart ended is listed by itself, with what to ask for again", async () => {
+  const { gate, read } = await world(outside());
+  await read("/decide");
+  gate.calls = [];
+  gate.outcomes = { [callId]: lostCall };
+  const html = await read("/decide");
+  assert.match(html, /Nothing is waiting/u);
+  assert.match(html, /Nothing ran, and the agent has to ask again/u);
+  for (const text of [
+    "<dd>chat::send</dd>",
+    "<dt>Name it gave, not checked</dt><dd>“Example agent”</dd>",
+    "<dd>Work &lt;b&gt;</dd>",
+    "5 minutes ago",
+  ]) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.ok(!html.includes("<button"));
+  assert.match(await read(outsideLink), /A restart ended it.*chat::send/su);
+});
+
+test("only what a restart ended is listed so, and a gate that does not answer is said", async () => {
+  const { gate, read } = await world(outside());
+  await read("/decide");
+  // One that waits is never asked about.
+  gate.outcomes = { [callId]: lostCall };
+  assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
+  gate.calls = [];
+  gate.outcomes = { [callId]: { ...lostCall, state: "done" } };
+  assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
+  gate.outcomes = {};
+  assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
+  gate.outcomes = { [callId]: { state: 5 } };
+  assert.match(await read("/decide"), /can&#39;t be read right now/u);
+  delete gate.outcomes;
+  assert.doesNotMatch(await read("/decide"), /Ended by a restart/u);
+});
+
+test("a row the page can't read hides no other call, is counted, and takes no answer", async () => {
+  const { answer, gate, open, read } = await world();
+  const before = await open();
+  gate.strange = [
+    { function_call_id: "c_9", kind: "something_new", session_id: "s_9" },
+    { kind: "something_new" },
+  ];
+  const list = await read("/decide");
+  assert.match(list, /Send a message to #team/u);
+  assert.match(list, /2 more wait, and this page can&#39;t read/u);
+  const strange = await read(`/decide/${heldId("s_9", "c_9")}`);
+  assert.match(strange, /this page can&#39;t show it/u);
+  assert.ok(!strange.includes("<button"));
+  // The call this page showed is one of them by now.
+  gate.strange = [
+    { function_call_id: "c_1", kind: "something_new", session_id: "s_1" },
+  ];
+  gate.calls = [];
+  assert.doesNotMatch(await read("/decide"), /Nothing is waiting/u);
+  const late = await answer(tokenOf(before.html), "deny");
+  assert.equal(late.status, 503);
+  assert.deepEqual(gate.told, []);
+});

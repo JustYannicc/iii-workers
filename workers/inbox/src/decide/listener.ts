@@ -18,7 +18,7 @@ import {
 import { alwaysId, alwaysNow, grantedNow } from "./always.ts";
 import { HEADERS } from "./document.ts";
 import type { Page } from "./document.ts";
-import { endedPage } from "./ended.ts";
+import { endedPage, lostSection } from "./ended.ts";
 import {
   decide,
   decisionOn,
@@ -99,7 +99,9 @@ const show = (id: string, desk: Desk) =>
     }
     yield* remember(place.folder, [found.value.held]);
     return yield* present(found.value, desk);
-  });
+  }).pipe(
+    Effect.catchTag("NotReadable", () => Effect.succeed(pages.notReadable))
+  );
 
 /**
  * Sends an answer only while the call asks exactly what the page showed. The gate itself holds an
@@ -230,14 +232,24 @@ const list = (folder: string) =>
     if (Option.isNone(held) && Option.isNone(granted)) {
       return pages.unavailable;
     }
-    yield* remember(
-      folder,
-      Option.getOrElse(held, () => [])
+    const listed = Option.getOrUndefined(held);
+    const calls = listed?.calls ?? [];
+    const unreadable = listed?.unreadable ?? [];
+    yield* remember(folder, calls);
+    const waiting = calls.map((each) =>
+      heldId(each.session_id, each.function_call_id)
     );
     return pages.listPage(
-      Option.getOrUndefined(held),
+      listed?.calls,
       Option.getOrUndefined(granted),
-      yield* Clock.currentTimeMillis
+      yield* Clock.currentTimeMillis,
+      {
+        lost:
+          listed === undefined
+            ? ""
+            : yield* lostSection(folder, [...waiting, ...unreadable]),
+        unreadable: unreadable.length,
+      }
     );
   });
 

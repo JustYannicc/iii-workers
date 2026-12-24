@@ -1,16 +1,18 @@
-// What became of a held call that is gone. The gate says only a state and two times: no function, no
-// value, nobody's name.
+// What became of a held call that is gone. The gate says a state and two times, and for a call from outside
+// iii's chats also the function, the name it was asked under and the account, so that the person knows what to
+// have asked again. Never a value. After a restart the gate has these from stored state, which proves nothing.
 import { Clock, Effect, Option, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 
 import { ago } from "./always-page.ts";
-import { page, paragraph } from "./document.ts";
+import { escape, page, paragraph } from "./document.ts";
 import type { Page } from "./document.ts";
 import { isOutside } from "./gate.ts";
-import { linked } from "./links.ts";
+import { linked, recent } from "./links.ts";
 import * as pages from "./page.ts";
 import { DECIDE_PATH } from "./place.ts";
 import type { Place } from "./place.ts";
+import { cut, nameGiven, said, visible } from "./shown.ts";
 
 export const waitingOutcome = defineFunction({
   description: "Says what became of one held call, and nothing about it.",
@@ -20,7 +22,10 @@ export const waitingOutcome = defineFunction({
     session_id: Schema.String,
   }),
   output: Schema.Struct({
+    account: Schema.optionalKey(Schema.String),
+    asked_by: Schema.optionalKey(Schema.String),
     ended_at: Schema.optionalKey(Schema.Int),
+    function_id: Schema.optionalKey(Schema.String),
     held_at: Schema.Int,
     /** An open list: one this page does not know is told as not known. */
     state: Schema.String,
@@ -83,11 +88,26 @@ const notKnown = page(
   `${paragraph("It is no longer waiting, and the approval gate can't say more. If it was allowed, it may have run.")}${toList}`
 );
 
-const toldOf = (
-  { ended_at: ended, state }: typeof waitingOutcome.output.Type,
-  outside: boolean,
-  now: number
-): Page => {
+type Outcome = typeof waitingOutcome.output.Type;
+
+const line = (name: string, text: string | undefined) =>
+  text === undefined ? "" : `<dt>${name}</dt><dd>${escape(text)}</dd>`;
+
+/** What the call was, as far as the gate says it. */
+const whatItWas = ({ account, asked_by: name, function_id: id }: Outcome) => {
+  const lines = [
+    line("Function", id === undefined ? undefined : cut(visible(id))),
+    line(
+      "Name it gave, not checked",
+      name === undefined ? undefined : `“${nameGiven(name)}”`
+    ),
+    line("Account", account === undefined ? undefined : cut(said(account))),
+  ].join("");
+  return lines === "" ? "" : `<dl>${lines}</dl>`;
+};
+
+const toldOf = (outcome: Outcome, outside: boolean, now: number): Page => {
+  const { ended_at: ended, state } = outcome;
   if (state === "waiting") {
     // Asked between two looks at the list, or it asks something new under another link.
     return page(
@@ -103,7 +123,7 @@ const toldOf = (
   return page(
     200,
     title,
-    `${paragraph(state === "refused" && !outside ? DENIED_IN_CHAT : text)}${ended === undefined ? "" : paragraph(`That was ${ago(ended, now)}.`)}${toList}`
+    `${paragraph(state === "refused" && !outside ? DENIED_IN_CHAT : text)}${ended === undefined ? "" : paragraph(`That was ${ago(ended, now)}.`)}${outside ? whatItWas(outcome) : ""}${toList}`
   );
 };
 
@@ -131,4 +151,57 @@ export const endedPage = (id: string, { folder }: Pick<Place, "folder">) =>
         );
       })
     );
+  });
+
+const AT_ONCE = 8;
+/** The most calls asked about for one look at the list. */
+const MOST_ASKED = 100;
+const ASK_TIMEOUT = "3 seconds";
+
+const lostEntry = (outcome: Outcome, now: number) =>
+  `<li>${whatItWas(outcome) || paragraph("The approval gate does not say what it was.")}${outcome.ended_at === undefined ? "" : paragraph(`That was ${ago(outcome.ended_at, now)}.`)}</li>`;
+
+/**
+ * The calls from outside that a restart of the gate ended. The gate has no list of them and whoever asked is not
+ * told, so each one whose link went out and that is not listed any more is asked about.
+ */
+export const lostSection = (folder: string, listed: readonly string[]) =>
+  Effect.gen(function* tellLost() {
+    const now = yield* Clock.currentTimeMillis;
+    const gone = (yield* recent(folder, now))
+      .filter((each) => isOutside(each) && !listed.includes(each.id))
+      .slice(0, MOST_ASKED);
+    const answers = yield* Effect.forEach(
+      gone,
+      ({ function_call_id, session_id }) =>
+        call(
+          waitingOutcome,
+          { function_call_id, session_id },
+          { timeout: ASK_TIMEOUT }
+        ).pipe(
+          Effect.map((outcome) => ({ outcome, silent: false })),
+          Effect.catch(({ code, message }) =>
+            Effect.succeed({
+              outcome: undefined,
+              // A gate that has forgotten it, or can't say it at all, leaves nothing to tell.
+              silent:
+                code !== "function_not_found" &&
+                !/approval\/not_found/u.test(`${code} ${message}`),
+            })
+          )
+        ),
+      { concurrency: AT_ONCE }
+    );
+    const lost = answers.flatMap(({ outcome }) =>
+      outcome?.state === "lost" ? [outcome] : []
+    );
+    const isPartial = answers.some(({ silent }) => silent);
+    if (lost.length === 0 && !isPartial) {
+      return "";
+    }
+    const told =
+      lost.length === 0
+        ? ""
+        : `${paragraph("The approval gate restarted while these waited. Nothing ran, and the agent has to ask again.")}<ul>${lost.map((each) => lostEntry(each, now)).join("")}</ul>`;
+    return `<h2>Ended by a restart</h2>${told}${isPartial ? paragraph("Whether a restart ended others can't be read right now.") : ""}`;
   });

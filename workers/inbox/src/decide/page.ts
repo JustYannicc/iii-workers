@@ -204,6 +204,17 @@ export const heldPage = (
   );
 };
 
+const ELSEWHERE =
+  "Decide it from a terminal, or update Inbox to the approval gate's version.";
+/** A link to a call the gate describes in a way this page can't read. */
+export const notReadable = page(
+  200,
+  "It waits, and this page can't show it",
+  paragraph(
+    `The approval gate says something here that this page does not know, so there is nothing safe to answer. ${ELSEWHERE}`
+  )
+);
+
 const MOST_LINKS = 200;
 
 /** The newest first, and how many more there are. */
@@ -222,7 +233,13 @@ const links = (held: readonly HeldCall[]) =>
 export const listPage = (
   held: readonly HeldCall[] | undefined,
   granted: readonly Always[] | undefined,
-  now: number
+  now: number,
+  more: {
+    /** How many wait that this page can't read. */
+    readonly unreadable: number;
+    /** What a restart ended, as `lostSection` writes it. */
+    readonly lost: string;
+  }
 ): Page => {
   const running = alwaysSection(granted, now);
   if (held === undefined) {
@@ -245,10 +262,19 @@ export const listPage = (
     released.length === 0
       ? ""
       : `<h2>Allowed, not known whether it ran</h2>${paragraph("Nothing to decide here. Check the result where it would show.")}${links(released)}`;
-  const rest = `${started}${unknown}${running}`;
-  return waiting.length === 0
+  const { lost, unreadable } = more;
+  const hidden =
+    unreadable === 0
+      ? ""
+      : `<div class="note">${paragraph(`${unreadable === 1 ? "One more waits" : `${unreadable} more wait`}, and this page can't read what it asks. ${ELSEWHERE}`)}</div>`;
+  const rest = `${hidden}${lost}${started}${unknown}${running}`;
+  return waiting.length === 0 && unreadable === 0
     ? page(200, "Nothing is waiting", rest)
-    : page(200, "Waiting for you", `${links(waiting)}${rest}`);
+    : page(
+        200,
+        "Waiting for you",
+        `${waiting.length === 0 ? "" : links(waiting)}${rest}`
+      );
 };
 
 const notKnownWhetherItRan = (more: string) =>
