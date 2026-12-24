@@ -269,6 +269,35 @@ test("a held call from outside shows the name it gave as unchecked, no empty val
   assert.ok(!(item?.body ?? "").includes("{}"));
 });
 
+test("a held call from outside whose details can't be read is still no chat", async () => {
+  const layer = live((request) =>
+    request.functionId === "harness::needs-you::list"
+      ? {
+          items: [
+            {
+              ...questionSource,
+              id: "ny_a_outside",
+              kind: "approval",
+              ref: { function_call_id: "outc_1" },
+              session_id: `out_${"0a".repeat(16)}`,
+              subagent: { name: "iii" },
+              summary: "Plan the week asks",
+              title: "Plan the week",
+            },
+          ],
+          revision: 1,
+        }
+      : failure("timed out", request.functionId)
+  );
+  const { items, stockAvailable } = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(stockAvailable, false);
+  assert.equal(items[0]?.outsideChat, true);
+  assert.equal(items[0]?.asker, "Another program, with a key");
+  assert.ok(!JSON.stringify(items).includes("Plan the week"));
+});
+
 test("a failed pending lookup marks stock partial without hiding healthy rows", async () => {
   const missingApproval = {
     ...questionSource,

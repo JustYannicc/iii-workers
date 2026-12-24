@@ -27,6 +27,7 @@ import type { Always } from "../src/decide/always.ts";
 import { waitingOutcome } from "../src/decide/ended.ts";
 import {
   challenge,
+  isOutside,
   listPending,
   readHeld,
   resolve,
@@ -113,12 +114,29 @@ interface GateState {
   /** How it ends a decision it took; as the gate does when undefined. */
   ends?: "lost" | "refused" | "refused_late";
   /** What became of calls that are gone, by their call id. A gate that can't say it when undefined. */
-  outcomes?: Readonly<Record<string, typeof waitingOutcome.output.Type>>;
+  outcomes?: Readonly<
+    Record<
+      string,
+      | CallFailed
+      | typeof waitingOutcome.output.Type
+      /** An answer the page can't read. */
+      | { readonly state: number }
+    >
+  >;
   /** The outcome it names instead of its own. */
   says?: string;
   readonly released: string[];
   readonly told: string[];
 }
+
+/** In its list the gate says nothing of what a call from outside holds. */
+const listed = (call: HeldCall): HeldCall => {
+  if (!isOutside(call)) {
+    return call;
+  }
+  const { account: _in, arguments: _values, summary: _line, ...rest } = call;
+  return rest;
+};
 
 interface Options {
   /** Whether the device counts its uses, as one that keeps its key does. */
@@ -175,7 +193,7 @@ export const decideWorld = async (
         const from = Number(cursor ?? 0);
         const to = from + (gate.pageSize ?? gate.calls.length);
         return {
-          pending: gate.calls.slice(from, to),
+          pending: gate.calls.slice(from, to).map(listed),
           ...(to < gate.calls.length && { next_cursor: String(to) }),
         };
       })
@@ -245,7 +263,10 @@ export const decideWorld = async (
           return { outcome: "already_settled", resolved: false };
         }
         // As the gate: an allowed call can come back with a request of its own; a deny ends it.
-        const next = decision.decision === "allow" ? (gate.followUp ?? []) : [];
+        // One from outside stays, marked, while the gate runs it.
+        const running = isOutside(now) ? [{ ...now, approved: true }] : [];
+        const next =
+          decision.decision === "allow" ? (gate.followUp ?? running) : [];
         gate.followUp = undefined;
         gate.calls = gate.calls.flatMap((each) =>
           each === now ? next : [each]
@@ -266,7 +287,8 @@ export const decideWorld = async (
         }
         await gate.answersAfter;
         return {
-          outcome: next.length === 0 ? "settled" : "waiting",
+          outcome:
+            next.length === 0 || next === running ? "settled" : "waiting",
           resolved: true,
           ...(isAlways && { approved_always: true }),
         };
@@ -316,6 +338,9 @@ export const decideWorld = async (
                   waitingOutcome.input
                 )(payload);
                 const outcome = gate.outcomes?.[id];
+                if (outcome instanceof CallFailed) {
+                  return Effect.fail(outcome);
+                }
                 return outcome === undefined
                   ? Effect.fail(
                       new CallFailed({

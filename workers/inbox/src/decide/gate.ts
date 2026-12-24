@@ -32,7 +32,7 @@ const Held = Schema.Struct({
   expires_at: Schema.optionalKey(Schema.Int),
   function_call_id: Schema.String,
   function_id: Schema.String,
-  /** The worker that handed the call to the gate, as the engine names it. */
+  /** The worker that handed the call to the gate, as the engine names it: no proof, see the README. */
   held_by: optionalString,
   held_by_gate: Schema.optionalKey(Schema.Boolean),
   implicit_namespace: optionalString,

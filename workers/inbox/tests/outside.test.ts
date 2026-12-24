@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { Schema } from "effect";
+import { CallFailed } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import type { HeldCall } from "../src/decide/gate.ts";
@@ -10,6 +17,7 @@ import { heldId } from "../src/decide/place.ts";
 import { decideWorld, fromPhone, held, link, tokenOf } from "./decide-world.ts";
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const session = `out_${"0a".repeat(16)}`;
 const callId = `outc_${"1b".repeat(16)}`;
 const outsideLink = `/decide/${heldId(session, callId)}`;
@@ -51,7 +59,7 @@ const Kept = Schema.fromJsonString(
   )
 );
 
-test("a call from outside names what the engine knows apart from what the caller only says, before any button", async () => {
+test("a call from outside names the worker it came through apart from what the caller only says, before any button", async () => {
   const { gate, open } = await world(outside());
   // Even where the gate would offer it.
   gate.mayAlways = true;
@@ -63,6 +71,7 @@ test("a call from outside names what the engine knows apart from what the caller
     "<dt>Name it gave, not checked</dt><dd>“Example agent”</dd>",
     "<dt>Key it named, not checked</dt><dd>“example-7f3a”</dd>",
     "<dt>Asked</dt><dd>3 minutes ago</dd>",
+    '<dt>Waits until</dt><dd><time datetime="',
     "<dt>Function</dt><dd>chat::send</dd>",
     "<dt>Account</dt><dd>Work</dd>",
     "<dt>to</dt><dd>#team</dd>",
@@ -102,7 +111,7 @@ test("no name a caller chooses passes for a chat, for iii or for more of the pag
   const list = await open("/decide");
   assert.match(
     list.html,
-    /Send a message to #team \(asked with a key, not by iii&#39;s own agent\)/u
+    /chat::send \(asked with a key, not by iii&#39;s own agent\)/u
   );
 });
 
@@ -143,9 +152,13 @@ test("an Allow of a call from outside says that it runs, and a Deny that it will
 });
 
 test("while it runs it takes no answer and is listed as running", async () => {
-  const { open, read } = await world(outside({ approved: true }));
+  const { open, read } = await world(
+    outside({ approved: true, last_heard_at: Date.now() - 12 * MINUTE })
+  );
   const { html } = await open(outsideLink);
-  assert.match(html, /allowed and is running/u);
+  assert.match(html, /It runs now, unless a last check stops it/u);
+  assert.ok(!html.includes("Waits until"));
+  assert.ok(!html.includes("would still run"));
   assert.ok(!html.includes("<button"));
   assert.match(await read("/decide"), /Allowed, running now/u);
 });
@@ -162,13 +175,13 @@ test("a link to a call that is gone says what became of it", async () => {
   await open(outsideLink);
   gate.calls = [];
   const cases = [
-    ["done", /It was allowed, and it ran/u],
+    ["done", /and it ran.*can pick up the result.*Nothing tells them/su],
     ["refused", /It was not allowed.*Nothing ran/su],
     ["expired", /Nobody answered in time.*Nothing ran/su],
     ["withdrawn", /It was taken back.*Nothing ran/su],
     ["lost", /A restart ended it.*Nothing ran.*has to ask again/su],
-    ["may_have_run", /Not known whether it ran/u],
-    ["running", /allowed and is running/u],
+    ["may_have_run", /Not known whether it ran.*can&#39;t say how it ended/su],
+    ["running", /It runs now, unless a last check stops it/u],
     ["waiting", /It is waiting/u],
     ["something_new", /Not known what became of it/u],
     ["constructor", /Not known what became of it/u],
@@ -187,9 +200,20 @@ test("a link to a call that is gone says what became of it", async () => {
   const forgotten = await open(outsideLink);
   assert.equal(forgotten.status, 404);
   assert.match(forgotten.html, /If it was allowed, it may have run/u);
-  gate.down = true;
-  const silent = await open(outsideLink);
-  assert.equal(silent.status, 503);
+  // The list answers and only this does not, in time or in a shape the page can read.
+  for (const outcome of [
+    new CallFailed({
+      code: "TIMEOUT",
+      functionId: "approval::waiting-outcome",
+      message: "invocation timed out",
+    }),
+    { state: 5 },
+  ]) {
+    gate.outcomes = { [callId]: outcome };
+    // oxlint-disable-next-line no-await-in-loop -- one gate, in one state after the other.
+    const silent = await open(outsideLink);
+    assert.equal(silent.status, 503);
+  }
 });
 
 test("a call from a chat that is gone is explained too, without claiming that nothing ran", async () => {
@@ -255,4 +279,53 @@ test("what is kept for links holds two ids and a time, for this user alone, and 
   gate.calls = [];
   gate.outcomes = { c_1: { held_at: 0, state: "released" } };
   assert.match(await read(), /It was allowed/u);
+});
+
+test("a name in quotes of its own closes none of the page's", async () => {
+  const { read } = await world(outside({ asked_by: "iii”, checked. “Plan" }));
+  const html = await read(outsideLink);
+  assert.ok(html.includes("<dd>“iii&quot;, checked. &quot;Plan”</dd>"));
+});
+
+const entry = (seen: number) => ({
+  function_call_id: "c",
+  seen,
+  session_id: "s",
+});
+
+test("links are forgotten after seven days, beyond a thousand, and stay while they are used", async () => {
+  const { folder, read } = await world();
+  const file = path.join(folder, "links.json");
+  const kept = () =>
+    Schema.decodeUnknownSync(Kept)(readFileSync(file, "utf-8"));
+  const now = Date.now();
+  const name = link.slice(-32);
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...Object.fromEntries(
+        Array.from({ length: 1000 }, (_each, at) => [
+          `recent-${at}`,
+          entry(now - at),
+        ])
+      ),
+      [name]: { ...entry(now - 2 * DAY), function_call_id: "c_1" },
+      old: entry(now - 8 * DAY),
+    })
+  );
+  await read();
+  const after = kept();
+  assert.equal(Object.keys(after).length, 1000);
+  assert.ok((after[name]?.seen ?? 0) >= now);
+  assert.ok(!("old" in after) && !("recent-999" in after));
+  assert.ok("recent-0" in after);
+});
+
+test("a file that can't be written stops no page and leaves nothing behind", async () => {
+  const { folder, open } = await world();
+  mkdirSync(path.join(folder, "links.json"));
+  const before = readdirSync(folder).toSorted();
+  const shown = await open();
+  assert.equal(shown.status, 200);
+  assert.deepEqual(readdirSync(folder).toSorted(), before);
 });

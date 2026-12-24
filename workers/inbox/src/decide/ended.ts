@@ -34,7 +34,7 @@ const ASK_AGAIN = "If it is still wanted, the agent has to ask again.";
 const TOLD = {
   done: [
     "It was allowed, and it ran",
-    "The result, or why it failed, went to whoever asked. It is not repeated.",
+    "Whoever asked can pick up the result, or why it failed, for a day. Nothing tells them that it is there. It is not repeated.",
   ],
   ended: [
     "It ended before anyone decided",
@@ -50,7 +50,7 @@ const TOLD = {
   ],
   may_have_run: [
     "Not known whether it ran",
-    "It was allowed and had started, and no answer came back. It is not repeated. Check the result where it would show.",
+    "It was allowed and had started. The approval gate can't say how it ended. It is not repeated. Check the result where it would show.",
   ],
   refused: [
     "It was not allowed",
@@ -61,8 +61,8 @@ const TOLD = {
     "The agent got it back. How it went is in the agent's conversation.",
   ],
   running: [
-    "It was allowed and is running",
-    "Open this again in a moment to see how it ended.",
+    "It was allowed",
+    "It runs now, unless a last check stops it. Open this again in a moment to see how it ended.",
   ],
   withdrawn: [
     "It was taken back",

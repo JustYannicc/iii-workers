@@ -113,11 +113,16 @@ const MINUTE = 60_000;
 /** How long whoever asked from outside may be silent before the page says so. */
 const SILENT_MS = 10 * MINUTE;
 
-/** Who asks from outside, with what the call only claims kept apart from what the engine knows. */
+/**
+ * Who asks from outside, with what the caller only claims kept apart from the worker it came in through. The
+ * engine names that worker, which is no proof: see the README.
+ */
 const asker = (held: HeldCall, now: number) => {
   const { asked_by, asked_by_id, expires_at, held_by, last_heard_at } = held;
-  const silent = last_heard_at === undefined ? 0 : now - last_heard_at;
-  return `<h2>Who asks</h2>${paragraph("Another program asks with a key, not iii's own agent. iii can't tell which chat it comes from, if any.")}<dl>${entry("Came in through", held_by === undefined ? "Not stated" : said(held_by))}${entry("Name it gave, not checked", asked_by === undefined ? "None" : `“${nameGiven(asked_by)}”`)}${entry("Key it named, not checked", asked_by_id === undefined ? "None" : `“${nameGiven(asked_by_id)}”`)}${entry("Asked", ago(held.pending_at, now))}${expires_at === undefined ? "" : `<dt>Waits until</dt><dd>${timeOf(expires_at, now)}</dd>`}</dl>${silent < SILENT_MS ? "" : paragraph(`The agent hasn't asked about it for ${lasting(silent)}. The call would still run.`)}<h2>What it would do</h2>`;
+  const isWaiting = held.approved !== true;
+  const silent =
+    last_heard_at === undefined || !isWaiting ? 0 : now - last_heard_at;
+  return `<h2>Who asks</h2>${paragraph("Another program asks with a key, not iii's own agent. iii can't tell which chat it comes from, if any.")}<dl>${entry("Came in through", held_by === undefined ? "Not stated" : said(held_by))}${entry("Name it gave, not checked", asked_by === undefined ? "None" : `“${nameGiven(asked_by)}”`)}${entry("Key it named, not checked", asked_by_id === undefined ? "None" : `“${nameGiven(asked_by_id)}”`)}${entry("Asked", ago(held.pending_at, now))}${expires_at === undefined || !isWaiting ? "" : `<dt>Waits until</dt><dd>${timeOf(expires_at, now)}</dd>`}</dl>${silent < SILENT_MS ? "" : paragraph(`The agent hasn't asked about it for ${lasting(silent)}. The call would still run.`)}<h2>What it would do</h2>`;
 };
 
 const details = (held: HeldCall, shown: Shown, now: number) =>
@@ -170,7 +175,7 @@ const answers = (held: HeldCall, offer: Offer | undefined) => {
 };
 
 const RUNNING =
-  "This was allowed and is running. It will not be repeated. Open the link again to see how it ended.";
+  "This was allowed. It runs now, unless a last check stops it. It will not be repeated. Open the link again to see how it ended.";
 
 /** One held call, with Allow only when all of it is on the page. Without an offer it changed under an open page. */
 export const heldPage = (
@@ -295,7 +300,7 @@ export const outcomePage = (
           200,
           "Allowed",
           paragraph(
-            "This one call is running now. The result goes to whoever asked. Open the link again to see how it ended."
+            "This one call is running now. Whoever asked can pick up the result for a day. Nothing tells them that it is there. Open the link again to see how it ended."
           )
         )
       : page(
