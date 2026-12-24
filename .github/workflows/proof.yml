@@ -12,11 +12,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "gate", commit: 3680529086ad7aeb83f1569b7d6b344b7f2085d9, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "harness tests", commit: 3680529086ad7aeb83f1569b7d6b344b7f2085d9, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 3680529086ad7aeb83f1569b7d6b344b7f2085d9, dir: harness, run: "a=0; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "ide", commit: 3680529086ad7aeb83f1569b7d6b344b7f2085d9, dir: ide, run: "cargo test --locked --lib --no-fail-fast; a=$?; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets -- -D warnings; exit $((a + c + $?))" }
-          - { name: "console", commit: 3680529086ad7aeb83f1569b7d6b344b7f2085d9, dir: ade/web, run: "pnpm exec biome check $CHANGED; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run; exit $((a + b + $?))" }
+          - { name: "harness tests", commit: 2ed97f6698c95df44c6d2cc1add58d018477269a, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 2ed97f6698c95df44c6d2cc1add58d018477269a, dir: harness, run: "a=0; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "the new test is red without the fix", commit: 2ed97f6698c95df44c6d2cc1add58d018477269a, dir: harness, run: "git checkout -q HEAD~1 -- src/hooks/runner.rs && sed -i 's/tokio::time::timeout(Duration::from_millis(CHAIN_TIMEOUT_MS), chain)/tokio::time::timeout(self.chain_timeout, chain)/; s/^const CHAIN_TIMEOUT_MS: u64 = 600_000;/pub(super) const CHAIN_TIMEOUT: Duration = Duration::from_secs(600);/' src/hooks/runner.rs && cargo test --locked --all-features --lib a_batch_hook_out_of_time_follows_on_error 2>&1 | tee /tmp/red; grep -q '^test result: FAILED' /tmp/red" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
