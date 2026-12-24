@@ -15,7 +15,7 @@ import type {
 import { stateGet, stateKeys } from "iii-effect/state";
 
 import { layer, scopes, sweepFunction } from "../src/index.ts";
-import type { Options } from "../src/index.ts";
+import type { History, Options } from "../src/index.ts";
 
 export const WORKER = "test";
 export const { attention, execution } = scopes({ worker: WORKER });
@@ -128,7 +128,9 @@ export const boot = async <W>(
      */
     readonly testClock?: boolean;
   }
-): Promise<Process<W | WorkflowEngine.WorkflowEngine | IIIWorker>> => {
+): Promise<
+  Process<W | WorkflowEngine.WorkflowEngine | History | IIIWorker>
+> => {
   const intercept = slowCalls(options.intercept);
   const base = testLayer({
     name: WORKER,
@@ -156,7 +158,11 @@ export const boot = async <W>(
   const scope = Effect.runSync(Scope.make());
   const context = await Effect.runPromise(Layer.buildWithScope(app, scope));
   const run = async <A, E>(
-    effect: Effect.Effect<A, E, W | WorkflowEngine.WorkflowEngine | IIIWorker>
+    effect: Effect.Effect<
+      A,
+      E,
+      W | WorkflowEngine.WorkflowEngine | History | IIIWorker
+    >
   ) => await Effect.runPromise(effect.pipe(Effect.provideContext(context)));
   return {
     close: async () => {

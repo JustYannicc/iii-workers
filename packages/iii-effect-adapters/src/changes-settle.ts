@@ -23,6 +23,10 @@ export interface Report {
   readonly done: (output: LookOutput) => LookOutput;
 }
 
+/** The cursor a poll answered, with whose it is when the poll said. */
+const placeOf = ({ cursor, owner }: Pick<Poll<Change>, "cursor" | "owner">) =>
+  owner === undefined ? { cursor } : { cursor, owner };
+
 /** A report that writes what the look says to its wide event when it is done. */
 export const newReport = Effect.gen(function* newReport() {
   const log = yield* EvlogLogger;
@@ -63,14 +67,8 @@ export const startHere = <C extends Change>(
     }
     report.codes.push("starting_point");
     const recorded = yield* records.cursor === undefined
-      ? inTurn(
-          records.startDue({}),
-          records.savePlace({ cursor: found.cursor })
-        )
-      : inTurn(
-          records.savePlace({ cursor: found.cursor }),
-          records.saveDue({})
-        );
+      ? inTurn(records.startDue({}), records.savePlace(placeOf(found)))
+      : inTurn(records.savePlace(placeOf(found)), records.saveDue({}));
     if (recorded !== "written") {
       report.codes.push(unwrittenCode(recorded));
     }
@@ -104,7 +102,7 @@ export const settle = <C extends Change>(
     if (look.failed.length === 0 && !look.more && !look.full) {
       // Nothing behind the cursor is due: it moves on, and the due list empties.
       const moved = yield* inTurn(
-        records.savePlace({ cursor: found.cursor }),
+        records.savePlace(placeOf(found)),
         records.saveDue({})
       );
       if (moved === "written") {

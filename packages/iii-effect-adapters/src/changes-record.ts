@@ -4,9 +4,13 @@
 // (the tries of each change, the changes raised while the cursor is held, those given up on).
 import { Schema } from "effect";
 
+import { Owner } from "./owner.ts";
+
 /** The cursor: the service's place, as the worker's poll gave it. */
 export const Place = Schema.Struct({
   cursor: Schema.String,
+  // The account it was read from, when the poll said; what is due behind it is that account's too.
+  owner: Schema.optionalKey(Owner),
   // Grows by one at every write: a stale read never compares equal to a later record.
   version: Schema.optionalKey(Schema.Int),
 });

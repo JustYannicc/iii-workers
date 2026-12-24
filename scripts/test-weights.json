@@ -90,6 +90,7 @@
   "provider-nemo": 2,
   "provider-sherpa": 6,
   "reader": 7,
+  "removed-accounts": 1,
   "rules": 1,
   "sample-service": 2,
   "sbb": 2,

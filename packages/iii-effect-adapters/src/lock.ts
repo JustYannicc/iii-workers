@@ -136,6 +136,10 @@ const abandon = (at: Target, holder: string) =>
     Effect.ignore
   );
 
+/** Deletes the lock `key` when nobody holds it: a free lock and no lock are the same to a waiter. */
+export const dropLock = (key: string, scope: string) =>
+  swap({ key, scope }, null, FREE).pipe(Effect.asVoid);
+
 /**
  * Run `self` while holding the lock `key` in `options.scope`, then give it back. Waiters poll and
  * the lock is not fair. A holder that outlives its lease loses the lock without knowing: another
