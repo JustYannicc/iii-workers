@@ -18,8 +18,6 @@ export interface Kind {
   readonly is: (value: Json) => boolean;
   readonly shown: (value: Json, most: number) => string;
   readonly takes: string;
-  /** Whether Zendesk replaces {{placeholders}} in it. */
-  readonly filled?: true;
 }
 
 const isText = Schema.is(Schema.NonEmptyString);
@@ -33,7 +31,6 @@ const text: Kind = {
 };
 const said: Kind = {
   ...text,
-  filled: true,
   shown: (value, most) => saying(plain(value), most),
 };
 const name: Kind = {
