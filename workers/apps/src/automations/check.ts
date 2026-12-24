@@ -559,11 +559,13 @@ export const problemsOf = (
   ]),
 ];
 
-/** Whether what starts it does not say when it happened, so older changes cannot be told from new ones. */
+/**
+ * Whether what starts it may leave out when it happened, so an older change can pass for a new one.
+ * An event that only sometimes says it counts: the ones without it are often those that waited.
+ */
 export const mayBeOlder = (
   { trigger }: Pick<Definition, "trigger">,
-  facts: ReadonlyMap<string, FunctionFacts>
+  facts: Facts
 ): boolean =>
   trigger.kind === "event" &&
-  follow(placeOf(facts.get(trigger.event)?.gives ?? {}), ["at"]).kind !==
-    "there";
+  facts.get(trigger.event)?.needs.includes("at") !== true;
