@@ -144,6 +144,7 @@ A sync that goes wrong can cost years of reviews, so the worker only makes the s
 - **A change that forces a full sync** in Anki (adding a field or a card template, deleting a note type, changing notes' type) is undone at once and refused with `WouldForceFullSync`. Make those in Anki on a computer.
 - **Bulk writes are dry runs** unless `dry_run` is `false`. The dry runs of find-and-replace and import work on a copy of the collection (which takes a few seconds, and the collection's size on disk, for a large one).
 - **An edit made elsewhere is not overwritten**: `anki::notes::update` with `expected_modified` fails with `ChangedSince`.
+- **What an edit replaces comes back** as `before`: the old text of the fields and all the old tags from `anki::notes::update`, the old values from `anki::decks::options::set`. Hand them back to undo it. An answer that is lost loses them, so read first when they matter. `anki::fsrs::set` hands nothing back, since it cannot hand back everything. What FSRS knows of a card with entries in the review log is dropped and worked out again from them: a card whose entries it cannot work from, such as only a manual reschedule, loses it, and one with only a part of its reviews here gets other values. A card with no entries keeps its values.
 
 ## What stays on this machine, and what does not
 

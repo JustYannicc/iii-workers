@@ -160,39 +160,50 @@ export const optionsGet = defineFunction({
   readOnly: true,
 });
 
+/** Any of the options, for a change of some and for what it replaced. */
+const SomeOptions = Schema.Struct({
+  bury_interday_learning: Schema.optionalKey(
+    OptionFields.bury_interday_learning
+  ),
+  bury_new: Schema.optionalKey(OptionFields.bury_new),
+  bury_reviews: Schema.optionalKey(OptionFields.bury_reviews),
+  desired_retention: Schema.optionalKey(OptionFields.desired_retention),
+  easy_interval: Schema.optionalKey(OptionFields.easy_interval),
+  graduating_interval: Schema.optionalKey(OptionFields.graduating_interval),
+  leech_action: Schema.optionalKey(OptionFields.leech_action),
+  leech_threshold: Schema.optionalKey(OptionFields.leech_threshold),
+  learning_steps: Schema.optionalKey(OptionFields.learning_steps),
+  maximum_interval: Schema.optionalKey(OptionFields.maximum_interval),
+  new_per_day: Schema.optionalKey(OptionFields.new_per_day),
+  relearning_steps: Schema.optionalKey(OptionFields.relearning_steps),
+  reviews_per_day: Schema.optionalKey(OptionFields.reviews_per_day),
+  starting_ease: Schema.optionalKey(OptionFields.starting_ease),
+});
+
 export const optionsSet = defineFunction({
   description:
-    "Changes options of the preset a deck uses; every deck sharing the preset gets the change (anki::decks::options::get lists them).",
+    "Changes options of the preset a deck uses; every deck sharing the preset gets the change (anki::decks::options::get lists them). What it replaces comes back as before.",
   error: AnkiFailure,
   id: "anki::decks::options::set",
   input: Schema.Struct({
     deck: DeckName,
-    options: Schema.Struct({
-      bury_interday_learning: Schema.optionalKey(
-        OptionFields.bury_interday_learning
-      ),
-      bury_new: Schema.optionalKey(OptionFields.bury_new),
-      bury_reviews: Schema.optionalKey(OptionFields.bury_reviews),
-      desired_retention: Schema.optionalKey(OptionFields.desired_retention),
-      easy_interval: Schema.optionalKey(OptionFields.easy_interval),
-      graduating_interval: Schema.optionalKey(OptionFields.graduating_interval),
-      leech_action: Schema.optionalKey(OptionFields.leech_action),
-      leech_threshold: Schema.optionalKey(OptionFields.leech_threshold),
-      learning_steps: Schema.optionalKey(OptionFields.learning_steps),
-      maximum_interval: Schema.optionalKey(OptionFields.maximum_interval),
-      new_per_day: Schema.optionalKey(OptionFields.new_per_day),
-      relearning_steps: Schema.optionalKey(OptionFields.relearning_steps),
-      reviews_per_day: Schema.optionalKey(OptionFields.reviews_per_day),
-      starting_ease: Schema.optionalKey(OptionFields.starting_ease),
-    }).annotate({ description: "Only the options to change" }),
+    options: SomeOptions.annotate({
+      description: "Only the options to change",
+    }),
   }),
   onBehalf: "nobody_else",
-  output: Options,
+  output: Schema.Struct({
+    ...Options.fields,
+    before: SomeOptions.annotate({
+      description:
+        "The options this call changed, as they were just before: hand them back as options to undo it.",
+    }),
+  }),
 });
 
 export const fsrsSet = defineFunction({
   description:
-    "Switches FSRS on or off for the whole collection, as the FSRS switch in Anki's deck options does. Existing schedules stay until cards are next answered.",
+    "Switches FSRS on or off for the whole collection, as the FSRS switch in Anki's deck options does. Existing schedules stay until cards are next answered. Switching it off drops what FSRS knows (stability, difficulty) of every card with entries in the review log here, and switching it on works that out again from them. A card whose entries FSRS cannot work from, such as only a manual reschedule, loses it for good; one with only a part of its reviews here gets other values than it had. A card with no entries keeps its values.",
   error: AnkiFailure,
   id: "anki::fsrs::set",
   input: Schema.Struct({ enabled: Schema.Boolean }),

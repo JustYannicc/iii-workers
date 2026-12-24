@@ -25,6 +25,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `NotSyncedYet`: call `anki::sync` first. `FullSyncRequired`, `WouldForceFullSync`, `NotOffered`: tell the person what the message says and stop; these protect their review history on every device. Never call `anki::sync::full-download` or `anki::sync::full-upload` without the person deciding, after its dry run.
 - `DuplicateNote`: tell the person; pass `allow_duplicate` only if they want both. `ChangedSince`: read the note again, the phone changed it.
 - Adding fields or card templates, deleting a note type, and changing notes' type are refused while syncing: Anki makes them full syncs. A person does those in Anki on a computer. Restoring a backup is the same.
+- `anki::notes::update` and `anki::decks::options::set` answer with what they replaced as `before`: hand it back to undo them. `anki::fsrs::set` cannot be undone for every card: one whose review log here holds only a part of its reviews, or only a manual reschedule, does not get back what FSRS knew of it. Ask the person first.
 - Media, imports and exports travel base64, up to the `maxFileMegabytes` setting.
 - The folder, the Python, the sync account and the backup bucket are the machine's, set where the worker is started; schedules are settings a person changes in iii. Do not call `anki::on-config-change` or `anki::tick`.
 

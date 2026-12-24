@@ -184,6 +184,7 @@ def options_set(args: dict[str, Any]) -> dict[str, Any]:
         if col.decks.is_filtered(did):
             raise Fail("BadInput", reason="a filtered deck has no option preset")
         conf = col.decks.config_dict_for_deck_id(did)
+        was = options_view(col, conf)["options"]
         for name, value in changes.items():
             if name == "starting_ease":
                 write_path(conf, OPTION_PATHS[name], round(value * 1000))
@@ -198,6 +199,7 @@ def options_set(args: dict[str, Any]) -> dict[str, Any]:
             else:
                 raise bad(f"no option {name}")
         col.decks.update_config(conf)
-        return options_view(col, col.decks.config_dict_for_deck_id(did))
+        now = options_view(col, col.decks.config_dict_for_deck_id(did))
+        return {**now, "before": {name: was[name] for name in changes}}
 
     return STORE.write("decks::options::set", run)

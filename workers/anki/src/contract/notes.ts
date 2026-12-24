@@ -100,7 +100,7 @@ export const notesAddMany = defineFunction({
 
 export const notesUpdate = defineFunction({
   description:
-    "Changes a note's fields and tags. Pass the modified value it was read with as expected_modified, so an edit made meanwhile on another device fails with ChangedSince instead of being overwritten.",
+    "Changes a note's fields and tags. Pass the modified value it was read with as expected_modified, so an edit made meanwhile on another device fails with ChangedSince instead of being overwritten. What it replaces comes back as before; read the note first when the old words matter, since an answer that is lost loses them too.",
   error: AnkiFailure,
   id: "anki::notes::update",
   input: Schema.Struct({
@@ -114,7 +114,24 @@ export const notesUpdate = defineFunction({
     ),
   }),
   onBehalf: "nobody_else",
-  output: Note,
+  output: Schema.Struct({
+    ...Note.fields,
+    before: Schema.Struct({
+      fields: Schema.optionalKey(
+        Schema.Record(Schema.String, Schema.String).annotate({
+          description: "Each field this call changed, with its HTML before",
+        })
+      ),
+      tags: Schema.optionalKey(
+        Schema.Array(Schema.String).annotate({
+          description: "All the note's tags before, when this call gave tags",
+        })
+      ),
+    }).annotate({
+      description:
+        "What this call replaced, as it was just before: hand its fields and tags to anki::notes::update to undo it. A card the change made stays, empty: one for a new cloze, or for a field that switches a card on, such as Add Reverse.",
+    }),
+  }),
 });
 
 export const notesDelete = defineFunction({

@@ -122,14 +122,18 @@ def update(args: dict[str, Any]) -> dict[str, Any]:
         if expected is not None and int(expected) != int(note.mod):
             raise Fail("ChangedSince", id=int(note.id), modified=int(note.mod))
         names = set(note.keys())
-        for name, value in (args.get("fields") or {}).items():
+        fields = args.get("fields") or {}
+        before: dict[str, Any] = {}
+        for name, value in fields.items():
             if name not in names:
                 raise bad(f"the note has no field {name!r}; it has {', '.join(note.keys())}")
+            before.setdefault("fields", {})[name] = note[name]
             note[name] = value
         if args.get("tags") is not None:
+            before["tags"] = list(note.tags)
             note.tags = list(args["tags"])
         col.update_note(note)
-        return view(col, load(col, int(note.id)))
+        return {**view(col, load(col, int(note.id))), "before": before}
 
     return STORE.write("notes::update", run)
 
