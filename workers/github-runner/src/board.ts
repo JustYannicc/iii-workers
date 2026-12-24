@@ -3,7 +3,7 @@
 // from it.
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 
-import type { Queue } from "./actions.ts";
+import type { Counts, Queue } from "./actions.ts";
 import type { RepositoryStatus } from "./contracts.ts";
 
 export type Status = typeof RepositoryStatus.Type;
@@ -20,6 +20,8 @@ export interface Repository {
   readonly failing: string | null;
   /** Why its waiting job has no machine. */
   readonly held: string | null;
+  /** A job of its is at work in a machine that an earlier start of this worker asked for. */
+  readonly inherited: boolean;
   readonly lastJob: Status["last_job"];
   /** No machine for it before then. */
   readonly notBefore: number;
@@ -47,6 +49,7 @@ const NEW: Repository = {
   awaiting: null,
   failing: null,
   held: null,
+  inherited: false,
   lastJob: null,
   notBefore: 0,
   over: new Set(),
@@ -87,6 +90,30 @@ export const boardOf = (options: {
     )
   );
 
+/**
+ * What GitHub's numbers change; nothing when it gave none. With nothing waiting, whatever held a job
+ * up is over.
+ */
+export const countsOf = (
+  known: Repository,
+  counts: Counts | undefined
+): Partial<Repository> => {
+  if (counts === undefined) {
+    return {};
+  }
+  const { running, waiting } = counts;
+  const now = { inherited: known.inherited && running > 0, waiting };
+  return waiting === 0
+    ? { ...now, held: null, notBefore: 0, pause: AGAIN_MS }
+    : now;
+};
+
+/** Whose job has the machine, one that an earlier start of this worker began among them. */
+const busyWith = ({ holder, repositories }: State): string | null =>
+  holder ??
+  [...repositories].find(([, { inherited }]) => inherited)?.[0] ??
+  null;
+
 /** Changes one repository, and with `rest` the machine too, in one step. */
 export const change = Effect.fnUntraced(function* change(
   name: string,
@@ -119,7 +146,7 @@ const isReady = (state: State, now: number) => (repository: Repository) =>
 
 /** Whose job the free machine runs next: whoever has waited longest since its last one. */
 export const turnOf = (state: State, now: number): string | null => {
-  if (state.holder !== null) {
+  if (busyWith(state) !== null) {
     return null;
   }
   const all = [...state.repositories];
@@ -137,8 +164,10 @@ export const turnOf = (state: State, now: number): string | null => {
 };
 
 /** How many jobs GitHub may give the repository now. */
-export const roomFor = (state: State, name: string, takeJobs: boolean) =>
-  takeJobs && (state.holder === null || state.holder === name) ? 1 : 0;
+export const roomFor = (state: State, name: string, takeJobs: boolean) => {
+  const busy = busyWith(state);
+  return takeJobs && (busy === null || busy === name) ? 1 : 0;
+};
 
 const stateOf = (
   { failing, held, queue, waiting }: Repository,
@@ -167,7 +196,7 @@ export const shown = (state: State, takeJobs: boolean): readonly Status[] =>
   [...state.repositories].map(([name, repository]) => ({
     last_job: repository.lastJob,
     repository: name,
-    ...stateOf(repository, state.holder === name, takeJobs),
+    ...stateOf(repository, busyWith(state) === name, takeJobs),
   }));
 
 /** The repository's name without its owner, which is somebody's account. */

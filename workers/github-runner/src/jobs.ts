@@ -1,6 +1,6 @@
 // The listeners and the machine side by side, what they are doing as a function, and its changes as
 // an event.
-import { Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { Cause, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { implement, isObserved, raise, sayingChanges } from "iii-effect";
 
 import { Board, shortOf, shown } from "./board.ts";
@@ -9,6 +9,7 @@ import { jobFinished, status, statusChanged } from "./contracts.ts";
 import { listener } from "./listener.ts";
 import type { Listening } from "./listener.ts";
 import { machineLoop } from "./machine.ts";
+import { nameOf } from "./name-of.ts";
 import { settings } from "./settings.ts";
 
 const now = Effect.gen(function* current() {
@@ -40,6 +41,11 @@ const telling = Effect.gen(function* telling() {
       now.pipe(
         Effect.flatMap((rows) =>
           Effect.forEach(rows, (row) => tell(row), { discard: true })
+        ),
+        Effect.catchDefect((broken) =>
+          Effect.logError(
+            `telling what changed broke (${nameOf(Cause.die(broken))})`
+          )
         )
       )
     )

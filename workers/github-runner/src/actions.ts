@@ -11,6 +11,8 @@ import type { ActionsFailed } from "./service.ts";
 
 const SETS = "_apis/runtime/runnerscalesets";
 const AGENTS = "_apis/distributedtask/pools/0/agents";
+/** GitHub answers a poll within fifty. */
+const POLL_SECONDS = 75;
 /** GitHub's group for a repository's own runners. */
 const DEFAULT_GROUP = 1;
 
@@ -52,19 +54,29 @@ const readEvent = Schema.decodeUnknownOption(Event);
 export type JobEvent = typeof Event.Type;
 
 export interface News {
+  /** None when GitHub did not say. */
+  readonly counts: Counts | undefined;
   /** The jobs a runner took that are over. */
   readonly finished: readonly JobEvent[];
   /** Takes the news off GitHub's queue. Until then GitHub tells it again. */
   readonly taken: Effect.Effect<void, ActionsFailed | NoRegistration>;
-  /** How many jobs wait for a machine; none when GitHub did not say. */
-  readonly waiting: number | undefined;
 }
 
-/** Jobs GitHub has given to the scale set that no runner has taken yet. */
-const waitingOf = (given: typeof Statistics.Type | null | undefined) =>
-  given === undefined || given === null
-    ? undefined
-    : given.totalAssignedJobs - given.totalRunningJobs;
+/** The jobs GitHub has given to the scale set. */
+export interface Counts {
+  /** A runner has them. */
+  readonly running: number;
+  /** No runner has taken them yet. */
+  readonly waiting: number;
+}
+
+const countsIn = ({
+  totalAssignedJobs,
+  totalRunningJobs,
+}: typeof Statistics.Type): Counts => ({
+  running: totalRunningJobs,
+  waiting: totalAssignedJobs - totalRunningJobs,
+});
 
 /** One given back before any runner took it is "completed" too, with no runner's name. */
 const isFinished = ({ messageType, runnerName }: JobEvent) =>
@@ -192,7 +204,10 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
     );
   };
 
+  const { statistics: atFirst = null } = opened;
   return {
+    /** The jobs it had when it began to listen. */
+    counts: atFirst === null ? { running: 0, waiting: 0 } : countsIn(atFirst),
     /** Whether anybody can see the repository, asked once without any login. */
     seenByAnybody: service
       .sendOnce(
@@ -219,7 +234,7 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
       const what = "waiting for jobs";
       // Only the wait is cut short: news that came is read and taken off to the end.
       const response = yield* Effect.raceFirst(
-        onQueue(what, { capacity, method: "GET", seconds: 120 }).pipe(
+        onQueue(what, { capacity, method: "GET", seconds: POLL_SECONDS }).pipe(
           Effect.map((given) => Option.some(given))
         ),
         outdated.pipe(
@@ -235,7 +250,9 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
         readEvents(message.body ?? ""),
         (): readonly unknown[] => []
       ).flatMap((event) => Option.toArray(readEvent(event)));
+      const { statistics = null } = message;
       return Option.some<News>({
+        counts: statistics === null ? undefined : countsIn(statistics),
         finished: events.filter(isFinished),
         taken: onQueue("taking note", {
           after: `/${message.messageId}`,
@@ -243,7 +260,6 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
           method: "DELETE",
           seconds: 30,
         }).pipe(Effect.andThen(Ref.set(last, message.messageId))),
-        waiting: waitingOf(message.statistics),
       });
     }),
     /** A registration for exactly one job, under a name of its own. */
@@ -277,8 +293,6 @@ export const openQueue = Effect.fnUntraced(function* openQueue(options: {
             () => Effect.void
           )
         ),
-    /** How many jobs waited when it began to listen. */
-    waiting: waitingOf(opened.statistics) ?? 0,
   };
 });
 

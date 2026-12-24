@@ -15,7 +15,7 @@ import { sayingChanges } from "iii-effect";
 
 import type { Queue } from "./actions.ts";
 import { AGAIN_MS, Board, change, turnOf } from "./board.ts";
-import { nameOf } from "./listener.ts";
+import { nameOf } from "./name-of.ts";
 import { NoRegistration, Registrations } from "./registration.ts";
 import { settings } from "./settings.ts";
 import { Machines } from "./vm.ts";
@@ -69,7 +69,15 @@ const job = Effect.fnUntraced(function* job(repository: string, queue: Queue) {
   yield* stillPrivate(repository, queue);
   const name = `iii-${randomBytes(6).toString("hex")}`;
   const { jit, runner } = yield* queue.oneJob(name);
-  const ended = yield* machines.run(repository, jit);
+  const ended = yield* machines
+    .run(repository, jit)
+    .pipe(
+      Effect.catchDefect((broken) =>
+        Effect.logError(
+          `the machine's program could not be run (${nameOf(Cause.die(broken))})`
+        ).pipe(Effect.as<Ended>({ how: "failed" }))
+      )
+    );
   // Whatever happened, nothing stays registered that no machine will use.
   yield* queue
     .remove(runner)
@@ -115,12 +123,16 @@ const after = Effect.fnUntraced(function* after(
     : "The virtual machine failed. Whoever runs this machine finds why in its log.";
   yield* change(
     repository,
-    ({ pause }) => ({
-      held,
-      notBefore: now + pause,
-      pause: Math.min(pause * 2, MOST_PAUSE_MS),
-      servedAt: now,
-    }),
+    ({ pause, waiting }) =>
+      // A job somebody cancelled meanwhile is nobody's failure.
+      waiting === 0
+        ? { held: null, notBefore: 0, pause: AGAIN_MS, servedAt: now }
+        : {
+            held,
+            notBefore: now + pause,
+            pause: Math.min(pause * 2, MOST_PAUSE_MS),
+            servedAt: now,
+          },
     free
   );
   yield* Effect.logWarning(`no job ran for ${repository}: ${held}`);
@@ -139,26 +151,17 @@ const oneTurn = Effect.gen(function* oneTurn() {
     return;
   }
   yield* change(repository, () => ({}), { holder: repository });
-  yield* after(repository, yield* Effect.result(job(repository, queue)));
+  const how = yield* Effect.result(
+    job(repository, queue).pipe(
+      Effect.catchDefect((broken) =>
+        Effect.fail({
+          message: `Something broke in the worker itself (${nameOf(Cause.die(broken))}).`,
+        })
+      )
+    )
+  );
+  yield* after(repository, how);
 });
 
 /** Runs the waiting jobs one after the other, for as long as the worker runs. */
-export const machineLoop = Effect.forever(
-  oneTurn.pipe(
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.interrupt
-        : Effect.gen(function* broke() {
-            const { state } = yield* Board;
-            yield* Effect.logError(
-              `a job's turn broke in the worker itself (${nameOf(cause)})`
-            );
-            yield* Effect.sleep(AGAIN_MS);
-            yield* SubscriptionRef.update(state, (now) => ({
-              ...now,
-              holder: null,
-            }));
-          })
-    )
-  )
-);
+export const machineLoop = Effect.forever(oneTurn);

@@ -79,7 +79,7 @@ test("a queue's key that ended is renewed in the middle of a poll", async () => 
   github.push("build");
   const done = await during((queue) => queue.news(1, Effect.never));
   assert.ok(done._tag === "Success" && Option.isSome(done.success));
-  assert.equal(done.success.value.waiting, 1);
+  assert.equal(done.success.value.counts?.waiting, 1);
   assert.ok(github.calls.some((made) => made.startsWith("PATCH ")));
 });
 

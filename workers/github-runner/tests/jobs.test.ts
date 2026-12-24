@@ -35,6 +35,7 @@ const works: Run = (github, jit) =>
 
 const started = async (
   options: {
+    readonly before?: (github: GitHub) => void;
     readonly refusal?: string;
     readonly repositories?: readonly string[];
     readonly run?: Run;
@@ -43,6 +44,7 @@ const started = async (
 ) => {
   const github = await startGitHub();
   const connect = await startConnect();
+  options.before?.(github);
   if (options.refusal !== undefined) {
     connect.refusals.push({ error: options.refusal, status: 409 });
   }
@@ -283,6 +285,32 @@ test("when GitHub won't say whether it is public, connect is asked, and its word
   assert.match(await why(), /public/u);
   assert.equal(ran.length, 1);
   assert.equal(connect.asked.length, 3);
+});
+
+test("a program that can't even be started is a failure: no runner stays, and it is said", async () => {
+  const { github, isAt, ran, until, why } = await started({
+    run: () => Effect.die(new RangeError("no room for a file")),
+  });
+  github.push("build");
+  await until("the reason", async () => await isAt("held"));
+  assert.match(await why(), /virtual machine failed/u);
+  assert.equal(ran.length, 1);
+  assert.equal(github.runners.size, 0);
+});
+
+test("a job from before a restart is shown, keeps the others waiting, and its end is told", async () => {
+  const { github, isAt, ran, told, until } = await started({
+    before: (hub) => {
+      hub.begin("old", "iii-before");
+    },
+    repositories: [REPOSITORY, "Ada/other"],
+  });
+  await until("the old job", async () => await isAt("running"));
+  await until("no room", () => github.otherCapacities.at(-1) === 0);
+  github.finish("iii-before");
+  await until("its end", () => told.length === 1);
+  await until("room again", () => github.otherCapacities.at(-1) === 1);
+  assert.deepEqual(ran, []);
 });
 
 test("news that does not read jams nothing, and a job without a result is told all the same", async () => {

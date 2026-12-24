@@ -283,10 +283,34 @@ export const startGitHub = async () => {
     });
   });
 
+  /** A runner has the job, and its registration is used up. */
+  const begin = (job: Job, runnerName: string) => {
+    job.state = "running";
+    queue.tell({ messageType: "JobStarted", runnerName, ...about(job) });
+    for (const [id, name] of runners) {
+      if (name === runnerName) {
+        runners.delete(id);
+      }
+    }
+  };
+
   return {
     api: origin,
+    /** A job that is at work already. */
+    begin: (name: string, runnerName: string) => {
+      const job: Job = { name, state: "queued" };
+      queue.jobs.push(job);
+      begin(job, runnerName);
+    },
     calls,
     capacities,
+    /** The job at work is over. */
+    finish: (runnerName: string) => {
+      const job = queue.jobs.find(({ state: now }) => now === "running");
+      if (job !== undefined) {
+        queue.end(job, "succeeded", runnerName);
+      }
+    },
     instead,
     jobs: queue.jobs,
     otherCapacities,
@@ -301,13 +325,7 @@ export const startGitHub = async () => {
       if (job === undefined) {
         return false;
       }
-      job.state = "running";
-      queue.tell({ messageType: "JobStarted", runnerName, ...about(job) });
-      for (const [id, name] of runners) {
-        if (name === runnerName) {
-          runners.delete(id);
-        }
-      }
+      begin(job, runnerName);
       queue.end(job, result, runnerName);
       return true;
     },

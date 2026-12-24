@@ -5,22 +5,23 @@ import { Effect } from "effect";
 import { test } from "vitest";
 
 import type { Queue } from "../src/actions.ts";
-import { roomFor, shown, turnOf } from "../src/board.ts";
+import { countsOf, roomFor, shown, turnOf } from "../src/board.ts";
 import type { Repository, State } from "../src/board.ts";
 
 const nothing = Effect.die("no test asks a queue");
 const queue: Queue = {
+  counts: { running: 0, waiting: 0 },
   news: () => nothing,
   oneJob: () => nothing,
   remove: () => nothing,
   seenByAnybody: nothing,
-  waiting: 0,
 };
 
 const repository = (change: Partial<Repository> = {}): Repository => ({
   awaiting: null,
   failing: null,
   held: null,
+  inherited: false,
   lastJob: null,
   notBefore: 0,
   over: new Set(),
@@ -107,4 +108,34 @@ test("a running job is shown as running, whatever else is wrong", () => {
     ]
   );
   assert.equal(shown(now, false)[1]?.state, "paused");
+});
+
+test("a job from before a restart keeps the machine: nobody else has room or a turn", () => {
+  const now = state({
+    a: repository({ inherited: true, waiting: 0 }),
+    b: repository(),
+  });
+  assert.equal(turnOf(now, 1000), null);
+  assert.deepEqual([roomFor(now, "a", true), roomFor(now, "b", true)], [1, 0]);
+  assert.deepEqual(
+    shown(now, true).map(({ state: is }) => is),
+    ["running", "waiting"]
+  );
+  const over = countsOf(repository({ inherited: true }), {
+    running: 0,
+    waiting: 1,
+  });
+  assert.equal(over.inherited, false);
+});
+
+test("a cancelled job leaves no pause for the next one", () => {
+  const held = repository({ held: "x", notBefore: 9000, pause: 240_000 });
+  assert.deepEqual(countsOf(held, { running: 0, waiting: 0 }), {
+    held: null,
+    inherited: false,
+    notBefore: 0,
+    pause: 30_000,
+    waiting: 0,
+  });
+  assert.equal(countsOf(held, { running: 0, waiting: 1 }).pause, undefined);
 });
