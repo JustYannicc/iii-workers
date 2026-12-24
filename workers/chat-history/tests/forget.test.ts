@@ -24,6 +24,7 @@ import {
   failure,
   listing,
   offer,
+  run,
   SOURCE,
   value,
 } from "./support.ts";
@@ -173,7 +174,11 @@ test("forget-all stops an import still running: its next batch adds nothing back
   assert.ok(sourdough !== undefined && taxes !== undefined);
   const { late, total } = await value(
     Effect.gen(function* racing() {
-      const open = yield* call(ingestBegin, { file: "x.zip", source: SOURCE });
+      const open = yield* call(ingestBegin, {
+        file: "x.zip",
+        source: SOURCE,
+        startedAt: Date.now(),
+      });
       yield* call(ingestAdd, {
         conversations: [sourdough],
         importId: open.importId,
@@ -197,10 +202,11 @@ test("forget-all closes an import that opens while the exports are deleted", asy
     Effect.gen(function* racing() {
       yield* call(importConversations, { source: SOURCE });
       duringDelete(
-        Effect.gen(function* opening() {
+        Effect.gen(function* opensLate() {
           const { importId } = yield* call(ingestBegin, {
             file: "late.zip",
             source: SOURCE,
+            startedAt: Date.now(),
             uploadedAt: Date.now(),
           });
           yield* call(ingestAdd, { conversations: chats(), importId });
@@ -214,6 +220,36 @@ test("forget-all closes an import that opens while the exports are deleted", asy
   );
   assert.equal(total, 0);
 });
+
+/** Opens an import that started then. */
+const opensLate = (started: number, source: string = SOURCE) =>
+  call(ingestBegin, { file: "x.zip", source, startedAt: started });
+
+test.for([
+  { what: "every source", which: {} },
+  { what: "its source", which: { source: SOURCE } },
+])(
+  "an import that started before forget-all of $what opens nothing, although its export is still there",
+  async ({ which }) => {
+    const folder = dataDir();
+    const startedAt = Date.now();
+    // The source does not run, so it deletes nothing.
+    const done = await value(call(forgetAll, which), {
+      folder,
+      withoutSource: true,
+    });
+    assert.equal(done.notReached.length, "source" in which ? 1 : 0);
+    // Whatever restarted since: each run is a new worker on the same index.
+    const late = await failure(opensLate(startedAt), { folder });
+    assert.equal(late._tag, "ImportGone");
+    assert.match(late.message, /forget-all emptied the index/u);
+    // One that starts afterwards is an import as any other.
+    await value(opensLate(Date.now() + 1), { folder });
+    // Another source's goes on when only this one was emptied.
+    const other = await run(opensLate(startedAt, "other"), { folder });
+    assert.equal(other.result._tag, "source" in which ? "Success" : "Failure");
+  }
+);
 
 test("forget-all names a source it could not reach: its exports are still there", async () => {
   const folder = dataDir();

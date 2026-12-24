@@ -35,6 +35,8 @@ Entry `default-chat-history-chatgpt` in the default Compose namespace (`chat-his
 | `importOnUpload` | `true` | Import an export as soon as it is uploaded under the prefix; a whole export also removes from the index what ChatGPT no longer has ([The export](#the-export)) |
 | `batchSize` | `50` | Conversations per `chat-history::ingest::add` call |
 
+A change of `bucket` or `prefix` leaves the exports where they are: `status`, `forget` and `forget-all` see only those in the new place, so delete the old ones first, or with `storage::deleteObject`.
+
 ## Functions
 
 | Function | Does | Fails with |
@@ -64,12 +66,12 @@ Not counted: system and tool messages, hidden context (custom instructions, memo
 
 ### The exports stay
 
-**An import deletes no export.** Each upload stays in the bucket and takes up room there, until the person deletes it. `chat-history::status` lists them with their name, upload time and size (`exports`), or says null when storage did not answer.
+**An import deletes no export.** Each upload stays in the bucket and takes up room there, until the person deletes it. `chat-history::status` lists them with their name, upload time and size (`exports`), or says null when `storage` or `state` did not answer.
 
 - All of them, the newest too: `iii call chat-history-chatgpt::forget-exports`. `chat-history::forget-all` does it as well, and empties the index.
 - One of them: `iii call storage::deleteObject bucket=chat-history key=chatgpt/<name>`.
 
-An upload storage dates ahead, since a clock was wrong, counts from when this worker first saw it. It keeps that in iii's `state` (scope `chat-history-chatgpt`).
+An upload storage dates ahead, since a clock was wrong, counts from when this worker first saw it. It keeps that in iii's `state` (scope `chat-history-chatgpt`), with the export's name, until it next lists the exports and that one is gone; `forget-exports` does so itself.
 
 **Why an export.** ChatGPT's own apps search chats through chatgpt.com's undocumented endpoints, signed in as the person. OpenAI offers no API, connector or MCP server for another program, and its terms of use forbid "automatically or programmatically extracting data". The export is the route OpenAI provides. So this source cannot rename, archive, delete or share a conversation in ChatGPT; a live source acting in the person's own session would be another worker behind the same layer, and a choice about their account.
 

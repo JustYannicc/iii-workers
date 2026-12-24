@@ -64,8 +64,8 @@ export const forgetAllLive = implement(forgetAll, (input) =>
     }
     // An import still running would put conversations back with its next batch: drop it before the
     // index is emptied, so its next call answers ImportGone and adds nothing. One still reading its
-    // export has not opened yet; it looks whether the export is there once it has, and the exports
-    // are gone by now.
+    // export has not opened yet: it started before the index was emptied, so ingest::begin refuses
+    // it, whether or not the source could delete its exports.
     yield* Ref.update(open, (now) => {
       const next = new Map(now);
       for (const [id, entry] of now) {
@@ -75,7 +75,7 @@ export const forgetAllLive = implement(forgetAll, (input) =>
       }
       return next;
     });
-    const conversations = store.forgetAll(input.source ?? null);
+    const conversations = store.forgetAll(input.source ?? null, Date.now());
     log.set({
       forget: { conversations, exports, notReached: notReached.length },
     });

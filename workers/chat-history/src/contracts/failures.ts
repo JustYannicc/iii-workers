@@ -97,23 +97,27 @@ export class ImportFailed extends Schema.TaggedError<ImportFailed>()(
 }
 
 /**
- * An import the index no longer holds open: it finished, a newer import of the same source
- * replaced it, it sat unfinished for an hour, or the worker restarted.
+ * An import the index does not hold open: it finished, a newer import of the same source
+ * replaced it, forget-all emptied the index since it started, it sat unfinished for an hour, or the
+ * worker restarted.
  */
 export class ImportGone extends Schema.TaggedError<ImportGone>()("ImportGone", {
   importId: Schema.String,
 }) {
   override get message() {
-    return `Import ${this.importId} is no longer open: it finished, a newer import of the source replaced it, or chat-history restarted`;
+    return `Import ${this.importId} is not open: it finished, a newer import of the source replaced it, forget-all emptied the index since it started, or chat-history restarted`;
   }
 }
 
-/** An export uploaded before the one last imported, or being imported: it would undo that one. */
+/**
+ * An export uploaded before the one last imported, or being imported: it can hold conversations
+ * deleted since.
+ */
 export class OlderExport extends Schema.TaggedError<OlderExport>()(
   "OlderExport",
   { file: Schema.String, source: SourceName }
 ) {
   override get message() {
-    return `${this.source}'s export ${this.file} was uploaded before the one last imported, or one being imported: importing it could put old text over newer and remove newer conversations. Only the person can bring it in, by uploading it again`;
+    return `${this.source}'s export ${this.file} was uploaded before the one last imported, or one being imported: importing it could bring back conversations deleted since. Only the person can bring it in, by uploading it again`;
   }
 }

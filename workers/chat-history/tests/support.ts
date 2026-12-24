@@ -241,6 +241,7 @@ const standinLive = [
       const { importId } = yield* call(ingestBegin, {
         file: offeredFile,
         source: SOURCE,
+        startedAt: Date.now(),
         uploadedAt: offeredAt,
       }).pipe(Effect.orDie);
       for (let index = 0; index < offered.length; index += 2) {

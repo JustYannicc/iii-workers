@@ -69,6 +69,9 @@ export interface Imported {
 /** Where the newest upload that began to go in is kept, for each source. */
 const UPLOAD = "upload:";
 
+/** Where it is kept when a source was last emptied; without a source's name, when all were. */
+const EMPTIED = "emptied:";
+
 const digestOf = (conversation: Conversation) =>
   createHash("sha256")
     .update(
@@ -320,10 +323,11 @@ export const openStore = (location: string) => {
 
     /**
      * Removes every conversation of `source` (every source when null) and its import records,
-     * off the disk; how many conversations it removed.
+     * off the disk, and keeps when; how many conversations it removed.
      */
-    forgetAll: (source: Source | null): number => {
+    forgetAll: (source: Source | null, now: number): number => {
       const removed = transaction(db, () => {
+        setMeta(db, `${EMPTIED}${source ?? ""}`, String(now));
         const count = num(
           source === null
             ? db.prepare("SELECT count(*) AS n FROM conversations").get()
@@ -350,6 +354,16 @@ export const openStore = (location: string) => {
       flush();
       return removed;
     },
+
+    /**
+     * Whether a source was emptied since `startedAt` (Unix milliseconds). A time still to come is a
+     * clock that was wrong, and says nothing.
+     */
+    wasEmptiedSince: (source: Source, startedAt: number, now: number) =>
+      [EMPTIED, `${EMPTIED}${source}`].some((key) => {
+        const at = Number(metaText(db, key) ?? -1);
+        return startedAt <= at && at <= now;
+      }),
 
     /** The sources the index holds conversations or an import of. */
     sources: (): readonly Source[] =>
