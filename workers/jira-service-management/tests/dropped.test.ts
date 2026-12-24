@@ -31,6 +31,12 @@ interface Case {
   readonly there: There;
 }
 const RULE = `${OPS}/notification-rules/nr-1`;
+const ONE_CONDITION = {
+  conditions: [
+    { expectedValue: "disk", field: "message", operation: "contains" },
+  ],
+  type: "match-all-conditions",
+};
 const LAPTOP = THERE[`${ASSETS}/object/88`];
 const CASES: readonly Case[] = [
   {
@@ -70,6 +76,45 @@ const CASES: readonly Case[] = [
       [`${TEAM}/routing-rules/rr-1`]: {
         name: "At night",
         notify: { id: "sch-1", type: "schedule" },
+      },
+    },
+  },
+  {
+    call: {
+      ...ofTheTeam,
+      body: { criteria: { type: "match-all" }, timezone: "UTC" },
+      id: "rr-1",
+    },
+    dropped: ["its advanced condition"],
+    key: "ops::update-routing-rule",
+    names: { ...team, rule: "At night" },
+    says: ", REPLACES its advanced condition: for EVERY alert",
+    there: {
+      [`${TEAM}/routing-rules/rr-1`]: {
+        criteria: { query: "priority:P1", type: "advanced-query" },
+        name: "At night",
+        notify: { id: "sch-1", type: "schedule" },
+      },
+    },
+  },
+  {
+    call: {
+      body: {
+        actionType: "create-alert",
+        criteria: ONE_CONDITION,
+        enabled: true,
+        name: "By day",
+      },
+      id: "nr-1",
+    },
+    dropped: ["its advanced condition"],
+    key: "ops::update-notification-rule",
+    names: { rule: "By day" },
+    says: ", REPLACES its advanced condition; it may stay silent for others. ",
+    there: {
+      [RULE]: {
+        criteria: { query: "priority:P1", type: "advanced-query" },
+        name: "By day",
       },
     },
   },
@@ -302,7 +347,7 @@ test("a call that replaces a list and does not say what goes is refused before a
   for (const { call, key, names } of CASES) {
     isRefused(
       lineOf(key, joined(call, { names })),
-      /names\.dropped has to say what the new list leaves out .*: an empty list when nothing/u
+      /names\.dropped has to say what the change takes out .*: an empty list when nothing/u
     );
   }
 });
@@ -409,6 +454,32 @@ test("a policy that is deleted does not keep its maintenance from being ended", 
     }
   );
   assert.equal(result._tag, "Success", JSON.stringify(result));
+});
+
+const QUERY = { query: "tags:prod", type: "advanced-query" };
+const withCriteria = (criteria: Schema.JsonObject) => ({
+  ...ofTheTeam,
+  body: { criteria, timezone: "UTC" },
+  id: "rr-1",
+  names: { ...team, dropped: [], rule: "At night" },
+});
+
+test("a query in place of a query, or of basic conditions, drops no advanced condition", async () => {
+  for (const [next, now] of [
+    [QUERY, { query: "priority:P1", type: "advanced-query" }],
+    [QUERY, ONE_CONDITION],
+    [ONE_CONDITION, { type: "match-all" }],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
+    const { result } = await approved(
+      "ops::update-routing-rule",
+      withCriteria(next),
+      {
+        [`${TEAM}/routing-rules/rr-1`]: { criteria: now, name: "At night" },
+      }
+    );
+    assert.equal(result._tag, "Success", JSON.stringify(result));
+  }
 });
 
 test("one of two steps alike that goes is counted", async () => {

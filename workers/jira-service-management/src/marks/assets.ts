@@ -2,7 +2,8 @@
 // Schemas, types and statuses are in assets-setup.ts.
 import { cut, listAt, textAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
+import type { Schema } from "effect";
 
 import { idOf } from "../before.ts";
 import { sameObject } from "../filled.ts";
@@ -22,7 +23,7 @@ import {
   valuesDropped,
 } from "../names/assets.ts";
 import { unsaid } from "../names/dropped.ts";
-import { asks } from "../names/reads.ts";
+import { all, asks } from "../names/reads.ts";
 import type { Site } from "../names/reads.ts";
 import { service } from "../service.ts";
 import { noLonger, numbered, withId } from "../shows/named.ts";
@@ -75,12 +76,10 @@ const attributes: Show = (value, { given, most, names }) => {
 const theObject = ({ most, name }: Pick<LineOf<"object">, "most" | "name">) =>
   `the object ${numbered(name("object"), most)}`;
 
-/** Values as a call sets them; one that Assets does not say in that way stops the change. */
-const Settable = Schema.Array(Schema.Struct({ value: Schema.String }));
-
 /**
  * The attributes of the object as they are, in the shape that sets them back: those the call
  * changes, and every other one that holds something and can be set. Assets writes the rest itself.
+ * One whose values Assets does not say in that shape has null for them, and stops the change.
  */
 const attributesNow = (given: Given, at: Site) =>
   Effect.gen(function* attributesRead() {
@@ -103,23 +102,19 @@ const attributesNow = (given: Given, at: Site) =>
         ? []
         : [id];
     });
-    const settable = yield* Effect.all(
-      [...changed, ...others].map((id) =>
-        Effect.succeed(
-          (
-            held.find((each) => each.objectTypeAttributeId === id)
-              ?.objectAttributeValues ?? []
-          ).map(settableAs)
-        ).pipe(
-          service.as(Settable),
-          Effect.map((objectAttributeValues) => ({
-            objectAttributeValues,
-            objectTypeAttributeId: id,
-          }))
-        )
-      )
-    );
-    return { attributes: settable };
+    return {
+      attributes: [...changed, ...others].map((id) => {
+        const values = (
+          held.find((each) => each.objectTypeAttributeId === id)
+            ?.objectAttributeValues ?? []
+        ).map((each) => settableAs(each).value ?? undefined);
+        return {
+          objectAttributeValues:
+            all(values)?.map((value) => ({ value })) ?? null,
+          objectTypeAttributeId: id,
+        };
+      }),
+    };
   });
 
 export const assets: DeskMarks = {

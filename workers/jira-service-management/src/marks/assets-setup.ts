@@ -6,7 +6,7 @@ import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 
 import { idOf, kept } from "../before.ts";
-import { sameSetup, sameType } from "../filled.ts";
+import { sameSchema, sameStatus, sameType } from "../filled.ts";
 import { changesNothing, lacks } from "../lacks.ts";
 import {
   EVERY_SCHEMA,
@@ -232,7 +232,7 @@ export const assetsSetup: DeskMarks = {
       "name",
       "objectSchemaKey",
     ]),
-    filled: sameSetup,
+    filled: sameSchema,
     mark: "sends",
     refusedFor: changesNothing(SCHEMA_CHANGES),
     why: SEEN,
@@ -263,7 +263,7 @@ export const assetsSetup: DeskMarks = {
       "name",
       "objectSchemaId",
     ]),
-    filled: sameSetup,
+    filled: sameStatus,
     mark: "sends",
     refusedFor: (given) =>
       ofNone(given) === (valueAt(given, "names", "now") === EVERY_SCHEMA)

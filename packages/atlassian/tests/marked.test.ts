@@ -910,7 +910,10 @@ test("what a change would empty goes back as it is, and nothing is sent when tha
           result.failure instanceof NotWhatWasApproved
       );
       assert.equal(result.failure.reason, "rest_unreadable");
-      assert.match(result.failure.message, /would have emptied/u);
+      assert.match(
+        result.failure.message,
+        /^Nothing was changed: the rest of what is there cannot be sent back/u
+      );
       assert.deepEqual(sent, []);
     } else {
       assert.equal(result._tag, "Success", JSON.stringify(result));

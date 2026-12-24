@@ -132,7 +132,9 @@ export const THERE = {
   },
   [`${ASSETS}/objecttype/20`]: { id: "20", name: "Hardware", position: 0 },
   [`${ASSETS}/objecttype/23`]: {
+    abstractObjectType: false,
     id: "23",
+    inherited: false,
     name: "Laptop",
     parentObjectTypeId: 20,
     position: 2,

@@ -24,7 +24,8 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
       })
     ),
     what: Schema.String.annotate({
-      description: "Which of the call's names, such as names.issue.",
+      description:
+        "Which of the call's names, such as names.issue; for rest_unreadable, what of the thing.",
     }),
   }
 ) {
@@ -32,7 +33,7 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
     const instead =
       this.instead === undefined ? "" : ` Instead: ${this.instead}.`;
     if (this.reason === "rest_unreadable") {
-      return `Nothing was changed: Atlassian did not say all that is there, and the change would have emptied what it leaves out.${instead}`;
+      return `Nothing was changed: ${this.what} cannot be sent back as it is now, and Atlassian may empty what a change leaves out.${instead}`;
     }
     return this.reason === "unreadable"
       ? `Nothing was changed: Atlassian did not say what ${this.what} is called, so it cannot be held to what the person approved.${instead}`

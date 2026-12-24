@@ -7,7 +7,7 @@ import type { Operation, OperationTable, Refusal } from "./api.ts";
 import { textAt, valueAt } from "./given.ts";
 import type { Given } from "./given.ts";
 import { namesGiven, several } from "./names.ts";
-import type { Name, Names } from "./names.ts";
+import type { Name, Names, NotWhatWasApproved } from "./names.ts";
 import { isField, takingProblems } from "./narrow.ts";
 import { PEOPLE, peopleIn } from "./people.ts";
 import type { Show } from "./shows.ts";
@@ -161,10 +161,14 @@ export interface Asks<S, F, R> extends Acts<S, F, R>, Marked {
   readonly asks: Asking<S, F, R>;
   /**
    * The call to send, for an operation that empties what a call leaves out: `given` over what is
-   * there, `now`, as `before` read it. Undefined when that cannot be told, and nothing is changed.
+   * there, `now`, as `before` read it. Undefined when that cannot be told, or the
+   * failure that says what of it cannot, and nothing is changed.
    * The line says that the rest stays.
    */
-  readonly filled?: (given: Given, now: Schema.Json) => Given | undefined;
+  readonly filled?: (
+    given: Given,
+    now: Schema.Json
+  ) => Given | NotWhatWasApproved | undefined;
 }
 /** It always refuses: `mark` is what it would be, `refuses` why, `route` what would let it. */
 interface Refuses extends Marked {

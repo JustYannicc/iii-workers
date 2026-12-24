@@ -2,13 +2,13 @@
 // and sent back as it is, and nothing is sent when Atlassian does not say all of it.
 import assert from "node:assert/strict";
 
+import { laidOver, NotWhatWasApproved } from "atlassian";
 import type { Given } from "atlassian";
 import type { Schema } from "effect";
 import { test } from "vitest";
 
 import { functions } from "../src/api.ts";
 import { ASSETS, changesIn, make, OPS, THERE } from "./desk-answers.ts";
-import { joined } from "./examples.ts";
 
 const contractOf = (key: string) =>
   functions.contracts.find(
@@ -147,7 +147,7 @@ const CASES: readonly Case[] = [
     },
   },
   {
-    // A new name shows, since the old one was no other than its own.
+    // The new name is shown too, since the old one was.
     call: {
       ...inAssets,
       body: { name: "Notebook" },
@@ -161,6 +161,7 @@ const CASES: readonly Case[] = [
       abstractObjectType: false,
       description: "What we carry",
       iconId: "7",
+      displayName: "Notebook",
       inherited: true,
       name: "Notebook",
     },
@@ -195,6 +196,7 @@ const CASES: readonly Case[] = [
     sent: {
       category: 0,
       description: "Somebody has it",
+      displayName: "In use",
       name: "In use",
       objectSchemaId: "3",
     },
@@ -255,23 +257,78 @@ test("what a change leaves out goes back as it is", async () => {
   }
 });
 
-test("nothing is sent when Atlassian does not say all of what is there", async () => {
-  const { icon: _icon, ...noIcon } = TYPE;
-  const missing = new Map<string, Schema.Json>([
-    ["assets::object-type-update", noIcon],
+const lacking = (of: Schema.JsonObject, field: string) =>
+  Object.fromEntries(Object.entries(of).filter(([key]) => key !== field));
+const REST =
+  "Nothing was changed: the rest of what is there cannot be sent back as it is now, and Atlassian may empty what a change leaves out.";
+const ofRotation = (field: string) =>
+  `Nothing was changed: the ${field} of the rotation cannot be sent back as it is now, and Atlassian may empty what a change leaves out. Instead: give body.${field}, on the hour or the half hour.`;
+
+test("nothing is sent when Atlassian does not say what is there, or it cannot go back", async () => {
+  const wrong: readonly (readonly [string, Schema.JsonObject, string])[] = [
+    ["ops::update-escalation", lacking(ESCALATION, "rules"), REST],
+    ...["startDate", "type"].map(
+      (field) =>
+        ["ops::update-rotation", lacking(ROTATION, field), REST] as const
+    ),
+    // Atlassian would move these, and with them whose turn it is.
+    [
+      "ops::update-rotation",
+      { ...ROTATION, startDate: "2026-12-01T09:10:00Z" },
+      ofRotation("startDate"),
+    ],
+    [
+      "ops::update-rotation",
+      { ...ROTATION, endDate: "2027-12-01T09:00:30Z" },
+      ofRotation("endDate"),
+    ],
+    ...["abstractObjectType", "icon", "inherited"].map(
+      (field) =>
+        ["assets::object-type-update", lacking(TYPE, field), REST] as const
+    ),
+    ["assets::schema-update", lacking(SCHEMA, "objectSchemaKey"), REST],
+    ["assets::status-update", lacking(STATUS, "category"), REST],
     [
       "assets::object-update",
       // Shown, but not in a form a call could set again.
-      joined(OBJECT, { attributes: [held("3", { displayValue: "Ada" })] }),
+      {
+        ...OBJECT,
+        attributes: [...OBJECT.attributes, held("8", { displayValue: "Web" })],
+      },
+      "Nothing was changed: attribute 8 of the object cannot be sent back as it is now, and Atlassian may empty what a change leaves out. Instead: change the object in Assets itself.",
     ],
-  ]);
-  const cases = CASES.flatMap((each) => {
-    const now = missing.get(each.key);
-    return now === undefined ? [] : [{ ...each, now }];
-  });
-  assert.equal(cases.length, missing.size);
-  for (const { result, sent } of await tried(cases)) {
-    assert.equal(result._tag, "Failure", JSON.stringify(result));
-    assert.deepEqual(changesIn(sent), []);
+  ];
+  const made = await tried(
+    wrong.map(([key, now]) => {
+      const { call, path, sent } =
+        CASES.find((each) => each.key === key) ?? assert.fail(key);
+      return { call, key, now, path, sent };
+    })
+  );
+  for (const [at, { result, sent }] of made.entries()) {
+    const [key, , message] = wrong[at] ?? assert.fail();
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasApproved,
+      `${key}: ${JSON.stringify(result)}`
+    );
+    assert.equal(result.failure.reason, "rest_unreadable", key);
+    assert.equal(result.failure.message, message, key);
+    assert.deepEqual(changesIn(sent), [], key);
   }
+});
+
+test("a date off the half hour is the call's to give", async () => {
+  const { call, sent, ...each } =
+    CASES.find(({ key }) => key === "ops::update-rotation") ?? assert.fail();
+  const [made] = await tried([
+    {
+      ...each,
+      call: laidOver(call, {
+        body: { length: 2, startDate: "2026-12-01T09:00:00Z" },
+      }),
+      sent,
+      now: { ...ROTATION, startDate: "2026-12-01T09:10:00Z" },
+    },
+  ]);
+  assert.deepEqual(made?.bodies, [sent]);
 });

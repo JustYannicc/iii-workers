@@ -14,9 +14,10 @@ import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
-import { rulePartsDropped, unsaid } from "../names/dropped.ts";
+import { unsaid } from "../names/dropped.ts";
 import { contactNow, ownRuleName, scheduleNames } from "../names/ops.ts";
 import { asks } from "../names/reads.ts";
+import { rulePartsDropped } from "../names/rules-dropped.ts";
 import {
   ROOM,
   eachNamed,
@@ -79,7 +80,7 @@ const theRule = (
 const RELIED_ON = "A team relies on reaching whoever is on call.";
 /** Of whom is on call, not of alerts: such a rule has schedules, and no criteria. */
 const OF_SCHEDULES = new Set(["schedule-end", "schedule-start"]);
-/** Atlassian takes a rule without criteria for every alert, and the person has to read that. */
+/** Atlassian takes a new rule without criteria for every alert, and the person has to read that. */
 const everyAlert = (given: Given) =>
   valueAt(given, "body", "criteria") === undefined &&
   !OF_SCHEDULES.has(textAt(given, "body", "actionType") ?? "");
@@ -187,10 +188,7 @@ export const reaching: DeskMarks = {
       ]
     ),
     mark: "sends",
-    refusedFor: (given) =>
-      everyAlert(given)
-        ? "body.criteria has to be given, as they are or others: Atlassian documents EVERY alert otherwise"
-        : unsaid(rulePartsDropped)(given),
+    refusedFor: unsaid(rulePartsDropped),
     why: RELIED_ON,
   },
   "ops::update-notification-rule-step": {

@@ -51,10 +51,16 @@ const keeping = <S, F, R>(
     return Effect.succeed(undefined);
   }
   const whole = filled(given, now);
-  return whole === undefined
-    ? Effect.fail(
-        new NotWhatWasApproved({ reason: "rest_unreadable", what: "the rest" })
-      )
+  if (whole === undefined) {
+    return Effect.fail(
+      new NotWhatWasApproved({
+        reason: "rest_unreadable",
+        what: "the rest of what is there",
+      })
+    );
+  }
+  return whole instanceof NotWhatWasApproved
+    ? Effect.fail(whole)
     : Effect.succeed(whole);
 };
 

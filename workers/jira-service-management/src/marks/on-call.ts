@@ -17,10 +17,9 @@ import {
 import type { Given, LineOf, Show } from "atlassian";
 
 import { idOf, kept, keptOf } from "../before.ts";
-import { sameTurns } from "../filled.ts";
+import { sameEscalation, sameRotation } from "../filled.ts";
 import { changesNothing, lacks, notNumbers } from "../lacks.ts";
 import {
-  notifyDropped,
   rotationsDropped,
   stepsDropped,
   tagsDropped,
@@ -45,6 +44,7 @@ import {
   turnsNow,
 } from "../names/ops.ts";
 import { asks, idsAt } from "../names/reads.ts";
+import { routingDropped } from "../names/rules-dropped.ts";
 import {
   becomes,
   dropsAll,
@@ -64,7 +64,7 @@ import {
   withId,
 } from "../shows/named.ts";
 import { criteria, startingOver, steps, whom } from "../shows/ops.ts";
-import { moment, onDate, onlyIn } from "../shows/when.ts";
+import { moment, onDate, onlyIn, isOnTheHalfHour } from "../shows/when.ts";
 import { OPS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
 
@@ -190,13 +190,11 @@ const rotation = {
 } satisfies Readonly<Record<string, Show>>;
 const { "body.name": _called, ...turning } = rotation;
 
-const HALF_HOUR =
-  /T\d{2}:(?:00|30)(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?(?:00|30))$/u;
 /** Atlassian moves another time to the nearest half hour, and the person read the one given. */
 const notOnTheHalfHour = (given: Given) => {
   const field = ["startDate", "endDate"].find((each) => {
     const date = textAt(given, "body", each);
-    return date !== undefined && !HALF_HOUR.test(date);
+    return date !== undefined && !isOnTheHalfHour(date);
   });
   return field === undefined
     ? undefined
@@ -521,8 +519,9 @@ export const onCall: DeskMarks = {
       { escalation: "id", team: "teamId" },
       ["description", "enabled", "name", "repeat", "rules"]
     ),
-    filled: sameTurns,
+    filled: sameEscalation,
     mark: "sends",
+    note: "Atlassian's defaults take the place of what a `repeat` given in part leaves out; it stays only when the call gives none.",
     refusedFor: (given) =>
       valueAt(given, "body", "rules") !== undefined &&
       listAt(given, "body", "rules").length === 0
@@ -651,7 +650,7 @@ export const onCall: DeskMarks = {
         "type",
       ]
     ),
-    filled: sameTurns,
+    filled: sameRotation,
     mark: "sends",
     refusedFor: (given) =>
       changesNothing(rotation)(given) ??
@@ -670,7 +669,7 @@ export const onCall: DeskMarks = {
         team: teamName(),
         whom: theirNames("body.notify"),
         // Last, so that what the call is about is held first.
-        dropped: notifyDropped,
+        dropped: routingDropped,
       },
       said: ["id", "teamId"],
       says: (call) =>
@@ -685,7 +684,7 @@ export const onCall: DeskMarks = {
     refusedFor: (given) =>
       changesNothing(routing)(given) ??
       ZONE(given) ??
-      unsaid(notifyDropped)(given),
+      unsaid(routingDropped)(given),
     why: ONE_TEAM,
   },
   "ops::update-schedule": {
