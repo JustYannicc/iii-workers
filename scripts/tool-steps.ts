@@ -5,12 +5,14 @@
 // connect::call-tool: it holds a function to its last call, which a call past it would not. Pure,
 // so the rules are tested without a worker on disk; check-worker.ts reads the workers.
 //
+// What it cannot see, as connect's README says: an id put together from parts, a module loaded by a
+// dynamic import, and what a test's input does not make its function do.
+//
 // What it reads: a use of the kit's `callTool`, by that name, in a handler of `implement(…)` or in a
 // function of the worker's own it reaches (reached.ts). A use no handler reaches fails too, so none
 // goes unseen: behind a service a handler yields, say.
 import type { Node } from "@babel/types";
 
-import { commentsOut } from "./code-text.ts";
 import { reachedFrom, scopeOf } from "./reached.ts";
 import type { SourceFile } from "./reached.ts";
 import { handlersOf } from "./source-tree-defs.ts";
@@ -19,8 +21,10 @@ import {
   nameOf,
   nodesWithin,
   placeOf,
+  stringOf,
   treeOf,
 } from "./source-tree.ts";
+import type { Range } from "./source-tree.ts";
 
 const HELPER = "askedAtEveryStep";
 const TOOL = "callTool";
@@ -37,33 +41,98 @@ const isToolUse = (node: Node): boolean =>
     ));
 
 /** connect::call-tool's id, as a string in code. */
-const ID = /(?<quote>["'`])connect::call-tool\k<quote>/u;
-/** Its contract, taken from connect's contracts by name. */
-const CONTRACT =
-  /\bimport\s*\{[^}]*\bcallTool\b[^}]*\}\s*from\s*["']connect\/contracts["']/u;
+const ID = "connect::call-tool";
+const CONTRACTS = "connect/contracts";
+
+/**
+ * Whether a statement takes connect::call-tool's contract out of connect's contracts, for this file
+ * or for others: by its name, with everything beside it, or handed on.
+ */
+const takesContract = (node: Node): boolean => {
+  if (node.type === "ExportAllDeclaration") {
+    return node.source.value === CONTRACTS;
+  }
+  if (
+    (node.type !== "ImportDeclaration" &&
+      node.type !== "ExportNamedDeclaration") ||
+    node.source?.value !== CONTRACTS
+  ) {
+    return false;
+  }
+  return node.specifiers.some((each) => {
+    if (each.type === "ImportSpecifier") {
+      return (nameOf(each.imported) ?? stringOf(each.imported)) === TOOL;
+    }
+    if (each.type === "ExportSpecifier") {
+      // What `export { callTool as door } from` calls it there, before the `as`.
+      const { local: taken } = each;
+      return nameOf(taken) === TOOL;
+    }
+    return each.type !== "ImportDefaultSpecifier";
+  });
+};
 
 /** Where a worker asks connect::call-tool past the kit. */
 const pastTheKit = (sources: readonly SourceFile[]) =>
   sources.flatMap(({ path, text }) =>
-    CONTRACT.test(commentsOut(text)) || ID.test(commentsOut(text))
+    (text.includes(CONTRACTS) || text.includes(ID)) &&
+    nodesWithin(treeOf(text, path).program).some(
+      (node) => takesContract(node) || stringOf(node) === ID
+    )
       ? [
-          `${path} asks connect::call-tool itself, past the kit that holds a function to doing a thing once. Fix: defineTools from connect/tools, and its callTool`,
+          `${path} asks connect::call-tool itself, past the kit that holds a function to doing a thing once. Fix: defineTools from connect/tools, and its callTool; what else it needs of connect/contracts, imported by name`,
         ]
       : []
   );
 
-/** The contracts a worker's tests ask at every step. */
+const SKIPS = new Set(["skip", "skipIf", "todo", "runIf", "fails"]);
+
+/** Whether a call declares a test, or a group of them, that does not run or need not pass. */
+const isSkipped = (node: Node): boolean =>
+  node.type === "CallExpression" &&
+  nodesWithin(node.callee, { intoFunctions: false }).some(
+    (each) =>
+      each.type === "MemberExpression" && SKIPS.has(nameOf(each.property) ?? "")
+  );
+
+/** Whether a call declares a test: `test(…)`, `it(…)`, `test.each(…)(…)`. */
+const isTest = (node: Node): boolean => {
+  if (node.type !== "CallExpression") {
+    return false;
+  }
+  const first = nodesWithin(node.callee, { intoFunctions: false }).find(
+    (each) => each.type === "Identifier"
+  );
+  return first?.type === "Identifier" && /^(?:it|test)$/u.test(first.name);
+};
+
+const holds =
+  (call: Range) =>
+  (node: Node): boolean =>
+    (node.start ?? 0) < call.start && call.end <= (node.end ?? 0);
+
+/** The contracts a worker's tests ask at every step, in a test that runs. */
 const askedIn = (tests: readonly SourceFile[]): ReadonlySet<string> =>
   new Set(
-    tests.flatMap(({ path, text }) =>
-      text.includes(HELPER)
-        ? callsWithin(treeOf(text, path).program).flatMap((call) =>
-            call.callee === HELPER && call.firstArg !== undefined
-              ? [call.firstArg]
-              : []
-          )
-        : []
-    )
+    tests.flatMap(({ path, text }) => {
+      if (!text.includes(HELPER)) {
+        return [];
+      }
+      const { program } = treeOf(text, path);
+      const nodes = nodesWithin(program);
+      const [skipped, running] = [
+        nodes.filter(isSkipped),
+        nodes.filter(isTest),
+      ];
+      return callsWithin(program).flatMap((call) =>
+        call.callee === HELPER &&
+        call.firstArg !== undefined &&
+        running.some(holds(call)) &&
+        !skipped.some(holds(call))
+          ? [call.firstArg]
+          : []
+      );
+    })
   );
 
 /** The rule for one worker: its source files and its tests. Connect's own kit is not held. */

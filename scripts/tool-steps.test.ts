@@ -59,6 +59,42 @@ test("a function that calls tools, through helpers too, has a test that asks at 
   }
 });
 
+test("a test that does not run, or need not pass, is none", () => {
+  const body = "await askedAtEveryStep(sendDraft, {}, options);";
+  const inTest = (open: string, close = "});") => ({
+    path: "tests/tools.test.ts",
+    text: `${open}\n  ${body}\n${close}\n`,
+  });
+  for (const file of [
+    inTest('test.skip("each step", async () => {'),
+    inTest('test.todo("each step", async () => {'),
+    inTest('test.fails("each step", async () => {'),
+    inTest('test.skipIf(slow)("each step", async () => {'),
+    inTest('test.skip.each([1])("each step", async () => {'),
+    inTest(
+      'describe.skip("tools", () => { test("each step", async () => {',
+      "}); });"
+    ),
+    inTest("export const never = async () => {", "};"),
+  ]) {
+    assert.equal(
+      toolStepProblems("gmail", [KIT, HANDLERS], [file]).length,
+      1,
+      file.text
+    );
+  }
+  for (const file of [
+    inTest('it("each step", async () => {'),
+    inTest('test.each([1, 2])("each step", async () => {'),
+  ]) {
+    assert.deepEqual(
+      toolStepProblems("gmail", [KIT, HANDLERS], [file]),
+      [],
+      file.text
+    );
+  }
+});
+
 test("a use no handler reaches by name is refused, not passed over", () => {
   const behind = {
     path: "src/service-layer.ts",
@@ -89,6 +125,10 @@ test("no worker but connect asks connect::call-tool past the kit", () => {
     'import { callTool } from "connect/contracts";\ncall(callTool, input);\n',
     'import {\n  AccountLabel,\n  callTool as door,\n} from "connect/contracts";\ncall(door, input);\n',
     'iii.trigger({ function_id: "connect::call-tool", payload });\n',
+    'export { callTool } from "connect/contracts";\n',
+    'export { callTool as door } from "connect/contracts";\n',
+    'export * from "connect/contracts";\n',
+    'import * as contracts from "connect/contracts";\ncall(contracts.callTool, input);\n',
   ]) {
     const sources = [{ path: "src/a.ts", text }];
     assert.match(
@@ -98,14 +138,17 @@ test("no worker but connect asks connect::call-tool past the kit", () => {
     );
     assert.deepEqual(toolStepProblems("connect", sources, []), []);
   }
-  assert.deepEqual(
-    toolStepProblems(
-      "gmail",
-      [{ path: "src/a.ts", text: "// connect::call-tool is the kit's.\n" }],
-      []
-    ),
-    []
-  );
+  for (const text of [
+    "// connect::call-tool is the kit's.\n",
+    'export { AccountLabel } from "connect/contracts";\n',
+    'import { request } from "connect/contracts";\n',
+  ]) {
+    assert.deepEqual(
+      toolStepProblems("gmail", [{ path: "src/a.ts", text }], []),
+      [],
+      text
+    );
+  }
 });
 
 test("gmail, the first worker with tools, breaks the rule without its test", () => {

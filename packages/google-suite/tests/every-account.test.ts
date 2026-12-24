@@ -7,6 +7,7 @@ import {
   ServiceUnavailable,
 } from "connect/contracts";
 import type { Account } from "connect/contracts";
+import { QuestionOpen } from "connect/tool-contract";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import {
@@ -23,7 +24,7 @@ import { everyAccount, Missed, reads, writes } from "../src/index.ts";
 
 const search = defineFunction({
   description: "Finds things in every account, for the test.",
-  error: Schema.Union([ServiceUnavailable, AccountNotFound]),
+  error: Schema.Union([ServiceUnavailable, AccountNotFound, QuestionOpen]),
   id: "test::things::search",
   input: Schema.Struct({ account: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({
@@ -57,7 +58,10 @@ const run = async (
   accounts: Account[],
   answer: (
     name: string | undefined
-  ) => Effect.Effect<string, ServiceUnavailable | AccountNotFound>,
+  ) => Effect.Effect<
+    string,
+    ServiceUnavailable | AccountNotFound | QuestionOpen
+  >,
   input: { account?: string } = {},
   options: { connectAway?: boolean } = {}
 ) => {
@@ -303,4 +307,16 @@ test("with no account for the service and none listed as default, it asks withou
   assert.deepEqual(result.success.found, [
     { account: "(default)", hit: "answered" },
   ]);
+});
+
+test("a question for the person is the caller's failure, whatever the other accounts answered", async () => {
+  const question = new QuestionOpen({ number: 7, service: "Gmail" });
+  const { result } = await run(
+    [account("personal", ["gmail"]), account("work", ["gmail"])],
+    (name) =>
+      name === "work" ? Effect.fail(question) : Effect.succeed("a hit")
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof QuestionOpen);
+  assert.equal(result.failure.number, 7);
 });
