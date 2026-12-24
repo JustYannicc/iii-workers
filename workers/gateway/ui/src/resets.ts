@@ -47,7 +47,7 @@ const refillsText = ({ left, refills, says }: Reset, vendor: string) => {
   const each = left === 1 ? "" : "each ";
   return {
     both: `${each}refills the 5-hour and the weekly limit`,
-    fable: `${each}gives back Fable’s use of the week and refills the 5-hour limit`,
+    fable: `${each}gives back Fable’s use of the week and refills any 5-hour limit`,
     five_hour: `${each}refills the 5-hour limit`,
     not_stated:
       says === undefined
@@ -208,16 +208,17 @@ export const question = (
       : "";
   const after = reset.left - 1;
   const [first] = reset.batches;
+  const severalEnds = new Set(reset.batches.map(({ until }) => until)).size > 1;
   const ends =
     first?.until === undefined
-      ? "It has no end date."
+      ? `${vendor} gives no end date for it.`
       : `Unused, it ends ${dayText(first.until)}.`;
   return {
     lines: [
       holderText(holder, entry),
       `${does}${usual}`,
       ...affectedLines(reset.refills, limits?.windows ?? []),
-      reset.batches.length > 1
+      severalEnds
         ? `Of the ${reset.left}, this uses the one that ends first. ${ends}`
         : ends,
       `This cannot be undone. Left of this kind afterwards: ${after === 0 ? "none" : after}.`,
