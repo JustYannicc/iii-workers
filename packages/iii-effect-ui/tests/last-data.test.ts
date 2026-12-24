@@ -618,6 +618,22 @@ test("a call that points the worker elsewhere empties the open page too, until i
   await open.until(NOTHING);
 });
 
+test("such a call also takes away what a failed read left standing", async () => {
+  const options = { forgetOn: [pointedElsewhere] };
+  const { engine, Page } = await readOnce(
+    query(list, {}, [{ function_id: pointedElsewhere }]),
+    options
+  );
+  engine.answers(fails("TIMEOUT"));
+  const open = visit(engine, Page, options);
+  await open.until({ locked: true, words: "one" });
+  engine.answers(waits);
+  await act(async () => {
+    await engine.host.fire(pointedElsewhere);
+  });
+  await open.until(NOTHING);
+});
+
 test("a refused read empties the open page, also one that keeps nothing", async () => {
   const engine = tab(says("one"));
   const open = visit(engine, page(query(list, {}, [], { remember: false })));

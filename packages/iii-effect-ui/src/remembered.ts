@@ -425,6 +425,8 @@ const leavesStanding = <E>(
  */
 export interface Own {
   clearings: number;
+  /** As of which clearing its last read ended, however it did. */
+  endedIn: number;
   key: string | undefined;
   /** The read's stamp when it began: once it has risen, the answer is from before a change. */
   stamp: number;
@@ -469,6 +471,7 @@ export const remembering = <A, E, R>(
     return read.pipe(
       Effect.onExit((exit) =>
         Effect.sync(() => {
+          own.endedIn = clearingsThen;
           if (Exit.isSuccess(exit)) {
             own.key = key;
             own.clearings = clearingsThen;
@@ -531,7 +534,9 @@ export const withMemory = <A, E>(
             waiting,
           })
         );
-  if (!AsyncResult.isFailure(result)) {
+  // A failure from before a clearing is another thing's too: what came with it is not shown again.
+  const isOwnFailure = own.endedIn === memory.clearings();
+  if (!AsyncResult.isFailure(result) || !isOwnFailure) {
     return Option.getOrElse(last(true), () => AsyncResult.initial<A, E>(true));
   }
   return AsyncResult.failure(result.cause, {

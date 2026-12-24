@@ -382,6 +382,7 @@ const kept = <A, E>(
   });
   const own = Atom.make((): Own => ({
     clearings: 0,
+    endedIn: 0,
     key: undefined,
     stamp: 0,
   }));
