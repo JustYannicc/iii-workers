@@ -109,6 +109,16 @@ export const isBegunBy = (now: ThreadNow, text: string, by: string | null) =>
     heldTo("who began the thread", now.author === by)
   );
 
+/** The comment is assigned to whom the person read, when the call hands it to somebody else. */
+export const isAssignedTo = (now: ThreadNow, email: string | undefined) =>
+  email === undefined
+    ? Effect.void
+    : heldTo(
+        "whom the comment is assigned to",
+        now.posts.findLast(({ assignee_email }) => assignee_email !== null)
+          ?.assignee_email === email
+      );
+
 /** All that goes with the thread is what the person read. */
 export const isAllThatGoes = (
   now: ThreadNow,

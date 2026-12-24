@@ -213,7 +213,7 @@ export const insertPageBreak = change({
 
 export const createNamedRange = change({
   description:
-    "Names a range of a Google Doc so it can be found again after edits move its indexes. Names need not be unique.",
+    "Names a range of a Google Doc so it can be found again after edits move its indexes. Names need not be unique, and every person and app with access to the document can read them.",
   error: Failure,
   id: "google-docs::named-ranges::create",
   input: Schema.Struct({
