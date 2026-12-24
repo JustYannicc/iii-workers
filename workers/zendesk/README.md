@@ -103,9 +103,9 @@ People and their roles, triggers, automations, webhooks, targets, SLAs, settings
 
 No credential passes through `zendesk::api::read` or `zendesk::api::write`:
 
-- Paths of Zendesk's own credentials (`api_tokens`, `oauth`, `signing_secret`) refuse; the typed credential functions cover them and never return one.
+- Paths of Zendesk's own credentials (`api_tokens`, `oauth`, `signing_secret`) refuse; the typed credential functions cover them and never return one. Help Center's `integration/token` refuses too, and no function covers it.
 - No write in the list takes a password, a token or a secret; a credential reaches Zendesk only by `secret://` reference, which waits on connect.
-- Connect blanks credentials in every answer: `secret`, `full_token`, `refresh_token`, `access_token`, `client_secret`, `shared_secret` and `private_key` everywhere; `token` from API and OAuth tokens; `token`, `password` and `api_token` from targets; `raw_request` from target failures; a webhook's `authentication.data`. An upload's `token`, which is not a credential, stays.
+- Connect blanks credentials in every answer: `secret`, `full_token`, `refresh_token`, `access_token`, `authenticity_token`, `client_secret`, `shared_secret` and `private_key` everywhere; `token` from API and OAuth tokens; `token`, `password` and `api_token` from targets; `raw_request` from target failures; a webhook's `authentication.data`. An upload's `token`, which is not a credential, stays.
 
 Zendesk ended API tokens: none can be created since 2026-10-27, and every remaining one is turned off on 2027-04-30, when the `zendesk::api-tokens::*` calls stop working. OAuth clients do what tokens did.
 
@@ -140,7 +140,7 @@ When the server leaves early access, what it offers that this worker repeats mov
 | `AccountNotFound` | No Zendesk account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | Zendesk ended the sign-in, or the account lacks a scope | A person signs in again at the link it carries |
 | `ServiceUnavailable` | Zendesk or connect could not be reached | Try again later |
-| `ServiceRefused` | Zendesk answered with an error: 403 for what the role does not allow, 404, 409 for a ticket changed meanwhile, 422 for a value Zendesk will not take, 429 for its rate limit, or 301 to 308 for a redirect that is not followed: `zendesk::api::read` follows one only to a path it reads itself, and `zendesk::api::write` follows none | Read its `reason` and `status`. A write that was redirected may have happened: look before sending it again |
+| `ServiceRefused` | Zendesk answered with an error: 403 for what the role does not allow, 404, 409 for a ticket changed meanwhile, 422 for a value Zendesk will not take, 429 for its rate limit, or 301 to 308 for a redirect that is not followed: `zendesk::api::read` follows a redirect within Zendesk only to a path it reads itself, and neither `zendesk::api::write` nor a read any change is held to follows a redirect within Zendesk | Read its `reason` and `status`. A write that was redirected may have happened: look before sending it again |
 | `UnexpectedAnswer` | Zendesk answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NeedsPersonApproval` | The person has not approved exactly this call | Ask through the approval gate; do not retry it unasked |
 | `NotWhatWasApproved` | What the call names reads otherwise in Zendesk or was not found (`what`, `reason`); nothing was changed | Read it again, and ask with what it says now |

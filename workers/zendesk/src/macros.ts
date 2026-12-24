@@ -6,6 +6,7 @@ import { requirePersonApproval } from "person-approval";
 
 import { applyMacro, listMacros, previewMacro } from "./contracts.ts";
 import {
+  exactly,
   fieldTitle,
   groupName,
   heldTo,
@@ -238,9 +239,12 @@ const calledAt = Effect.fnUntraced(function* calledAt(
   { by, path, under }: Kind,
   id: number
 ) {
-  const answer = yield* service
-    .send({ account, method: "GET", params: { id }, path })
-    .pipe(service.as(Schema.Record(Schema.String, Fields)));
+  const answer = yield* exactly({
+    account,
+    method: "GET",
+    params: { id },
+    path,
+  }).pipe(service.as(Schema.Record(Schema.String, Fields)));
   const name = answer[under]?.[by];
   return isText(name) ? name : yield* notFound("macro");
 });
@@ -310,37 +314,33 @@ const planOf = Effect.fnUntraced(function* planOf(input: {
 }) {
   const { account } = input;
   // Read before the macro is worked out: saving is refused if the ticket changed since.
-  const before = yield* service
-    .send({ account, method: "GET", ...ticketAt(input.ticket_id) })
-    .pipe(service.as(Schema.Struct({ ticket: Fields })));
+  const before = yield* exactly({
+    account,
+    method: "GET",
+    ...ticketAt(input.ticket_id),
+  }).pipe(service.as(Schema.Struct({ ticket: Fields })));
   const stamp = before.ticket.updated_at;
   if (!isText(stamp)) {
     return yield* notFound("ticket");
   }
-  const { macro } = yield* service
-    .send({
-      account,
-      method: "GET",
-      params: { id: input.id },
-      path: "/api/v2/macros/{id}.json",
-    })
-    .pipe(service.as(OneMacro));
-  const { result } = yield* service
-    .send({
-      account,
-      method: "GET",
-      params: { id: input.id, ticket_id: input.ticket_id },
-      path: `/api/v2/tickets/{ticket_id}/macros/{id}/apply.json`,
-    })
-    .pipe(service.as(Applied));
-  const { macro_attachments: attached } = yield* service
-    .send({
-      account,
-      method: "GET",
-      params: { id: input.id },
-      path: "/api/v2/macros/{id}/attachments.json",
-    })
-    .pipe(service.as(MacroFiles));
+  const { macro } = yield* exactly({
+    account,
+    method: "GET",
+    params: { id: input.id },
+    path: "/api/v2/macros/{id}.json",
+  }).pipe(service.as(OneMacro));
+  const { result } = yield* exactly({
+    account,
+    method: "GET",
+    params: { id: input.id, ticket_id: input.ticket_id },
+    path: `/api/v2/tickets/{ticket_id}/macros/{id}/apply.json`,
+  }).pipe(service.as(Applied));
+  const { macro_attachments: attached } = yield* exactly({
+    account,
+    method: "GET",
+    params: { id: input.id },
+    path: "/api/v2/macros/{id}/attachments.json",
+  }).pipe(service.as(MacroFiles));
   // Zendesk's examples put the macro's comment beside the ticket; some answers put it inside.
   const raw = result.comment ?? result.ticket.comment;
   const uploads = raw?.uploads ?? [];

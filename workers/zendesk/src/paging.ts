@@ -3,6 +3,7 @@
 // is read whole.
 import { Effect, Schema } from "effect";
 
+import type { exactly } from "./held.ts";
 import { maybe, RawTicket, summaryOf } from "./raw.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -75,21 +76,22 @@ export const listAll = <P extends { readonly next_page?: string | null }, A>(
     readonly account?: string | undefined;
     readonly path: string;
     readonly query?: Readonly<Record<string, string>>;
+    /** How each page is asked for: `exactly` where a change is held to what it says. */
+    readonly send?: typeof exactly;
   },
   page: Schema.Codec<P, unknown>,
   items: (answer: P) => readonly A[]
 ) =>
   Effect.gen(function* listAllOf() {
+    const { send = service.send } = input;
     const all: A[] = [];
     for (let number = 1; number <= MOST_PAGES; number += 1) {
-      const found = yield* service
-        .send({
-          account: input.account,
-          method: "GET",
-          path: input.path,
-          query: { ...input.query, page: number, per_page: 100 },
-        })
-        .pipe(service.as(page));
+      const found = yield* send({
+        account: input.account,
+        method: "GET",
+        path: input.path,
+        query: { ...input.query, page: number, per_page: 100 },
+      }).pipe(service.as(page));
       all.push(...items(found));
       if (typeof found.next_page !== "string" || found.next_page === "") {
         return { complete: true, items: all };
