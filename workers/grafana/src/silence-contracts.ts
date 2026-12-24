@@ -87,7 +87,7 @@ const unreadable = (matchers: readonly Match[]) =>
   matchers.some(
     ({ regex, value }) => regex === true && patternOf(value) === undefined
   )
-    ? "a matcher's value is no regular expression that can be read here, so what it silences cannot be said"
+    ? "a matcher's value is no regular expression that can be read here, so what it silences cannot be said. In a class, write \\] and \\["
     : undefined;
 
 export const { contract: createSilence, describe: describeCreateSilence } =

@@ -28,6 +28,7 @@ import {
   SHOWN,
   startIfLonger,
   whole,
+  wholeAddress,
 } from "./words.ts";
 import type { IdShown } from "./words.ts";
 
@@ -197,26 +198,25 @@ const addressOf = (
   most: number
 ) => {
   if (given.length === 0) {
-    return whole(path);
+    return wholeAddress(path);
   }
   const isCut = given.some(([, value]) => value.length > most);
   const length = given.reduce(
     (sum, [key, value]) => sum + key.length + value.length + 2,
     path.length
   );
-  // Each is a character at least, and a name is whole: with more of either no line fits.
-  const shown = given
-    .slice(0, SHOWN)
-    .map(
-      ([key, value]) =>
-        `${inAddress(key.slice(0, SHOWN + 1)).replaceAll("=", "%3D")}=${inAddress(startIfLonger(value, most))}`
-    );
-  return `${whole(`${path}?${shown.join("&")}`)}${isCut ? lengthOf(length) : ""}`;
+  // A name is whole: with a longer one no line fits.
+  const shown = given.map(
+    ([key, value]) =>
+      `${inAddress(key.slice(0, SHOWN + 1)).replaceAll("=", "%3D")}=${inAddress(startIfLonger(value, most))}`
+  );
+  return `${wholeAddress(`${path}?${shown.join("&")}`)}${isCut ? lengthOf(length) : ""}`;
 };
 
 const throughLine = (input: typeof Through.Type) => {
   const { account: as, datasourceName, path, query = {} } = input;
-  const given = Object.entries(query);
+  // Each is a character at least: with more of them no line fits.
+  const given = Object.entries(query).slice(0, SHOWN);
   const plain = plainly(path);
   const { number, rest, uid } = PROXIED.exec(path)?.groups ?? {};
   const name = datasourceName === undefined ? "" : whole(datasourceName);

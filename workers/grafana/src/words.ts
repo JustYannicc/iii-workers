@@ -20,15 +20,22 @@ const writtenOut = (one: string) => {
 /** A text with what turns its direction or hides in it written out. */
 const seen = (words: string) => words.replaceAll(TURNING, writtenOut);
 
-/** What looks like a space or like nothing: two names that differ only there read the same. */
+/** What looks like a space or like nothing: two texts that differ only there read the same. */
 const BLANKS = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]|[^\S ]/gu;
 
 /** Of a text longer than a whole line no more than that is worked on: with it no line fits. */
 const inQuotes = (words: string) => JSON.stringify(words.slice(0, SHOWN + 1));
 
+/** Every space after another: where the line is shown, several may fold into one. */
+const FOLDING = /(?<= ) /gu;
+
+/** An address in quotes, whole; what it holds may be a query, whose spaces stay as they are. */
+export const wholeAddress = (words: string) =>
+  inQuotes(words).replaceAll(BLANKS, writtenOut);
+
 /** A name in quotes, whole, with what could pass for the end of it or for another name written out. */
 export const whole = (words: string) =>
-  inQuotes(words).replaceAll(BLANKS, writtenOut);
+  wholeAddress(words).replaceAll(FOLDING, writtenOut);
 
 /** A value as JSON, whole: its own quotes hold every text in it. */
 export const wholeJson = (value: typeof Schema.Json.Type) =>

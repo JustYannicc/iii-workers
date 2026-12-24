@@ -7,8 +7,8 @@ import { AskFailure, asking } from "./asking.ts";
 import { heldBy, heldByKeys, lineHolding } from "./query-words.ts";
 import { grafana } from "./service.ts";
 import { QueryModel, QueryRange, QueryResult } from "./shapes.ts";
-import { rangeRead } from "./times.ts";
-import { fitted, idBeside, json, quoted, whole } from "./words.ts";
+import { rangeOf, wrongRange } from "./times.ts";
+import { fitted, idBeside, isShown, json, quoted, whole } from "./words.ts";
 
 const { account } = grafana;
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
@@ -148,9 +148,9 @@ const RunQuery = Schema.Struct({
  * is what Grafana 12.3 calls it.
  */
 const RANGES = ["timeRange", "_timeRange"] as const;
-/** The range as the person reads it; undefined when Grafana would not read one of its ends. */
-const rangeOf = ({ from = "now-1h", to = "now" }: typeof RunQuery.Type) =>
-  rangeRead(from, to);
+/** Two pieces of the line, and the same in fewer characters where it is full. */
+const SAID = { limit: "max ", rights: "data source's own rights" };
+const SAID_SHORT = { limit: "≤", rights: "data source's rights" };
 
 const runLine = (input: typeof RunQuery.Type) => {
   const query = queryOf(input.model);
@@ -163,12 +163,17 @@ const runLine = (input: typeof RunQuery.Type) => {
     input.frames === undefined ? undefined : `${input.frames} frames`,
   ].filter((one) => one !== undefined);
   const name = whole(input.datasourceName);
-  return lineHolding(
-    [...heldBy(textsIn(query)), ...heldByKeys(written)],
-    input.account,
-    (room, id) =>
-      `Query Grafana's ${name}${idBeside(input.datasource, id)}, ${rangeOf(input) ?? "at no time"}${most.length === 0 ? "" : `, max ${most.join("/")}`}: ${json(written, room * 3 - 16)}. Runs with the data source's own rights: may change data`
-  );
+  const held = [...heldBy(textsIn(query)), ...heldByKeys(written)];
+  // Whether the query asks for its range nobody can tell from its words, so that is always said.
+  const lineIn = ({ limit, rights }: typeof SAID) =>
+    lineHolding(
+      held,
+      input.account,
+      (room, id) =>
+        `Query Grafana's ${name}${idBeside(input.datasource, id)}, ${rangeOf(input) ?? "at no time"} if used${most.length === 0 ? "" : `, ${limit}${most.join("/")}`}: ${json(written, room * 3 - 16)}. Runs with the ${rights}: may change data`
+    );
+  const line = lineIn(SAID);
+  return isShown(line) ? line : lineIn(SAID_SHORT);
 };
 
 export const { contract: runQuery, describe: describeRunQuery } = asking({
@@ -180,8 +185,9 @@ export const { contract: runQuery, describe: describeRunQuery } = asking({
   line: runLine,
   output: QueryResult,
   wrong: (input) => {
-    if (rangeOf(input) === undefined) {
-      return "from and to are times as Grafana reads them: 2026-12-24T08:00:00Z (Z or +01:00, at most three decimals), 2026-12-24, epoch milliseconds in 13 digits, or now-1h, now/d";
+    const range = wrongRange(input);
+    if (range !== undefined) {
+      return range;
     }
     const own = RANGES.find((name) => Object.hasOwn(input.model, name));
     if (own !== undefined) {

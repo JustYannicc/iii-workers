@@ -161,6 +161,30 @@ test("a parameter cannot pass for another, nor for the worker's words", async ()
   );
 });
 
+test("several spaces in a name cannot fold into one, those of a query stay as they are", async () => {
+  const [run, twice] = await linesOf(
+    describeRunQuery,
+    ["Plat  form", "Plat   form"].map((datasourceName) => ({
+      datasource: "pg",
+      datasourceName,
+      model: { rawSql: "select  1" },
+    }))
+  );
+  assert.match(run ?? "", /"Plat \\u0020form" \(pg\).*"select {2}1"/u);
+  assert.match(twice ?? "", /"Plat \\u0020\\u0020form" \(pg\)/u);
+  const [fetched] = await linesOf(describeApiGetThrough, [
+    {
+      datasourceName: "Plat  form",
+      path: "/api/datasources/proxy/uid/pg/x",
+      query: { q: "a  b" },
+    },
+  ]);
+  assert.match(
+    fetched ?? "",
+    /"x\?q=a {2}b" through Grafana's "Plat \\u0020form"/u
+  );
+});
+
 test("two data sources whose names differ only in what nobody sees read differently", async () => {
   const names = [
     " ",
