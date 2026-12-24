@@ -281,17 +281,17 @@ export const AccountLine = ({
   const entries = menuOf(account.through ?? service, movesDefault);
   const cannot = account.cannot ?? [];
   const actsOn = entries.some((entry) => !cannot.includes(entry));
-  const signIn =
-    fix?.does === "confirm" || fix?.does === "app"
-      ? onFix
-      : () => {
-          onMenu("again");
-        };
+  /** Its button's work is not a sign-in, so it is there also where none can start. */
+  const fixes = fix?.does === "confirm" || fix?.does === "app";
+  const signIn = fixes
+    ? onFix
+    : () => {
+        onMenu("again");
+      };
   useRowPress(
     (account.through ?? service).id,
     account.id,
-    // An app's secret can be given also where no sign-in can start.
-    cannot.includes("again") && fix?.does !== "app" ? undefined : signIn
+    fixes || !cannot.includes("again") ? signIn : undefined
   );
   return (
     <li className="flex items-center gap-3 border-t py-2 first:border-t-0">
