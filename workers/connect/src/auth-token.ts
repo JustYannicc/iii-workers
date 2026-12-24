@@ -103,8 +103,13 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
       return yield* copyOnlyRefusal(named);
     }
     // "Nothing is there" would be wrong of an account the caller may have: it asks again.
-    if (calling._tag === "unknown" && named !== undefined) {
-      return yield* unavailable(named.id, say("owner-only.caller-unknown"));
+    // The part before the account may be any word (email::work), so it is no matter whether it
+    // names a service.
+    if (calling._tag === "unknown") {
+      return yield* unavailable(
+        named?.id ?? "connect",
+        say("owner-only.caller-unknown")
+      );
     }
     if (caller === undefined) {
       return null;

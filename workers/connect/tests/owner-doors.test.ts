@@ -356,6 +356,26 @@ const through = (id: string, name: string) =>
     })
   );
 
+test("auth::get_token says to ask again when the engine does not say who asks, whatever the provider is called", async () => {
+  const { run } = await world(shared);
+  const exit = await run(
+    Effect.all(
+      ["home", "home::main", "email::main"].map((asked) =>
+        outcome(authGetTokenLive.handler({ provider: asked }))
+      )
+    ).pipe(
+      Effect.provideService(CallingWorker, {
+        now: Effect.succeed({ _tag: "unknown" } as const),
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value,
+    exit.value.map(() => "ServiceUnavailable")
+  );
+});
+
 test("the request goes by the connection the engine stamped, whatever name the call has", async () => {
   const { run } = await world(shared);
   const connected = serve(
