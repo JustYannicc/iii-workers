@@ -112,13 +112,19 @@ Every function takes `account`, the name of a connected Atlassian account (the d
 
 |  | Generated | By hand | Which |
 | --- | --- | --- | --- |
-| Runs | 9 | 10 | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves, and filters and dashboards nobody else sees |
+| Runs | 9 | 10 | Starring a filter, the person's own preferences and columns, watching, a list of archived issues mailed to themselves, and filters and dashboards shared with nobody |
 | Asks | 104 | 8 | Issues, comments, worklogs, links, attachments, votes, filters and dashboards and whom they are shared with, boards, sprints, epics, versions, components, plans, projects, who is in a project's role, webhooks, the banner |
 | Refuses | 235 | 6 | See below |
 
-Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too, since others see who voted.
+Jira is a team's tool: a change mails the watchers, starts automation and shows in everybody's lists, so nearly every write asks. Voting asks too: a vote is a like, and others see it. Watching runs, since it is following: Jira tells nobody, though whoever may see the watchers sees the person among them.
 
-**What nobody else sees runs.** `jira::filters::*` and `jira::dashboards::*` change the person's private filters and dashboards. Before each change Jira has to say that the thing is theirs, that nobody else can see or change it, and that nobody else gets a filter's issues by mail; before something new is made, that the person's default sharing is private. If it says otherwise, or leaves any of it out, the call fails with `AsksFirst`, which names the generated function that does the same and asks. Sharing itself always asks.
+**What is shared with nobody runs.** `jira::filters::create`, `::update` and `::set-columns` and `jira::dashboards::*` keep to the person's private filters and dashboards.
+
+- Before a change, Jira has to say that the thing is theirs, that it is shared with nobody, to see or to edit, and that nobody else gets a filter's issues by mail. Before something new, the person's default sharing has to be private; a dashboard that others share with the person can be copied. If Jira says otherwise, or leaves any of it out, the call fails with `AsksFirst`, which names the generated function that does the same and asks.
+- Something new is sent as shared with nobody. If Jira's answer then leaves out who may edit it, `note` says so.
+- A filter's query is changed by `jira::api::update-filter`, which asks: an automation rule may run on the filter, act on other people's issues, and Jira does not say so.
+- Jira offers no way to look and write in one step. If the person shares the thing in the moment between, an update of its name or description takes that share away again, without `before` saying so, and new columns or a gadget show to whom it was shared with.
+- Jira admins can see private filters and dashboards all the same. Where a gadget stands may change with its title or colour: Atlassian does not say, and the worker cannot send it.
 
 **A call that asks carries names.** An id tells the person nothing, so the call says what each thing it names is called now, under `names`, and what is replaced or lost. Read them first; each function's contract lists the ones it wants:
 
@@ -177,8 +183,8 @@ Descriptions, comments and worklog comments are written as plain text (blank lin
 | `jira::users::search` | People by name or email, for an account id to assign or mention |  |
 | `jira::attachments::download` | An attachment's file as base64, with its name, type and size |  |
 | `jira::issues::watch`, `jira::issues::unwatch` | The person themselves watches an issue, or stops | runs |
-| `jira::filters::create`, `jira::filters::update`, `jira::filters::set-columns` | Save, change, set the columns of a filter only the person sees | runs |
-| `jira::dashboards::create`, `jira::dashboards::copy`, `jira::dashboards::update` | Make, copy, change a dashboard only the person sees | runs |
+| `jira::filters::create`, `jira::filters::update`, `jira::filters::set-columns` | Save a filter shared with nobody, change its name or description, set its columns | runs |
+| `jira::dashboards::create`, `jira::dashboards::copy`, `jira::dashboards::update` | Make, copy, change a dashboard shared with nobody | runs |
 | `jira::dashboards::add-gadget`, `jira::dashboards::update-gadget` | Add a gadget to such a dashboard, change its title or colour | runs |
 
 ### Generated: every documented operation
@@ -372,7 +378,7 @@ Where an operator does want one, the route is an app credential through connect 
 | `NotWhatWasApproved` | Something the call names is called otherwise now, or Jira did not say; `what` says which (`names.issue`), `reason` whether it `reads_otherwise` or is `unreadable`; `instead` what does it where Jira does not say. Nothing was changed | Read it again and ask anew |
 | `invalid_input` | The call does not fit: a field the function does not take, a name it lacks, nothing to change, or a line too long for the person to read. Nothing was sent | Its message names the field; correct the call |
 | `AsksFirst` | A filter or dashboard is not the person's alone, or Jira does not say so; `reason` says which. Nothing was changed | Call the function `function_id` names, which asks the person |
-| `MadeNotPrivate` | The filter or dashboard was made, and Jira's answer does not say that only the person sees it | Do not make it again; tell the person to look at its sharing |
+| `MadeNotPrivate` | The filter or dashboard was made, and Jira's answer does not say that it is shared with nobody | Do not make it again; tell the person to look at its sharing |
 | `NotOffered` | Atlassian's OAuth API does not offer this yet, a person's sign-in does not hold its scope, or the function always refuses; it names why and the route, and nothing was sent | Tell the person; see [What asks](#what-asks-what-runs-what-refuses), [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
 A generated function's input is checked against Atlassian's documented parameters before anything is sent; one that does not match fails the call without reaching Jira.
@@ -414,7 +420,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/contracts.ts`, `src/contracts/` | The hand-written functions' contracts; what they share; those that ask; worklogs; the routes not offered yet; the generated functions' exports, written by `pnpm --filter jira contracts` |
 | `src/site.ts`, `src/settings.ts` | Which site a call goes to; the settings |
 | `src/issues.ts`, `src/comments.ts`, `src/worklogs.ts`, `src/meta.ts` | The hand-written handlers |
-| `src/own.ts`, `src/private.ts` | The person's own filters, dashboards and watching; how it is known that nobody else sees them |
+| `src/own.ts`, `src/private.ts` | The person's own filters, dashboards and watching; how it is known that they are shared with nobody |
 | `src/rich-text.ts` | Plain text to Atlassian Document Format, with mentions |
 | `src/marks.ts`, `src/marks/` | What each generated write does in the person's name, its line and why; `by-hand.ts` for those written by hand |
 | `src/names/`, `src/before.ts` | What the things a call names are called now; what a change replaces |

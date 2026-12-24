@@ -77,13 +77,20 @@ const ownedBy = (
   return whose === person ? undefined : "not_theirs";
 };
 
-/** Why somebody else is mailed what the filter finds; Jira says how many subscribe, and who. */
+/** How many subscriptions Jira answers at most: a list as long may have more behind it. */
+const FULL_PAGE = 1000;
+
+/** Why somebody else may be mailed what the filter finds, by those Jira says subscribe to it. */
 const mailedTo = (
   subscriptions: typeof Filter.Type.subscriptions,
   person: string
 ): Reason | undefined => {
   const items = subscriptions?.items ?? undefined;
-  if (items === undefined || subscriptions?.size !== items.length) {
+  if (
+    items === undefined ||
+    subscriptions?.size !== items.length ||
+    items.length >= FULL_PAGE
+  ) {
     return "cannot_tell";
   }
   return items.every(
@@ -159,7 +166,13 @@ export const privateByDefault = (at: Site, asks: string) =>
     })
   );
 
-/** What was made, held to being private in Jira's own answer. */
+const EDITORS_UNSAID =
+  "Jira did not say whether somebody else may edit it. It was sent as shared with nobody, to see or to edit; tell the person, who can look at its sharing in Jira.";
+
+/**
+ * What was made, held to being private in Jira's own answer. It exists by now, so an answer that
+ * only leaves out who may edit it is no failure: it is handed back with that said.
+ */
 export const madePrivate = (
   what: "dashboard" | "filter",
   made: ReturnType<Site["send"]>
@@ -167,8 +180,16 @@ export const madePrivate = (
   made.pipe(
     service.as(Made),
     Effect.flatMap((thing) =>
-      openTo(thing) === undefined
-        ? Effect.succeed({ id: thing.id, name: thing.name })
+      openTo({ ...thing, editPermissions: thing.editPermissions ?? [] }) ===
+      undefined
+        ? Effect.succeed({
+            id: thing.id,
+            name: thing.name,
+            note:
+              (thing.editPermissions ?? undefined) === undefined
+                ? EDITORS_UNSAID
+                : null,
+          })
         : Effect.fail(new MadeNotPrivate({ id: thing.id, what }))
     )
   );
