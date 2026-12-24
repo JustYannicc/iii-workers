@@ -26,21 +26,13 @@ const TELLING = 8;
  * A calendar by its name, whole. Two may have one name, so a made one comes with the end of its id,
  * as its settings in Google Calendar show it, and any other with its address: a person's, or one
  * nobody can tell from a person's. The account's own, when the call names no calendar, comes alone.
- * Without `withId` a made one comes by its name alone, where another name beside it tells it apart.
  */
-export const calendarCalled = (
-  name: string,
-  id: string = PRIMARY,
-  withId = true
-) => {
+export const calendarCalled = (name: string, id: string = PRIMARY) => {
   if (id === PRIMARY || id === name) {
     return exact(name);
   }
   if (!isMade(id)) {
     return line`${exact(name)} of ${exact(id)}`;
-  }
-  if (!withId) {
-    return exact(name);
   }
   const its = id.slice(0, -MADE.length);
   return its.length > TELLING

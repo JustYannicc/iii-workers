@@ -341,20 +341,26 @@ test("changing what somebody may do always fits, says what they had and that pri
   const lines = await linesOf(describeUpdateRule, changes);
   for (const [at, input] of changes.entries()) {
     const line = lines[at] ?? "";
-    const [then = "", before = ""] = line.split(/ \((?:until now|was) /u);
+    const [then = "", before = ""] = line.split(/ \((?=until now|saw|was)/u);
     assert.ok(line.length <= 256, `${line.length}: ${line}`);
     assert.ok(line.endsWith(`. As account "${input.account}"`), line);
+    // What they had goes first, and only where it has no room.
+    const had = before.split(")")[0] ?? "";
+    assert.ok(
+      had !== "" || line.length > 256 - " (was reader, not private)".length,
+      line
+    );
     for (const [role, said] of [
-      [input.role, then],
-      [input.role_now, before.split(")")[0] ?? ""],
+      [input.role, then.split(". As account ")[0] ?? ""],
+      ...(had === "" ? [] : [[input.role_now, had] as const]),
     ] as const) {
       assert.equal(
-        /private(?: ones)? too/u.test(said),
+        /private(?: ones)? too|was writer$/u.test(said),
         role === "writer",
         line
       );
       assert.equal(
-        /private(?: ones only)? as busy/u.test(said),
+        /private(?: ones only)? as busy|was reader$/u.test(said),
         role === "reader",
         line
       );
@@ -374,7 +380,7 @@ test("another rule is said to give more only where a call takes something away",
     { ...change, role: "reader", role_now: "freeBusyReader" },
   ]);
   const other =
-    /another rule or a public calendar gives|Other rules may still/u;
+    /another rule or a public calendar gives|Other rules may give more/u;
   assert.match(less, other);
   assert.doesNotMatch(more, other);
 });
@@ -396,7 +402,7 @@ test("a private event is still read by its guests and by who may change all", as
   assert.match(changed, /PRIVATE.* on ALL dates of its series\. As/u);
 });
 
-test("that guests may invite others stands, by their number where not all fit, and Gmail's part goes first elsewhere", async () => {
+test("that guests may invite others stands, by their number where not all fit, and that Gmail may tell of an absence", async () => {
   const ordinary = {
     ...party,
     account: "a".repeat(25),
@@ -417,7 +423,10 @@ test("that guests may invite others stands, by their number where not all fit, a
     public_calendar: true,
     summary: ordinary.summary,
   });
-  assert.match(away, /Calendar is PUBLIC\. DECLINES new invitations/u);
+  assert.match(
+    away,
+    /on their PUBLIC calendar, to all who see it, maybe Gmail too\. DECLINES new/u
+  );
   assert.doesNotMatch(away, /refused/u);
 });
 
