@@ -112,7 +112,7 @@ const FixButton = ({
   readonly off: boolean;
   readonly onFix: () => void;
 }) =>
-  fix.does === "allow" ? (
+  fix.does === "allow" && !off ? (
     <Button
       nativeButton={false}
       render={
@@ -220,6 +220,7 @@ const LineFix = ({
   actsOn,
   called,
   check,
+  locked,
   onFix,
 }: {
   readonly account: Account;
@@ -227,21 +228,30 @@ const LineFix = ({
   readonly actsOn: boolean;
   readonly called: string;
   readonly check: Check | undefined;
+  readonly locked: boolean;
   readonly onFix: () => void;
 }) => {
   const { fix } = status;
   if (fix?.does === "check" && check !== undefined) {
-    return <CheckNow called={called} check={check} look="button" />;
+    return (
+      <CheckNow called={called} check={check} look="button" off={locked} />
+    );
   }
   return fix !== undefined && (actsOn || fix.does === "allow") ? (
     <FixButton
       called={called}
       fix={fix}
-      off={cannot?.some((entry) => STANDS_FOR[fix.does] === entry) === true}
+      off={
+        locked ||
+        cannot?.some((entry) => STANDS_FOR[fix.does] === entry) === true
+      }
       onFix={onFix}
     />
   ) : null;
 };
+
+/** Whether an entry of the menu leads to a change: the limits are only shown. */
+const changes = (entry: MenuEntry): boolean => entry !== "limits";
 
 const calledOf = (account: Account, service: Service): string =>
   account.through === undefined && account.nameless !== true
@@ -251,6 +261,7 @@ const calledOf = (account: Account, service: Service): string =>
 export const AccountLine = ({
   account,
   check,
+  locked = false,
   movesDefault,
   now,
   onFix,
@@ -261,6 +272,8 @@ export const AccountLine = ({
   readonly account: Account;
   /** What Check now asks, where its service or its worker can be asked. */
   readonly check: Check | undefined;
+  /** Whether its list is not this visit's yet: only what changes nothing can be pressed. */
+  readonly locked?: boolean;
   /** Whether it can be made the default: another account is. */
   readonly movesDefault: boolean;
   readonly now: number;
@@ -284,7 +297,7 @@ export const AccountLine = ({
   useRowPress(
     (account.through ?? service).id,
     account.id,
-    cannot.includes("again") ? undefined : signIn
+    locked || cannot.includes("again") ? undefined : signIn
   );
   return (
     <li className="flex items-center gap-3 border-t py-2 first:border-t-0">
@@ -307,7 +320,12 @@ export const AccountLine = ({
             account.checks === true &&
             fix?.does !== "check" &&
             check !== undefined ? (
-              <CheckNow called={called} check={check} look="link" />
+              <CheckNow
+                called={called}
+                check={check}
+                look="link"
+                off={locked}
+              />
             ) : null
           }
           now={now}
@@ -318,12 +336,13 @@ export const AccountLine = ({
         actsOn={actsOn}
         called={called}
         check={check}
+        locked={locked}
         onFix={onFix}
       />
       {actsOn && (
         <LineMenu
           called={called}
-          cannot={cannot}
+          cannot={locked ? entries.filter(changes) : cannot}
           entries={entries}
           onMenu={onMenu}
           whyNot={account.whyNot}

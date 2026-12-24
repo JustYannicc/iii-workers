@@ -88,6 +88,8 @@ Connect does not serve `GET /connect`. The http worker returns 404 without a red
 
 For an API key, press **Add account** on **Connections**, paste the key and choose **Connect**. Connect keeps the key in the secret store and assigns the account a name.
 
+The page shows its last lists at once when you come back to it in the same tab, and says **Updating…** until they are read again. Until then nothing that changes something can be pressed, and an account whose sign-in was open or unconfirmed shows no state. The tab keeps the lists in memory for an hour after you leave the page: names, email addresses and account ids, never a key or where a sign-in stands, and nothing in the browser's storage.
+
 **Sort by** lists the services by name, or puts the connected ones or those that need attention first. The browser remembers the choice.
 
 **A website sign-in that is still open** shows on its service's row, with **I'm signed in**, **Open the tab** and **Try again**, and **Add account** says to finish it first. Connect keeps it on the account from web-sessions' list (`active_sign_in`, `active_tab`, `active_until`), so it is there after a reload, with the Browser panel closed and in a second window. Only connect's own page gets it, as `signing_in` in `connect::accounts::list`.

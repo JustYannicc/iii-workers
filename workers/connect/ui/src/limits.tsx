@@ -1,7 +1,7 @@
 import { statusToneClasses } from "console-blocks/blocks/status-label";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtomValue } from "iii-effect-ui/react";
+import { useAtomValue, useStanding } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 
 import { limitWords } from "./limit-words.ts";
@@ -45,9 +45,9 @@ export const AccountLimits = ({
   row: AccountRow;
   suite: SuiteRow;
 }) => {
-  const snapshot = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(serviceLimits))
-  );
+  const read = useAtomValue(serviceLimits);
+  const { kind } = useStanding(read);
+  const snapshot = Option.getOrUndefined(AsyncResult.value(read));
   const entries =
     snapshot?.accounts.filter(
       (entry) => entry.suite === suite.id && entry.account === row.account
@@ -97,6 +97,13 @@ export const AccountLimits = ({
   return lines.length === 0 ? (
     none
   ) : (
-    <span className="flex flex-col gap-1">{lines}</span>
+    <span className="flex flex-col gap-1">
+      {lines}
+      {kind !== "fresh" && (
+        <span className={QUIET}>
+          {kind === "updating" ? "Updating…" : "This couldn't be updated."}
+        </span>
+      )}
+    </span>
   );
 };

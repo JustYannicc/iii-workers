@@ -1,0 +1,876 @@
+// @vitest-environment happy-dom
+// Connections opened, left and opened again in one tab: the last visit's rows are there at once and
+// never pass for this visit's. Nothing that changes something can be pressed until its list is
+// there, nothing of a sign-in comes back, and what was changed right before leaving is not undone.
+import assert from "node:assert/strict";
+
+import { constVoid } from "effect/Function";
+import type * as Schema from "effect/Schema";
+import { callNow } from "iii-effect-ui";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { act } from "react";
+import { onTestFinished, test, vi } from "vitest";
+
+import {
+  addClient,
+  linkNewKey,
+  leaveOutServices,
+  removeAccount,
+  removeClient,
+  removeService,
+  renameAccount,
+  setDefaultAccount,
+  setInput,
+  signIn,
+  signInHereFn,
+  stepsForget,
+  stepsRename,
+  webSignInFn,
+} from "../../src/contracts.ts";
+import { forNextVisit } from "../../ui/src/last-visit.ts";
+import type { McpAccountRow } from "../../ui/src/mcp-accounts.ts";
+import type { Installation } from "../../ui/src/page-lists.ts";
+import type { StepRow } from "../../ui/src/steps.ts";
+import type {
+  Account,
+  ClientEntry,
+  ServiceEntry,
+} from "../../ui/src/suites.ts";
+import {
+  answers,
+  chat,
+  keyAccount,
+  service,
+  withReadiness,
+} from "../service-answers.ts";
+import { mountConnections } from "./connections-page.ts";
+import {
+  accountsIn,
+  choose,
+  click,
+  dialog,
+  findButton,
+  has,
+  lineOf,
+  menuOf,
+  pressIn,
+} from "./flow-dom.ts";
+
+const LISTS = "connect::accounts::list";
+const APPS = "connect::connections::list";
+const STEPS = "connect::steps::list";
+const MCP = "connect::mcp-accounts::list";
+const READINESS = "connect::accounts::sign-in-readiness";
+const EMAIL = "ada@example.com";
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+/** An account the person named, which works, unless `over` says otherwise. */
+const account = (
+  id: string,
+  name: string,
+  over: Partial<Account> = {}
+): Account => {
+  const {
+    identity_unknown: _unknown,
+    key_unchecked: _unchecked,
+    ...rest
+  } = keyAccount(id, name);
+  return {
+    ...rest,
+    identity: { id: "u1", name: EMAIL },
+    named: true,
+    proof: "proved",
+    ...over,
+  };
+};
+
+const typesafe: Installation = {
+  name: "TypeSafe",
+  needs: [{ key: { setting: "api_key" } }],
+  settings: { configuration_id: "typesafe", field: "api_key" },
+  status: { state: "needs_attention" },
+  worker: "judge-typesafe",
+};
+
+const phone = (title: string): StepRow => ({
+  ...chat,
+  accounts: [{ account: "main", name: "", status: "connected", title }],
+});
+
+const cloud = (state: McpAccountRow["state"]): McpAccountRow => ({
+  by: "connect",
+  label: "clouds",
+  server: "cloud-clouds",
+  state,
+});
+
+const app = (suite: string): ClientEntry => ({
+  accounts_bound: [],
+  client_id: "client-1",
+  client_ref: "0123456789abcdef",
+  default: true,
+  name: "House app",
+  redirect_uri: "https://engine.example.com/connect/callback",
+  secret_set: true,
+  services: [suite],
+  state: "set",
+  suite,
+});
+
+interface World {
+  accounts: readonly Account[];
+  apps: readonly Installation[];
+  clients: readonly ClientEntry[];
+  mcp: readonly McpAccountRow[];
+  services: readonly ServiceEntry[];
+  steps: readonly StepRow[];
+}
+
+/** The console's tab, on an engine whose answers can be changed, held back or made to fail. */
+const tab = (over: Partial<World> = {}) => {
+  const world: World = {
+    accounts: [account("music", "songs"), account("site", "door")],
+    apps: [typesafe],
+    clients: [app("music")],
+    mcp: [cloud("connected")],
+    services: [
+      service("cloud", "Cloud", "mcp_client"),
+      service("music", "Music", "sign_in"),
+      service("site", "Site", "web"),
+    ],
+    steps: [phone("pocket")],
+    ...over,
+  };
+  const held = new Map<string, PromiseWithResolvers<undefined>>();
+  const failing = new Map<string, string>();
+  const extra = new Map<string, Schema.Json>();
+  const other = answers([]);
+  const client = fakeConsole(
+    withReadiness(async (id, payload) => {
+      await held.get(id)?.promise;
+      const code = failing.get(id);
+      if (code !== undefined) {
+        throw Object.assign(new Error(code), { code });
+      }
+      if (extra.has(id)) {
+        return extra.get(id);
+      }
+      switch (id) {
+        case LISTS: {
+          return { accounts: world.accounts };
+        }
+        case "connect::services::list": {
+          return { services: world.services };
+        }
+        case "connect::clients::list": {
+          return { clients: world.clients };
+        }
+        case APPS: {
+          return { workers: world.apps };
+        }
+        case STEPS: {
+          return { services: world.steps };
+        }
+        case MCP: {
+          return {
+            services: [
+              {
+                accounts: world.mcp,
+                guard: "ready",
+                guard_glob: "mcp::cloud-*::*",
+                mcp_client: "ready",
+                service: "cloud",
+              },
+            ],
+          };
+        }
+        default: {
+          return await other(id, payload);
+        }
+      }
+    })
+  );
+  const release = async (...ids: readonly string[]) => {
+    await act(async () => {
+      for (const id of ids) {
+        held.get(id)?.resolve(undefined);
+        held.delete(id);
+      }
+      await Promise.resolve();
+    });
+  };
+  return {
+    client,
+    /** What another function answers. */
+    extra,
+    fail: (id: string, code: string) => {
+      failing.set(id, code);
+    },
+    hold: (...ids: readonly string[]) => {
+      for (const id of ids) {
+        held.set(id, Promise.withResolvers<undefined>());
+      }
+    },
+    mend: () => {
+      failing.clear();
+    },
+    open: async (context?: Readonly<Record<string, string>>) => {
+      const page = await mountConnections(client, { context, panels: true });
+      return { ...page, text: () => page.container.textContent };
+    },
+    release,
+    world,
+  };
+};
+
+type Tab = ReturnType<typeof tab>;
+type Page = Awaited<ReturnType<Tab["open"]>>;
+
+const until = async (check: () => void) => {
+  // Outside act, which would hold back what the page draws until it ends.
+  await vi.waitFor(check, { timeout: 5000 });
+};
+
+/** Whether each of these buttons is off. */
+const off = (page: Page, names: readonly string[]) =>
+  names.map((name) => page.button(name).disabled);
+
+const isRead = (page: Page) => {
+  assert.doesNotMatch(page.text(), /Updating…/u);
+  assert.equal(page.button("Add account for Music").disabled, false);
+};
+
+/** Opens the page, waits until all of it was read, and leaves. */
+const seenOnce = async (over?: Partial<World>) => {
+  const engine = tab(over);
+  const first = await engine.open();
+  await until(() => {
+    isRead(first);
+    assert.match(first.text(), /TypeSafe/u);
+    assert.match(first.text(), /WhatsApp/u);
+    assert.equal(
+      findButton(first.container, "Add account for Cloud"),
+      first.button("Add account for Cloud")
+    );
+    if (engine.world.mcp.length > 0) {
+      lineOf(first.container, "clouds");
+    }
+  });
+  first.unmount();
+  return engine;
+};
+
+const showsIcon = (page: Page) =>
+  has(page.container, `img[src="data:image/png;base64,${PNG}"]`);
+
+/** The entries of an account's menu that can be pressed now; the menu is closed again. */
+const offered = async (page: Page, name: string) => {
+  const entries = await menuOf(page.container, name);
+  await pressIn(lineOf(page.container, name), `More for ${name}`);
+  return entries.filter((entry) => !entry.off).map((entry) => entry.name);
+};
+
+const headings = (page: Page) =>
+  [...page.container.querySelectorAll("h3")].map((each) => each.textContent);
+
+const STATES = /Connected|Needs sign-in|Error|Checking/u;
+
+// 1. What is kept, and what an account whose sign-in stood open shows of it.
+
+for (const [what, over] of [
+  [
+    "was open in a tab",
+    { signing_in: { tab: "tab-1" }, status: "needs_sign_in" },
+  ],
+  ["was open beside a session that works", { signing_in: { tab: "tab-1" } }],
+  [
+    "could not be confirmed",
+    {
+      not_confirmed: true,
+      reason: "We couldn't confirm it.",
+      status: "needs_sign_in",
+    },
+  ],
+] as const) {
+  test(`an account whose sign-in ${what} comes back with its name and no state, until this visit's list`, async () => {
+    const engine = await seenOnce({
+      accounts: [account("music", "songs"), account("site", "door", over)],
+    });
+    engine.hold(LISTS);
+    const back = await engine.open();
+    assert.match(lineOf(back.container, "songs").textContent, /Connected/u);
+    const line = lineOf(back.container, "door");
+    assert.doesNotMatch(line.textContent, STATES);
+    assert.doesNotMatch(back.text(), /couldn't confirm|did not confirm/iu);
+    assert.doesNotMatch(back.text(), /Sign in at Site|I'm signed in/u);
+    assert.doesNotMatch(back.text(), /Needs you/u);
+    await engine.release(LISTS);
+    await until(() => {
+      assert.match(
+        `${lineOf(back.container, "door").textContent}${back.text()}`,
+        "not_confirmed" in over ? /did not confirm/u : /I'm signed in/u
+      );
+    });
+  });
+}
+
+test("what is kept of the lists holds nothing of where a sign-in stands", () => {
+  const plain = account("music", "songs");
+  const kept = forNextVisit({
+    accounts: [
+      plain,
+      account("site", "one", { signing_in: { first: true, tab: "tab-1" } }),
+      account("site", "two", { not_confirmed: true, reason: "planted" }),
+    ],
+    clients: [],
+    services: [],
+  });
+  assert.deepEqual(kept.accounts[0], plain);
+  assert.doesNotMatch(
+    JSON.stringify(kept),
+    /signing_in|not_confirmed|tab-1|planted/u
+  );
+});
+
+test("the installed apps, this machine's services, the limits and the icons are there at once", async () => {
+  const engine = tab({
+    services: [
+      service("music", "Music", "sign_in"),
+      service("quaint", "Quaint", "key"),
+    ],
+  });
+  engine.extra.set("connect::site-icons::list", {
+    icons: [{ png_base64: PNG, service: "quaint" }],
+  });
+  engine.extra.set("connect::limits", {
+    accounts: [
+      {
+        account: "songs",
+        readings: [{ observed_at: 1, remaining: 12, unit: "credits" }],
+        service: "music",
+        suite: "music",
+      },
+    ],
+  });
+  const first = await engine.open();
+  await until(() => {
+    assert.ok(showsIcon(first));
+    assert.match(first.text(), /TypeSafe/u);
+    assert.match(first.text(), /pocket/u);
+  });
+  await choose(first.container, "songs", "Limits");
+  await until(() => {
+    assert.match(dialog().textContent, /12 credits left/u);
+  });
+  first.unmount();
+  engine.hold(
+    LISTS,
+    APPS,
+    STEPS,
+    "connect::limits",
+    "connect::site-icons::list"
+  );
+  const back = await engine.open();
+  assert.match(back.text(), /TypeSafe/u);
+  assert.match(back.text(), /pocket/u);
+  assert.ok(showsIcon(back));
+  // The limits change nothing, so they can be looked at meanwhile; they say how they stand too.
+  await choose(back.container, "songs", "Limits");
+  assert.match(dialog().textContent, /12 credits left.*Updating…/u);
+});
+
+// 2. What is never kept.
+
+test("the MCP accounts and the websites' readiness are never taken from the last visit", async () => {
+  const engine = await seenOnce();
+  engine.hold(MCP, LISTS);
+  const back = await engine.open();
+  assert.deepEqual(accountsIn(back.container).includes("clouds"), false);
+  assert.ok(accountsIn(back.container).includes("songs"));
+  await engine.release(MCP, LISTS);
+  await until(() => {
+    lineOf(back.container, "clouds");
+  });
+});
+
+test("the lists from before a sign-in that still waited when the person left are not shown again", async () => {
+  const engine = await seenOnce();
+  engine.extra.set("connect::accounts::attempt", {
+    service: "music",
+    state: "waiting",
+  });
+  const back = await engine.open({ attempt: "attempt-1", service: "music" });
+  // The page asks how it stands for as long as it waits: it can end once nobody is told.
+  await until(() => {
+    assert.ok(
+      engine.client.calls.some(
+        ({ functionId }) => functionId === "connect::accounts::attempt"
+      )
+    );
+  });
+  back.unmount();
+  engine.hold(LISTS);
+  const third = await engine.open();
+  assert.doesNotMatch(third.text(), /songs/u);
+});
+
+// 3. A sign-in's tab that came back.
+
+test("how a sign-in ended is said once this visit's list has its service", async () => {
+  const engine = await seenOnce();
+  engine.extra.set("connect::accounts::attempt", {
+    reason: { key: "sign-in.declined", text: "planted-words" },
+    service: "films",
+    state: "failed",
+  });
+  engine.world.services = [
+    ...engine.world.services,
+    service("films", "Films", "sign_in"),
+  ];
+  engine.hold(LISTS);
+  // Shown first are the last visit's lists, which don't have it.
+  const back = await engine.open({ attempt: "attempt-1", service: "films" });
+  assert.doesNotMatch(back.text(), /declined|Films/u);
+  await engine.release(LISTS);
+  await until(() => {
+    assert.match(back.text(), /Access to Films was declined/u);
+  });
+});
+
+// 4. Readiness is asked once, for this visit's rows.
+
+test("nothing is asked about the last visit's rows", async () => {
+  const engine = await seenOnce();
+  const asked = () =>
+    engine.client.calls.flatMap(({ functionId, payload }) =>
+      functionId === READINESS ? [JSON.stringify(payload)] : []
+    );
+  const before = asked().length;
+  engine.world.services = [
+    service("cloud", "Cloud", "mcp_client"),
+    service("music", "Music", "sign_in"),
+    service("films", "Films", "web"),
+  ];
+  engine.world.accounts = [account("music", "songs")];
+  engine.hold(LISTS);
+  const back = await engine.open();
+  assert.match(back.text(), /door/u);
+  assert.equal(asked().length, before);
+  await engine.release(LISTS);
+  await until(() => {
+    assert.deepEqual(asked().slice(before).toSorted(), [
+      JSON.stringify({ here: ["music"] }),
+      JSON.stringify({ web: ["films"] }),
+    ]);
+  });
+});
+
+// 5. The MCP accounts arrive last.
+
+for (const sort of ["name", "connected"] as const) {
+  test(`the last visit's rows and what needs the person are there at once, and stay put when the MCP accounts arrive (sorted by ${sort})`, async () => {
+    localStorage.setItem("connect.services-sort", sort);
+    onTestFinished(() => {
+      localStorage.clear();
+    });
+    const engine = await seenOnce({
+      accounts: [
+        account("music", "songs"),
+        account("site", "door", { status: "needs_sign_in" }),
+      ],
+    });
+    engine.hold(MCP);
+    const back = await engine.open();
+    const others = () => headings(back).filter((name) => name !== "Cloud");
+    const block = () =>
+      [...back.container.querySelectorAll("h2")].map(
+        (each) => each.textContent
+      );
+    const before = others();
+    assert.deepEqual(block(), ["Needs you", "Services"]);
+    assert.ok(before.includes("Music") && before.includes("WhatsApp"));
+    // This visit's own lists change nothing of it either.
+    await until(() => {
+      isRead(back);
+    });
+    assert.deepEqual(others(), before);
+    assert.deepEqual(block(), ["Needs you", "Services"]);
+    await engine.release(MCP);
+    await until(() => {
+      lineOf(back.container, "clouds");
+    });
+    assert.deepEqual(others(), before);
+    assert.deepEqual(block(), ["Needs you", "Services"]);
+    if (sort === "connected") {
+      // The one row that waited for them takes its own place, among the connected ones.
+      assert.ok(
+        headings(back).indexOf("Cloud") < headings(back).indexOf("Site")
+      );
+    }
+  });
+}
+
+// 6. A remembered row followed by a changed one.
+
+test("a row of this machine that changed since the last visit says only what it is now", async () => {
+  const engine = await seenOnce();
+  engine.world.steps = [phone("office")];
+  engine.hold(STEPS);
+  const back = await engine.open();
+  lineOf(back.container, "pocket");
+  await engine.release(STEPS);
+  await until(() => {
+    lineOf(back.container, "office");
+  });
+  assert.deepEqual(accountsIn(back.container).includes("pocket"), false);
+  assert.equal(has(back.container, '[role="alert"]'), false);
+  assert.equal(has(document, '[role="dialog"]'), false);
+  assert.deepEqual(
+    engine.client.calls.filter(({ functionId }) =>
+      /steps::(?:step|cancel|forget)$/u.test(functionId)
+    ),
+    []
+  );
+});
+
+// 7. The locks.
+
+const ON_LISTS = [
+  "Add account for Music",
+  "Add account for Site",
+  "Check now: songs",
+  "Add account for Cloud",
+];
+const ON_APPS = "Sign in again: Account at TypeSafe";
+
+test("every button waits for the list its row comes from, and for no other", async () => {
+  const engine = await seenOnce({
+    accounts: [
+      account("music", "songs"),
+      account("music", "tunes", { default: false, status: "needs_sign_in" }),
+      account("site", "door"),
+    ],
+  });
+  engine.hold(LISTS, APPS, STEPS);
+  const back = await engine.open();
+  const fixes = ["Sign in again: tunes", "Sign in again: Music (tunes)"];
+  assert.deepEqual(
+    off(back, [...ON_LISTS, ...fixes, ON_APPS]).every(Boolean),
+    true
+  );
+  assert.deepEqual(await offered(back, "songs"), ["Limits"]);
+  assert.deepEqual(await offered(back, "pocket"), ["Limits"]);
+  await back.press("OAuth apps");
+  const onApps = [
+    "Add OAuth app for Music",
+    "Edit House app",
+    "Remove House app",
+  ];
+  assert.deepEqual(off(back, onApps), [true, true, true]);
+  await engine.release(LISTS);
+  await until(() => {
+    assert.deepEqual(off(back, onApps), [false, false, false]);
+  });
+  await back.press("Accounts");
+  // The apps and this machine's services are still on their way: only their rows wait.
+  await until(() => {
+    assert.deepEqual(
+      off(back, [...ON_LISTS, ...fixes]),
+      [...ON_LISTS, ...fixes].map(() => false)
+    );
+  });
+  assert.match(back.text(), /Updating…/u);
+  assert.deepEqual(off(back, [ON_APPS]), [true]);
+  assert.deepEqual(await offered(back, "pocket"), ["Limits"]);
+  await engine.release(APPS, STEPS);
+  await until(() => {
+    assert.doesNotMatch(back.text(), /Updating…/u);
+    assert.deepEqual(off(back, [ON_APPS]), [false]);
+  });
+});
+
+test("a later read of the same visit locks nothing", async () => {
+  const engine = await seenOnce();
+  const back = await engine.open();
+  await until(() => {
+    isRead(back);
+  });
+  engine.hold(LISTS);
+  const reads = () =>
+    engine.client.calls.filter(({ functionId }) => functionId === LISTS).length;
+  const before = reads();
+  await act(async () => {
+    await engine.client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await until(() => {
+    assert.equal(reads(), before + 1);
+  });
+  isRead(back);
+});
+
+test("a later read that fails leaves this visit's rows usable, an open sign-in among them", async () => {
+  const engine = await seenOnce({
+    accounts: [
+      account("music", "songs"),
+      account("site", "door", { signing_in: { tab: "tab-1" } }),
+    ],
+  });
+  const back = await engine.open();
+  const finishes = () => findButton(back.container, "I'm signed in to Site");
+  await until(() => {
+    isRead(back);
+    assert.equal(finishes()?.disabled, false);
+  });
+  engine.fail(LISTS, "TIMEOUT");
+  await act(async () => {
+    await engine.client.fire("connect::accounts::on-checks-finished", {});
+  });
+  await until(() => {
+    assert.match(back.text(), /This may be out of date/u);
+  });
+  isRead(back);
+  assert.equal(finishes()?.disabled, false);
+});
+
+test("where the lists cannot be read again the rows stay locked, with why and Try again", async () => {
+  const engine = await seenOnce();
+  engine.fail(LISTS, "TIMEOUT");
+  const back = await engine.open();
+  await until(() => {
+    assert.match(back.text(), /This may be out of date/u);
+  });
+  assert.match(back.text(), /What's shown was read just now\./u);
+  // One thing is said of it, once.
+  assert.doesNotMatch(back.text(), /Updating…|Couldn’t update/u);
+  lineOf(back.container, "songs");
+  assert.ok(off(back, ON_LISTS).every(Boolean));
+  engine.mend();
+  await back.press("Try again");
+  await until(() => {
+    isRead(back);
+    assert.doesNotMatch(back.text(), /out of date/u);
+  });
+});
+
+for (const [id, said, locked] of [
+  [
+    STEPS,
+    /Couldn't read the services that sign in on this machine/u,
+    "Check now: pocket",
+  ],
+  [APPS, /Couldn't read the installed apps/u, ON_APPS],
+] as const) {
+  test(`${id} that cannot be read again leaves its rows, locked, with a Try again of its own`, async () => {
+    const engine = await seenOnce();
+    engine.fail(id, "TIMEOUT");
+    const back = await engine.open();
+    await until(() => {
+      assert.match(back.text(), said);
+      assert.equal(back.button("Add account for Music").disabled, false);
+    });
+    assert.doesNotMatch(back.text(), /Updating…/u);
+    assert.equal(back.button(locked).disabled, true);
+    engine.mend();
+    await back.press("Try again");
+    await until(() => {
+      assert.doesNotMatch(back.text(), said);
+      assert.equal(back.button(locked).disabled, false);
+    });
+  });
+}
+
+// 8. A remembered Connected is never passed off as live.
+
+test("while a remembered Connected is shown the page says that it is being updated, once", async () => {
+  const engine = await seenOnce();
+  engine.hold(LISTS);
+  const back = await engine.open();
+  assert.match(lineOf(back.container, "songs").textContent, /Connected/u);
+  assert.equal(back.text().match(/Updating…/gu)?.length, 1);
+  engine.world.accounts = [
+    account("music", "songs", { status: "needs_sign_in" }),
+  ];
+  await engine.release(LISTS);
+  await until(() => {
+    assert.match(lineOf(back.container, "songs").textContent, /Needs sign-in/u);
+  });
+  assert.doesNotMatch(back.text(), /Updating…/u);
+});
+
+// 9. The tab's memory only.
+
+test("nothing of the lists is written to the browser's storage", async () => {
+  localStorage.clear();
+  sessionStorage.clear();
+  const engine = await seenOnce();
+  const back = await engine.open();
+  await until(() => {
+    isRead(back);
+  });
+  assert.match(back.text(), new RegExp(EMAIL, "u"));
+  assert.deepEqual([localStorage.length, sessionStorage.length], [0, 0]);
+});
+
+// 10. A refusal, and what was changed right before leaving.
+
+test("a refused read clears the accounts, for this visit and the next", async () => {
+  const engine = await seenOnce();
+  engine.fail(LISTS, "FORBIDDEN");
+  const back = await engine.open();
+  await until(() => {
+    assert.match(back.text(), /Couldn't read the accounts/u);
+  });
+  assert.doesNotMatch(back.text(), /songs|door/u);
+  back.unmount();
+  engine.mend();
+  engine.hold(LISTS);
+  const third = await engine.open();
+  assert.doesNotMatch(third.text(), /songs|door/u);
+});
+
+test("an account removed right before leaving does not come back", async () => {
+  const engine = await seenOnce();
+  const back = await engine.open();
+  await until(() => {
+    isRead(back);
+  });
+  engine.hold(removeAccount.id, LISTS);
+  await choose(back.container, "songs", "Remove");
+  await pressIn(dialog(), "Remove");
+  assert.ok(
+    engine.client.calls.some(
+      ({ functionId }) => functionId === removeAccount.id
+    )
+  );
+  back.unmount();
+  const third = await engine.open();
+  assert.doesNotMatch(third.text(), /songs/u);
+});
+
+const at = { account: "songs", service: "music" };
+type Write = (iii: Tab["client"]["iii"]) => Promise<object>;
+/** The page's writes, each as it is sent, and what must not be shown from before it. */
+const WRITES: readonly (readonly [string, Write, RegExp])[] = [
+  [
+    "a rename",
+    async (iii) => await callNow(iii, renameAccount, { ...at, to: "hits" }),
+    /songs/u,
+  ],
+  [
+    "another default",
+    async (iii) => await callNow(iii, setDefaultAccount, at),
+    /songs/u,
+  ],
+  [
+    "services left out",
+    async (iii) =>
+      await callNow(iii, leaveOutServices, { ...at, left_out: ["music"] }),
+    /songs/u,
+  ],
+  [
+    "a description removed",
+    async (iii) => await callNow(iii, removeService, { service: "music" }),
+    /songs/u,
+  ],
+  [
+    "an app removed",
+    async (iii) =>
+      await callNow(iii, removeClient, {
+        client_ref: "0123456789abcdef",
+        suite: "music",
+      }),
+    /songs/u,
+  ],
+  [
+    "an app added",
+    async (iii) =>
+      await callNow(iii, addClient, {
+        client_id: "c",
+        name: "Mine",
+        suite: "music",
+      }),
+    /songs/u,
+  ],
+  [
+    "a pasted key",
+    async (iii) =>
+      await callNow(iii, linkNewKey, { key: "pasted", service: "music" }),
+    /songs/u,
+  ],
+  [
+    "an input given",
+    async (iii) =>
+      await callNow(iii, setInput, { ...at, input: "pin", text: "1234" }),
+    /songs/u,
+  ],
+  [
+    "a sign-in opened in a tab",
+    async (iii) => await callNow(iii, signIn, { service: "music" }),
+    /songs/u,
+  ],
+  [
+    "a sign-in opened in iii's browser",
+    async (iii) => await callNow(iii, signInHereFn, { service: "music" }),
+    /songs/u,
+  ],
+  [
+    "a website's sign-in",
+    async (iii) => await callNow(iii, webSignInFn, { service: "site" }),
+    /songs/u,
+  ],
+  [
+    "a phone unlinked",
+    async (iii) =>
+      await callNow(iii, stepsForget, { account: "main", service: chat.id }),
+    /pocket/u,
+  ],
+  [
+    "a phone's new name",
+    async (iii) =>
+      await callNow(iii, stepsRename, {
+        account: "main",
+        service: chat.id,
+        title: "Work",
+      }),
+    /pocket/u,
+  ],
+];
+
+for (const [what, write, old] of WRITES) {
+  test(`${what}, right before leaving, is not undone on the next visit`, async () => {
+    const engine = await seenOnce();
+    const back = await engine.open();
+    await until(() => {
+      isRead(back);
+    });
+    const before = engine.client.calls.length;
+    // Not answered by the time the page closes.
+    void write(engine.client.iii).catch(constVoid);
+    await vi.waitFor(() => {
+      assert.ok(engine.client.calls.length > before);
+    });
+    back.unmount();
+    engine.hold(LISTS, STEPS);
+    const third = await engine.open();
+    assert.doesNotMatch(third.text(), old);
+  });
+}
+
+test("Coding agents keeps nothing", async () => {
+  const engine = tab();
+  engine.extra.set("connect::mcp-clients::shown", {
+    clients: [{ id: "agent-1", label: "Laptop", made: "2026-01-01T00:00:00Z" }],
+  });
+  const first = await engine.open();
+  await first.open("connect-coding-agents");
+  await until(() => {
+    assert.match(first.text(), /Laptop/u);
+  });
+  first.unmount();
+  engine.hold("connect::mcp-clients::shown");
+  const back = await engine.open();
+  await back.open("connect-coding-agents");
+  assert.doesNotMatch(back.text(), /Laptop/u);
+  await click(back.container);
+});

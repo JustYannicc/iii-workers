@@ -22,6 +22,7 @@ export const ServiceRow = ({
   children,
   checkOf,
   heading,
+  locked = false,
   logo,
   now,
   onAdd,
@@ -38,6 +39,8 @@ export const ServiceRow = ({
   readonly checkOf?: ((account: Account) => Check | undefined) | undefined;
   /** What it is called where its service has a row above it already. */
   readonly heading?: string | undefined;
+  /** Whether its list is not this visit's yet: nothing that changes something can be pressed. */
+  readonly locked?: boolean | undefined;
   readonly logo: ReactNode;
   readonly now: number;
   readonly onAdd: () => void;
@@ -55,7 +58,7 @@ export const ServiceRow = ({
           <Button
             aria-label={`Add account for ${heading ?? service.name}`}
             className="ml-auto"
-            disabled={busy || service.blocked !== undefined}
+            disabled={busy || locked || service.blocked !== undefined}
             onClick={onAdd}
             size="sm"
             variant="outline"
@@ -82,6 +85,7 @@ export const ServiceRow = ({
                 account.isDefault !== true && hasSiblings(accounts, account)
               }
               key={`${account.through?.id ?? ""}/${account.id}`}
+              locked={locked}
               now={now}
               onFix={() => {
                 onFix(account);

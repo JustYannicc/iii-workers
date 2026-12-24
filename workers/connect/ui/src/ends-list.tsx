@@ -63,6 +63,7 @@ export const EndsList = ({
               {button !== undefined && (
                 <Button
                   aria-label={`${button}: ${who}`}
+                  disabled={account.locked === true}
                   onClick={() => {
                     onRenew(account);
                   }}

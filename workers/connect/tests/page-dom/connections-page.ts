@@ -130,7 +130,7 @@ export const mountConnections = async (
     assert.equal(container.querySelector("h1")?.textContent, page.title);
   };
   await open("connect-accounts", options.context);
-  /** The page as a reload makes it: drawn anew, with nothing it remembered. */
+  /** The page left and opened again in the same tab: made anew, with its last lists if it kept them. */
   const reload = async () => {
     act(() => {
       root.render(null);

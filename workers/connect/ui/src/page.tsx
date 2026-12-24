@@ -54,6 +54,7 @@ import { McpFlow } from "./one-flow/mcp-flow.tsx";
 import { StepFlow } from "./one-flow/step-flow.tsx";
 import { SuiteFlow } from "./one-flow/suite-flow.tsx";
 import { sendsInFlight } from "./one-send.ts";
+import { Updating, useIsOld, useReadWhen } from "./outdated.tsx";
 import { PaneContext, usePane } from "./pane-visible.ts";
 import type { ConsoleUi } from "./register.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
@@ -68,6 +69,7 @@ import {
   webReadiness,
   hereFallback,
   installed,
+  listsAreOld,
   checkAgain,
   continueSignIn,
   discardSignIn,
@@ -141,6 +143,68 @@ const Notice = ({
   </div>
 );
 
+const TryAgain = ({ onPress }: { onPress: () => void }) => (
+  <Button onClick={onPress} size="sm" variant="outline">
+    Try again
+  </Button>
+);
+
+/** Which of the lists the rows come from could not be read again, each with what is shown instead. */
+const NotRead = ({
+  apps,
+  lists,
+  now,
+  onRetry,
+  steps,
+}: {
+  /** Whether the installed apps could not be read. */
+  apps: boolean;
+  /** Why the accounts could not be read. */
+  lists: string | null;
+  now: number;
+  /** Reads the accounts again. */
+  onRetry: () => void;
+  /** That the services of this machine could not be read. */
+  steps: string | null;
+}) => {
+  const listsRead = useReadWhen(snapshot, now);
+  const stepsRead = useReadWhen(stepRows, now);
+  const appsRead = useReadWhen(installed, now);
+  const readSteps = useAtomRefresh(stepRows);
+  const readApps = useAtomRefresh(installed);
+  return (
+    <>
+      {lists !== null && (
+        <Notice
+          action={<TryAgain onPress={onRetry} />}
+          detail={listsRead === undefined ? lists : `${lists} ${listsRead}`}
+          headline="This may be out of date: the last read failed."
+          tone="warning"
+        />
+      )}
+      {steps !== null && (
+        <Notice
+          action={<TryAgain onPress={readSteps} />}
+          detail={
+            stepsRead ??
+            "Accounts signed in on this machine may be missing below until it reads again."
+          }
+          headline={steps}
+          tone="warning"
+        />
+      )}
+      {apps && (
+        <Notice
+          action={<TryAgain onPress={readApps} />}
+          detail={appsRead ?? "Some services may be missing."}
+          headline="Couldn't read the installed apps."
+          tone="warning"
+        />
+      )}
+    </>
+  );
+};
+
 const LoadingAccounts = () => (
   <Card aria-busy="true">
     <CardContent>
@@ -151,12 +215,23 @@ const LoadingAccounts = () => (
   </Card>
 );
 
-/** Whether every list the rows come from has answered once, or failed to. */
+/**
+ * Whether every list the rows come from has answered once, or failed to. A page that opened with the
+ * last visit's rows doesn't wait for the MCP accounts, which are never kept: its rows have their
+ * places and keep them, and those accounts come into theirs, as on a first visit.
+ */
 const useSettled = () => {
+  const [settled, setSettled] = useState(false);
+  const cameBack = useAtomValue(listsAreOld);
   const apps = AsyncResult.isInitial(useAtomValue(installed));
   const mcp = AsyncResult.isInitial(useAtomValue(mcpAccountRows));
   const steps = AsyncResult.isInitial(useAtomValue(stepRows));
-  return !(apps || mcp || steps);
+  const now = settled || !(apps || steps || (mcp && !cameBack));
+  // Once is enough: this visit's lists arriving before the MCP accounts change nothing of it.
+  if (now !== settled) {
+    setSettled(now);
+  }
+  return now;
 };
 
 /** Whether a list the accounts come from is being read, a first time or again. */
@@ -254,6 +329,8 @@ const Body = ({
   const checkSites = useAtomRefresh(webReadiness);
   const now = useNow();
   const settled = useSettled();
+  const locked = useAtomValue(listsAreOld);
+  const stepsLocked = useIsOld(stepRows);
   const { rows } = useMemo(
     () =>
       data === null
@@ -283,11 +360,7 @@ const Body = ({
         : [],
     [data, rows, settled, stepPhases, waiting]
   );
-  const tryAgain = (
-    <Button onClick={refresh} size="sm" variant="outline">
-      Try again
-    </Button>
-  );
+  const tryAgain = <TryAgain onPress={refresh} />;
   if (data === null && error !== null) {
     return (
       <Card>
@@ -355,6 +428,7 @@ const Body = ({
               ),
         clickedHere: clickedHere[suite.id],
         fallen: fallen[suite.id] === true,
+        locked,
         openTab,
         reading: readingAccounts,
         retry:
@@ -395,28 +469,13 @@ const Body = ({
           tone={data.warning.code === "http_exposed" ? "bad" : "warning"}
         />
       )}
-      {error !== null && (
-        <Notice
-          action={tryAgain}
-          detail={error}
-          headline="This may be out of date: the last read failed."
-          tone="warning"
-        />
-      )}
-      {steps.error !== null && (
-        <Notice
-          detail="Accounts signed in on this machine may be missing below until it reads again."
-          headline={steps.error}
-          tone="warning"
-        />
-      )}
-      {failed && (
-        <Notice
-          tone="warning"
-          headline="Couldn't read the installed apps."
-          detail="Some services may be missing. Open this page again to try again."
-        />
-      )}
+      <NotRead
+        apps={failed}
+        lists={error}
+        now={now}
+        onRetry={refresh}
+        steps={steps.error}
+      />
       {mcpFailed && (
         <Notice
           tone="warning"
@@ -437,6 +496,7 @@ const Body = ({
       {hasRows && (
         <AccountsAndApps
           give={give}
+          locked={locked}
           problems={problems}
           suites={rows.flatMap((row) => row.suites)}
           target={panelContext?.id}
@@ -447,7 +507,12 @@ const Body = ({
                 new Set(askingOf(ends).map(({ shown: { service } }) => service))
               }
               renderNeeds={(reach) => (
-                <NeedsYou all={ends} reach={reach} reading={reading} />
+                <NeedsYou
+                  all={ends}
+                  locked={(from) => (from === "step" ? stepsLocked : locked)}
+                  reach={reach}
+                  reading={reading}
+                />
               )}
               settled={settled}
               panelContext={panelContext}
@@ -460,6 +525,7 @@ const Body = ({
                 service.manual === undefined ? (
                   <McpFlow
                     key={service.id}
+                    locked={locked}
                     logo={
                       <RowLogo declared={service.logo} service={service.id} />
                     }
@@ -521,6 +587,7 @@ export const AccountsPage = ({
   const { LiveRegion, PageHeader, PageMain, PageShell, Confirmation } = ui;
   const { confirm } = useRowDialogs();
   const { data, error } = useAtomValue(shown);
+  const areOld = useAtomValue(listsAreOld);
   const steps = useStepRows();
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
   const { pane, rootRef } = usePane();
@@ -542,13 +609,15 @@ export const AccountsPage = ({
     };
   }, [reviewing, refresh]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
-  // A tab that came back from a sign-in: its row says how that ended, once.
+  // A tab that came back from a sign-in: its row says how that ended, once. Asked of this visit's
+  // lists alone: it counts as said even where they don't have the service.
   useEffect(() => {
-    const wait = data === null ? undefined : takeReturn(panelContext, data);
+    const wait =
+      data === null || areOld ? undefined : takeReturn(panelContext, data);
     if (wait !== undefined) {
       dispatch(wait);
     }
-  }, [panelContext, data, dispatch]);
+  }, [areOld, panelContext, data, dispatch]);
   const problems = useAtomValue(suiteProblems);
   const leaving = usePanelReturn(rootRef, useAtomRefresh(webReadiness));
   const openingMcp = usePanelReturn(rootRef, useAtomRefresh(mcpAccountRows));
@@ -838,6 +907,7 @@ export const AccountsPage = ({
       />
       <PageMain>
         <PageScroll label="Connections">
+          <Updating />
           <Blocks>
             <div
               className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"
@@ -845,7 +915,7 @@ export const AccountsPage = ({
             >
               <PaneContext value={pane}>
                 <ReadinessContext value={readiness}>
-                  <DescriptionRemoval confirm={confirm}>
+                  <DescriptionRemoval confirm={confirm} locked={areOld}>
                     <Confirmation>
                       <Body
                         ui={ui}

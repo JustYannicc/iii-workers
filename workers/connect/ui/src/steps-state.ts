@@ -27,7 +27,12 @@ import {
   stepsWorkersChanged,
 } from "../../src/contracts.ts";
 import { untilEnded } from "./attempt-state.ts";
-import { attemptWords, inWords, NOT_CONNECTED } from "./failure-words.ts";
+import {
+  attemptWords,
+  inWords,
+  leavesLast,
+  NOT_CONNECTED,
+} from "./failure-words.ts";
 import { stepsForPage, withStepNames } from "./page-lists.ts";
 import { announcement } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
@@ -83,7 +88,13 @@ export const stepRows = live(
     removeService,
     stepsRename,
     stepsWorkersChanged,
-  ]
+  ],
+  {
+    // What a sign-in or a removal changes is told to an open page only.
+    outdatedBy: [stepsCheck, stepsForget, stepsStep],
+    remember: "steps",
+    unavailable: leavesLast,
+  }
 );
 
 /**

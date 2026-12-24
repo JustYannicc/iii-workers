@@ -27,7 +27,7 @@ export const registerPages = (
     // Page ids are one namespace across every worker's pages: gateway's Models page is "accounts".
     id: CONNECTIONS_PAGE,
     render: (props) => (
-      <ConsolePage host={host} remember={false}>
+      <ConsolePage host={host}>
         <ui.Confirmation>
           <AccountsPage ui={ui} {...props} panels={host.panels} />
         </ui.Confirmation>

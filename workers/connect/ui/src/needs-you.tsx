@@ -66,11 +66,14 @@ const useSigningIn = (
 
 export const NeedsYou = ({
   all,
+  locked,
   reach,
   reading,
 }: {
   /** Every account of the page (listedEnds). */
   all: readonly ListedEnd[];
+  /** Whether the list an account comes from is not this visit's yet. */
+  locked: (from: ListedEnd["from"]) => boolean;
   reach: Reach;
   /** Whether a list the accounts come from is being read again. */
   reading: boolean;
@@ -94,8 +97,9 @@ export const NeedsYou = ({
   }, [lineGone, started]);
   return (
     <EndsList
-      accounts={all.map(({ shown }) => ({
+      accounts={all.map(({ from, shown }) => ({
         ...shown,
+        locked: locked(from),
         signingIn: signingIn.has(endKey(shown)),
       }))}
       onMore={() => {

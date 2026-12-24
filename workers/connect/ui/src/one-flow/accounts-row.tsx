@@ -102,6 +102,7 @@ export const AccountsRow = ({
         const row = suite.accounts.find((each) => each.account === account.id);
         return row && { row, suite };
       }}
+      locked={main.page.locked}
       logo={logo}
       now={now}
       onAdd={onAdd}

@@ -19,12 +19,14 @@ import {
   query,
   requireConnected,
   tabReturn,
+  visit,
 } from "iii-effect-ui";
 import { call, reconnects } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
 import type { CallFailed } from "iii-effect/contract";
 
 import {
+  accountAttempt,
   accountChanged,
   attemptEnded,
   checkAccount,
@@ -96,6 +98,7 @@ import {
   signInUnread,
   GENERIC,
   inWords,
+  leavesLast,
   NOT_CONNECTED,
   hereNoteWords,
   notHereWords,
@@ -113,6 +116,7 @@ import {
   reportsVault,
   vaultStatus,
 } from "./keeper.ts";
+import { forNextVisit, isOld } from "./last-visit.ts";
 import { rowTitle } from "./look.ts";
 import {
   connectedWords,
@@ -163,27 +167,30 @@ import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
 import { webBlock } from "./web-readiness.ts";
 import type { WebOptions, WebReadiness } from "./web-readiness.ts";
 
-export const serviceLimits = query(listLimits, {}, [
-  tabReturn,
-  limitsChanged,
-  accountChanged,
-]);
+// Nobody may observe these two, but neither answer holds a secret, so both are kept for the next
+// visit: figures and times by the account's name, and the sites' own pictures.
+export const serviceLimits = query(
+  listLimits,
+  {},
+  [tabReturn, limitsChanged, accountChanged],
+  { remember: true }
+);
 
-export const siteIcons = query(listSiteIcons, {}, [
-  registerService,
-  removeService,
-  siteIconsChanged,
-]);
+export const siteIcons = query(
+  listSiteIcons,
+  {},
+  [registerService, removeService, siteIconsChanged],
+  { remember: true }
+);
 
 export const iconSources = Atom.make((get) => {
-  const response = get(siteIcons);
-  const sources = new Map<string, string>();
-  if (AsyncResult.isSuccess(response)) {
-    for (const { service, png_base64 } of response.value.icons) {
-      sources.set(service, `data:image/png;base64,${png_base64}`);
-    }
-  }
-  return sources;
+  const read = Option.getOrUndefined(AsyncResult.value(get(siteIcons)));
+  return new Map(
+    read?.icons.map(({ service, png_base64 }) => [
+      service,
+      `data:image/png;base64,${png_base64}`,
+    ])
+  );
 });
 
 /**
@@ -220,12 +227,41 @@ const READ_TIMEOUT = "20 seconds";
 const READ: CallOptions = { timeout: READ_TIMEOUT };
 
 /**
- * The lists, read together whenever one of CHANGES runs: one set of observers for the page, and
- * never a fresh list beside a stale one.
+ * What also changes the lists though the page does not read again on it: the functions that take a
+ * pasted secret, which nobody may observe, and those that start a sign-in or ask how it stands,
+ * since it can end once the page is closed. Lists read before one of them are not shown on the next
+ * visit, so nothing the person did here comes back undone.
  */
-export const snapshot = live(
-  () =>
-    inWords(
+const OUTDATES = [
+  accountAttempt,
+  addClient,
+  codeSignIn,
+  linkNewKey,
+  setInput,
+  signIn,
+  signInHereFn,
+  signInTab,
+  updateClient,
+  webCheckFn,
+  webContinueFn,
+  webDiscardFn,
+  webSignInFn,
+] as const;
+
+/** This visit's lists as they were read, by what is kept of each. It ends with the page. */
+const wholeLists = Atom.make(() => new WeakMap<Snapshot, Snapshot>()).pipe(
+  Atom.keepAlive
+);
+
+/**
+ * The lists, read together whenever one of CHANGES runs: one set of observers for the page, and
+ * never a fresh list beside a stale one. Only what forNextVisit leaves of them is an answer the
+ * page's memory sees.
+ */
+const keptLists = live(
+  (get) => {
+    const whole = get.once(wholeLists);
+    return inWords(
       Effect.all(
         {
           accounts: call(accountsForPage, {}, READ),
@@ -244,18 +280,31 @@ export const snapshot = live(
         if (services.unavailable.workers.length > 0) {
           data.unavailable = services.unavailable.workers;
         }
-        return data;
+        const kept = forNextVisit(data);
+        whole.set(kept, data);
+        return kept;
       })
-    ),
-  CHANGES
+    );
+  },
+  CHANGES,
+  { outdatedBy: OUTDATES, remember: "lists", unavailable: leavesLast }
 );
+
+/** The lists: this visit's whole, or before they are there what was kept of the last one's. */
+export const snapshot = Atom.transform(keptLists, (get, lists) =>
+  AsyncResult.map(get(lists), (kept) => get.once(wholeLists).get(kept) ?? kept)
+);
+
+/** Whether the lists are still those of the last visit: nothing is asked about them, or done. */
+export const listsAreOld = Atom.make((get) => isOld(get(snapshot), get(visit)));
 
 export const installed = live(
   () =>
     inWords(call(listConnections, {}, READ)).pipe(
       Effect.map(({ workers }) => workers)
     ),
-  [keeperSettingsChanged, stepsWorkersChanged]
+  [keeperSettingsChanged, stepsWorkersChanged],
+  { remember: "apps", unavailable: leavesLast }
 );
 
 type VaultState = NonNullable<Installation["status"]>;
@@ -341,7 +390,8 @@ const mcpList = query(
     mcpAccountsSignOut,
     stepsWorkersChanged,
   ],
-  READ
+  // It says how each account's sign-in stands, which is never taken from an earlier visit.
+  { ...READ, remember: false }
 );
 
 const mcpWorkers = consoleRuntime.atom(changes([stepsWorkersChanged]));
@@ -1789,7 +1839,8 @@ const rowsAsked = Atom.make((get): string | undefined => {
   if (error !== null) {
     return FAILED;
   }
-  if (data === null) {
+  // Asked once, about this visit's rows: never first about those of the last one.
+  if (data === null || get(listsAreOld)) {
     return;
   }
   const { accounts, clients, services } = data;

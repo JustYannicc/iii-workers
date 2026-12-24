@@ -132,6 +132,9 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
  * keeps the account from being used, then what a real request to the service last showed.
  */
 export const statusFrom = (suite: SuiteRow, row: AccountRow): Status => {
+  if (row.unsaid === true) {
+    return {};
+  }
   // An account that still works goes on saying so while it signs in again.
   if (row.openSignIn !== undefined && waits(row)) {
     return {

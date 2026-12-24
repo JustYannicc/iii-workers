@@ -5,7 +5,7 @@
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
 import { isServiceAccount } from "../../src/contracts.ts";
 import type {
-  ServiceAccountRow as Account,
+  ServiceAccountRow,
   listAccounts,
   listClients,
   listServices,
@@ -20,7 +20,11 @@ import { appOf } from "./oauth-client-rows.ts";
 import type { Installation } from "./page-lists.ts";
 import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
-export type { ServiceAccountRow as Account } from "../../src/contracts.ts";
+/** An account as connect lists it, or as the page kept it from the person's last visit. */
+export type Account = ServiceAccountRow & {
+  /** Kept from the last visit, when a sign-in of it was open or unconfirmed: nothing says how it is. */
+  readonly unsaid?: true;
+};
 
 /** One service connect offers: an entry of what connect::services::list returns. */
 export type ServiceEntry =
@@ -206,6 +210,8 @@ export interface AccountRow {
   };
   /** Which trouble it has, where connect knows it by name. */
   readonly trouble?: NonNullable<Account["trouble"]>;
+  /** Nothing is said of how it is until this visit's list is there. */
+  readonly unsaid?: true;
   /** Its sign-in is not offered for the moment, while one of the row is being checked. */
   readonly settling?: true;
   /** The names of the suite's services it has on. */
@@ -676,6 +682,21 @@ const givenWithKey = (
       };
 };
 
+/** What an account's row says of how it is, taken away: its name and what it is for stay. */
+const withoutState = (row: AccountRow): AccountRow => {
+  const {
+    checkEnded: _ended,
+    deliveryPending: _pending,
+    proof: _proof,
+    provedAt: _proved,
+    seenAt: _seen,
+    told: _told,
+    trouble: _trouble,
+    ...rest
+  } = row;
+  return { ...rest, inputs: [], needsPerson: false, unsaid: true };
+};
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
@@ -755,7 +776,7 @@ const accountRow = (
       );
     }
   }
-  return row;
+  return account.unsaid === true ? withoutState(row) : row;
 };
 
 /** The suite's services as a checklist, when one consent can cover several of them. */

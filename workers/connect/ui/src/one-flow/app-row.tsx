@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { settingsOf } from "../app-settings.ts";
 import { RowLogo } from "../connection-logo.tsx";
+import { useIsOld } from "../outdated.tsx";
 import type { Installation } from "../page-lists.ts";
 import { installationName } from "../service-list.ts";
 import { checkInstalledVault, installed } from "../state.ts";
@@ -22,6 +23,7 @@ const nothing = () => {
 export const AppRow = ({ app }: { readonly app: Installation }) => {
   const [check, request] = useAtom(checkInstalledVault);
   const listing = useAtomValue(installed);
+  const locked = useIsOld(installed);
   const [open, setOpen] = useState<{ readonly own?: string }>();
   const name = installationName(app);
   const service = appServiceFrom(app, name);
@@ -65,6 +67,7 @@ export const AppRow = ({ app }: { readonly app: Installation }) => {
         onHappen: nothing,
       }}
       flow={open && opened(service, [])}
+      locked={locked}
       logo={<RowLogo service={app.worker} />}
       now={0}
       onAdd={() => {

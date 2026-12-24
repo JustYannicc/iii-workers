@@ -57,6 +57,8 @@ export interface EndsAccount {
   readonly account: string;
   readonly ends?: AccountEnd | undefined;
   readonly how: RenewKind;
+  /** Its list is not this visit's yet: its button waits for that. */
+  readonly locked?: boolean | undefined;
   /** The person gave it its name. */
   readonly named: boolean;
   /** It stopped working and only its person can renew it. */

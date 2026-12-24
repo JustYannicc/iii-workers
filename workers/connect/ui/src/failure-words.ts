@@ -11,6 +11,7 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { noAnswer } from "iii-effect-ui";
 
 import { blockedSiteWords } from "../../src/connection-status.ts";
 import type {
@@ -26,12 +27,20 @@ import { webAccountsPhrases } from "../../src/phrases/web-accounts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
 
-/** A sentence the page itself says, as a failure: shown as it is. */
-export class SaidHere extends Data.TaggedError("SaidHere")<{
-  readonly message: string;
+interface Said {
+  message: string;
   /** The service list supplies the explanation, even if the row changes tabs. */
-  readonly serviceNotReady?: true;
-}> {}
+  serviceNotReady?: true;
+  /** The call it is about got no answer, so what was read before may still be so. */
+  unanswered?: true;
+}
+
+/** A sentence the page itself says, as a failure: shown as it is. */
+export class SaidHere extends Data.TaggedError("SaidHere")<Readonly<Said>> {}
+
+/** Whether a read's failure leaves what it answered before standing: any other clears it. */
+export const leavesLast = (failure: Error): boolean =>
+  failure instanceof SaidHere ? failure.unanswered === true : noAnswer(failure);
 
 /** What any failure the page has no sentence of its own for is said as. */
 export const GENERIC =
@@ -855,10 +864,14 @@ export const inWords = <A, E extends Failure, R>(
 ) =>
   effect.pipe(
     Effect.mapError((failure) => {
-      const message = wordsFor(failure, name);
-      return failure instanceof SaidHere && failure.serviceNotReady === true
-        ? new SaidHere({ message, serviceNotReady: true })
-        : new SaidHere({ message });
+      const said: Said = { message: wordsFor(failure, name) };
+      if (failure instanceof SaidHere && failure.serviceNotReady === true) {
+        said.serviceNotReady = true;
+      }
+      if (failure instanceof Error && leavesLast(failure)) {
+        said.unanswered = true;
+      }
+      return new SaidHere(said);
     }),
     Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
   );
