@@ -5,10 +5,12 @@ import { once } from "node:events";
 import {
   lstatSync,
   mkdirSync,
+  readFileSync,
   readlinkSync,
   renameSync,
   unlinkSync,
 } from "node:fs";
+import type { Stats } from "node:fs";
 import type { Server } from "node:http";
 import path from "node:path";
 
@@ -31,22 +33,67 @@ const has = (mode: number, bits: number) =>
 /** How many links a path may lead through, as Linux has it. */
 const MOST_LINKS = 40;
 
+/** One line of uid_map: the first number here, the first outside, and how many. */
+const UID_LINE = /^\s*(?<first>\d+)\s+\d+\s+(?<count>\d+)\s*$/u;
+
+/**
+ * Whether a user has a number in this process's user namespace. A service manager can start the worker in
+ * one that knows no user but the worker's own: root's files then show the same number there as those of
+ * any other user it does not know.
+ */
+export const knownIn = (uidMap: string) => {
+  const ranges = uidMap.split("\n").flatMap((line) => {
+    const found = UID_LINE.exec(line)?.groups;
+    return found === undefined
+      ? []
+      : [{ count: Number(found.count), first: Number(found.first) }];
+  });
+  return (uid: number) =>
+    ranges.some(({ count, first }) => uid >= first && uid < first + count);
+};
+
+/** Without a map to read, as on macOS, every number is its user's own. */
+const knownHere = () => {
+  try {
+    return knownIn(readFileSync("/proc/self/uid_map", "utf-8"));
+  } catch {
+    return () => true;
+  }
+};
+
 /**
  * Whether only this user and root can change where the path leads: every folder on the way, and
  * every link, is theirs, and nobody else may move what lies in those folders.
+ *
+ * Where root has no number, an owner without one is taken for root only from "/" down to the first folder
+ * of this user's own, and not for what lies in a folder others may write in. That those folders are root's
+ * can only be seen from outside the namespace. A link below them that leads back to "/" is refused there:
+ * whoever looks from outside stops at this user's own folder, and would not see where it leads.
  */
-const isKept = (folder: string) => {
+export const isKept = (
+  folder: string,
+  isKnown: (uid: number) => boolean = knownHere(),
+  look: (
+    at: string
+  ) => Pick<Stats, "isSymbolicLink" | "mode" | "uid"> = lstatSync
+) => {
+  const own = process.getuid?.();
+  if (own === undefined || !isKnown(own)) {
+    return false;
+  }
   const names = folder.split(path.sep);
   let at: string = path.sep;
   let links = 0;
+  let isAboveOwn = true;
+  const isTrusted = (uid: number) =>
+    uid === own || (isKnown(0) ? uid === 0 : isAboveOwn && !isKnown(uid));
   for (;;) {
-    const { mode, uid } = lstatSync(at);
-    if (
-      (uid !== 0 && uid !== process.getuid?.()) ||
-      (has(mode, OTHERS_WRITE) && !has(mode, STICKY))
-    ) {
+    const { mode, uid } = look(at);
+    const isShared = has(mode, OTHERS_WRITE);
+    if (!isTrusted(uid) || (isShared && !has(mode, STICKY))) {
       return false;
     }
+    isAboveOwn &&= uid !== own;
     let next = names.shift();
     while (next === "" || next === ".") {
       next = names.shift();
@@ -56,16 +103,16 @@ const isKept = (folder: string) => {
     }
     // Nothing up to here is a link, so ".." is the folder this one lies in.
     const to = path.join(at, next);
-    const found = lstatSync(to);
+    const found = look(to);
+    if (isShared && !isKnown(found.uid)) {
+      return false;
+    }
     if (!found.isSymbolicLink()) {
       at = to;
       continue;
     }
     links += 1;
-    if (
-      links > MOST_LINKS ||
-      (found.uid !== 0 && found.uid !== process.getuid?.())
-    ) {
+    if (links > MOST_LINKS || !isTrusted(found.uid)) {
       return false;
     }
     const target = readlinkSync(to);

@@ -3,9 +3,11 @@ import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -24,7 +26,9 @@ import { onTestFinished, test } from "vitest";
 import * as contracts from "../src/contracts.ts";
 import { addressOf, pagePlace } from "../src/decide/place.ts";
 import { publicLine } from "../src/decide/signature.ts";
-import { listen } from "../src/decide/socket.ts";
+import { isKept, knownIn, listen } from "../src/decide/socket.ts";
+import { opens } from "./opens.ts";
+import { inUserNamespace } from "./user-namespace.ts";
 
 const keyFile = (type: "ed25519" | "x25519") => {
   const folder = mkdtempSync(path.join(tmpdir(), "inbox-key-"));
@@ -78,16 +82,6 @@ test("the page is off until the environment names a login, and a wrong value sto
     assert.equal(failure.reason, "misconfigured");
   }
 });
-
-/** The mode of the folder the page listens in, or why it does not. */
-const opens = async (socket: string) =>
-  await Effect.runPromise(
-    Effect.scoped(
-      listen(createServer(), socket).pipe(
-        Effect.map(() => statSync(path.dirname(socket)).mode % 0o1000)
-      )
-    ).pipe(Effect.catch(({ reason }) => Effect.succeed(reason)))
-  );
 
 test("the page listens only where nobody else can reach its socket", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "inbox-"));
@@ -153,6 +147,145 @@ test("the page listens only where nobody else can reach its socket", async () =>
   );
   assert.ok(statSync(path.join(root, "file", "page.sock")).isFile());
 });
+
+const own = process.getuid?.() ?? 0;
+/** What the kernel shows for a user the namespace has no number for. */
+const NOBODY = 65_534;
+const onlyOwn = knownIn(`${own} ${own} 1\n`);
+const everyone = knownIn("0 0 4294967295\n");
+
+/** Folders by path, each with its owner and mode. */
+const folders =
+  (found: Readonly<Record<string, readonly [uid: number, mode: number]>>) =>
+  (at: string) => {
+    const [uid, mode] = found[at] ?? assert.fail(at);
+    return { isSymbolicLink: () => false, mode, uid };
+  };
+
+test.runIf(own !== 0)(
+  "where root has no number, only the folders above this user's own may be somebody's without one",
+  () => {
+    const above = { "/": [NOBODY, 0o555], "/srv": [NOBODY, 0o755] } as const;
+    const mine = { ...above, "/srv/me": [own, 0o700] } as const;
+    assert.equal(isKept("/srv/me", onlyOwn, folders(mine)), true);
+    // The same number where root has one of its own is another user's.
+    assert.equal(isKept("/srv/me", everyone, folders(mine)), false);
+    assert.equal(
+      isKept(
+        "/srv/me/theirs",
+        onlyOwn,
+        folders({ ...mine, "/srv/me/theirs": [NOBODY, 0o755] })
+      ),
+      false
+    );
+    assert.equal(
+      isKept("/srv/me", onlyOwn, folders({ ...mine, "/srv": [NOBODY, 0o777] })),
+      false
+    );
+    // In a folder anyone may put something in, root's cannot be told from theirs.
+    const shared = { ...above, "/tmp": [NOBODY, 0o1777] } as const;
+    assert.equal(
+      isKept(
+        "/tmp/me",
+        onlyOwn,
+        folders({ ...shared, "/tmp/me": [own, 0o700] })
+      ),
+      true
+    );
+    assert.equal(
+      isKept(
+        "/tmp/theirs",
+        onlyOwn,
+        folders({ ...shared, "/tmp/theirs": [NOBODY, 0o755] })
+      ),
+      false
+    );
+    // Somebody the namespace does know is not root.
+    const stranger = own + 1;
+    assert.equal(
+      isKept(
+        "/srv/me",
+        knownIn(`${own} ${own} 2\n`),
+        folders({ ...mine, "/srv": [stranger, 0o755] })
+      ),
+      false
+    );
+    // This user without a number is anybody.
+    assert.equal(isKept("/srv", knownIn(""), folders(above)), false);
+  }
+);
+
+test("a user is known by the first column of the map, on any of its lines", () => {
+  const isKnown = knownIn(
+    "         0     100000       1000\n      2000       5000          2\n"
+  );
+  assert.deepEqual(
+    [0, 999, 1000, 1999, 2000, 2001, 2002, 5000, 100_000].map(isKnown),
+    [true, true, false, false, true, true, false, false, false]
+  );
+});
+
+test.runIf(own !== 0)("a link on the way is held as a folder is", () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "inbox-")));
+  onTestFinished(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const kept = path.join(root, "kept");
+  mkdirSync(kept);
+  symlinkSync("kept", path.join(root, "near"));
+  symlinkSync("kept", path.join(root, "planted"));
+  symlinkSync(kept, path.join(root, "back"));
+  /** The real tree, its owners as told: `above` for what is above this test's folder. */
+  const owned = (above: number, planted: number) => (at: string) => {
+    const found = lstatSync(at);
+    if (at === path.join(root, "planted")) {
+      found.uid = planted;
+    } else {
+      found.uid = at.startsWith(root) ? own : above;
+    }
+    return found;
+  };
+  const ways = ["kept", "near", "planted", "back"].map((way) =>
+    path.join(root, way)
+  );
+  assert.deepEqual(
+    ways.map((way) => isKept(way, everyone, owned(0, own + 1))),
+    [true, true, false, true]
+  );
+  // From "/" again there is nobody outside who looks where it leads.
+  assert.deepEqual(
+    ways.map((way) => isKept(way, onlyOwn, owned(NOBODY, NOBODY))),
+    [true, true, false, false]
+  );
+});
+
+test.runIf(process.platform === "linux" && own !== 0)(
+  "the page opens in a user namespace that knows only its own user",
+  () => {
+    const root = mkdtempSync(path.join(tmpdir(), "inbox-"));
+    onTestFinished(() => {
+      rmSync(root, { force: true, recursive: true });
+    });
+    mkdirSync(path.join(root, "kept"));
+    symlinkSync("kept", path.join(root, "way"));
+    symlinkSync(path.join(root, "kept"), path.join(root, "back"));
+    mkdirSync(path.join(root, "open"));
+    chmodSync(path.join(root, "open"), 0o777);
+    const sockets = ["own", "way/own", "open/own", "back/own"].map((folder) =>
+      path.join(root, folder, "page.sock")
+    );
+    assert.deepEqual(inUserNamespace(own, sockets), [
+      0o700,
+      0o700,
+      "misconfigured",
+      "misconfigured",
+    ]);
+    // Its user is number 0 here, so the owner of "/" is not.
+    assert.deepEqual(inUserNamespace(0, sockets.slice(0, 1)), [
+      "misconfigured",
+    ]);
+  }
+);
 
 test("a page takes over the socket of one that crashed or still runs, and keeps it when that one stops", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "inbox-"));
