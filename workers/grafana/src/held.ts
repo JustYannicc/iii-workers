@@ -3,7 +3,6 @@
 // is changed when Grafana has it otherwise, or does not say.
 import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
-import { constUndefined } from "effect/Function";
 
 import type { DatasourceIn } from "./api-reads.ts";
 import { NotWhatWasApproved } from "./asking.ts";
@@ -12,12 +11,11 @@ import { grafana } from "./service.ts";
 type What = NotWhatWasApproved["what"];
 
 /**
- * How a write a person approved in api::send, and the reads that and api::get-through are held to,
- * are sent: a redirect within Grafana is the answer.
+ * How a call a person approved, and every read it is held to, is sent: a redirect is the answer,
+ * since nobody can say that where it leads is what they read.
  */
-export const exactly = (
-  input: Parameters<typeof grafana.sendHeld>[0] & Pick<ServiceCall, "headers">
-) => grafana.sendHeld(input, constUndefined);
+export const exactly = (input: Omit<ServiceCall, "redirects">) =>
+  grafana.send({ ...input, redirects: "none" });
 
 export const notFound = (what: What) =>
   Effect.fail(new NotWhatWasApproved({ reason: "not_found", what }));

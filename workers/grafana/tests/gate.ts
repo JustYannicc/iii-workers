@@ -59,6 +59,8 @@ const ran = async <O, E>(made: Effect.Effect<O, E, IIIWorker>, has: Has) => {
       result._tag === "Failure" ? nameOf(failureOf(result.failure)) : undefined,
     said: result._tag === "Failure" ? JSON.stringify(result.failure) : "",
     paths: sent.map(wentTo),
+    /** Whether each request takes a redirect as the answer. */
+    stays: sent.every(({ redirects }) => redirects === "none"),
   };
 };
 

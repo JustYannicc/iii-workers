@@ -87,20 +87,31 @@ const frameOf = (raw: typeof RawFrame.Type, rows: number) => {
   };
 };
 
+/**
+ * read: a query that only reads. exactly: one a person approved, which may change data: no redirect
+ * is followed, and after one nobody can say whether it ran.
+ */
+type How = "read" | "exactly";
+
 // Grafana answers a query that failed with HTTP 400 and the reason inside the result, so this one
 // call reads the answer whatever its status, where the kit's send keeps only 2xx answers.
 const send = Effect.fn("grafana.query.send")(function* send(
   account: string | undefined,
-  body: unknown
+  body: unknown,
+  how: How
 ) {
   const log = yield* EvlogLogger;
-  const response = yield* call(request, {
+  const asked = {
     ...(account === undefined ? {} : { account }),
     body,
-    method: "POST",
+    method: "POST" as const,
     path: "/api/ds/query",
     service: grafana.id,
-  }).pipe(
+  };
+  const response = yield* call(
+    request,
+    how === "exactly" ? { ...asked, redirects: "none" } : asked
+  ).pipe(
     Effect.catchTags({
       CallFailed: ({ message }) =>
         Effect.fail(
@@ -119,6 +130,13 @@ const send = Effect.fn("grafana.query.send")(function* send(
   log.set({
     grafana: { account: response.account, status: response.status },
   });
+  if (how === "exactly" && response.redirect === undefined) {
+    return yield* new ServiceUnavailable({
+      reason:
+        "connect is older than this worker and may have followed a redirect, so its answer is not passed on. The query may have run. Update connect.",
+      service: grafana.id,
+    });
+  }
   const ok = response.status >= 200 && response.status < 300;
   const withResults =
     response.status === 400 && Predicate.hasProperty(response.body, "results");
@@ -126,7 +144,7 @@ const send = Effect.fn("grafana.query.send")(function* send(
     // Grafana's own message may echo the query, so only the status is passed on, as the kit
     // passes a refusal on.
     return yield* new ServiceRefused({
-      reason: statusMeant(response.status),
+      reason: statusMeant(response.status, how === "exactly" ? "POST" : "GET"),
       service: grafana.service.name,
       status: response.status,
     });
@@ -139,25 +157,30 @@ const REF = "A";
 /** Run one query and return its result, at most `frames` frames of at most `rows` rows. */
 const runOne = Effect.fn("grafana.query")(function* runOne(
   input: typeof QueryRange.Type,
-  query: Readonly<Record<string, unknown>>
+  query: Readonly<Record<string, unknown>>,
+  how: How
 ) {
   const log = yield* EvlogLogger;
   const { queryRows } = yield* settings.get;
   const rows = input.rows ?? queryRows;
   const most = input.frames ?? 50;
-  const { results } = yield* send(input.account, {
-    from: input.from ?? "now-1h",
-    queries: [
-      {
-        ...query,
-        datasource: { uid: input.datasource },
-        // No more points than are returned: the step widens to cover the whole range.
-        maxDataPoints: input.maxDataPoints ?? rows,
-        refId: REF,
-      },
-    ],
-    to: input.to ?? "now",
-  }).pipe(grafana.as(Answer));
+  const { results } = yield* send(
+    input.account,
+    {
+      from: input.from ?? "now-1h",
+      queries: [
+        {
+          ...query,
+          datasource: { uid: input.datasource },
+          // No more points than are returned: the step widens to cover the whole range.
+          maxDataPoints: input.maxDataPoints ?? rows,
+          refId: REF,
+        },
+      ],
+      to: input.to ?? "now",
+    },
+    how
+  ).pipe(grafana.as(Answer));
   const result = results[REF] ?? {};
   const all = result.frames ?? [];
   const frames = all.slice(0, most).map((frame) => frameOf(frame, rows));
@@ -180,17 +203,21 @@ const runOne = Effect.fn("grafana.query")(function* runOne(
 export const queryDatasourceLive = implement(
   queryDatasource,
   ({ expr, instant, ...input }) =>
-    runOne(input, {
-      expr,
-      // Prometheus reads instant and range, Loki reads queryType.
-      ...(instant === undefined
-        ? {}
-        : {
-            instant,
-            queryType: instant ? "instant" : "range",
-            range: !instant,
-          }),
-    })
+    runOne(
+      input,
+      {
+        expr,
+        // Prometheus reads instant and range, Loki reads queryType.
+        ...(instant === undefined
+          ? {}
+          : {
+              instant,
+              queryType: instant ? "instant" : "range",
+              range: !instant,
+            }),
+      },
+      "read"
+    )
 );
 
 export const runQueryLive = implement(
@@ -203,6 +230,6 @@ export const runQueryLive = implement(
         { by: "uid", id: input.datasource },
         datasourceName
       );
-      return yield* runOne(input, queryOf(model));
+      return yield* runOne(input, queryOf(model), "exactly");
     })
 );
