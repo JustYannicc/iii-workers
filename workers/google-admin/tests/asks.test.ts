@@ -8,6 +8,7 @@ import { Schema } from "effect";
 import { test } from "vitest";
 
 import * as admin from "../src/contracts.ts";
+import { OrgUnitPlace } from "../src/org-units.ts";
 import {
   allowed,
   alone,
@@ -100,8 +101,8 @@ for (const { contract, input } of neverCases) {
   });
 }
 
-test("what is never done here is 29 functions, each marked so", () => {
-  assert.equal(neverCases.length, 29);
+test("what is never done here is 26 functions, each marked so", () => {
+  assert.equal(neverCases.length, 26);
   const marked = Object.values(admin).flatMap((each) =>
     "onBehalf" in each && each.onBehalf === "administers" ? [each.id] : []
   );
@@ -142,16 +143,23 @@ test("the account signed in is neither deleted, suspended nor archived, nor one 
     const gone = await allowed(admin.deleteUser, deleting, google, { account });
     assert.ok(gone.failure instanceof admin.OwnAccount);
     assert.deepEqual(gone.changes, []);
-    for (const changes of [{ suspended: true }, { archived: true }]) {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const out = await allowed(
-        admin.updateUser,
-        { ...deleting, changes },
-        google,
-        { account }
-      );
-      assert.ok(out.failure instanceof admin.OwnAccount);
-      assert.deepEqual(out.changes, []);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const suspended = await allowed(
+      admin.updateUser,
+      { ...deleting, changes: { suspended: true } },
+      google,
+      { account }
+    );
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const archived = await allowed(
+      admin.setArchived,
+      { ...deleting, archived: true },
+      google,
+      { account }
+    );
+    for (const { changes, failure } of [suspended, archived]) {
+      assert.ok(failure instanceof admin.OwnAccount);
+      assert.deepEqual(changes, []);
     }
   }
 });
@@ -195,11 +203,7 @@ const deletedAt = (sent: Sent) => ({
 });
 
 test("a deleted user is looked for on every page, and has to be there", async () => {
-  const input = {
-    id: "1001",
-    name_now: "Ada Lovelace",
-    user: "ada@example.com",
-  };
+  const input = { ...deleting, id: "1001" };
   const back = await allowed(admin.undeleteUser, input, deletedAt);
   assert.deepEqual(back.success, { done: true });
   const missing = await allowed(
@@ -238,6 +242,35 @@ test("custom values come back as they were, each one that changed", async () => 
       Trip: { city: null },
     },
   });
+});
+
+test("whether a deleted user was an admin is told as Google says it, or that it does not", async () => {
+  const { isAdmin: _admin, isDelegatedAdmin: _delegated, ...silent } = ada;
+  const input = { ...deleting, id: "1001" };
+  for (const [there, admin_now] of [
+    [silent, "no"],
+    [{ ...ada, isAdmin: true }, "no"],
+    [{ ...ada, isAdmin: true }, null],
+    [ada, null],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { changes, failure } = await allowed(
+      admin.undeleteUser,
+      { ...input, admin_now },
+      having({ [`GET ${D}/users`]: { users: [there] } })
+    );
+    assert.ok(failure instanceof admin.NotWhatWasApproved);
+    assert.deepEqual(changes, []);
+  }
+  const back = await allowed(
+    admin.undeleteUser,
+    { ...input, admin_now: null },
+    having({
+      [`GET ${D}/users`]: { users: [silent] },
+      [`POST ${D}/users/1001/undelete`]: null,
+    })
+  );
+  assert.deepEqual(back.success, { done: true });
 });
 
 const SALES = `GET ${D}/groups/sales%40example.com`;
@@ -380,11 +413,122 @@ test("a group that joins, and an address nobody knows, are not called a user", a
   }
 });
 
-const takesNot = (each: Contract, input: Input, field: string) => {
+const supportAt = (owner: string) => `GET ${D}/${owner}/support%40example.com`;
+
+test("an alias is not added as if it were the person's or the group's own address", async () => {
+  const member = "support@example.com";
+  for (const [there, member_kind] of [
+    [{ [supportAt("users")]: ada }, "user"],
+    [{ [supportAt("users")]: ada }, "outside"],
+    [{ [supportAt("groups")]: parent }, "group"],
+    [{ [supportAt("groups")]: parent }, "outside"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate stands in for all of them
+    const { changes, failure } = await allowed(
+      admin.addMember,
+      { ...joining, member, member_kind },
+      having({ [SALES]: sales, ...there })
+    );
+    assert.ok(failure instanceof admin.NotWhatWasApproved);
+    assert.equal(failure.what, "member");
+    assert.deepEqual(changes, []);
+  }
+});
+
+test("a phone that synced since is not wiped", async () => {
+  const M1 = `${D}/customer/my_customer/devices/mobile/m1`;
+  const phone = {
+    email: ["ada@example.com"],
+    lastSync: "2026-12-21T08:00:00.000Z",
+    model: "Pixel 9",
+    resourceId: "m1",
+  };
+  const input = {
+    device: "m1",
+    model_now: "Pixel 9",
+    users_now: ["ada@example.com"],
+    what: "work_account",
+  } as const;
+  const google = having({ [`GET ${M1}`]: phone, [`POST ${M1}/action`]: null });
+  const earlier = await allowed(
+    admin.wipeMobile,
+    { ...input, last_sync_now: "2026-12-20T17:30:04.325Z" },
+    google
+  );
+  assert.ok(earlier.failure instanceof admin.NotWhatWasApproved);
+  assert.deepEqual(earlier.changes, []);
+  const wiped = await allowed(
+    admin.wipeMobile,
+    { ...input, last_sync_now: phone.lastSync },
+    google
+  );
+  assert.deepEqual(
+    wiped.changes.map(({ body }) => body),
+    [{ action: "admin_account_wipe" }]
+  );
+});
+
+test("an org unit goes by its path wherever a person approves it, and may be the top one", () => {
+  const path = Schema.is(OrgUnitPlace);
+  for (const place of ["/", "/Sales", "/Sales/EMEA draft"]) {
+    assert.ok(path(place), place);
+  }
+  for (const place of [
+    "id:03ph8a2z1",
+    "03ph8a2z1",
+    "Sales",
+    "/Sales/",
+    "//",
+    "/..",
+    "/a\n/..",
+    "",
+  ]) {
+    assert.ok(!path(place), place);
+  }
+  const unit = "id:03ph8a2z1enx4lx";
+  const device = { id: "d1", serial_number_now: "SN1" };
+  const name = { familyName: "Lovelace", givenName: "Ada" };
+  for (const [contract, input] of [
+    [admin.moveChromeOs, { devices: [device], org_unit: unit }],
+    [
+      admin.updateChromeOs,
+      {
+        changes: { orgUnitPath: unit },
+        device: "d1",
+        serial_number_now: "SN1",
+      },
+    ],
+    [admin.updateUser, { ...deleting, changes: { orgUnitPath: unit } }],
+    [
+      admin.createUser,
+      { user: { name, orgUnitPath: unit, primaryEmail: "ada@example.com" } },
+    ],
+    [admin.undeleteUser, { ...deleting, id: "1001", org_unit: unit }],
+    [admin.createOrgUnit, { name: "EMEA", parent: unit }],
+    [admin.updateOrgUnit, { name: "EMEA", org_unit: unit }],
+    [admin.deleteOrgUnit, { org_unit: unit }],
+  ] as const) {
+    assert.throws(
+      () => Schema.decodeUnknownSync(contract.input)(input),
+      /cannot read an id/u,
+      contract.id
+    );
+  }
+});
+
+const takesNot = (
+  each: Contract,
+  input: Input,
+  field: string,
+  then = "Leave it out"
+) => {
   test(`${each.id} does not take ${field}, and says so`, async () => {
     const { failure, sent } = await allowed(untyped(each), input);
     assert.equal(failure?._tag, "FieldNotTaken", JSON.stringify(failure));
-    assert.match(failure.message, new RegExp(`does not take ${field}\\.`, "u"));
+    assert.match(
+      failure.message,
+      new RegExp(`does not take ${field}\\. ${then}`, "u")
+    );
     assert.deepEqual(sent, []);
   });
 };
@@ -400,6 +544,26 @@ takesNot(
   admin.updateOrgUnit,
   { name: "EMEA", org_unit: "/Sales/EMEA", parent: "/" },
   "parent"
+);
+
+const ARCHIVING = "google-admin::users::set-archived does that";
+takesNot(
+  admin.updateUser,
+  { ...deleting, changes: { archived: true, suspended: false } },
+  "archived",
+  ARCHIVING
+);
+takesNot(
+  admin.createUser,
+  {
+    user: {
+      archived: true,
+      name: { familyName: "Lovelace", givenName: "Ada" },
+      primaryEmail: "ada@example.com",
+    },
+  },
+  "archived",
+  ARCHIVING
 );
 
 test("no function takes a password as an argument", () => {
@@ -436,13 +600,31 @@ test("what asks says what a person would ask", async () => {
         },
       ])),
       ...(await linesOf(admin.describeUndeleteUser, [
-        { id: "1001", name_now: "Ada Lovelace", user: "ada@example.com" },
+        { ...deleting, id: "1001" },
+        { ...deleting, admin_now: null, id: "1001" },
+      ])),
+      ...(await linesOf(admin.describeSetArchived, [
+        { ...deleting, archived: true },
+        { ...deleting, archived: false },
+      ])),
+      ...(await linesOf(admin.describeWipeMobile, [
+        {
+          device: "m1",
+          last_sync_now: "2026-12-20T17:30:04.325Z",
+          model_now: "Pixel 9",
+          users_now: ["ada@example.com"],
+          what: "device",
+        },
       ])),
     ],
     [
       'DELETE the account of the SUPER ADMIN "ada@example.com" ("Ada Lovelace"). It can be brought back for 20 days; then its mail, calendars and files not handed over are gone for good. As account "work"',
       'DELETE the group "sales@example.com" ("Sales") for good, direct members: 12. It cannot be brought back, and its members lose whatever was shared with it. As default account',
-      'Bring back the deleted account "ada@example.com" ("Ada Lovelace"), no. "1001", with all its access. It may cost a licence every month; Google names no price. As default account',
+      'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with all its access. It may cost a licence every month; Google names no price. As default account',
+      'Bring back the deleted account of "ada@example.com" ("Ada Lovelace"), no. "1001", in an org unit Google picks, with all its access; Google does not say if they were an ADMIN. It may cost a licence every month; Google names no price. As default account',
+      'ARCHIVE the account of "ada@example.com" ("Ada Lovelace"): they cannot sign in and get no new mail. It takes an Archived User licence, which on a flexible plan COSTS MONEY every month from then on. As default account',
+      'Bring the account of "ada@example.com" ("Ada Lovelace") back from the archive, with all its access. It needs a free licence of their edition: without one Google refuses. As default account',
+      'WIPE the mobile device "Pixel 9" ("m1") of "ada@example.com", last seen "2026-12-20T17:30:04.325Z": ERASES EVERYTHING ON IT, PERSONAL TOO, for good. As default account',
     ]
   );
 });

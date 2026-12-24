@@ -536,10 +536,6 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, wiping a device, or seeing and controlling somebody's screen. It refuses every call."
   },
   {
-    "glob": "google-admin::customer::update",
-    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, how Google reaches the organization. It refuses every call."
-  },
-  {
     "glob": "google-admin::data-export::start",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, everybody's data in one archive. It refuses every call."
   },
@@ -566,10 +562,6 @@
   {
     "glob": "google-admin::domains::verify",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, proof that a domain is the organization's. It refuses every call."
-  },
-  {
-    "glob": "google-admin::mobile-devices::wipe",
-    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, a phone erased, on some with everything personal. It refuses every call."
   },
   {
     "glob": "google-admin::org-units::move",
@@ -630,10 +622,6 @@
   {
     "glob": "google-admin::verification-codes::generate",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, new codes that sign in as somebody else. It refuses every call."
-  },
-  {
-    "glob": "google-admin::verification-codes::invalidate",
-    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): in a Google Workspace, the codes somebody gets back into their account with. It refuses every call."
   },
   {
     "glob": "home::backups::restore",

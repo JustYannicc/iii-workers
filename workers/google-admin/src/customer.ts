@@ -1,12 +1,19 @@
 // The Workspace account itself: its primary domain, contact details and address.
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/customers
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
-import { refusing } from "person-approval";
+import { requirePersonApproval } from "person-approval";
 import { describeContract } from "person-approval/contract";
 
-import { administers, never } from "./asks.ts";
-import { refusedLine } from "./lines/said.ts";
+import {
+  asks,
+  Before,
+  changesSomething,
+  HANDS_BACK,
+  now,
+  showsWhole,
+} from "./asks.ts";
+import { updateCustomerLine } from "./lines/workspace.ts";
 import {
   account,
   ask,
@@ -15,7 +22,8 @@ import {
   MY_CUSTOMER,
   reads,
 } from "./shared.ts";
-import { describing } from "./takes.ts";
+import { describing, takesAll } from "./takes.ts";
+import { Address, asRead, replaced } from "./there.ts";
 
 const PostalAddress = Schema.Struct({
   addressLine1: Schema.optionalKey(Schema.String),
@@ -50,16 +58,19 @@ export const getCustomer = defineFunction({
 });
 
 export const updateCustomer = defineFunction({
-  ...administers("google-admin::customer::update", {
-    capability:
-      "how Google reaches the organization, and its language and address",
-    does: "Changes the Workspace account's secondary contact address, language, phone number or postal address.",
-    instead: "Account > Account settings > Profile",
-  }),
+  ...asks(
+    "google-admin::customer::update",
+    `Changes the Workspace account's own details: its secondary contact address, where Google writes about the account, its language, phone number or postal address. ${HANDS_BACK} The person reads every field whole, so change few in one call.`
+  ),
   input: Schema.Struct({
     account,
     changes: Schema.Struct({
-      alternateEmail: Schema.optionalKey(Schema.String),
+      alternateEmail: Schema.optionalKey(
+        Address.annotate({
+          description:
+            "The secondary contact address. Google takes none of the Workspace's own domain.",
+        })
+      ),
       language: Schema.optionalKey(
         Schema.String.annotate({
           description: "An ISO 639-2 code, such as en.",
@@ -68,10 +79,21 @@ export const updateCustomer = defineFunction({
       phoneNumber: Schema.optionalKey(
         Schema.String.annotate({ description: "In E.164 form." })
       ),
-      postalAddress: Schema.optionalKey(PostalAddress),
+      postalAddress: Schema.optionalKey(
+        PostalAddress.check(changesSomething((address) => address)).annotate({
+          description:
+            "The parts that change; Google wants countryCode in every address.",
+        })
+      ),
     }),
-  }),
-  output: Customer,
+    domain_now: now(
+      "The Workspace's primary domain: customerDomain in google-admin::customer::get,"
+    ),
+  }).check(
+    showsWhole(updateCustomerLine),
+    changesSomething(({ changes }) => changes)
+  ),
+  output: Schema.Struct({ ...Customer.fields, before: Before }),
 });
 export const describeUpdateCustomer = describeContract(updateCustomer);
 
@@ -81,12 +103,27 @@ export const customer = serve(
   implement(getCustomer, (input) =>
     ask({ account: input.account, path: PATH }, Customer)
   ),
-  implement(
-    updateCustomer,
-    refusing(updateCustomer, () => never(updateCustomer))
+  implement(updateCustomer, (input) =>
+    Effect.gen(function* update() {
+      yield* requirePersonApproval(updateCustomer);
+      yield* takesAll(updateCustomer, input);
+      const { raw } = yield* asRead(
+        "organization",
+        { account: input.account, path: PATH },
+        Customer,
+        ({ customerDomain }) => (customerDomain ?? null) === input.domain_now
+      );
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: input.changes,
+          method: "PATCH",
+          path: PATH,
+        },
+        Customer
+      );
+      return { ...updated, before: replaced(raw, Object.keys(input.changes)) };
+    })
   ),
-  describing(
-    describeUpdateCustomer,
-    refusedLine("Change the organization's own contact details")
-  )
+  describing(describeUpdateCustomer, updateCustomerLine)
 );

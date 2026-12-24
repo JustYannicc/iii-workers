@@ -2,12 +2,15 @@
 // https://developers.google.com/workspace/admin/directory/reference/rest/v1/mobiledevices
 import { Effect, Schema } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
-import { refusing, requirePersonApproval } from "person-approval";
+import { requirePersonApproval } from "person-approval";
 import { describeContract } from "person-approval/contract";
 
-import { administers, asks, never, now, readNow, showsWhole } from "./asks.ts";
-import { actOnMobileLine, deleteMobileLine } from "./lines/devices.ts";
-import { refusedLine } from "./lines/said.ts";
+import { asks, heldTo, now, readNow, showsWhole } from "./asks.ts";
+import {
+  actOnMobileLine,
+  deleteMobileLine,
+  wipeMobileLine,
+} from "./lines/devices.ts";
 import {
   account,
   act,
@@ -101,7 +104,7 @@ export const getMobile = defineFunction({
 export const actOnMobile = defineFunction({
   ...asks(
     "google-admin::mobile-devices::act",
-    "Lets a mobile device use the Workspace's data, blocks it, or stops a wipe that has not happened yet. Wiping is not among them: google-admin::mobile-devices::wipe says why."
+    "Lets a mobile device use the Workspace's data, blocks it, or stops a wipe that has not happened yet. Wiping is google-admin::mobile-devices::wipe."
   ),
   input: Schema.Struct({
     account,
@@ -118,17 +121,18 @@ export const actOnMobile = defineFunction({
 export const describeActOnMobile = describeContract(actOnMobile);
 
 export const wipeMobile = defineFunction({
-  ...administers("google-admin::mobile-devices::wipe", {
-    capability:
-      "wiping a mobile device: on some, wiping the work account alone erases everything personal too",
-    does: "Wipes a mobile device, or the work account from it.",
-    instead: "Devices > Mobile & endpoints > Devices > the device",
-  }),
+  ...asks(
+    "google-admin::mobile-devices::wipe",
+    "Erases a mobile device, such as a lost one, when it next connects: everything on it, what is personal too. With what as work_account it takes only the work account off, but a company's own device, or one set up for work only, is erased whole by that too. Until the device got the wipe, google-admin::mobile-devices::act stops it; nothing brings back what was erased."
+  ),
   input: Schema.Struct({
     account,
-    device: ResourceId,
+    ...onDevice,
+    last_sync_now: now(
+      "When the device last synced: lastSync in google-admin::mobile-devices::get, as given,"
+    ),
     what: Schema.Literals(["work_account", "device"]),
-  }),
+  }).check(showsWhole(wipeMobileLine)),
   output: Done,
 });
 export const describeWipeMobile = describeContract(wipeMobile);
@@ -146,6 +150,12 @@ export const deleteMobile = defineFunction({
 export const describeDeleteMobile = describeContract(deleteMobile);
 
 const BASE = `${CUSTOMER}/devices/mobile`;
+
+// https://developers.google.com/workspace/admin/directory/reference/rest/v1/mobiledevices/action
+const WIPES = {
+  device: "admin_remote_wipe",
+  work_account: "admin_account_wipe",
+} as const;
 
 const theDevice = (input: {
   readonly account?: string | undefined;
@@ -217,9 +227,19 @@ export const mobile = serve(
       });
     })
   ),
-  implement(
-    wipeMobile,
-    refusing(wipeMobile, () => never(wipeMobile))
+  implement(wipeMobile, (input) =>
+    Effect.gen(function* wipe() {
+      yield* requirePersonApproval(wipeMobile);
+      yield* takesAll(wipeMobile, input);
+      const { found } = yield* theDevice(input);
+      yield* heldTo("device", (found.lastSync ?? null) === input.last_sync_now);
+      return yield* act({
+        account: input.account,
+        body: { action: WIPES[input.what] },
+        params: { device: input.device },
+        path: `${BASE}/{device}/action`,
+      });
+    })
   ),
   implement(deleteMobile, (input) =>
     Effect.gen(function* remove() {
@@ -236,5 +256,5 @@ export const mobile = serve(
   ),
   describing(describeActOnMobile, actOnMobileLine),
   describing(describeDeleteMobile, deleteMobileLine),
-  describing(describeWipeMobile, refusedLine("Wipe somebody's phone or tablet"))
+  describing(describeWipeMobile, wipeMobileLine)
 );

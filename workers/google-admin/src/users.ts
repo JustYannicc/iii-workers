@@ -15,6 +15,7 @@ import {
   heldTo,
   never,
   OwnAccount,
+  readNow,
   SendFailure,
   showsWhole,
   spends,
@@ -23,11 +24,13 @@ import {
   createGuestLine,
   createUserLine,
   deleteUserLine,
+  setArchivedLine,
   signOutLine,
   undeleteUserLine,
   updateUserLine,
 } from "./lines/people.ts";
 import { refusedLine } from "./lines/said.ts";
+import { OrgUnitPlace } from "./org-units.ts";
 import {
   account,
   act,
@@ -67,9 +70,13 @@ export const User = Schema.Struct({
   created_at: Schema.NullOr(Schema.String),
   email: Schema.String,
   id: Schema.String,
-  is_admin: Schema.Boolean,
-  is_delegated_admin: Schema.Boolean.annotate({
-    description: "Holds an admin role other than super administrator.",
+  is_admin: Schema.NullOr(Schema.Boolean).annotate({
+    description:
+      "Whether they are a super administrator; null when Google does not say, as of one who is deleted.",
+  }),
+  is_delegated_admin: Schema.NullOr(Schema.Boolean).annotate({
+    description:
+      "Holds an admin role other than super administrator; null when Google does not say.",
   }),
   last_login_at: Schema.NullOr(
     Schema.String.annotate({
@@ -106,8 +113,8 @@ export const user = (found: typeof GoogleUser.Type): User => ({
   created_at: found.creationTime ?? null,
   email: found.primaryEmail,
   id: found.id,
-  is_admin: found.isAdmin ?? false,
-  is_delegated_admin: found.isDelegatedAdmin ?? false,
+  is_admin: found.isAdmin ?? null,
+  is_delegated_admin: found.isDelegatedAdmin ?? null,
   last_login_at:
     found.lastLoginTime === undefined || found.lastLoginTime === NEVER
       ? null
@@ -119,7 +126,6 @@ export const user = (found: typeof GoogleUser.Type): User => ({
 
 // The fields a person sets on a user, in Google's names.
 const userFields = {
-  archived: Schema.optionalKey(Schema.Boolean),
   changePasswordAtNextLogin: Schema.optionalKey(Schema.Boolean),
   customSchemas: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Record(Schema.String, Json)).annotate({
@@ -128,7 +134,7 @@ const userFields = {
     })
   ),
   includeInGlobalAddressList: Schema.optionalKey(Schema.Boolean),
-  orgUnitPath: Schema.optionalKey(Schema.String),
+  orgUnitPath: Schema.optionalKey(OrgUnitPlace),
   suspended: Schema.optionalKey(Schema.Boolean),
 };
 // How they get back in when they cannot sign in: only of an account that is new.
@@ -187,7 +193,7 @@ export const getUser = defineFunction({
 export const createUser = defineFunction({
   ...spends(
     "google-admin::users::create",
-    "Creates a user in the Workspace the account administers, with a first password: the one the person gives on the Connections page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so. It may cost a licence every month."
+    "Creates a user in the Workspace the account administers, with a first password: the one the person gives on the Connections page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so. Without orgUnitPath Google puts them in the top org unit. It may cost a licence every month."
   ),
   input: Schema.Struct({
     account,
@@ -205,7 +211,7 @@ export const describeCreateUser = describeContract(createUser);
 export const updateUser = defineFunction({
   ...asks(
     "google-admin::users::update",
-    `Changes a user: name, primary address, org unit, suspension, archiving, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} The account the call is made with cannot be suspended or archived. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
+    `Changes a user: name, primary address, org unit, suspension, directory entry or custom fields. Fields left out stay as they are. ${HANDS_BACK} The account the call is made with cannot be suspended. Archiving is google-admin::users::set-archived, since it can cost money. Another person's password and recovery details are not among these: google-admin::users::set-sign-in says why.`
   ),
   error: Schema.Union([SendFailure, OwnAccount]),
   input: Schema.Struct({
@@ -224,6 +230,24 @@ export const updateUser = defineFunction({
   output: Schema.Struct({ ...User.fields, before: Before }),
 });
 export const describeUpdateUser = describeContract(updateUser);
+
+export const setArchived = defineFunction({
+  ...spends(
+    "google-admin::users::set-archived",
+    `Archives a user, or brings them back. An archived user cannot sign in and gets no new mail; what they have stays. Archiving takes an Archived User licence, which on a flexible plan is added by itself and costs money every month from then on. Bringing them back needs a free licence of their edition. ${HANDS_BACK} The account the call is made with cannot be archived.`
+  ),
+  error: Schema.Union([SendFailure, OwnAccount]),
+  input: Schema.Struct({
+    account,
+    ...onUser,
+    admin_now: AdminNow,
+    archived: Schema.Boolean.annotate({
+      description: "true archives them, false brings them back.",
+    }),
+  }).check(showsWhole(setArchivedLine)),
+  output: Schema.Struct({ ...User.fields, before: Before }),
+});
+export const describeSetArchived = describeContract(setArchived);
 
 export const setSignIn = defineFunction({
   ...administers("google-admin::users::set-sign-in", {
@@ -266,15 +290,20 @@ export const undeleteUser = defineFunction({
   ),
   input: Schema.Struct({
     account,
+    admin_now: Schema.NullOr(AdminNow).annotate({
+      description: readNow(
+        "Whether they were an administrator, from google-admin::users::list with show_deleted: super_admin when is_admin is true, else admin when is_delegated_admin is true, no when both are false, null when either is null."
+      ),
+    }),
     id: Segment.annotate({
       description:
         "The deleted user's id, as google-admin::users::list with show_deleted gives.",
     }),
     ...onUser,
     org_unit: Schema.optionalKey(
-      Schema.String.annotate({
+      OrgUnitPlace.annotate({
         description:
-          "The org unit to restore into, such as /Sales. Google decides unless given.",
+          "The full path of the org unit to restore into, such as /Sales. Google decides unless given.",
       })
     ),
   }).check(showsWhole(undeleteUserLine)),
@@ -369,10 +398,14 @@ const PAGES = 20;
 /** The id is a deleted user's, called what the person read. */
 const isDeleted = Effect.fnUntraced(function* isDeleted({
   account: who,
+  admin_now,
   id,
   name_now,
   user: address,
-}: OnUser & { readonly id: string }) {
+}: OnUser & {
+  readonly admin_now: typeof AdminNow.Type | null;
+  readonly id: string;
+}) {
   let pageToken: string | undefined;
   for (let page = 0; page < PAGES; page += 1) {
     const answer = yield* ask(
@@ -394,7 +427,8 @@ const isDeleted = Effect.fnUntraced(function* isDeleted({
       return yield* heldTo(
         "user",
         isSame(found?.primaryEmail, address) &&
-          (found?.name?.fullName ?? null) === name_now
+          (found?.name?.fullName ?? null) === name_now &&
+          (found === undefined ? null : (adminNow(found) ?? null)) === admin_now
       );
     }
   }
@@ -432,7 +466,7 @@ export const users = serve(
       const { customSchemas } = changes;
       const { found, raw } = yield* theUser(input, customSchemas !== undefined);
       yield* heldTo("user", adminNow(found) === admin_now);
-      if (changes.suspended === true || changes.archived === true) {
+      if (changes.suspended === true) {
         yield* notOwnAccount(input.account, found);
       }
       const updated = yield* ask(
@@ -452,6 +486,27 @@ export const users = serve(
             ? before
             : { ...before, customSchemas: valuesOf(raw, customSchemas) },
       };
+    })
+  ),
+  implement(setArchived, (input) =>
+    Effect.gen(function* archive() {
+      yield* requirePersonApproval(setArchived);
+      yield* takesAll(setArchived, input);
+      const { found, raw } = yield* theUser(input);
+      yield* heldTo("user", adminNow(found) === input.admin_now);
+      if (input.archived) {
+        yield* notOwnAccount(input.account, found);
+      }
+      const updated = yield* ask(
+        {
+          account: input.account,
+          body: { archived: input.archived },
+          method: "PATCH",
+          ...one(found.id),
+        },
+        GoogleUser
+      );
+      return { ...user(updated), before: replaced(raw, ["archived"]) };
     })
   ),
   implement(deleteUser, (input) =>
@@ -517,6 +572,7 @@ export const users = serve(
   ),
   describing(describeCreateUser, createUserLine),
   describing(describeUpdateUser, updateUserLine),
+  describing(describeSetArchived, setArchivedLine),
   describing(describeDeleteUser, deleteUserLine),
   describing(describeUndeleteUser, undeleteUserLine),
   describing(describeSignOut, signOutLine),

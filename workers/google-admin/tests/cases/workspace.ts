@@ -260,6 +260,25 @@ export const workspace: readonly Case[] = [
     sent: { method: "GET", path: `${D}/customers/my_customer` },
   },
   {
+    answer: { ...customer, alternateEmail: "it@example.org" },
+    contract: admin.updateCustomer,
+    input: {
+      changes: { alternateEmail: "it@example.org" },
+      domain_now: "example.com",
+    },
+    output: {
+      ...customer,
+      alternateEmail: "it@example.org",
+      before: { alternateEmail: null },
+    },
+    there: { [`GET ${D}/customers/my_customer`]: customer },
+    sent: {
+      body: { alternateEmail: "it@example.org" },
+      method: "PATCH",
+      path: `${D}/customers/my_customer`,
+    },
+  },
+  {
     answer: { buildings: [hq] },
     contract: admin.listBuildings,
     input: {},

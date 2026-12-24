@@ -23,6 +23,10 @@ const EXPECTED = new Map<string, readonly string[]>(
       `GET ${D}/users/ada%40example.com`,
       `PATCH ${D}/users/1001`,
     ],
+    "users::set-archived": [
+      `GET ${D}/users/ada%40example.com`,
+      `PATCH ${D}/users/1001`,
+    ],
     "users::delete": [
       `GET ${D}/users/ada%40example.com`,
       `DELETE ${D}/users/1001`,
@@ -56,6 +60,18 @@ const EXPECTED = new Map<string, readonly string[]>(
       `GET ${D}/users/ada%40example.com`,
       `GET ${D}/users/1001/tokens/123.apps.googleusercontent.com`,
       `DELETE ${D}/users/1001/tokens/123.apps.googleusercontent.com`,
+    ],
+    "verification-codes::invalidate": [
+      `GET ${D}/users/ada%40example.com`,
+      `POST ${D}/users/1001/verificationCodes/invalidate`,
+    ],
+    "customer::update": [
+      `GET ${D}/customers/my_customer`,
+      `PATCH ${D}/customers/my_customer`,
+    ],
+    "mobile-devices::wipe": [
+      `GET ${C}/devices/mobile/m1?projection=BASIC`,
+      `POST ${C}/devices/mobile/m1/action`,
     ],
     "asps::delete": [
       `GET ${D}/users/ada%40example.com`,

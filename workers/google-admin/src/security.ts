@@ -8,7 +8,11 @@ import { refusing, requirePersonApproval } from "person-approval";
 import { describeContract } from "person-approval/contract";
 
 import { administers, asks, never, now, showsWhole } from "./asks.ts";
-import { deleteAspLine, deleteTokenLine } from "./lines/people.ts";
+import {
+  deleteAspLine,
+  deleteTokenLine,
+  invalidateCodesLine,
+} from "./lines/people.ts";
 import { refusedLine } from "./lines/said.ts";
 import {
   account,
@@ -147,13 +151,13 @@ export const describeGenerateVerificationCodes = describeContract(
 );
 
 export const invalidateVerificationCodes = defineFunction({
-  ...administers("google-admin::verification-codes::invalidate", {
-    capability:
-      "taking away the codes somebody gets back into their account with",
-    does: "Makes every backup verification code of a user stop working.",
-    instead: "Directory > Users > the user > Security",
-  }),
-  input: Schema.Struct({ account, user: Key }),
+  ...asks(
+    "google-admin::verification-codes::invalidate",
+    "Makes every backup verification code of a user stop working, such as when somebody else may have seen them. The user can no longer sign in with one either, until they have new ones."
+  ),
+  input: Schema.Struct({ account, ...onUser }).check(
+    showsWhole(invalidateCodesLine)
+  ),
   output: Done,
 });
 export const describeInvalidateVerificationCodes = describeContract(
@@ -265,11 +269,16 @@ export const security = serve(
     generateVerificationCodes,
     refusing(generateVerificationCodes, () => never(generateVerificationCodes))
   ),
-  implement(
-    invalidateVerificationCodes,
-    refusing(invalidateVerificationCodes, () =>
-      never(invalidateVerificationCodes)
-    )
+  implement(invalidateVerificationCodes, (input) =>
+    Effect.gen(function* invalidate() {
+      yield* requirePersonApproval(invalidateVerificationCodes);
+      yield* takesAll(invalidateVerificationCodes, input);
+      const { found } = yield* theUser(input);
+      return yield* act({
+        account: input.account,
+        ...of(found.id, "verificationCodes/invalidate"),
+      });
+    })
   ),
   implement(
     turnOffTwoStep,
@@ -281,10 +290,7 @@ export const security = serve(
     describeGenerateVerificationCodes,
     refusedLine("Make new codes that sign in as somebody")
   ),
-  describing(
-    describeInvalidateVerificationCodes,
-    refusedLine("Take somebody's backup codes away")
-  ),
+  describing(describeInvalidateVerificationCodes, invalidateCodesLine),
   describing(
     describeTurnOffTwoStep,
     refusedLine("Turn off somebody's two-step verification")
