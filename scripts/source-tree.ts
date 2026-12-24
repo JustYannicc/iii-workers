@@ -94,12 +94,14 @@ export type Parsed = File | UnparsedError;
 
 const parsed = new Map<string, { text: string; result: Parsed }>();
 
-// TypeScript, with the two import phases Babel still asks to be told about: `import defer * as x`
-// and `import.defer(…)`, `import source x` and `import.source(…)`.
+// TypeScript, with what Babel still asks to be told about: the import phases (`import defer * as x`
+// and `import.defer(…)`, `import source x` and `import.source(…)`), decorators and `accessor` fields.
 const SYNTAX: ParserPlugin[] = [
   "typescript",
   "deferredImportEvaluation",
   "sourcePhaseImports",
+  "decorators",
+  "decoratorAutoAccessors",
 ];
 
 /** Parses the file, once per path and text. */

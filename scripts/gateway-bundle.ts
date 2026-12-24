@@ -118,11 +118,22 @@ export const refusePools = (
   }
 };
 
+/** Whether a node only casts the expression it holds: `x as any`, `x!`. */
+const isCast = (node: Node) =>
+  node.type === "TSAsExpression" ||
+  node.type === "TSSatisfiesExpression" ||
+  node.type === "TSNonNullExpression" ||
+  node.type === "TSTypeAssertion";
+
 /** Whether a specifier is written out: a literal, or a choice between literals. */
-const written = (node: Node | undefined): boolean =>
-  node?.type === "ConditionalExpression"
-    ? written(node.consequent) && written(node.alternate)
+const written = (node: Node | undefined): boolean => {
+  if (node?.type === "ConditionalExpression") {
+    return written(node.consequent) && written(node.alternate);
+  }
+  return node !== undefined && isCast(node)
+    ? written(node.expression)
     : stringOf(node) !== undefined;
+};
 
 /** Whether a binding exists for types only (`declare const x`, `import type { x }`): it is erased. */
 const isErased = ({ node, parent }: NodePath) =>
@@ -132,20 +143,33 @@ const isErased = ({ node, parent }: NodePath) =>
       ("importKind" in one && one.importKind === "type")
   );
 
+/** Whether `name` is a `constructor(private name)` around here, which Babel's scope leaves out. */
+const isParameterProperty = (at: NodePath, name: string) =>
+  at.findParent(
+    ({ node }) =>
+      node.type === "ClassMethod" &&
+      node.params.some((param) => {
+        if (param.type !== "TSParameterProperty") {
+          return false;
+        }
+        const { parameter } = param;
+        const own =
+          parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+        return own.type === "Identifier" && own.name === name;
+      })
+  ) !== null;
+
 /** Whether `name` here is the module loader's own, not a variable of the file's. */
 const isLoaders = (at: NodePath, name: string) => {
   const binding = at.scope.getBinding(name);
-  return binding === undefined || isErased(binding.path);
+  return binding === undefined
+    ? !isParameterProperty(at, name)
+    : isErased(binding.path);
 };
 
 /** Where a value is used, past what only types see: `(x as any).y` uses `x` in `.y`. */
 const usedAt = (at: NodePath): NodePath =>
-  at.parentPath !== null &&
-  /^TS(?:As|Satisfies|NonNull)Expression$|^TSTypeAssertion$/u.test(
-    at.parent.type
-  )
-    ? usedAt(at.parentPath)
-    : at;
+  at.parentPath !== null && isCast(at.parent) ? usedAt(at.parentPath) : at;
 
 /** Whether a value is only compared, as in `require.main === module`. */
 const isCompared = (at: NodePath) =>
@@ -180,13 +204,19 @@ const wrongRequire = (at: NodePath, own: boolean): string | undefined => {
 // Node's other ways to a loader, by the name each goes by.
 const LOADERS = new Set(["_load", "createRequire", "mainModule"]);
 
+/** Types are erased, and Babel takes a parameter's name in one for a use of that name. */
+const skipTypes = (at: NodePath) => {
+  at.skip();
+};
+
 /**
  * Loads whose module the graph cannot name: an `import()` or `require()` of something computed, and
  * `require` used for anything but a plain load, `require.resolve` and `require.main === module`.
- * This repository's own files may not make or reach a loader in another way either (`module`,
- * `createRequire`); an installed package may, as iii-sdk does to read its own package.json, since
- * none of them knows a pool. Read from the source, before Rolldown folds constants: what it cannot
- * follow it leaves for the runtime without a word. Code in a string (`eval`) is not read.
+ * This repository's own files may not use `module` for more than a comparison either, nor name
+ * `createRequire` or its like; an installed package may, as iii-sdk does to read its own
+ * package.json, since none of them knows a pool. Read from the source, before Rolldown folds
+ * constants: what it cannot follow it leaves for the runtime without a word. Code in a string
+ * (`eval`) is not read, nor a name put together while it runs.
  */
 const hiddenLoads = (code: string, file: string, own: boolean): string[] => {
   const found: string[] = [];
@@ -201,6 +231,12 @@ const hiddenLoads = (code: string, file: string, own: boolean): string[] => {
     }
   };
   traverse(treeOf(code, file), {
+    TSDeclareFunction: skipTypes,
+    TSDeclareMethod: skipTypes,
+    TSIndexSignature: skipTypes,
+    TSInterfaceDeclaration: skipTypes,
+    TSType: skipTypes,
+    TSTypeAliasDeclaration: skipTypes,
     ImportExpression({ node }) {
       if (!written(node.source)) {
         report(node, "an import() of a computed module");
@@ -223,8 +259,8 @@ const hiddenLoads = (code: string, file: string, own: boolean): string[] => {
         report(node, "an indirect use of require");
       }
     },
-    StringLiteral({ node }) {
-      named(node, node.value);
+    "StringLiteral|TemplateLiteral": ({ node }: NodePath) => {
+      named(node, stringOf(node) ?? "");
     },
   });
   return found;
