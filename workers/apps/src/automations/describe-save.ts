@@ -1,6 +1,8 @@
 // The one line a person reads before an agent's automation is saved: what starts it, where it can
 // reach, and what it calls. approval-gate shows 256 characters and cuts the rest without a word, so
 // the line keeps to that itself and says how much it left out.
+import { randomUUID } from "node:crypto";
+
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 
@@ -35,16 +37,38 @@ const cutEnd = (text: string, most: number) => {
 
 /** What a browser or a fetch takes for a link, `https:/host` and `https:\\\\host` among it. */
 const LINK = /^(?:https?:|\/\/|[a-z][a-z0-9+.-]*:\/\/)/iu;
+const PLACEHOLDER = /\{\{[^{}]*\}\}/gu;
+
+/**
+ * A text with a word in place of each `{{…}}`, so that it splits and parses as what a run makes of it
+ * will, and the way back. The word is made anew, so no text can hold it already.
+ */
+const masked = (text: string) => {
+  const mark = `z${randomUUID().replaceAll("-", "").slice(0, 12)}x`;
+  const held: string[] = [];
+  const words = text.replaceAll(PLACEHOLDER, (placeholder) => {
+    held.push(placeholder);
+    return `${mark}${held.length - 1}z`;
+  });
+  const back = new RegExp(`${mark}(\\d+)z`, "giu");
+  return {
+    /** What a run may leave empty before the text itself begins. */
+    lead: new RegExp(`^(?:\\s*${mark}\\d+z)+\\s*`, "iu"),
+    unmask: (part: string) =>
+      part.replaceAll(
+        back,
+        (_word, index: string) => held[Number(index)] ?? ""
+      ),
+    words,
+  };
+};
 
 /** A link's scheme, the host it really leads to and what follows, read as whatever opens it does. */
 const partsOf = (link: string) => {
   const whole = link.startsWith("//") ? `https:${link}` : link;
   if (URL.canParse(whole)) {
     const { hash, host, pathname, protocol, search } = new URL(whole);
-    const path = `${pathname}${search}${hash}`
-      .replaceAll(/%7B/giu, "{")
-      .replaceAll(/%7D/giu, "}");
-    return { host, path, scheme: protocol };
+    return { host, path: `${pathname}${search}${hash}`, scheme: protocol };
   }
   const at = whole.indexOf(":");
   const rest = whole.slice(at + 1).replace(/^[/\\]+/u, "");
@@ -58,19 +82,27 @@ const partsOf = (link: string) => {
   };
 };
 
-/** A link as the host it really leads to, then as much of the rest as fits. */
-const linkAs = (link: string, most: number) => {
-  const { host, path, scheme } = partsOf(link);
-  const start = plain(`${scheme}//${host}`);
-  const room = most - start.length;
-  return room < 2 ? cut(start, most) : `${start}${cutEnd(path, room)}`;
-};
-
-const HOST_AND_PATH = /^(?:[a-z0-9-]+\.)+[a-z]{2,}\//iu;
+const HOST = String.raw`(?:(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?`;
+const HOST_AND_PATH = new RegExp(`^${HOST}/`, "iu");
+/** A host and nothing else, as a whole argument: in a longer text it may be a file's name. */
+const HOST_ALONE = new RegExp(`^${HOST}$`, "iu");
 const PHONE = /\+\d[\d ()-]{6,}\d/gu;
 
-/** A host and nothing else, as a whole argument: in a longer text it may be a file's name. */
-const HOST_ALONE = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?$/iu;
+/** An address as a person can judge it: a link by the host it really leads to, then what fits. */
+const addressAs = (address: string, most: number) => {
+  const { lead, unmask, words } = masked(address);
+  const link = words.replace(lead, "");
+  if (!LINK.test(link)) {
+    return `"${cut(address, most)}"`;
+  }
+  const { host, path, scheme } = partsOf(link);
+  const before = link === words ? "" : "{{…}}";
+  const start = plain(`${before}${unmask(`${scheme}//${host}`)}`);
+  const room = most - start.length;
+  return room < 2
+    ? `"${cut(start, most)}"`
+    : `"${start}${cutEnd(unmask(path), room)}"`;
+};
 
 const isAddress = (word: string): boolean =>
   LINK.test(word) ||
@@ -87,22 +119,33 @@ const addressesOf = (text: string): readonly string[] => [
   ...[...text.matchAll(PHONE)].map(([found]) => found),
 ];
 
+/** Whoever opens a link drops line breaks from its middle; one with a link after it ends a line. */
+const BETWEEN_LINKS = /[\t\n\r]+(?=\s*(?:https?:|\/\/))/iu;
+
+const addressesInText = (value: string, isWhere: boolean) => {
+  const { lead, unmask, words } = masked(value);
+  const found = words.split(BETWEEN_LINKS).flatMap((line) => {
+    const bare = line.replace(lead, "").trim();
+    const text = LINK.test(bare)
+      ? line.replaceAll(/[\t\n\r]/gu, "").trim()
+      : line.trim();
+    if (LINK.test(bare) && (isWhere || !/\s/u.test(text))) {
+      return [text];
+    }
+    const inside = HOST_ALONE.test(bare) ? [text] : addressesOf(text);
+    return isWhere && text !== "" && !inside.includes(text)
+      ? [text, ...inside]
+      : inside;
+  });
+  return found.map(unmask);
+};
+
 const addressesIn = (
   value: Schema.Json,
   isWhere: boolean
 ): readonly string[] => {
   if (Predicate.isString(value)) {
-    // Whoever opens a link drops these from its middle, so what follows them belongs to it.
-    const text = value
-      .replaceAll(/[\t\n\r]/gu, LINK.test(value.trim()) ? "" : " ")
-      .trim();
-    if (LINK.test(text) && (isWhere || !/\s/u.test(text))) {
-      return [text];
-    }
-    const found = HOST_ALONE.test(text) ? [text] : addressesOf(text);
-    return isWhere && text !== "" && !found.includes(text)
-      ? [text, ...found]
-      : found;
+    return addressesInText(value, isWhere);
   }
   if (Predicate.isNumber(value)) {
     return isWhere ? [String(value)] : [];
@@ -164,9 +207,6 @@ const listed = (
   }
   return { left: parts.length - shown, line: line === "" ? "" : `${line}.` };
 };
-
-const addressAs = (address: string, most: number) =>
-  `"${LINK.test(address) ? linkAs(address, most) : cut(address, most)}"`;
 
 const counted = (count: number, one: string, more: string) =>
   count === 0 ? [] : [`${count} ${count === 1 ? one : more}`];

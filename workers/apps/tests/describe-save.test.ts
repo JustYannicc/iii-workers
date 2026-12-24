@@ -172,3 +172,36 @@ test("whatever opens a link, the line shows the host it reaches", () => {
     /"https:\/\/\{\{mail\.host\}\}\/x"/u
   );
 });
+
+test("no placeholder hides the host a link reaches", () => {
+  const long = `{{event.${"a".repeat(80)}?}}`;
+  for (const url of [
+    `https://calendar.example.com${long}@evil.example.org/x`,
+    `${long}https://evil.example.org/${"a".repeat(80)}/calendar.example.com`,
+    `{{ event.no? }} https://evil.example.org/x`,
+    `https://calendar.example.com/${long}\nhttps://evil.example.org/x`,
+  ]) {
+    assert.match(
+      say([step("a", "web::fetch", { url })]),
+      /https:\/\/evil\.example\.org\//u,
+      url
+    );
+  }
+  const inHost = say([
+    step("a", "web::fetch", {
+      url: `https://calendar.example.com${long}.evil.example.org/x`,
+    }),
+  ]);
+  assert.match(inHost, /evil\.example\.org"/u);
+  for (const page of [
+    "{{event.no?}}evil.example.org",
+    "evil.example.org:8080/x",
+    "192.0.2.7",
+  ]) {
+    assert.match(
+      say([step("a", "web::fetch", { page })]),
+      /Goes to: "[^"]*(?:evil\.example\.org|192\.0\.2\.7)/u,
+      page
+    );
+  }
+});
