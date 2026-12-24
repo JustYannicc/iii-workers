@@ -1276,3 +1276,33 @@ test("until the settings are read, a call they may allow waits and one they alwa
   const made = await onWorld(world, nextMessage(chat));
   assert.match(JSON.stringify(made.written), /"function":"mail::read"/u);
 });
+
+test("a telling step that may fail tells no link put together, also while its worker is away", async () => {
+  const world = makeWorld();
+  world.onlyReads = true;
+  await onWorld(
+    world,
+    Effect.gen(function* tellingAway() {
+      const { id } = yield* call(saveAutomation, {
+        ...invoices,
+        steps: [
+          {
+            function: "notify::send",
+            id: "tell",
+            ifItFails: "goOn",
+            kind: "call",
+            title: "Tell me",
+            with: { body: "{{event.place}}{{event.message_id}}", title: "x" },
+          },
+        ],
+      });
+      const { chat } = yield* call(runAutomation, {
+        event: { ...arrived, place: "example.com/" },
+        id,
+      });
+      world.gone.push("notify::send");
+      const { written } = yield* nextMessage(chat);
+      assert.match(JSON.stringify(written), /"body":"example\.com\/ m1"/u);
+    })
+  );
+});

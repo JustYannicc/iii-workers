@@ -96,9 +96,11 @@ export const pathsIn = (value: Schema.Json): readonly Named[] =>
 export const unreadIn = (value: Schema.Json): readonly string[] =>
   insidesIn(value).filter((inside) => readInside(inside) === undefined);
 
-/** A value inside a text: a text as it is, anything else as JSON. */
+/** A value inside a text: a text as it is, anything else as JSON, with blanks between its fields. */
 export const asText = (value: Schema.Json): string =>
-  Predicate.isString(value) ? value : JSON.stringify(value);
+  Predicate.isString(value)
+    ? value
+    : JSON.stringify(value, null, 1).replaceAll(/\n */gu, " ");
 
 const onlyIn = (text: string): Placeholder | undefined => {
   const inside = ONLY.exec(text)?.groups?.inside;
