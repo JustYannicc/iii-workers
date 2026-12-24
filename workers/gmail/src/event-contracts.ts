@@ -26,6 +26,9 @@ const LabelIds = Schema.Array(Schema.String);
 /** `gmail::on-message-received`: one message that arrived. */
 export const MessageReceived = Schema.Struct({
   ...fields,
+  at: Schema.String.annotate({
+    description: "When Gmail took the message in (RFC 3339).",
+  }),
   label_ids: LabelIds.annotate({
     description:
       "Gmail's ids of the labels it arrived with, such as UNREAD, IMPORTANT, CATEGORY_PROMOTIONS or Label_12 (names: gmail::labels::list). Empty when Gmail did not say.",

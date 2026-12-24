@@ -27,6 +27,7 @@ const Line = Schema.fromJsonString(
     event: Schema.String,
     input: Schema.Struct({
       account: Schema.String,
+      at: Schema.optionalKey(Schema.String),
       event_id: Schema.String,
       labels_added: Schema.optionalKey(Schema.Array(Schema.String)),
       labels_removed: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -173,6 +174,14 @@ try {
   check(
     "nothing from before the first look",
     got.every(({ input }) => input.message_id.startsWith("m-new-"))
+  );
+  check(
+    "each arrival says when",
+    got.every(
+      ({ event, input }) =>
+        event !== "on-message-received" ||
+        Math.abs(Date.now() - Date.parse(input.at ?? "")) < 120_000
+    )
   );
   check("no event holds a word of a message", !raw.join("\n").includes(WORDS));
   const logs = JSON.stringify(await ask("engine::logs::list", { limit: 1000 }));
