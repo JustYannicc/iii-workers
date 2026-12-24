@@ -104,7 +104,7 @@ export const saveAutomation = defineFunction({
     id: Schema.String,
     mayStartForOlder: Schema.Boolean.annotate({
       description:
-        "true: what starts it does not say when it happened, so at first it may also run for changes from before it was switched on. Tell the person.",
+        "true: what starts it does not always say when it happened, so at first it may also run for changes from before it was switched on. Tell the person.",
     }),
     on: Schema.Boolean,
     watching: Schema.Boolean.annotate({
