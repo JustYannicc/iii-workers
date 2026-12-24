@@ -20,8 +20,8 @@ export const after = (...parts: readonly (string | false | undefined)[]) => {
 type Texts = readonly (string | undefined)[];
 /** How much of a call's texts is searched for names and issues, in characters. */
 const SEARCHED = 10_000;
-/** Dots, dashes or blanks in a row, of which no name and no issue has as many. */
-const RUNS = /(?<=[./-]{8})[./-]+|(?<=\s{8})\s+/gu;
+/** Dots and dashes in a row beyond the 255 characters a name of GitLab's may have, and many blanks. */
+const RUNS = /(?<=[./-]{255})[./-]+|(?<=\s{8})\s+/gu;
 
 /**
  * What is searched of the texts: their start, up to a blank, since half a name would be another's.

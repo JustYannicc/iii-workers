@@ -220,7 +220,7 @@ export const changes: readonly Change[] = [
           target_branch: "next",
         },
       ],
-      line: 'Change team/engine!12 "Fix the thing": close, into next, assignees now @ada, reviewers now @ada, @grace.hopper. UNDOES SET MERGE+APPROVALS, STOPS ENVS, FORK GETS SECRETS, MAY DEPLOY, PAID CI. As work',
+      line: 'Change team/engine!12 "Fix the thing": close, into "next", assignees now @ada, reviewers now @ada, @grace.hopper. UNDOES SET MERGE+APPROVALS, STOPS ENVS, FORK GETS SECRETS, MAY DEPLOY, PAID CI. As work',
       paths: [
         `GET ${P}/merge_requests/12`,
         `${USERS}ada`,
@@ -265,7 +265,7 @@ export const changes: readonly Change[] = [
           should_remove_source_branch: true,
         },
       ],
-      line: 'Merge team/engine!12 "Fix the thing" into main after CI at ab12ab1, deletes branch, retargets MRs, cancels set merges. Closes issues, stops environments. May squash, merge others, deploy, use paid CI. As "work"',
+      line: 'Merge team/engine!12 "Fix the thing" into "main" after CI at ab12ab1, deletes branch, retargets MRs, cancels set merges. Closes issues, stops environments. May squash, merge others, deploy, use paid CI. As "work"',
       paths: [`GET ${P}/merge_requests/12`, `PUT ${P}/merge_requests/12/merge`],
     },
     has: there,
@@ -482,7 +482,7 @@ export const changes: readonly Change[] = [
           start_branch: "main",
         },
       ],
-      line: 'Commit "Fix, closes #4" to fix (new, from main) of team/engine: update "docs/Q3 plan+a@.md" as "x", move c.txt to b/c.txt, create d.bin as 2 bytes. On the default branch it closes #4. May merge, deploy, use paid CI. As "work"',
+      line: 'Commit "Fix, closes #4" to "fix" (new, from "main") of team/engine: update "docs/Q3 plan+a@.md" as "x", move c.txt to b/c.txt, create d.bin as 2 bytes. On the default branch it closes #4. May merge, deploy, use paid CI. As "work"',
       paths: [`POST ${P}/repository/commits`],
     },
     input: {

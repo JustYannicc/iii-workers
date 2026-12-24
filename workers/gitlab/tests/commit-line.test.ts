@@ -78,7 +78,7 @@ test("files of two folders are said in two groups, and what goes into them is le
   ]);
   assert.equal(
     line,
-    'Commit "Make …" to team/engine@main: in cloud/eu-production/eu-central-1/network: update index.ts; in cloud/eu-staging/eu-central-1/network: update index.ts, routes.ts. MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI, TEXT OF FILES NOT SHOWN. As the default'
+    'Commit "Make …" to team/engine@"main": in cloud/eu-production/eu-central-1/network: update index.ts; in cloud/eu-staging/eu-central-1/network: update index.ts, routes.ts. MAY MERGE/CANCEL, UNAPPROVE, DEPLOY, PAID CI, TEXT OF FILES NOT SHOWN. As the default'
   );
 });
 
@@ -125,7 +125,7 @@ test("a commit with room names every file by its whole path", async () => {
       update("src/engine/a.ts"),
       { action: "delete", file_path: "src/engine/b.ts" },
     ]),
-    'Commit "Make the network wider" to main of team/engine in src/engine: update a.ts as "export const wide = true;", delete b.ts. May merge, cancel a set merge, undo approvals, deploy, use paid CI. As the default'
+    'Commit "Make the network wider" to "main" of team/engine in src/engine: update a.ts as "export const wide = true;", delete b.ts. May merge, cancel a set merge, undo approvals, deploy, use paid CI. As the default'
   );
   assert.match(
     await commitOf([{ action: "delete", file_path: "src/engine/b.ts" }]),
