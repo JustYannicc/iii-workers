@@ -1,0 +1,251 @@
+// Testing a worker that calls its service's own tools (`connect/testing`), without an engine,
+// connect or the service: connect::call-tool as connect runs it, against a stand-in of the service's
+// MCP server (tool-server.ts), and a run of a function for every step at which the service may ask
+// the person first.
+import { isDeepStrictEqual } from "node:util";
+
+import { Effect, Redacted, Result } from "effect";
+import type { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { call, CurrentInvocation, implement, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+
+import { PublicUrl } from "../accounts.ts";
+import type { AccountRecord } from "../accounts.ts";
+import { callTool } from "../contracts.ts";
+import { notOwner, requestRefused, signInRequired } from "../failures.ts";
+import { knowService, nameOf, say } from "../said.ts";
+import { defaults, settings } from "../settings.ts";
+import { callAs } from "../tool-call.ts";
+import { ToolCounts } from "../tool-counts.ts";
+import { QuestionOpen } from "../tool-failures.ts";
+import type { Tools } from "../tool-kit.ts";
+import { ToolSignIns } from "../tool-sign-in.ts";
+import type { PublishedTools } from "./tool-schemas.ts";
+import { toolServer } from "./tool-server.ts";
+import type { ToolReply } from "./tool-server.ts";
+
+/** One call a function made, and the account it named. */
+export interface ToolSent extends Pick<
+  typeof callTool.input.Type,
+  "arguments" | "tool"
+> {
+  readonly account: string | undefined;
+}
+
+export interface ToolStandInOptions {
+  /** What the service answers a call, `nth` counting from 1. */
+  readonly answer: (call: ToolSent, nth: number) => ToolReply;
+  /** Whether the service asks the person before it runs this call: it then does nothing. */
+  readonly asks?: (call: ToolSent) => boolean;
+  /** The worker whose service it is: the functions under test unless given. */
+  readonly owner?: string;
+  /** The service's published schemas, which every call is held to. */
+  readonly published: PublishedTools;
+  readonly tools: Tools;
+}
+
+const TOKEN = "a-stand-in-token-of-tools";
+const IIIS_ADDRESS = "https://iii.example.com";
+
+const COUNTS_NOTHING = ToolCounts.of({
+  add: () => Effect.void,
+  today: () =>
+    Effect.succeed({
+      accounts: {},
+      date: "2026-01-01",
+      renewsAt: "2026-01-02T00:00:00.000Z",
+      total: 0,
+    }),
+});
+
+const recordOf = (account: string): AccountRecord => ({
+  account,
+  connected_at: "2026-01-01T00:00:00.000Z",
+  identity: { id: "1", name: "someone@example.com" },
+  scopes: [],
+  service: "stand-in",
+  status: "connected",
+});
+
+/**
+ * `door` serves connect::call-tool beside the worker's functions; `sent` lists what they called,
+ * and `faults` what the service's schemas do not take, in a call or in the test's own answer:
+ * assert that it is empty.
+ */
+export const toolStandIn = ({
+  answer,
+  asks = () => false,
+  owner = "test-worker",
+  published,
+  tools: { service },
+}: ToolStandInOptions) => {
+  knowService(service);
+  const sent: ToolSent[] = [];
+  const faults: string[] = [];
+  const signIn = { id: "one", token: Redacted.make(TOKEN) };
+  const again = (record: AccountRecord) =>
+    signInRequired({
+      account: record.account,
+      reason: say("tools.sign-in-ended", { service: nameOf(service) }),
+      service: service.id,
+      sign_in_url: `${IIIS_ADDRESS}/connect/start`,
+    });
+  const handler = (input: typeof callTool.input.Type) =>
+    Effect.gen(function* standInHandler() {
+      const { tools } = service.api;
+      const caller = (yield* CurrentInvocation)?.caller?.worker;
+      if (input.service !== service.id || caller !== owner) {
+        return yield* notOwner(input.service);
+      }
+      if (tools === undefined || !tools.names.includes(input.tool)) {
+        return yield* requestRefused(
+          say("tools.not-listed", { service: nameOf(service) })
+        );
+      }
+      const one: ToolSent = {
+        account: input.account,
+        arguments: input.arguments,
+        tool: input.tool,
+      };
+      if (asks(one)) {
+        return yield* new QuestionOpen({ number: 1, service: service.name });
+      }
+      sent.push(one);
+      const nth = sent.length;
+      const server = toolServer({ answer: () => answer(one, nth), published });
+      const answered = yield* callAs(
+        service,
+        tools,
+        recordOf(input.account ?? "work"),
+        input,
+        { out: false }
+      ).pipe(
+        Effect.provide(FetchHttpClient.layer),
+        Effect.provideService(FetchHttpClient.Fetch, server.fetch),
+        Effect.result
+      );
+      faults.push(...server.faults);
+      return yield* Result.isSuccess(answered)
+        ? Effect.succeed(answered.success)
+        : Effect.fail(answered.failure);
+    }).pipe(
+      Effect.provide(settings.of(defaults)),
+      Effect.provideService(PublicUrl, {
+        get: Effect.succeed(IIIS_ADDRESS),
+        tailnet: Effect.succeed(IIIS_ADDRESS),
+      }),
+      Effect.provideService(ToolCounts, COUNTS_NOTHING),
+      Effect.provideService(ToolSignIns, {
+        current: () => Effect.succeed(signIn),
+        ended: (_service, record) => Effect.succeed(again(record)),
+        renewed: (_service, record) => Effect.fail(again(record)),
+      })
+    );
+  return { door: serve(implement(callTool, handler)), faults, sent };
+};
+
+/** What a test runs a function on: its worker's layer with the stand-in's `door` in it. */
+export interface ToolWorld {
+  readonly run: <A, E>(
+    effect: Effect.Effect<A, E, IIIWorker>
+  ) => Promise<Result.Result<A, E>>;
+}
+
+export interface EveryStep extends Omit<ToolStandInOptions, "asks"> {
+  /** The worker's functions with this door, its switch on: made anew for each step. */
+  readonly world: (door: Layer.Layer<never, never, IIIWorker>) => ToolWorld;
+}
+
+/** Whether a repeat is the call it repeats: its tool, its account and its arguments. */
+const isSame = (a: ToolSent, b: ToolSent): boolean => isDeepStrictEqual(a, b);
+
+/** Runs the function with a question before its call number `step`, and again once it is answered. */
+const askedAt = async <I, O, E extends { readonly message: string }>(
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  { world, ...options }: EveryStep,
+  step: number
+): Promise<readonly string[]> => {
+  let calls = 0;
+  let asked: ToolSent | undefined;
+  const stand = toolStandIn({
+    ...options,
+    asks: (each) => {
+      calls += 1;
+      if (asked !== undefined || calls !== step) {
+        return false;
+      }
+      asked = each;
+      return true;
+    },
+  });
+  const { run } = world(stand.door);
+  const found: string[] = [];
+  // A function that went on without the call has ended, so nobody runs it again.
+  if (Result.isFailure(await run(call(contract, input)))) {
+    const before = stand.sent.length;
+    const again = await run(call(contract, input));
+    if (Result.isFailure(again)) {
+      found.push(
+        `fails when it is run again after question ${step}: ${again.failure.message}`
+      );
+    } else if (
+      !stand.sent
+        .slice(before)
+        .some((each) => asked !== undefined && isSame(each, asked))
+    ) {
+      found.push(
+        `does not make the call of step ${step} again as it was, so the person's yes is for nothing`
+      );
+    }
+  }
+  const { marks } = options.tools;
+  if (stand.sent.filter(({ tool }) => marks[tool] === "once").length > 1) {
+    found.push(
+      `does a once tool twice when the service asks at step ${step}: make it the last call, and alone`
+    );
+  }
+  return [...stand.faults, ...found];
+};
+
+/**
+ * Runs a function once as it is, then once for every tool call it made with the service asking the
+ * person before that call, and the function run again from its start once they agreed, as it is on
+ * an engine. Throws when a tool marked `once` is done twice, when the second run does not make the
+ * call the person agreed to, or when the function calls no tool. `pnpm check:worker` wants it for
+ * every function that calls tools. Answers how many steps there were.
+ */
+export const askedAtEveryStep = async <
+  I,
+  O,
+  E extends { readonly message: string },
+>(
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  options: EveryStep
+): Promise<number> => {
+  const { world, ...standIn } = options;
+  const plain = toolStandIn(standIn);
+  const first = await world(plain.door).run(call(contract, input));
+  const problems = [...plain.faults];
+  if (Result.isFailure(first)) {
+    problems.push(
+      `fails before any question (its log says why): ${first.failure.message}`
+    );
+  } else if (plain.sent.length === 0) {
+    problems.push("calls no tool here: is its switch on?");
+  } else {
+    // Each step on a worker of its own.
+    const steps = plain.sent.map((_, index) => index + 1);
+    const found = await Promise.all(
+      steps.map(async (step) => await askedAt(contract, input, options, step))
+    );
+    problems.push(...found.flat());
+  }
+  if (problems.length > 0) {
+    throw new Error(`${contract.id}: ${problems.join("; ")}`);
+  }
+  return plain.sent.length;
+};
