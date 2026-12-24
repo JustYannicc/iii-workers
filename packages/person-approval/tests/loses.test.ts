@@ -297,3 +297,113 @@ test("a step written by hand is taken where it makes as many fields as it is giv
     /a call may have part\.year, /u
   );
 });
+
+/** A contract's input with `part`, as `takesOnly` reads it. */
+const reading = (part: Schema.Top) =>
+  Schema.decodeUnknownResult(
+    takesOnly(
+      Schema.make<Schema.Codec<unknown, unknown>>(Schema.Struct({ part }).ast)
+    )
+  );
+
+const textOf = (held: typeof Schema.Json.Type) => ({
+  part: JSON.stringify(held),
+});
+
+test("a text that holds JSON is followed on every level", () => {
+  const read = reading(Schema.fromJsonString(Schema.Struct({ a: Named })));
+  assert.deepEqual(
+    read(textOf({ a: { a: "1" } })),
+    Result.succeed({ part: { a: { a: "1" } } })
+  );
+  assert.match(
+    String(read(textOf({ a: { a: "1" }, zz: 1 }))),
+    /takes no field part\.zz/u
+  );
+  assert.match(
+    String(read(textOf({ a: { a: "1", zz: 1 } }))),
+    /takes no field part\.a\.zz/u
+  );
+});
+
+test("the described of an asked throws in another input, which names what belongs there", () => {
+  const { described, input } = asked(Named, () => own("Go"));
+  assert.throws(
+    () => reading(described),
+    /a call may have part\.\*, .*Put its input there/u
+  );
+  assert.throws(() => reading(Schema.Array(described)), /part\[\]\.\*/u);
+  assert.deepEqual(
+    reading(input)({ part: { a: "1" } }),
+    Result.succeed({ part: { a: "1" } })
+  );
+});
+
+test("after a step written by hand, the member of a union that reads the call is held to it", () => {
+  const Either = Schema.Union([
+    Schema.Struct({ a: Short, b: Schema.String }),
+    Named,
+  ]);
+  const Longer = Either.pipe(
+    Schema.decodeTo(
+      Either,
+      SchemaTransformation.transform({
+        decode: (given) => ({ ...given, a: `${given.a}!!` }),
+        encode: (given) => given,
+      })
+    )
+  );
+  const read = reading(Longer);
+  assert.deepEqual(
+    read({ part: { a: "1", b: "2" } }),
+    Result.succeed({ part: { a: "1!!", b: "2" } })
+  );
+  // Too long for the first by then, and the second has no b.
+  assert.match(
+    String(read({ part: { a: "12", b: "2" } })),
+    /takes no field part\.b/u
+  );
+});
+
+test("tagged structs that share a field are taken beside renamed and added keys", () => {
+  const Kinds = Schema.Union([
+    Schema.TaggedStruct("A", { p: Schema.String }),
+    Schema.TaggedStruct("B", { p: Schema.String, q: Schema.String }),
+  ]);
+  const Numbered = Schema.Struct({ kind: Kinds, n: Schema.String });
+  const sent = { _tag: "B", p: "1", q: "2" };
+  const renamed = reading(Numbered.pipe(Schema.encodeKeys({ n: "number" })));
+  assert.deepEqual(
+    renamed({ part: { kind: sent, number: "3" } }),
+    Result.succeed({ part: { kind: sent, n: "3" } })
+  );
+  const added = reading(
+    Numbered.pipe(
+      Schema.extendTo({ more: Schema.String }, { more: () => Option.some("4") })
+    )
+  );
+  assert.deepEqual(
+    added({ part: { kind: sent, n: "3" } }),
+    Result.succeed({ part: { kind: sent, more: "4", n: "3" } })
+  );
+  for (const read of [renamed, added]) {
+    const wrong = { ...sent, _tag: "A" };
+    assert.match(
+      String(read({ part: { kind: wrong, n: "3", number: "3" } })),
+      /takes no field /u
+    );
+  }
+});
+
+test("Schema.ArrayEnsure of a struct throws and says what to write", () => {
+  assert.throws(
+    () => reading(Schema.ArrayEnsure(Named)),
+    /Write Schema\.Union\(\[one, Schema\.Array\(one\)\]\)/u
+  );
+  const read = reading(Schema.Union([Named, Schema.Array(Named)]));
+  assert.deepEqual(
+    read({ part: { a: "1" } }),
+    Result.succeed({ part: { a: "1" } })
+  );
+  assert.match(String(read({ part: [{ a: "1", zz: 1 }] })), /part\[0\]\.zz/u);
+});
