@@ -1,8 +1,8 @@
-// A function that asks, held to its line: what it refuses before anyone is asked, and what the
-// person reads of such a call, since the gate can ask them about it first.
+// A function that asks, held to its line: what it refuses, and what the person reads of such a
+// call, since the gate can ask them about it first.
 import assert from "node:assert/strict";
 
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Schema, SchemaGetter } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
@@ -359,19 +359,92 @@ test("a field is held to the member of a union that the function really reads", 
   );
 });
 
+const Empty = Schema.Struct({});
+
 test("a schema that leaves open which fields a call may have is refused when it is written", () => {
-  const Empty = Schema.Struct({});
-  for (const open of [
-    Schema.Union([Empty, Schema.Struct({ loud: Schema.Boolean })]),
-    Schema.Union([
-      Schema.Struct({ options: Empty, when: Schema.DateTimeUtcFromString }),
-      Schema.Struct({ when: Schema.String }),
-    ]),
-  ]) {
-    const inside = Schema.Struct({ how: open });
-    assert.throws(() => takesOnly(open), /nothing tells which fields/u);
-    assert.throws(() => asked(inside, () => own("Go")), /nothing tells which/u);
+  const open = Schema.Union([Empty, Schema.Struct({ loud: Schema.Boolean })]);
+  const inside = Schema.Struct({ how: open });
+  assert.throws(() => takesOnly(open), /nothing tells which fields/u);
+  assert.throws(() => asked(inside, () => own("Go")), /nothing tells which/u);
+});
+
+test("a struct without fields takes none beside members that are sent in another form", () => {
+  const When = Schema.Union([
+    Schema.Struct({ options: Empty, when: Schema.DateTimeUtcFromString }),
+    Schema.Struct({ when: Schema.String }),
+  ]);
+  const options = { loud: true };
+  assert.equal(
+    saysOf(When, { options, when: "2026-12-12T10:15:00Z" }).refused,
+    "it takes no field options.loud"
+  );
+  assert.equal(
+    saysOf(When, { options, when: "tomorrow" }).refused,
+    "it takes no field options"
+  );
+  const Maybe = Schema.Struct({ options: Schema.optional(Empty) });
+  for (const sent of [{}, { options: null }, { options: {} }]) {
+    assert.equal(saysOf(Maybe, sent).refused, undefined);
   }
+  assert.equal(
+    saysOf(Maybe, { options }).refused,
+    "it takes no field options.loud"
+  );
+});
+
+const Nothing = Schema.Class<object>("Nothing")({});
+
+test("a call the function takes is taken, also where its codec writes less than it read", () => {
+  // It can be read, and not written again.
+  const OneWay = Schema.Struct({
+    seats: Schema.String.pipe(
+      Schema.decodeTo(Schema.Int, {
+        decode: SchemaGetter.Number(),
+        encode: SchemaGetter.forbidden(() => "it is only read"),
+      })
+    ),
+  });
+  assert.equal(saysOf(OneWay, { seats: "2" }).refused, undefined);
+  assert.equal(
+    saysOf(OneWay, { row: 3, seats: "2" }).refused,
+    "it takes no field row"
+  );
+  // Nothing stands for a null when it is written.
+  const Lossy = Schema.Struct({
+    note: Schema.OptionFromOptionalNullOr(Schema.String),
+  });
+  for (const sent of [{}, { note: null }, { note: "See you" }]) {
+    assert.equal(saysOf(Lossy, sent).refused, undefined);
+  }
+  assert.equal(saysOf(Nothing, {}).refused, undefined);
+  assert.equal(saysOf(Nothing, { row: 3 }).refused, "it takes no field row");
+});
+
+test("what follows a tuple's repeated part, and a record's names, are read as they are written", () => {
+  const Seat = Schema.Struct({ row: Schema.Int });
+  const Rows = Schema.Struct({
+    named: Schema.Record(Schema.String, Seat),
+    rows: Schema.TupleWithRest(Schema.Tuple([Schema.String]), [
+      Seat,
+      Schema.Struct({ end: Schema.Boolean }),
+    ]),
+  });
+  const rows = ["stalls", { row: 1 }, { row: 2 }, { end: true }];
+  assert.equal(
+    saysOf(Rows, { named: { "Ada Lovelace": { row: 1 } }, rows }).refused,
+    undefined
+  );
+  assert.equal(
+    saysOf(Rows, { named: { ada: { row: 1, seat: 2 } }, rows }).refused,
+    "it takes no field named.ada.seat"
+  );
+  assert.equal(
+    saysOf(Rows, {
+      named: {},
+      rows: [...rows.slice(0, 3), { end: true, row: 3 }],
+    }).refused,
+    "it takes no field rows[3].row"
+  );
 });
 
 class Booking extends Schema.Class<Booking>("Booking")({
@@ -386,11 +459,42 @@ test("a class says why it refuses a call too", () => {
   assert.equal(saysOf(Booking, { seats: 2 }).line, "Empty the bin");
 });
 
-test("a part with a name of its own is written out where callers read the contract", () => {
-  const { definitions, schema } = Schema.toJsonSchemaDocument(takesOnly(Party));
-  assert.deepEqual(definitions, {});
-  assert.doesNotMatch(JSON.stringify(schema), /\$ref/u);
-  assert.match(JSON.stringify(schema), /"email"/u);
+interface Wanted {
+  readonly and?: readonly Wanted[];
+  readonly text: string;
+}
+const Condition: Schema.Codec<Wanted> = Schema.Struct({
+  and: Schema.optionalKey(
+    Schema.Array(Schema.suspend((): Schema.Codec<Wanted> => Condition))
+  ),
+  text: Schema.String,
+}).annotate({ identifier: "Condition" });
+
+test("callers read the schema the struct has, its shared parts and those that contain themselves by name", () => {
+  const Search = Schema.Struct({ guest: Guest, where: Condition });
+  const plain = Schema.toJsonSchemaDocument(Search);
+  const search = asked(Search, () => own("Search"));
+  for (const schema of [takesOnly(Search), search.input, search.described]) {
+    assert.deepEqual(Schema.toJsonSchemaDocument(schema), plain);
+  }
+  // Inside the call the gate describes, every name still leads somewhere.
+  const { definitions, schema } = Schema.toJsonSchemaDocument(
+    Schema.Struct({ arguments: search.described })
+  );
+  const names = JSON.stringify([definitions, schema]).matchAll(
+    /"#\/\$defs\/(?<name>[^"]+)"/gu
+  );
+  assert.deepEqual(
+    new Set([...names].map(({ groups }) => groups?.name)),
+    new Set(Object.keys(definitions))
+  );
+  assert.equal(
+    saysOf(Search, {
+      guest: ada,
+      where: { and: [{ text: "a" }, { not: true, text: "b" }], text: "c" },
+    }).refused,
+    "it takes no field where.and[1].not"
+  );
 });
 
 test("the contract still says which fields it takes, what they are and which it needs", () => {

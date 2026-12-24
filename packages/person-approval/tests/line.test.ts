@@ -7,6 +7,7 @@ import { defineFunction } from "iii-effect/contract";
 import { test } from "vitest";
 
 import { unshownFields } from "../src/line-fields.ts";
+import type { LineFields } from "../src/line-fields.ts";
 import {
   approvalLine,
   asked,
@@ -22,6 +23,7 @@ import {
   nothing,
   own,
   shown,
+  takesOnly,
 } from "../src/line.ts";
 import type { ActsFor, Said } from "../src/line.ts";
 
@@ -405,15 +407,179 @@ test("a field of the same name elsewhere does not count for it", async () => {
   assert.match(problems[0] ?? "", /differ in guests\[\]\.name alone/u);
 });
 
-test("a contract that takes a call whose line cannot be shown whole is named", async () => {
+interface Wanted {
+  readonly and?: readonly Wanted[];
+  readonly hidden?: string;
+  readonly text: string;
+}
+const Condition: Schema.Codec<Wanted> = Schema.Struct({
+  and: Schema.optionalKey(
+    Schema.Array(Schema.suspend((): Schema.Codec<Wanted> => Condition))
+  ),
+  hidden: Schema.optionalKey(Schema.String),
+  text: Schema.String,
+}).annotate({ identifier: "Condition" });
+
+/** What `unshownFields` says of a function whose line is made so. */
+const problemsOf = async <I extends object>(
+  struct: Schema.Codec<I, unknown>,
+  lineOfCall: (input: I) => Said,
+  calls: Pick<LineFields<I, object, never>, "plain" | "samples"> &
+    Partial<LineFields<I, object, never>>
+) => {
+  const { input, line: written } = asked(struct, lineOfCall);
+  return await unshownFields({
+    contract: defineFunction({
+      description: "Does it.",
+      id: "shop::do",
+      input,
+      output: Schema.Struct({}),
+      readOnly: true,
+    }),
+    crowd: {},
+    held: {},
+    lineOf: async (call) => await Promise.resolve(written(call)),
+    ...calls,
+  });
+};
+const alone = (path: string) =>
+  `shop::do: no two calls that differ in ${path} alone read differently, and nothing holds it`;
+
+const searchFor =
+  (all: (condition: Wanted) => readonly string[]) => (condition: Wanted) =>
+    line`Search for ${exactList(all(condition))}`;
+
+test("a schema that contains itself is gone into, a second time where it stands in itself", async () => {
+  const words = ({ and = [], text }: Wanted): readonly string[] => [
+    text,
+    ...and.flatMap(words),
+  ];
+  const calls = {
+    plain: { and: [{ hidden: "x", text: "b" }], hidden: "x", text: "a" },
+    samples: [
+      { text: "c" },
+      { hidden: "y" },
+      { and: [{ hidden: "x", text: "d" }] },
+      { and: [{ hidden: "y", text: "b" }] },
+    ],
+  };
+  const problems = await problemsOf(Condition, searchFor(words), calls);
+  assert.deepEqual(
+    problems.filter((one) => one.includes("alone")),
+    [alone("and[].hidden"), alone("hidden")]
+  );
+  // A line that shows only the first of them leaves out what stands inside.
+  const first = await problemsOf(
+    Condition,
+    searchFor(({ text }) => [text]),
+    { held: { "and[].hidden": "-", hidden: "-" }, ...calls }
+  );
+  assert.ok(first.includes(alone("and[].text")), first.join("\n"));
+});
+
+const painted = (label: string, color: string, hidden: string) => ({
+  labels: { [label]: { color, hidden } },
+});
+
+test("a record is gone into: what every one of its entries has is a field, and so is its name", async () => {
+  const Labels = Schema.Struct({
+    labels: Schema.Record(
+      Schema.String,
+      Schema.Struct({ color: Schema.String, hidden: Schema.String })
+    ),
+  });
+  const colors = ({ labels }: typeof Labels.Type) =>
+    line`Paint ${exactList(Object.values(labels).map(({ color }) => color))}`;
+  const calls = {
+    plain: painted("urgent", "red", "x"),
+    samples: [
+      painted("urgent", "blue", "x"),
+      painted("urgent", "green", "y"),
+      painted("later", "red", "x"),
+    ],
+  };
+  const unnamed = await problemsOf(Labels, colors, calls);
+  assert.deepEqual(
+    unnamed.filter((one) => one.includes("alone")),
+    [alone("labels.*.hidden"), alone("labels.(name)")]
+  );
+  // Names alone leave the colors out, though a call with another name can have another color too.
+  const names = await problemsOf(
+    Labels,
+    ({ labels }) => line`Paint ${exactList(Object.keys(labels))}`,
+    {
+      held: { "labels.*.hidden": "nothing: only the person sees it" },
+      plain: painted("urgent", "red", "x"),
+      samples: [painted("later", "blue", "x"), painted("new", "red", "x")],
+    }
+  );
+  assert.deepEqual(names, [alone("labels.*.color")]);
+  const whole = ({ labels }: typeof Labels.Type) =>
+    line`Paint ${exactList(Object.entries(labels).map(([name, { color }]) => `${name} ${color}`))}`;
+  assert.deepEqual(await problemsOf(Labels, whole, calls), [
+    alone("labels.*.hidden"),
+  ]);
+  assert.deepEqual(
+    await problemsOf(Labels, whole, {
+      ...calls,
+      held: { "labels.*.hidden": "nothing: only the person sees it" },
+    }),
+    []
+  );
+  // Names a struct has stand for themselves beside a record's.
+  const Mixed = Schema.StructWithRest(Schema.Struct({ name: Schema.String }), [
+    Schema.Record(Schema.String, Schema.String),
+  ]);
+  assert.deepEqual(
+    await problemsOf(Mixed, ({ name }) => line`Name it ${exact(name)}`, {
+      plain: { name: "a" },
+      samples: [{ name: "b" }],
+    }),
+    [alone("*"), alone("(name)")]
+  );
+});
+
+test("a sample that is refused is said to be, and stops nothing", async () => {
+  const sendable = asked(Send, sendLine, ({ text }) =>
+    text === "" ? "it says nothing" : undefined
+  );
   const problems = await unshownFields({
-    contract: send(Send),
-    crowd: { to: far },
-    held: { loudly: "nothing", to: "the crowd" },
-    lineOf,
+    contract: send(sendable.input),
+    crowd: {},
+    held: { loudly: "nothing" },
+    lineOf: async (input) => await Promise.resolve(sendable.line(input)),
     plain,
-    samples: [samples[0]],
+    samples: [...samples, { text: "" }],
   });
   assert.equal(problems.length, 1);
-  assert.match(problems[0] ?? "", /its contract takes it\. Fix: .*asked/u);
+  assert.match(problems[0] ?? "", /refused: it says nothing/u);
+});
+
+test("a contract whose input is not held to the line the person reads is named", async () => {
+  const check = {
+    crowd: { text: "hi ".repeat(100) },
+    held: { loudly: "nothing: it changes only the sound" },
+    lineOf,
+    plain,
+    samples,
+  };
+  const other = asked(Send, ({ text, to }) =>
+    approvalLine(line`Send ${cut(text)} to ${exact(to.address)}`, {
+      account: "work",
+    })
+  );
+  const problemsWith = async (input: Parameters<typeof send>[0]) =>
+    await unshownFields({ ...check, contract: send(input) });
+  // The struct itself, the check of its fields alone, and the input of another line.
+  const loose = [Send, takesOnly(Send), other.input];
+  for (const problems of await Promise.all(loose.map(problemsWith))) {
+    assert.equal(problems.length, 1);
+    assert.match(problems[0] ?? "", /is not held to the line .*asked/u);
+  }
+  // One that is described, or checked for more, is the same input still.
+  const same = [
+    sending.input.annotate({ description: "A text to send." }),
+    sending.input.check(Schema.makeFilter(({ text }) => text !== "")),
+  ];
+  assert.deepEqual(await Promise.all(same.map(problemsWith)), [[], []]);
 });
