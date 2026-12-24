@@ -5,6 +5,7 @@ import { test } from "vitest";
 import { GH_TIMEOUT_MS } from "./lander-decision.ts";
 import {
   aboveComment,
+  afterDissolve,
   dissolveFailure,
   mayHaveAbove,
   mayRetarget,
@@ -44,14 +45,24 @@ test("only a branch of this repository, never main, has pull requests opened on 
   );
 });
 
-test("the one above is told its base and the exact rebase that drops what landed", () => {
-  const said = aboveComment(landed, true);
-  assert.ok(said.includes("This now merges into `main`."));
-  assert.ok(said.includes(`git rebase --onto origin/main ${landed.head}`));
-  assert.ok(aboveComment(landed, false).includes("GitHub did not take `main`"));
+test("a dissolve counts only once GitHub no longer has the pull request in a stack", () => {
+  assert.equal(afterDissolve("").kind, "gone");
+  const still = afterDissolve("5");
+  assert.ok(still.kind === "refused");
+  assert.match(still.reason, /still has it in stack 5/u);
+});
+
+test("the one above is told the exact rebase only when it holds the head that landed", () => {
+  const exact = aboveComment(landed, { holdsLanded: true, number: 8 });
+  assert.ok(exact.includes(`git rebase --onto origin/main ${landed.head}`));
+  assert.ok(exact.includes("gh pr edit 8 --base main"));
+  const earlier = aboveComment(landed, { holdsLanded: false, number: 8 });
+  assert.ok(!earlier.includes(landed.head));
+  assert.match(earlier, /an earlier push of #6/u);
+  assert.ok(earlier.includes("git rebase --onto origin/main <that commit>"));
 });
 
 test("giving main to what is above starts only while the lander's restart still fits", () => {
-  assert.equal(mayRetarget(0, 5 * GH_TIMEOUT_MS), true);
-  assert.equal(mayRetarget(1, 5 * GH_TIMEOUT_MS), false);
+  assert.equal(mayRetarget(0, 6 * GH_TIMEOUT_MS), true);
+  assert.equal(mayRetarget(1, 6 * GH_TIMEOUT_MS), false);
 });

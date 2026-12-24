@@ -818,7 +818,7 @@ const unstacked = (
   if (stack === null) {
     return true;
   }
-  const dissolved = dissolve(stack);
+  const dissolved = dissolve(number, stack);
   if (dissolved.kind === "gone") {
     console.log(`#${number}: GitHub's stack ${stack} is dissolved`);
     return true;
@@ -1685,12 +1685,46 @@ const confirmedLanding = (
 };
 
 /**
+ * Whether a proved pull request is in no GitHub stack. pick dissolved the one it was in; another
+ * pull request may have been opened on it since. Asked before main's tip is read, so nothing slow
+ * stands between that read and the merge.
+ */
+const freeOfStack = (
+  number: number,
+  head: string,
+  now: typeof FinishPull.Type,
+  deadline: number
+): boolean => {
+  // One closed or pushed to since is not landed anyway: its stack is left alone.
+  if (now.stack === null || now.state !== "open" || now.headRefOid !== head) {
+    return true;
+  }
+  if (!unstacked(number, head, now.stack)) {
+    return false;
+  }
+  const inTime = mayMergeAnother(Date.now(), deadline);
+  if (!inTime) {
+    console.log(
+      `The time left after dissolving its stack does not cover merging #${number}: it stays queued`
+    );
+  }
+  return inTime;
+};
+
+/**
  * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
  * once it has, or undefined when the train stops here.
  */
-const landOne = (one: InTrain, expected: string): string | undefined => {
+const landOne = (
+  one: InTrain,
+  expected: string,
+  deadline: number
+): string | undefined => {
   const { number, head } = one.pull;
   const now = finishPull(number);
+  if (!freeOfStack(number, head, now, deadline)) {
+    return undefined;
+  }
   const after = verdictOn(one, now, expected, () =>
     api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"])
   );
@@ -1700,10 +1734,6 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
   }
   if (after.kind === "bounce") {
     verdict(number, head, after.reason);
-    return undefined;
-  }
-  // pick dissolved the stack it was in; another pull request may have been opened on it since.
-  if (!unstacked(number, head, now.stack)) {
     return undefined;
   }
   const answer = merge(number, head);
@@ -1849,8 +1879,14 @@ const settleNext = (
   );
 };
 
-const landPull = (one: InTrain, expectedBase: string): string | undefined =>
-  measurePhase("finish", "land-pull", () => landOne(one, expectedBase));
+const landPull = (
+  one: InTrain,
+  expectedBase: string,
+  deadline: number
+): string | undefined =>
+  measurePhase("finish", "land-pull", () =>
+    landOne(one, expectedBase, deadline)
+  );
 
 const retargetAll = (deadline: number): void => {
   measurePhase("finish", "retarget-above", () => {
@@ -1925,7 +1961,7 @@ const finish = (): boolean => {
     let next: string | undefined;
     // An error here must not lose what landed before it: the train stops and the rest stays queued.
     try {
-      next = one === undefined ? undefined : landPull(one, expected);
+      next = one === undefined ? undefined : landPull(one, expected, deadline);
     } catch (error) {
       throwIfRateLimited();
       console.log(

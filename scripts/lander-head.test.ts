@@ -41,8 +41,10 @@ if (args.includes("graphql")) {
   send({ data: { repository: { pullRequests: {
     nodes, pageInfo: { hasNextPage: false, endCursor: null }
   } } } });
+} else if (/\/pulls\/\d+ --jq \.stack/.test(call)) {
+  console.log(call.includes("/pulls/17 ") ? "54" : "");
 } else if (call.includes("/unstack")) {
-  const status = { 51: 200, 52: 422, 53: 409 }[call.match(/stacks\/(\d+)/)[1]];
+  const status = { 51: 200, 52: 422, 53: 409, 54: 200 }[call.match(/stacks\/(\d+)/)[1]];
   if (status !== 200) {
     console.error("gh: Refused (HTTP " + status + ")");
     process.exitCode = 1;
@@ -145,7 +147,7 @@ const setup = () => {
     remote("update-ref", "refs/pull/10/head", stale);
     remote("update-ref", "refs/pull/11/head", head);
     remote("update-ref", "refs/pull/12/head", normal);
-    for (const number of [13, 14, 15]) {
+    for (const number of [13, 14, 15, 17]) {
       remote("update-ref", `refs/pull/${number}/head`, normal);
     }
     git(checkout, "init", "-q", "-b", "main");
@@ -268,8 +270,14 @@ beforeAll(() => {
 
 beforeAll(() => {
   const { normal } = fixture;
-  refused = fixture.run({ 14: normal, 15: normal }, { 14: 52, 15: 53 });
-  stacked = fixture.run({ 13: normal }, { 13: 51 });
+  refused = fixture.run(
+    { 14: normal, 15: normal, 17: normal },
+    { 14: 52, 15: 53, 17: 54 }
+  );
+});
+
+beforeAll(() => {
+  stacked = fixture.run({ 13: fixture.normal }, { 13: 51 });
 });
 
 // Last: it moves main.
@@ -295,7 +303,9 @@ test("a stack GitHub will not dissolve costs no proof", () => {
   );
   // One being changed at that moment stays queued.
   assert.match(refused.log, /#15 waits: GitHub did not dissolve its stack 53/u);
-  assert.equal(refused.calls.match(/body=Not landed/gu)?.length, 1);
+  // One GitHub left in its stack is turned down too, not proved.
+  assert.match(refused.calls, /GitHub still has it in stack 54/u);
+  assert.equal(refused.calls.match(/body=Not landed/gu)?.length, 2);
   assert.equal(refused.output, "");
   assert.equal(refused.tree, "");
 });

@@ -339,9 +339,16 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
   ) {
     limited();
   } else if (joined.includes("repos/owner/repo/pulls/7 --jq")) {
-    success(JSON.stringify({ baseRefName: "main", headRefName: "topic", headRefOid: process.env.FAKE_HEAD, headRepository: "owner/repo", stack: process.env.FAKE_GH_MODE === "finish-stacked" ? 5 : null, state: "open" }));
+    success(JSON.stringify({ baseRefName: "main", headRefName: "topic", headRefOid: process.env.FAKE_HEAD, headRepository: "owner/repo", stack: process.env.FAKE_GH_MODE.startsWith("finish-stacked") ? 5 : null, state: "open" }));
+  } else if (joined.includes("pulls/7 --jq .stack.number")) {
+    success("");
+  } else if (joined.includes("/unstack") && process.env.FAKE_GH_MODE === "finish-stacked-refused") {
+    process.stderr.write("gh: Validation Failed (HTTP 422)\n");
+    process.exitCode = 1;
+  } else if (joined.includes("/compare/")) {
+    success("ahead");
   } else if (joined.includes("pulls?state=open&base=topic")) {
-    success(process.env.FAKE_GH_MODE === "finish-stacked" ? "8\n" : "");
+    success(process.env.FAKE_GH_MODE === "finish-stacked" ? JSON.stringify({ number: 8, head: process.env.FAKE_BASE }) + "\n" : "");
   } else if (joined.includes("git/ref/heads/main")) {
     success(process.env.FAKE_BASE);
   } else if (joined.includes("git/commits/" + process.env.FAKE_MERGE_SHA)) {
@@ -450,6 +457,7 @@ type Scenario =
   | "finish-comment-zero"
   | "finish-tree-zero"
   | "finish-stacked"
+  | "finish-stacked-refused"
   | "finish-unmatched-comment-again-read"
   | "finish-success";
 
@@ -918,12 +926,23 @@ const scenarioSetups: readonly ScenarioSetup[] = [
     mode: "finish-comment-zero",
   },
   { name: "finish-success", step: "finish", mode: "finish-success" },
-  { name: "finish-stacked", step: "finish", mode: "finish-stacked" },
   { name: "finish-tree-zero", step: "finish", mode: "finish-tree-zero" },
 ];
 
-const setupBatch = async (offset: number): Promise<void> => {
-  const batch = scenarioSetups.slice(offset, offset + 3);
+const stackSetups: readonly ScenarioSetup[] = [
+  { name: "finish-stacked", step: "finish", mode: "finish-stacked" },
+  {
+    name: "finish-stacked-refused",
+    step: "finish",
+    mode: "finish-stacked-refused",
+  },
+];
+
+const setupBatch = async (
+  offset: number,
+  setups = scenarioSetups
+): Promise<void> => {
+  const batch = setups.slice(offset, offset + 3);
   if (batch.length === 0) {
     return;
   }
@@ -934,12 +953,17 @@ const setupBatch = async (offset: number): Promise<void> => {
       scenarios.set(setup.name, fixture);
     })
   );
-  await setupBatch(offset + batch.length);
+  await setupBatch(offset + batch.length, setups);
 };
 
 beforeAll(async () => {
   await setupBatch(0);
 }, 30_000);
+
+// Apart from the rest, so the hook above keeps its time.
+beforeAll(async () => {
+  await setupBatch(0, stackSetups);
+});
 
 afterAll(() => {
   for (const fixture of scenarios.values()) {
@@ -1693,7 +1717,9 @@ test("finish dissolves a stack made since the pick, merges the proved head, and 
   const at = (part: string): number =>
     calls.findIndex((call) => call.includes(part));
   assert.ok(at("stacks/5/unstack") !== -1);
-  assert.ok(at("stacks/5/unstack") < at("pulls/7/merge"));
+  // Main's tip is read after the dissolve, right before the merge: nothing slow in between.
+  assert.ok(at("stacks/5/unstack") < at("git/ref/heads/main"));
+  assert.ok(at("git/ref/heads/main") < at("pulls/7/merge"));
   assert.ok((calls[at("pulls/7/merge")] ?? "").includes(`sha=${HEAD}`));
   assert.ok(at("issues/7/comments -f body=Landed as") !== -1);
   assert.ok(at("PATCH repos/owner/repo/pulls/8 -f base=main") !== -1);
@@ -1702,5 +1728,15 @@ test("finish dissolves a stack made since the pick, merges the proved head, and 
       `git rebase --onto origin/main ${HEAD}`
     )
   );
-  assert.ok(at("issues/8/comments") < at("issues?labels=land"));
+  assert.ok(
+    at("issues/8/comments") < at("PATCH repos/owner/repo/pulls/8 -f base=main")
+  );
+  assert.ok(at("pulls/8 -f base=main") < at("issues?labels=land"));
+});
+
+test("finish merges nothing when GitHub will not dissolve a stack made since the pick", () => {
+  const { directory } = scenario("finish-stacked-refused");
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.ok(calls.includes(`Not landed at ${HEAD}: it is in a stack`));
+  assert.ok(!calls.includes("pulls/7/merge"));
 });
