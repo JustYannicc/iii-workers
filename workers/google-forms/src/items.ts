@@ -18,7 +18,7 @@ import {
   updateForm,
 } from "./contracts.ts";
 import type { Choice, Question } from "./contracts/requests.ts";
-import type { FormNow } from "./google.ts";
+import type { GoogleForm } from "./google.ts";
 import { changeDraft, draftNow, formAsRead } from "./on-form.ts";
 import { deleteItemLine } from "./request-lines.ts";
 import { service } from "./service.ts";
@@ -180,7 +180,7 @@ export const createQuestionLive = implement(createQuestion, (input) =>
 );
 
 /** Where an item is on a form that was read. */
-const placeOf = (form: FormNow, item_id: string) => {
+const placeOf = (form: GoogleForm, item_id: string) => {
   const index = (form.items ?? []).findIndex((each) => each.itemId === item_id);
   return index === -1
     ? Effect.fail(new ItemNotFound({ form_id: form.formId, item_id }))

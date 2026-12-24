@@ -59,7 +59,7 @@ export type MayAnswer = typeof MayAnswer.Type;
 export const getForm = defineFunction({
   ...reads,
   description:
-    "Reads one Google Form: its title, description, whether it is published and taking answers, where people answer it, and its questions and sections by title. Not its answers.",
+    "Reads one Google Form: its title, description, whether it is published and taking answers, where people answer it, and its questions, sections and other items, each with what is in it: choices, points and right answers too. Not what people answered.",
   error: Failure,
   id: "google-forms::forms::get",
   input: Schema.Struct({ account, id: formId }),
@@ -179,7 +179,7 @@ export const batchUpdateAny = defineFunction({
   ...writes,
   ...CHANGE,
   approvalDescribe: describeId(CHANGE),
-  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good, and takes grades given by hand off the form; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call.`,
+  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good, and takes grades given by hand off the form; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. Google replaces choices, a grading, a scale, a date or a video whole, so an update of one says in gone what it leaves out of it. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call.`,
   error: Schema.Union([SendFailure, CannotChange]),
   input: Schema.Struct({
     account,

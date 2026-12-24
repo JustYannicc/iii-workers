@@ -20,7 +20,7 @@ import {
   QUESTION,
   sectionsLedTo,
 } from "./contracts/requests.ts";
-import type { FormNow, ItemNow } from "./google.ts";
+import type { GoogleForm, ItemNow } from "./google.ts";
 
 type Json = typeof Schema.Json.Type;
 
@@ -29,7 +29,7 @@ const isList = Schema.is(Schema.Array(Schema.Json));
 const fieldsOf = (value: Json): ItemNow => (isObject(value) ? value : {});
 
 /** The value at a path of field names; null when Google left it out, as it does an empty one. */
-const valueAt = (from: Json, path: string) => {
+export const valueAt = (from: Json, path: string) => {
   let value = from;
   for (const field of path.split(".")) {
     value = isObject(value) ? (value[field] ?? null) : null;
@@ -84,7 +84,7 @@ const givable = (from: Json, field: string): Json => {
 };
 
 /** What these fields are now, in the shape an update of them takes. */
-const masked = (from: Json, fields: readonly string[]) => {
+export const masked = (from: Json, fields: readonly string[]) => {
   let values: ItemNow = {};
   for (const field of fields) {
     values = withValue(values, field.split("."), givable(from, field));
@@ -249,7 +249,7 @@ const findOne = Effect.fnUntraced(function* findOne(
 
 /** What every request finds and replaces, in order; the first that cannot be done fails. */
 export const foundBy = (
-  form: FormNow,
+  form: GoogleForm,
   requests: readonly (Request | NamedRequest)[]
 ): Effect.Effect<readonly Found[], CannotChange> =>
   Effect.suspend(() => {

@@ -9,6 +9,7 @@ import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 import type { NamedRequest } from "../src/contracts.ts";
+import { PARTS } from "../src/contracts/gone.ts";
 import { ASKED as KINDS, kindAsked } from "../src/contracts/requests.ts";
 import { ANYONE_NOW, lineOf, linesOf } from "./approvals.ts";
 
@@ -316,11 +317,13 @@ const updating = (
   item_title_now: string | null = "Food?",
   index = 0,
   asks_now: Named["asks_now"] = "short_answer",
-  item_kind_now: Named["item_kind_now"] = "question"
+  item_kind_now: Named["item_kind_now"] = "question",
+  gone: Named["gone"] = updateMask === "videoItem.video" ? {} : undefined
 ): Requests => ({
   requests: [
     {
       asks_now,
+      ...(gone && { gone }),
       item_id: "a1",
       item_kind_now,
       item_title_now,
@@ -330,7 +333,11 @@ const updating = (
 });
 const QUESTION = "questionItem.question.";
 const OTHER_KINDS = [...KINDS.filter((kind) => kind !== "short_answer"), null];
-const updatingQuestion = (question: Question) =>
+const isWhole = (question: Question) =>
+  ["choiceQuestion", "dateQuestion", "grading", "scaleQuestion"].some(
+    (field) => field in question
+  );
+const updatingQuestion = (question: Question, gone: Named["gone"] = {}) =>
   updating(
     { questionItem: { question } },
     Object.keys(question)
@@ -339,8 +346,20 @@ const updatingQuestion = (question: Question) =>
     "Food?",
     0,
     // What it asks for already, so that only the samples made for it change its kind.
-    kindAsked(question) ?? "short_answer"
+    kindAsked(question) ?? "short_answer",
+    "question",
+    isWhole(question) ? gone : undefined
   );
+const GONE: readonly NonNullable<Named["gone"]>[] = [
+  { choices: ["No"] },
+  { choices: ["No", "Maybe"] },
+  { choices: [""] },
+  { leads: ["Yes"] },
+  { links: ["https://example.com"] },
+  { links: ["https://example.com/a"] },
+  { right_answers: ["No"] },
+  ...PARTS.map((part) => ({ parts: [part] })),
+];
 const moving = (
   from: number,
   to: number,
@@ -447,9 +466,24 @@ fields(
     ...VIDEOS.map((video) =>
       updating({ videoItem: { video } }, "videoItem.video")
     ),
-    ...ASKED.map(updatingQuestion),
+    ...ASKED.map((question) => updatingQuestion(question)),
     ...GRADINGS.map((each) =>
       updatingQuestion({ grading: { pointValue: 1, ...each } })
+    ),
+    ...GONE.map((gone) =>
+      updatingQuestion(
+        { choiceQuestion: { options: [{ value: "Yes" }], type: "RADIO" } },
+        gone
+      )
+    ),
+    updatingQuestion(
+      {
+        grading: {
+          correctAnswers: { answers: [{ value: "Yes" }] },
+          pointValue: 1,
+        },
+      },
+      { right_answers: ["No"] }
     ),
     info({ title: "Trip" }, "title"),
     info({ description: "Trip" }, "description"),

@@ -6,6 +6,7 @@
 import { Option, Schema } from "effect";
 
 import { itemTitle, readNow } from "../asks.ts";
+import { Gone } from "./gone.ts";
 
 /** The kinds of form item as this worker calls them. */
 export const ITEM_KINDS = [
@@ -329,6 +330,18 @@ export const otherKind = ({ questionItem }: ChangedItem, now: Asked | null) => {
   return next === null || next === now ? undefined : next;
 };
 
+/** Whether an update gives a part that Google replaces whole, and that can lose some of itself. */
+const replacesWhole = ({ questionItem, videoItem }: ChangedItem) => {
+  const question = questionItem?.question ?? {};
+  return [
+    question.choiceQuestion,
+    question.dateQuestion,
+    question.grading,
+    question.scaleQuestion,
+    videoItem?.video,
+  ].some((part) => part !== undefined);
+};
+
 const updateItem = Schema.Struct({
   item: ChangedItem,
   location: Location,
@@ -411,8 +424,15 @@ export const NamedRequest = Schema.Union([
         "The kind of question it is, as asks in google-forms::forms::get; null for what is no question."
       ),
     }),
+    gone: optional(Gone),
     updateItem,
-  }),
+  }).check(
+    Schema.makeFilter(({ gone, updateItem: { item } }) =>
+      replacesWhole(item) === (gone !== undefined)
+        ? true
+        : "an update says in gone what it leaves out exactly when it gives choiceQuestion, dateQuestion, grading, scaleQuestion or videoItem.video, which Google replaces whole: {} when nothing goes"
+    )
+  ),
   Schema.Struct({ updateSettings }),
 ]);
 export type NamedRequest = typeof NamedRequest.Type;
