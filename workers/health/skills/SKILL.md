@@ -1,7 +1,7 @@
 ---
 name: health
 description: >-
-  A person's health and body data (sleep, steps, heart rate, HRV, weight, workouts, tooth brushing and more) from every device they use, read as one set of primitives kept in the engine. Reach for it to read samples, daily values, nights of sleep and workouts over any stretch of history, to see what changed since you last looked, or to hand records in from a source that pushes.
+  A person's health and body data (sleep, steps, heart rate, HRV, weight, workouts, tooth brushing and more) from every device they use, read as one set of primitives kept in the engine. Reach for it to read samples, daily values, nights of sleep and workouts over any stretch of history, or to see what changed since you last looked.
 ---
 
 # health
