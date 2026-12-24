@@ -48,6 +48,7 @@ Entry `default-onepassword` in the default Compose namespace (`onepassword` when
 | --- | --- | --- |
 | `vault` | empty | The vault new items go to, by name or id. Required. Items are read and deleted only in this vault: a reference into any other is refused, so changing it strands the items made before until it is changed back. The vault it names is remembered for 10 minutes, so a put does not list vaults each time |
 | `logins_vault` | empty | The vault with the person's website logins, by name or id. Empty: none are offered. Use another vault than `vault`: items this worker keeps for `secrets` are never offered, wherever they are |
+| `offer_keys` | off | Agents may find the keys a person put in `vault` themselves by name, and have one connected: see [Your own keys](#your-own-keys) |
 
 | Environment | What it is |
 | --- | --- |
@@ -71,6 +72,8 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the
 | `onepassword::status` | Whether a usable token is there, a vault is configured, and that vault is reachable. The vault's answer is reused for 15 seconds, so polling it does not cost a 1Password request each time. It is remembered by a hash of the token and the `vault` setting, so a new token or setting is asked about at once, and forgotten when 1Password refuses the token on any call. `{"fresh": true}` asks 1Password again now, past both that answer and the vault remembered for 10 minutes, for one 1Password request, at most once every 30 seconds as a service account and every time through a Connect server. During a read cooldown both forms report `rate_limited` and a fresh call gives the time of the refusal in `checked_at` | `{token, vault, reachable, reason}`, `checked_at` with `fresh`, and `through: "connect_server"` with `OP_CONNECT_HOST` set |
 | `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; a `secrets` without this check answers `SECRET_NOT_FOUND`. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
 | `onepassword::round-trip` | Proves the whole path end to end, as a worker of its own: creates a probe secret under a name of the run's own (`IIIVERIFY_ONEPASSWORD_ROUND_TRIP_` and a random part) with itself as its only reader, checks the record says this worker keeps it, reads it back, rotates it, reads it again, deletes it, and waits until every 1Password item made for it is gone. A run that fails part way deletes the probe it made before it answers, and touches no other secret: a probe an interrupted run left stays, under its own name, for a person to delete. Each run spends about six 1Password requests, so only `iii call` runs it (a caller the engine names `iii-cli:…`, as the CLI registers by default; anything else answers step `caller`, code `CALLER_REFUSED`), one run at a time (step `busy` while another runs). The name is a claim, as every worker name is: this keeps honest workers and agents from spending the account's requests, not a process that registers as the CLI. Never a value | `{ok, step, itemsLeft, code?}` |
+| `onepassword::keys::list` | The API Credential and Password items of `vault` this worker did not make. Only connect may ask, and only with `offer_keys` on | `{keys: [{id, title, websites}]}`, never a value |
+| `onepassword::keys::release` | The key in the item `id`, read again, with what the item says of itself now. Only connect may ask, and only with `offer_keys` on | `{title, value, websites}` |
 | `onepassword::logins::find` | The logins of `logins_vault` whose item names the site at `{origin}` | `{logins: [{id, title, username?, parts, sign_in_with?}]}`, never a password or a code |
 | `onepassword::logins::release` | The asked `parts` (`username`, `password`, `code`) of the login `id`, for the form at `{origin}`. The item is read again and must still name that site | `{username?, password?, code?}`; `code` is the current one, never its seed |
 
@@ -133,6 +136,17 @@ A one-time code is 1Password's own as a service account, and made from the item'
 
 A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser worker), `PAGE_NOT_SAFE` (not https), `LOGIN_NOT_FOR_PAGE`, `LOGIN_PART_MISSING`, or one of the vault and token codes.
 
+## Your own keys
+
+With `offer_keys` on, an agent can look for an API key you put in `vault` yourself and have a service connected with it, by name. It uses [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect)'s `connect::vault-keys::find` and `connect::vault-keys::use`; this worker answers connect alone, by name, with the same trust in worker names as the rest of it.
+
+- **Found:** active API Credential and Password items without the `iii-secret` tag. Never a Login item, a note, any other kind, or a secret `secrets` keeps here. No other vault is looked at.
+- **The key** is the item's own `credential` field (API Credential) or `password` field (Password). An API Credential's `hostname` counts as one of its websites. No other field leaves this worker.
+- **Where it may go** is connect's to judge, from the item: name the service's website in it, or, without any website, the service in its title.
+- **A copy:** connect keeps the key as a secret of its own. Changing or deleting your item later does not change what is connected.
+
+The token needs no more access than it has: these items are in the vault it already reads. Refusals are `KEYS_FORBIDDEN` (not the connect worker), `KEYS_NOT_OFFERED`, `KEY_NOT_FOUND`, `VALUE_MISSING`, or one of the vault and token codes.
+
 ## Items left behind
 
 An item can stay in the vault with no secret pointing at it:
@@ -146,7 +160,7 @@ Both can happen as a service account and through a Connect server. `iii call one
 
 Neither token is ever kept in a `secrets` store whose backend is this worker: it would be stored in the vault it unlocks. Each comes from this worker's environment or a token file only.
 
-Each secret is a Password item titled with the secret's name, its value in the item's concealed `password` field, tagged `iii-secret`, with a note saying `secrets` keeps it. The reference `secrets` stores is `<vault id>/<item id>`. The worker reads and deletes only items that carry the tag, and never writes over one, so a reference cannot reach another item the service account sees. Editing the value in 1Password works (the next `secrets::resolve` returns it), but `secrets` fingerprints the value it stored, so change values through `secrets::set`.
+Each secret is a Password item titled with the secret's name, its value in the item's concealed `password` field, tagged `iii-secret`, with a note saying `secrets` keeps it. The reference `secrets` stores is `<vault id>/<item id>`. For `secrets` the worker reads and deletes only items that carry the tag, and never writes over one, so a reference cannot reach another item the service account sees. It never changes or deletes an item you made. Editing the value in 1Password works (the next `secrets::resolve` returns it), but `secrets` fingerprints the value it stored, so change values through `secrets::set`.
 
 Run `iii call onepassword::items` as the owner. It reads only active and archived item overviews in the configured vault, keeps those tagged `iii-secret` and compares vault and item ids with `secrets::backend-references`. Times are milliseconds since the Unix epoch. Two items with the same title may have different references. A write may still be committing, so an unreferenced item warrants investigation only. Nothing is deleted.
 
@@ -156,10 +170,12 @@ The call is internal and refuses observers. It requires the CLI's default regist
 
 ## Permissions
 
-Agents may call `onepassword::status`. They may not list items. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::logins::*` are denied to them too, and refuse every caller but `browser`; `onepassword::on-config-change` only re-reads the settings.
+Agents may call `onepassword::status`. They may not list items. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::logins::*` are denied to them too, and refuse every caller but `browser`; `onepassword::keys::*` likewise, for every caller but `connect`; `onepassword::on-config-change` only re-reads the settings.
 
 ## Observability
 
 Each backend call adds its operation (`put`, `get` or `delete`) and outcome to the wide event, under `backend`: the engine's logs would print a field named `secret` as `[REDACTED]`. A successful call records `created`, `read` or `deleted` as a boolean. A refusal records only a fixed error code alongside the operation, even when the caller is unknown. The worker leaves secret names, values, item references and SDK error messages and class names out of these fields. The usual iii invocation and caller metadata still applies.
+
+A call for your own keys adds, under `keys`, its operation, a count or a refusal's code, and never a title, a website or a value.
 
 A call for website logins adds, under `logins`, its operation, a count or a refusal's code. It never adds a site, a title, a username or a value.

@@ -56,6 +56,7 @@ import { stepsPhrases } from "./phrases/steps.ts";
 import { suiteReplacedPhrases } from "./phrases/suite-replaced.ts";
 import { testingPhrases } from "./phrases/testing.ts";
 import { tokenStorePhrases } from "./phrases/token-store.ts";
+import { vaultKeysPhrases } from "./phrases/vault-keys.ts";
 import { webAccountsPhrases } from "./phrases/web-accounts.ts";
 import { webSessionCustodyPhrases } from "./phrases/web-session-custody.ts";
 import { webSignInPhrases } from "./phrases/web-sign-in.ts";
@@ -184,6 +185,7 @@ const PHRASES = {
   ...signedPhrases,
   ...sitesPhrases,
   ...stepsPhrases,
+  ...vaultKeysPhrases,
   ...webAccountsPhrases,
   ...webSessionCustodyPhrases,
   ...webSignInPhrases,

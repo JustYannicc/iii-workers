@@ -1366,6 +1366,9 @@ importers:
       onepassword:
         specifier: workspace:*
         version: link:../onepassword
+      tldts:
+        specifier: 7.6.9
+        version: 7.6.9
     devDependencies:
       '@babel/parser':
         specifier: 8.0.4

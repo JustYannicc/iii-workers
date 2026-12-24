@@ -17,6 +17,7 @@ The `secrets` worker's backend for 1Password. When `secrets` is set to `backend:
 
 - Do not call `onepassword::secrets::put`, `get` or `delete`: they answer only the `secrets` worker and refuse every other caller with `SECRET_FORBIDDEN`. Store, read and delete values with `secrets::set`, `secrets::resolve` and `secrets::delete`.
 - Do not call `onepassword::logins::find` or `release`: they serve the sign-in picker a person uses in iii's browser, and refuse every caller but the `browser` worker (`LOGINS_FORBIDDEN`). No agent can list or fill a person's website logins.
+- Do not call `onepassword::keys::list` or `release`: they answer only connect (`KEYS_FORBIDDEN`). To find a key the person keeps in the vault and connect a service with it, call `connect::vault-keys::find`, then `connect::vault-keys::use`.
 - Only `secrets` may read a value kept for it. The owner can list item titles through the CLI. Agents may do neither.
 - The token comes from the worker's environment (`OP_SERVICE_ACCOUNT_TOKEN`, or `OP_CONNECT_TOKEN` for a Connect server); an agent cannot set it. A person fixes `token_missing` or `auth_failed` where the deployment keeps container secrets.
 - The vault is a setting a person changes in iii (entry `onepassword`, key `vault`); fix `vault_not_set`, `vault_not_found` or `vault_ambiguous` there.

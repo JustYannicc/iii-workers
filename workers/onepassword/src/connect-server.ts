@@ -15,6 +15,8 @@ import type { Reply, Request } from "./connect-http.ts";
 import { StoreFailed } from "./failures.ts";
 import type { FailureKind } from "./failures.ts";
 import { FIELD, NOTES } from "./item.ts";
+import { openedKey } from "./key-item.ts";
+import type { KeyKind } from "./key-item.ts";
 import { isSignInWith } from "./login-item.ts";
 import type { LoginField } from "./login-item.ts";
 import type { ItemStore, Port } from "./store.ts";
@@ -85,8 +87,9 @@ const Item = Schema.Struct({
 });
 const Made = Schema.Struct({ id: Id });
 
-// A Login item. Connect's API says nothing of a website's autofill behaviour.
-const listedLogin = {
+// A Login item, or one that holds a key. Connect's API says nothing of a website's autofill
+// behaviour.
+const listedItem = {
   category: Schema.optionalKey(Schema.String),
   id: Id,
   state: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -98,7 +101,7 @@ const listedLogin = {
     )
   ),
 };
-const LoginListing = Schema.Array(Schema.Struct(listedLogin));
+const ItemListing = Schema.Array(Schema.Struct(listedItem));
 const SomeField = Schema.Struct({
   id: Schema.optionalKey(Schema.String),
   label: Schema.optionalKey(Schema.String),
@@ -106,19 +109,37 @@ const SomeField = Schema.Struct({
   type: Schema.optionalKey(Schema.String),
   value: Schema.optionalKey(Schema.String),
 });
-const LoginItem = Schema.Struct({
-  ...listedLogin,
+const OpenedItem = Schema.Struct({
+  ...listedItem,
   fields: Schema.optionalKey(Schema.NullOr(Schema.Array(SomeField))),
 });
 
-/** An active Login item: one archived or deleted has a state. */
-const isLogin = ({
-  category,
-  state,
-}: Pick<typeof LoginItem.Type, "category" | "state">) =>
-  category === "LOGIN" && (state ?? "") === "";
+type ListedItem = (typeof ItemListing.Type)[number];
 
-const loginOverview = (item: (typeof LoginListing.Type)[number]) => ({
+/** An active item: one archived or deleted has a state. */
+const isActive = ({ state }: Pick<ListedItem, "state">) => (state ?? "") === "";
+
+const isLogin = (item: Pick<ListedItem, "category" | "state">) =>
+  item.category === "LOGIN" && isActive(item);
+
+const KEY_KINDS = new Map<string, KeyKind>([
+  ["API_CREDENTIAL", "api_credential"],
+  ["PASSWORD", "password"],
+]);
+
+const keyKindOf = (item: Pick<ListedItem, "category" | "state">) =>
+  isActive(item) ? KEY_KINDS.get(item.category ?? "") : undefined;
+
+const keyOverview = (item: ListedItem) => ({
+  id: item.id,
+  tags: item.tags ?? [],
+  title: item.title ?? "",
+  websites: (item.urls ?? []).flatMap(({ href }) =>
+    href === undefined ? [] : [href]
+  ),
+});
+
+const loginOverview = (item: ListedItem) => ({
   id: item.id,
   tags: item.tags ?? [],
   title: item.title ?? "",
@@ -436,13 +457,13 @@ const operationsOn = (server: Server, token: string) => {
     });
 
   const logins = (vaultId: string) =>
-    get(itemsPath(vaultId), LoginListing).pipe(
+    get(itemsPath(vaultId), ItemListing).pipe(
       Effect.map((listed) => listed.filter(isLogin).map(loginOverview))
     );
 
   const openLogin = (vaultId: string, itemId: string) =>
     Effect.gen(function* open() {
-      const item = yield* get(itemPath(vaultId, itemId), LoginItem);
+      const item = yield* get(itemPath(vaultId, itemId), OpenedItem);
       if (!isLogin(item)) {
         return yield* failed("not_found");
       }
@@ -457,6 +478,23 @@ const operationsOn = (server: Server, token: string) => {
       };
     });
 
+  const keys = (vaultId: string) =>
+    get(itemsPath(vaultId), ItemListing).pipe(
+      Effect.map((listed) =>
+        listed.filter((item) => keyKindOf(item) !== undefined).map(keyOverview)
+      )
+    );
+
+  const openKey = (vaultId: string, itemId: string) =>
+    Effect.gen(function* open() {
+      const item = yield* get(itemPath(vaultId, itemId), OpenedItem);
+      const kind = keyKindOf(item);
+      if (kind === undefined) {
+        return yield* failed("not_found");
+      }
+      return openedKey(kind, keyOverview(item), item.fields ?? []);
+    });
+
   return {
     create,
     discard: (vaultId: string, itemId: string) =>
@@ -465,7 +503,9 @@ const operationsOn = (server: Server, token: string) => {
         leftBehind.pipe(cleanUpEvent)
       ),
     items,
+    keys,
     logins,
+    openKey,
     openLogin,
     read: (vaultId: string, itemId: string) =>
       forItem(
@@ -547,7 +587,10 @@ export const connectServerStore = (
           await run(on.discard(vaultId, itemId));
         },
         items: async (vaultId) => await run(on.items(vaultId)),
+        keys: async (vaultId) => await run(on.keys(vaultId)),
         logins: async (vaultId) => await run(on.logins(vaultId)),
+        openKey: async (vaultId, itemId) =>
+          await run(on.openKey(vaultId, itemId)),
         openLogin: async (vaultId, itemId) =>
           await run(on.openLogin(vaultId, itemId)),
         read: async (vaultId, itemId) => await run(on.read(vaultId, itemId)),

@@ -328,3 +328,53 @@ export const releaseLogin = defineFunction({
   returnsCredential:
     "the browser worker, which types it into the page's own form and returns it to nobody; never an agent, and this function answers no caller but browser",
 });
+
+// Connect connects a key the person already keeps in the vault, asked for by its name
+// (connect::vault-keys::*). A failure is a reply, as for the secrets backend.
+const keyId = Schema.String.annotate({
+  description: "The item's id, as `list` gave it. Opaque to connect.",
+});
+const keyFacts = {
+  title: Schema.String,
+  websites: Schema.Array(Schema.String).annotate({
+    description:
+      "The websites the item names, as it holds them: addresses, or bare hosts.",
+  }),
+};
+
+export const listKeys = defineFunction({
+  description:
+    "The keys a person put in the vault themselves (API Credential and Password items this worker did not make), by title and website. Never a value, a website login or a secret iii keeps. Answers only the connect worker.",
+  id: "onepassword::keys::list",
+  input: Schema.Struct({ ...stamped }),
+  internal: true,
+  // An observer would receive the titles of the person's items.
+  observable: false,
+  output: Schema.Union([
+    Schema.Struct({
+      keys: Schema.Array(Schema.Struct({ id: keyId, ...keyFacts })),
+    }),
+    ErrorReply,
+  ]),
+  readOnly: true,
+});
+
+export const releaseKey = defineFunction({
+  description:
+    "The value of one key a person put in the vault, with the title and websites the item has now, for connect to check against the service it is for before it keeps the key. Answers only the connect worker.",
+  id: "onepassword::keys::release",
+  input: Schema.Struct({ id: keyId, ...stamped }),
+  internal: true,
+  // An observer would receive the value.
+  observable: false,
+  output: Schema.Union([
+    Schema.Struct({
+      ...keyFacts,
+      value: Schema.String.annotate({ description: "The key itself." }),
+    }),
+    ErrorReply,
+  ]),
+  readOnly: true,
+  returnsCredential:
+    "the connect worker, which keeps it as its own secret and sends it only to the service the item names; never an agent, and this function answers no caller but connect",
+});

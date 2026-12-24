@@ -11,6 +11,7 @@ import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
 import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
 import { itemsLive } from "./inventory.ts";
+import { listKeysLive, releaseKeyLive } from "./keys.ts";
 import { findLoginsLive, releaseLoginLive } from "./logins.ts";
 import { roundTripLive } from "./round-trip.ts";
 import { settings } from "./settings.ts";
@@ -33,6 +34,8 @@ runMain(
     statusLive,
     callerCheckLive,
     roundTripLive,
+    listKeysLive,
+    releaseKeyLive,
     findLoginsLive,
     releaseLoginLive
   ).pipe(

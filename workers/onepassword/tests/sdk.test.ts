@@ -276,3 +276,36 @@ test("a website login keeps its own autofill setting, and only the fields of a s
   });
   await assert.rejects(async () => await port.openLogin?.("v1", "s1"));
 });
+
+test("a key a person put there is read from its own kind's field, and a login is none", async () => {
+  const { items, port } = standIn();
+  const item: Item = {
+    category: ItemCategory.ApiCredentials,
+    createdAt: new Date(0),
+    fields: [
+      field("credential", ItemFieldType.Concealed, "k"),
+      field("hostname", ItemFieldType.Text, "api.example.com"),
+      field("password", ItemFieldType.Concealed, "not this one"),
+    ],
+    files: [],
+    id: "k1",
+    notes: "n",
+    sections: [],
+    tags: [],
+    title: "Notes API",
+    updatedAt: new Date(0),
+    vaultId: "v1",
+    version: 1,
+    websites: [],
+  };
+  items.set("k1", item);
+  items.set("l1", { ...item, category: ItemCategory.Login, id: "l1" });
+  const overview = { id: "k1", tags: [], title: "Notes API", websites: [] };
+  assert.deepEqual(await port.keys?.("v1"), [overview]);
+  assert.deepEqual(await port.openKey?.("v1", "k1"), {
+    ...overview,
+    value: "k",
+    websites: ["api.example.com"],
+  });
+  await assert.rejects(async () => await port.openKey?.("v1", "l1"));
+});

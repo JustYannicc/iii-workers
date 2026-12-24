@@ -43,6 +43,19 @@ export const PROBLEMS = {
     "ONEPASSWORD_NOT_SYNCED",
     "The new item was made but did not read back from the 1Password Connect server in time, so it is not used and is being removed.",
   ],
+  key_empty: ["VALUE_MISSING", "That item holds no key."],
+  key_not_found: [
+    "KEY_NOT_FOUND",
+    "No key a person put in the vault is at that id.",
+  ],
+  keys_not_offered: [
+    "KEYS_NOT_OFFERED",
+    "The onepassword worker's `offer_keys` setting is off.",
+  ],
+  keys_forbidden: [
+    "KEYS_FORBIDDEN",
+    "Only the connect worker may call this function.",
+  ],
   login_not_for_page: [
     "LOGIN_NOT_FOR_PAGE",
     "No login of the logins vault is at that id for that page.",

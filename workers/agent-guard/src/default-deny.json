@@ -12,6 +12,10 @@
     "why": "The person's website logins for the browser's sign-in picker: release answers a password. Both answer only the browser worker anyway; an agent is not even asked."
   },
   {
+    "glob": "onepassword::keys::*",
+    "why": "The keys a person put in their vault, for connect: release answers a key. Both answer only the connect worker anyway; an agent uses connect::vault-keys::find and use, which never answer a value."
+  },
+  {
     "glob": "onepassword-app::logins::*",
     "why": "The person's own 1Password for the browser's sign-in picker: find asks them to unlock it, release answers a password. Both answer only the browser worker anyway; an agent is not even asked."
   },
