@@ -2,6 +2,7 @@
 // formula in them, and what the worker looks at first.
 import assert from "node:assert/strict";
 
+import { given } from "connect/service";
 import { refusedWith } from "connect/testing";
 import { untyped } from "google-suite/testing";
 import { test } from "vitest";
@@ -442,26 +443,37 @@ const LESS = [
 ] as const;
 
 test.each(LESS)(
-  "a named range or filter view that lost cells comes back as it was: %s",
+  "whatever changed or moved where cells were deleted comes back as it was: %s",
   async (_, request) => {
     const moved = { ...long("moved", 3), range: { endRowIndex: 3 } };
     const { changes, result } = await taken([request], {
       after: {
-        namedRanges: [moved, long("cut", 1), long("other", 9, 7)],
+        // Google names the parts of a thing in any order.
+        namedRanges: [
+          moved,
+          long("cut", 1),
+          Object.fromEntries(Object.entries(long("same", 3)).toReversed()),
+          long("other", 9, 7),
+        ],
         sheets: [{ filterViews: [seen(1, 5), seen(2, 3)] }, {}],
       },
       filterViews: [seen(1, 5), seen(2, 5), seen(3, 5)],
       namedRanges: [
-        // Only moved up: nothing of it is lost.
         long("moved", 3),
         long("cut", 3),
         long("gone", 3),
+        long("same", 3),
+        // On a tab that loses nothing.
         long("other", 3, 7),
       ],
     });
     assert.ok(result._tag === "Success");
     const { before } = result.success;
-    assert.deepEqual(before.named_ranges, [long("cut", 3), long("gone", 3)]);
+    assert.deepEqual(before.named_ranges, [
+      long("moved", 3),
+      long("cut", 3),
+      long("gone", 3),
+    ]);
     assert.deepEqual(before.filter_views, [seen(2, 5), seen(3, 5)]);
     assert.equal(before.missing, undefined);
     assert.equal(
@@ -470,6 +482,88 @@ test.each(LESS)(
     );
   }
 );
+
+const COLUMN_C = {
+  deleteDimension: {
+    range: { dimension: "COLUMNS", endIndex: 3, startIndex: 2 },
+  },
+};
+const onlyIn = (at: Readonly<Record<string, number>>, criteria: boolean) =>
+  given({
+    criteria: criteria ? { 2: { hiddenValues: ["done"] } } : undefined,
+    filterViewId: 1,
+    range: at,
+  });
+const rowsOf = (at: Readonly<Record<string, number>>) => ({
+  name: "Sum",
+  namedRangeId: "a",
+  range: at,
+});
+const E100 = { endColumnIndex: 5, endRowIndex: 100 };
+
+/** What is as long as before, or has no end, and yet is not what it was. */
+const SAME_SIZE = [
+  [
+    "a view whose column was deleted and replaced",
+    [COLUMN_C, { insertDimension: {} }],
+    { filterViews: [onlyIn(E100, true)] },
+    { sheets: [{ filterViews: [onlyIn(E100, false)] }] },
+  ],
+  [
+    "a view of a whole tab whose column was deleted",
+    [COLUMN_C],
+    { filterViews: [onlyIn({}, true)] },
+    { sheets: [{ filterViews: [onlyIn({}, false)] }] },
+  ],
+  [
+    "a named range without an end",
+    [ROWS],
+    { namedRanges: [rowsOf({ endColumnIndex: 2, startRowIndex: 4 })] },
+    { namedRanges: [rowsOf({ endColumnIndex: 2 })] },
+  ],
+  [
+    "a named range that lost rows and got as many",
+    [ROWS, { insertDimension: {} }],
+    { namedRanges: [rowsOf({ endRowIndex: 7, startRowIndex: 2 })] },
+    { namedRanges: [rowsOf({ endRowIndex: 5 })] },
+  ],
+] as const;
+
+test.each(SAME_SIZE)(
+  "what is not exactly the same afterwards comes back: %s",
+  async (_, requests, there, after) => {
+    const { result } = await taken(requests, { ...there, after });
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success.before, {
+      developer_metadata: [],
+      filter_views: [],
+      named_ranges: [],
+      ...("filterViews" in there
+        ? { filter_views: there.filterViews }
+        : { named_ranges: there.namedRanges }),
+    });
+  }
+);
+
+test("a batch whose answer is too large is done, and says not to send it again", async () => {
+  const { result } = await taken(
+    [ROWS, { deleteNamedRange: { namedRangeId: "b" } }],
+    {
+      isTooLarge: true,
+      namedRanges: [long("a", 3), long("b", 3)],
+    }
+  );
+  assert.ok(result._tag === "Success", String(result));
+  const { before, replies, spreadsheet_id } = result.success;
+  assert.deepEqual(replies, []);
+  assert.equal(spreadsheet_id, ID);
+  // What the batch itself names is known all the same.
+  assert.deepEqual(before.named_ranges, [long("b", 3)]);
+  assert.match(
+    before.missing ?? "",
+    /the batch is done, so do not send it again/u
+  );
+});
 
 test("a filter view whose table or named range is deleted comes back as it was", async () => {
   const onTable = seen(1, 5, { tableId: "t1" });
@@ -501,7 +595,7 @@ test("what Google does not say after the batch is said to be missing, and fails 
     developer_metadata: [],
     filter_views: [],
     missing:
-      "which named ranges and filter views changed with the deleted cells",
+      "which named ranges and filter views changed or moved with the deleted cells",
     named_ranges: [],
   });
 });

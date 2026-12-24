@@ -104,11 +104,15 @@ export const batchUpdateSpreadsheetLive = implement(
         spreadsheet_id,
         requests,
         look.along
+      ).pipe(
+        // Google refuses a batch in a few words: an answer this large is of one that is done, and a
+        // failure would have it sent again.
+        Effect.catchTag("AnswerTooLarge", () => Effect.succeed(undefined))
       );
       return {
         before: yield* beforeOf(look, answer),
-        replies: answer.replies ?? [],
-        spreadsheet_id: answer.spreadsheetId,
+        replies: answer?.replies ?? [],
+        spreadsheet_id,
       };
     })
 );
