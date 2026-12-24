@@ -17,8 +17,8 @@ env:
   L8: 765017c693debc3a25688d42365799eb351cba9f
   L9: 2ee11bcfcf8c03d213c1668c6f5f9dfc93f9ea1e
   L10: 9c63fffbc87f8895dcdb00835364e0f3d420c154
-  L11: 018aa343285f989fe6631a33e7f2873dd4018845
-  L12: 80d2d55fe31db739e68f210f4b3039f8498a3b4e
+  L11: b431ea8f3846f90701f73f024669a774df743706
+  L12: 51637288547c5f89fe9e045a1e592e3788d11688
 
 jobs:
   test:
@@ -40,7 +40,7 @@ jobs:
           - { name: providers-b, layers: "2 7 10 12", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
           - { name: contracts-a, layers: "1 2 3 4 5 6 7 10 12", kind: contracts, crates: "provider-anthropic provider-claude-code provider-command-code provider-deepseek provider-kimi", pages: all-providers, engine: true }
           - { name: contracts-b, layers: "1 2 3 4 5 7 8 10 12", kind: contracts, crates: "provider-openai provider-openai-codex provider-openrouter provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: clients, layers: "11", kind: clients, pages: ade }
+          - { name: clients, layers: "11", kind: clients, pages: "ade ide telegram-bot" }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -165,6 +165,15 @@ jobs:
             step "harness-tui tests" crate harness-tui cargo test --locked --no-fail-fast
             lint ade
             step "ade example prompts" crate ade cargo test --locked --lib --bins onboarding
+            lint telegram-bot
+            step "telegram-bot tests" crate telegram-bot cargo test --locked --all-features --no-fail-fast
+            lint ide
+            step "ide commit messages" crate ide cargo test --locked --lib --bins commit
+            step "ide levels" crate ide cargo test --locked --lib --bins scm
+            for pages in ide/ui eval/ui ade/ui; do
+              step "$pages build" pnpm --dir "$pages" build
+              step "$pages tests" pnpm --dir "$pages" test
+            done
           }
           contracts() {
             for name in $CRATES; do
