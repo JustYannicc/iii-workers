@@ -210,7 +210,7 @@ export const conflicts = defineFunction({
 
 export const resolve = defineFunction({
   description:
-    "Writes: settles a conflict, per note keeping the vault's version, the conflicting change's, or new text. Both sides stay in history.",
+    "Writes: settles a conflict, per note keeping the vault's version, the conflicting change's, or new text. A note whose name is a folder on the other side is kept beside that folder, under the name the answer gives. Both sides stay in history.",
   error: Schema.Union([
     ...VaultFailures,
     BadPath,
@@ -235,7 +235,12 @@ export const resolve = defineFunction({
       }
     ),
   }),
-  output: Schema.Struct({ commit: Commit, paths: Schema.Array(Schema.String) }),
+  output: Schema.Struct({
+    commit: Commit,
+    paths: Schema.Array(Schema.String).annotate({
+      description: "Each settled path, where it is now",
+    }),
+  }),
 });
 
 export const devices = defineFunction({

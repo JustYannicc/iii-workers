@@ -6,6 +6,7 @@ import nodePath from "node:path";
 import { Effect, Schema, Semaphore } from "effect";
 import { call } from "iii-effect";
 
+import { FolderUnavailable } from "./contract/failures.ts";
 import { onHead } from "./contract/sync.ts";
 
 const Record = Schema.Struct({
@@ -93,3 +94,15 @@ export const announce = (dir: string, head: string, except?: string) =>
     );
     return others.length;
   });
+
+/** Tells the devices too when a write is made and only the folder on disk could not follow it. */
+export const announcingLanded = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  dir: string,
+  except?: string
+) =>
+  Effect.tapError(effect, (failure) =>
+    failure instanceof FolderUnavailable && failure.landed !== undefined
+      ? announce(dir, failure.landed, except)
+      : Effect.void
+  );

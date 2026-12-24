@@ -115,6 +115,30 @@ export const refusals = async (
   effects: readonly Effect.Effect<unknown, unknown, IIIWorker>[]
 ) => await ok(root, Effect.all(effects.map((effect) => Effect.flip(effect))));
 
+/** Makes the folder a vault as the worker left it before its history held the files' own bytes. */
+export const olderVault = async (root: string) => {
+  gitIn(root, "init", "-q", "-b", "main");
+  gitIn(root, "config", "core.autocrlf", "false");
+  gitIn(root, "config", "obsidian.vault", "true");
+  await writeFile(nodePath.join(root, ".git/info/exclude"), ".*\n");
+  return () => {
+    gitIn(root, "add", "-A");
+    gitIn(
+      root,
+      "-c",
+      "user.name=Folder",
+      "-c",
+      "user.email=",
+      "commit",
+      "-qm",
+      "Start the vault's history"
+    );
+    const head = gitIn(root, "rev-parse", "main");
+    gitIn(root, "update-ref", "refs/obsidian/folder", head);
+    return head;
+  };
+};
+
 /** Another repository in the folder, as `git init` leaves it. */
 export const repositoryAt = async (dir: string) => {
   await mkdir(nodePath.join(dir, ".git/objects"), { recursive: true });

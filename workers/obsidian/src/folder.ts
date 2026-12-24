@@ -17,7 +17,7 @@ import { Effect } from "effect";
 import { FolderUnavailable } from "./contract/failures.ts";
 import type { BadPath } from "./contract/failures.ts";
 import { git, GitFailed, gitText, gitUnavailable } from "./git.ts";
-import { nothingInTheWay } from "./in-the-way.ts";
+import { nothingInTheWay, rulesAreKnown } from "./in-the-way.ts";
 import {
   commitTree,
   exclusively,
@@ -30,7 +30,7 @@ import {
   treeOf,
 } from "./repository.ts";
 import type { Author, Landing } from "./repository.ts";
-import { folderTree, keepBytes } from "./staged.ts";
+import { folderTree, keepBytes, keepsBytes } from "./staged.ts";
 
 const FOLDER = "refs/obsidian/folder";
 const MARK = "obsidian.vault";
@@ -77,14 +77,13 @@ const busy = (code: string, path?: string, landed?: string) => {
   return new FolderUnavailable(landed === undefined ? why : { ...why, landed });
 };
 
+const HAND = "Changes made in the folder";
+
 /**
  * Lands the folder's hand changes, as a commit that says `what`, and brings the folder to main. Run
  * it inside `exclusively`. Returns main's commit.
  */
-export const absorbFolder = (
-  dir: string,
-  what = "Changes made in the folder"
-) =>
+export const absorbFolder = (dir: string, what = HAND) =>
   Effect.gen(function* absorbFolderEffect() {
     let inTheWay: string | undefined;
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -138,7 +137,8 @@ const bringAlong = (dir: string, head: string) =>
 
 /**
  * Lands `commit` (absorbing hand changes first) and brings the folder to main. Fails with BadPath,
- * landing nothing, when the folder holds something in its way that the history does not.
+ * landing nothing, when the folder holds something in its way that the history does not, or a rule
+ * that cannot be read might keep out what it adds.
  */
 export const land = (dir: string, commit: string, author: Author) =>
   Effect.gen(function* landEffect() {
@@ -149,6 +149,7 @@ export const land = (dir: string, commit: string, author: Author) =>
       ? { paths: [], tree: commit }
       : yield* mergeOf(dir, head, commit);
     if (next.paths.length === 0) {
+      yield* rulesAreKnown(dir, head, next.tree);
       yield* nothingInTheWay(dir, head, next.tree);
     }
     const landing: Landing = yield* landCommit(dir, commit, author);
@@ -161,10 +162,33 @@ export const land = (dir: string, commit: string, author: Author) =>
 /** Moves main from `from` to `to` (a resolution) and brings the folder along, as `land` does. */
 export const landTo = (dir: string, to: string, from: string) =>
   Effect.gen(function* landToEffect() {
+    yield* rulesAreKnown(dir, from, to);
     yield* nothingInTheWay(dir, from, to);
     yield* moveMain(dir, to, from);
     yield* bringAlong(dir, to);
   });
+
+/**
+ * Lands what was changed by hand before the history held the files' own bytes, as what it is, and
+ * leaves the folder alone. Read with Git's conversions still on, so a file nobody changed is not
+ * one of them.
+ */
+const landHandChanges = (dir: string) =>
+  Effect.gen(function* landHandChangesEffect() {
+    const base = (yield* refOf(dir, FOLDER)) ?? (yield* headOf(dir));
+    if (base === undefined) {
+      return;
+    }
+    const tree = yield* folderTree(dir);
+    if (tree !== (yield* treeOf(dir, base))) {
+      const commit = yield* commitTree(dir, tree, [base], HAND, SERVER);
+      yield* landCommit(dir, commit, SERVER);
+      yield* git(dir, ["update-ref", FOLDER, commit]);
+    }
+  }).pipe(
+    // A conversion that fails must not lock the vault: the change comes in with the files' bytes.
+    Effect.catchTag("GitFailed", () => Effect.void)
+  );
 
 const opened = new Set<string>();
 
@@ -222,10 +246,14 @@ export const openRepository = (dir: string) =>
         yield* Effect.promise(async () => {
           await rm(nodePath.join(dir, ".git", "index.lock"), { force: true });
         });
-        const reread = yield* keepBytes(dir);
+        const kept = yield* keepsBytes(dir);
+        if (!kept) {
+          yield* landHandChanges(dir);
+          yield* keepBytes(dir);
+        }
         const head = yield* absorbFolder(
           dir,
-          reread ? "Keep the files as they are on disk" : undefined
+          kept ? HAND : "Keep the files as they are on disk"
         );
         opened.add(dir);
         return head;

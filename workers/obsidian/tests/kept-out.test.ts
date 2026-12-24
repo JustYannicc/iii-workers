@@ -40,7 +40,15 @@ import {
   restore,
   search,
 } from "../src/contracts.ts";
-import { ok, gitIn, no, refusals, repositoryAt, vault } from "./vault-run.ts";
+import {
+  gitIn,
+  no,
+  ok,
+  olderVault,
+  refusals,
+  repositoryAt,
+  vault,
+} from "./vault-run.ts";
 
 const DAY = "2026-12-24";
 /** The rule each source of rules gets: a folder and a daily note. */
@@ -461,31 +469,22 @@ test("a vault whose history has converted text gets the files as they are, once,
       await writeFile(at(root, path), bytes);
     })
   );
-  gitIn(root, "init", "-q", "-b", "main");
-  gitIn(root, "config", "core.autocrlf", "false");
-  gitIn(root, "config", "obsidian.vault", "true");
-  await writeFile(at(root, ".git/info/exclude"), ".*\n");
+  const commit = await olderVault(root);
   await converting(root);
-  gitIn(root, "add", "-A");
-  gitIn(
-    root,
-    "-c",
-    "user.name=Folder",
-    "-c",
-    "user.email=",
-    "commit",
-    "-qm",
-    "Start the vault's history"
-  );
-  const before = gitIn(root, "rev-parse", "main");
-  gitIn(root, "update-ref", "refs/obsidian/folder", before);
+  const before = commit();
+  // Changed by hand since, before the worker was updated.
+  await writeFile(at(root, "Home.md"), "by hand\n");
 
   const { revision } = await ok(root, call(read, { path: "Home" }));
   assert.deepEqual(await ok(root, everyFile(revision)), BYTES);
   const { entries } = await ok(root, call(history, {}));
   assert.deepEqual(
     entries.map(({ message }) => message),
-    ["Keep the files as they are on disk", "Start the vault's history"]
+    [
+      "Keep the files as they are on disk",
+      "Changes made in the folder",
+      "Start the vault's history",
+    ]
   );
   const old = await ok(root, everyFile(before));
   assert.equal(old["filter.md"]?.toString(), "QUIET WORDS\n");

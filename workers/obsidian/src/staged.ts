@@ -8,9 +8,23 @@ import { Effect } from "effect";
 
 import { git, gitFields, gitText } from "./git.ts";
 import { at } from "./in-the-way.ts";
+import { belowUnreadRules } from "./rules.ts";
 
 /** `git add --ignore-errors` answers 1 when it left out files it could not read. */
 const UNREADABLE = [1] as const;
+
+/** Every file whose tracking was switched off by hand, as `<letter> <path>`. */
+const switchedOff = (dir: string) =>
+  gitFields(dir, ["ls-files", "-v", "-z"]).pipe(
+    Effect.map((entries) => entries.filter((entry) => /^[a-zS] /u.test(entry)))
+  );
+
+const mark = (dir: string, flag: string, paths: readonly string[]) =>
+  paths.length === 0
+    ? Effect.void
+    : git(dir, ["update-index", flag, "-z", "--stdin"], {
+        input: paths.map((path) => `${path}\0`).join(""),
+      });
 
 /**
  * Tracks again each file whose tracking was switched off by hand (assume-unchanged,
@@ -18,30 +32,38 @@ const UNREADABLE = [1] as const;
  */
 const seeEveryFile = (dir: string) =>
   Effect.gen(function* seeEveryFileEffect() {
-    const off = (yield* gitFields(dir, ["ls-files", "-v", "-z"])).filter(
-      (entry) => /^[a-zS] /u.test(entry)
-    );
     const there: string[] = [];
-    for (const entry of off) {
+    for (const entry of yield* switchedOff(dir)) {
       const path = entry.slice(2);
       const found = yield* at(dir, path);
       if (found.is !== "nothing") {
-        there.push(`${path}\0`);
+        there.push(path);
       }
     }
-    if (there.length > 0) {
-      for (const flag of ["--no-assume-unchanged", "--no-skip-worktree"]) {
-        yield* git(dir, ["update-index", flag, "-z", "--stdin"], {
-          input: there.join(""),
-        });
-      }
-    }
+    yield* mark(dir, "--no-assume-unchanged", there);
+    yield* mark(dir, "--no-skip-worktree", there);
+  });
+
+/**
+ * Makes git read every file again: an index read from its own tree knows no file's size and time.
+ * What is gone from the folder on purpose, its tracking switched off, stays so.
+ */
+const forgetTheFiles = (dir: string) =>
+  Effect.gen(function* forgetTheFilesEffect() {
+    yield* seeEveryFile(dir);
+    const off = yield* switchedOff(dir);
+    yield* git(dir, ["read-tree", yield* gitText(dir, ["write-tree"])]);
+    yield* mark(
+      dir,
+      "--skip-worktree",
+      off.map((entry) => entry.slice(2))
+    );
   });
 
 /**
  * Stages the files the vault does not have yet: none an ignore rule names, none hidden, even where
  * a rule takes one in again (`!.env`). Another repository inside the folder is listed as `Name/`,
- * not its files, and is left alone.
+ * not its files, and is left alone. Below a .gitignore that cannot be used nothing new comes in.
  */
 const stageNew = (dir: string) =>
   Effect.gen(function* stageNewEffect() {
@@ -52,7 +74,9 @@ const stageNew = (dir: string) =>
       "--exclude-standard",
       "--exclude=.*",
     ]);
-    const files = listed.filter((path) => !path.endsWith("/"));
+    const found = listed.filter((path) => !path.endsWith("/"));
+    const unknown = yield* belowUnreadRules(dir, found);
+    const files = found.filter((path) => !unknown.has(path));
     if (files.length > 0) {
       yield* git(
         dir,
@@ -112,35 +136,43 @@ export const folderTree = (dir: string) =>
 const KEPT_AS_THEY_ARE = "* -text -ident -filter -working-tree-encoding";
 const WHOLE = "obsidian.wholefiles";
 
-/**
- * Makes the history hold the files' own bytes. A vault from before may have converted text in it:
- * then every file is read once more, and what differs is committed as it is on disk. Nothing is
- * lost, since the history keeps the converted text as the version before. Answers whether it read
- * them.
- */
-export const keepBytes = (dir: string) =>
-  Effect.gen(function* keepBytesEffect() {
-    const file = nodePath.join(dir, ".git", "info", "attributes");
-    const lines = yield* Effect.promise(async () => {
-      try {
-        const text = await readFile(file, "utf-8");
-        return text.trimEnd().split("\n");
-      } catch {
-        return [];
-      }
-    });
+const attributesOf = (dir: string) =>
+  nodePath.join(dir, ".git", "info", "attributes");
+
+const linesOf = (dir: string) =>
+  Effect.promise(async () => {
+    try {
+      const text = await readFile(attributesOf(dir), "utf-8");
+      return text.trimEnd().split("\n");
+    } catch {
+      return [];
+    }
+  });
+
+/** Whether the history holds the files' own bytes already, or `keepBytes` has to see to it. */
+export const keepsBytes = (dir: string) =>
+  Effect.gen(function* keepsBytesEffect() {
+    const lines = yield* linesOf(dir);
     const whole = yield* gitText(dir, ["config", "--get", WHOLE], {
       accept: [1],
     });
-    if (lines.at(-1) === KEPT_AS_THEY_ARE && whole === "true") {
-      return false;
-    }
+    return lines.at(-1) === KEPT_AS_THEY_ARE && whole === "true";
+  });
+
+/**
+ * Makes the history hold the files' own bytes. A vault from before may have converted text in it:
+ * the next `folderTree` reads every file once more, and what differs is committed as it is on disk.
+ * Nothing is lost, since the history keeps the converted text as the version before.
+ */
+export const keepBytes = (dir: string) =>
+  Effect.gen(function* keepBytesEffect() {
+    const lines = yield* linesOf(dir);
     yield* Effect.promise(async () => {
-      await writeFile(file, `${[...lines, KEPT_AS_THEY_ARE].join("\n")}\n`);
+      await writeFile(
+        attributesOf(dir),
+        `${[...lines, KEPT_AS_THEY_ARE].join("\n")}\n`
+      );
     });
-    yield* git(dir, ["add", "--renormalize", "--ignore-errors", "--", "."], {
-      accept: UNREADABLE,
-    });
+    yield* forgetTheFiles(dir);
     yield* git(dir, ["config", WHOLE, "true"]);
-    return true;
   });

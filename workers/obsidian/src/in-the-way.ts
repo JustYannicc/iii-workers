@@ -9,8 +9,9 @@ import nodePath from "node:path";
 import { Effect } from "effect";
 
 import { BadPath } from "./contract/failures.ts";
-import { gitFields, ignoredOf } from "./git.ts";
+import { gitFields } from "./git.ts";
 import { same } from "./links.ts";
+import { belowUnreadRules, ignoredOf } from "./rules.ts";
 
 /** What is at a path; `unknown` when the file system does not let the worker tell. */
 type Found =
@@ -178,5 +179,31 @@ export const nothingInTheWay = (dir: string, from: string, to: string) =>
         return yield* refuse(path, IGNORED);
       }
       yield* placeIsFree(dir, path, leaves);
+    }
+  });
+
+/**
+ * Fails with BadPath when `to` has a path `from` does not, where the ignore rules cannot be read:
+ * it might be one the person keeps out, and once in the history it goes to every device.
+ */
+export const rulesAreKnown = (dir: string, from: string, to: string) =>
+  Effect.gen(function* rulesAreKnownEffect() {
+    const added = yield* gitFields(dir, [
+      "diff-tree",
+      "-r",
+      "-z",
+      "--no-renames",
+      "--diff-filter=A",
+      "--name-only",
+      from,
+      to,
+    ]);
+    const [unknown] = yield* belowUnreadRules(dir, added);
+    if (unknown !== undefined) {
+      const [path, rules] = unknown;
+      return yield* refuse(
+        path,
+        `the rules in ${JSON.stringify(rules)} cannot be read (Git follows no .gitignore that is a symlink), so nobody can tell whether they keep it out of the vault; nothing new comes in there until the worker can read that file`
+      );
     }
   });
