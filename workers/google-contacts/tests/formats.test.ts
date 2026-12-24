@@ -647,3 +647,45 @@ test("2.1 keeps the space a continuation starts with, 3.0 drops it, and base64 t
     ["Analytical engine", "Analytical engine", "Grüße, Ada"]
   );
 });
+
+test("a second line and a PO box are fields of their own in a file, and come back as such", () => {
+  const address = {
+    city: "Springfield",
+    country: null,
+    extended: "Apartment 4",
+    formatted: "Example Street 1, Springfield",
+    po_box: "12",
+    postal_code: null,
+    region: null,
+    street: "Example Street 1",
+    type: "home",
+  };
+  const people = [{ ...ada, addresses: [address] }];
+  const wanted = {
+    city: address.city,
+    extended: address.extended,
+    po_box: address.po_box,
+    street: address.street,
+    type: address.type,
+  };
+  const vcard = exportPeople(people, "vcard", GROUPS);
+  assert.match(
+    vcard,
+    /ADR;TYPE=HOME:12;Apartment 4;Example Street 1;Springfield;/u
+  );
+  assert.deepEqual(importPeople(vcard, "vcard").contacts[0]?.addresses, [
+    wanted,
+  ]);
+  const csv = exportPeople(people, "google_csv", GROUPS);
+  assert.deepEqual(importPeople(csv, "csv").contacts[0]?.addresses, [wanted]);
+  // Outlook's file has a column for the box, and none for the second line but the street's.
+  const outlook = exportPeople(people, "outlook_csv", GROUPS);
+  assert.deepEqual(importPeople(outlook, "csv").contacts[0]?.addresses, [
+    {
+      city: address.city,
+      po_box: address.po_box,
+      street: "Example Street 1\nApartment 4",
+      type: address.type,
+    },
+  ]);
+});

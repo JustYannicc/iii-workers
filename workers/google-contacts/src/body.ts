@@ -266,11 +266,18 @@ const onlyOf = ({ entries: [entry, ...more], lost }: Held) => {
   };
 };
 
-const labelsIn = (entries: readonly Parts[]) =>
-  entries.flatMap(({ contactGroupMembership: group }) => {
-    const label = isEntry(group) ? group.contactGroupResourceName : undefined;
-    return label === undefined ? [] : [label];
-  });
+const labelOf = ({ contactGroupMembership: group }: Parts) =>
+  isEntry(group) ? group.contactGroupResourceName : undefined;
+
+/** The groups a contact is in. Being of the same organization is Google's to say and no group. */
+const labelsIn = (entries: readonly Parts[]) => {
+  const groups = entries.filter((each) => each.domainMembership === undefined);
+  const labels = groups.flatMap((each) => labelOf(each) ?? []);
+  return {
+    labels,
+    lost: labels.length === groups.length ? [] : ["a group without a name"],
+  };
+};
 
 /** Notes as a write takes them: plain text by itself. */
 const noteIn = ({ content_type = "TEXT_PLAIN", value = "" }: Parts): Json =>
@@ -293,11 +300,18 @@ const oursOf = (field: string, entries: readonly Parts[]): Ours => {
     return { lost: held.lost, name: list.ours, value: held.entries };
   }
   if (field === "memberships") {
-    return { lost: [], name: "labels", value: labelsIn(entries) };
+    const { labels, lost } = labelsIn(entries);
+    return { lost, name: "labels", value: labels };
   }
   if (field === "names") {
     const { lost, only } = onlyOf(heldIn(entries, NAME, ["displayName"]));
-    return { lost, name: "name", value: only };
+    // Google puts displayName together from the others: with none of them nothing could make it again.
+    const isShownOnly = only !== null && Object.keys(only).length === 0;
+    return {
+      lost: isShownOnly ? [...lost, "displayName"] : lost,
+      name: "name",
+      value: only,
+    };
   }
   if (field === "birthdays") {
     const { lost, only } = onlyOf(heldIn(entries, BIRTHDAY));

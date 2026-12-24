@@ -148,6 +148,8 @@ export const finish = (draft: Draft): ContactFields | string => {
       addresses: kept(
         draft.addresses,
         "street",
+        "extended",
+        "po_box",
         "city",
         "region",
         "postal_code",
