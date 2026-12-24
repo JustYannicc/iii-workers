@@ -4,7 +4,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeId, NeedsPersonApproval } from "person-approval/contract";
-import { takesOnly } from "person-approval/line";
+import { asked } from "person-approval/line";
 
 import {
   EnrolmentClosed,
@@ -18,6 +18,7 @@ import {
   SignedInFailure,
   WithdrawalRefused,
 } from "../failures.ts";
+import { enrolLine, withdrawLine } from "../lesson-lines.ts";
 import {
   account,
   ApprovedLesson,
@@ -58,6 +59,12 @@ export const getEnrolment = defineFunction({
   readOnly: true,
 });
 
+/** The input of enrol, and the line the person reads. */
+export const enrolment = asked(
+  Schema.Struct({ account, lesson_id: LessonId, ...ApprovedLesson }),
+  enrolLine
+);
+
 export const enrol = defineFunction({
   description:
     "Enrols the member in a lesson: one attempt, made now, as the lesson page's button does, then the place read back. It takes a place others compete for, so it runs only on the person's approval of exactly this call: pass the lesson's title, start and place as asvz::lessons::get gives them, which the person reads; if the lesson moved since, it fails with LessonChanged and sends nothing. Before enrolment opens it fails with NotOpenYet, saying when it opens; already enrolled, it returns that enrolment. The worker never enrols by itself, and never tries again on its own.",
@@ -76,9 +83,7 @@ export const enrol = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: "asvz::enrolments::create" }),
   id: "asvz::enrolments::create",
-  input: takesOnly(
-    Schema.Struct({ account, lesson_id: LessonId, ...ApprovedLesson })
-  ),
+  input: enrolment.input,
   onBehalf: "sends",
   output: Schema.Struct({
     already: Schema.Boolean.annotate({
@@ -87,6 +92,20 @@ export const enrol = defineFunction({
     enrolment: MyEnrolment,
   }),
 });
+
+/** The input of withdraw, and the line the person reads. */
+export const withdrawal = asked(
+  Schema.Struct({
+    account,
+    cancel_until: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Until when ASVZ takes a withdrawal, as asvz::lessons::get gives it (cancel_until); null when it does not say.",
+    }),
+    lesson_id: LessonId,
+    ...ApprovedLesson,
+  }),
+  withdrawLine
+);
 
 export const withdraw = defineFunction({
   description:
@@ -101,17 +120,7 @@ export const withdraw = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: "asvz::enrolments::delete" }),
   id: "asvz::enrolments::delete",
-  input: takesOnly(
-    Schema.Struct({
-      account,
-      cancel_until: Schema.NullOr(Schema.String).annotate({
-        description:
-          "Until when ASVZ takes a withdrawal, as asvz::lessons::get gives it (cancel_until); null when it does not say.",
-      }),
-      lesson_id: LessonId,
-      ...ApprovedLesson,
-    })
-  ),
+  input: withdrawal.input,
   onBehalf: "sends",
   output: Schema.Struct({ withdrawn: Schema.Boolean }),
 });

@@ -12,7 +12,7 @@ import {
   requestInsuranceConfirmation,
   updateProfile,
 } from "./account.ts";
-import { enrol, withdraw } from "./member.ts";
+import { enrol, enrolment, withdraw, withdrawal } from "./member.ts";
 import {
   courseRegistration,
   registerForCourse,
@@ -20,8 +20,14 @@ import {
   renewMembership,
 } from "./refused.ts";
 
-export const describeEnrol = describeContract(enrol);
-export const describeWithdraw = describeContract(withdraw);
+export const describeEnrol = describeContract({
+  ...enrol,
+  input: enrolment.described,
+});
+export const describeWithdraw = describeContract({
+  ...withdraw,
+  input: withdrawal.described,
+});
 export const describeProfileUpdate = describeContract({
   ...updateProfile,
   input: profileChange.described,

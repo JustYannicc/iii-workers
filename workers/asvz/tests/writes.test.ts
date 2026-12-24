@@ -104,7 +104,7 @@ test("nothing that would spend money is sent: paid courses, membership renewal, 
   );
 });
 
-test("each write names the one line the approval card shows, and that line says what it does", async () => {
+test("each write names the function that writes its line for the approval card", () => {
   for (const contract of [
     enrol,
     withdraw,
@@ -117,30 +117,6 @@ test("each write names the one line the approval card shows, and that line says 
   ]) {
     assert.equal(contract.approvalDescribe, `${contract.id}::describe`);
   }
-  const { run } = standIn(() => ok(lesson()));
-  const enrolling = await run(call(describeEnrol, { arguments: FACTS }));
-  assert.ok(enrolling._tag === "Success");
-  assert.equal(
-    enrolling.success.summary,
-    "Enrol ASVZ account personal in Strength Basics, Tue 15 Dec 2026, 08:00, Sport Centre East (lesson 800001); not attending counts toward a suspension"
-  );
-  const unsaid = await run(
-    call(describeWithdraw, {
-      arguments: { ...WITHDRAWAL, cancel_until: null },
-    })
-  );
-  assert.ok(unsaid._tag === "Success");
-  assert.match(
-    unsaid.success.summary,
-    /^Withdraw ASVZ account personal from Strength Basics, Tue 15 Dec 2026, 08:00, .*; ASVZ does not say until when it takes a withdrawal, so this one may count toward a suspension$/u
-  );
-  const late = await run(
-    call(describeWithdraw, {
-      arguments: { ...WITHDRAWAL, cancel_until: "2000-01-01T00:00:00+01:00" },
-    })
-  );
-  assert.ok(late._tag === "Success");
-  assert.match(late.success.summary, /past ASVZ's withdrawal window/u);
 });
 
 const lineOf = async <I>(
@@ -183,6 +159,52 @@ const showsEach = async <I extends object, O, E>(
     []
   );
 };
+
+test("the lines of a place in a lesson quote what it is called, and say each field", async () => {
+  assert.equal(
+    await lineOf(describeEnrol, FACTS),
+    'Enrol in the ASVZ lesson "Strength Basics", "Tue 15 Dec 2026, 08:00", at "Sport Centre East". Not attending counts toward a suspension. ASVZ forbids booking by bots and can suspend for it. As account "personal" (800001)'
+  );
+  const windows = await Promise.all(
+    [null, "2000-01-01T00:00:00+01:00", "2999-01-01T00:00:00+01:00"].map(
+      async (cancel_until) =>
+        await lineOf(describeWithdraw, { ...WITHDRAWAL, cancel_until })
+    )
+  );
+  assert.deepEqual(
+    windows.map((said) => said.split(' at "Sport Centre East". ')[1]),
+    [
+      'ASVZ does not say until when it takes a withdrawal, so this one may count toward a suspension. As account "personal" (800001)',
+      'ASVZ took withdrawals until "Sat 1 Jan 2000, 00:00": it refuses this one, and not attending counts toward a suspension. As account "personal" (800001)',
+      'ASVZ takes withdrawals until "Tue 1 Jan 2999, 00:00". As account "personal" (800001)',
+    ]
+  );
+  const held = {
+    lesson_id: "the title, start and place, which have to be its",
+  };
+  const crowd = { place: "Hall ".repeat(60), title: "Strength ".repeat(60) };
+  const samples = [
+    { account: "other" },
+    { place: "Sport Centre West" },
+    { starts: "2026-12-16T08:00:00+01:00" },
+    { title: "Strength Advanced" },
+  ];
+  await showsEach(enrol, describeEnrol, { held, plain: FACTS, samples });
+  await showsEach(withdraw, describeWithdraw, {
+    held,
+    plain: WITHDRAWAL,
+    samples: [
+      ...samples,
+      { cancel_until: null },
+      { cancel_until: "2000-01-01T00:00:00+01:00" },
+    ],
+  });
+  // Long names are cut where it can be seen, and what follows them stays.
+  assert.match(
+    await lineOf(describeEnrol, { ...FACTS, ...crowd }),
+    /^Enrol in the ASVZ lesson "Strength .*…", .*…"\. Not attending counts .* can suspend for it\. As account "personal"/u
+  );
+});
 
 test("the lines of the account's changes say each field, before and after", async () => {
   const phone = { field: "phone", now: "+00 1", to: "+00 2" };
@@ -227,7 +249,7 @@ test("the lines of the account's changes say each field, before and after", asyn
   };
   assert.equal(
     await lineOf(describeLeaveWaitlist, leaving),
-    'Leave the ASVZ waiting list for "Climbing Course", which starts 2027-01-06 18:00 UTC. The place in the queue is gone for good. As account "personal" (a1b2c3)'
+    'Leave the ASVZ waiting list for "Climbing Course", which starts 2027-01-06 18:00 UTC. ASVZ then no longer emails when a place is free. This worker cannot join the list again. As account "personal" (a1b2c3)'
   );
   await showsEach(leaveWaitlist, describeLeaveWaitlist, {
     crowd: { title: "Climbing ".repeat(60) },

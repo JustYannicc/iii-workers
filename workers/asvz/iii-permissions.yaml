@@ -9,7 +9,7 @@
 # The insurer confirmation goes to the member alone and costs nothing, so an agent may ask for it.
 #
 # Enrolling, withdrawing, changing the profile and leaving a waitlist act in the member's name at
-# ASVZ, whose terms restrict automated booking and whose house rules suspend members who enrol and
+# ASVZ, whose terms forbid booking by bots and whose house rules suspend members who enrol and
 # do not come. Each runs only on the person's approval of exactly that call: put all four in
 # approval-gate's always_ask. asvz::profile::picture, asvz::registrations::create and
 # asvz::memberships::renew refuse until their routes are built.
