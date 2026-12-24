@@ -35,6 +35,8 @@ export const unfollow = defineFunction({
   description:
     "Stops following a lesson, or the class followed from it, and hands back what was followed. No more events are raised for it. asvz::follows::add follows it again while ASVZ still has the lesson.",
   id: "asvz::follows::remove",
+  keeps:
+    "The answer has what was followed, and asvz::follows::add follows it again while ASVZ still has the lesson.",
   onBehalf: "nobody_else",
   input: Schema.Struct({ lesson_id: LessonId }),
   output: Schema.Struct({
