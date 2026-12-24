@@ -13,6 +13,10 @@ import path from "node:path";
 
 import * as Schema from "effect/Schema";
 
+import {
+  managerToken,
+  takesManagerToken,
+} from "../packages/iii-effect-adapters/src/manager-token.ts";
 import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
 import { ownerOf } from "./stock-workers.ts";
@@ -260,6 +264,30 @@ export const keyPaths = (value: Schema.Json): string[] => {
   };
   visit(value, "");
   return [...paths];
+};
+
+/**
+ * `payload` with the secrets worker's manager token, when the call takes one, that worker announces
+ * one and this process can read it. A token already in the payload stays.
+ */
+export const withManagerToken = async (
+  functionId: string,
+  payload: Schema.Json,
+  askStatus: () => Promise<Schema.Json>
+): Promise<Schema.Json> => {
+  if (!takesManagerToken(functionId) || !isJsonObject(payload)) {
+    return payload;
+  }
+  try {
+    const token = managerToken(await askStatus());
+    const fields = new Map<string, Schema.Json>(Object.entries(payload));
+    if (token !== undefined && !fields.has("manager_token")) {
+      fields.set("manager_token", token);
+    }
+    return Object.fromEntries<Schema.Json>(fields);
+  } catch {
+    return payload;
+  }
 };
 
 export const keySummary = (value: Schema.Json | undefined): string =>

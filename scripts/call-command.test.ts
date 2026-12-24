@@ -13,7 +13,7 @@ import path from "node:path";
 
 import { Cause } from "effect";
 import type * as Schema from "effect/Schema";
-import { afterAll, beforeAll, test } from "vitest";
+import { afterAll, beforeAll, test, vi } from "vitest";
 
 import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import { wireError } from "../packages/iii-effect/src/wire.ts";
@@ -22,6 +22,7 @@ import {
   hasSecretAnswerInput,
   nodePayloadFileSystem,
   runCall,
+  withManagerToken,
 } from "./call-command.ts";
 import type { PayloadFileSystem } from "./call-command.ts";
 import { namedContracts } from "./worker-contracts.ts";
@@ -515,4 +516,38 @@ test("a non-secret function still prints its full result", async () => {
   assert.equal(await output.result(["greeter::greet", '{"name":"Ada"}']), 0);
   assert.ok(output.printed().includes('"greeting": "Hello Ada"'));
   assert.ok(output.printed().includes(`trace ${TRACE_ID}`));
+});
+
+const announces = async () =>
+  await Promise.resolve({ manager: { token_source: "env" } });
+const older = async () => await Promise.resolve({ count: 1 });
+const away = async () => await Promise.reject(new Error("away"));
+
+test("a call that changes a secret takes the token its secrets worker announces, and no other call does", async () => {
+  const token = "made-up-token-of-more-than-32-characters";
+  vi.stubEnv("III_SECRETS_MANAGER_TOKEN", token);
+  try {
+    const payload = { consumers: ["a"], name: "A" };
+    const given = { ...payload, manager_token: "given" };
+    assert.deepEqual(
+      await Promise.all([
+        withManagerToken("secrets::access", payload, announces),
+        withManagerToken("secrets::access", payload, older),
+        withManagerToken("secrets::access", payload, away),
+        withManagerToken("secrets::get", payload, announces),
+        withManagerToken("secrets::access", given, announces),
+        withManagerToken("secrets::access", ["A"], announces),
+      ]),
+      [
+        { ...payload, manager_token: token },
+        payload,
+        payload,
+        payload,
+        given,
+        ["A"],
+      ]
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

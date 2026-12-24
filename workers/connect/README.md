@@ -916,14 +916,18 @@ The account becomes `needs_sign_in` with a reason, `connect::accounts::on-change
 | MCP accounts connect added (`mcp_client`) | iii's `state` worker, scope `connect.mcp-accounts`, by the entry's name: the service, the label, the name the person gave it, the entry's address, public OAuth settings and fingerprint, any pending replacement fingerprint, when it was added, the step a removal stopped at and any agent grant with its decision revision. No credential: mcp-client keeps the session |
 | Checks of MCP accounts | iii's `state` worker, scope `connect.mcp-checks`, by the entry's name: when its server last listed its tools for this sign-in, when it was last asked, when it is asked again, and what refuses the account. Forgotten on sign-out and removal |
 
-Connect keeps everything secret in iii's own `secrets` worker, through four of its functions; [`src/token-store.ts`](src/token-store.ts) is that and nothing more (its interface exists so tests can stand in for the worker):
+Connect keeps everything secret in iii's own `secrets` worker, through these of its functions; [`src/token-store.ts`](src/token-store.ts) is that and nothing more (its interface exists so tests can stand in for the worker):
 
 | Connect needs | iii's `secrets` worker |
 | --- | --- |
 | Read the value under a name | `secrets::resolve`, through `iii-effect-adapters/secrets` |
 | Write a value only if the stored one is still what was read | `secrets::compare-and-set` |
 | Delete a name | `secrets::delete` |
+| Set who else may read a name | `secrets::access` |
 | Be told when a name changed, without the value | `secrets::on-changed` |
+| Prove that a change is made for the person | the manager token, where `secrets::status` says it is |
+
+From `secrets` 0.2.7 on, creating a secret with other readers, setting its readers and deleting it take the manager token. Connect reads it from the file `secrets::status` names (or from `III_SECRETS_MANAGER_TOKEN`, when that worker uses it), so it must run as a user who can read that file. It sends none to an older `secrets` worker, which announces none.
 
 Connect is the only consumer of each sign-in it keeps. A delivery is a separate secret, a copy readable by the worker it was delivered to (see Every route goes through this page). Where the values finally live (the worker's own vault, or 1Password behind it) is the `secrets` worker's business, not Connect's: Connect names a credential by `secret://NAME` and never asks where one credential is kept. The 1Password row shows whether the onepassword worker can reach the selected vault, as a service account or through a 1Password Connect server. Existing records and the destination for new keys do not establish access.
 
