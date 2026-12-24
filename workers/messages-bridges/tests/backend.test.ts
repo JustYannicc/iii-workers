@@ -17,6 +17,7 @@ import {
   MANAGEMENT,
   OWN_GHOST,
   ROOM,
+  SERVER,
   USER,
 } from "./homeserver.ts";
 import { world } from "./world.ts";
@@ -378,31 +379,72 @@ test("search keeps only messages with the media asked for", async () => {
 
 const textOf = (body: string) => ({ body, msgtype: "m.text" });
 
-test("search finds a message by the words of its edit, and shows it once, as edited", async () => {
+/** A world with a chat, and an edit of one of its messages by `sender`. */
+const edits = async () => {
   const w = await signedIn();
-  const edit = (of: string, body: string) =>
-    w.hs.arrive(ROOM, ALICE, {
+  const edit = (of: string, body: string, sender = ALICE) =>
+    w.hs.arrive(ROOM, sender, {
       ...textOf(`* ${body}`),
       "m.new_content": textOf(body),
       "m.relates_to": { event_id: of, rel_type: "m.replace" },
     });
-  const meet = w.hs.arrive(ROOM, ALICE, textOf("see you at five")).event_id;
+  const say = (body: string) => w.hs.arrive(ROOM, ALICE, textOf(body));
+  const find = async (query: string) => {
+    const { messages } = await ok(w, call(c.search, { query }));
+    return messages.map(({ id, text }) => [id, text]);
+  };
+  return { edit, find, say, w };
+};
+
+test("search finds a message by the words of its edit, and shows it once, as it reads now", async () => {
+  const { edit, find, say } = await edits();
+  const meet = say("see you at five").event_id;
   edit(meet, "see you at the station");
-  const train = w.hs.arrive(
-    ROOM,
-    ALICE,
-    textOf("the station is loud")
-  ).event_id;
+  const train = say("the station is loud").event_id;
   edit(train, "the station is quiet");
   edit("$gone", "a station nobody has");
+  assert.deepEqual(await find("station"), [
+    [train, "the station is quiet"],
+    [meet, "see you at the station"],
+  ]);
+  edit(meet, "see you at the airport");
+  assert.deepEqual(await find("at the station"), [
+    [meet, "see you at the airport"],
+  ]);
+});
 
-  const { messages } = await ok(w, call(c.search, { query: "station" }));
+test("a deleted message gets no words back from its edit, in a search or in the chat", async () => {
+  const { edit, find, say, w } = await edits();
+  const unsent = say("a secret");
+  edit(unsent.event_id, "a bigger secret");
+  unsent.unsigned = { redacted_because: {} };
+  unsent.content = {};
+  assert.deepEqual(await find("secret"), []);
+  const { messages } = await ok(w, call(c.list, { chat: ROOM }));
   assert.deepEqual(
-    messages.map(({ id, text }) => [id, text]),
-    [
-      [train, "the station is quiet"],
-      [meet, "see you at the station"],
-    ]
+    messages.map(({ deleted, id, text }) => [id, deleted, text]),
+    [[unsent.event_id, true, undefined]]
+  );
+});
+
+test("another person's edit changes nothing; the person's own does, whichever ghost their phone wrote as", async () => {
+  const { edit, say, w } = await edits();
+  const hers = say("I pay").event_id;
+  edit(hers, "you pay", `@whatsapp_41790000002:${SERVER}`);
+  const ghosts = [OWN_GHOST, `@whatsapp_lid-100200300:${SERVER}`];
+  const mine = ghosts.map(
+    (ghost) => w.hs.arrive(ROOM, ghost, textOf("on my way")).event_id
+  );
+  for (const id of mine) {
+    edit(id, "nearly there", USER);
+  }
+  const { messages } = await ok(w, call(c.list, { chat: ROOM }));
+  assert.deepEqual(
+    new Map(messages.map(({ id, text }) => [id, text])),
+    new Map([
+      ...mine.map((id) => [id, "nearly there"] as const),
+      [hers, "I pay"],
+    ])
   );
 });
 
