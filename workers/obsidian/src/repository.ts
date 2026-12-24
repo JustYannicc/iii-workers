@@ -293,11 +293,17 @@ export const commitEdits = (
     return commit;
   });
 
-/** Paths a merge of `commit` into `head` conflicts on; empty when it merges cleanly. */
-export const mergeOf = (dir: string, head: string, commit: string) =>
+const merging = (
+  dir: string,
+  head: string,
+  commit: string,
+  renames: "false" | "true"
+) =>
   gitFields(
     dir,
     [
+      "-c",
+      `merge.renames=${renames}`,
       "merge-tree",
       "--write-tree",
       "-z",
@@ -315,6 +321,67 @@ export const mergeOf = (dir: string, head: string, commit: string) =>
       tree,
     }))
   );
+
+/**
+ * Paths a merge of `commit` into `head` conflicts on; empty when it merges cleanly. A change to a
+ * note that was renamed on the other side follows the note when nothing clashes. When something
+ * does, the merge is made again without looking for renames: a conflict then names each note as
+ * the side that changed it does, and choosing a side finds it there.
+ */
+export const mergeOf = (dir: string, head: string, commit: string) =>
+  Effect.gen(function* mergeOfEffect() {
+    const following = yield* merging(dir, head, commit, "true");
+    return following.paths.length === 0
+      ? following
+      : yield* merging(dir, head, commit, "false");
+  });
+
+/** Each file Git's raw output says was changed, with its new blob (all zeros: deleted). */
+const rawChanges = (fields: readonly string[]) => {
+  const changes: { readonly blob: string; readonly path: string }[] = [];
+  let blob: string | undefined;
+  for (const field of fields) {
+    if (blob === undefined) {
+      blob = /^:\d+ \d+ [0-9a-f]+ (?<to>[0-9a-f]+) [A-Z]/u.exec(field)?.groups
+        ?.to;
+    } else {
+      changes.push({ blob, path: field });
+      blob = undefined;
+    }
+  }
+  return changes;
+};
+
+const RAW = ["-r", "--raw", "-z", "--no-renames", "--no-abbrev"];
+
+/**
+ * What `commit` changes, by whether main has already had it since the revision it was made on: sent
+ * again and landed on its own, whatever became of it after.
+ */
+export const hadSince = (dir: string, head: string, commit: string) =>
+  Effect.gen(function* hadSinceEffect() {
+    const base = `${commit}^`;
+    const made = rawChanges(
+      yield* gitFields(dir, ["diff-tree", ...RAW, base, commit])
+    );
+    const landed = new Set(
+      rawChanges(
+        yield* gitFields(dir, [
+          "log",
+          "-m",
+          "--format=",
+          ...RAW,
+          `${base}..${head}`,
+        ])
+      ).map(({ blob, path }) => `${blob} ${path}`)
+    );
+    const had: string[] = [];
+    const open: string[] = [];
+    for (const { blob, path } of made) {
+      (landed.has(`${blob} ${path}`) ? had : open).push(path);
+    }
+    return { had, open };
+  });
 
 /**
  * Lands `commit` on main: nothing to do when main has it, a fast-forward when main is in its

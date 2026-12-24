@@ -19,6 +19,7 @@ import {
   VaultFailures,
   Written,
 } from "./failures.ts";
+import { Device } from "./sync.ts";
 
 const Text = Schema.NonEmptyString.annotate({ description: "Markdown to add" });
 
@@ -192,6 +193,13 @@ const ConflictInfo = Schema.Struct({
   conflict: Schema.String.annotate({
     description: "The conflict's id, for obsidian::conflicts::resolve",
   }),
+  missing: Schema.Struct({
+    vault: Schema.Array(Schema.String),
+    write: Schema.Array(Schema.String),
+  }).annotate({
+    description:
+      "Of these notes, the ones a side does not have, since it deleted them or has a folder of that name: choosing that side leaves the note out",
+  }),
   paths: Schema.Array(Schema.String).annotate({
     description: "The notes both sides changed",
   }),
@@ -234,6 +242,10 @@ export const resolve = defineFunction({
         description: "The conflict's id, from obsidian::conflicts::list",
       }
     ),
+    device: Schema.optionalKey(Device).annotate({
+      description:
+        "The device it was chosen on, whose name the history then gives; without it, the agent's",
+    }),
   }),
   output: Schema.Struct({
     commit: Commit,

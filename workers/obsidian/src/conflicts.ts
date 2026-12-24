@@ -15,6 +15,7 @@ import {
   blobAt,
   commitTree,
   conflictRef,
+  hadSince,
   headOf,
   isAncestor,
   mergeOf,
@@ -28,7 +29,32 @@ export interface Conflict {
   readonly author: string;
   readonly time: string;
   readonly paths: readonly string[];
+  /** Of `paths`, the notes each side does not have: deleted there, or a folder of that name. */
+  readonly missing: {
+    readonly vault: readonly string[];
+    readonly write: readonly string[];
+  };
 }
+
+/**
+ * A note that lost its name to a folder on the other side: Git calls it `X.md~<its commit>`. The
+ * path it has there, or undefined for any other conflicting path.
+ */
+const displaced = (path: string, commit: string) =>
+  path.endsWith(`~${commit}`) ? path.slice(0, -(commit.length + 1)) : undefined;
+
+/** Of the conflicting `paths`, those `side` has no note for. */
+const missingIn = (dir: string, side: string, paths: readonly string[]) =>
+  Effect.gen(function* missingInEffect() {
+    const missing: string[] = [];
+    for (const path of paths) {
+      const at = displaced(path, side) ?? path;
+      if ((yield* blobAt(dir, side, at)) === undefined) {
+        missing.push(path);
+      }
+    }
+    return missing;
+  });
 
 /** Every waiting conflict, with the paths it conflicts on against main now. */
 export const conflictsOf = (dir: string) =>
@@ -52,7 +78,23 @@ export const conflictsOf = (dir: string) =>
       }
       const paths =
         head === undefined ? [] : (yield* mergeOf(dir, head, commit)).paths;
-      conflicts.push({ author, commit, conflict, paths, time });
+      // One that clashes with nothing any more and has nothing left to bring: the device sent it
+      // all again, and it landed.
+      if (
+        head !== undefined &&
+        paths.length === 0 &&
+        (yield* hadSince(dir, head, commit)).open.length === 0
+      ) {
+        yield* git(dir, ["update-ref", "-d", conflictRef(conflict)], {
+          accept: [1],
+        });
+        continue;
+      }
+      const missing = {
+        vault: head === undefined ? [] : yield* missingIn(dir, head, paths),
+        write: yield* missingIn(dir, commit, paths),
+      };
+      conflicts.push({ author, commit, conflict, missing, paths, time });
     }
     return conflicts;
   });
@@ -63,13 +105,6 @@ export interface Choice {
   readonly keep: "vault" | "write" | "text";
   readonly text?: string | undefined;
 }
-
-/**
- * A note that lost its name to a folder on the other side: Git calls it `X.md~<its commit>`. The
- * path it has there, or undefined for any other conflicting path.
- */
-const displaced = (path: string, commit: string) =>
-  path.endsWith(`~${commit}`) ? path.slice(0, -(commit.length + 1)) : undefined;
 
 /** A free name beside the folder for such a note, so choosing it loses neither. */
 const besides = (path: string, conflict: string, taken: readonly string[]) => {
@@ -87,7 +122,9 @@ const besides = (path: string, conflict: string, taken: readonly string[]) => {
 /**
  * Lands a conflict with a choice per conflicting path: the merge of main and the write, with
  * each conflicting path set as chosen. A note whose name is a folder on the other side is kept
- * beside that folder when its side is chosen. Answers the paths as they are now. Run it inside
+ * beside that folder when its side is chosen. What the write changed besides those paths comes
+ * along, except where main has had it since: a device sends those files again on their own, and
+ * what became of them after that stays. Answers the paths as they are now. Run it inside
  * `exclusively`.
  */
 export const resolveConflict = (
@@ -141,6 +178,16 @@ export const resolveConflict = (
           lines.push(`100644 ${blob}\t${to}`);
         }
         settled.push(blob === undefined ? (from ?? path) : to);
+      }
+      for (const path of (yield* hadSince(dir, head, commit)).had) {
+        if (!chosen.has(path)) {
+          const blob = yield* blobAt(dir, head, path);
+          lines.push(
+            blob === undefined
+              ? `0 ${"0".repeat(40)}\t${path}`
+              : `100644 ${blob}\t${path}`
+          );
+        }
       }
       yield* git(dir, ["update-index", "-z", "--index-info"], {
         env,

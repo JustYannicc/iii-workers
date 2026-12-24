@@ -1545,6 +1545,22 @@ test("a note against a folder of its name waits, and what was pushed with it lan
   assert.equal(phone.text("Plan.md"), "the note\n");
 });
 
+test("a folder that has the name of a note in the vault stays here alone, and the rest lands", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Other.md": "other\n",
+  });
+  laptop.disk.set("Plan.md", utf8("the note\n"));
+  await laptopSync.run();
+  phone.disk.set("Plan.md/Inside.md", utf8("in the folder\n"));
+  phone.disk.set("New.md", utf8("new\n"));
+  await phoneSync.run();
+  const second = await phoneSync.run();
+  assert.equal(await onDisk(root, "New.md"), "new\n");
+  assert.equal(await onDisk(root, "Plan.md"), "the note\n");
+  assert.equal(phone.text("Plan.md/Inside.md"), "in the folder\n");
+  assert.deepEqual(second.conflicts, []);
+});
+
 test("a conflict that cleared itself while its answer was lost holds nothing: the files go again", async () => {
   const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
     "Note.md": "title\nbody\n",
